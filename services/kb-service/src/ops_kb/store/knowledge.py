@@ -2580,6 +2580,8 @@ class KnowledgeStore(Store):
                 i.c.id != item_id,
                 i.c.content_digest == digest,
                 i.c.status == "indexed",
+                # A retired document answers nothing, so it is never the copy another one is left out for.
+                i.c.retired_at.is_(None),
                 link.c.kb_id.in_(bases),
                 team_visible(i),
             )
