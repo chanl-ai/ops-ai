@@ -172,3 +172,41 @@ def test_kb_search_limit_reaches_the_service(monkeypatch: pytest.MonkeyPatch) ->
     code = _run("search", "kb_1", "What does the clinic charge for a missed visit?", "--limit", "3")
 
     assert (code, [b.get("limit") for b in _bodies(seen, "POST")]) == (0, [3])
+
+
+# Retrieval settings
+
+
+def test_kb_set_with_no_option_is_refused_and_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, lambda _r: _ok({"id": "kb_1"})))
+
+    code = _run("set", "kb_1")
+
+    assert code != 0 and seen == [], f"exit {code}; sent {_bodies(seen, 'PATCH')}"
+
+
+def test_kb_set_rewrite_takes_off_or_rewrite(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, lambda _r: _ok({"id": "kb_1"})))
+
+    # The service keeps `off` and `rewrite` and refuses any other word, so `none` never turned a rewrite off.
+    code = _run("set", "kb_1", "--rewrite", "none")
+    assert code == 2 and seen == [], f"exit {code}; sent {_bodies(seen, 'PATCH')}"
+
+    assert [_run("set", "kb_1", "--rewrite", mode) for mode in ("off", "rewrite")] == [0, 0]
+    assert _bodies(seen, "PATCH") == [{"retrieval": {"rewrite": "off"}}, {"retrieval": {"rewrite": "rewrite"}}]
+
+
+def test_kb_set_sends_only_the_retrieval_settings_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, lambda _r: _ok({"id": "kb_1"})))
+
+    codes = [_run("set", "kb_1", "--keyword-floor", "0.3", "--passages", "8"), _run("set", "kb_1", "--rerank", "off")]
+
+    assert codes == [0, 0]
+    assert [(r.method, r.url.path) for r in seen] == [("PATCH", f"{KB}/knowledge-bases/kb_1")] * 2
+    assert _bodies(seen, "PATCH") == [
+        {"retrieval": {"threshold": 0.3, "chunkLimit": 8}},
+        {"retrieval": {"rerank": False}},
+    ]
