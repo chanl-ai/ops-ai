@@ -441,3 +441,34 @@ async def test_a_file_named_by_id_that_cannot_be_looked_up_is_answered_in_one_pl
     assert not read.ok and read.output["error"] == REACH_DOWN, read.output
     assert INSIDE not in json.dumps(read.output) and "10.0.0.7" not in json.dumps(read.output), read.output
     assert documents.reads == 0
+
+
+async def test_a_name_nobody_has_and_a_name_only_knowledge_files_have_get_one_reply_that_says_why() -> None:
+    """Asked for by name, a file that does not exist and one the person may not read are answered alike, whole: one
+    sentence giving both reasons, with no count, no id and no name but the one typed."""
+    typed = "salaries.xlsx"
+    tools, _, _ = await _rig()
+    nobody_has = await _ask(tools, "read_file", _person(CASES), file=typed)
+    tools, files, documents = await _rig()
+    fid = await _knowledge_file(files, documents, "Salaries.xlsx")
+    held_back = await _ask(tools, "read_file", _person(CASES), file=typed)
+    # The file is there, and named by its id it is answered as before.
+    by_id = await _ask(tools, "read_file", _person(CASES), file=fid)
+    assert (by_id.ok, by_id.output) == (
+        False,
+        {
+            "error": "This file belongs to a knowledge base, and the person asking may not read knowledge.",
+            "code": "role_required",
+        },
+    ), by_id.output
+    assert documents.reads == 0
+    assert (held_back.ok, held_back.output) == (nobody_has.ok, nobody_has.output), (held_back, nobody_has)
+    said = json.dumps(held_back.output)
+    assert "Salaries.xlsx" not in said and fid not in said, held_back.output
+    assert (held_back.ok, held_back.output) == (
+        False,
+        {
+            "error": f"No file named {typed} that the person asking may open was found: none has that name, or it "
+            "belongs to a knowledge base and the person asking may not read knowledge. Give the file's id."
+        },
+    ), held_back.output
