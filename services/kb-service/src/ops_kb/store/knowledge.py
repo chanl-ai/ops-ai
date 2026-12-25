@@ -590,8 +590,9 @@ async def _keep_unchanged(
     changed page re-embeds only the pieces that changed. Returns the pieces and units still to insert.
 
     The caller has updated the item's row in this transaction, so no other writer adds or withdraws its pieces between
-    the read here and the writes. Every write names a piece by its key: a predicate on the item and `NOT IN` lets SQL
-    Server scan the key and wait on another item's rows, so two rebuilds deadlock."""
+    the read here and the writes. Every write of a piece names one key, pieces withdrawn in key order: given a
+    predicate on the item, or a list of more than a few ids, SQL Server scans the key and waits on another item's rows,
+    so two rebuilds deadlock."""
     ch, u = kb_chunks, kb_units
     live = (
         await c.execute(
@@ -628,8 +629,9 @@ async def _keep_unchanged(
             await c.execute(sa.update(ch).where(ch.c.tenant_id == tenant, ch.c.id == old).values(**moved))
         else:
             insert.append(row)
-    for some in batched(sorted(str(r[0]) for r in live if str(r[0]) not in kept), IDS_PER_STATEMENT):
-        await c.execute(sa.update(ch).where(ch.c.tenant_id == tenant, ch.c.id.in_(some)).values(withdrawn_at=db_now()))
+    if gone := sorted(str(r[0]) for r in live if str(r[0]) not in kept):
+        withdraw = sa.update(ch).where(ch.c.tenant_id == tenant, ch.c.id == sa.bindparam("gone_id"))
+        await c.execute(withdraw.values(withdrawn_at=db_now()), [{"gone_id": x} for x in gone])
     ids = {str(r["id"]) for r in insert}
     return insert, [x for x in units if str(x["chunk_id"]) in ids]
 
@@ -1974,6 +1976,13 @@ class KnowledgeStore(Store):
         if not item_ids:
             return 0
         async with self.tx() as c:
+            # The item rows first, as a write of a document takes them (`index_version`, `reindex`), so a delete and a
+            # write of one document wait in turn and do not deadlock. One key at a time, in id order.
+            i = kb_items
+            hold = (
+                sa.update(i).where(i.c.tenant_id == tenant, i.c.id == sa.bindparam("held_id")).values(title=i.c.title)
+            )
+            await c.execute(hold, [{"held_id": x} for x in sorted(item_ids)])
             for table, column in (
                 (kb_units, kb_units.c.item_id),
                 (kb_chunks, kb_chunks.c.item_id),
