@@ -28,7 +28,7 @@ from .agent_registry import digest_of, publish_requests
 from .base import metadata
 from .graphs import mine
 from .tenancy import OWNER, UNIQUE_KEY, current_tenant
-from .versioned import VersionedRegistry, change_list
+from .versioned import VersionedRegistry, change_list, changed_fields
 
 registry_widgets = sa.Table(
     "registry_widgets",
@@ -139,7 +139,7 @@ LABELS = {"name": "name", "useWhen": "use-when line", "tree": "layout", "dataSch
 
 
 def changes_between(old: Json, new: Json) -> list[str]:
-    return [f"Changed {label}" for k, label in LABELS.items() if old.get(k) != new.get(k)]
+    return changed_fields(old, new, LABELS)
 
 
 class WidgetRegistry(VersionedRegistry[WidgetRow, WidgetVersion]):
