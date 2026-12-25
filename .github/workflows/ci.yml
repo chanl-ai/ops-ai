@@ -204,8 +204,8 @@ jobs:
       - run: make -s checks
 
   script-tests:
-    # The slowest check, so it runs beside `checks`, not after it. Planned as `checks` is (a full heavy plan runs it in
-    # the `repo` job's scripts part instead), and only when scripts/ or a workflow changed.
+    # Beside `checks`, not after it. It runs when a file a script test reads changed (scripts/ci-plan.sh, `scripts`); a
+    # full heavy plan, a release push among them, runs the tests in the `repo` job's scripts part instead.
     name: script tests
     needs: plan
     if: needs.plan.outputs.scripts == 'true' && needs.plan.outputs.checklist == 'true' && (needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy != 'true')

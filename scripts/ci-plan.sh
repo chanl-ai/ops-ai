@@ -121,7 +121,8 @@ fi
 # guard tests of docs/usecases/lib (test_usecase_deployed_guard.py), and they copy files out of deploy/fly and
 # deploy/images (test_stg_prototype.py takes staging/apps.py and the chain list), so a change there runs them too: one
 # of deploy/fly/staging/apps.py alone merged with the script tests skipped and broke develop. They also drive the hooks,
-# the actions and the make files, and read the config files named here from the repository itself.
+# the actions, the make files and the SQL Server runners (deploy/database/mssql_), and read the config files named here
+# from the repository itself.
 read='quarantine\.json|review-levels\.txt|docs-public-paths\.txt|ci-cache-settings\.json'
 scripts=$(flag "^(scripts/|\.github/|\.githooks/|make/|Makefile\$|docs/usecases/lib/|deploy/(fly|images)/|deploy/database/mssql_|config/($read)\$)")
 echo "scripts=$scripts"
