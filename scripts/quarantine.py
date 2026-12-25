@@ -8,7 +8,8 @@
     python3 scripts/quarantine.py check --shape  # only the entries' shape, never a date (make checks)
     python3 scripts/quarantine.py --self-test
 
-An id is a use case (`uc-123`), or one of its layers (`uc-123:ui`). A quarantined use case still runs, but its
+An id is a use case (`uc-123`), one of its layers (`uc-123:ui`), or a Gherkin story
+(`story-uc-123`, `story-sanity`). A quarantined use case still runs, but its
 failure does not fail the run (scripts/ci_usecases.py). An entry names the GitHub issue that tracks its fix (`issue`, a
 number: the repository is public, so no tracker id). A whole-use-case entry covers every layer; a layer entry covers
 only that layer, and a run that names no layer is not covered by it (CI runs such a use case one layer at a time). An
@@ -40,7 +41,8 @@ import atomic_json
 
 ROOT = Path(__file__).resolve().parents[1]
 FILE = ROOT / "config/quarantine.json"
-ID = re.compile(r"^uc-[a-z0-9]+(-[a-z0-9]+)*(:[a-z]+)?$")
+# A use case or one of its layers, or a Gherkin story (scripts/ci_usecases.py), which runs all its layers as one.
+ID = re.compile(r"^(uc-[a-z0-9]+(-[a-z0-9]+)*(:[a-z]+)?|story-(sanity|uc-[a-z0-9]+(-[a-z0-9]+)*))$")
 MAX_DAYS = 30
 WARN_DAYS = 3
 

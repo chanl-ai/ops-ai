@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { AGENTS_PORT, FILES_PORT, PLATFORM_PORT, ROOT, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { publishReviewOn } from '../../lib/workflow_ui.mjs';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const files = `http://127.0.0.1:${FILES_PORT}`;
@@ -49,6 +50,9 @@ await withUiStack(
   async (consoleUrl, stack) => {
     await stack.startWorker({ OPS_FILES_URL: files });
     mkdirSync(SHOTS, { recursive: true });
+    // A new workspace publishes at once; step 12 needs a workflow publish that waits for a reviewer, so review is on
+    // for workflows before anyone signs in (a policy change refuses older tokens).
+    await publishReviewOn({ workflows: 'always' });
     const james = as(await tokenFor(JAMES));
     const maya = as(await tokenFor(MAYA));
     const agentId = (await json(await fetch(`${agents}/v1/agents?pageSize=1`, { headers: james })))?.data?.[0]?.id;
@@ -241,9 +245,15 @@ await withUiStack(
         await page.getByTestId('task-more').click();
         const onWorkflow = await page.getByTestId('task-return').count();
         await page.keyboard.press('Escape');
+        // A publish request is a task of the team that owns what it ships, and only that team's reviewers are shown it
+        // (services/agents-service/src/ops_agents/api/publish_reviews.py, require_publish_reviewer). The demo's one
+        // pending request is Security's tool module, so James asks to publish a workflow of Maya's own team.
+        const asked = await fetch(`${agents}/v1/workflows/definitions/uc460_dispute/publish-requests`, { method: 'POST', headers: james, body: '{}' });
+        const request = await json(asked);
+        if (asked.status >= 300 || request?.status !== 'pending') throw new Error(`setup: the publish request answered ${asked.status} ${JSON.stringify(request).slice(0, 300)}`);
         await page.goto(`${consoleUrl}/work/tasks?view=open`, { waitUntil: 'domcontentloaded' });
         await page.getByTestId('queue-list').waitFor({ timeout: 60_000 });
-        const publishRow = page.locator('[data-testid^=queue-item-]', { hasText: /^Publish / }).first();
+        const publishRow = page.locator('[data-testid^=queue-item-]', { hasText: /^Publish Card dispute intake \(uc-460\)/ }).first();
         const publishId = (await publishRow.getAttribute('data-testid')).replace('queue-item-', '');
         await publishRow.click();
         const bar = page.getByTestId('task-bar');

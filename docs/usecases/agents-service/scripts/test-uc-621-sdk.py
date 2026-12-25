@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+from recipe_stack import example_tests, recipe_stack
 from usecase_harness import ROOT, check, finish
 
 CHAT = ROOT / "examples/chat/01-ask-once"
@@ -28,7 +29,7 @@ def _setup(folder: Path) -> str:
 
 
 def _pytest(folder: Path) -> subprocess.CompletedProcess[str]:
-    return _run([sys.executable, "-m", "pytest", "-q", str(folder / "test_example.py")])
+    return example_tests(folder)
 
 
 def _digest(path: Path) -> str:
@@ -41,6 +42,9 @@ def _yaml_only(folder: Path) -> bool:
 
 
 def main() -> None:
+    # A first setup: the bindings an earlier run left in a folder would make setup print FOUND.
+    for folder in (CHAT, KNOWLEDGE, TOOLS):
+        (folder / ".bindings.json").unlink(missing_ok=True)
     chat_first = _setup(CHAT)
     check(
         "1 first chat setup prints READY and not MADE",
@@ -113,7 +117,9 @@ def main() -> None:
 
 if __name__ == "__main__":
     try:
-        main()
+        # The run's own sample-team stack, and the login each folder's setup.py and test sign in with.
+        with recipe_stack():
+            main()
     except Exception as exc:
         check("1 first chat setup prints READY and not MADE", False, str(exc))
         finish()

@@ -21,6 +21,16 @@ async function formOf(page) {
   return (await buttons.count()) ? 'buttons' : (await options.count()) ? 'options' : 'none';
 }
 
+/**
+ * What a person who may not decide sees on the review page: the line that says who decides, and how many decision
+ * forms. The line is waited for first, so a page that never loads does not read as "no form".
+ */
+async function refusedOf(page) {
+  const shown = await page.getByTestId('review-decided-by').first().waitFor({ timeout: 120_000 }).then(() => true, () => false);
+  const forms = (await page.getByTestId('review-decision-form').count()) + (await page.getByTestId('option-decision-form').count());
+  return { shown, forms };
+}
+
 /** Decides the open plan review as the signed-in person; a reject carries its reason. */
 async function decide(page, option, reason) {
   const form = await formOf(page);
@@ -85,25 +95,32 @@ await withUiStack(
       const waiting = await settled(J, first, { orWaiting: true });
       check('2 the run waits at the agent step', waiting?.status === 'waiting' && waiting.steps?.find((s) => s.nodeId === 'reply')?.status === 'waiting', { status: waiting?.status });
 
+      // James started the run, so he reads it and its plan but is offered no decision: the review answers canDecide
+      // false for him, by the checks its decision route runs (can_decide in agents-service's hitl_facade.py), and the
+      // page says who decides instead. Maya, the team's reviewer, decides.
       const reads = [];
       for (const [width, height] of [[1440, 1000], [390, 844]]) {
         await james.setViewportSize({ width, height });
+        await maya.setViewportSize({ width, height });
         const run = await readRunPage(james, consoleUrl, first);
         await james.goto(`${consoleUrl}/reviews?review=${encodeURIComponent(reviewOf(waiting))}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        const form = await formOf(james);
-        await james.getByTestId('task-details-toggle').click({ timeout: 5_000 }).catch(() => undefined);
-        await james.getByTestId('task-technical-toggle').click({ timeout: 5_000 }).catch(() => undefined);
-        const plan = (await james.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ');
-        reads.push({ width, status: run.status, form, plan: plan.includes('Read the customer'), shown: plan.slice(plan.lastIndexOf('Approve the plan'), plan.lastIndexOf('Approve the plan') + 1500), sideways: await sideways(james) });
+        const own = await refusedOf(james);
+        await maya.goto(`${consoleUrl}/reviews?review=${encodeURIComponent(reviewOf(waiting))}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const form = await formOf(maya);
+        await maya.getByTestId('task-details-toggle').click({ timeout: 5_000 }).catch(() => undefined);
+        await maya.getByTestId('task-technical-toggle').click({ timeout: 5_000 }).catch(() => undefined);
+        const plan = (await maya.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ');
+        reads.push({ width, status: run.status, own, form, plan: plan.includes('Read the customer'), shown: plan.slice(plan.lastIndexOf('Approve the plan'), plan.lastIndexOf('Approve the plan') + 1500), sideways: Math.max(await sideways(james), await sideways(maya)) });
       }
-      check('3 James reads the run waiting, and its plan is a task to decide in Human Tasks, at 1440 and 390', reads.every((r) => /waiting/i.test(r.status) && r.form !== 'none' && r.sideways <= 0), reads.map(({ shown, ...r }) => r));
+      check('3 James reads the run waiting, and its plan is a task for Maya to decide in Human Tasks, at 1440 and 390', reads.every((r) => /waiting/i.test(r.status) && r.form !== 'none' && r.sideways <= 0), reads.map(({ shown, ...r }) => r));
+      check('3 James, who started the run, reads who decides and is offered no decision on his own request', reads.every((r) => r.own.shown && r.own.forms === 0), reads.map(({ width, own }) => ({ width, ...own })));
       check('3 the task shows the plan\'s steps, so the person deciding can read what they approve', reads.every((r) => r.plan), reads.map((r) => r.shown));
 
-      await james.setViewportSize({ width: 1440, height: 1000 });
-      await james.goto(`${consoleUrl}/reviews?review=${encodeURIComponent(reviewOf(waiting))}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      const approved = await decide(james, 'approve');
+      await maya.setViewportSize({ width: 1440, height: 1000 });
+      await maya.goto(`${consoleUrl}/reviews?review=${encodeURIComponent(reviewOf(waiting))}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const approved = await decide(maya, 'approve');
       const done = await settled(J, first);
-      check('5 approved at 1440, the step goes on and the run ends done', approved.status === 200 && done?.outcome === 'done', { decided: approved.status, outcome: done?.outcome });
+      check('5 Maya approves at 1440, the step goes on and the run ends done', approved.status === 200 && done?.outcome === 'done', { decided: approved.status, outcome: done?.outcome });
 
       const second = await start(J, WF, input, { mode: 'live' });
       const held = await settled(J, second, { orWaiting: true });

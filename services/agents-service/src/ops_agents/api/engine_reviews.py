@@ -1460,7 +1460,7 @@ async def decide(
         if chosen is not None and chosen.get("call"):
             from .hitl_facade import option_call  # noqa: PLC0415 - hitl_facade imports this module
 
-            call = option_call(json_object(chosen), inputs, amount)
+            call = option_call(json_object(chosen), inputs, amount, reason)
     else:
         if decision not in DEFAULT_DECISIONS:
             raise ValidationFailed("This review is approved or rejected.")
