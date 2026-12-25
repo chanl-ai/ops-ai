@@ -2,8 +2,10 @@
 or emptying the whole list; every team's jobs listed to a person without the right in every team; a try again sent to
 the owner a second time after it failed or went silent; a person of one team opening, trying again or listing another
 team's job through the join; a job repeated or missed between two pages made of two owners; the sidebar's counts
-missing an owner, or counting old failures. The owner services are faked at the HTTP edge and answer as an owner does
-(their team's jobs only, newest first, the kit's page shape); the platform app, its sign-in and its roles are real."""
+missing an owner, or counting old failures; an owner that refuses the person its jobs read as one that is down; a
+sign-in an owner no longer accepts read as that owner being down, so the person is never asked to sign in again. The
+owner services are faked at the HTTP edge and answer as an owner does (their team's jobs only, newest first, the kit's
+page shape); the platform app, its sign-in and its roles are real."""
 
 from __future__ import annotations
 
@@ -80,7 +82,8 @@ class Call:
 class FakeOwner:
     """One owner service's jobs routes, as the person: the list (the acting team's jobs, or every team's for
     `team=all`; `since` on finish times, unfinished jobs always; newest first by `queuedAt`, then `id`), one job, try
-    again and stop, each 404 outside the job's team. `mode` makes it answer after `SLOW_S` (`slow`) or 500 (`error`)."""
+    again and stop, each 404 outside the job's team. `mode` makes it answer after `SLOW_S` (`slow`), 500 (`error`), 403
+    (`forbidden`: the person may not read jobs there) or 401 (`signed_out`: it does not accept their sign-in)."""
 
     jobs: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
     calls: list[Call] = field(default_factory=list[Call])
@@ -96,6 +99,10 @@ class FakeOwner:
             await asyncio.sleep(SLOW_S)
         if self.mode == "error":
             return _json(500, {"code": "internal_error", "message": "Something went wrong."})
+        if self.mode == "forbidden":
+            return _json(403, {"code": "role_required", "message": "You do not have access to this."})
+        if self.mode == "signed_out":
+            return _json(401, {"code": "unauthorized", "message": "Sign in again."})
         if request.url.path == JOBS:
             return _json(200, self._page(params, team))
         job_id = request.url.path.removeprefix(f"{JOBS}/").split("/")[0]
@@ -291,3 +298,33 @@ async def test_counts_add_the_owners_recent_failures_and_name_a_silent_one(owner
     one = await signin.public.get(f"{JOBS}/counts", headers=signin.admin)
     assert one.status_code == 200, one.text
     assert one.json()["data"] == {"running": 1, "failed": 1, "stuck": 1, "unreachable": ["documents"]}
+
+
+async def test_an_owner_that_refuses_the_person_adds_nothing_and_is_not_named_down(
+    owners: Owners, signin: SignInRig
+) -> None:
+    owners.agents.jobs = [_job("agents:run_1", signin.security_team)]
+    owners.documents.jobs = [_job("documents:reading:1", signin.security_team)]
+    owners.documents.mode = "forbidden"
+    r = await signin.public.get(JOBS, headers=signin.admin)
+    assert r.status_code == 200, r.text
+    page = r.json()["data"]
+    assert owners.documents.sent("GET") == [JOBS], "the refusing owner was asked"
+    assert (page["unreachable"], page["sources"]) == ([], ["agents", "documents"]), page
+    assert [j["id"] for j in page["data"]] == ["agents:run_1"], page
+    assert (page["pagination"]["total"], page["counts"]["byKind"]) == (1, {"workflow_run": 1}), page
+
+
+async def test_a_sign_in_an_owner_does_not_accept_answers_401_not_a_service_that_is_down(
+    owners: Owners, signin: SignInRig
+) -> None:
+    # Named unreachable, the page says the service could not be reached and the person is never sent to sign in.
+    owners.agents.jobs = [_job("agents:run_1", signin.security_team, state="running")]
+    owners.documents.jobs = [_job("documents:reading:1", signin.security_team)]
+    owners.documents.mode = "signed_out"
+    listed = await signin.public.get(JOBS, headers=signin.admin)
+    counted = await signin.public.get(f"{JOBS}/counts", headers=signin.admin)
+    assert owners.documents.sent("GET") == [JOBS, JOBS], "the owner was not asked for the list and the counts"
+    assert (listed.status_code, counted.status_code) == (401, 401), (listed.text, counted.text)
+    for refused in (listed, counted):
+        assert refused.json().get("data") is None and "agents:run_1" not in refused.text, refused.text
