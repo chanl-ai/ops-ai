@@ -499,7 +499,9 @@ stop() {
     # The one process ends when its slowest service has (tools-service takes about 11 s), and holds every port until
     # then: a start that follows at once would find them taken and start nothing.
     tries=50
-    if [[ "$svc" == mono ]]; then tries=300; fi
+    # A Python program has its own stop time, which lets requests in flight finish (stop_wait_s and the exit waits,
+    # 19 s); the wait is longer than that, and ends as soon as the process is gone.
+    if [[ " ${PY_SERVICES[*]} mono " == *" $svc "* ]]; then tries=300; fi
     for _ in $(seq 1 "$tries"); do running "$pid" || break; sleep 0.1; done
     # Still there after the wait: it ignored the signal or hangs in its shutdown. It is killed, and when even that
     # leaves it running the stop says so and keeps the pid file, so the next start and health still know whose it is.

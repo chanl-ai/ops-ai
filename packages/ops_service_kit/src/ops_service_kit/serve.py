@@ -15,7 +15,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
-import math
 import signal
 import sys
 import traceback
@@ -39,18 +38,21 @@ log = get_logger(__name__)
 Job = Callable[[asyncio.Event], Awaitable[None]]
 
 
-# A stop has one deadline, `stop_wait_s` after it was asked, and each step ends by its share of it: requests in flight
-# are dropped at DRAINED, a server still shutting down or the service's own work still running is cancelled at
-# SERVED, a job still in its pass is cancelled at JOBS, and what swallowed its cancellation is left behind at the
-# deadline itself. The steps overlap, never add up.
-DRAINED, SERVED, JOBS = 1 / 3, 0.6, 0.8
+# A stop has one deadline, `stop_wait_s` after it was asked, which is already short of the time a platform gives before
+# it kills (Settings.stop_wait_s). Requests in flight have all of it but the last `stop_exit_wait_s`, left for the app's
+# own shutdown; a server still shutting down is cancelled at the deadline, the service's own work still running at
+# SERVED of it and a job still in its pass at JOBS of it. What swallowed its cancellation is left behind at the
+# deadline. The steps overlap, never add up.
+SERVED, JOBS = 0.6, 0.8
 
 
 class _Deadline:
     """The one deadline of a stop: `wait_s` after the first `begin`."""
 
-    def __init__(self, wait_s: float) -> None:
+    def __init__(self, wait_s: float, closing_s: float) -> None:
         self.wait_s = wait_s
+        # How long requests in flight have before they are dropped. uvicorn counts whole seconds, and reads 0 as none.
+        self.drain_s = max(1, int(wait_s - closing_s))
         self._began: float | None = None
 
     def begin(self) -> None:
@@ -194,7 +196,7 @@ async def serve(service: Service, settings: Settings, stop: asyncio.Event) -> No
         return
     async with service.build(settings) as parts:
         jobs_stop = asyncio.Event()
-        deadline = _Deadline(settings.stop_wait_s)
+        deadline = _Deadline(settings.stop_wait_s, settings.stop_exit_wait_s)
         jobs = [_own_task(_kept(service.name, job, jobs_stop)) for job in parts.jobs]
         try:
             started, failed = await _work(service.name, parts, settings.bind_host, stop, deadline)
@@ -348,7 +350,8 @@ async def _listen(
     name: str, listeners: Sequence[Listener], host: str, stop: asyncio.Event, deadline: _Deadline
 ) -> bool:
     """One server per listener until `stop` is set, then the stop's deadline: event streams are told to end, requests
-    still in flight at DRAINED are dropped, and a server whose app is still shutting down at SERVED is cancelled
+    still in flight after `deadline.drain_s` are dropped, and a server whose app is still shutting down at the
+    deadline is cancelled
     (uvicorn itself waits for an app's shutdown without a limit). A server that ends by itself takes the others with
     it. Answers whether every server started."""
     if not stop.is_set():
@@ -362,8 +365,8 @@ async def _listen(
                 log_config=None,
                 access_log=False,
                 proxy_headers=each.proxy_headers,
-                # uvicorn counts whole seconds; without a limit it waits for an open stream for ever.
-                timeout_graceful_shutdown=math.ceil(deadline.wait_s * DRAINED),
+                # Without a limit it waits for an open stream for ever.
+                timeout_graceful_shutdown=deadline.drain_s,
             )
         )
         for each in listeners
@@ -394,7 +397,7 @@ async def _listen(
     serving = [_own_task(run(server)) for server in servers]
     try:
         await stopping.wait()
-        await _over(name, "servers", serving, deadline, SERVED)
+        await _over(name, "servers", serving, deadline, 1.0)
     finally:
         watching.cancel()
         for task in serving:

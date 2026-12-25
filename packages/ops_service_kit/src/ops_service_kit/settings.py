@@ -229,9 +229,9 @@ class Settings(ScopedSettings):
     auth_mode: Literal["dev", "platform"] = "platform"
     # The database pool (OPS_DB__SIZE, OPS_DB__OVERFLOW, OPS_DB__WAIT_S).
     db: PoolSettings = PoolSettings()
-    # The one deadline of a whole stop, counted from the stop signal: requests in flight are dropped at a third of
-    # it, a server still shutting down or a worker still running is cancelled at 0.6 of it, a background loop still
-    # in its pass at 0.8 of it, and the service stops at it whatever is left (ops_service_kit.serve). The steps share
+    # The one deadline of a whole stop, counted from the stop signal: requests in flight are dropped
+    # `stop_exit_wait_s` before it, a worker still running is cancelled at 0.6 of it, a background loop still in its
+    # pass at 0.8 of it, and the service stops at it whatever is left (ops_service_kit.serve). The steps share
     # it, never add up. The process then exits within 4 s more, so this stays 5 s under the smallest grace a platform
     # gives a stopping process (deploy/fly kill_timeout and processes.toml grace_seconds, both 20 s or more).
     stop_wait_s: float = Field(default=15.0, gt=0)
