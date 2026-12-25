@@ -120,7 +120,8 @@ type SourceViewOnly = {
   cursor?: string;
 };
 
-export type Source = Narrow<Reply<'sources_create'>, SourceNarrow> & SourceViewOnly;
+// `files` comes back from the create alone.
+export type Source = Narrow<Omit<Reply<'sources_create'>, 'files'>, SourceNarrow> & SourceViewOnly & Partial<Pick<Reply<'sources_create'>, 'files'>>;
 
 /** A source row as lists show it: knowledge base names and the running flag come joined from the API. */
 export type SourceRow = Narrow<Reply<'sources_list'>['data'][number], SourceNarrow> & SourceViewOnly;
@@ -518,6 +519,8 @@ export type SourceInput = Pick<Source, 'type' | 'name'> &
     ingest?: Partial<IngestSettings>;
     /** File sources: ids from the Files API. The source never receives bytes; it reads each file from storage. */
     fileIds?: string[];
+    /** The name to keep a file's document under, by file id: its path inside an added folder. */
+    names?: Record<string, string>;
   };
 
 /** What a save may change. `values` are a website or app source's own settings, checked against what its plugin declares. */

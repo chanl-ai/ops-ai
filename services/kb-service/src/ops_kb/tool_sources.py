@@ -555,7 +555,7 @@ async def release_snapshots(service: KnowledgeService, who: Who, s: SourceRow, g
     """Lets go of the snapshots, and the PDFs they were drawn into, that no item of the source uses any more;
     files-service keeps each for its retention days. A refused release is logged and the sync carries on: its items
     were already written."""
-    drawn = [f for i in gone for f in (i.file_id, i.rendition_id)]
+    drawn = [f for i in gone for f in (i.file_id, i.answering_file_id, i.rendition_id)]
     await service._let_go_unused(who, s, drawn)  # pyright: ignore[reportPrivateUsage]
 
 

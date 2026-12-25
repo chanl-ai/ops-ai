@@ -13,9 +13,16 @@ class AccessMembers(TypedDict, closed=True):
     principals: list[str]
 
 
+class AddDocumentsIn(TypedDict, closed=True):
+    fileIds: list[str]
+    names: NotRequired[dict[str, str] | None]
+
+
 class AddedFile(TypedDict, closed=True):
+    beside: NotRequired[str | None]
     fileId: str
     name: str
+    replaced: bool
 
 
 class AiApprovalIn(TypedDict, closed=True):
@@ -153,6 +160,7 @@ class FaqDraft(TypedDict, closed=True):
 
 class FileIdsIn(TypedDict, closed=True):
     fileIds: list[str]
+    names: NotRequired[dict[str, str] | None]
 
 
 class FileSourceConfig(TypedDict, closed=True):
@@ -642,6 +650,7 @@ class SourceIn(TypedDict, closed=True):
     kbIds: NotRequired[list[str]]
     metadataMapping: NotRequired[list[dict[str, JsonValue]] | None]
     name: str
+    names: NotRequired[dict[str, str] | None]
     owner: NotRequired[str | None]
     parsing: NotRequired[dict[str, JsonValue] | None]
     rules: NotRequired[list[dict[str, JsonValue]] | None]
@@ -849,6 +858,46 @@ class BasesAnswer(TypedDict, closed=True):
     synthesisMs: int
 
 
+class CreatedSource(TypedDict, closed=True):
+    aiCeiling: NotRequired[float]
+    aiStepsWaiting: list[str]
+    cleaning: SourceCleaning
+    collection: str
+    config: ToolSourceConfig | FileSourceConfig
+    createdAt: str
+    deletedAtSource: str
+    files: NotRequired[list[AddedFile]]
+    health: SourceHealth
+    id: str
+    ingest: SourceIngest
+    itemsFailed: int
+    itemsIndexed: int
+    itemsPending: int
+    kind: str
+    kindLabel: str
+    lastRunStatus: NotRequired[str | None]
+    lastSyncAt: NotRequired[str | None]
+    metadataMapping: list[SourceMetadataMapping]
+    name: str
+    nextSyncAt: NotRequired[str | None]
+    notifyOnFailure: bool
+    owner: str
+    parsing: SourceParsing
+    permissions: SourcePermissions
+    rebuild: NotRequired[SyncRun | None]
+    rules: list[SourceRule]
+    schedule: ScheduleManual | ScheduleHourly | ScheduleDaily | ScheduleWeekly
+    scopeSummary: str
+    sensitivity: str
+    staleAfterDays: int
+    status: str
+    tags: list[str]
+    titleFrom: str
+    type: str
+    usedByKbIds: list[str]
+    waitingHosts: list[WaitingHost]
+
+
 class DocumentRow(TypedDict, closed=True):
     acl: list[str]
     chunkCount: int
@@ -902,6 +951,11 @@ class EnvelopeAiEstimate(TypedDict, closed=True):
 
 class EnvelopeBasesAnswer(TypedDict, closed=True):
     data: BasesAnswer
+    success: Literal[True]
+
+
+class EnvelopeCreatedSource(TypedDict, closed=True):
+    data: CreatedSource
     success: Literal[True]
 
 
