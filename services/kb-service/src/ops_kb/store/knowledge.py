@@ -1749,7 +1749,10 @@ class KnowledgeStore(Store):
             await c.execute(insert_ignore(c, kb_base_sources, link, keys=("tenant_id", "kb_id", "source_id")))
         # Documents are indexed per source, so a base given an indexed source can be searched at once, with no sync.
         indexed = sa.select(kb_items.c.id).where(
-            kb_items.c.tenant_id == tenant, kb_items.c.source_id.in_(source_ids), kb_items.c.status == "indexed"
+            kb_items.c.tenant_id == tenant,
+            kb_items.c.source_id.in_(source_ids),
+            kb_items.c.status == "indexed",
+            team_visible(kb_items),
         )
         if (await c.execute(indexed.limit(1))).first() is not None:
             key = (kb_bases.c.tenant_id == tenant, kb_bases.c.id == kb_id)
@@ -1804,7 +1807,9 @@ class KnowledgeStore(Store):
 
     async def remove_source(self, tenant: str, source_id: str) -> bool:
         async with self.tx() as c:
-            runs = sa.select(kb_runs.c.id).where(kb_runs.c.tenant_id == tenant, kb_runs.c.source_id == source_id)
+            runs = sa.select(kb_runs.c.id).where(
+                kb_runs.c.tenant_id == tenant, kb_runs.c.source_id == source_id, team_visible(kb_runs)
+            )
             await c.execute(sa.delete(kb_jobs).where(kb_jobs.c.tenant_id == tenant, kb_jobs.c.key.in_(runs)))
             q = sa.delete(kb_sources).where(kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
             return (await c.execute(q)).rowcount > 0
@@ -2377,7 +2382,7 @@ class KnowledgeStore(Store):
         keeps the addresses waiting on the source, which only `change_addresses` writes."""
         async with self.tx() as c:
             if "config" in values:
-                key = (kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
+                key = (kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id, team_visible(kb_sources))
                 await c.execute(locked(sa.select(kb_sources.c.id).where(*key), kb_sources))
                 held = (await c.execute(sa.select(kb_sources.c.config).where(*key))).scalar()
                 config = {k: v for k, v in (values["config"] or {}).items() if k != "addresses"}
