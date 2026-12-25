@@ -30,6 +30,9 @@ MAX_ROWS_PER_SHEET = 50_000
 
 _QUOTED = re.compile(r'"[^"]*"|\\.|\[[^\]]*\]|_.|\*.')
 _CURRENCY = re.compile(r"[$£€¥]")
+#: A currency tag, `[$€-407]`: the sign to show, then a locale. `[$-409]` names a locale and no sign.
+_TAG = re.compile(r"\[\$([^\]-]*)(?:-[^\]]*)?\]")
+_BRACKETED = re.compile(r"\[[^\]]*\]")
 _PLACES = re.compile(r"\.([0#?]+)")
 
 
@@ -47,13 +50,22 @@ def _number(value: float, number_format: str) -> str:
     if "E+" in digits.upper() or "E-" in digits.upper():
         return f"{value:.{places}E}"
     text = f"{value:,.{places}f}" if "," in digits else f"{value:.{places}f}"
-    sign = _CURRENCY.search(first)
-    if sign is None:
+    sign, at = _currency(first)
+    if not sign:
         return text
-    before = sign.start() < (re.search(r"[0#?]", first) or sign).start()
-    if before:
-        return f"-{sign.group()}{text[1:]}" if text.startswith("-") else f"{sign.group()}{text}"
-    return f"{text} {sign.group()}"
+    if at < (found.start() if (found := re.search(r"[0#?]", first)) else at + 1):
+        return f"-{sign}{text[1:]}" if text.startswith("-") else f"{sign}{text}"
+    return f"{text} {sign}"
+
+
+def _currency(first: str) -> tuple[str, int]:
+    """The currency sign a format shows and where in the format it stands: the sign its tag names, or else one
+    written in the format itself. The `$` that opens a tag is never the sign."""
+    tag = _TAG.search(first)
+    if tag and tag.group(1):
+        return tag.group(1), tag.start()
+    written = _CURRENCY.search(_BRACKETED.sub(lambda m: " " * len(m.group()), first))
+    return (written.group(), written.start()) if written else ("", 0)
 
 
 def _stored(value: object) -> str:
