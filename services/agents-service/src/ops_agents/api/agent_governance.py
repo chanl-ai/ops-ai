@@ -115,7 +115,7 @@ def exported_governance(me: Principal, row: AgentRow, tool_ids: list[str], direc
 async def starting_people(rt: Runtime, me: Principal, team: str) -> tuple[str | None, str | None]:
     """A new agent's owner and sponsor: the person who creates it, and the team's admin when it has exactly one. An
     agent a service or a key makes has neither; platform-service being down leaves the sponsor empty."""
-    if caller_of(me).kind != "person":
+    if caller_of(me).kind != "person" and not me.for_person:
         return None, None
     owner = me.email.strip().lower() or None
     if rt.team_people is None:
