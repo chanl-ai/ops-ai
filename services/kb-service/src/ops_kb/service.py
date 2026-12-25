@@ -82,7 +82,15 @@ from .query_steps import (
     names_absent,
     steps_for,
 )
-from .readings import READING_PENDING, ReadingAnswer, Readings, page_readers, parsed_of, read_with
+from .readings import (
+    READING_PENDING,
+    ReadingAnswer,
+    Readings,
+    never_read_again,
+    page_readers,
+    parsed_of,
+    read_with,
+)
 from .repeats import lines_of, repeated, without
 from .retrieval import BaseRule, Found, Lane, Passage, Retriever, Scope, Search, kept
 from .schemas import (
@@ -2710,7 +2718,7 @@ class KnowledgeService:
                 if settle
                 else None
             )
-            if raw is None or raw.get("status") == "none":
+            if raw is None or raw.get("status") == "none" or never_read_again(raw):
                 raw = await self.readings.reading(who.tenant_id, team, found.file_id, ocr=ocr, pictures=s.sensitivity)
             answer = ReadingAnswer.model_validate(raw)
         except (DocumentsRefused, ValidationError) as e:

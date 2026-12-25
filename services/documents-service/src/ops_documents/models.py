@@ -753,6 +753,14 @@ class FileFacts(Out):
     warnings: list[str] = Field(default_factory=list[str])
 
 
+class ReadAgain(Out):
+    """Where the file's reading by today's reader stands, on a reading an older reader kept: never asked for, waiting,
+    or failed with the reason."""
+
+    status: Literal["none", "queued", "reading", "failed"]
+    error: ReadingError | None = None
+
+
 class FileReading(Out):
     """A file's reading: queued, reading or none (never asked) with its progress, failed with the reason, or done with
     the file's facts and its pages (all of them, or the one asked for). Keyed by the file's bytes and settings, so every
@@ -769,6 +777,8 @@ class FileReading(Out):
     facts: FileFacts | None = None
     duration_ms: int | None = None
     pages: list[ReadingPage] | None = None
+    # On a reading an older reader kept, shown until the file is read again; absent on today's reading.
+    read_again: ReadAgain | None = None
     # The tier the kept Markdown was made at and who read each page (`asked` and `reason` are an extraction's); absent
     # until an extraction has read the file.
     reading_tier: ReadingTierUsed | None = None

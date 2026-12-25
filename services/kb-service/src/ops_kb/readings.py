@@ -7,7 +7,8 @@ loop the two services."""
 
 from __future__ import annotations
 
-from typing import Protocol
+from collections.abc import Mapping
+from typing import Protocol, cast
 
 from pydantic import BaseModel
 
@@ -66,6 +67,13 @@ class ReadingAnswer(BaseModel):
     pages: list[Page] = []
     # The PDF a Word file or deck was drawn into, scanned clean; None when the file is not drawn.
     renditionId: str | None = None  # noqa: N815 - the wire name
+
+
+def never_read_again(raw: Mapping[str, object] | None) -> bool:
+    """Whether a reading looked at is one an older reader kept of a file today's reader was never asked to read, so
+    it is asked for like a file with no reading."""
+    again = None if raw is None else raw.get("readAgain")
+    return isinstance(again, Mapping) and cast("Mapping[str, object]", again).get("status") == "none"
 
 
 def read_with(answer: ReadingAnswer) -> str:

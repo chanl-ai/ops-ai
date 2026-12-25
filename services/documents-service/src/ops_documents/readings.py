@@ -389,14 +389,19 @@ class Readings:
             return await self._without_policy(who, file, settings, level, page=page)
         version = _version(file)
         # The reading under the file's reader version, or the newest one an older reader finished: a document keeps
-        # showing its text until it is read again (`ask`).
-        row = await self._carried(await self.store.shown(who.team, digest, version, key))
+        # showing its text until it is read again (`ask`), and the answer says so (`readAgain`), since a caller that
+        # looks before it asks would otherwise take the older reading for today's.
+        current, older = await self.store.shown(who.team, digest, version, key)
+        current = await self._carried(current)
+        row = current or older
         if row is None:
             mode, language = settings.ocr, settings.language
             return {"fileId": file_id, "digest": digest, "status": "none", "readerVersion": version,
                     "settings": {"ocr": mode, "language": language}, "pagesTotal": None, "pagesDone": 0}  # fmt: skip
         pages = await self.store.pages(who.team, digest, row.version, key, page=page) if row.status == "done" else None
         out = answer_of(row, file_id, pages)
+        if row is not current:
+            out["readAgain"] = {"status": "none"}
         if pages is not None:
             await self._with_markdown(who.team, digest, settings, out, pages, page=page, withhold=withhold)
         return out
@@ -462,7 +467,7 @@ class Readings:
         key = key or settings.key
         async with isolation.request_transaction():
             if version is None:
-                row = await self.store.shown(team, digest, None, key)
+                _, row = await self.store.shown(team, digest, None, key)
             else:
                 row = await self.store.get(team, digest, version, key)
             if row is None or row.status != "done" or row.facts is None:
