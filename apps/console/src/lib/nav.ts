@@ -80,6 +80,9 @@ export const SETTINGS_VIEW: NavNeed = cell('settings', 'view');
 /** The Overview is offered to anyone who has work to look at: cases, Human Tasks or workflow runs. */
 export const OVERVIEW_NEEDS: NavNeed[] = [cell('cases', 'view'), cell('reviews', 'view'), cell('workflows', 'view')];
 
+/** Jobs lists what the services that run background work let the person read: each service's own read cell. */
+export const JOBS_NEEDS: NavNeed[] = [cell('workflows', 'view'), cell('documents', 'view'), cell('knowledge', 'view')];
+
 export const NAV: NavGroup[] = [
   {
     label: 'Work',

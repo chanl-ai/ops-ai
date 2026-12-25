@@ -13,6 +13,7 @@ import { createOidcProvider } from '@/lib/auth/providers/oidc';
 import { createPlatformProvider } from '@/lib/auth/providers/platform';
 import { createPlatformAccessHttp } from './platform-access-http';
 import { createPlatformApiKeysHttp, createPlatformOAuthHttp, createPlatformPoliciesHttp, createPlatformSignInProvidersHttp, createPlatformTeamsHttp, createPlatformWorkspaceTeamsHttp } from './platform-http';
+import { createJobsHttp } from './jobs-http';
 import { createDocumentsHttp, createExtractionsHttp, createLayoutsHttp } from './documents-http';
 import { createFilesServiceHttp } from './files-service-http';
 import { createModelsHttp } from './models-http';
@@ -78,7 +79,7 @@ function createApi(): OpsApi {
   if (!baseUrl && onRealService) api = { ...api, notifications: createNoNotifications() };
   // Signed in through platform-service, the team switcher lists the person's own teams from it.
   if (onPlatform) {
-    api = { ...api, teams: createPlatformTeamsHttp(platformUrl!), workspacePolicies: createPlatformPoliciesHttp(platformUrl!), workspaceTeams: createPlatformWorkspaceTeamsHttp(platformUrl!), signInProviders: createPlatformSignInProvidersHttp(platformUrl!), oauth: createPlatformOAuthHttp(platformUrl!) };
+    api = { ...api, jobs: createJobsHttp(), teams: createPlatformTeamsHttp(platformUrl!), workspacePolicies: createPlatformPoliciesHttp(platformUrl!), workspaceTeams: createPlatformWorkspaceTeamsHttp(platformUrl!), signInProviders: createPlatformSignInProvidersHttp(platformUrl!), oauth: createPlatformOAuthHttp(platformUrl!) };
     // Members, invitations and the audit log are platform-service's; accepting signs the person in there.
     const access = createPlatformAccessHttp(
       platformUrl!,
@@ -132,6 +133,8 @@ const AREAS: { prefix: string; served: boolean }[] = [
   { prefix: '/govern/activity', served: Boolean(registryUrl) },
   // Background processes are agents-service's /v1/background.
   { prefix: '/govern/activity/background', served: Boolean(registryUrl) },
+  // Jobs are platform-service's one list (/v1/jobs).
+  { prefix: '/work/jobs', served: onPlatform },
   { prefix: '/data/tools', served: Boolean(toolsUrl) },
   { prefix: '/settings/egress', served: Boolean(toolsUrl) },
   { prefix: '/settings/security/egress', served: Boolean(toolsUrl) },
