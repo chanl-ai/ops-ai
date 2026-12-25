@@ -246,3 +246,24 @@ def test_an_attached_office_file_saved_with_a_password_says_it_needs_the_passwor
     assert BODY in _paragraph_texts(doc)
     [warning] = _not_read(doc, "terms.docx")
     assert "password" in warning, warning
+
+
+@pytest.mark.parametrize("data", [b"", b" \r\n\n  \r\n"], ids=["no bytes", "only blank lines"])
+def test_an_empty_email_file_says_it_is_empty(data: bytes) -> None:
+    doc = parse(data, filename="blank.eml")
+
+    assert [w for w in doc.warnings if "empty" in w.lower()], doc.warnings
+
+
+def test_an_email_without_a_subject_is_titled_by_its_file_name_and_invents_no_subject() -> None:
+    message = EmailMessage()
+    message["From"] = "Yard office <yard@northgate-freight.example>"
+    message["To"] = "drivers@northgate-freight.example"
+    message.set_content("Gate 2 reopens on Monday.\n")
+
+    doc = parse(message.as_bytes(), filename="gate-notice.eml")
+
+    assert doc.title == "gate-notice"
+    lines = [line for text in _paragraph_texts(doc) for line in text.splitlines()]
+    assert "Gate 2 reopens on Monday." in lines
+    assert not [line for line in lines if line.startswith("Subject:")], lines
