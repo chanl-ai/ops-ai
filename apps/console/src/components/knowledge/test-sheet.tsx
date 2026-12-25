@@ -2,26 +2,36 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Bot, Copy, FileText, FlaskConical, Loader2, Send } from 'lucide-react';
+import { AlertTriangle, Bot, ChevronDown, ChevronRight, Database, FlaskConical, Loader2, Play, Save } from 'lucide-react';
+import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 
 import { SearchTrace, stepReason } from '@/components/knowledge/search-trace';
+import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog';
+import { EmptyState } from '@/components/shared/empty-state';
+import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
+import { NumberSlider } from '@/components/shared/number-slider';
 import { Row, Rows, Section } from '@/components/shared/surface';
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { follow, isLive, keepOpen as markOpen, useKeptTurns } from '@/components/knowledge/ask-memory';
 import { documentHref } from '@/components/knowledge/document-sheet';
 import { noAnswerReason } from '@/components/knowledge/no-answer-reason';
 import { plainFailure } from '@/components/knowledge/plain-failure';
+import { KEYWORD_FLOOR_HINT } from '@/components/knowledge/retrieval-meta';
 import { sameAnswer } from '@/components/knowledge/same-answer';
-import { useAgentsCiting, useAgentTurn, useKbQuery } from '@/hooks/knowledge-queries';
+import { testOptions, type SavedFloors, type TestOptions } from '@/components/knowledge/test-options';
+import { useAgentsCiting, useAgentTurn, useKbQuery, useUpdateKb } from '@/hooks/knowledge-queries';
 import { useCanBuild } from '@/hooks/me-queries';
-import { ms, plural } from '@/lib/format';
+import { ms, pct, plural } from '@/lib/format';
 import { TRACE_WORDS } from '@/lib/knowledge-words';
 import type { AgentTestTurn } from '@/lib/types/domain';
 import type { KnowledgeBaseDetail, PlaygroundAnswer } from '@/lib/types/knowledge';
@@ -29,6 +39,9 @@ import type { KnowledgeBaseDetail, PlaygroundAnswer } from '@/lib/types/knowledg
 interface Turn {
   id: string;
   question: string;
+  /** The options this run was sent with and the floors saved then, so its summary line never reads today's settings. */
+  sent?: TestOptions;
+  saved?: SavedFloors;
   agent?: { id: string; name: string };
   search?: PlaygroundAnswer;
   searchError?: string;
@@ -39,74 +52,80 @@ interface Turn {
 /** The history-entry key the base's page reads to reopen the sheet when the person comes Back from a cited page. */
 export const REOPEN_TEST = 'kbTestOpen';
 const keepOpen = () => markOpen(REOPEN_TEST);
-const NO_AGENT = 'none';
+/** The select values that stand for no choice: no agent is search only, no collection is every collection. */
+const SEARCH_ONLY = 'none';
+const ALL = 'all';
 /** How a cited page was read, for the line under an answer: the model's pictures are marked so they are checked. */
 const readByWords = (r: string) => (r === 'model' ? 'Read by a model' : r === 'ocr' ? 'Text read from the page' : 'Text');
-const ALL = 'all';
+const SKELETON_ROWS = 3;
 
 /**
- * Test a knowledge base from any of its tabs: ask a question, optionally narrowed to one collection, and see the pieces
- * the search used with their scores, the search trace, and an agent's answer. The search comes from kb-service's query
- * route; the answer from one test turn of an agent citing this base, so what is shown is what that agent would say.
- * With nothing found, the base's own no-answer message is shown. Nothing is saved.
+ * Test a knowledge base from any of its tabs: ask a question and see what the search finds. The options start at the
+ * base's saved search; a person may narrow one run to a collection, raise a floor, or add an agent's answer, and the
+ * line under the run says what it ran with. The search comes from kb-service's query route; the answer from one test
+ * turn of an agent citing this base. Nothing is saved unless a person who may edit the base saves the raised floors.
  */
-export function TestSheet({ kb, open, onOpenChange, initial }: { kb: KnowledgeBaseDetail; open: boolean; onOpenChange: (o: boolean) => void; initial?: string }) {
+export function TestSheet({ kb, open, onOpenChange, initial, canSave = false }: { kb: KnowledgeBaseDetail; open: boolean; onOpenChange: (o: boolean) => void; initial?: string; canSave?: boolean }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full gap-0 sm:max-w-2xl" data-testid="kb-test-sheet">
         <SheetHeader className="border-b">
           <SheetTitle className="flex items-center gap-2">
-            <FlaskConical className="size-4" /> Test {kb.name}
+            <FlaskConical className="size-4 shrink-0" /> Test {kb.name}
           </SheetTitle>
-          <SheetDescription>Searches the index the same way an agent would. Nothing is saved.</SheetDescription>
+          <SheetDescription>Ask a question and see what the search finds. Nothing is saved.</SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">{open && <TestPanel kb={kb} initial={initial} />}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">{open && <TestPanel kb={kb} initial={initial} canSave={canSave} />}</div>
       </SheetContent>
     </Sheet>
   );
 }
 
-function TestPanel({ kb, initial = '' }: { kb: KnowledgeBaseDetail; initial?: string }) {
+function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; initial?: string; canSave: boolean }) {
   const query = useKbQuery(kb.id);
   const turn = useAgentTurn();
+  const update = useUpdateKb(kb.id);
   // A test turn is an agent edit at agents-service (Builder or Admin); anyone else sees the search only.
   const canTest = useCanBuild('agents');
   const agents = useAgentsCiting(kb.id, canTest);
-  const [agentId, setAgentId] = React.useState<string>(NO_AGENT);
-  const [collection, setCollection] = React.useState<string>(ALL);
+  const saved: SavedFloors = { threshold: kb.retrieval.threshold, meaningThreshold: kb.retrieval.meaningThreshold ?? 0 };
+  const form = useForm<TestOptions>({ defaultValues: testOptions.start(saved) });
+  const chosen = form.watch();
+  // A floor may only be raised for a test, so what is read from the form is never below the saved value.
+  const options: TestOptions = { ...chosen, threshold: testOptions.raised(chosen.threshold, saved.threshold), meaningThreshold: testOptions.raised(chosen.meaningThreshold, saved.meaningThreshold) };
+  React.useEffect(() => {
+    if (chosen.threshold !== options.threshold) form.setValue('threshold', options.threshold);
+    if (chosen.meaningThreshold !== options.meaningThreshold) form.setValue('meaningThreshold', options.meaningThreshold);
+  }, [form, chosen.threshold, chosen.meaningThreshold, options.threshold, options.meaningThreshold]);
   // The base's scope, or with none, the collections its sources write, both on its detail.
   const collections = kb.collections.length ? kb.collections : [...new Set(kb.attached.map((a) => a.source.collection).filter(Boolean))].sort();
   const [turns, setTurns, key] = useKeptTurns<Turn>(`kb-test-turns:${kb.id}`);
   const [input, setInput] = React.useState(initial);
-  const endRef = React.useRef<HTMLDivElement>(null);
+  const [more, setMore] = React.useState(false);
+  const [saving, setSaving] = React.useState(false);
   const citing = canTest ? (agents.data ?? []) : [];
-  React.useEffect(() => {
-    if (agentId === NO_AGENT && citing.length) setAgentId(citing[0].id);
-  }, [citing, agentId]);
-  React.useEffect(() => {
-    // From the second question on, the newest answer scrolls into view; the first leaves the form in sight.
-    if (turns.length > 1) endRef.current?.scrollIntoView({ block: 'end' });
-  }, [turns]);
+  const agent = citing.find((a) => a.id === options.agentId);
+  const changed = testOptions.changed(options, saved);
+  const changedLine = testOptions.changedLine(options, saved);
+  const settingsPatch = testOptions.settingsPatch(options, saved);
+  const nothingIndexed = testOptions.outcome({}, kb.stats.chunks) === 'nothing_indexed';
   const busy = query.isPending || turn.isPending;
   const patch = (id: string, p: Partial<Turn>) => setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, ...p } : t)));
 
   function ask(text: string) {
-    const question = text.trim();
-    if (!question || busy) return;
+    const body = testOptions.body(text, options, saved);
+    if (!body.question || busy || nothingIndexed) return;
     const id = `q_${Date.now()}`;
-    const agent = citing.find((a) => a.id === agentId);
-    setInput('');
-    setTurns((ts) => [...ts, { id, question, agent }]);
+    setInput(body.question);
+    // One run is shown at a time, with the options it was sent with.
+    setTurns(() => [{ id, question: body.question, sent: options, saved, agent }]);
     // mutateAsync, not mutate's own callbacks: those stop once the sheet closes, and the result must still reach the turn.
-    follow(key, id, query.mutateAsync({ question, ...(collection !== ALL ? { collection } : {}) })).then(
+    follow(key, id, query.mutateAsync(body)).then(
       (search) => patch(id, { search }),
-      () => {
-        patch(id, { searchError: plainFailure('The search') });
-        setInput((cur) => cur || question);
-      },
+      () => patch(id, { searchError: plainFailure('The search') }),
     );
     if (agent)
-      follow(key, `${id}:agent`, turn.mutateAsync({ agentId: agent.id, message: question })).then(
+      follow(key, `${id}:agent`, turn.mutateAsync({ agentId: agent.id, message: body.question })).then(
         (answer) => patch(id, { answer }),
         () => patch(id, { answerError: plainFailure('The agent’s answer') }),
       );
@@ -115,6 +134,101 @@ function TestPanel({ kb, initial = '' }: { kb: KnowledgeBaseDetail; initial?: st
   const LOST = 'The answer did not arrive before the page was reloaded.';
   const searchError = (t: Turn) => t.searchError ?? (!t.search && !isLive(key, t.id) ? LOST : undefined);
   const answerError = (t: Turn) => t.answerError ?? (t.agent && !t.answer && !isLive(key, `${t.id}:agent`) ? LOST : undefined);
+  const shown = turns.at(-1);
+
+  if (nothingIndexed)
+    return (
+      <div className="flex min-w-0 flex-col gap-4" data-testid="kb-playground">
+        <FormField id="pg-question" label="Question" hint="Asking is off until at least one document has been read.">
+          <Input id="pg-question" disabled placeholder="e.g. how long does a refund take?" />
+        </FormField>
+        <LoadingButton type="button" disabled className="self-start" data-testid="pg-ask">
+          <Play className="size-4" /> Run
+        </LoadingButton>
+        <div className="rounded-lg border border-dashed" data-testid="pg-nothing-indexed">
+          <EmptyState
+            icon={Database}
+            title="Nothing to search yet"
+            description={`No document of ${kb.name} has been read. Sync a source, or add documents, on its Sources tab.`}
+            action={{ label: 'Open Sources', href: `/data/knowledge/${kb.id}?tab=sources` }}
+          />
+        </div>
+      </div>
+    );
+
+  const search = (t: Turn) => {
+    const error = searchError(t);
+    if (testOptions.outcome({ failed: !!error }, kb.stats.chunks) === 'error')
+      return (
+        <Alert variant="destructive" data-testid="pg-search-failed">
+          <AlertTitle>The search did not finish</AlertTitle>
+          <AlertDescription className="flex flex-col items-start gap-2">
+            <p>{error === LOST ? LOST : 'No answer came back.'} Your question and options are kept.</p>
+            <Button size="sm" variant="outline" disabled={busy} data-testid="pg-try-again" onClick={() => ask(t.question)}>
+              Try again
+            </Button>
+          </AlertDescription>
+        </Alert>
+      );
+    if (!t.search)
+      return (
+        <>
+          <Working>Searching {kb.name}…</Working>
+          <Section title={TRACE_WORDS.passagesHeading} flush>
+            <div className="flex flex-col divide-y" aria-busy="true" aria-label="Loading passages">
+              {Array.from({ length: SKELETON_ROWS }, (_, i) => (
+                <div key={i} className="flex items-center gap-3 p-3">
+                  <Skeleton className="size-6 rounded-full" />
+                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <Skeleton className="h-3.5 w-56 max-w-full" />
+                    <Skeleton className="h-3 w-full" />
+                  </div>
+                  <Skeleton className="h-6 w-12" />
+                </div>
+              ))}
+            </div>
+          </Section>
+        </>
+      );
+    const r = t.search;
+    const sent = t.sent ?? testOptions.start(t.saved ?? saved);
+    const lanes = r.lanes ?? { ran: [], skipped: [] };
+    const answered = !r.noAnswer && r.shape === 'answer_with_citations' && !r.answerSkipped;
+    const ranWith = testOptions.ranWith(sent, t.saved ?? saved, { ran: lanes.ran, rerank: !!r.rerank?.ran, answer: answered });
+    return (
+      <>
+        {r.noAnswer && (
+          <Section title="Answer" description={noAnswerReason(r.chunks?.length ?? 0)}>
+            <p className="text-sm" data-testid="pg-no-answer">
+              {r.answer}
+            </p>
+          </Section>
+        )}
+        {/* When the agent said the same as the base, the base's copy is left out so one answer is not read twice. */}
+        {answered && !sameAnswer(t.answer?.reply, r.answer) && <WrittenAnswer result={r} />}
+        {!r.noAnswer && r.answerSkipped && (
+          <Alert data-testid="pg-answer-skipped">
+            <AlertDescription>No answer was written, so the passages are shown: {stepReason(r.answerSkipped)}.</AlertDescription>
+          </Alert>
+        )}
+        <PiecesUsed result={r} sent={sent} />
+        <p role="status" className="text-xs text-muted-foreground" data-testid="pg-summary">
+          {testOptions.summary(r.chunks?.length ?? 0, r.retrievalMs + (answered ? r.synthesisMs : 0), ranWith)}
+          {testOptions.meaningDown(lanes) && (
+            <span className="text-warning-text" data-testid="pg-meaning-down">
+              {' '}
+              <AlertTriangle className="inline size-3.5" aria-hidden /> Meaning search was down, so only keywords ran.
+            </span>
+          )}
+        </p>
+        <Section title="Search trace" description="What the search did, before any agent reads it" flush>
+          <div className="p-3">
+            <SearchTrace result={r} settings={kb.retrieval} />
+          </div>
+        </Section>
+      </>
+    );
+  };
 
   return (
     <div className="flex min-w-0 flex-col gap-4" data-testid="kb-playground">
@@ -125,71 +239,101 @@ function TestPanel({ kb, initial = '' }: { kb: KnowledgeBaseDetail; initial?: st
           ask(input);
         }}
       >
-        <div className="flex flex-col gap-1">
-          <label htmlFor="pg-question" className="text-xs text-muted-foreground">
-            Question
-          </label>
-          <Input id="pg-question" value={input} onChange={(e) => setInput(e.target.value)} placeholder="e.g. how long do I have to dispute a card charge?" />
-        </div>
-        {canTest && (
-        <div className="flex flex-col gap-1">
-          <label htmlFor="pg-agent" className="text-xs text-muted-foreground">
-            As agent
-          </label>
-          <Select value={agentId} onValueChange={setAgentId} disabled={!citing.length}>
-            <SelectTrigger id="pg-agent" className="w-56" data-testid="pg-agent">
-              <SelectValue placeholder={agents.isPending ? 'Loading agents…' : 'No agent cites it'} />
-            </SelectTrigger>
-            <SelectContent>
-              {citing.map((a) => (
-                <SelectItem key={a.id} value={a.id}>
-                  {a.name}
-                </SelectItem>
-              ))}
-              {!citing.length && (
-                <SelectItem value={NO_AGENT} disabled>
-                  No agent cites this base
-                </SelectItem>
-              )}
-            </SelectContent>
-          </Select>
-        </div>
-        )}
-        <div className="flex flex-col gap-1">
-          <label htmlFor="pg-collection" className="text-xs text-muted-foreground">
-            Collection
-          </label>
-          <Select value={collection} onValueChange={setCollection}>
-            <SelectTrigger id="pg-collection" className="w-56" data-testid="pg-collection">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>All collections</SelectItem>
-              {collections.map((c) => (
-                <SelectItem key={c} value={c}>
-                  {c}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <LoadingButton type="submit" disabled={!input.trim()} isLoading={busy} loadingText="Asking…" data-testid="pg-ask">
-          <Send className="size-4" /> Ask
+        <FormField id="pg-question" label="Question">
+          <Input id="pg-question" value={input} onChange={(e) => setInput(e.target.value)} placeholder="e.g. how long does a refund take?" />
+        </FormField>
+        <LoadingButton type="submit" className="self-start" disabled={!input.trim()} isLoading={busy} loadingText="Running…" data-testid="pg-ask">
+          <Play className="size-4" /> Run
         </LoadingButton>
       </form>
-      {agents.isError && <p className="text-xs text-destructive-text">Couldn’t list the agents citing this base: {agents.error.message}</p>}
-      {!canTest && <p className="text-xs text-muted-foreground">An agent’s answer needs a Builder or Admin of this team to run its test turn, so only the search is shown.</p>}
-      {canTest && !agents.isPending && !agents.isError && !citing.length && (
-        <p className="text-xs text-muted-foreground">
-          No agent in this team cites {kb.name}, so only the search is shown. Give an agent this knowledge base on its page under{' '}
-          <Link href="/build/agents" className="underline underline-offset-4">
-            Agents
-          </Link>{' '}
-          to see its answer here.
-        </p>
+
+      {changedLine && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border bg-muted/40 px-3 py-2 text-xs" data-testid="pg-changed-line">
+          <span>{changedLine}</span>
+          <Button type="button" variant="link" size="sm" data-testid="pg-reset" onClick={() => form.reset(testOptions.reset(options, saved))}>
+            Reset
+          </Button>
+          {canSave && settingsPatch && (
+            <Button type="button" variant="outline" size="sm" className="ml-auto" data-testid="pg-save" onClick={() => setSaving(true)}>
+              <Save className="size-3.5" /> Save as this base’s settings
+            </Button>
+          )}
+        </div>
       )}
 
-      {turns.length === 0 && kb.suggestedQuestions.length > 0 && (
+      <Collapsible open={more} onOpenChange={setMore}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <CollapsibleTrigger className="flex items-center gap-1 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" data-testid="pg-more">
+            {more ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
+            More options
+          </CollapsibleTrigger>
+          <span className="text-xs text-muted-foreground" data-testid="pg-more-hint">
+            {testOptions.moreHint(options, saved, agent?.name)}
+          </span>
+        </div>
+        <CollapsibleContent className="mt-3 flex flex-col gap-4 rounded-md border p-3">
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1">
+              {changed.threshold && <ChangedMark testId="pg-changed-threshold" />}
+              <NumberSlider control={form.control} name="threshold" id="pg-keyword-floor" label="Keyword floor" hint={`${KEYWORD_FLOOR_HINT} A test can only raise it from the saved ${pct(saved.threshold)}.`} />
+            </div>
+            <div className="flex flex-col gap-1">
+              {changed.meaningThreshold && <ChangedMark testId="pg-changed-meaning" />}
+              <NumberSlider control={form.control} name="meaningThreshold" id="pg-meaning-floor" label="Meaning floor" hint={`How close in meaning a passage must be. A test can only raise it from the saved ${pct(saved.meaningThreshold)}.`} />
+            </div>
+          </div>
+          <div className="flex flex-col gap-3">
+            <p className="text-xs text-muted-foreground">Narrowing only reduces the search to part of what you may read. It is for this test and is never saved with the settings.</p>
+            <FormField id="pg-collection" label="Collection">
+              <Select value={options.collection ?? ALL} onValueChange={(v) => form.setValue('collection', v === ALL ? null : v)}>
+                <SelectTrigger id="pg-collection" className="w-56" data-testid="pg-collection">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>All collections</SelectItem>
+                  {collections.map((c) => (
+                    <SelectItem key={c} value={c}>
+                      {c}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FormField>
+          </div>
+          {canTest ? (
+            <FormField
+              id="pg-agent"
+              label="Answer from an agent"
+              hint={
+                agents.isError
+                  ? undefined
+                  : !agents.isPending && !citing.length
+                    ? <>No agent in this team uses {kb.name}. Give an agent this knowledge base on its page under <Link href="/build/agents" className="underline underline-offset-4">Agents</Link> to see its answer here.</>
+                    : 'Search only runs no agent. Choosing an agent adds an Agent’s answer tab beside Search.'
+              }
+              error={agents.isError ? `Couldn’t list the agents that use this base: ${agents.error.message}` : undefined}
+            >
+              <Select value={agent?.id ?? SEARCH_ONLY} onValueChange={(v) => form.setValue('agentId', v === SEARCH_ONLY ? null : v)} disabled={!citing.length}>
+                <SelectTrigger id="pg-agent" className="w-56" data-testid="pg-agent">
+                  <SelectValue placeholder={agents.isPending ? 'Loading agents…' : 'Search only'} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={SEARCH_ONLY}>Search only</SelectItem>
+                  {citing.map((a) => (
+                    <SelectItem key={a.id} value={a.id}>
+                      {a.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FormField>
+          ) : (
+            <p className="text-xs text-muted-foreground">An agent’s answer needs a builder or admin of this team to run it, so a test shows the search only.</p>
+          )}
+        </CollapsibleContent>
+      </Collapsible>
+
+      {!shown && kb.suggestedQuestions.length > 0 && (
         <div className="rounded-lg border border-dashed p-6">
           <p className="mb-3 text-sm font-medium">Try a question agents ask this knowledge base</p>
           <div className="flex flex-wrap gap-2">
@@ -202,59 +346,71 @@ function TestPanel({ kb, initial = '' }: { kb: KnowledgeBaseDetail; initial?: st
         </div>
       )}
 
-      {turns.map((t) => (
-        <div key={t.id} className="flex flex-col gap-3" data-testid="pg-turn">
-          <p className="text-sm font-medium">{t.question}</p>
-          {t.agent && (
-            <Section title={`Answer · from ${t.agent.name}`} description={t.answer ? `${t.answer.citations.length ? `${plural(t.answer.citations.length, 'citation')} · ` : ''}${ms(t.answer.tookMs)}` : undefined}>
-              {answerError(t) ? (
-                <p className="text-sm text-destructive-text">{answerError(t)}</p>
-              ) : !t.answer ? (
-                <Working>{t.agent.name} is answering…</Working>
-              ) : (
-                <AgentAnswer answer={t.answer} />
-              )}
-            </Section>
-          )}
-          {searchError(t) ? (
-            <Alert variant="destructive" data-testid="pg-search-failed">
-              <AlertDescription className="flex flex-col items-start gap-2">
-                {searchError(t)}
-                <Button size="sm" variant="outline" disabled={busy} data-testid="pg-try-again" onClick={() => ask(t.question)}>
-                  Try again
-                </Button>
-              </AlertDescription>
-            </Alert>
-          ) : !t.search ? (
-            <Working>Searching {kb.name}…</Working>
-          ) : (
-            <>
-              {t.search.noAnswer && (
-                <Section title="Answer" description={noAnswerReason(t.search.chunks?.length ?? 0)}>
-                  <p className="text-sm" data-testid="pg-no-answer">
-                    {t.search.answer}
-                  </p>
+      {shown && (
+        <div className="flex flex-col gap-3" data-testid="pg-turn">
+          <p className="text-sm font-medium">{shown.question}</p>
+          {shown.agent ? (
+            <Tabs defaultValue="search" className="gap-3">
+              <TabsList>
+                <TabsTrigger value="search" data-testid="pg-tab-search">
+                  Search
+                </TabsTrigger>
+                <TabsTrigger value="agent" data-testid="pg-tab-agent">
+                  Agent’s answer
+                </TabsTrigger>
+              </TabsList>
+              <TabsContent value="search" className="flex flex-col gap-3">
+                {search(shown)}
+              </TabsContent>
+              <TabsContent value="agent" className="flex flex-col gap-3">
+                <Section title={`Answer from ${shown.agent.name}`}>
+                  {answerError(shown) ? (
+                    <p className="text-sm text-destructive-text">{answerError(shown)}</p>
+                  ) : !shown.answer ? (
+                    <Working>{shown.agent.name} is answering…</Working>
+                  ) : (
+                    <AgentAnswer answer={shown.answer} />
+                  )}
                 </Section>
-              )}
-              {/* When the agent said the same as the base, the base's copy is left out so one answer is not read twice. */}
-              {!t.search.noAnswer && t.search.shape === 'answer_with_citations' && !sameAnswer(t.answer?.reply, t.search.answer) && <WrittenAnswer result={t.search} />}
-              {!t.search.noAnswer && t.search.answerSkipped && (
-                <Alert data-testid="pg-answer-skipped">
-                  <AlertDescription>No answer was written, so the passages are shown: {stepReason(t.search.answerSkipped)}.</AlertDescription>
-                </Alert>
-              )}
-              <PiecesUsed result={t.search} />
-              <Section title="Search trace" description="What the search did, before any agent reads it" flush>
-                <div className="p-3">
-                  <SearchTrace result={t.search} settings={kb.retrieval} />
-                </div>
-              </Section>
-            </>
+                {shown.answer && (
+                  <p role="status" className="text-xs text-muted-foreground" data-testid="pg-agent-summary">
+                    {plural(shown.answer.citations.length, 'citation')} · {ms(shown.answer.tookMs)}
+                  </p>
+                )}
+              </TabsContent>
+            </Tabs>
+          ) : (
+            search(shown)
           )}
         </div>
-      ))}
-      <div ref={endRef} />
+      )}
+
+      <ConfirmActionDialog
+        open={saving}
+        onOpenChange={setSaving}
+        title={`Save as ${kb.name}’s settings?`}
+        consequence="Every agent and every search that uses this base follows them from the next question."
+        details={testOptions.saveDetails(options, saved)}
+        runsNow
+        note={testOptions.notSaved(options) ?? 'Only the floors below are saved.'}
+        confirmLabel="Save settings"
+        isPending={update.isPending}
+        onConfirm={async () => {
+          if (!settingsPatch) return;
+          await update.mutateAsync(settingsPatch);
+          toast.success(`Saved as ${kb.name}’s settings`);
+        }}
+      />
     </div>
+  );
+}
+
+/** Beside an option that differs from the saved search for this test. */
+function ChangedMark({ testId }: { testId: string }) {
+  return (
+    <Badge variant="secondary" className="h-5 w-fit px-1.5" data-testid={testId}>
+      changed
+    </Badge>
   );
 }
 
@@ -351,10 +507,10 @@ function AgentAnswer({ answer: a }: { answer: AgentTestTurn }) {
 }
 
 /**
- * The pieces the search returned, best first, each with its document, place and score; Copy as JSON gives them all. The
+ * The pieces the search returned, best first, each with its document, place and score. The
  * score shown is the piece's best lane score (0 to 1), since the fused rank score is only for ordering.
  */
-function PiecesUsed({ result }: { result: PlaygroundAnswer }) {
+function PiecesUsed({ result, sent }: { result: PlaygroundAnswer; sent: TestOptions }) {
   const pieces = result.chunks ?? [];
   const best = (n: number, fallback: number) => {
     const lanes = Object.values(result.passages?.[n]?.lanes ?? {});
@@ -364,29 +520,19 @@ function PiecesUsed({ result }: { result: PlaygroundAnswer }) {
   return (
     <Section
       title={TRACE_WORDS.passagesHeading}
-      description={`${plural(pieces.length, 'passage')}${lanes} · ${ms(result.retrievalMs)}`}
+      description={pieces.length ? `Best first${lanes}` : undefined}
       flush
-      actions={
-        pieces.length > 0 && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void navigator.clipboard.writeText(JSON.stringify(pieces, null, 2)).then(() => toast.success('Copied the passages as JSON'))}
-            data-testid="pg-copy-json"
-          >
-            <Copy className="size-3.5" /> Copy as JSON
-          </Button>
-        )
-      }
     >
       {pieces.length === 0 ? (
-        <p className="p-4 text-sm text-muted-foreground">Nothing matched the question closely enough. Add documents that cover it, or let weaker matches through in Settings.</p>
+        <p className="p-4 text-sm text-muted-foreground" data-testid="pg-no-passages">
+          No passage{sent.collection ? ` in collection ${sent.collection}` : ''} passed the keyword floor or the meaning floor. Add documents that cover the question, or search with lower floors in Settings.
+        </p>
       ) : (
         <Rows testId="pg-pieces">
           {pieces.map((c, n) => (
             <Row
               key={c.chunkId}
-              leading={<FileText className="size-4 text-muted-foreground" />}
+              leading={<span className="flex size-6 items-center justify-center rounded-full bg-muted text-xs tabular-nums" aria-hidden>{n + 1}</span>}
               title={
                 <Link href={documentHref(c.documentId)} onClick={keepOpen} className="underline underline-offset-4" data-testid="pg-piece-link">
                   {c.documentTitle} <span className="text-muted-foreground">· {c.version}{c.location ? ` · ${c.location}` : ''}{c.readBy && c.readBy !== 'text' ? ` · ${readByWords(c.readBy)}` : ''}</span>

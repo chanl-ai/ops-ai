@@ -60,7 +60,7 @@ await withUiStack(
       await page.getByTestId('pg-ask').click();
       const askLabel = (await page.getByTestId('pg-ask').innerText().catch(() => '')).trim();
       const status = (await page.getByRole('status').first().innerText({ timeout: 1500 }).catch(() => '')).trim();
-      check('7b while it asks, the Ask button says so and the answer area shows a status', /^Asking/.test(askLabel) && /Searching/.test(status), { askLabel, status });
+      check('7b while it runs, the Run button says so and the answer area shows a status', /^Running/.test(askLabel) && /Searching/.test(status), { askLabel, status });
       await page.unroute(slow);
       const rerank = page.getByTestId('search-rerank').first();
       await rerank.waitFor({ timeout: 60_000 });

@@ -167,7 +167,7 @@ export default function KnowledgeBasePage() {
           {tab === 'settings' && <KbSettingsTab kb={kb} />}
           </BuilderFieldset>
           {(tab === 'documents' || tab === 'playground') && <KbDocumentsTab kb={kb} canBuild={canBuild} />}
-          <TestSheet kb={kb} open={testing} onOpenChange={setTesting} />
+          <TestSheet kb={kb} open={testing} onOpenChange={setTesting} canSave={canBuild} />
           {tab === 'changes' && <KnowledgeChangesQueue kb={kb} />}
 
           <DeleteDialog

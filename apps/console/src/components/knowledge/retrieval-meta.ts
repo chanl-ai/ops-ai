@@ -52,4 +52,4 @@ export const OUTCOME_LABEL: Record<CandidateOutcome, string> = {
 
 /** The keyword floor's two rules, said wherever the floor is set: the share it asks for, and the two shared words a
  * passage needs whatever the share (kb-service, store/fulltext.py: MIN_SHARED_TERMS). */
-export const KEYWORD_FLOOR_HINT = 'Share of the question’s words a passage must hold. It must also share at least two words when the question has two or more.';
+export const KEYWORD_FLOOR_HINT = 'Share of the question’s words a passage must hold. A passage also needs two words in common, and at most six of the question’s words are counted.';
