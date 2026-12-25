@@ -115,7 +115,7 @@ def test_every_run_of_the_documents_suite_installs_its_reading_tools_the_same_wa
     """verify-full ran `make verify` without pandoc and Tesseract, so 21 documents-service tests failed every night and
     on every release tag."""
     full = yaml.safe_load((ROOT / ".github/workflows/verify-full.yml").read_text())
-    for name, job in (("verify-full", full["jobs"]["verify"]), ("ci service", CI["jobs"]["service"])):
+    for name, job in (("verify-full", full["jobs"]["part"]), ("ci service", CI["jobs"]["service"])):
         setup = next(s for s in job["steps"] if s.get("uses") == "./.github/actions/setup")
         asked = str(setup.get("with", {}).get("document_tools", "false"))
         assert asked == "true" or "documents-service" in asked, f"job {name} installs no reading tools: {asked}"
