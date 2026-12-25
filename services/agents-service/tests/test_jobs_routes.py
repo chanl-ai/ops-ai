@@ -1,7 +1,8 @@
 """Workflow runs as jobs (`/v1/jobs`), by failure mode: try again on a failed run starts it over or is refused; an API
 key scoped to one workflow lists another workflow's runs; a person of another team lists, opens or tries again this
 team's run; a failed run's job shows the raw error text; a run that waits for a person reads as work in progress; a
-member of one team lists every team's runs."""
+member of one team lists every team's runs; a failed run's job shows what the failing system answered, kept beside the
+run's code; a run failed with a code that has no sentence shows the stored code, which may be raw text."""
 
 from __future__ import annotations
 
@@ -11,7 +12,9 @@ import sqlalchemy as sa
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_contracts.errors import CODES
 from ops_engine.store.tables import engine_runs, engine_steps, engine_work
+from ops_service_kit.jobs import UNKNOWN_ERROR_MESSAGE
 from tests.api.test_action_roles import OUTSIDER, live_run, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.api.test_background import account_admin
 from tests.api.test_run_redrive import ended
@@ -132,6 +135,56 @@ async def test_a_failed_run_shows_its_code_and_none_of_its_error_text(stack: Sta
     many = await c.get("/v1/jobs", headers=BUILDER)
     for part in ("ConnectionError", "core.bank.test", "4471-9902", "<html>"):
         assert part not in one.text and part not in many.text, part
+
+
+async def test_a_failed_run_shows_nothing_kept_beside_its_code(stack: Stack) -> None:  # noqa: F811
+    # The run's failure record keeps what the failing system said for the builder, next to the code.
+    c, engine = stack
+    await unowned_live(engine, "refunds", by="seed")
+    run_id = await ended(c, engine, 1, "failed", "tool_failed")
+    failure = {
+        "kind": "upstream",
+        "code": "tool_failed",
+        "message": RAW,
+        "userMessage": "Traceback: psycopg.OperationalError at db-7.internal",
+        "retryable": False,
+        "step": {"id": "fields", "name": "POST https://ledger.bank.test/v2 as svc_refunds"},
+        "traceId": "trace_9f31c2",
+        "details": {"body": "<soap:Fault>IBAN GB29NWBK60161331926819</soap:Fault>"},
+    }
+    async with engine.begin() as conn:
+        await conn.execute(engine_runs.update().where(engine_runs.c.id == run_id).values(error=RAW, failure=failure))
+    one = await c.get(f"/v1/jobs/{job(run_id)}", headers=BUILDER)
+    many = await c.get("/v1/jobs", headers=BUILDER)
+    assert (one.status_code, many.status_code) == (200, 200), (one.text, many.text)
+    fixed = {"code": "tool_failed", "message": CODES["tool_failed"].user_message}
+    assert one.json()["data"]["error"] == fixed, one.text
+    assert [j["error"] for j in many.json()["data"]["data"]] == [fixed], many.text
+    kept = ("ConnectionError", "core.bank.test", "4471-9902", "<html>", "Traceback", "psycopg", "db-7.internal")
+    for part in (*kept, "ledger.bank.test", "svc_refunds", "trace_9f31c2", "soap:Fault", "GB29NWBK60161331926819"):
+        assert part not in one.text and part not in many.text, part
+
+
+async def test_a_failure_code_with_no_sentence_reads_unknown_and_is_not_sent(stack: Stack) -> None:  # noqa: F811
+    # A code written before the error model, or by a newer engine, may be an exception's own text.
+    c, engine = stack
+    await unowned_live(engine, "refunds", by="seed")
+    made_up = await ended(c, engine, 1, "failed", "zz_new_failure")
+    raw_text = await ended(c, engine, 2, "failed", "KeyError: 'iban' in row 4471-9902 of core.bank.test")
+    many = await c.get("/v1/jobs", headers=BUILDER)
+    assert many.status_code == 200, many.text
+    unknown = {"code": "unknown", "message": UNKNOWN_ERROR_MESSAGE}
+    assert {j["id"]: j["error"] for j in many.json()["data"]["data"]} == {
+        job(made_up): unknown,
+        job(raw_text): unknown,
+    }, many.text
+    replies = [many.text]
+    for run_id in (made_up, raw_text):
+        one = await c.get(f"/v1/jobs/{job(run_id)}", headers=BUILDER)
+        assert (one.status_code, one.json()["data"]["error"]) == (200, unknown), one.text
+        replies.append(one.text)
+    for part in ("zz_new_failure", "KeyError", "iban", "4471-9902", "core.bank.test"):
+        assert not any(part in reply for reply in replies), part
 
 
 async def test_a_run_waiting_for_a_person_says_so(stack: Stack) -> None:  # noqa: F811
