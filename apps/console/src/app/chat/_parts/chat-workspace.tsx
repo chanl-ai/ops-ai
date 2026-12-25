@@ -33,6 +33,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   type LiveTurn,
   useChatAgents,
@@ -57,12 +58,12 @@ import { SOMEONE_ELSES } from '@/lib/api';
 import type { ChatAgent, ChatAttachment, ChatMessage, ChatThread, ChatThreadPatch, ChatThreadRow, MessageFeedback, SendInput, WidgetAction } from '@/lib/types/chat';
 import type { RetrievalTrace } from '@/lib/types/knowledge-retrieval';
 
-import { chatListPlace } from './chat-list';
+import { chatOwnsHeader } from './chat-list';
 
 export function ChatWorkspace({ threadId }: { threadId?: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const chatBar = chatListPlace(useFlagState('area_tabs'), usePathname()) === 'column';
+  const chatBar = chatOwnsHeader(useFlagState('area_tabs'), usePathname());
   const shell = chatBar ? <HeaderActions compact /> : undefined;
   const me = useCurrentPerson().name || undefined;
   const thread = useChatThread(threadId);
@@ -258,6 +259,9 @@ function ThreadView({
   const phone = useIsMobile();
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [knowledgeOpen, setKnowledgeOpen] = React.useState(false);
+  // The menu item that opened these is gone by the time they close, so focus would fall to the page.
+  const actionsButton = React.useRef<HTMLButtonElement>(null);
+  const focusActions = () => actionsButton.current?.focus();
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
   const pausedOnBudget = lastAssistant?.budget?.state === 'waiting';
   // Replies name their agent once the conversation has had more than one (a handover).
@@ -316,19 +320,29 @@ function ThreadView({
                 <>
                   {owner && !t.archived && <ThreadSettingsButton threadId={t.id} />}
                   {owner && (
-                    <Button variant="ghost" size="sm" onClick={() => setMemoryOpen(true)} data-testid="memory-button">
-                      <Brain className="size-4" /> <span className="sr-only @min-[1000px]/chat-bar:not-sr-only">Memory</span>
-                    </Button>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button variant="ghost" size="sm" onClick={() => setMemoryOpen(true)} data-testid="memory-button">
+                          <Brain className="size-4" /> <span className="sr-only @min-[1000px]/chat-bar:not-sr-only">Memory</span>
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>Memory</TooltipContent>
+                    </Tooltip>
                   )}
-                  <Button variant="outline" size="sm" onClick={share}>
-                    <Link2 className="size-4" /> <span className="sr-only @min-[1000px]/chat-bar:not-sr-only">Share</span>
-                  </Button>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button variant="outline" size="sm" onClick={share}>
+                        <Link2 className="size-4" /> <span className="sr-only @min-[1000px]/chat-bar:not-sr-only">Share</span>
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Share</TooltipContent>
+                  </Tooltip>
                 </>
               )}
               {(owner || phone) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" className="size-8" aria-label="Chat actions">
+                    <Button ref={actionsButton} variant="ghost" size="icon" className="size-8" aria-label="Chat actions">
                       <MoreHorizontal className="size-4" />
                     </Button>
                   </DropdownMenuTrigger>
@@ -431,10 +445,24 @@ function ThreadView({
           </>
         )}
       </ChatBar>
-      {t && owner && <MemorySheet agentId={t.agentId} agentName={t.agentName} open={memoryOpen} onOpenChange={setMemoryOpen} />}
-      {t && settingsOpen && <ThreadSettingsSheet threadId={t.id} open={settingsOpen} onOpenChange={setSettingsOpen} />}
+      {t && owner && <MemorySheet agentId={t.agentId} agentName={t.agentName} open={memoryOpen} onOpenChange={setMemoryOpen} onClosedFocus={phone ? focusActions : undefined} />}
+      {t && phone && <ThreadSettingsSheet threadId={t.id} open={settingsOpen} onOpenChange={setSettingsOpen} onClosedFocus={focusActions} />}
       {t && (
-        <DialogShell open={knowledgeOpen} onOpenChange={setKnowledgeOpen} size="sm" title="Knowledge" description={within && agent ? `${agent.name} can answer from` : 'Answer from these knowledge bases'}>
+        <DialogShell
+          open={knowledgeOpen}
+          onOpenChange={setKnowledgeOpen}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            focusActions();
+          }}
+          size="sm" title="Knowledge"
+          description={within && agent ? `${agent.name} can answer from` : 'Answer from these knowledge bases'}
+        >
+          {t.kbIds.length > 0 && (
+            <div className="mb-3">
+              <KbChips kbs={kbs} value={t.kbIds} onChange={changeKnowledge} picker={false} />
+            </div>
+          )}
           <KbMenu within={within} agentName={agent?.name} value={t.kbIds} onChange={changeKnowledge} />
         </DialogShell>
       )}
@@ -468,7 +496,7 @@ function ThreadView({
       )}
 
       {t && (
-        <div className="mx-auto w-full max-w-3xl p-3">
+        <div className="mx-auto w-full max-w-3xl p-3 pb-2">
           {t.startAgentId && (
             <Alert className="mb-2" data-testid="handover-notice">
               <Bot className="size-4" />
@@ -484,6 +512,7 @@ function ThreadView({
             </Alert>
           )}
           <Composer
+            compact
             draftKey={t.id}
             placeholder={`Message ${t.agentName}… Type / for a skill or @ to hand the chat to another agent.`}
             mentionExcept={t.agentId}
