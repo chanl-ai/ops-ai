@@ -37,6 +37,9 @@ PAGES_FIRST = (
     "application/vnd.oasis.opendocument.text",
     "application/rtf", "text/rtf", "text/html",
 )  # fmt: skip
+# Drawn for the viewer only: a knowledge read reads these from their own content, which names a workbook's sheets and
+# marks a web page's furniture and main content. A drawing keeps neither.
+OWN_CONTENT = ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "text/html")
 PURPOSE = "knowledge_rendition"
 # The words of a paragraph matched against a drawn page's text to find the page it is on.
 MATCH_CHARS = 60

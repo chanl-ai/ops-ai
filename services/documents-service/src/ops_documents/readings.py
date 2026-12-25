@@ -40,6 +40,7 @@ from ops_documents.picture_reading import (
 )
 from ops_documents.renditions import (
     DRAWN,
+    OWN_CONTENT,
     PAGES_FIRST,
     ConverterBusy,
     Renditions,
@@ -1014,12 +1015,15 @@ class Readings:
     ) -> tuple[FileInfo, bytes]:
         """An OpenDocument, RTF, HTML or spreadsheet file (PAGES_FIRST, not DRAWN) on a drawn key, read as the PDF it
         is drawn into: these have no page layout of their own to map, so the PDF is read as an uploaded PDF is. The
-        file itself when it cannot be drawn, read from its text as before."""
+        file itself when it cannot be drawn, read from its text as before. An OWN_CONTENT file is drawn for the viewer
+        and read as itself."""
         if self.renditions is None or file.mime not in PAGES_FIRST or file.mime in DRAWN:
             return file, data
         pdf = await self._drawing(who, row, file, data, held=held)
         if pdf is None or await asyncio.to_thread(page_texts, pdf) is None:
             await self.store.set_rendition(row, None, held=held)
+            return file, data
+        if file.mime in OWN_CONTENT:
             return file, data
         stem = file.name.rsplit(".", 1)[0] or "document"
         return file.model_copy(update={"mime": "application/pdf", "name": f"{stem}.pdf"}), pdf
@@ -1062,7 +1066,7 @@ class Readings:
             return
         level = stricter(level, file.sensitivity)
         mime = FileFacts.model_validate(row.facts).mime_type
-        if row.rendition_id and self.renditions is not None:
+        if row.rendition_id and self.renditions is not None and mime not in OWN_CONTENT:
             # A drawn file's pages are drawn from its PDF, as the first reading drew them.
             data = await self.renditions.read(who, row.rendition_id)
             if data is None:
