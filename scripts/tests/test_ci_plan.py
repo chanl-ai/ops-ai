@@ -541,6 +541,7 @@ def test_a_pull_request_that_changes_what_a_script_test_reads_runs_the_script_te
         "config/review-levels.txt",
         "config/docs-public-paths.txt",
         "config/ci-cache-settings.json",
+        "deploy/database/mssql_local.sh",
     ):
         p = plan(tmp_path, changed, event="pull_request")
         assert _runs("script-tests", p), (changed, p)
