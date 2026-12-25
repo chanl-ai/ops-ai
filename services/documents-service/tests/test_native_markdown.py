@@ -3,11 +3,13 @@
 # pyright: reportUnknownMemberType=false, reportUnknownVariableType=false, reportAttributeAccessIssue=false, reportOptionalMemberAccess=false, reportArgumentType=false
 """Native files as the Markdown an extraction reads (ops_documents.markdown.native), by failure mode: a slide's table
 or chart is left out of a deck's Markdown, its notes land under another slide, or a slide holding only a picture
-vanishes so the slides after it are numbered wrongly."""
+vanishes so the slides after it are numbered wrongly; an email loses its headers, its body or an attachment's rows, or
+an attached RTF or OpenDocument file, which the converter reads on its own, is left unread inside an email."""
 
 from __future__ import annotations
 
 import io
+from email.message import EmailMessage
 
 from PIL import Image
 from pptx import Presentation
@@ -15,7 +17,9 @@ from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import XL_CHART_TYPE
 from pptx.util import Inches
 
-from ops_documents.markdown import native
+from ops_documents.markdown import mail, native
+
+from .test_vision_reader import need
 
 DECK_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 VOLUMES = [["Quarter", "Outpatient visits"], ["Q1", "4,180"], ["Q2", "4,905"]]
@@ -63,3 +67,58 @@ def test_a_decks_table_chart_and_notes_reach_the_readers() -> None:
     wanted = [cell for row in VOLUMES for cell in row] + ["Booked", "Attended", "5120", NOTES]
     missing = [text for text in wanted if text not in second]
     assert not missing, (missing, second)
+
+
+SLOTS_CSV = b"Dock,Window,Carrier\nD4,06:00-08:00,Harbour Line\nD7,09:30-11:00,Ridgeway Haulage\n"
+COVER_RTF = rb"{\rtf1\ansi Hello rate 4.5}"
+
+
+def _email() -> EmailMessage:
+    message = EmailMessage()
+    message["From"] = "Dispatch <dispatch@northgate-freight.example>"
+    message["To"] = "receiving@alder-foods.example"
+    message["Date"] = "Mon, 03 Aug 2026 07:45:00 +0000"
+    message["Subject"] = "Delivery slots for week 32"
+    message.set_content("Trailers arriving outside their window wait at gate 2.\n")
+    return message
+
+
+def test_an_emails_headers_body_and_attachment_rows_reach_the_readers() -> None:
+    message = _email()
+    message.add_attachment(SLOTS_CSV, maintype="text", subtype="csv", filename="slots.csv")
+
+    markdown = mail(message.as_bytes())
+
+    start = "<!-- region: attachment slots.csv -->"
+    assert start in markdown, markdown
+    letter, attached = markdown[: markdown.index(start)], markdown[markdown.index(start) :]
+    wanted = [
+        "From: Dispatch <dispatch@northgate-freight.example>",
+        "Date: Mon, 03 Aug 2026 07:45:00 +0000",
+        "Subject: Delivery slots for week 32",
+        "Trailers arriving outside their window wait at gate 2.",
+    ]
+    assert not [line for line in wanted if line not in letter.splitlines()], letter
+    assert "| Dock | Window | Carrier |" in attached and "| D7 | 09:30-11:00 | Ridgeway Haulage |" in attached, attached
+
+
+def test_an_rtf_file_attached_to_an_email_is_read_and_not_left_out() -> None:
+    need("pandoc")
+    message = _email()
+    message.add_attachment(COVER_RTF, maintype="application", subtype="rtf", filename="cover.rtf")
+
+    markdown = mail(message.as_bytes())
+
+    assert "cover.rtf" in markdown, markdown
+    assert "Hello rate 4.5" in markdown and "not read" not in markdown, markdown
+
+
+def test_an_email_without_a_subject_is_given_no_subject_line() -> None:
+    message = EmailMessage()
+    message["From"] = "Yard office <yard@northgate-freight.example>"
+    message.set_content("Gate 2 reopens on Monday.\n")
+
+    markdown = mail(message.as_bytes())
+
+    assert "Gate 2 reopens on Monday." in markdown
+    assert not [line for line in markdown.splitlines() if line.startswith("Subject:")], markdown
