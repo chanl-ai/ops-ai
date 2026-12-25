@@ -421,3 +421,11 @@ def test_a_story_taken_off_the_skip_list_is_run_to_show_it_passes(
     monkeypatch.setattr(ci_usecases.affected_usecases, "registry_text", lambda ref: "")
     monkeypatch.setattr(ci_usecases, "reopened_between", REOPENED)
     assert ci_usecases.reopened_between("b", "HEAD", [])[0] == {"story-uc-224": {"api", "sdk", "ui"}}
+
+
+def test_the_registry_is_read_from_the_scripts_checkout_wherever_it_is_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Read from the caller's folder it came back empty without a word, so a replay counted too few cases."""
+    monkeypatch.chdir(tmp_path)
+    assert ci_usecases.affected_usecases.registry_text("HEAD")
