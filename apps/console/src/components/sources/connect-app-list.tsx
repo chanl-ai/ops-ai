@@ -20,14 +20,12 @@ import { useSourceKinds } from '@/hooks/knowledge-queries';
 import { type SystemCard, useConnectionKinds, useSystems } from '@/hooks/systems-queries';
 import { useDebounced } from '@/hooks/use-debounced';
 import { appPageHref } from '@/lib/app-links';
-import { advanceTo, type AppRow, appRows, listState } from '@/lib/connect-app';
+import { advanceTo, appListRequest, type AppRow, appRows, listState } from '@/lib/connect-app';
 import type { Kinds } from '@/lib/connect-plan';
 import { plural } from '@/lib/format';
 import { CONNECTED_APPS } from '@/lib/nav';
 import type { SourceKindOption } from '@/lib/types/knowledge';
 
-/** How many apps one request lists; a workspace with more finds the others by searching. */
-const PAGE = 50;
 /** Where the team's apps are managed. */
 const APPS_HREF = '/data/connectors';
 /** The one row that is not an app: nothing signs in, so it has no state. */
@@ -57,7 +55,7 @@ export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (k
   const kinds = useSourceKinds(open);
   const connectionKinds = useConnectionKinds();
   const ids = React.useMemo(() => [...new Set((offers.data ?? []).map((o) => o.source))], [offers.data]);
-  const cards = useSystems({ page: 1, pageSize: Math.min(Math.max(ids.length, 1), PAGE), search: asked || undefined, filters: { ids }, enabled: open && ids.length > 0 });
+  const cards = useSystems({ ...appListRequest(ids, asked), enabled: open && ids.length > 0 });
   // The app whose next step was started here: when its state lets it be chosen, the dialog moves on with it.
   const [doing, setDoing] = React.useState<string | null>(null);
   const [connecting, setConnecting] = React.useState<SystemCard | null>(null);

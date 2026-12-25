@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { advanceTo, appRows, connectSummary, listState } from './connect-app.ts';
+import { advanceTo, appListRequest, appRows, appsReachable, connectSummary, listState } from './connect-app.ts';
 
 const offer = (plugin: string, title: string, source = 'pages', sourceTitle = 'Pages and spaces') => ({ source: `plugin:${plugin}`, id: source, title: sourceTitle, plugin: { id: plugin, title }, body: { site: source === 'site' } });
 const card = (plugin: string, name: string, appState: string, appGroup: string, mayManage = true) => ({ id: `plugin:${plugin}`, name, appState, appGroup, mayManage });
@@ -81,4 +81,24 @@ test('with no app that offers knowledge the list says so, though Pushed by API i
   assert.equal(listState({ pending: false, failed: false, offering: 3, rows: 2, pushShown: true, search: '' }), 'rows');
   assert.equal(listState({ pending: true, failed: true, offering: 0, rows: 0, pushShown: false, search: '' }), 'loading');
   assert.equal(listState({ pending: false, failed: true, offering: 0, rows: 0, pushShown: false, search: '' }), 'error');
+});
+
+// Red until one served list of apps that offer knowledge replaces the three requests joined here. Each is marked todo
+// so the suite stays green while the fault stays written down; the served list turns them green and the mark goes.
+const SERVED = 'waits for the served list of apps that offer knowledge';
+const fiftyOne = Array.from({ length: 51 }, (_, n) => `plugin:app${n}`);
+
+test('a search narrows the list: it is never sent with ids, which make the service drop it', { todo: SERVED }, () => {
+  assert.equal(appListRequest(fiftyOne, 'wiki').search, 'wiki');
+  assert.equal(appListRequest(fiftyOne, 'wiki').filters.ids, undefined);
+});
+
+test('with 51 apps that offer knowledge every one can be reached', { todo: SERVED }, () => {
+  assert.equal(appsReachable(51), 51);
+});
+
+test('the count under the list is the number of apps that can be reached', { todo: SERVED }, () => {
+  // The count is the route's total for the ids sent: 51. The rows come from one page of 50.
+  const counted = fiftyOne.length;
+  assert.equal(appsReachable(counted), counted);
 });
