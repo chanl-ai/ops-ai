@@ -100,226 +100,226 @@ role holds are left out.
 
 `all`: every record in the team; `own`: records the person created or owns; `no`: refused.
 
-| Area | Action | Admin | Builder | Reviewer | Viewer | Security admin | Chat user | Owner | Project contributor |
-|---|---|---|---|---|---|---|---|---|---|
-| agents | view | all | all | all | all | no | no | no | no |
-| agents | create | all | all | no | no | no | no | no | no |
-| agents | edit | all | all | no | no | no | no | no | no |
-| agents | publish | all | all | no | no | no | no | no | no |
-| agents | delete | all | all | no | no | no | no | no | no |
-| agents | run | all | all | no | no | no | no | no | no |
-| agents | decide | all | all | all | no | no | no | no | no |
-| agents | manage | all | all | no | no | no | no | no | no |
-| workflows | view | all | all | all | all | no | no | no | no |
-| workflows | create | all | all | no | no | no | no | no | no |
-| workflows | edit | all | all | no | no | no | no | no | no |
-| workflows | publish | all | all | no | no | no | no | no | no |
-| workflows | delete | all | all | no | no | no | no | no | no |
-| workflows | run | all | all | no | no | no | no | no | no |
-| workflows | decide | all | all | all | no | no | no | no | no |
-| workflows | manage | all | all | no | no | no | no | no | no |
-| skills | view | all | all | all | all | no | no | no | no |
-| skills | create | all | all | no | no | no | no | no | no |
-| skills | edit | all | all | no | no | no | no | no | no |
-| skills | publish | all | all | no | no | no | no | no | no |
-| skills | delete | all | all | own | own | no | no | no | no |
-| skills | run | all | all | no | no | no | no | no | no |
-| skills | decide | all | all | all | no | no | no | no | no |
-| skills | manage | all | all | no | no | no | no | no | no |
-| guardrails | view | all | all | all | all | no | no | no | no |
-| guardrails | create | all | all | no | no | no | no | no | no |
-| guardrails | edit | all | all | no | no | no | no | no | no |
-| guardrails | publish | all | all | no | no | no | no | no | no |
-| guardrails | delete | all | all | own | own | no | no | no | no |
-| guardrails | run | all | all | no | no | no | no | no | no |
-| guardrails | decide | all | all | all | no | no | no | no | no |
-| guardrails | manage | all | all | no | no | no | no | no | no |
-| widgets | view | all | all | all | all | no | no | no | no |
-| widgets | create | all | all | no | no | no | no | no | no |
-| widgets | edit | all | all | no | no | no | no | no | no |
-| widgets | publish | all | all | no | no | no | no | no | no |
-| widgets | delete | all | all | no | no | no | no | no | no |
-| widgets | run | all | all | no | no | no | no | no | no |
-| widgets | decide | all | all | all | no | no | no | no | no |
-| widgets | manage | all | all | no | no | no | no | no | no |
-| evals | view | all | all | all | all | no | no | no | no |
-| evals | create | all | all | no | no | no | no | no | no |
-| evals | edit | all | all | no | no | no | no | no | no |
-| evals | publish | all | all | no | no | no | no | no | no |
-| evals | delete | all | all | no | no | no | no | no | no |
-| evals | run | all | all | no | no | no | no | no | no |
-| evals | decide | all | all | no | no | no | no | no | no |
-| evals | manage | all | all | no | no | no | no | no | no |
-| knowledge | view | all | all | all | all | no | no | no | shared |
-| knowledge | create | all | all | no | no | no | no | no | shared |
-| knowledge | edit | all | all | no | no | no | no | no | shared |
-| knowledge | publish | all | all | no | no | no | no | no | no |
-| knowledge | delete | all | all | no | no | no | no | no | no |
-| knowledge | run | all | all | no | no | no | no | no | no |
-| knowledge | decide | all | all | no | no | no | no | no | no |
-| knowledge | manage | all | all | no | no | no | no | no | no |
-| tools | view | all | all | all | all | no | no | no | no |
-| tools | create | all | all | no | no | no | no | no | no |
-| tools | edit | all | all | no | no | no | no | no | no |
-| tools | publish | all | all | no | no | no | no | no | no |
-| tools | delete | all | all | no | no | no | no | no | no |
-| tools | run | all | all | no | no | no | no | no | no |
-| tools | decide | all | all | all | no | no | no | no | no |
-| tools | manage | all | all | no | no | no | no | no | no |
-| secrets_egress | view | all | all | all | all | all | no | no | no |
-| secrets_egress | create | all | all | no | no | all | no | no | no |
-| secrets_egress | edit | all | all | no | no | all | no | no | no |
-| secrets_egress | publish | all | no | no | no | no | no | no | no |
-| secrets_egress | delete | all | all | no | no | all | no | no | no |
-| secrets_egress | run | all | no | no | no | no | no | no | no |
-| secrets_egress | decide (Security team) | all | no | all | no | all | no | no | no |
-| secrets_egress | manage (Security team) | all | no | no | no | all | no | no | no |
-| connections | view | all | all | all | all | no | no | no | no |
-| connections | create | all | no | no | no | no | no | no | no |
-| connections | edit | all | no | no | no | no | no | no | no |
-| connections | publish | all | no | no | no | no | no | no | no |
-| connections | delete | all | no | no | no | no | no | no | no |
-| connections | run | all | no | no | no | no | no | no | no |
-| connections | decide | all | no | no | no | no | no | no | no |
-| connections | manage | all | no | no | no | no | no | no | no |
-| files | view | all | all | all | all | no | no | no | shared |
-| files | create | all | all | all | all | no | no | no | shared |
-| files | edit | all | all | no | no | no | no | no | shared |
-| files | publish | all | all | no | no | no | no | no | no |
-| files | delete | all | all | all | all | no | no | no | no |
-| files | run | all | all | no | no | no | no | no | no |
-| files | decide | all | all | no | no | no | no | no | no |
-| files | manage | all | all | no | no | no | no | no | no |
-| watches | view | all | all | no | no | no | no | no | no |
-| watches | create | all | all | no | no | no | no | no | no |
-| watches | edit | all | all | no | no | no | no | no | no |
-| watches | publish | all | all | no | no | no | no | no | no |
-| watches | delete | all | all | no | no | no | no | no | no |
-| watches | run | all | all | no | no | no | no | no | no |
-| watches | decide | all | all | no | no | no | no | no | no |
-| watches | manage | all | all | no | no | no | no | no | no |
-| documents | view | all | all | all | all | no | no | no | no |
-| documents | create | all | all | no | no | no | no | no | no |
-| documents | edit | all | all | all | all | no | no | no | no |
-| documents | publish | all | all | no | no | no | no | no | no |
-| documents | delete | all | all | no | no | no | no | no | no |
-| documents | run | all | all | all | all | no | no | no | no |
-| documents | decide | all | all | no | no | no | no | no | no |
-| documents | manage | all | all | no | no | no | no | no | no |
-| chat | view | all | all | own | own | no | own | no | own |
-| chat | create | all | all | no | no | no | no | no | no |
-| chat | edit | all | all | own | own | no | own | no | own |
-| chat | publish | all | all | no | no | no | no | no | no |
-| chat | delete | all | all | own | own | no | own | no | own |
-| chat | run | all | all | all | all | no | all | no | all |
-| chat | decide | all | all | all | no | no | no | no | no |
-| chat | manage | all | all | no | no | no | no | no | no |
-| memory | view | all | all | no | no | no | no | no | no |
-| memory | create | all | all | no | no | no | no | no | no |
-| memory | edit | own | own | own | own | no | own | no | own |
-| memory | publish | all | all | no | no | no | no | no | no |
-| memory | delete | all | all | no | no | no | no | no | no |
-| memory | run | all | all | no | no | no | no | no | no |
-| memory | decide | all | all | no | no | no | no | no | no |
-| memory | manage | all | all | no | no | no | no | no | no |
-| reviews | view | all | all | all | all | no | no | no | no |
-| reviews | create | all | all | no | no | no | no | no | no |
-| reviews | edit | all | all | no | no | no | no | no | no |
-| reviews | publish | all | all | no | no | no | no | no | no |
-| reviews | delete | all | all | no | no | no | no | no | no |
-| reviews | run | all | all | no | no | no | no | no | no |
-| reviews | decide | all | all | all | no | no | no | no | no |
-| reviews | manage | all | all | no | no | no | no | no | no |
-| approvals | view | all | all | all | all | no | no | no | no |
-| approvals | create | all | no | no | no | no | no | no | no |
-| approvals | edit | all | no | no | no | no | no | no | no |
-| approvals | publish | all | no | no | no | no | no | no | no |
-| approvals | delete | all | no | no | no | no | no | no | no |
-| approvals | run | all | no | no | no | no | no | no | no |
-| approvals | decide | all | no | no | no | no | no | no | no |
-| approvals | manage | all | no | no | no | no | no | no | no |
-| cases | view | all | all | all | all | no | no | no | no |
-| cases | create | all | all | all | all | no | no | no | no |
-| cases | edit | all | all | all | all | no | no | no | no |
-| cases | publish | all | all | no | no | no | no | no | no |
-| cases | delete | all | all | no | no | no | no | no | no |
-| cases | run | all | all | no | no | no | no | no | no |
-| cases | decide | all | all | no | no | no | no | no | no |
-| cases | manage | all | all | all | own | no | no | no | no |
-| deployments | view | all | all | all | all | no | no | no | no |
-| deployments | create | all | all | no | no | no | no | no | no |
-| deployments | edit | all | all | no | no | no | no | no | no |
-| deployments | publish | all | all | no | no | no | no | no | no |
-| deployments | delete | all | all | no | no | no | no | no | no |
-| deployments | run | all | all | no | no | no | no | no | no |
-| deployments | decide | all | all | no | no | no | no | no | no |
-| deployments | manage | all | all | no | no | no | no | no | no |
-| settings | view (Security team) | all | no | no | no | all | no | no | no |
-| settings | create | all | no | no | no | no | no | no | no |
-| settings | edit | all | no | no | no | no | no | no | no |
-| settings | publish | all | no | no | no | no | no | no | no |
-| settings | delete | all | no | no | no | no | no | no | no |
-| settings | run | all | no | no | no | no | no | no | no |
-| settings | decide | all | no | no | no | no | no | no | no |
-| settings | manage (Security team) | all | no | no | no | all | no | no | no |
-| access | view | all | all | all | all | no | no | no | no |
-| access | create | all | no | no | no | no | no | no | no |
-| access | edit | all | no | no | no | no | no | no | no |
-| access | publish | all | no | no | no | no | no | no | no |
-| access | delete | all | no | no | no | no | no | no | no |
-| access | run | all | no | no | no | no | no | no | no |
-| access | decide | all | no | no | no | no | no | no | no |
-| access | manage | all | no | no | no | no | no | no | no |
-| audit | view | all | all | no | no | no | no | no | no |
-| audit | create | all | all | no | no | no | no | no | no |
-| audit | edit | all | all | no | no | no | no | no | no |
-| audit | publish | all | all | no | no | no | no | no | no |
-| audit | delete | all | all | no | no | no | no | no | no |
-| audit | run | all | all | no | no | no | no | no | no |
-| audit | decide | all | all | no | no | no | no | no | no |
-| audit | manage | all | all | no | no | no | no | no | no |
-| activity | view | all | all | all | no | all | no | no | no |
-| activity | create | all | all | no | no | no | no | no | no |
-| activity | edit | all | all | no | no | no | no | no | no |
-| activity | publish | all | all | no | no | no | no | no | no |
-| activity | delete | all | all | no | no | no | no | no | no |
-| activity | run | all | all | no | no | no | no | no | no |
-| activity | decide | all | all | no | no | no | no | no | no |
-| activity | manage | all | all | no | no | no | no | no | no |
-| mcp | view | all | all | own | own | no | no | no | no |
-| mcp | create | all | all | no | no | no | no | no | no |
-| mcp | edit | all | all | no | no | no | no | no | no |
-| mcp | publish | all | all | no | no | no | no | no | no |
-| mcp | delete | all | all | no | no | no | no | no | no |
-| mcp | run | all | all | no | no | no | no | no | no |
-| mcp | decide | all | all | no | no | no | no | no | no |
-| mcp | manage | all | all | no | no | no | no | no | no |
-| webhooks | view | all | no | no | no | no | no | no | no |
-| webhooks | create | all | no | no | no | no | no | no | no |
-| webhooks | edit | all | no | no | no | no | no | no | no |
-| webhooks | publish | all | no | no | no | no | no | no | no |
-| webhooks | delete | all | no | no | no | no | no | no | no |
-| webhooks | run | all | no | no | no | no | no | no | no |
-| webhooks | decide | all | no | no | no | no | no | no | no |
-| webhooks | manage | all | no | no | no | no | no | no | no |
-| usage | view | all | no | no | no | no | no | no | no |
-| usage | create | all | no | no | no | no | no | no | no |
-| usage | edit | all | no | no | no | no | no | no | no |
-| usage | publish | all | no | no | no | no | no | no | no |
-| usage | delete | all | no | no | no | no | no | no | no |
-| usage | run | all | no | no | no | no | no | no | no |
-| usage | decide | all | no | no | no | no | no | no | no |
-| usage | manage | all | no | no | no | no | no | no | no |
-| workspace | manage | no | no | no | no | no | no | all | no |
-| team | view | all | no | no | no | no | no | no | no |
-| team | create | all | no | no | no | no | no | no | no |
-| team | edit | all | no | no | no | no | no | no | no |
-| team | publish | all | no | no | no | no | no | no | no |
-| team | delete | all | no | no | no | no | no | no | no |
-| team | run | all | no | no | no | no | no | no | no |
-| team | decide | all | no | no | no | no | no | no | no |
-| team | manage | all | no | no | no | no | no | no | no |
-| risk | manage | all | no | no | no | no | no | no | no |
+| Area | Action | Admin | Builder | Reviewer | Viewer | Security admin | Chat user | Owner |
+|---|---|---|---|---|---|---|---|---|
+| agents | view | all | all | all | all | no | no | no |
+| agents | create | all | all | no | no | no | no | no |
+| agents | edit | all | all | no | no | no | no | no |
+| agents | publish | all | all | no | no | no | no | no |
+| agents | delete | all | all | no | no | no | no | no |
+| agents | run | all | all | no | no | no | no | no |
+| agents | decide | all | all | all | no | no | no | no |
+| agents | manage | all | all | no | no | no | no | no |
+| workflows | view | all | all | all | all | no | no | no |
+| workflows | create | all | all | no | no | no | no | no |
+| workflows | edit | all | all | no | no | no | no | no |
+| workflows | publish | all | all | no | no | no | no | no |
+| workflows | delete | all | all | no | no | no | no | no |
+| workflows | run | all | all | no | no | no | no | no |
+| workflows | decide | all | all | all | no | no | no | no |
+| workflows | manage | all | all | no | no | no | no | no |
+| skills | view | all | all | all | all | no | no | no |
+| skills | create | all | all | no | no | no | no | no |
+| skills | edit | all | all | no | no | no | no | no |
+| skills | publish | all | all | no | no | no | no | no |
+| skills | delete | all | all | own | own | no | no | no |
+| skills | run | all | all | no | no | no | no | no |
+| skills | decide | all | all | all | no | no | no | no |
+| skills | manage | all | all | no | no | no | no | no |
+| guardrails | view | all | all | all | all | no | no | no |
+| guardrails | create | all | all | no | no | no | no | no |
+| guardrails | edit | all | all | no | no | no | no | no |
+| guardrails | publish | all | all | no | no | no | no | no |
+| guardrails | delete | all | all | own | own | no | no | no |
+| guardrails | run | all | all | no | no | no | no | no |
+| guardrails | decide | all | all | all | no | no | no | no |
+| guardrails | manage | all | all | no | no | no | no | no |
+| widgets | view | all | all | all | all | no | no | no |
+| widgets | create | all | all | no | no | no | no | no |
+| widgets | edit | all | all | no | no | no | no | no |
+| widgets | publish | all | all | no | no | no | no | no |
+| widgets | delete | all | all | no | no | no | no | no |
+| widgets | run | all | all | no | no | no | no | no |
+| widgets | decide | all | all | all | no | no | no | no |
+| widgets | manage | all | all | no | no | no | no | no |
+| evals | view | all | all | all | all | no | no | no |
+| evals | create | all | all | no | no | no | no | no |
+| evals | edit | all | all | no | no | no | no | no |
+| evals | publish | all | all | no | no | no | no | no |
+| evals | delete | all | all | no | no | no | no | no |
+| evals | run | all | all | no | no | no | no | no |
+| evals | decide | all | all | no | no | no | no | no |
+| evals | manage | all | all | no | no | no | no | no |
+| knowledge | view | all | all | all | all | no | no | no |
+| knowledge | create | all | all | no | no | no | no | no |
+| knowledge | edit | all | all | no | no | no | no | no |
+| knowledge | publish | all | all | no | no | no | no | no |
+| knowledge | delete | all | all | no | no | no | no | no |
+| knowledge | run | all | all | no | no | no | no | no |
+| knowledge | decide | all | all | no | no | no | no | no |
+| knowledge | manage | all | all | no | no | no | no | no |
+| tools | view | all | all | all | all | no | no | no |
+| tools | create | all | all | no | no | no | no | no |
+| tools | edit | all | all | no | no | no | no | no |
+| tools | publish | all | all | no | no | no | no | no |
+| tools | delete | all | all | no | no | no | no | no |
+| tools | run | all | all | no | no | no | no | no |
+| tools | decide | all | all | all | no | no | no | no |
+| tools | manage | all | all | no | no | no | no | no |
+| secrets_egress | view | all | all | all | all | all | no | no |
+| secrets_egress | create | all | all | no | no | all | no | no |
+| secrets_egress | edit | all | all | no | no | all | no | no |
+| secrets_egress | publish | all | no | no | no | no | no | no |
+| secrets_egress | delete | all | all | no | no | all | no | no |
+| secrets_egress | run | all | no | no | no | no | no | no |
+| secrets_egress | decide (Security team) | all | no | all | no | all | no | no |
+| secrets_egress | manage (Security team) | all | no | no | no | all | no | no |
+| connections | view | all | all | all | all | no | no | no |
+| connections | create | all | no | no | no | no | no | no |
+| connections | edit | all | no | no | no | no | no | no |
+| connections | publish | all | no | no | no | no | no | no |
+| connections | delete | all | no | no | no | no | no | no |
+| connections | run | all | no | no | no | no | no | no |
+| connections | decide | all | no | no | no | no | no | no |
+| connections | manage | all | no | no | no | no | no | no |
+| files | view | all | all | all | all | no | no | no |
+| files | create | all | all | all | all | no | no | no |
+| files | edit | all | all | no | no | no | no | no |
+| files | publish | all | all | no | no | no | no | no |
+| files | delete | all | all | all | all | no | no | no |
+| files | run | all | all | no | no | no | no | no |
+| files | decide | all | all | no | no | no | no | no |
+| files | manage | all | all | no | no | no | no | no |
+| watches | view | all | all | no | no | no | no | no |
+| watches | create | all | all | no | no | no | no | no |
+| watches | edit | all | all | no | no | no | no | no |
+| watches | publish | all | all | no | no | no | no | no |
+| watches | delete | all | all | no | no | no | no | no |
+| watches | run | all | all | no | no | no | no | no |
+| watches | decide | all | all | no | no | no | no | no |
+| watches | manage | all | all | no | no | no | no | no |
+| documents | view | all | all | all | all | no | no | no |
+| documents | create | all | all | no | no | no | no | no |
+| documents | edit | all | all | all | all | no | no | no |
+| documents | publish | all | all | no | no | no | no | no |
+| documents | delete | all | all | no | no | no | no | no |
+| documents | run | all | all | all | all | no | no | no |
+| documents | decide | all | all | no | no | no | no | no |
+| documents | manage | all | all | no | no | no | no | no |
+| chat | view | all | all | own | own | no | own | no |
+| chat | create | all | all | no | no | no | no | no |
+| chat | edit | all | all | own | own | no | own | no |
+| chat | publish | all | all | no | no | no | no | no |
+| chat | delete | all | all | own | own | no | own | no |
+| chat | run | all | all | all | all | no | all | no |
+| chat | decide | all | all | all | no | no | no | no |
+| chat | manage | all | all | no | no | no | no | no |
+| memory | view | all | all | no | no | no | no | no |
+| memory | create | all | all | no | no | no | no | no |
+| memory | edit | own | own | own | own | no | own | no |
+| memory | publish | all | all | no | no | no | no | no |
+| memory | delete | all | all | no | no | no | no | no |
+| memory | run | all | all | no | no | no | no | no |
+| memory | decide | all | all | no | no | no | no | no |
+| memory | manage | all | all | no | no | no | no | no |
+| reviews | view | all | all | all | all | no | no | no |
+| reviews | create | all | all | no | no | no | no | no |
+| reviews | edit | all | all | no | no | no | no | no |
+| reviews | publish | all | all | no | no | no | no | no |
+| reviews | delete | all | all | no | no | no | no | no |
+| reviews | run | all | all | no | no | no | no | no |
+| reviews | decide | all | all | all | no | no | no | no |
+| reviews | manage | all | all | no | no | no | no | no |
+| approvals | view | all | all | all | all | no | no | no |
+| approvals | create | all | no | no | no | no | no | no |
+| approvals | edit | all | no | no | no | no | no | no |
+| approvals | publish | all | no | no | no | no | no | no |
+| approvals | delete | all | no | no | no | no | no | no |
+| approvals | run | all | no | no | no | no | no | no |
+| approvals | decide | all | no | no | no | no | no | no |
+| approvals | manage | all | no | no | no | no | no | no |
+| cases | view | all | all | all | all | no | no | no |
+| cases | create | all | all | all | all | no | no | no |
+| cases | edit | all | all | all | all | no | no | no |
+| cases | publish | all | all | no | no | no | no | no |
+| cases | delete | all | all | no | no | no | no | no |
+| cases | run | all | all | no | no | no | no | no |
+| cases | decide | all | all | no | no | no | no | no |
+| cases | manage | all | all | all | own | no | no | no |
+| deployments | view | all | all | all | all | no | no | no |
+| deployments | create | all | all | no | no | no | no | no |
+| deployments | edit | all | all | no | no | no | no | no |
+| deployments | publish | all | all | no | no | no | no | no |
+| deployments | delete | all | all | no | no | no | no | no |
+| deployments | run | all | all | no | no | no | no | no |
+| deployments | decide | all | all | no | no | no | no | no |
+| deployments | manage | all | all | no | no | no | no | no |
+| settings | view (Security team) | all | no | no | no | all | no | no |
+| settings | create | all | no | no | no | no | no | no |
+| settings | edit | all | no | no | no | no | no | no |
+| settings | publish | all | no | no | no | no | no | no |
+| settings | delete | all | no | no | no | no | no | no |
+| settings | run | all | no | no | no | no | no | no |
+| settings | decide | all | no | no | no | no | no | no |
+| settings | manage (Security team) | all | no | no | no | all | no | no |
+| access | view | all | all | all | all | no | no | no |
+| access | create | all | no | no | no | no | no | no |
+| access | edit | all | no | no | no | no | no | no |
+| access | publish | all | no | no | no | no | no | no |
+| access | delete | all | no | no | no | no | no | no |
+| access | run | all | no | no | no | no | no | no |
+| access | decide | all | no | no | no | no | no | no |
+| access | manage | all | no | no | no | no | no | no |
+| audit | view | all | all | no | no | no | no | no |
+| audit | create | all | all | no | no | no | no | no |
+| audit | edit | all | all | no | no | no | no | no |
+| audit | publish | all | all | no | no | no | no | no |
+| audit | delete | all | all | no | no | no | no | no |
+| audit | run | all | all | no | no | no | no | no |
+| audit | decide | all | all | no | no | no | no | no |
+| audit | manage | all | all | no | no | no | no | no |
+| activity | view | all | all | all | no | all | no | no |
+| activity | create | all | all | no | no | no | no | no |
+| activity | edit | all | all | no | no | no | no | no |
+| activity | publish | all | all | no | no | no | no | no |
+| activity | delete | all | all | no | no | no | no | no |
+| activity | run | all | all | no | no | no | no | no |
+| activity | decide | all | all | no | no | no | no | no |
+| activity | manage | all | all | no | no | no | no | no |
+| mcp | view | all | all | own | own | no | no | no |
+| mcp | create | all | all | no | no | no | no | no |
+| mcp | edit | all | all | no | no | no | no | no |
+| mcp | publish | all | all | no | no | no | no | no |
+| mcp | delete | all | all | no | no | no | no | no |
+| mcp | run | all | all | no | no | no | no | no |
+| mcp | decide | all | all | no | no | no | no | no |
+| mcp | manage | all | all | no | no | no | no | no |
+| webhooks | view | all | no | no | no | no | no | no |
+| webhooks | create | all | no | no | no | no | no | no |
+| webhooks | edit | all | no | no | no | no | no | no |
+| webhooks | publish | all | no | no | no | no | no | no |
+| webhooks | delete | all | no | no | no | no | no | no |
+| webhooks | run | all | no | no | no | no | no | no |
+| webhooks | decide | all | no | no | no | no | no | no |
+| webhooks | manage | all | no | no | no | no | no | no |
+| usage | view | all | no | no | no | no | no | no |
+| usage | create | all | no | no | no | no | no | no |
+| usage | edit | all | no | no | no | no | no | no |
+| usage | publish | all | no | no | no | no | no | no |
+| usage | delete | all | no | no | no | no | no | no |
+| usage | run | all | no | no | no | no | no | no |
+| usage | decide | all | no | no | no | no | no | no |
+| usage | manage | all | no | no | no | no | no | no |
+| workspace | manage | no | no | no | no | no | no | all |
+| team | view | all | no | no | no | no | no | no |
+| team | create | all | no | no | no | no | no | no |
+| team | edit | all | no | no | no | no | no | no |
+| team | publish | all | no | no | no | no | no | no |
+| team | delete | all | no | no | no | no | no | no |
+| team | run | all | no | no | no | no | no | no |
+| team | decide | all | no | no | no | no | no | no |
+| team | manage | all | no | no | no | no | no | no |
+| risk | manage | all | no | no | no | no | no | no |
 
 <!-- roles-matrix:end -->
 
@@ -580,7 +580,7 @@ decision fails the script, so a row is decided here before code rests on it.
 | E62 | `requesterMayDecide` is retired: declared off so an older service reads Admin only, and a save is refused with 409 `policy_retired` naming the Approvals · decide row. Who approves their own request is that cell, read by `can()` | `packages/ops_access/src/ops_access/policies.py` (`requesterMayDecide`); `Policies.set`, `services/platform-service/src/ops_platform/policies.py` | The declaration and stored values go once no supported service reads them (three roles, I7) | 2026-11-24 | decided |
 | E63 | Saving typed values names who typed them (`enteredBy`) only from a service token; a person's token naming it is refused with 403 `entered_by_service_only`, and a person's own corrections are recorded as themselves | `correct_fields`, `services/documents-service/src/ops_documents/app.py` | A data check on who the caller is, not a role rule: whether the caller may edit the read is `can(.., "documents", "edit")`; the decider named by the Save typed values step was checked in the run's team by the decide route | 2026-12-20 | decided |
 | E64 | The AI Risk review decision route accepts only a service token signed for tools-service with the `risk:manage` scope; any other caller is refused with 403 `service_required` or `scope_required` | `decide_risk_review`, `services/platform-service/src/ops_platform/api/risk_routes.py` | A check on which service is calling, not a role rule: the person who decided is checked by `can()` for Approvals · decide and AI Risk · manage in `Decisions.decide` before anything is saved | 2026-12-21 | decided |
-| E65 | A knowledge base shared with named people refuses everyone it does not list with 403 `not_shared`, after `can()` allowed the area (the base read, and a source reached only through such a base). Its owner, creator, the people listed at a level covering the step, the seed and the provisioning service pass; an AI Risk manager may read a base made for an AI Risk project; an unlisted team admin sees the base as locked and opens it with `POST .../admin-join`, which lists them at read and writes an audit entry | `reached_as`, `services/kb-service/src/ops_kb/service.py` (the base gate and the source read); the refusals are raised by `packages/ops_access/src/ops_access/bases.py` | Each base keeps its own member list and its owners change it, so the roles grid cannot hold it; `can()` still decides whether the person reaches knowledge at all | 2026-12-23 | decided |
+| E65 | A knowledge base that lists named people refuses everyone it does not list with 403 `not_shared`, after `can()` allowed the area. No base lists people today: kb-service refuses such a list with 400 `named_members_off`, so every base is open to its team and this refusal is not reached. The one other caller refused is a role holding knowledge at `shared` scope, which no role can be saved with | `reached_as`, `services/kb-service/src/ops_kb/service.py` (the base gate and the source read); the refusals are raised by `packages/ops_access/src/ops_access/bases.py` | Each base keeps its own member list and its owners change it, so the roles grid cannot hold it; `can()` still decides whether the person reaches knowledge at all | 2026-12-24 | decided |
 
 ## Access rules
 

@@ -18,10 +18,6 @@ class AddedFile(TypedDict, closed=True):
     name: str
 
 
-class AdminJoinIn(TypedDict, closed=True):
-    reason: NotRequired[str | None]
-
-
 class AiApprovalIn(TypedDict, closed=True):
     decision: Literal["approve", "revoke"]
 
@@ -1080,7 +1076,6 @@ class KnowledgeBaseRow(TypedDict, closed=True):
     jobs: list[IndexJob]
     lastRefreshedAt: NotRequired[str | None]
     lastSyncAt: NotRequired[str | None]
-    locked: NotRequired[bool]
     metadataProfile: MetadataProfile
     name: str
     owner: str
@@ -1521,7 +1516,6 @@ class KnowledgeBaseDetail(TypedDict, closed=True):
     jobs: list[IndexJob]
     lastRefreshedAt: NotRequired[str | None]
     lastSyncAt: NotRequired[str | None]
-    locked: NotRequired[bool]
     metadataKeys: list[str]
     metadataProfile: MetadataProfile
     name: str

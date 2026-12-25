@@ -771,15 +771,13 @@ class Member(Out):
 class Viewer(NamedTuple):
     """Who lists bases: `person`, the user id grants name (None for a key or a service); `sees_named`, true for a
     caller who reaches every named base (the seed and the provisioning service); `shared_only`, true for a role that
-    reaches no base open to the team; `team_admin`, true for a team admin, whose base list also shows the named bases
-    that do not list them, as locked; `risk_reviewer`, true for an AI Risk manager, who also lists every base made for
+    reaches no base open to the team; `risk_reviewer`, true for an AI Risk manager, who also lists every base made for
     an AI Risk project; `verified_email`, the caller's email when the sign-in provider checked it, which matches an
     owner or creator stored as an email before those fields held user ids."""
 
     person: str | None
     sees_named: bool
     shared_only: bool = False
-    team_admin: bool = False
     risk_reviewer: bool = False
     verified_email: str | None = None
 
@@ -794,16 +792,18 @@ def _level(person: str | None) -> sa.ColumnElement[Any]:
         return sa.null().label("level")
     g = kb_base_grants.c
     mine = sa.select(g.level).where(
-        g.tenant_id == kb_bases.c.tenant_id, g.kb_id == kb_bases.c.id, g.principal_id == person
+        g.tenant_id == kb_bases.c.tenant_id,
+        g.kb_id == kb_bases.c.id,
+        g.principal_id == person,
+        team_visible(kb_base_grants),
     )
     return mine.scalar_subquery().label("level")
 
 
-def member_visible(viewer: Viewer | None, *, locked: bool = False) -> sa.ColumnElement[bool]:
-    """The bases a list shows the viewer: open ones, and named ones that list them; every one when `sees_named`, or
-    with `locked` for a team admin (the base list, which marks the ones they are not listed on). Only `all` is open,
-    so a mode the code does not know stays shut."""
-    if viewer is None or viewer.sees_named or (locked and viewer.team_admin and not viewer.shared_only):
+def member_visible(viewer: Viewer | None) -> sa.ColumnElement[bool]:
+    """The bases a list shows the viewer: open ones, and named ones that list them; every one when `sees_named`.
+    Only `all` is open, so a mode the code does not know stays shut."""
+    if viewer is None or viewer.sees_named:
         return sa.true()
     open_ = sa.false() if viewer.shared_only else kb_bases.c.access_mode == "all"
     if viewer.risk_reviewer and not viewer.shared_only:
@@ -833,6 +833,7 @@ def source_visible(viewer: Viewer) -> sa.ColumnElement[bool]:
         sa.select(link.kb_id)
         .join(kb_bases, sa.and_(kb_bases.c.tenant_id == link.tenant_id, kb_bases.c.id == link.kb_id))
         .where(link.tenant_id == kb_sources.c.tenant_id, link.source_id == kb_sources.c.id)
+        .where(team_visible(kb_base_sources), team_visible(kb_bases))
     )
     unread = sa.false() if viewer.shared_only else ~sa.exists(read_by)
     return sa.or_(unread, sa.exists(read_by.where(member_visible(viewer))))
@@ -1414,24 +1415,6 @@ class KnowledgeStore(Store):
             if audit is not None:
                 await record_audit(c, kb_outbox, tenant_id=tenant, team_id=team, **audit)
 
-    async def add_member(self, tenant: str, kb_id: str, member: Member, *, audit: AuditEntry) -> bool:
-        """Lists one more person on a named base, with the audit entry, in one transaction; False when they were
-        already listed, which writes nothing."""
-        g = kb_base_grants.c
-        async with self.tx() as c:
-            team = await self._team_of(c, kb_bases, tenant, kb_id)
-            held = sa.select(g.level).where(
-                g.tenant_id == tenant, g.kb_id == kb_id, g.principal_id == member.principal_id
-            )
-            if (await c.execute(held)).first() is not None:
-                return False
-            row = {"tenant_id": tenant, "team_id": team, "kb_id": kb_id}
-            await c.execute(
-                sa.insert(kb_base_grants), [{**row, "principal_id": member.principal_id, "level": member.level}]
-            )
-            await record_audit(c, kb_outbox, tenant_id=tenant, team_id=team, **audit)
-            return True
-
     async def tenants(self) -> list[str]:
         """Every tenant holding a source; only the start-up move between file stores reads across tenants."""
         async with self.system_tx(MOVE_TENANTS) as c:
@@ -1471,7 +1454,7 @@ class KnowledgeStore(Store):
         q = (
             sa.select(*BASE_COLUMNS)
             .select_from(kb_bases.outerjoin(failed, failed.c.kb_id == b.id))
-            .where(b.tenant_id == tenant, team_visible(kb_bases), member_visible(viewer, locked=True))
+            .where(b.tenant_id == tenant, team_visible(kb_bases), member_visible(viewer))
         )
         async with self.tx() as c:
             page = await list_page(
@@ -1560,7 +1543,8 @@ class KnowledgeStore(Store):
             q = (
                 sa.select(*BASE_COLUMNS, _level(person))
                 .join(kb_base_sources, sa.and_(link.tenant_id == kb_bases.c.tenant_id, link.kb_id == kb_bases.c.id))
-                .where(kb_bases.c.tenant_id == tenant, link.source_id == source_id, team_visible(kb_bases))
+                .where(kb_bases.c.tenant_id == tenant, link.source_id == source_id)
+                .where(team_visible(kb_base_sources), team_visible(kb_bases))
             )
             return await rows(c, q, BaseRow)
 

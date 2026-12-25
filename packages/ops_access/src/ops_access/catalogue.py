@@ -19,8 +19,6 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
-from .app_roles import APP_ROLES
-
 AREAS = (
     "agents",
     "workflows",
@@ -286,27 +284,7 @@ OWNER = BuiltinRole(
 )
 # The cell only the install's own account's Owner holds: changing the shared default model every account may call.
 INSTALL_CELL: Grant = ("install", "manage", "all")
-
-
-def _manifest_roles(app: str) -> tuple[BuiltinRole, ...]:
-    """The built-in roles an app declares in `app_roles.APP_ROLES`. A cell outside the catalogue or an unknown scope
-    fails the import, so a wrong entry never ships a role that grants something else."""
-    out: list[BuiltinRole] = []
-    for r in APP_ROLES[app]:
-        grants: list[Grant] = []
-        for g in r["grants"]:
-            area, action, scope = g["area"], g["action"], g["scope"]
-            if not in_catalogue(area, action) or scope not in SCOPES:
-                raise ValueError(f"app {app}: {r['id']} grants {area}.{action} at {scope}, outside the catalogue")
-            grants.append((area, action, scope))
-        out.append(BuiltinRole(r["id"], r["name"], r["description"], _merge(grants)))
-    return tuple(out)
-
-
-# Project contributor (AI Risk): a person who works on the knowledge of the projects they are named on, and nothing
-# else in the team; it holds no AI Risk cell (decided 2026-12-23).
-(PROJECT_CONTRIBUTOR,) = _manifest_roles("risk")
-BUILTIN_ROLES = (ADMIN, BUILDER, REVIEWER, VIEWER, SECURITY_ADMIN, CHAT_USER, OWNER, PROJECT_CONTRIBUTOR)
+BUILTIN_ROLES = (ADMIN, BUILDER, REVIEWER, VIEWER, SECURITY_ADMIN, CHAT_USER, OWNER)
 BUILTIN_IDS = frozenset(r.id for r in BUILTIN_ROLES)
 # The roles a new workspace starts with and people are given, each editable and reset to this seed. Security admin and
 # Owner are seeded too but attached by rule, never picked: Security admin comes with Admin of the Security team, Owner

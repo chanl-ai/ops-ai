@@ -37,7 +37,7 @@ from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.logging import get_logger
 from ops_service_kit.names import Name120
 
-from .as_person import BasePrincipal, NewBase, Person, PersonCalls
+from .as_person import NewBase, Person, PersonCalls
 from .risk import Level, ProjectKind, ProjectStatus
 from .risk_intake import StartLevel
 from .risk_lines import BusinessLines, team_lines
@@ -61,11 +61,6 @@ SubjectKind = Literal["agent", "workflow"]
 class SubjectIn(In):
     kind: SubjectKind
     id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
-
-
-class ContributorIn(In):
-    user_id: str = Field(min_length=1, max_length=64)
-    level: Literal["editor", "viewer"]
 
 
 class RiskProjectIn(In):
@@ -97,26 +92,8 @@ class RiskProjectIn(In):
         ),
     )
 
-    contributors: list[ContributorIn] = Field(
-        default_factory=list[ContributorIn],
-        max_length=50,
-        description=(
-            "Who else works on the project's documents, each at edit or read. The owner and the creator are listed as "
-            "owners of the project's knowledge base, so they need not be named here."
-        ),
-    )
-
     def owner(self, actor: Actor) -> str:
         return self.owner_user_id or actor.user_id
-
-    def members(self, actor: Actor) -> list[BasePrincipal]:
-        """The base's member list: the owner and creator at owner, then each contributor at the level asked; a person
-        named twice keeps the first, so a contributor named as the owner stays an owner."""
-        listed: dict[str, str] = {self.owner(actor): "owner"}
-        listed.setdefault(actor.user_id, "owner")
-        for c in self.contributors:
-            listed.setdefault(c.user_id, c.level)
-        return [BasePrincipal(id=k, level=v) for k, v in listed.items()]
 
 
 class RiskSubjectRef(Out):
@@ -280,7 +257,7 @@ class ProjectCreate:
             await self.lines.add(actor, new_line)
         kb_id = f"kb_{project_id}"
         try:
-            await self._make_base(person, calls, kb_id, body.name, owner=body.owner(actor), members=body.members(actor))
+            await self._make_base(person, calls, kb_id, body.name, owner=body.owner(actor))
         except ServiceUnavailable:
             # It may have made the base before the connection broke: one delete, unless a create of this id saved
             # its row meanwhile and so owns the base.
@@ -442,16 +419,13 @@ class ProjectCreate:
             )
         return found
 
-    async def _make_base(
-        self, person: Person, calls: PersonCalls, kb_id: str, name: str, *, owner: str, members: list[BasePrincipal]
-    ) -> None:
+    async def _make_base(self, person: Person, calls: PersonCalls, kb_id: str, name: str, *, owner: str) -> None:
         body: NewBase = {
             "id": kb_id,
             "name": f"Risk: {name}",
             "owner": owner,
             "description": f"Documents of the AI Risk project {name}.",
-            "access": {"members": {"mode": "named", "principals": members}},
-            # AI Risk managers review the project's evidence, so kb lets them read the base without being listed.
+            # Marks the base as an AI Risk project's; kb-service takes the mark from an AI Risk manager only.
             "app": "risk",
         }
         try:

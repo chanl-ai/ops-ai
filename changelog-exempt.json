@@ -8,5 +8,49 @@
     "commit": "88653514",
     "reason": "Developer tooling only: make sample-team and make demo-walk, scripts and the make targets. Nothing in the console changes, so a What's new entry would describe nothing a console user can see.",
     "approvedBy": "a maintainer, 2026-10-22: What's new describes what people get in the console"
+  },
+  {
+    "commit": "6c5ccfa8c",
+    "reason": "Limiting a knowledge base to named people, and the Project contributor role made for it, were switched off in the same pull request before release, so nobody gets what this commit added."
+  },
+  {
+    "commit": "de499d045",
+    "reason": "Limiting a knowledge base to named people, and the Project contributor role made for it, were switched off in the same pull request before release, so nobody gets what this commit added."
+  },
+  {
+    "commit": "11a583005",
+    "reason": "Limiting a knowledge base to named people, and the Project contributor role made for it, were switched off in the same pull request before release, so nobody gets what this commit added."
+  },
+  {
+    "commit": "8e3f7d120",
+    "reason": "Limiting a knowledge base to named people, and the Project contributor role made for it, were switched off in the same pull request before release, so nobody gets what this commit added."
+  },
+  {
+    "commit": "8708a570c",
+    "reason": "Limiting a knowledge base to named people, and the Project contributor role made for it, were switched off in the same pull request before release, so nobody gets what this commit added."
+  },
+  {
+    "commit": "a6a319d8f",
+    "reason": "Limiting a knowledge base to named people, and the Project contributor role made for it, were switched off in the same pull request before release, so nobody gets what this commit added."
+  },
+  {
+    "commit": "f8c571e28",
+    "reason": "Limiting a knowledge base to named people, and the Project contributor role made for it, were switched off in the same pull request before release, so nobody gets what this commit added."
+  },
+  {
+    "commit": "ebb8d7a83",
+    "reason": "Limiting a knowledge base to named people, and the Project contributor role made for it, were switched off in the same pull request before release, so nobody gets what this commit added."
+  },
+  {
+    "commit": "15de70058",
+    "reason": "Limiting a knowledge base to named people, and the Project contributor role made for it, were switched off in the same pull request before release, so nobody gets what this commit added."
+  },
+  {
+    "commit": "7a77ae849",
+    "reason": "Limiting a knowledge base to named people, and the Project contributor role made for it, were switched off in the same pull request before release, so nobody gets what this commit added."
+  },
+  {
+    "commit": "054641759",
+    "reason": "Limiting a knowledge base to named people, and the Project contributor role made for it, were switched off in the same pull request before release, so nobody gets what this commit added."
   }
 ]

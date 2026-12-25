@@ -335,6 +335,7 @@ class RoleIn(In):
 class CellIn(In):
     area: str = Field(min_length=1, max_length=32)
     action: str = Field(min_length=1, max_length=16)
+    # `shared` is accepted here so the console can send back a grid as it read it; roles.py refuses it (`unknown_cell`).
     scope: Literal["all", "own", "shared"] = "all"
 
 
@@ -507,7 +508,7 @@ class AuditPage(ListResult[AuditEntryOut]):
     )
 
 
-# `shared`: only the items shared with the person by name (Project contributor's knowledge and files).
+# `shared` is what a stored cell with a scope this build does not know reads as; no role is saved with it.
 Scope = Literal["all", "own", "shared"]
 
 

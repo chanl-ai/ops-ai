@@ -5,7 +5,7 @@ columns gets an index that leads with it after the tenant and team, so a list st
 grows. Downgrade drops the indexes; the lists still work, slower.
 
 Revision ID: 20261223_1600_risk_list_index
-Revises: 20261223_0100_contributor_role
+Revises: 20261222_0200_risk_handover
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "20261223_1600_risk_list_index"
-down_revision = "20261223_0100_contributor_role"
+down_revision = "20261222_0200_risk_handover"
 branch_labels = None
 depends_on = None
 

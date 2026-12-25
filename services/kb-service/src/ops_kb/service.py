@@ -357,11 +357,10 @@ class Who:
     def viewer(self) -> Viewer:
         """Who lists bases, for the store's filter (`member_visible`)."""
         sees = self.caller is None or provisioner(self.caller)
-        admin = self.team_id is not None and self.team_admin(self.team_id)
         reviewer = self.team_id is not None and self.risk_reviewer(self.team_id)
         c = self.caller
         verified = c.email if c is not None and c.kind == "person" and c.email_verified and c.email else None
-        return Viewer(self.person, sees, self.shared_only, admin, reviewer, verified)
+        return Viewer(self.person, sees, self.shared_only, reviewer, verified)
 
     def risk_reviewer(self, team_id: str) -> bool:
         """Whether the caller is a person who holds AI Risk's manage action in the team. They review an AI Risk
@@ -371,17 +370,6 @@ class Who:
             return False
         try:
             can(self.caller, "risk", "manage", team=team_id, what="AI Risk projects' knowledge bases")
-        except Forbidden:
-            return False
-        return True
-
-    def team_admin(self, team_id: str) -> bool:
-        """Whether the caller is a person who manages the team. It does not open a named base: it lists the ones that
-        do not name them as locked and lets them join one (`admin_join`), at read, with a reason on the audit log."""
-        if self.caller is None or self.caller.kind != "person":
-            return False
-        try:
-            can(self.caller, "team", "manage", team=team_id, what="the team's knowledge bases")
         except Forbidden:
             return False
         return True
@@ -464,8 +452,7 @@ def reached_as(who: Who, b: BaseRow, step: str = "view") -> str | None:
     them. Any other mode reads as named, so it lets in the seed and the provisioning service (`service`), its owner
     (`owner`) and creator (`creator`), the people it lists at a level covering the step (`listed`), and, to view a base
     made for an AI Risk project, an AI Risk manager it does not list (`risk_reviewer`). A team admin it does not list
-    is refused like anyone else; an admin joins first. API keys and other services are refused: neither names a
-    person."""
+    is refused like anyone else. API keys and other services are refused: neither names a person."""
     if b.access_mode == "all":
         return None if who.shared_only else "team"
     c = who.caller
@@ -1048,40 +1035,15 @@ class KnowledgeService:
         named = await self._owner_names(who, (b.owner for b in found.bases))
         counts = {s.id: self._count_of(s) for s in found.sources}
         names = {s.id: s.name for s in found.sources}
-        locked = {b.id for b in found.bases if not reaches(who, b)}
         found.page["data"] = [
             {
                 **self._base(b, found.links.get(b.id, []), counts, named=named),
-                "sourceNames": [] if b.id in locked else [names[s] for s in found.links.get(b.id, []) if s in names],
+                "sourceNames": [names[s] for s in found.links.get(b.id, []) if s in names],
                 **_used_by(using, b.id),
-                **({"locked": True} if b.id in locked else {}),
             }
             for b in found.bases
         ]
         return found.page
-
-    async def admin_join(self, who: Who, kb_id: str, reason: str | None) -> BaseDetailView:
-        """A team admin lists themself on a named base at read, with their reason on the audit entry
-        (`knowledge.base.admin_join`), and gets the base. Anyone else is refused; an open base or one that already
-        lets them in answers as it is, writing nothing."""
-        found = await self.store.base(who.tenant_id, kb_id, who.person)
-        if found is None or who.person is None or not who.reads(found.team_id, shared=found.access_mode != "all"):
-            raise NotFound("No knowledge base with that id.")
-        if who.caller is not None:
-            can(who.caller, "team", "manage", team=found.team_id, what="a knowledge base you are not named on")
-        if not reaches(who, found):
-            entry: AuditEntry = {
-                "actor": who.person,
-                "action": "knowledge.base.admin_join",
-                "target_kind": "knowledge_base",
-                "target_id": kb_id,
-                "summary": f"Opened {AUDITED['knowledge_base']} {found.name} as team admin",
-                "detail": {"name": found.name, "owner": found.owner, "reason": reason, "level": "viewer"},
-            }
-            await self.store.add_member(
-                who.tenant_id, kb_id, Member(principal_id=who.person, level="viewer"), audit=entry
-            )
-        return await self.get_base(who, kb_id)
 
     async def get_base(self, who: Who, kb_id: str) -> BaseDetailView:
         """The base with its sources, counts, jobs and coverage read in one transaction; then, with none open,
@@ -5699,7 +5661,9 @@ def settled(current: Sections, given: Mapping[str, JsonValue]) -> Sections:
 
 def split_members(given: Mapping[str, JsonValue]) -> tuple[dict[str, JsonValue], AccessMembers | None]:
     """The sections without `access.members`, and the member list sent (None when none was). The list is stored in
-    its own table, so the stored access section keeps the MCP offer only."""
+    its own table, so the stored access section keeps the MCP offer only. Every base is open to its whole team: a
+    `named` list is refused here, for a create and a change, since files, agents and documents do not check one
+    yet."""
     access = given.get("access")
     if not isinstance(access, Mapping) or "members" not in access:
         return dict(given), None
@@ -5709,6 +5673,11 @@ def split_members(given: Mapping[str, JsonValue]) -> tuple[dict[str, JsonValue],
         members = AccessMembers.model_validate(sent["members"])
     except ValidationError as e:
         raise ValidationFailed(_refusal("access.members", e), code="invalid_settings") from e
+    if members.mode != "all":
+        raise ValidationFailed(
+            "A knowledge base is open to its whole team; it cannot be limited to named people.",
+            code="named_members_off",
+        )
     return {**given, "access": rest or None}, members
 
 

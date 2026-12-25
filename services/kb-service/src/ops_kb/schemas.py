@@ -121,8 +121,8 @@ class AccessPrincipal(_Section):
 
 
 class AccessMembers(_Section):
-    """Who of the team reaches the base: `all` of it, or only the `named` people. Sent with a create or a change, it
-    replaces the list; a change without it leaves the list as it is."""
+    """Who of the team reaches the base: `all` of it. A `named` list is refused with 400 `named_members_off`, on a
+    create and on a change."""
 
     mode: Literal["all", "named"]
     principals: list[AccessPrincipal] = Field(default_factory=list[AccessPrincipal], max_length=500)
@@ -388,15 +388,6 @@ class KnowledgeBaseRow(KnowledgeBase):
     agent_names: list[str]
     agents_elsewhere: int = 0
     agents_known: bool = True
-    # True for a named base a team admin is not listed on: listed so they can open it as team admin (POST
-    # .../admin-join), with no source names; every other read of it answers 403 not_shared until they do.
-    locked: bool = False
-
-
-class AdminJoinIn(In):
-    """Why a team admin opens a named base they are not listed on; kept on the audit entry."""
-
-    reason: str | None = Field(default=None, min_length=1, max_length=500)
 
 
 class RunPhase(Out):

@@ -1602,31 +1602,6 @@
         "title": "ConsentTeam",
         "type": "object"
       },
-      "ContributorIn": {
-        "additionalProperties": false,
-        "properties": {
-          "level": {
-            "enum": [
-              "editor",
-              "viewer"
-            ],
-            "title": "Level",
-            "type": "string"
-          },
-          "userId": {
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Userid",
-            "type": "string"
-          }
-        },
-        "required": [
-          "userId",
-          "level"
-        ],
-        "title": "ContributorIn",
-        "type": "object"
-      },
       "DecisionIn": {
         "additionalProperties": false,
         "properties": {
@@ -8569,15 +8544,6 @@
               }
             ],
             "title": "Businessline"
-          },
-          "contributors": {
-            "description": "Who else works on the project's documents, each at edit or read. The owner and the creator are listed as owners of the project's knowledge base, so they need not be named here.",
-            "items": {
-              "$ref": "#/components/schemas/ContributorIn"
-            },
-            "maxItems": 50,
-            "title": "Contributors",
-            "type": "array"
           },
           "id": {
             "anyOf": [

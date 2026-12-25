@@ -210,11 +210,6 @@ class ConsentTeam(TypedDict, closed=True):
     name: str
 
 
-class ContributorIn(TypedDict, closed=True):
-    level: Literal["editor", "viewer"]
-    userId: str
-
-
 class DecisionIn(TypedDict, closed=True):
     assessmentId: str
     decider: str
@@ -1884,7 +1879,6 @@ class RiskProjectHub(TypedDict, closed=True):
 
 class RiskProjectIn(TypedDict, closed=True):
     businessLine: NotRequired[str | None]
-    contributors: NotRequired[list[ContributorIn]]
     id: NotRequired[str | None]
     kind: NotRequired[Literal["agent", "workflow", "outside_system", "vendor_feature", "model"] | None]
     model: NotRequired[str | None]

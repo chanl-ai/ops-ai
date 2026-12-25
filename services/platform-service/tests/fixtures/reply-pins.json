@@ -11675,12 +11675,6 @@
           "owner": {
             "workspace": "m"
           },
-          "project_contributor": {
-            "chat": "DErV",
-            "files~shared": "cev",
-            "knowledge~shared": "cev",
-            "memory": "E"
-          },
           "reviewer": {
             "access": "v",
             "activity": "v",
@@ -13473,14 +13467,6 @@
         "id": "owner",
         "name": "Owner",
         "permissionCount": 1
-      },
-      {
-        "assignmentCount": 0,
-        "builtin": true,
-        "description": "Works on the knowledge and files of the risk projects they are named on, and chats with the team's agents in their own threads. Opens nothing else in AI Risk.",
-        "id": "project_contributor",
-        "name": "Project contributor",
-        "permissionCount": 11
       }
     ],
     "facets": {},
@@ -13489,7 +13475,7 @@
       "hasPrev": false,
       "page": 1,
       "pageSize": 20,
-      "total": 8,
+      "total": 7,
       "totalPages": 1
     }
   },
@@ -13650,12 +13636,6 @@
           },
           "owner": {
             "workspace": "m"
-          },
-          "project_contributor": {
-            "chat": "DErV",
-            "files~shared": "cev",
-            "knowledge~shared": "cev",
-            "memory": "E"
           },
           "reviewer": {
             "access": "v",

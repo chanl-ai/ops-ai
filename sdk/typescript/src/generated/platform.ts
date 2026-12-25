@@ -3143,16 +3143,6 @@ export interface components {
             /** Name */
             name: string;
         };
-        /** ContributorIn */
-        ContributorIn: {
-            /**
-             * Level
-             * @enum {string}
-             */
-            level: "editor" | "viewer";
-            /** Userid */
-            userId: string;
-        };
         /** DecisionIn */
         DecisionIn: {
             /** Assessmentid */
@@ -5601,11 +5591,6 @@ export interface components {
         RiskProjectIn: {
             /** Businessline */
             businessLine?: string | null;
-            /**
-             * Contributors
-             * @description Who else works on the project's documents, each at edit or read. The owner and the creator are listed as owners of the project's knowledge base, so they need not be named here.
-             */
-            contributors?: components["schemas"]["ContributorIn"][];
             /** Id */
             id?: string | null;
             /** Kind */

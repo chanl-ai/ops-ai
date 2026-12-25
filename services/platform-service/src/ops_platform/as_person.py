@@ -54,20 +54,6 @@ class Acting(TypedDict):
     token_header: str
 
 
-class BasePrincipal(TypedDict):
-    id: str
-    level: str
-
-
-class BaseMembers(TypedDict):
-    mode: str
-    principals: list[BasePrincipal]
-
-
-class BaseAccess(TypedDict):
-    members: BaseMembers
-
-
 class NewBase(TypedDict):
     """The body of kb-service's create, as the Risk area writes it."""
 
@@ -75,9 +61,7 @@ class NewBase(TypedDict):
     name: str
     owner: str
     description: str
-    # Named: only the people listed reach the project's documents (kb-service's access.members).
-    access: NotRequired[BaseAccess]
-    # `risk`: AI Risk managers read the base without being listed.
+    # `risk`: the base holds an AI Risk project's documents.
     app: NotRequired[str]
 
 
