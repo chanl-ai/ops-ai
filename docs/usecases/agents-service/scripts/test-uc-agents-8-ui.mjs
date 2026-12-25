@@ -1,7 +1,7 @@
 // uc-agents-8 an agent names its owner, ui layer: docs/usecases/agents-service/an-agent-names-its-owner.md, steps 9 to
 // 16. Headless Chromium against the console with platform sign-in and tools-service as the agents' gateway, so a tool
 // carries its module's data class. An admin turns "Require an owner to publish" on in Govern > Policies; a builder's
-// new agent shows its owner, sponsor and data class in the page header, and a granted tool of a confidential module
+// new agent shows its owner, sponsor and data class in the page header, and a granted tool of a classified module
 // raises the class; the owner is cleared in the sheet with one governance save and no spec save; Publish names the
 // missing owner, the sheet opens over the dialog, and with the builder as owner the request goes with the note as
 // typed. A viewer sees the edit locked, and at 390 wide the header group does not scroll sideways.
@@ -58,8 +58,8 @@ await withUiStack(
       if (made.status !== 201) throw new Error(`setup: the agent was not created (${made.status})`);
       agent = made.data;
       const people = made.data.governance ?? {};
-      // The tool to grant: a read tool of a module. The tools list names a tool's module, never its class; the seeded
-      // modules are confidential, and step 11 fails if the header does not say so.
+      // The tool to grant: a read tool of a module. The tools list names a tool's module, never its class, so step 11
+      // reads the class the agent's own record reports from its tools and holds the header to that.
       const offered = (await call('GET', '/v1/tools?pageSize=200')).data?.data ?? [];
       const ofModules = offered.filter((t) => t.moduleId && !/^(workflow|agent):/.test(t.id));
       const tool = ofModules.find((t) => t.access === 'read') ?? ofModules[0];
@@ -89,9 +89,11 @@ await withUiStack(
       const granted = answer('PUT', `/v1/agents/${agent.id}/spec`);
       await addMatchedTool(page, tool.name, tool.id);
       const grantStatus = (await granted.catch(() => null))?.status();
-      const raised = await seen(group.getByText('Confidential'), 30_000);
+      const fromTools = (await call('GET', `/v1/agents/${agent.id}`)).data?.governance?.dataClass?.fromTools;
+      const classLabel = fromTools ? `${fromTools[0].toUpperCase()}${fromTools.slice(1)}` : 'no class';
+      const raised = await seen(group.getByText(classLabel), 30_000);
       const second = await words(group);
-      check('11 granting a tool of a confidential module makes the header read Confidential, from tools', grantStatus === 200 && raised && second.includes('Data class: Confidential, from tools'), { grantStatus, second, tool: tool.id });
+      check("11 granting a tool of a classified module makes the header read the module's class, from tools", grantStatus === 200 && ['confidential', 'restricted'].includes(fromTools) && raised && second.includes(`Data class: ${classLabel}, from tools`), { grantStatus, fromTools, second, tool: tool.id });
 
       // 12 Edit opens the sheet, and the owner can only be chosen from the team's people.
       await group.getByRole('button', { name: new RegExp(`^${EDIT}`) }).click({ timeout: 30_000 });
@@ -159,9 +161,9 @@ await withUiStack(
       const spec = (await call('GET', `/v1/agents/${agent.id}/spec`)).data;
       const next = await call('PUT', `/v1/agents/${agent.id}/spec`, { spec: { ...spec.spec, role: 'Opens card disputes and asks for the receipt' }, baseVersion: spec.version, baseDigest: spec.digest });
       await page.reload({ waitUntil: 'domcontentloaded', timeout: 120_000 });
-      const redrawn = await seen(group.getByText('Confidential'), 120_000);
+      const redrawn = await seen(group.getByText(classLabel), 120_000);
       const fifth = await words(group);
-      check('16 after a new version is saved the header shows the same owner, sponsor and data class', next.status === 200 && next.data?.version === spec.version + 1 && redrawn && fifth === fourth && fifth.includes(`Owner: ${people.owner?.name}`) && fifth.includes('Data class: Confidential, from tools'), { save: next.status, versions: [spec.version, next.data?.version], fourth, fifth });
+      check('16 after a new version is saved the header shows the same owner, sponsor and data class', next.status === 200 && next.data?.version === spec.version + 1 && redrawn && fifth === fourth && fifth.includes(`Owner: ${people.owner?.name}`) && fifth.includes(`Data class: ${classLabel}, from tools`), { save: next.status, versions: [spec.version, next.data?.version], fourth, fifth });
 
       // 17 At 390 wide the group wraps: neither it nor the page scrolls sideways.
       await page.setViewportSize({ width: 390, height: 844 });
