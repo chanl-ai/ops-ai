@@ -308,10 +308,13 @@ async def test_a_save_that_changes_nothing_leaves_no_audit_entry(monkeypatch: py
         entries = await r.audit("agent.governance.changed")
         assert [(e["targetId"], e["detail"]["field"]) for e in entries] == [(aid, "owner")], entries
 
-        # A change of each of the three leaves its own entry, and the agent stays at its version.
-        before = _ok(await r.client.get(f"/v1/agents/{aid}", headers=BUILDER))["version"]
+        # A change of each of the three leaves its own entry and saves no draft. A save rewrites version 1 under the
+        # same number until a publish request names it, so one does first: any save now opens version 2.
+        ask = {"version": 1, "note": "go"}
+        _ok(await r.client.post(f"/v1/agents/{aid}/publish-requests", json=ask, headers=BUILDER), 201)
         after = _ok(await r.set(aid, {"owner": BEA, "sponsor": None, "dataClass": "restricted"}))
         entries = await r.audit("agent.governance.changed")
         changes = {(e["detail"]["field"], e["detail"]["before"], e["detail"]["after"]) for e in entries}
         assert {("owner", ADA, BEA), ("sponsor", ADA, None), ("dataClass", None, "restricted")} <= changes, entries
-        assert len(entries) == 4 and after["version"] == before, entries
+        assert len(entries) == 4, entries
+        assert after["version"] == 1, "a change of who answers for the agent saved a draft"
