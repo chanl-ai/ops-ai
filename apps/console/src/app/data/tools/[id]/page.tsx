@@ -338,6 +338,7 @@ export default function ModulePage() {
                       approvals={m.approvals}
                       operations={m.operations}
                       me={me}
+                      canRevoke={m.canRevoke}
                       busy={decide.isPending || revoke.isPending}
                       onRevoke={setRevoking}
                       onDecide={(a, decision) => (decision === 'rejected' ? setRejecting(a) : setApproving(a))}
@@ -584,7 +585,7 @@ export default function ModulePage() {
             open={!!revoking}
             onOpenChange={(o) => !o && setRevoking(null)}
             title={`Revoke ${revoking?.workflowName ?? ''}?`}
-            description={`Calls to ${revoking ? plural(revoking.operations.length, 'operation') : 'these operations'} are refused from now; a run mid-call finishes that call. The workflow falls into its human step.`}
+            description={revoking?.status === 'requested' ? 'The request is withdrawn and the person has to ask again.' : `Calls to ${revoking ? plural(revoking.operations.length, 'operation') : 'these operations'} are refused from now; a run mid-call finishes that call. The workflow falls into its human step.`}
             reasons={REVOKE}
             confirmLabel="Revoke"
             destructive

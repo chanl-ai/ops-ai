@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncIterator, Generator
+from collections.abc import AsyncIterator, Callable, Generator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -27,6 +27,7 @@ from ops_service_kit.ids import input_hash, new_id
 from ops_service_kit.settings import Settings
 from ops_tools.app import create_gateway_app
 from ops_tools.approvals import RecordedReview
+from ops_tools.modules import review_events
 from ops_tools.modules.policy import OwnRequests, WriteApprovals
 from ops_tools.opa import OpaClient
 from ops_tools.registry import ToolRegistry
@@ -188,6 +189,12 @@ class Gateway:
     ) -> str:
         binding = Binding(thread or self.thread, step, tool, input_hash(args), approvers)
         return mint(binding, key, ttl_s=ttl_s, now=now)
+
+
+@pytest.fixture
+def access_event() -> Callable[..., Any]:
+    """tools-service's own builder of an access request's event, so a test sends what that service sends."""
+    return review_events.access_event
 
 
 @pytest.fixture

@@ -14294,6 +14294,17 @@
             ],
             "title": "Canpublish"
           },
+          "canRevoke": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canrevoke"
+          },
           "connection": {
             "anyOf": [
               {

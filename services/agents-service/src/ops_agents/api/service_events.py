@@ -25,17 +25,20 @@ from ops_store import background
 
 from ..store.background import BackgroundJobs, heartbeats
 from ..store.engine import AsyncEngine, EngineTransactions
+from ..store.events import EventLog
 from ..store.service_events import ServiceEvents, attempts_of, listeners
 from ..store.tenancy import current_tenant
 from .deps import Runtime
 from .engine_lifecycle import definitions, open_publish, policy_reads
-from .engine_resume import wake_parked
+from .engine_resume import REQUEST_REVOKED, wake_parked
 from .engine_runs import start_run
 from .event_workflows import EVENT_WORKFLOWS, handlers
 
 log = get_logger("ops_agents.service_events")
 
 FAILED = ("failed", "cancelled")
+# A tool access request and its revoke, which closes the task the request opened.
+ACCESS_REQUESTED, ACCESS_REVOKED = "tool_access.requested", "tool_access.revoked"
 
 
 class DeliveredEvent(TypedDict):
@@ -199,11 +202,25 @@ def owns(source: str, name: str) -> bool:
     return name.startswith(EVENT_OWNERS.get(source, ()))
 
 
+# Never started as the actor they name: a request for a tool is decided in the deciding team, where the asker may be no
+# member, so no token is made for them there. A tools-service of an earlier release still names them.
+NO_ONES_RUN = frozenset({("tools", "tool_access.requested")})
+
+
 def starter(source: str, name: str, actor: str | None) -> tuple[str, str | None]:
     """A run's (created_by, started_via). An event that is someone's request starts their run: created_by is their
-    email, so who may decide or cancel it reads them, and started_via names the event. Otherwise the event itself."""
+    email, so who may decide or cancel it reads them, and started_via names the event. Otherwise, and for NO_ONES_RUN,
+    the event itself."""
     event = f"event:{source}/{name}"
-    return (actor, event) if actor else (event, None)
+    return (actor, event) if actor and (source, name) not in NO_ONES_RUN else (event, None)
+
+
+def run_input(source: str, name: str, actor: str | None, payload: Json) -> Json:
+    """What the event's run is given. A NO_ONES_RUN request still names its asker, so the review step refuses them as
+    decider whatever the payload says about who they are."""
+    if actor and (source, name) in NO_ONES_RUN:
+        return {**cast(dict[str, Json], payload), "requestedByEmail": actor}
+    return payload
 
 
 async def emit(
@@ -285,6 +302,23 @@ async def deliver(
     return out
 
 
+async def _close_request(db: AsyncEngine, key: str) -> list[str]:
+    """Cancels the run that waits on a revoked request's decision, which takes its task out of Reviews; the runs
+    closed."""
+    handler = handlers(EVENT_WORKFLOWS)[ACCESS_REQUESTED]
+    runs = RunStore(EngineTransactions(db))
+    closed: list[str] = []
+    for tried in await attempts_of(db, handler, f"{ACCESS_REQUESTED}:{key}"):
+        run, changed = await runs.cancel(str(tried["id"]), reason=REQUEST_REVOKED)
+        if changed and run is not None:
+            data = {"by": f"event:tools/{ACCESS_REVOKED}"}
+            await EventLog(db).append(
+                thread_id=run.id, team_id=run.team_id, run_id=run.id, type_="cancelled", node=None, data=data
+            )
+            closed.append(run.id)
+    return closed
+
+
 async def _deliver(
     db: AsyncEngine,
     handler: str | None,
@@ -319,12 +353,18 @@ async def _deliver(
     woken = await wake_parked(
         db, name=name, key=key, team_id=str(event.team_id), payload=cast(Json, event.payload), at=at
     )
+    if str(event.source) == "tools" and name == ACCESS_REVOKED:
+        woken += await _close_request(db, key)
+    # The relay retries a failed delivery, so a request can arrive after its revoke: it then opens no task.
+    gone = name == ACCESS_REQUESTED and await events.get(ACCESS_REVOKED, key) is not None
     # The stored event is what runs: a repeat with another payload or team cannot change what an earlier one meant.
     run_key = f"{name}:{key}"
     runs = RunStore(EngineTransactions(db))
     run_ids: list[str] = []
     attempts = 0
     for stored in await listeners(db, name, handler) if handler else []:
+        if gone and stored.workflow_id == handler:
+            continue
         tried = await attempts_of(db, stored.workflow_id, run_key)
         if tried and tried[-1]["status"] not in FAILED:
             run_ids.append(str(tried[-1]["id"]))
@@ -339,7 +379,7 @@ async def _deliver(
                 stored,
                 team_id=str(event.team_id),
                 mode="live",
-                input=cast(Json, event.payload),
+                input=run_input(str(event.source), name, event.actor, cast(Json, event.payload)),
                 run_key=run_key if n == 1 else f"{run_key}:{n}",
                 created_by=created_by,
                 started_via=via,
