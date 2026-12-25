@@ -6,8 +6,9 @@ it holds; the meaning lane (store/vectors.py) by the cosine similarity of the qu
 lane drops what falls below the bases' threshold, so a question nothing answers gets no passage rather than a weak
 one. The rest are fused by reciprocal rank (k = 60), weighted toward meaning by the bases' hybrid weight; a piece found
 by one lane only keeps that lane's part. A child, question or FAQ unit returns the piece it points at, each piece once
-by its best unit, at most two from one item. Every result says which lanes were asked, which ran and why one did not
-(no vectors yet, the embedding model down, no embedding model in this stack)."""
+by its best unit, at most two from one item: counted in the final order, so a search that reranks is fused without the
+cap and its caller applies it to the ranked list (`kept`). Every result says which lanes were asked, which ran and why
+one did not (no vectors yet, the embedding model down, no embedding model in this stack)."""
 
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ LANES: tuple[Lane, ...] = ("keyword", "meaning")
 RRF_K = 60
 # The reciprocal-rank score one rank at the top is worth.
 RANK_STEP = 1 / ((RRF_K + 1) * (RRF_K + 2))
-# At most this many pieces from one document, so one long document never fills every passage.
+# At most this many pieces from one document in what a search returns, so one long document never fills every passage.
 PER_ITEM = 2
 
 
@@ -106,6 +107,9 @@ class Search:
     # The request's own metadata conditions for every base, all or any of them by `match`.
     match: str = "all"
     conditions: tuple[tuple[str, str, str], ...] = ()
+    # The most pieces of one document `fuse` returns. None fuses a pool for a reranker: the pool holds every match of
+    # a long document, and the caller cuts the ranked list with `kept`.
+    per_item: int | None = PER_ITEM
 
 
 class LaneSkipped(TypedDict):
@@ -181,13 +185,9 @@ def fuse(lanes: Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]], how: 
     # Two scores closer than one rank step at the top (1/(k+1) - 1/(k+2)) are one position, and the lanes' own scores
     # order them; a bigger gap keeps the weighted order, so the hybrid weight still decides what it should.
     order = sorted(scores, key=lambda k: (int(scores[k] / RANK_STEP), sum(lane_scores[k].values())), reverse=True)
-    per_item: dict[str, int] = {}
     out: list[Passage] = []
     for piece in order:
         r = best[piece][1]
-        if per_item.get(r["item_id"], 0) >= PER_ITEM:
-            continue
-        per_item[r["item_id"]] = per_item.get(r["item_id"], 0) + 1
         out.append(
             Passage(
                 kb_id=r["kb_id"],
@@ -209,6 +209,18 @@ def fuse(lanes: Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]], how: 
                 verified=bool(r["verified"]),
             )
         )
-        if len(out) == how.limit:
+    return kept(out, limit=how.limit, per_item=how.per_item)
+
+
+def kept(passages: Sequence[Passage], *, limit: int, per_item: int | None = PER_ITEM) -> list[Passage]:
+    """The first `limit` of `passages` in their order, passing over a document's pieces after its first `per_item`."""
+    held: dict[str, int] = {}
+    out: list[Passage] = []
+    for p in passages:
+        if len(out) == limit:
             break
+        if per_item is not None and held.get(p.item_id, 0) >= per_item:
+            continue
+        held[p.item_id] = held.get(p.item_id, 0) + 1
+        out.append(p)
     return out

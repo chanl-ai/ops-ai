@@ -73,7 +73,7 @@ from .query_steps import (
 )
 from .readings import READING_PENDING, ReadingAnswer, Readings, page_readers, parsed_of, read_with
 from .repeats import lines_of, repeated, without
-from .retrieval import Found, Lane, Passage, Retriever, Scope, Search
+from .retrieval import Found, Lane, Passage, Retriever, Scope, Search, kept
 from .schemas import (
     AccessSettings,
     AnswerSettings,
@@ -3017,7 +3017,9 @@ class KnowledgeService:
                 rewrite["skipped"] = "timeout"
             rewrite["ms"] = ms_since(started)
         scored = max(how.limit, RERANK_POOL) if within_s is None else 2 * how.limit
-        pool = dataclasses.replace(how, limit=scored) if steps.rerank_alias else how
+        # A reranked search is fused without the per-document cap: the reranker sees every match of a long document,
+        # and the cap is applied to its order (`_reranked`).
+        pool = dataclasses.replace(how, limit=scored, per_item=None) if steps.rerank_alias else how
         found = await self.retriever.search(tenant, [b.id for b in bases], searched, pool, deadline=deadline)
         found = dataclasses.replace(found, rewrite=rewrite)
         if steps.rerank_alias is None:
@@ -3055,13 +3057,13 @@ class KnowledgeService:
     async def _reranked(
         self, tenant: str, found: Found, question: str, alias: str, limit: int, *, by: float | None = None
     ) -> Found:
-        """The fused pieces in the order the reranker scores them, cut to the bases' limit; the fused order cut to it
-        when the reranker cannot answer. `by` is the time on the event loop's clock a waiting caller's rerank ends;
-        with none left, no call is made."""
+        """The fused pieces in the order the reranker scores them, cut to the bases' limit with at most two of one
+        document; the fused order cut the same way when the reranker cannot answer. `by` is the time on the event
+        loop's clock a waiting caller's rerank ends; with none left, no call is made."""
         started = time.monotonic()
         pool = found.passages
         rerank: RerankTrace = {"ran": False, "model": alias, "scored": 0}
-        passages = pool[:limit]
+        passages = kept(pool, limit=limit)
         if pool:
             try:
                 if self.query_model is None:
@@ -3077,7 +3079,7 @@ class KnowledgeService:
                 # Scores within one point are a tie (the model's decimals differ run to run for the same fit); a tie is
                 # ordered by the fused score, then the piece id, so the same question returns the same first piece.
                 ranked = order_by_band(list(zip(pool, scores, strict=True)), tie=self.rerank_tie)
-                passages = [dataclasses.replace(p, reranked=s) for p, s in ranked[:limit]]
+                passages = kept([dataclasses.replace(p, reranked=s) for p, s in ranked], limit=limit)
                 rerank["ran"], rerank["scored"] = True, len(pool)
             except QueryStepFailed as e:
                 rerank["skipped"] = e.reason
