@@ -36,10 +36,15 @@ export function uploadsBlocker(items: UploadItem[]): string | undefined {
 /** Hidden files a folder carries (.DS_Store, Thumbs.db) are left out rather than listed as refused. */
 const hidden = (f: File) => f.name.startsWith('.') || f.name === 'Thumbs.db' || f.name === 'desktop.ini';
 
-type Entry = { isFile: boolean; isDirectory: boolean; file?: (ok: (f: File) => void, err: (e: unknown) => void) => void; createReader?: () => { readEntries: (ok: (es: Entry[]) => void, err: (e: unknown) => void) => void } };
+type Entry = { isFile: boolean; isDirectory: boolean; fullPath?: string; file?: (ok: (f: File) => void, err: (e: unknown) => void) => void; createReader?: () => { readEntries: (ok: (es: Entry[]) => void, err: (e: unknown) => void) => void } };
 
 async function walk(entry: Entry): Promise<File[]> {
-  if (entry.isFile && entry.file) return [await new Promise<File>((ok, err) => entry.file!(ok, err))];
+  if (entry.isFile && entry.file) {
+    const file = await new Promise<File>((ok, err) => entry.file!(ok, err));
+    // A dropped file has no relative path of its own; give it the one a folder chooser would.
+    if (entry.fullPath) Object.defineProperty(file, 'webkitRelativePath', { value: entry.fullPath.replace(/^\//, '') });
+    return [file];
+  }
   if (!entry.isDirectory || !entry.createReader) return [];
   const reader = entry.createReader();
   const out: File[] = [];

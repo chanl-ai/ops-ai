@@ -1,0 +1,21 @@
+/** What Add files says and sends for files that came from a folder. */
+
+import { plural } from './format.ts';
+
+interface Upload {
+  fileId?: string;
+  path?: string;
+}
+
+/** The name to keep each file under, by file id: its path inside the added folder. Files keeps base names only. */
+export function folderNames(uploads: Upload[]): Record<string, string> {
+  return Object.fromEntries(uploads.flatMap((u) => (u.fileId && u.path ? [[u.fileId, u.path]] : [])));
+}
+
+/** The toast after Add files: a file that took the place of a document of the same name is not counted as added. */
+export function addedSummary(files: { name: string; replaced?: boolean }[], kbName: string): { title: string; replaced?: string } {
+  const replaced = files.filter((f) => f.replaced).map((f) => f.name);
+  const added = files.length - replaced.length;
+  const title = added ? `Added ${plural(added, 'file')} to ${kbName}` : `Replaced ${plural(replaced.length, 'document')} in ${kbName}`;
+  return { title, replaced: replaced.length ? `${replaced.join(', ')} replaced the document of the same name.` : undefined };
+}
