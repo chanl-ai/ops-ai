@@ -63,6 +63,8 @@ export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (k
   const [connecting, setConnecting] = React.useState<SystemCard | null>(null);
 
   const rows = React.useMemo(() => appRows(offers.data ?? [], cards.data?.data ?? [], kinds.data ?? []), [offers.data, cards.data, kinds.data]);
+  // An app with two sources is two rows and one app.
+  const apps = cards.data?.pagination?.total ?? 0;
   const push = (kinds.data ?? []).find((k) => k.type === 'push');
   const pushShown = !!push && (!asked || PUSH.title.toLowerCase().includes(asked.toLowerCase()));
 
@@ -179,7 +181,7 @@ export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (k
             )}
           </ItemGroup>
           <p className="text-xs text-muted-foreground" data-testid="connect-app-count">
-            {asked ? `${plural(rows.length, 'app')} found.` : `${plural(new Set(rows.map((r) => r.card.id)).size, 'app')} ${rows.length === 1 ? 'offers' : 'offer'} knowledge.`}{' '}
+            {asked ? `${plural(apps, 'app')} found.` : `${plural(apps, 'app')} ${apps === 1 ? 'offers' : 'offer'} knowledge.`}{' '}
             <Link href={APPS_HREF} className="underline underline-offset-2">
               Open {CONNECTED_APPS}
             </Link>
