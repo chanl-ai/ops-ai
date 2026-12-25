@@ -1112,3 +1112,68 @@ def test_a_schema_check_that_refuses_in_its_own_words_keeps_them_and_a_librarys_
         said[name] = str(stopped.value)
     assert said["ours"] == "ledger-service: the database's schema is behind. Apply the upgrade first."
     assert said["theirs"] == "ledger-service: RuntimeError"
+
+
+# A request the platform's stop time has room for, and an app whose own shutdown then waits for its work, as
+# kb-service's does.
+SLOW = """
+import asyncio, sys
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from ops_service_kit.serve import Listener, Parts, Service, main
+
+REQUEST_S, SHUTDOWN_S = 6, 4
+
+@asynccontextmanager
+async def lifespan(app):
+    yield
+    await asyncio.sleep(SHUTDOWN_S)
+    print("slow: shut down", file=sys.stderr, flush=True)
+
+app = FastAPI(lifespan=lifespan)
+
+@app.get("/slow")
+async def slow():
+    await asyncio.sleep(REQUEST_S)
+    return "done"
+
+@asynccontextmanager
+async def build(_):
+    yield Parts(listeners=(Listener(app, int(sys.argv[1])),))
+
+main(Service(name="slow-service", build=build))
+"""
+
+
+def test_a_request_in_flight_at_the_stop_signal_finishes_and_the_apps_own_shutdown_after_it(tmp_path: Path) -> None:
+    """With the default stop time: a request longer than a third of it was answered 500, where uvicorn's own run let
+    it finish, and the app's shutdown was cut with it."""
+    port = free_port()
+    script = tmp_path / "slow_service.py"
+    script.write_text(SLOW)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("OPS_STOP_")}
+    process = subprocess.Popen(
+        [sys.executable, str(script), str(port)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**env, "OPS_BIND_HOST": HOST},
+    )
+    deadline = time.monotonic() + WAIT_S
+    while True:
+        try:
+            client = socket.create_connection((HOST, port), timeout=30)
+            break
+        except OSError:
+            if process.poll() is not None or time.monotonic() > deadline:
+                process.kill()
+                pytest.fail(f"the process never listened\n{process.communicate()[1]}")
+            time.sleep(POLL_S)
+    with closing(client):
+        client.sendall(f"GET /slow HTTP/1.1\r\nHost: {HOST}\r\n\r\n".encode())
+        time.sleep(0.5)
+        process.send_signal(signal.SIGTERM)
+        answered = client.recv(4096).decode()
+    _, said = process.communicate(timeout=30)
+    assert answered.startswith("HTTP/1.1 200"), answered + said
+    assert process.returncode == 0 and "slow: shut down" in said, said
