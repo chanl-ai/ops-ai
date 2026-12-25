@@ -136,3 +136,24 @@ def test_a_database_dropped_after_the_sweep_listed_it_is_skipped_not_an_error() 
             await c.close()
 
     assert asyncio.run(look()) is None
+
+
+def test_prune_picks_only_an_old_idle_database_named_as_ours(made: list[str]) -> None:
+    """Every prefix and database the real run would see, so a dry run: nothing of another session is dropped."""
+    tag = f"{os.getpid():x}"
+    old = make(made, f"ops_test_pick{tag}_old")
+    busy = make(made, f"ops_test_pick{tag}_busy")
+    lookalikes = [make(made, f"ops_testing_pick{tag}"), make(made, f"my_ops_test_pick{tag}")]
+    time.sleep(8)
+    young = make(made, f"ops_test_pick{tag}_young")
+
+    async def run() -> list[str]:
+        held = await asyncpg.connect(ADMIN.replace("/postgres", f"/{busy}"))
+        try:
+            names, _ = await sweep.prune(ADMIN, hours=7 / 3600, dry_run=True)
+            return names
+        finally:
+            await held.close()
+
+    picked = sorted({*asyncio.run(run())} & {old, busy, young, *lookalikes})
+    assert picked == [old], picked
