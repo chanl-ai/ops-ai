@@ -33,6 +33,7 @@ from ops_ingest.metadata import Sensitivity, resolve_metadata
 from ops_ingest.models import AI_STEPS, SPLIT_AI_STEPS, IngestApproval, IngestSettings, IngestStrategy
 from ops_ingest.rules import ItemFacts, evaluate_rules
 from ops_ingest.split import LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, document_digest
+from ops_ingest.strategies.clean import clean_document
 from ops_ingest.strategies.faq import piece_digest
 from ops_ingest.text import approx_tokens
 from ops_kb.item_text import dropped_by, item_text
@@ -437,6 +438,13 @@ NO_READER = ("parse", "Files are read by documents-service, which this installat
 
 
 UPLOAD_INSTEAD = "Upload a PDF with selectable text, or the original document."
+
+
+# The settings are named as the source's Settings names them.
+CLEANED_EMPTY = (
+    "Cleaning removed all of this document's text ({count} {characters}). To index it, turn off Remove page "
+    "furniture, Main content only or Lines repeated across the site in the source's settings."
+)
 
 
 def _no_text(pages: int | None) -> tuple[str, str]:
@@ -4540,9 +4548,15 @@ def repeats_of(s: SourceRow) -> list[str]:
 
 
 def _empty(doc: ParsedDocument) -> tuple[str, str]:
-    """Why a read document gave nothing to index."""
+    """Why a read document gave nothing to index. A document whose text cleaning removed says so, with how much and
+    where to turn it off: told only that it has no text, a person looks for a fault in the file."""
     if doc.pages_without_text:
         return _no_text(len(doc.pages_without_text))
+    # What the source's cleaning dropped is counted on the document; the boilerplate lines go in the split.
+    left, lines = clean_document(doc)
+    removed = doc.removed_chars + lines
+    if removed and not left.plain_text().strip():
+        return ("parse", CLEANED_EMPTY.format(count=removed, characters="character" if removed == 1 else "characters"))
     return ("parse", "The document has no text to index.")
 
 

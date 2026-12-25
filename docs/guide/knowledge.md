@@ -178,6 +178,7 @@ A file that cannot be read stops processing and shows the reason on the document
 | The file is locked with a password. This covers a PDF that needs a password to open and a Word, Excel or PowerPoint file saved with one | Upload a copy saved without a password |
 | A number of pages have no text that could be read (the document is labelled "No readable text", where a locked or damaged file is labelled "Parse") | Upload a PDF with selectable text, or the original document. A scan on a server without OCR gets the same message without a page count |
 | The document has no text to index | Check that the file is the right one |
+| Cleaning removed all of this document's text, with the number of characters removed | Turn off Remove page furniture, Main content only or Lines repeated across the site in the source's settings |
 
 A file made only of pictures (a floor plan, a photograph) is not a failure. Every page was looked at and none holds
 words, so the document is indexed with no passages and a note that no text was found in its pictures. Nothing needs
