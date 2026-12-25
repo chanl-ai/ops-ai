@@ -2263,20 +2263,25 @@ class ModuleService:
     async def remove(self, who: Caller, module_id: str) -> None:
         _can(who, "tools", "delete", what="tools")
         m = await self._changeable(who, module_id, "delete")
-        holders = self._holders(m)
-        if holders:
-            verb, them = ("holds an approval", "it") if len(holders) == 1 else ("hold approvals", "them")
-            raise Conflict(f"{', '.join(holders)} {verb} for this module. Revoke {them} first.")
-        await self._delete(who.tenant_id, m)
 
-    async def _delete(self, tenant_id: str, m: Aggregate) -> None:
-        """Deletes the module, reporting its open requests as revoked so their tasks close."""
+        def refusal(holders: list[str]) -> str:
+            verb, them = ("holds an approval", "it") if len(holders) == 1 else ("hold approvals", "them")
+            return f"{', '.join(holders)} {verb} for this module. Revoke {them} first."
+
+        await self._delete(who.tenant_id, m, refusal)
+
+    async def _delete(self, tenant_id: str, m: Aggregate, refusal: Callable[[list[str]], str]) -> None:
+        """Deletes the module, reporting its open requests as revoked so their tasks close. A module a workflow holds
+        an approval for stays, refused as `refusal` says it. Holders and requests are both read from the module as the
+        delete's own transaction holds it."""
+
+        def closing(held: Aggregate) -> list[ServiceEvent]:
+            if holders := self._holders(held):
+                raise Conflict(refusal(holders))
+            return [access_revoked_event(held, a) for a in held["approvals"] if _waits_on_a_task(a)]
+
         try:
-            await self.store.delete(
-                tenant_id,
-                m["id"],
-                closing=lambda held: [access_revoked_event(held, a) for a in held["approvals"] if _waits_on_a_task(a)],
-            )
+            await self.store.delete(tenant_id, m["id"], closing=closing)
         except StaleModuleError as e:
             raise Conflict("Someone else changed this module while you were removing it. Reload and try again.") from e
 
@@ -2301,13 +2306,10 @@ class ModuleService:
             except Forbidden as e:
                 out["skipped"].append({"id": module_id, "reason": e.message})
                 continue
-            holders = self._holders(m)
-            if holders:
-                reason = f"Approved for {holders[0] if len(holders) == 1 else f'{len(holders)} workflows'}"
-                out["skipped"].append({"id": module_id, "reason": reason})
-                continue
             try:
-                await self._delete(who.tenant_id, m)
+                await self._delete(
+                    who.tenant_id, m, lambda h: f"Approved for {h[0] if len(h) == 1 else f'{len(h)} workflows'}"
+                )
             except Conflict as e:
                 out["skipped"].append({"id": module_id, "reason": e.message})
                 continue
