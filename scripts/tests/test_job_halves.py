@@ -107,6 +107,41 @@ def test_a_test_part_count_follows_the_seconds_and_stops_at_the_limit(tmp_path: 
         assert test_shard.parts(tests, table) == want, files
 
 
+def test_a_run_red_in_a_use_case_alone_still_gives_the_times_of_its_green_test_jobs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A full run of develop is often red in one use case; its test jobs' times are as good as a green run's. It also
+    names the check list and the script tests whole, as a run from before the halves does."""
+    jobs = [
+        ("kb-service test 1/1", "success"),
+        ("repo checks", "success"),
+        ("repo scripts", "success"),
+        ("usecases (1)", "failure"),
+        ("agents-service test 1/2", "success"),
+        ("agents-service test 2/2", "failure"),
+    ]
+
+    def gh(path: str) -> str:
+        if "/workflows/" in path:
+            runs = [] if "status=success" in path else [{"id": 0, "html_url": "run0"}]
+            return json.dumps({"workflow_runs": runs})
+        if path.endswith("per_page=100"):
+            return json.dumps({"jobs": [{"id": i, "name": n, "conclusion": c} for i, (n, c) in enumerate(jobs)]})
+        job = int(path.split("/jobs/")[1].split("/", maxsplit=1)[0])
+        if job == 1:
+            return "2026-12-25T21:00:00Z == lint\n2026-12-25T21:00:09Z verify: every check passed\n"
+        return f"2026-12-25T21:00:00Z 2.00s call     scripts/tests/test_{job}.py::test_x\n"
+
+    monkeypatch.setattr(test_seconds, "gh", gh)
+    monkeypatch.setattr(test_seconds, "sharded", lambda: {"kb-service": 1, "agents-service": 2})
+    # A suite with a red part is left out: the table keeps what it had.
+    assert test_seconds.newest()[1] == {
+        "kb-service": {"tests/test_0.py": 2.0},
+        "checks": {"lint": 9.0},
+        "scripts": {"tests/test_2.py": 2.0},
+    }
+
+
 def test_the_refresh_reads_the_halves_jobs_of_a_full_run(monkeypatch: pytest.MonkeyPatch) -> None:
     names = ["repo checks 1/2", "repo checks 2/2", "repo scripts 1/2", "repo scripts 2/2"]
 
