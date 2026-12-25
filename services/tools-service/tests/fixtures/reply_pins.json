@@ -2599,6 +2599,26 @@
       },
       {
        "decidedAt": "<datetime>",
+       "decidedBy": "Grace Liu",
+       "environment": "production",
+       "expiresAt": "<datetime>",
+       "id": "mod_payments_hub_apr2",
+       "justification": "The wire fraud agent reads wires and proposes a hold",
+       "major": 1,
+       "moduleId": "mod_payments_hub",
+       "moduleName": "Payments hub",
+       "operations": [
+        "get_wire_history",
+        "place_wire_hold"
+       ],
+       "requestedAt": "<datetime>",
+       "requestedBy": "Priya Shah",
+       "status": "approved",
+       "workflowId": "customer_hold",
+       "workflowName": "Hold on a customer's account"
+      },
+      {
+       "decidedAt": "<datetime>",
        "decidedBy": "Omar Siddiqui",
        "environment": "production",
        "expiresAt": "<datetime>",
@@ -2674,34 +2694,12 @@
        "status": "approved",
        "workflowId": "wf_mortgage",
        "workflowName": "Mortgage pre-approval"
-      },
-      {
-       "constraints": "Fee reversals up to $100",
-       "decidedAt": "<datetime>",
-       "decidedBy": "Grace Liu",
-       "environment": "production",
-       "expiresAt": "<datetime>",
-       "id": "mod_card_platform_apr2",
-       "justification": "Card services inbox: disputes and fee complaints by email",
-       "major": 2,
-       "moduleId": "mod_card_platform",
-       "moduleName": "Card platform",
-       "operations": [
-        "get_transactions",
-        "issue_provisional_credit",
-        "waive_fee"
-       ],
-       "requestedAt": "<datetime>",
-       "requestedBy": "Priya Shah",
-       "status": "approved",
-       "workflowId": "wf_card_inbox",
-       "workflowName": "Card services inbox"
       }
      ],
      "facets": {
       "view": {
-       "active": 20,
-       "all": 23,
+       "active": 24,
+       "all": 27,
        "ended": 0,
        "expired": 1,
        "expiring": 2,
@@ -2713,7 +2711,7 @@
       "hasPrev": false,
       "page": 1,
       "pageSize": 20,
-      "total": 23,
+      "total": 27,
       "totalPages": 2
      }
     },
@@ -2748,8 +2746,8 @@
      ],
      "facets": {
       "view": {
-       "active": 20,
-       "all": 23,
+       "active": 24,
+       "all": 27,
        "ended": 0,
        "expired": 1,
        "expiring": 2,
@@ -2793,8 +2791,8 @@
      ],
      "facets": {
       "view": {
-       "active": 20,
-       "all": 23,
+       "active": 24,
+       "all": 27,
        "ended": 0,
        "expired": 1,
        "expiring": 2,
@@ -2806,8 +2804,8 @@
       "hasPrev": true,
       "page": 2,
       "pageSize": 1,
-      "total": 23,
-      "totalPages": 23
+      "total": 27,
+      "totalPages": 27
      }
     },
     "success": true
@@ -2820,28 +2818,29 @@
      "data": [
       {
        "decidedAt": "<datetime>",
-       "decidedBy": "James Richardson",
+       "decidedBy": "Grace Liu",
        "environment": "production",
        "expiresAt": "<datetime>",
-       "id": "mod_knowledge_apr4",
-       "justification": "Cite bank knowledge",
-       "major": 1,
-       "moduleId": "mod_knowledge",
-       "moduleName": "Knowledge search",
+       "id": "mod_card_platform_apr4",
+       "justification": "The dispute agent reads card activity and proposes a provisional credit",
+       "major": 2,
+       "moduleId": "mod_card_platform",
+       "moduleName": "Card platform",
        "operations": [
-        "search_knowledge"
+        "get_transactions",
+        "issue_provisional_credit"
        ],
        "requestedAt": "<datetime>",
        "requestedBy": "Maya Okafor",
        "status": "approved",
-       "workflowId": "wf_kyb",
-       "workflowName": "Business account onboarding"
+       "workflowId": "customer_hold",
+       "workflowName": "Hold on a customer's account"
       }
      ],
      "facets": {
       "view": {
-       "active": 20,
-       "all": 23,
+       "active": 24,
+       "all": 27,
        "ended": 0,
        "expired": 1,
        "expiring": 2,
@@ -2851,10 +2850,10 @@
      "pagination": {
       "hasNext": false,
       "hasPrev": true,
-      "page": 12,
+      "page": 14,
       "pageSize": 2,
-      "total": 23,
-      "totalPages": 12
+      "total": 27,
+      "totalPages": 14
      }
     },
     "success": true
@@ -2945,8 +2944,8 @@
      ],
      "facets": {
       "view": {
-       "active": 20,
-       "all": 23,
+       "active": 24,
+       "all": 27,
        "ended": 0,
        "expired": 1,
        "expiring": 2,
@@ -3029,6 +3028,10 @@
         {
          "id": "wf_wire",
          "name": "Outbound wire review"
+        },
+        {
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       }
@@ -3126,6 +3129,10 @@
         {
          "id": "wf_branch_chat",
          "name": "Branch chat"
+        },
+        {
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -3182,6 +3189,10 @@
         {
          "id": "wf_ops_fee_disputes",
          "name": "Fee disputes"
+        },
+        {
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -3382,6 +3393,10 @@
         {
          "id": "wf_card_inbox",
          "name": "Card services inbox"
+        },
+        {
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -3520,6 +3535,10 @@
         {
          "id": "wf_ops_fee_disputes",
          "name": "Fee disputes"
+        },
+        {
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       }
@@ -3705,6 +3724,10 @@
         {
          "id": "wf_wire",
          "name": "Outbound wire review"
+        },
+        {
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       }
@@ -3945,6 +3968,10 @@
         {
          "id": "wf_card_inbox",
          "name": "Card services inbox"
+        },
+        {
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       }
@@ -4538,6 +4565,10 @@
         {
          "id": "wf_branch_chat",
          "name": "Branch chat"
+        },
+        {
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -4594,6 +4625,10 @@
         {
          "id": "wf_ops_fee_disputes",
          "name": "Fee disputes"
+        },
+        {
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -4642,6 +4677,10 @@
         {
          "id": "wf_wire",
          "name": "Outbound wire review"
+        },
+        {
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -4694,6 +4733,10 @@
         {
          "id": "wf_card_inbox",
          "name": "Card services inbox"
+        },
+        {
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       }
@@ -4844,6 +4887,10 @@
         {
          "id": "wf_branch_chat",
          "name": "Branch chat"
+        },
+        {
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -4900,6 +4947,10 @@
         {
          "id": "wf_ops_fee_disputes",
          "name": "Fee disputes"
+        },
+        {
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -4948,6 +4999,10 @@
         {
          "id": "wf_wire",
          "name": "Outbound wire review"
+        },
+        {
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       },
@@ -5000,6 +5055,10 @@
         {
          "id": "wf_card_inbox",
          "name": "Card services inbox"
+        },
+        {
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       }
@@ -5249,6 +5308,10 @@
         {
          "id": "wf_card_inbox",
          "name": "Card services inbox"
+        },
+        {
+         "id": "customer_hold",
+         "name": "Hold on a customer's account"
         }
        ]
       }

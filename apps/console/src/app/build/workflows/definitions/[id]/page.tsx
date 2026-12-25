@@ -17,7 +17,7 @@ import { IdleScheduleNotices } from '@/components/workflows/definition-editor/sc
 import { SaveState } from '@/components/shared/save-state';
 import { workflowHeader } from '@/components/workflows/definition-editor/editor-shell';
 import { useWorkingCopy } from '@/components/workflows/definition-editor/use-working-copy';
-import { useCan, useCanBuild, useMe, useWorkspaceIdentity } from '@/hooks/me-queries';
+import { useCan, useCanBuild, useMe, useMyPermissions, useWorkspaceIdentity } from '@/hooks/me-queries';
 import { useDefinition, useDefinitionChecks, useNodeTypes, usePublishWorkingCopy, useSetDefinitionPaused, useStartEngineRun, useStartWorkflow } from '@/hooks/engine-queries';
 import type { DefinitionValidation, DefinitionView, EngineNodeType, OutdatedCopy } from '@/lib/types/engine';
 
@@ -31,28 +31,34 @@ export default function WorkflowDefinitionPage() {
   const { id } = useParams<{ id: string }>();
   const definition = useDefinition(id);
   const nodeTypes = useNodeTypes();
+  // Until the person's rights are read the canvas would be read-only, and a drag on it would do nothing.
+  const mayEdit = useCan('workflows', 'edit');
+  const rightsFailed = useMyPermissions().isError;
+  const rightsPending = mayEdit === undefined && !rightsFailed;
   // The canvas needs the width; the sidebar comes back as it was when the person leaves the page.
   useCollapsedSidebar();
   const header = { ...workflowHeader(id, definition.data), ...layout };
 
-  if (definition.data && nodeTypes.data && !definition.isError) return <CanvasTab view={definition.data} types={nodeTypes.data} />;
+  if (definition.data && nodeTypes.data && !definition.isError && !rightsPending) return <CanvasTab view={definition.data} types={nodeTypes.data} />;
   return (
     <PageLayout {...header}>
       {definition.isPending || nodeTypes.isPending ? (
         <PageSkeleton statCards={0} tableRows={8} showToolbar />
       ) : definition.isError ? (
         <QueryError what="this workflow" error={definition.error} back={{ label: 'Back to workflows', href: '/build/workflows' }} onRetry={() => definition.refetch()} retrying={definition.isFetching} />
+      ) : nodeTypes.isError ? (
+        <QueryError what="step types" error={nodeTypes.error} onRetry={() => nodeTypes.refetch()} retrying={nodeTypes.isFetching} />
       ) : (
-        nodeTypes.isError && <QueryError what="step types" error={nodeTypes.error} onRetry={() => nodeTypes.refetch()} retrying={nodeTypes.isFetching} />
+        <PageSkeleton statCards={0} tableRows={8} showToolbar />
       )}
     </PageLayout>
   );
 }
 
 /**
- * The canvas over the workflow's working copy: every change saves itself a second later without making a version,
- * the header says where the save stands and how many problems remain, and leaving with a change not yet saved asks
- * first. Publish makes the version.
+ * The canvas over the workflow's working copy: every change saves itself without making a version,
+ * the header says where the save stands and how many problems remain, and leaving with a change not yet saved saves
+ * it first. Publish makes the version.
  */
 function CanvasTab({ view, types }: { view: DefinitionView; types: EngineNodeType[] }) {
   const id = view.workflowId;
@@ -79,7 +85,8 @@ function CanvasTab({ view, types }: { view: DefinitionView; types: EngineNodeTyp
   const { mutateAsync: startByFormAsync } = useStartWorkflow();
   const { mutateAsync: publishAsync } = usePublishWorkingCopy(id);
   const { mutateAsync: pauseAsync, isPending: pausing } = useSetDefinitionPaused(id);
-  const header = { ...workflowHeader(id, view, { liveChip: false }), ...layout };
+  // The canvas runs to the bottom of the page.
+  const header = { ...workflowHeader(id, view), ...layout, className: 'min-h-0 pb-0' };
   // The canvas opens on the copy read when the page opened (or reloaded). A save puts the saved copy in the cache;
   // handing it back to the editor would lay the steps out again and remount it, closing the open step mid-edit.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -113,7 +120,7 @@ function CanvasTab({ view, types }: { view: DefinitionView; types: EngineNodeTyp
 
   return (
     <>
-      <LeaveGuard unsaved={canBuild && copy.unsaved} failed={copy.state === 'failed'} />
+      <LeaveGuard unsaved={canBuild && copy.unsaved} failed={copy.state === 'failed'} autosave={copy.leave} />
       <DefinitionEditor
         key={`${id}-${copy.revision}-${mine ? 'mine' : 'newest'}`}
         definition={opened}
@@ -123,8 +130,8 @@ function CanvasTab({ view, types }: { view: DefinitionView; types: EngineNodeTyp
         onChange={copy.onChange}
         changed={!!view.workingCopy || copy.unsaved}
         saving={copy.unsaved}
-        saveState={canBuild ? <SaveState status={copy.state} detail={copy.stale ?? copy.error} onRetry={copy.retry} /> : undefined}
-        save={canBuild ? { onSave: copy.saveNow, disabled: !copy.unsaved || !!copy.stale, saving: copy.state === 'saving' } : undefined}
+        saveState={canBuild ? <SaveState compact status={copy.state} detail={copy.stale ?? copy.error} onRetry={copy.retry} /> : undefined}
+        save={canBuild ? { onSave: copy.saveNow, disabled: !copy.unsaved || !!copy.stale, saving: copy.state === 'saving', failed: copy.state === 'failed' } : undefined}
         startRun={startRun}
         startByHand={startByHand}
         lifecycle={view}
@@ -133,7 +140,6 @@ function CanvasTab({ view, types }: { view: DefinitionView; types: EngineNodeTyp
         setPaused={pauseAsync}
         pausing={pausing}
         readOnly={!canBuild || !!outdated}
-        readOnlyNote={outdated ? 'Nothing is saved until you choose below.' : undefined}
         canPublish={canPublish}
         frame={({ actions, canvas }) => (
           <PageLayout {...header} actions={actions}>
@@ -152,7 +158,7 @@ function CanvasTab({ view, types }: { view: DefinitionView; types: EngineNodeTyp
                 }
               >
                 <p>
-                  {outdatedNote(outdated, theirs)} Reload to start from it, or copy {theirs ? 'their' : 'your'} changes first. {mine ? `You are looking at ${theirs ? 'their' : 'your'} copy; it cannot be edited.` : `You are looking at version ${outdated.newerVersion}.`}
+                  {outdatedNote(outdated, theirs)} Nothing is saved until you choose. Reload to start from it, or copy {theirs ? 'their' : 'your'} changes first. {mine ? `You are looking at ${theirs ? 'their' : 'your'} copy; it cannot be edited.` : `You are looking at version ${outdated.newerVersion}.`}
                 </p>
               </NewerCopyNotice>
             )}

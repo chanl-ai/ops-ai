@@ -46,6 +46,9 @@ await withUiStack(
     const browser = await chromium.launch();
     const errors = [];
     const failed = [];
+    // True only while step 16 aborts the agent spec save on purpose; the one request it fails is excused, nothing else.
+    let abortingSpecSave = false;
+    const abortedOnPurpose = (r) => abortingSpecSave && r.method() === 'PUT' && /\/v1\/agents\/[^/]+\/spec$/.test(r.url()) && r.failure()?.errorText === 'net::ERR_FAILED';
     const watch = (page, who) => {
       page.on('pageerror', (e) => errors.push(`${who}: ${e.message} ${(e.stack ?? '').split('\n').slice(1, 4).join(' ')}`));
       // React's warnings arrive as a format string with `%s`; the arguments name the components.
@@ -57,8 +60,8 @@ await withUiStack(
       // A reply's stream is closed by the browser when the page is resized or left after the reply ended; that is not a failure.
       // So is a link's prefetch (`_rsc`) the browser drops when the page is left before it answers.
       // Likewise a static chunk or a GET the browser cancels when the walk navigates away; only ERR_ABORTED is excused.
-      const dropped = (r) => (r.method() === 'POST' && /\/(?:chat\/threads\/[^/]+\/messages|v1\/threads\/[^/]+\/runs\/stream)$/.test(r.url())) || ((/[?&]_rsc=/.test(r.url()) || /\/_next\/static\//.test(r.url()) || r.method() === 'GET') && r.failure()?.errorText === 'net::ERR_ABORTED');
-      page.on('requestfailed', (r) => !dropped(r) && failed.push(`${who}: ${r.method()} ${r.url()} ${r.failure()?.errorText}`));
+      const dropped = (r) => (r.method() === 'POST' && /\/(?:chat\/threads\/[^/]+\/messages|v1\/threads\/[^/]+\/runs\/stream)$/.test(r.url())) || (r.method() === 'POST' && /\/v1\/skills\/[^/]+\/text$/.test(r.url()) && r.failure()?.errorText === 'net::ERR_ABORTED') || ((/[?&]_rsc=/.test(r.url()) || /\/_next\/static\//.test(r.url()) || r.method() === 'GET') && r.failure()?.errorText === 'net::ERR_ABORTED');
+      page.on('requestfailed', (r) => !dropped(r) && !abortedOnPurpose(r) && failed.push(`${who}: ${r.method()} ${r.url()} ${r.failure()?.errorText}`));
       // A save refused because someone else saved first (409) is the step under test, for the agent and the skill draft.
       const stale = (r) => r.status() === 409 && ((r.request().method() === 'PUT' && /\/v1\/agents\/[^/]+\/spec$/.test(r.url())) || (r.request().method() === 'PUT' && /\/v1\/skills\/[^/]+\/draft$/.test(r.url())));
       // The walk's policy change ends the pages' tokens, so a page's next call answers 401 and the console renews the
@@ -300,6 +303,107 @@ await withUiStack(
       await page.getByRole('option', { name: 'High' }).click();
       const saidHigh = (await (await thought).json()).data?.spec?.modelSettings?.thinking;
       check('16 with no model chosen, a change to Thinking still saves', saidHigh === 'high', saidHigh);
+
+      // 16b. Leaving right after a change: by a link the change is stored first and the page leaves with no question;
+      // when the save cannot go through, Back asks (Save and leave, Discard) and Discard drops the change.
+      const thinkingNow = async () => {
+        const a = (await (await fetch(`${agents}/v1/agents/${agent.id}`, { headers: J })).json()).data;
+        return a.patterns?.thinking ?? a.modelSettings?.thinking ?? a.spec?.modelSettings?.thinking;
+      };
+      const waitFor = async (ok, ms) => {
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+          if (await ok()) return true;
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        return false;
+      };
+      const backToAgent = async () => {
+        await page.goto(`${consoleUrl}/build/workflows`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('agent-settings-tab-trigger').click();
+        await page.locator('#ag-thinking').waitFor({ timeout: 60_000 });
+      };
+      await page.locator('#ag-thinking').click();
+      await page.getByRole('option', { name: 'Low' }).click();
+      const sidebarLink = page.locator('[data-sidebar="sidebar"] a[href="/build/workflows"]').first();
+      if (!(await sidebarLink.isVisible())) await page.getByRole('button', { name: /toggle sidebar/i }).first().click();
+      await sidebarLink.click();
+      const leftByLink = await page.waitForURL((u) => u.pathname === '/build/workflows', { timeout: 8_000 }).then(() => true, () => false);
+      const askedByLink = await page.getByTestId('leave-guard').count();
+      const lowStored = await waitFor(async () => (await thinkingNow()) === 'low', 5_000);
+      check('16 leaving by a link right after a change to Thinking leaves with it stored', leftByLink && askedByLink === 0 && lowStored, { leftByLink, askedByLink, lowStored, thinking: await thinkingNow() });
+      await backToAgent();
+      await page.locator('#ag-thinking').click();
+      await page.getByRole('option', { name: 'High' }).click();
+      await waitFor(async () => (await thinkingNow()) === 'high', 15_000);
+      await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+
+      await backToAgent();
+      abortingSpecSave = true;
+      await page.route(/\/v1\/agents\/[^/]+\/spec/, (route) => (route.request().method() === 'PUT' ? route.abort() : route.continue()));
+      try {
+        await page.locator('#ag-thinking').click();
+        await page.getByRole('option', { name: 'Low' }).click();
+        await page.goBack();
+        const dialog = page.getByTestId('leave-guard');
+        const asked = await dialog.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+        const offers = asked ? { saveAndLeave: await dialog.getByRole('button', { name: 'Save and leave' }).count(), discard: await dialog.getByTestId('leave-guard-discard').count() } : null;
+        if (asked) await dialog.getByTestId('leave-guard-discard').click();
+        const leftByBack = await page.waitForURL((u) => u.pathname === '/build/workflows', { timeout: 8_000 }).then(() => true, () => false);
+        const kept = await thinkingNow();
+        check('16 when the save fails, Back asks to Save and leave or Discard, and Discard drops the change', asked && offers.saveAndLeave === 1 && offers.discard === 1 && leftByBack && kept === 'high', { asked, offers, leftByBack, thinking: kept });
+      } finally {
+        await page.unroute(/\/v1\/agents\/[^/]+\/spec/);
+        abortingSpecSave = false;
+      }
+
+      // 16c. Leaving while a good save is in flight, on a page the service keeps marked unsaved: the service writes thinking
+      // back as medium (the PUT's answer and every read of the agent), so the page still differs from what it stored after
+      // the save. It must wait for the save, ask nothing and go once the save returns 200, whatever the page's own
+      // unsaved mark says.
+      await backToAgent();
+      const normalised = (body) => {
+        for (const holder of [body?.data?.spec?.modelSettings, body?.data?.modelSettings, body?.data?.patterns]) if (holder && 'thinking' in holder) holder.thinking = 'medium';
+        return body;
+      };
+      let heldSaves = 0;
+      let releaseSave;
+      const saveGate = new Promise((r) => (releaseSave = r));
+      const agentRoute = new RegExp(`/v1/agents/${agent.id}(/spec)?$`);
+      await page.route(agentRoute, async (route) => {
+        if (route.request().method() === 'PUT' && (heldSaves += 1) === 1) await saveGate;
+        const res = await route.fetch();
+        return route.fulfill({ response: res, json: normalised(await res.json()) });
+      });
+      try {
+        await page.locator('#ag-thinking').click();
+        await page.getByRole('option', { name: 'Low' }).click();
+        const sidebarGo = page.locator('[data-sidebar="sidebar"] a[href="/build/workflows"]').first();
+        if (!(await sidebarGo.isVisible())) await page.getByRole('button', { name: /toggle sidebar/i }).first().click();
+        await sidebarGo.click();
+        await waitFor(async () => heldSaves >= 1, 10_000);
+        // Absence: while the save has not returned the page neither asks nor goes; there is no event to wait for.
+        await page.waitForTimeout(1500);
+        const askedWhileHeld = await page.getByTestId('leave-guard').count();
+        const wentEarly = new URL(page.url()).pathname === '/build/workflows';
+        releaseSave();
+        const leftAfter = await page.waitForURL((u) => u.pathname === '/build/workflows', { timeout: 8_000 }).then(() => true, () => false);
+        const askedAfter = await page.getByTestId('leave-guard').count();
+        const lowStoredNow = await waitFor(async () => (await thinkingNow()) === 'low', 5_000);
+        check('16 leaving while a good save is in flight waits for it and leaves with no question, on a page still marked unsaved', askedWhileHeld === 0 && !wentEarly && leftAfter && askedAfter === 0 && lowStoredNow, { askedWhileHeld, wentEarly, leftAfter, askedAfter, lowStoredNow });
+        if (askedAfter) await page.getByTestId('leave-guard-keep').click();
+      } finally {
+        releaseSave();
+        await page.unroute(agentRoute);
+      }
+      // The stored copy holds low; put it back to high for the steps below.
+      await backToAgent();
+      await page.locator('#ag-thinking').click();
+      await page.getByRole('option', { name: 'High' }).click();
+      await waitFor(async () => (await thinkingNow()) === 'high', 15_000);
+      await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+      await page.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
 
       // 20. Priya saves the agent while James has it open: his next change is not saved over hers, and the page says so.
       const agentSave = (r) => r.request().method() === 'PUT' && r.url().endsWith(`/v1/agents/${agent.id}/spec`);
@@ -558,8 +662,19 @@ await withUiStack(
         await page.goto(`${consoleUrl}/build/agents/${noted.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await brief.waitFor({ timeout: 120_000 });
         await sectionOf(page, 'How to answer').waitFor({ timeout: 60_000 }).catch(() => undefined);
-        const notedSaved = armed(page.waitForResponse(async (r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${noted.id}/spec` && r.ok() && ((await r.json().catch(() => ({}))).data?.spec?.brief?.sections ?? []).some((x) => x.heading === 'Compliance notes' && x.text), { timeout: 30_000 }));
         await addSection(page).click({ timeout: 10_000 }).catch(() => undefined);
+        // The menu can open on the browser's saved copy of the list: read the groups once the added section is in it.
+        await menuItem(page, 'Compliance notes').waitFor({ timeout: 30_000 }).catch(() => undefined);
+        await menuItem(page, 'Add custom section').waitFor({ timeout: 10_000 }).catch(() => undefined);
+        const ownGroups = [];
+        for (const group of await page.getByRole('listbox').getByRole('group', { name: 'Your sections', exact: true }).all())
+          ownGroups.push((await group.getByRole('option').allInnerTexts()).map((t) => t.trim().split('\n')[0].trim()));
+        check(
+          '32 Add section shows one Your sections group, holding the added section and Add custom section',
+          ownGroups.length === 1 && ['Compliance notes', 'Add custom section'].every((label) => ownGroups[0].includes(label)),
+          { ownGroups },
+        );
+        const notedSaved = armed(page.waitForResponse(async (r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${noted.id}/spec` && r.ok() && ((await r.json().catch(() => ({}))).data?.spec?.brief?.sections ?? []).some((x) => x.heading === 'Compliance notes' && x.text), { timeout: 30_000 }));
         await menuItem(page, 'Compliance notes').click({ timeout: 10_000 }).catch(() => undefined);
         const drawn = await write('Compliance notes', 'Say the call is recorded.');
         const stored = Boolean(await notedSaved.catch(() => null));
@@ -614,14 +729,18 @@ await withUiStack(
       const preset = await made('/v1/agents', { name: `Preset desk ${RUN}`, role: 'Helps cardholders with disputes' });
       await made(`/v1/agents/${preset.id}/spec`, await specBody(agents, J, preset.id, { brief: { purpose: 'Help cardholders dispute a charge.', howToAnswer: 'Keep answers short.', handOff: ['The cardholder asks for a person.'], never: [NEVER_RULE] } }), 'PUT');
       await page.setViewportSize({ width: 1440, height: 1000 });
+      // The browser keeps its last copy of the section list, which can still be the one step 32 changed.
+      const freshList = armed(page.waitForResponse((r) => r.request().method() === 'GET' && r.url() === LIST && r.ok(), { timeout: 30_000 }));
       await page.goto(`${consoleUrl}/build/agents/${preset.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await brief.waitFor({ timeout: 120_000 }).catch(() => undefined);
       await sectionOf(page, 'How to answer').waitFor({ timeout: 60_000 }).catch(() => undefined);
+      await freshList.catch(() => undefined);
       await addSection(page).click({ timeout: 10_000 }).catch(() => undefined);
       const search = page.getByPlaceholder(/^Search/);
       const options = page.getByRole('listbox').getByRole('option');
       const firstLines = async (loc) => (await loc.allInnerTexts().catch(() => [])).map((t) => t.trim().split('\n')[0].trim());
       const menuDrawn = await tried(search.waitFor({ timeout: 10_000 }));
+      await menuItem(page, 'Tone').waitFor({ timeout: 30_000 }).catch(() => undefined);
       const grouped = {};
       for (const name of Object.keys(GROUPS)) grouped[name] = await firstLines(page.getByRole('listbox').getByRole('group', { name, exact: true }).getByRole('option'));
       const toneText = await menuItem(page, 'Tone').innerText({ timeout: 5_000 }).catch(() => '');
@@ -856,6 +975,30 @@ await withUiStack(
       const formatted = await savedText();
       await showView(page, 'formatted');
       check('37 Heading and If / else write Markdown a person can read', /^## Second step\./m.test(formatted) && /if …:/.test(formatted) && /otherwise:/.test(formatted), formatted);
+      // The editor's own save must not draw it again: a dialog opened while the save is on its way stays open, with what
+      // was typed in it, and the text typed before it is still on the form.
+      {
+        // Earlier edits on this page have saves of their own; let them land so this save is the only one in flight.
+        await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+        await caretAtLineEnd(page, 'Last step.');
+        await page.keyboard.type(' Then close.', { delay: 40 });
+        const ownSave = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/skills/${wideSkill.id}/draft`, { timeout: 60_000 }));
+        await page.getByTestId('rte-insert-skill').click();
+        const skillPicker = page.getByTestId('reference-picker');
+        await skillPicker.waitFor({ timeout: 30_000 });
+        await skillPicker.getByLabel('Search skills').fill('zz-kept');
+        const ownRes = await ownSave;
+        await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+        // The copy the save returned is read and drawn after the header says Saved; there is no event to wait for when it
+        // does not redraw, so the check watches for a second.
+        await page.waitForTimeout(1000);
+        const stillOpen = await skillPicker.isVisible();
+        const searched = stillOpen ? await skillPicker.getByLabel('Search skills').inputValue().catch(() => null) : null;
+        const onForm = await doc.innerText();
+        check('37 a dialog opened while the editor saves stays open with what was typed, and the text stays on the form', ownRes?.ok() && stillOpen && searched === 'zz-kept' && onForm.includes('Last step. Then close.'), { saved: ownRes?.status(), stillOpen, searched, tail: onForm.slice(-40) });
+        if (stillOpen) await page.keyboard.press('Escape');
+        await skillPicker.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => undefined);
+      }
       const before = await page.getByTestId('reference-chip').count();
       await page.getByTestId('rte-insert-tool').click();
       const picker = page.getByTestId('reference-picker');
@@ -940,6 +1083,90 @@ await withUiStack(
       const TABLE = /^Fee\tAmount\nLate\t25$/m;
       const savedTable = await storedOnceHas(TABLE);
       check('39 a table pasted from a spreadsheet saves one row per line with its cells apart by tabs', TABLE.test(savedTable), savedTable);
+      }
+      // 40. The skill editor saves a field when it is left, and a change left alone after 3 s with no field left; typing
+      // with pauses sends nothing. (Leaving the page saves nothing on a skill: that is not part of this page yet.)
+      {
+        const autoSkill = await made('/v1/skills', { name: `Autosave walk ${RUN}`, ownerTeam: 'team_ops', useWhen: 'Never, it is a walk.', instructions: 'Say it plainly.' });
+        await page.goto(`${consoleUrl}/build/skills/${autoSkill.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const useWhen = page.getByTestId('skill-use-when');
+        await useWhen.waitFor({ timeout: 120_000 });
+        await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+        const skillPut = (r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/skills/${autoSkill.id}/draft`;
+        const sent = [];
+        const note = (r) => skillPut(r) && sent.push(r.request().postData() ?? '');
+        page.on('response', note);
+        try {
+          await useWhen.click();
+          await page.keyboard.press('End');
+          await page.keyboard.type(' blurred');
+          await useWhen.blur();
+          const onBlur = await waitFor(async () => sent.some((b) => b.includes(' blurred')), 1500);
+          await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+          const afterBlur = sent.length;
+          await useWhen.click();
+          await page.keyboard.press('End');
+          await page.keyboard.type(' idle');
+          // Well inside the 3 s wait the field has been neither left nor idle long enough: nothing goes.
+          await page.waitForTimeout(1200);
+          const early = sent.length - afterBlur;
+          const onIdle = await waitFor(async () => sent.slice(afterBlur).some((b) => b.includes(' idle')), 8_000);
+          // Read back through the API before the page is left: both edits are stored, not only sent.
+          const readBack = (await (await fetch(`${agents}/v1/skills/${autoSkill.id}`, { headers: J })).json()).data;
+          const storedUseWhen = readBack?.content?.useWhen ?? readBack?.useWhen ?? '';
+          check('40 the skill editor saves a field when it is left and a change after 3 s idle, and nothing in between', onBlur && early === 0 && onIdle && storedUseWhen.includes(' blurred') && storedUseWhen.includes(' idle'), { onBlur, early, onIdle, sent: sent.length, storedUseWhen });
+        } finally {
+          page.off('response', note);
+        }
+      }
+      // 41. Publish waits for the last save: after an edit, Publish opens only once the save has landed, and the publish
+      // request is sent over the draft that holds the edit.
+      {
+        const pubAgent = await made('/v1/agents', { name: `Publish walk ${RUN}`, role: 'Answers statement questions' });
+        await made(`/v1/agents/${pubAgent.id}/spec`, await specBody(agents, J, pubAgent.id, { brief: { purpose: 'Answer statement questions.', goal: 'Every cardholder knows where the statement is.', howToAnswer: 'Keep answers short.', never: ['Promise a refund'], success: ['The cardholder has the statement'] } }), 'PUT');
+        await page.goto(`${consoleUrl}/build/agents/${pubAgent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('agent-uses-link').waitFor({ timeout: 60_000 });
+        await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+        const specSave = (r) => r.method() === 'PUT' && r.url().endsWith(`/v1/agents/${pubAgent.id}/spec`);
+        let holdSave;
+        const held = new Promise((r) => (holdSave = r));
+        let saveAnswered = false;
+        await page.route((u) => u.pathname.endsWith(`/v1/agents/${pubAgent.id}/spec`), async (route) => {
+          if (!specSave(route.request())) return route.continue();
+          await held;
+          await route.continue();
+          saveAnswered = true;
+        });
+        let atPublish = null;
+        await page.route((u) => u.pathname.endsWith(`/v1/agents/${pubAgent.id}/publish-requests`), async (route) => {
+          const stored = (await (await fetch(`${agents}/v1/agents/${pubAgent.id}`, { headers: J })).json()).data;
+          atPublish = { answeredFirst: saveAnswered, stored: stored?.brief?.purpose };
+          await route.continue();
+        });
+        try {
+          await page.getByTestId('agent-instructions-tab-trigger').click();
+          await brief.locator('[contenteditable="true"]').first().waitFor({ timeout: 30_000 });
+          await brief.getByRole('group', { name: 'Job' }).getByTestId('rich-text').click();
+          await page.keyboard.press('End');
+          await page.keyboard.insertText(' By secure message.');
+          const publish = page.getByTestId('request-agent-publish');
+          // The edit is on its way and Publish is pressed at once: it must not open over the old draft.
+          const pressed = armed(publish.click({ timeout: 30_000 }));
+          const dialog = page.getByRole('dialog', { name: /^(Request publish of|Publish) v/ });
+          await page.waitForTimeout(1500);
+          const openedEarly = await dialog.count();
+          holdSave();
+          await pressed;
+          await dialog.waitFor({ timeout: 30_000 });
+          await dialog.getByLabel('What changed').fill('Secure message');
+          await dialog.getByRole('button', { name: /^(Request publish|Publish)$/ }).click();
+          await waitFor(async () => atPublish !== null, 30_000);
+          check('41 Publish waits for the last save, and the publish is sent over the draft that holds the edit', openedEarly === 0 && atPublish?.answeredFirst === true && /By secure message\.$/.test(atPublish?.stored ?? ''), { openedEarly, atPublish });
+        } finally {
+          holdSave();
+          await page.unroute((u) => u.pathname.endsWith(`/v1/agents/${pubAgent.id}/spec`)).catch(() => undefined);
+          await page.unroute((u) => u.pathname.endsWith(`/v1/agents/${pubAgent.id}/publish-requests`)).catch(() => undefined);
+        }
       }
       // A skill publish waiting on Maya, the way the walk made one: the team's skill publishes always need a review.
       const policy = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/policies/publishReview`, { method: 'PUT', headers: as(await tokenFor(PRIYA)), body: JSON.stringify({ value: { skills: 'always' } }) });

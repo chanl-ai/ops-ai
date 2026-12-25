@@ -1,8 +1,10 @@
 # The stack a use case script on scratch()/client() calls: the runner starts nothing for it, so `make up` does, here, once
 # per job, and only when one of the ids has such a script (scripts/ci_usecases.py needs-stack). Run it after setup, which
-# starts PostgreSQL, OPA and the mail servers that `make up` (OPS_INFRA=external) expects.
+# starts PostgreSQL, OPA and the mail servers that `make up` (OPS_INFRA=external) expects. It also starts the converter
+# worker (LibreOffice in a container with no network out) when a script of one of the ids reads its address, so the
+# image is built only for those picks.
 name: usecase-stack
-description: Start the shared stack when one of the use cases needs it
+description: Start the converter worker and the shared stack when the use cases need them
 inputs:
   ids:
     description: The use case ids the job is about to run, space separated
@@ -10,6 +12,17 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Start the converter worker
+      shell: bash
+      env:
+        IDS: ${{ inputs.ids }}
+      run: |
+        for id in $IDS; do
+          if grep -rqs --include="test-${id%%:*}-*" OPS_DOCUMENTS_CONVERTER_URL docs/usecases; then
+            make converter-up
+            break
+          fi
+        done
     - shell: bash
       env:
         IDS: ${{ inputs.ids }}

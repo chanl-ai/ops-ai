@@ -141,7 +141,7 @@ export interface InstructionSection {
   required: boolean;
   hidden: boolean;
   drives: SectionDrives;
-  /** The Add section menu's group; empty for a section an admin added, which the menu lists under Your sections. */
+  /** The Add section menu's group. The service names it Your sections for a section an admin added with none given. */
   group: string;
   example: string;
   presets: SectionPreset[];

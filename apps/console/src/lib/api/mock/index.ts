@@ -92,7 +92,7 @@ function pushVersion(list: Version[], version: number, note: string, changes: st
 export function createMockApi(): OpsApi {
   const mockKeys = createMockProviderKeys();
   // The shared default reads the aliases at call time, so an own alias made later is seen.
-  const mockConnections = createMockProviderConnections(mockKeys, () => mockAliases.rows().map((r) => r.name));
+  const mockConnections = createMockProviderConnections(mockKeys, () => mockAliases.rows());
   const mockAliases = createMockModelAliases(mockConnections.catalogModels);
   // The workspace's saved agent instruction list; none means the default.
   let savedSections: InstructionSectionList | null = null;

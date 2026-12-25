@@ -63,11 +63,13 @@ this table names the layer, so the ui layer passes with that one judgement not m
 
 ## What proves it fails when it should
 
-`docs/usecases/agents-service/scripts/prove-agent-walk-red.mjs` runs the same detectors where the fault is real:
+`docs/usecases/agents-service/scripts/prove-agent-walk-red.mjs` runs the same detectors where the fault is real. It
+starts the demo stack, or walks a running console (`STG_ORIGIN`) given a second person to approve a tool module
+(`RED_APPROVER_EMAIL`, `RED_APPROVER_PASSWORD`) and a Security admin (`RED_SECURITY_EMAIL`, `RED_SECURITY_PASSWORD`).
 
 | Detector | How it is made to fire | Last result |
 |---|---|---|
-| Gone tool | The seeded agent `ag_branch` lists tools its team can no longer use | Fired: three Gone tools |
+| Gone tool | The script publishes a one-read tool module, grants it to a new agent and deletes the module, so the agent lists a tool its team can no longer use; the agent, module and egress host are removed at the end. A seeded agent cannot serve, since a seed that gives it working tools leaves nothing to find | Fired: the Gone row names the retired tool |
 | Stopped reply | A long question, then Stop while it streams | Fired: the stopped notice |
 | Refused reply | `RED_QUESTION` set to a question the model refuses | Not yet run |
 
