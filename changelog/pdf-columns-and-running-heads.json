@@ -1,6 +1,6 @@
 {
   "date": "2026-12-25",
   "title": "Two-column PDFs read in column order",
-  "description": "A PDF set in two columns is now read down the left column and then the right, and the line printed at the top or bottom of every page is marked as page furniture so cleaning can leave it out. The fix applies to PDFs read from now on.",
+  "description": "A two-column PDF reads down each column in turn, and running page headers are marked for cleaning. Applies to PDFs read from now on.",
   "tag": "fix"
 }
