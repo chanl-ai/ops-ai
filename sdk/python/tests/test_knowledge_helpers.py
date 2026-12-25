@@ -41,7 +41,9 @@ def test_an_upload_is_named_by_the_key_both_sdks_give_it() -> None:
 
 
 @pytest.mark.xfail(
-    strict=True, reason="the bases list and the sources list declare no templateId, type or status query parameter"
+    strict=True,
+    raises=TypeError,
+    reason="the bases list and the sources list declare no templateId, type or status query parameter",
 )
 def test_knowledge_list_sends_the_filters_it_is_given() -> None:
     seen: list[httpx.Request] = []
