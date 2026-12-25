@@ -1,6 +1,6 @@
 {
   "date": "2026-12-25",
   "title": "Access requests from other teams take effect",
-  "description": "Granting or refusing tool access now applies when the person asking is not in the deciding team.",
+  "description": "Tool access decisions now apply when the asker is outside the deciding team, waiting requests included. Open requests can be revoked and asked again.",
   "tag": "fix"
 }

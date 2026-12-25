@@ -40,7 +40,7 @@ import { TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useToolCall } from '@/hooks/governance-queries';
 import { useCurrentPerson } from '@/hooks/auth-queries';
-import { useCanBuild, useNavAllows } from '@/hooks/me-queries';
+import { useCan, useCanBuild, useNavAllows } from '@/hooks/me-queries';
 import {
   useAddOperation,
   useDecideModuleApproval,
@@ -59,6 +59,7 @@ import {
   useUpdateOperation,
 } from '@/hooks/tool-module-queries';
 import { useTabParam } from '@/hooks/use-tab-param';
+import { useTeam } from '@/hooks/use-team';
 import { plural, shortDate } from '@/lib/format';
 import { TOOL_CALL_LOG } from '@/lib/nav';
 import type { ModuleApproval, OperationPatch } from '@/lib/types/tool-modules';
@@ -79,6 +80,8 @@ export default function ModulePage() {
   const mayReadCalls = useNavAllows()(TOOL_CALL_LOG) === true;
   const tab: Tab = asked === 'activity' && !mayReadCalls ? 'operations' : asked;
   const teamCanBuild = useCanBuild('tools');
+  const decides = useCan('tools', 'decide');
+  const { team } = useTeam();
   const query = useToolModule(id);
   const activity = useModuleActivity(id, tab === 'activity');
   const me = useCurrentPerson().ids;
@@ -338,6 +341,7 @@ export default function ModulePage() {
                       approvals={m.approvals}
                       operations={m.operations}
                       me={me}
+                      revoker={{ decides, team: team?.name, ownerTeam: m.ownerTeam, canEdit: m.canEdit }}
                       busy={decide.isPending || revoke.isPending}
                       onRevoke={setRevoking}
                       onDecide={(a, decision) => (decision === 'rejected' ? setRejecting(a) : setApproving(a))}
@@ -584,7 +588,7 @@ export default function ModulePage() {
             open={!!revoking}
             onOpenChange={(o) => !o && setRevoking(null)}
             title={`Revoke ${revoking?.workflowName ?? ''}?`}
-            description={`Calls to ${revoking ? plural(revoking.operations.length, 'operation') : 'these operations'} are refused from now; a run mid-call finishes that call. The workflow falls into its human step.`}
+            description={revoking?.status === 'requested' ? 'The request is withdrawn and the person has to ask again.' : `Calls to ${revoking ? plural(revoking.operations.length, 'operation') : 'these operations'} are refused from now; a run mid-call finishes that call. The workflow falls into its human step.`}
             reasons={REVOKE}
             confirmLabel="Revoke"
             destructive

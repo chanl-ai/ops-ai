@@ -69,7 +69,7 @@ def access_event(m: AccessModule, a: AccessRequest) -> ServiceEvent:
             "justification": a["justification"],
             "deciderTeam": a["decider_team"],
             "requestedBy": a["requested_by"],
-            # The review step refuses this person as its decider (notDecidedBy), as the apply step does.
+            # The review step reads it as who requested (requestedBy) and refuses them as decider, like the apply step.
             "requestedByEmail": a.get("requested_by_email"),
         },
     }

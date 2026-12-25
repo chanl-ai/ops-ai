@@ -10,6 +10,7 @@ import { relativeTime } from '@/lib/format';
 import type { ModuleApproval, ModuleOperation } from '@/lib/types/tool-modules';
 import { cn } from '@/lib/utils';
 
+import { offersRevoke, type Revoker } from './approval-actions';
 import { ApprovalStatusBadge, ENV_LABEL, ExpiryText } from './module-meta';
 
 /** A request made before it ran as a workflow names its review (TAR-…); one since names its run's key. */
@@ -21,6 +22,7 @@ export function ApprovalsTable({
   approvals,
   operations,
   me,
+  revoker,
   onDecide,
   onRevoke,
   busy,
@@ -29,6 +31,7 @@ export function ApprovalsTable({
   operations: ModuleOperation[];
   /** The signed-in person's name and email; a request records whichever its service saw. */
   me: string[];
+  revoker: Revoker;
   onDecide: (a: ModuleApproval, decision: 'approved' | 'rejected') => void;
   onRevoke: (a: ModuleApproval) => void;
   busy: boolean;
@@ -91,35 +94,38 @@ export function ApprovalsTable({
                   )}
                 </TableCell>
                 <TableCell>
-                  {open && a.reviewId ? (
-                    <Button size="sm" variant="outline" asChild>
-                      <Link href={reviewHref(a.reviewId)} title={a.deciderTeam ? `${a.deciderTeam} decides it` : undefined}>
-                        Decide in Human Tasks
-                      </Link>
-                    </Button>
-                  ) : open ? (
-                    <div className="flex gap-1">
-                      <Button size="sm" variant="outline" disabled={busy || mine} title={mine ? 'You requested this; someone else in the owner team decides it' : undefined} onClick={() => onDecide(a, 'approved')}>
-                        <Check className="size-3.5" /> Approve
+                  <div className="flex items-center justify-end gap-1">
+                    {open && a.reviewId ? (
+                      <Button size="sm" variant="outline" asChild>
+                        <Link href={reviewHref(a.reviewId)} title={a.deciderTeam ? `${a.deciderTeam} decides it` : undefined}>
+                          Decide in Human Tasks
+                        </Link>
                       </Button>
-                      <Button size="sm" variant="ghost" disabled={busy || mine} onClick={() => onDecide(a, 'rejected')} aria-label={`Reject ${a.workflowName}`}>
-                        <X className="size-3.5" />
-                      </Button>
-                    </div>
-                  ) : a.status === 'approved' ? (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button size="icon" variant="ghost" className="size-8" aria-label={`Actions for ${a.workflowName}`}>
-                          <MoreHorizontal className="size-4" />
+                    ) : open ? (
+                      <>
+                        <Button size="sm" variant="outline" disabled={busy || mine} title={mine ? 'You requested this; someone else in the owner team decides it' : undefined} onClick={() => onDecide(a, 'approved')}>
+                          <Check className="size-3.5" /> Approve
                         </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem className="text-destructive-text" onClick={() => onRevoke(a)}>
-                          Revoke
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  ) : null}
+                        <Button size="sm" variant="ghost" disabled={busy || mine} onClick={() => onDecide(a, 'rejected')} aria-label={`Reject ${a.workflowName}`}>
+                          <X className="size-3.5" />
+                        </Button>
+                      </>
+                    ) : null}
+                    {offersRevoke(a, revoker) && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button size="icon" variant="ghost" className="size-8" aria-label={`Actions for ${a.workflowName}`}>
+                            <MoreHorizontal className="size-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem className="text-destructive-text" onClick={() => onRevoke(a)}>
+                            Revoke
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </div>
                 </TableCell>
               </TableRow>
             );
