@@ -128,12 +128,16 @@ export class VersionsUi extends Versions {
       await page.getByTestId('agent-versions-view').waitFor({ timeout: 120_000 });
       await page.getByTestId(`version-row-v${version}`).getByRole('button').click();
       const lines = page.getByTestId('version-details').locator('li');
+      // The details draw once the version is read; every version lists at least one line.
+      await lines.first().waitFor({ timeout: 120_000 });
       await this.shot(`${thing.name}: Versions tab, v${version}`);
       return (await lines.allInnerTexts()).map((s) => s.trim());
     }
     await page.goto(`${this.t.console}/build/skills/${thing.id}?tab=versions`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     await page.getByTestId('skill-versions-tab').waitFor({ timeout: 120_000 });
     const row = page.getByTestId('skill-version-row').filter({ hasText: new RegExp(`\\bv${version}\\b`) }).first();
+    // The tab's frame shows before its rows load; every version lists at least one line.
+    await row.locator('li').first().waitFor({ timeout: 120_000 });
     await this.shot(`${thing.name}: Versions tab, v${version}`);
     return (await row.locator('li').allInnerTexts()).map((s) => s.trim());
   }
