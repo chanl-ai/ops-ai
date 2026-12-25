@@ -1,25 +1,32 @@
 """Publish requests left behind, by failure mode: an approve whose publish fails still reads approved, and can then be
 neither approved again nor rejected; deleting a workflow that was never live, a skill or a guardrail leaves its request
 open; that open request later ships a different workflow saved under the same id, also when it was left open by a
-delete made before requests were withdrawn; and another team's admin opens and decides the request of a deleted
-workflow. Every case drives the real routes on PostgreSQL and SQL Server; only the agent graph builder, the edge the
-runtime is given, is made to fail."""
+delete made before requests were withdrawn; another team's admin opens and decides the request of a deleted workflow,
+skill or guardrail; and an approve beside a delete of the same workflow ends as a deadlock or leaves the request open
+or approved with nothing live. Every case drives the real routes on PostgreSQL and SQL Server; only the agent graph
+builder, the edge the runtime is given, is made to fail, and the race is forced by a row lock the test holds."""
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 from uuid import uuid4
 
 import pytest
+import sqlalchemy as sa
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_agents.store.agent_registry import AgentRegistry, publish_requests
+from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
+from ops_engine.store.tables import engine_definitions
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
 from ops_service_kit.settings import Settings
+from ops_store import isolation
+from ops_store.dialect import locked
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
 from tests.conftest import SEED, FakeGraphModels, emptied, started
 from tests.engine.test_lifecycle import definition
@@ -261,14 +268,13 @@ async def test_an_old_request_does_not_publish_a_different_workflow_saved_under_
     assert (now["liveVersion"], now["stage"]) == (None, "draft"), went
 
 
-async def test_another_teams_admin_neither_opens_lists_nor_decides_a_deleted_workflows_request(
-    reviewed: tuple[AsyncClient, Any],
+@pytest.mark.parametrize("kind", list(WAITING))
+async def test_another_teams_admin_neither_opens_lists_nor_decides_the_request_of_a_deleted_record(
+    reviewed: tuple[AsyncClient, Any], kind: str
 ) -> None:
-    c, _ = reviewed
-    path, request_id = await workflow_waiting(c)
+    c, rt = reviewed
+    path, request_id = await WAITING[kind](c)
     await deleted(c, path)
-    # The owning team still opens it, so not found below is the team rule and not a request nobody can read.
-    assert (await request_of(c, request_id)).status_code == 200
     opened = await request_of(c, request_id, ADMIN_B)
     assert opened.status_code == 404, f"team B's admin opened team A's request ({opened.status_code})"
     assert (await c.get(f"/reviews/{request_id}", headers=ADMIN_B)).status_code == 404
@@ -278,3 +284,71 @@ async def test_another_teams_admin_neither_opens_lists_nor_decides_a_deleted_wor
     body = {"decision": "rejected", "reason": "Not ours"}
     theirs = await c.post(f"/v1/publish-requests/{request_id}/decision", json=body, headers=ADMIN_B)
     assert theirs.status_code in (403, 404), theirs.text
+    # The owning team still opens it and reads what the delete wrote: not found above is the team rule, not a request
+    # nobody can read, and team B's reject changed nothing. The stored status is only named in the failure.
+    with tenant_scope(TENANT):
+        stored = (await AgentRegistry(rt.db).request(request_id)).status
+    mine = await request_of(c, request_id)
+    after = f"team B's reject answered {theirs.status_code}, the request is stored {stored}, its team opens it as"
+    assert mine.status_code == 200, f"{after} {mine.status_code}"
+    assert mine.json()["data"]["status"] == "withdrawn", f"{after} {mine.json()['data']['status']}"
+
+
+# The sessions of this database now waiting on a lock another session holds.
+LOCK_WAITS = {
+    "postgresql": "select count(*) from pg_stat_activity "
+    "where datname = current_database() and wait_event_type = 'Lock'",
+    "mssql": "select count(*) from sys.dm_exec_requests where blocking_session_id <> 0 and database_id = db_id()",
+}
+# How long a started request is given to start waiting on a lock, and both to answer once the held row is let go.
+QUEUED_S = 5
+DONE_S = 30
+
+
+async def queued(engine: AsyncEngine, at_least: int) -> bool:
+    """Whether, within QUEUED_S, the database reports that many sessions waiting on a lock."""
+    query = sa.text(LOCK_WAITS[engine.dialect.name])
+    async with engine.connect() as conn:
+        for _ in range(QUEUED_S * 50):
+            if int((await conn.execute(query)).scalar() or 0) >= at_least:
+                return True
+            await asyncio.sleep(0.02)
+    return False
+
+
+@pytest.mark.parametrize("first", ["approve", "delete"])
+async def test_an_approve_beside_a_delete_of_the_same_workflow_leaves_no_open_request_and_no_deadlock(
+    reviewed: tuple[AsyncClient, Any], first: str
+) -> None:
+    """The approve and the delete are both sent while the test holds the version's row, so each is waiting on a lock
+    (the row, or one the other took on its way) before either may finish; `first` is the one sent first."""
+    c, rt = reviewed
+    engine: AsyncEngine = rt.db
+    path, request_id = await workflow_waiting(c)
+    wid = path.rsplit("/", 1)[1]
+    t = engine_definitions
+    send = {"approve": lambda: decide(c, request_id, "approved"), "delete": lambda: c.delete(path, headers=ADMIN_A)}
+    second = "delete" if first == "approve" else "approve"
+    # The pool's connections are opened first, so neither request is still connecting when it should be waiting.
+    opened = [await engine.connect() for _ in range(4)]
+    for connection in opened:
+        await connection.close()
+    with isolation.scope(TENANT, "team_a"):
+        async with EngineTransactions(engine).tenant_tx() as held:
+            row = await held.execute(locked(sa.select(t.c.version).where(t.c.workflow_id == wid), t))
+            assert row.scalars().all() == [1]
+            sent = {first: asyncio.create_task(send[first]())}
+            assert await queued(engine, 1), f"the {first} waited on nothing"
+            sent[second] = asyncio.create_task(send[second]())
+            assert await queued(engine, 2), f"the {second} waited on nothing, so the two never met"
+    # A deadlock the database ends is one request's 500, which the delete's 204 and the approve's answer below refuse.
+    approve, delete = await asyncio.wait_for(asyncio.gather(sent["approve"], sent["delete"]), DONE_S)
+    request = _data(await request_of(c, request_id))["status"]
+    ended = f"approve {approve.status_code}, delete {delete.status_code}, request {request}"
+    # The delete removes the workflow either way: a live one when the approve got there first.
+    assert delete.status_code == 204, ended
+    assert (await c.get(path, headers=ADMIN_A)).status_code == 404, ended
+    if approve.status_code == 200:
+        assert request == "approved", ended
+    else:
+        assert (approve.status_code in (404, 409), request) == (True, "withdrawn"), ended
