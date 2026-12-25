@@ -214,13 +214,6 @@
       "added": "2026-12-03"
     },
     {
-      "id": "uc-723",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap; the fix is on the card “Quarantined ui use cases whose assertions may be stale against the decided rules are checked against the rules, then the script or the product is fixed”",
-      "added": "2026-12-03"
-    },
-    {
       "id": "uc-733",
       "owner": "ops-release",
       "expires": "2027-01-02",
