@@ -148,9 +148,11 @@ def _condition(field: str, op: str, value: str, bind: Callable[[str], str], list
     if op == "is_not":
         return f"COALESCE({field}, '') <> {bind(value)}"
     if op == "one_of":
-        return f"{field} IN ({listed([v.strip() for v in value.split(',') if v.strip()] or [''])})"
+        values = [v.strip() for v in value.split(",") if v.strip()]
+        return f"{field} IN ({listed(values)})" if values else "FALSE"
     if op in ("before", "after"):
-        return f"{field} {'<' if op == 'before' else '>'} {bind(value)}"
+        # By code point, as `retrieval._holds` orders text: a database's own collation ignores case and accents.
+        return f'{field} COLLATE "C" {"<" if op == "before" else ">"} {bind(value)}'
     return f"{field} = {bind(value)}"
 
 
