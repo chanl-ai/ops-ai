@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api/contract';
 import { IdleTimeout, withIdleTimeout } from '@/lib/api/idle';
 import { withPart } from '@/lib/chat-parts';
+import { localTimeZone } from '@/lib/format';
 import { applyTurnFrame } from '@/lib/turn-blocks';
 import type { BudgetAnswer, ChatFilters, ChatMessage, ChatThreadListParams, ChatThreadInput, ChatThreadPatch, MessageFeedback, SendInput, WidgetAction } from '@/lib/types/chat';
 import type { ListParams } from '@/lib/types/query';
@@ -139,7 +140,7 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
   let ended = false;
   let messageId: string | undefined;
   try {
-    for await (const ev of withIdleTimeout(api.chat.send(threadId, input, ctrl.signal), REPLY_IDLE_MS)) {
+    for await (const ev of withIdleTimeout(api.chat.send(threadId, { ...input, timeZone: localTimeZone() }, ctrl.signal), REPLY_IDLE_MS)) {
       if (ev.type === 'done' || ev.type === 'error') ended = true;
       if (ev.type === 'start') {
         messageId = ev.messageId;

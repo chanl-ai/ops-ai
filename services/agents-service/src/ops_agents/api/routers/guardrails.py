@@ -225,6 +225,9 @@ async def delete_guardrail(rt: Rt, me: Me, _: Tx, guardrail_id: str) -> Response
     )
     if users := await pinned_by(rt, guardrail_id):
         raise Conflict(f"Pinned by {', '.join(users)}; unpin it first.", code="guardrail_pinned")
+    await agent_registry(rt).withdraw_for_delete(
+        "guardrail", guardrail_id, team=row.team_id, name=row.name, slug=row.slug, by=me.email
+    )
     await guardrails(rt).delete(guardrail_id)
     log.info("guardrail_deleted", guardrail=guardrail_id, name=row.name, by=me.email)
     return Response(status_code=204)

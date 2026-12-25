@@ -147,24 +147,26 @@ async def test_a_first_publish_another_request_commits_into_stores_the_same_cont
 async def _settled(engine: AsyncEngine, *writers: asyncio.Task[Any]) -> None:
     """Returns once each writer is done or waiting on a lock, by the database's own count of waiting sessions, or
     after QUEUED_S."""
-    query = sa.text(WAITING[engine.dialect.name])
+    for _ in range(QUEUED_S * 50):
+        if await _waiting(engine) >= sum(not w.done() for w in writers):
+            return
+        await asyncio.sleep(0.02)
+
+
+async def _waiting(engine: AsyncEngine) -> int:
+    """One look on a connection of its own: PostgreSQL keeps a transaction's first reading of pg_stat_activity, so a
+    second look in the same one never sees a session that started waiting after it."""
     async with engine.connect() as c:
-        for _ in range(QUEUED_S * 50):
-            unfinished = sum(not w.done() for w in writers)
-            if int((await c.execute(query)).scalar() or 0) >= unfinished:
-                return
-            await asyncio.sleep(0.02)
+        return int((await c.execute(sa.text(WAITING[engine.dialect.name]))).scalar() or 0)
 
 
 async def _queued(engine: AsyncEngine, at_least: int, *, or_set: asyncio.Event | None = None) -> bool:
     """Whether, within QUEUED_S, the database reports that many sessions waiting on a lock (a row's or a workflow's),
     or `or_set` is set."""
-    query = sa.text(WAITING[engine.dialect.name])
-    async with engine.connect() as c:
-        for _ in range(QUEUED_S * 50):
-            if (or_set is not None and or_set.is_set()) or int((await c.execute(query)).scalar() or 0) >= at_least:
-                return True
-            await asyncio.sleep(0.02)
+    for _ in range(QUEUED_S * 50):
+        if (or_set is not None and or_set.is_set()) or await _waiting(engine) >= at_least:
+            return True
+        await asyncio.sleep(0.02)
     return False
 
 
@@ -216,7 +218,8 @@ async def test_a_publish_beside_another_write_to_the_same_versions_ends_neither_
         for connection in opened:
             await connection.close()
         async with store.tx.tenant_tx() as c:
-            await c.execute(locked(sa.select(t.c.version).where(t.c.workflow_id == wid, t.c.version == 1), t))
+            # The whole row: SQL Server can answer a key column from an index and lock only that entry.
+            await c.execute(locked(sa.select(t).where(t.c.workflow_id == wid, t.c.version == 1), t))
             # A publish that locks the versions' rows waits here on version 1. One that locks the workflow instead
             # runs to its end and is held there, before its commit, still holding that lock.
             held_open = DefinitionStore(Held(engine, at_commit, commit))

@@ -25,7 +25,7 @@ from datetime import (
     timedelta,
 )
 from pathlib import PurePosixPath
-from typing import Any, Literal, NotRequired, TypedDict, cast
+from typing import Any, Literal, NamedTuple, NotRequired, TypedDict, cast
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -134,6 +134,7 @@ from .store.document_list import SHOWN_STATUS, doc_type, document_page
 from .store.knowledge import (
     HELD,
     NEWEST_NOT_INDEXED,
+    SKIPPED_COPY,
     WAITING,
     AuditEntry,
     BaseChanges,
@@ -143,7 +144,6 @@ from .store.knowledge import (
     ChangeRow,
     ChangeWrite,
     ChunkRow,
-    CopyName,
     DraftWrite,
     FaqUnitWrite,
     FlagRow,
@@ -162,9 +162,11 @@ from .store.knowledge import (
     RunWrite,
     SourceChanges,
     SourceRow,
+    TextCopy,
     UnitWrite,
     VersionWrite,
     base_health,
+    copy_order,
     jobs_for,
     next_run_id,
     run_status,
@@ -529,6 +531,42 @@ READING_FAILED = {
 }
 READING_FAILED_OTHERWISE = "The file could not be read."
 
+# How an item's warning about copies of its text starts: it is left out for one, or leaves others out. Said from the
+# copies that answer now; a stored warning that starts so may name a document that is gone.
+LEFT_OUT_NOTE = "Left out of search:"
+LEAVES_OUT_NOTE = "Same text as "
+
+
+class Shown(NamedTuple):
+    """What an item's page says about copies of its text."""
+
+    duplicate_of: str | None
+    warning: str | None
+    copy: CopyView | None
+
+
+def _standing(found: list[TextCopy]) -> tuple[dict[str, TextCopy], dict[str, list[str]]]:
+    """From the copies of some texts, as search picks among them: each item that answers in none of its bases, with a
+    copy that does, and for each item that answers, the titles of the copies left out in its favour."""
+    answering: dict[tuple[str, str], TextCopy] = {}
+    for c in found:
+        key = (c.kb_id, c.content_digest)
+        if key not in answering or copy_order(c) > copy_order(answering[key]):
+            answering[key] = c
+    winners: dict[str, list[TextCopy]] = {}
+    titles: dict[str, str] = {}
+    for c in found:
+        winners.setdefault(c.id, []).append(answering[c.kb_id, c.content_digest])
+        titles[c.id] = c.title
+    left_out = {
+        item_id: max(won, key=copy_order) for item_id, won in winners.items() if all(w.id != item_id for w in won)
+    }
+    leaves_out: dict[str, list[str]] = {}
+    for item_id in left_out:
+        for winner_id in {w.id for w in winners[item_id]}:
+            leaves_out.setdefault(winner_id, []).append(titles[item_id])
+    return left_out, leaves_out
+
 
 def _reading_failed(answer: ReadingAnswer) -> tuple[str, str]:
     """Why documents-service could not read the file, as the item shows it: fixed words per reason."""
@@ -607,9 +645,6 @@ PRECEDENCE = [
 
 # A refused newer version's note on an indexed item, kept after any other warning so it can be taken off alone.
 SCAN_NOTE = "A newer version was not read:"
-# `duplicate_of` on a skipped copy while its newer file is read or has failed: search leaves out any item with a value
-# there, and an empty one names no other document. The next indexed version clears it.
-SKIPPED_COPY = ""
 # `indexed_with` on a skipped copy once the document that held its text is retired: no settings key equals it, so the
 # next rebuild or sync of its source reads the copy and gives it pieces of its own.
 READ_AGAIN = "read-again"
@@ -1345,6 +1380,7 @@ class KnowledgeService:
         recent = [_run(r) for r in (await self.store.runs(who.tenant_id, source_id=source_id))[:5]]
         items = await self.store.items(who.tenant_id, source_ids=[source_id])
         rules = await self.sync_rules(who.tenant_id, source_id)
+        copies = await self._copies(who, items, source_id=source_id)
         return {
             **self._source(s, by_source.get(source_id, [])),
             # What its syncs apply, from the bases it feeds (the strictest wins).
@@ -1374,7 +1410,7 @@ class KnowledgeService:
             "governance": {
                 "excluded": 0,
                 "held": 0,
-                "duplicates": sum(1 for i in items if i.duplicate_of or i.status == "skipped"),
+                "duplicates": sum(1 for i in items if copies[i.id].duplicate_of or i.status == "skipped"),
                 "superseded": 0,
             },
         }
@@ -3244,47 +3280,23 @@ class KnowledgeService:
         return ReadingAnswer.model_validate(answer).renditionId if answer.get("status") == "done" else None
 
     async def _duplicates(self, who: Who, s: SourceRow, item: Settled, *, retired: bool = False) -> Settled:
-        """An item whose cleaned text another indexed item already holds. A copy leaves search only when every base
-        that reads it also reads the copy kept, so no base loses the text. Flagged (the default): the newer is kept
-        where both can go, and both say so. Skipped: the newer one is kept out of search and says which item holds the
-        text. A `retired` item answers nothing, so it is never the copy kept and nothing is left out for it."""
+        """A source set to skip copies keeps out an item whose cleaned text other indexed items already hold, when
+        every base that reads this one also reads one of them, so no base loses the text; it says which hold it. A
+        `retired` item answers nothing, so nothing is left out for it. Flagged (the default) writes nothing: which
+        copy answers is decided at each search (`fulltext.last_copy_sql`), so it stays right when a copy goes."""
         digest = item.content_digest
-        if retired or item.status != "indexed" or not digest:
+        if retired or item.status != "indexed" or not digest or self.settings_of(s).cleaning.duplicates != "skip":
             return item
         same = await self.store.same_content(who.tenant_id, item.id, digest)
         if not same:
             return item
         readers = await self.store.bases_reading(who.tenant_id, [s.id, *(d.source_id for d in same)])
-        mine = readers[s.id]
-        if self.settings_of(s).cleaning.duplicates == "skip":
-            held = [d for d in same if d.duplicate_of is None]
-            if not mine <= set().union(*(readers[d.source_id] for d in held)):
-                return item
-            skipped: ItemChanges = {
-                "status": "skipped",
-                "warning": f"Not indexed: the same text is already in {', '.join(sorted(d.title for d in held))}.",
-            }
-            await self.store.update_item(who.tenant_id, item.id, skipped)
-            return replace(item, status="skipped")
-        # The newer copy is kept unless a base reads an older one and not this one.
-        wider = next((d for d in same if d.duplicate_of is None and mine < readers[d.source_id]), None)
-        keep_id, keep_title = (wider.id, wider.title) if wider else (item.id, item.title)
-        covered = readers[wider.source_id] if wider else mine
-        others = [(d.id, d.title, d.source_id) for d in same if d is not wider]
-        if wider:
-            others.append((item.id, item.title, s.id))
-        left_out = [(i, title) for i, title, source_id in others if readers[source_id] <= covered]
-        for other_id, _ in left_out:
-            await self.store.update_item(
-                who.tenant_id,
-                other_id,
-                {"duplicate_of": keep_id, "warning": f"Left out of search: {keep_title} has the same text."},
-            )
-        names = ", ".join(sorted(title for other_id, title in left_out if other_id != item.id))
-        if names:
-            flagged: ItemChanges = {"warning": f"{KEPT_NOTE} {names}, which search now leaves out."}
-            await self.store.update_item(who.tenant_id, keep_id, flagged)
-        return item
+        if not readers[s.id] <= set().union(*(readers[d.source_id] for d in same)):
+            return item
+        names = ", ".join(sorted(d.title for d in same))
+        skipped: ItemChanges = {"status": "skipped", "warning": f"Not indexed: the same text is already in {names}."}
+        await self.store.update_item(who.tenant_id, item.id, skipped)
+        return replace(item, status="skipped")
 
     async def free_copies(self, who: Who, kept: ItemRow) -> bool:
         """After `kept` is retired: the documents left out of search for it answer again from their own pieces, and
@@ -3300,9 +3312,8 @@ class KnowledgeService:
             if not copy.file_id:
                 continue  # nothing of it is held to read from: its next fetch reads it
             same = await self.store.same_content(tenant, str(copy.id), str(kept.content_digest))
-            held = [d for d in same if d.duplicate_of is None]
-            readers = await self.store.bases_reading(tenant, [copy.source_id, *(d.source_id for d in held)])
-            if held and readers[copy.source_id] <= set().union(*(readers[d.source_id] for d in held)):
+            readers = await self.store.bases_reading(tenant, [copy.source_id, *(d.source_id for d in same)])
+            if same and readers[copy.source_id] <= set().union(*(readers[d.source_id] for d in same)):
                 continue
             await self.store.update_item(tenant, str(copy.id), {"indexed_with": READ_AGAIN})
             await self.start_rebuild(who, await self._source_row(who, copy.source_id), reread=False)
@@ -4314,22 +4325,71 @@ class KnowledgeService:
 
     # ── Items and documents ──────────────────────────────────────────────
 
-    async def _copies(self, who: Who, items: list[ItemRow]) -> dict[str, CopyName]:
-        """The copies the page's duplicates repeat, by id, read in one statement and only when a row is a
-        duplicate; a copy the caller's team cannot see is not in it."""
-        ids = sorted({i.duplicate_of for i in items if i.duplicate_of})
-        return {c.id: c for c in await self.store.copy_names(who.tenant_id, ids)} if ids else {}
+    async def _copies(
+        self, who: Who, items: list[ItemRow], *, source_id: str | None = None, kb_id: str | None = None
+    ) -> dict[str, Shown]:
+        """What each of `items` says about copies of its text, agreeing with what search returns, read in one statement.
+        `source_id` says they are all of that source's. `kb_id` judges them as that base's search does; without it an
+        item is left out only when every base that reads it leaves it out. An item with no text to compare (one that
+        does not answer, or no digest) keeps what is stored on it, and a copy the caller's team cannot see is not
+        named."""
+        judged = {i.id for i in items if i.answers and i.content_digest}
+        found: list[TextCopy] = []
+        if judged:
+            ids = None if source_id else sorted(judged)
+            found = await self.store.text_copies(who.tenant_id, item_ids=ids, source_id=source_id)
+        left_out, leaves_out = _standing(await self._in_scope(who, found, kb_id))
+        marked = sorted({i.duplicate_of for i in items if i.duplicate_of and i.id not in judged})
+        named = {c.id: c for c in await self.store.copy_names(who.tenant_id, marked)} if marked else {}
+        shown: dict[str, Shown] = {}
+        for i in items:
+            if i.id not in judged:
+                c = named.get(i.duplicate_of or "")
+                copy: CopyView | None = {"title": c.title, "sourceName": c.source_name} if c else None
+                shown[i.id] = Shown(i.duplicate_of, i.warning, copy)
+            elif winner := left_out.get(i.id):
+                warning = f"{LEFT_OUT_NOTE} {winner.title} has the same text."
+                shown[i.id] = Shown(winner.id, warning, {"title": winner.title, "sourceName": winner.source_name})
+            else:
+                stored = i.warning
+                if stored and stored.startswith((LEFT_OUT_NOTE, LEAVES_OUT_NOTE)):
+                    stored = None
+                names = ", ".join(sorted(leaves_out.get(i.id, [])))
+                note = f"{LEAVES_OUT_NOTE}{names}, which search now leaves out." if names else None
+                shown[i.id] = Shown(None, stored or note, None)
+        return shown
+
+    async def _in_scope(self, who: Who, found: list[TextCopy], kb_id: str | None) -> list[TextCopy]:
+        """`found` as each base's search reads it: only the documents within the base's own scope, and only `kb_id`'s
+        when one is named."""
+        found = [c for c in found if kb_id is None or c.kb_id == kb_id]
+        stored = {c.kb_id: c.retrieval for c in found}
+        scopes = {base: base_scope(retrieval) for base, retrieval in stored.items()}
+        pieces: dict[str, list[dict[str, JsonValue]]] = {}
+        if any(scope.conditions for scope in scopes.values()):
+            pieces = await self.store.piece_metadata(who.tenant_id, sorted({c.source_id for c in found}))
+        outdated = {c.kb_id: cleanup.leaves_out_outdated(c.base_settings) for c in found}
+        for base, leaves_out in outdated.items():
+            scopes[base] = dataclasses.replace(scopes[base], use_outdated=not leaves_out)
+        return [
+            c
+            for c in found
+            if scopes[c.kb_id].reads(
+                c.source_id, c.collection, c.tags, pieces.get(c.id, []), outdated=c.outdated_at is not None
+            )
+        ]
 
     def _item(
         self,
         i: ItemRow,
         s: SourceRow,
-        copies: dict[str, CopyName] | None = None,
+        copies: dict[str, Shown] | None = None,
         named: Mapping[str, str] | None = None,
         flags: Mapping[str, list[FlagRow]] | None = None,
     ) -> ItemView:
-        """`named` is `_owner_names` of the page's owners; an owner it does not hold is shown as stored."""
-        copy = (copies or {}).get(i.duplicate_of) if i.duplicate_of else None
+        """`copies` is `_copies` of the page's items. `named` is `_owner_names` of the page's owners; an owner it does
+        not hold is shown as stored."""
+        shown = (copies or {}).get(i.id) or Shown(i.duplicate_of, i.warning, None)
         review = self.review_state(s)
         opened = (flags or {}).get(str(i.id), [])
         overdue = i.review_by is not None and i.review_by < datetime.now(UTC).date()
@@ -4365,9 +4425,9 @@ class KnowledgeService:
             # The console's word for a document being read is processing.
             "status": SHOWN_STATUS.get(i.status, i.status),
             **(ItemParts(errorClass=i.error_class, error=i.error) if i.error_class else ItemParts()),
-            **(ItemParts(warning=i.warning) if i.warning else ItemParts()),
-            **(ItemParts(duplicateOf=i.duplicate_of) if i.duplicate_of else ItemParts()),
-            **(ItemParts(duplicateCopy={"title": copy.title, "sourceName": copy.source_name}) if copy else ItemParts()),
+            **(ItemParts(warning=shown.warning) if shown.warning else ItemParts()),
+            **(ItemParts(duplicateOf=shown.duplicate_of) if shown.duplicate_of else ItemParts()),
+            **(ItemParts(duplicateCopy=shown.copy) if shown.copy else ItemParts()),
             **(ItemParts(folder=i.folder) if i.folder else ItemParts()),
             "chunkCount": i.chunk_count,
             "tags": s.tags,
@@ -4380,11 +4440,7 @@ class KnowledgeService:
             # document has.
             **(
                 ItemParts(answeringVersion=f"v{i.version}")
-                if i.status in NEWEST_NOT_INDEXED
-                and i.chunk_count
-                and i.duplicate_of is None
-                and i.retired_at is None
-                and i.answering_file_id != i.file_id
+                if i.status in NEWEST_NOT_INDEXED and i.answers and i.answering_file_id != i.file_id
                 else ItemParts()
             ),
             "effectiveDate": (i.processed_at or i.created_at).date().isoformat(),
@@ -4600,7 +4656,7 @@ class KnowledgeService:
                 today=datetime.now(UTC).date(),
                 gone=gone,
             )
-            copies = await self._copies(who, items)
+            copies = await self._copies(who, items, kb_id=kb_id)
             flags = await self._open_flags(who, items)
         owned = page["facets"].get("owner", {})
         named = await self._item_people(who, items, flags, also=() if narrowed_by_owner else list(owned))
@@ -5364,6 +5420,11 @@ def scope_of(r: Retrieval) -> Scope:
     )
 
 
+def base_scope(retrieval: Mapping[str, JsonValue]) -> Scope:
+    """The scope a search gives a base with these stored retrieval settings."""
+    return scope_of(RETRIEVAL({**narrow.an_object(DEFAULT_RETRIEVAL, "retrieval"), **retrieval}))
+
+
 def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search:
     """One search over several bases: each base's own lanes, floors, weight and piece limit (`rules`), ranked in one
     list of at most `limit` pieces, else the largest base's limit. Scopes do not merge either."""
@@ -5390,7 +5451,7 @@ def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search
         limit=limit or most,
         rules=rules,
         scopes={
-            b.id: dataclasses.replace(scope_of(r), use_outdated=not cleanup.leaves_out_outdated(b))
+            b.id: dataclasses.replace(scope_of(r), use_outdated=not cleanup.leaves_out_outdated(b.settings))
             for b, r in zip(bases, settings, strict=True)
         },
     )

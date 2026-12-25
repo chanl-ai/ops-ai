@@ -377,6 +377,20 @@ A person's memories belong to one team and reach every agent in it, unless a mem
 | Taking it back | `/v1/me/memories`: forget (erased after 30 days unless taken back with `POST /{id}/undo`), undo of what a reply has saved (a replaced memory comes back), and `POST /{id}/erase`, which removes a memory and its earlier versions at once. The hourly `memory_cleanup` erases forgotten memories past their grace and suggestions unanswered after 14 days |
 | Not yet | Memories are matched by words; they use no embeddings yet, though models-service serves them. The SQL Server memory tests are not in CI's SQL Server job. Team memory, the admin's memory policy and the console screens are not built. gpt-5-mini makes 7 of 8 decisions right with the code rules above, the miss asking instead of replacing ([memory decisions](experiments/memory-decisions.md)) |
 
+## The date an agent is told
+
+The last line of an agent's instructions names the day, for example `Today is Thursday, 31 December 2026
+(America/Toronto).`
+
+| Turn | Date and zone | Where |
+|---|---|---|
+| A chat message | The person's time zone, sent by the console and the chat widget as `timeZone`; a zone this install does not know counts as none, which is UTC | `api/routers/chat.py`, `graphs/common.py` (`today`) |
+| A helper agent asked from a chat | The zone and send time of the turn that asked | `api/agent_calls.py`, `graphs/common.py` (`TURN_TIME`) |
+| An agent step of a workflow, an agent test, a mailbox message | UTC, also when a schedule in another time zone started the workflow | `api/engine_agents.py`, `api/agent_test.py`, `graphs/common.py` (`kernel_turn`) |
+| An agent step that is retried, redriven or continued after an approval | The day the step first began, so a write it repeats is the same write: not run twice, and not held for approval again | `ops_engine/ports.py` (`AgentRequest.started_at`) |
+
+AI steps with no saved agent (classify, extract, draft), memory extraction and the agent drafter are not told the date.
+
 ## Files attached in chat
 
 A file attached to a chat message is a Files file: the console uploads it through the upload ticket flow as a chat

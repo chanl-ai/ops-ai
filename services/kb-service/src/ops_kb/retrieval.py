@@ -13,9 +13,12 @@ stack)."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal, Protocol, TypedDict
+
+from pydantic import JsonValue
 
 from .query_steps import RerankTrace, RewriteTrace
 from .store.fulltext import KeywordHit
@@ -92,6 +95,50 @@ class Scope:
             or not self.include_untagged
             or self.conditions
         )
+
+    def reads(
+        self,
+        source_id: str,
+        collection: str,
+        tags: Sequence[str],
+        pieces: Sequence[Mapping[str, JsonValue]],
+        *,
+        outdated: bool,
+    ) -> bool:
+        """Whether a search of the base may return a document, for the pages: the terms `fulltext.scope_sql` puts in
+        SQL. `pieces` is the metadata of each live piece, read only when the scope has conditions."""
+        if outdated and not self.use_outdated:
+            return False
+        if self.collections and collection not in self.collections:
+            return False
+        if self.source_ids and source_id not in self.source_ids:
+            return False
+        if set(tags) & set(self.tags_exclude) or (not tags and not self.include_untagged):
+            return False
+        if tags and self.tags_include and not set(tags) & set(self.tags_include):
+            return False
+        if not self.conditions:
+            return True
+        quantifier = any if self.match == "any" else all
+        return any(quantifier(_holds(piece.get(k), op, v) for k, op, v in self.conditions) for piece in pieces)
+
+
+def _holds(value: JsonValue, op: str, wanted: str) -> bool:
+    """One metadata condition on a piece's value, as `fulltext._condition` compares it: as text, absent as NULL."""
+    text = value if isinstance(value, str) or value is None else json.dumps(value, ensure_ascii=False)
+    if op == "is_not":
+        return (text or "") != wanted
+    if text is None:
+        return False
+    if op == "exists":
+        return True
+    if op == "one_of":
+        return text in [v.strip() for v in wanted.split(",") if v.strip()]
+    if op == "before":
+        return text < wanted
+    if op == "after":
+        return text > wanted
+    return text == wanted
 
 
 @dataclass(frozen=True)
@@ -246,10 +293,14 @@ def fuse(
     # Two scores closer than one rank step at the top (1/(k+1) - 1/(k+2)) are one position, and the lanes' own scores
     # order them; a bigger gap keeps the weighted order, so the hybrid weight still decides what it should.
     order = sorted(scores, key=lambda k: (int(scores[k] / RANK_STEP), sum(lane_scores[k].values())), reverse=True)
+    # Each base answers a text once, and two bases may answer it from different documents: the best ranked one stays.
+    speaks: dict[str, str] = {}
     out: list[Passage] = []
     for piece in order:
         r = best[piece][1]
         kb_id = cited[piece]
+        if (digest := r["content_digest"]) and speaks.setdefault(digest, r["item_id"]) != r["item_id"]:
+            continue
         out.append(
             Passage(
                 kb_id=kb_id,

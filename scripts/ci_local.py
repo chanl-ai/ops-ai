@@ -112,7 +112,7 @@ def condition(expr: str | None, plan: dict[str, str]) -> bool | None:
 
 
 def substitute(text: str, matrix: dict[str, Any]) -> str:
-    return re.sub(r"\$\{\{\s*matrix\.(\w+)\s*\}\}", lambda m: str(matrix[m.group(1)]), text)
+    return re.sub(r"\$\{\{\s*matrix\.(\w+)\s*\}\}", lambda m: str(matrix.get(m.group(1), "")), text)
 
 
 def matrix_entries(job: dict[str, Any], plan: dict[str, str]) -> list[dict[str, Any]] | None:

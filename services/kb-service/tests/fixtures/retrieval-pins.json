@@ -262,6 +262,7 @@
     {
       "boosted": false,
       "chunk_id": "<chk>",
+      "content_digest": "sha256:b0bca92219dec06e9e785179334e0df9ec7e3e912ebff23a93e9c91cb02ac093",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -284,6 +285,7 @@
     {
       "boosted": false,
       "chunk_id": "<chk>",
+      "content_digest": "sha256:7beb475681414ca7869026789f7c95a241e536ae5c5bbb6d5b810138f403fddd",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -308,6 +310,7 @@
     {
       "boosted": false,
       "chunk_id": "<chk>",
+      "content_digest": "sha256:a62903b12237ef0df6e40cd70f51df2186151c77d66a2d2b63517b801fc1cf84",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -330,6 +333,7 @@
     {
       "boosted": false,
       "chunk_id": "<chk>",
+      "content_digest": "sha256:a62903b12237ef0df6e40cd70f51df2186151c77d66a2d2b63517b801fc1cf84",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -352,6 +356,7 @@
     {
       "boosted": false,
       "chunk_id": "<chk>",
+      "content_digest": "sha256:a62903b12237ef0df6e40cd70f51df2186151c77d66a2d2b63517b801fc1cf84",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -374,6 +379,7 @@
     {
       "boosted": false,
       "chunk_id": "<chk>",
+      "content_digest": "sha256:7beb475681414ca7869026789f7c95a241e536ae5c5bbb6d5b810138f403fddd",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -398,6 +404,7 @@
     {
       "boosted": false,
       "chunk_id": "<chk>",
+      "content_digest": "sha256:a62903b12237ef0df6e40cd70f51df2186151c77d66a2d2b63517b801fc1cf84",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -417,6 +424,7 @@
     {
       "boosted": false,
       "chunk_id": "<chk>",
+      "content_digest": "sha256:7beb475681414ca7869026789f7c95a241e536ae5c5bbb6d5b810138f403fddd",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -436,6 +444,7 @@
     {
       "boosted": false,
       "chunk_id": "<chk>",
+      "content_digest": "sha256:7beb475681414ca7869026789f7c95a241e536ae5c5bbb6d5b810138f403fddd",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -455,6 +464,7 @@
     {
       "boosted": false,
       "chunk_id": "<chk>",
+      "content_digest": "sha256:b0bca92219dec06e9e785179334e0df9ec7e3e912ebff23a93e9c91cb02ac093",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -474,6 +484,7 @@
     {
       "boosted": false,
       "chunk_id": "<chk>",
+      "content_digest": "sha256:a62903b12237ef0df6e40cd70f51df2186151c77d66a2d2b63517b801fc1cf84",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -493,6 +504,7 @@
     {
       "boosted": false,
       "chunk_id": "<chk>",
+      "content_digest": "sha256:2b499458580a1e3942756af4626fa879192ebed2c0458baab77d9943e38167d8",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -512,6 +524,7 @@
     {
       "boosted": false,
       "chunk_id": "<chk>",
+      "content_digest": "sha256:a62903b12237ef0df6e40cd70f51df2186151c77d66a2d2b63517b801fc1cf84",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "A failed publish leaves its request open",
+  "description": "You can approve or reject it again. Deleting a workflow, skill or guardrail now withdraws its waiting publish request.",
+  "tag": "fix"
+}

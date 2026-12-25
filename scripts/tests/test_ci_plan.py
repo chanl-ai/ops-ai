@@ -91,7 +91,9 @@ def test_the_long_suites_run_as_shards_beside_their_checks(tmp_path: Path) -> No
     agents = sorted(j["part"] for j in jobs if j["service"] == "agents-service")
     assert agents == ["checks"] + [f"test {i}/4" for i in range(1, 5)], agents
     tools = sorted(j["part"] for j in jobs if j["service"] == "tools-service")
-    assert tools == ["checks", "test 1/3", "test 2/3", "test 3/3"], tools
+    assert tools == ["checks"] + [f"test {i}/4" for i in range(1, 5)], tools
+    kb = sorted(j["part"] for j in jobs if j["service"] == "kb-service")
+    assert kb == ["checks", "test 1/2", "test 2/2"], kb
     platform = sorted(j["part"] for j in jobs if j["service"] == "platform-service")
     assert platform == ["checks", "test 1/3", "test 2/3", "test 3/3"], platform
     # The checks part runs `make checks`, which verify must include so neither runs less than the other.
@@ -100,16 +102,20 @@ def test_the_long_suites_run_as_shards_beside_their_checks(tmp_path: Path) -> No
         assert re.search(r"^checks:", makefile, re.M) and re.search(r"^verify: checks\b", makefile, re.M), service
     # The short verifies share one job, which names each service; the long ones keep their own.
     verify = [j["service"] for j in jobs if j["part"] == "verify"]
-    assert {"documents-service", "files-service", "models-service", "runner-service"} in [
-        set(v.split()) for v in verify
-    ]
-    assert "kb-service" in verify, verify
+    assert {"files-service", "models-service", "runner-service"} in [set(v.split()) for v in verify]
+    assert "documents-service" in verify, verify
+    # platform-service's SQL Server tests run as three jobs, each with its own server; every other unit stays one.
+    mssql = json.loads(plan(tmp_path, "make/env.mk")["mssql_jobs"])
+    assert [e.get("shard") for e in mssql if e["unit"] == "platform-service"] == ["1/3", "2/3", "3/3"], mssql
+    assert [e for e in mssql if e["unit"] != "platform-service" and "shard" in e] == [], mssql
+    # A matrix key an entry does not set is empty, as on GitHub, so a local run of an unsharded unit still works.
+    assert ci_local.substitute("${{ matrix.unit }}/${{ matrix.shard }}", {"unit": "packages"}) == "packages/"
 
 
 def test_a_service_change_runs_that_service_and_no_repo_job(tmp_path: Path) -> None:
-    p = plan(tmp_path, "services/kb-service/src/ops_kb/app.py")
+    p = plan(tmp_path, "services/documents-service/src/ops_documents/app.py")
     assert (p["full"], p["repo_pool"]) == ("false", ""), p
-    assert json.loads(p["service_jobs"]) == [{"service": "kb-service", "part": "verify"}], p
+    assert json.loads(p["service_jobs"]) == [{"service": "documents-service", "part": "verify"}], p
 
 
 def test_a_documents_only_change_runs_only_the_docs_job_and_a_service_change_runs_sql_server(tmp_path: Path) -> None:
@@ -830,21 +836,25 @@ def test_the_plan_job_checks_out_the_test_merge_so_head_caret_one_is_the_base_ti
 
 def test_a_pull_request_drops_a_service_job_that_has_a_green_result_and_a_changed_input_runs_it(tmp_path: Path) -> None:
     store = tmp_path / "store"
-    change = "services/kb-service/src/ops_kb/app.py"
+    change = "services/documents-service/src/ops_documents/app.py"
     pr = {"event": "pull_request", "extra_env": {"CI_CACHE_DIR": str(store)}}
     cold = plan(tmp_path, change, **pr)
     keys = json.loads(cold["cache_keys"])
-    assert "kb-service verify" in keys and cold["reused"] == "{}", cold
-    ci_cache.record(ci_cache.DirStore(store), keys["kb-service verify"], "success", ci_cache_develop_push())
+    assert "documents-service verify" in keys and cold["reused"] == "{}", cold
+    ci_cache.record(ci_cache.DirStore(store), keys["documents-service verify"], "success", ci_cache_develop_push())
     warm = plan(tmp_path, change, **pr)
-    assert (json.loads(warm["service_jobs"]), json.loads(warm["reused"])) == ([], {"kb-service verify": ""}), warm
+    assert (json.loads(warm["service_jobs"]), json.loads(warm["reused"])) == ([], {"documents-service verify": ""}), (
+        warm
+    )
     # A setting the job declares changes the hash, so the same plan with another value runs it.
     other = {"CI_CACHE_DIR": str(store), "OPS_DATABASE_URL": "postgresql://elsewhere/ops"}
     missed = plan(tmp_path, change, event="pull_request", extra_env=other)
-    assert [j["service"] for j in json.loads(missed["service_jobs"])] == ["kb-service"], missed
+    assert [j["service"] for j in json.loads(missed["service_jobs"])] == ["documents-service"], missed
     # A release branch is a full plan that always runs, whatever the store holds.
     push = plan(tmp_path, change, event="push", ref="refs/heads/rc/1.0.0", extra_env={"CI_CACHE_DIR": str(store)})
-    assert push["reused"] == "{}" and any(j["service"] == "kb-service" for j in json.loads(push["service_jobs"])), push
+    assert push["reused"] == "{}" and any(
+        j["service"] == "documents-service" for j in json.loads(push["service_jobs"])
+    ), push
 
 
 def ci_cache_develop_push() -> dict[str, str]:
@@ -904,7 +914,7 @@ def test_develops_plan_after_a_merge_reuses_the_queues_entry_and_a_pull_request_
         "FAKE_GH_RUNS": str(runs),
         "PATH": f"{fake}{os.pathsep}{os.environ['PATH']}",
     }
-    change = "services/kb-service/src/ops_kb/app.py"
+    change = "services/documents-service/src/ops_documents/app.py"
     develop = {"event": "push", "ref": "refs/heads/develop", "extra_env": env}
     cold = plan(tmp_path, change, **develop)
     assert cold["reused"] == "{}", cold["reused"]
@@ -925,11 +935,11 @@ def test_develops_plan_after_a_merge_reuses_the_queues_entry_and_a_pull_request_
     assert json.loads(warm["service_jobs"]) == [], warm["service_jobs"]
     assert json.loads(warm["reused"]) == dict.fromkeys(json.loads(cold["cache_keys"]), QUEUE_RUN_URL), warm
     # The log of a plan that skipped a job says which run holds its result and where it came from.
-    assert "kb-service verify reused" in warm.stderr and "queue" in warm.stderr, warm.stderr
+    assert "documents-service verify reused" in warm.stderr and "queue" in warm.stderr, warm.stderr
     assert "7001" in warm.stderr and QUEUE_RUN_URL in warm.stderr, warm.stderr
     # A pull request reads develop's entries only, so an entry the queue made is not one it may reuse.
     pr = plan(tmp_path, change, event="pull_request", extra_env=env)
-    assert pr["reused"] == "{}" and "kb-service" in pr["service_jobs"], pr
+    assert pr["reused"] == "{}" and "documents-service" in pr["service_jobs"], pr
 
 
 def fake_gh_that_fails(tmp_path: Path, message: str) -> dict[str, str]:
@@ -953,3 +963,18 @@ def test_a_cache_list_that_fails_leaves_every_job_running_and_the_warning_names_
     assert not json.loads(failing["reused"]), failing["reused"]
     assert json.loads(failing["cache_keys"]) == json.loads(without["cache_keys"]), "the jobs still store their result"
     assert "::warning" in failing.stderr and "API rate limit exceeded" in failing.stderr, failing.stderr
+
+
+def test_the_sql_server_list_and_each_services_both_databases_list_name_the_same_files() -> None:
+    """A file only in the conftest never runs on SQL Server in CI; one only in the JSON is deselected there (TS6)."""
+    listed = json.loads((ROOT / "scripts/mssql-store-tests.json").read_text())["services"]
+    seen = []
+    for conftest in sorted(ROOT.glob("services/*/tests/conftest.py")):
+        for node in ast.parse(conftest.read_text()).body:
+            if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "BOTH_DATABASES":
+                assert isinstance(node.value, ast.Call)
+                service = conftest.parts[-3]
+                both, in_ci = ast.literal_eval(node.value.args[0]), {Path(f).name for f in listed[service]}
+                assert both == in_ci, (service, sorted(both ^ in_ci))
+                seen.append(service)
+    assert seen, "no conftest names BOTH_DATABASES; this test reads nothing"

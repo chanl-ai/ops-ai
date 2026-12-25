@@ -3,7 +3,7 @@
 // starts. Each step prints `PASS <tab> step <n>: <title> (<page>:<line>)` or a FAIL naming the page line, so the
 // runner's PASS/FAIL contract (report.ts) holds for pages as it does for scripts.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { evidenceRoot } from './evidence.ts';
 import { pathToFileURL } from 'node:url';
@@ -343,12 +343,19 @@ export async function runPage(root: string, path: string, layer: Layer, env: Nod
     const db = k && !deployed ? runDatabaseName() : undefined;
     const tabEnv = db ? { ...env, [DB_VAR]: db } : env;
     const config = join(dir, `ops-config-${tab}.json`);
+    // The stack's settings file lasts only as long as its tab. `exit` covers a stopped run: cli.ts ends the process on
+    // SIGHUP, SIGINT and SIGTERM, so the code after the tab never runs. A stop before the stack is up comes before the
+    // file does, so the stack's writer removes it too.
+    const dropConfig = () => rmSync(config, { force: true });
+    process.once('exit', dropConfig);
+    const closeConfig = () => (process.off('exit', dropConfig), dropConfig());
     let stack: { stop: () => Promise<string>; prefix?: string };
     try {
       stack = await startStack(root, page, layer, config, tabEnv);
     } catch (e) {
       say(`FAIL ${tab} stack for ${page.path}: ${(e as Error).message}`);
       code = 1;
+      closeConfig();
       if (db) await dropDatabase(root, env, db);
       continue;
     }
@@ -363,6 +370,7 @@ export async function runPage(root: string, path: string, layer: Layer, env: Nod
     } finally {
       // On a deployed host the stack's last lines are the cleanup's counts and its own checks.
       for (const line of (await stack.stop()).split('\n').filter(Boolean)) say(line);
+      closeConfig();
       if (db && !(await dropDatabase(root, env, db))) console.error(`could not drop ${db}; make usecase-reset drops leftovers`);
     }
   }

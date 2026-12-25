@@ -116,7 +116,11 @@ def seed_team(database_url: str, app: FastAPI) -> SeedTeam:
                 await store.create_base(row, [s["id"] for s in sources])
         first = sources[0]["id"]
         runs = await insert_rows(store.engine, tenant, "team_ops", kb_runs, *(run_row(first) for _ in range(n)))
-        made = [item_row(first, f"Policy {i}", "failed" if i == 0 else "indexed") for i in range(n)]
+        # A digest, as every indexed document has one: its page asks which copy of the text answers.
+        made = [
+            item_row(first, f"Policy {i}", "failed" if i == 0 else "indexed") | {"content_digest": f"text-{i}"}
+            for i in range(n)
+        ]
         items = await insert_rows(store.engine, tenant, "team_ops", kb_items, *made)
         changes = [_change(first, items[0], i) for i in range(n)]
         changed = await insert_rows(store.engine, tenant, "team_ops", kb_changes, *changes)

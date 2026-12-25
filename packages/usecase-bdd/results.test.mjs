@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readFresh, exitCode, storiesFrom } from './results.mjs';
+import { readFresh, exitCode, neverRan, storiesFrom } from './results.mjs';
 
 test('a result file written before this run started is refused, not read', () => {
   const dir = mkdtempSync(join(tmpdir(), 'uc-results-'));
@@ -35,4 +35,11 @@ test('a story that never ran or was interrupted reads as broken, and the run doe
   }
   const passed = storiesFrom(spec([{ status: 'passed', steps: [] }]), { layer: 'api', url: 'x' });
   assert.equal(passed[0].status, 'works');
+});
+
+test('a story that no layer can drive is named, not passed over', () => {
+  const row = (story, layer, status) => ({ feature: 'Chat', story, layer, status });
+  const rows = [row('asks', 'api', 'not available'), row('asks', 'ui', 'not available'), row('reads', 'api', 'works'),
+    row('reads', 'ui', 'not available')];
+  assert.deepEqual(neverRan(rows), ['Chat / asks']);
 });

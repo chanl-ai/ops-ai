@@ -20,7 +20,10 @@ def weigh(path: Path) -> int:
 
 
 def shards(tests: Path, n: int) -> list[list[Path]]:
-    files = sorted(tests.rglob("test_*.py"))
+    return split(sorted(tests.rglob("test_*.py")), n)
+
+
+def split(files: list[Path], n: int) -> list[list[Path]]:
     out: list[list[Path]] = [[] for _ in range(n)]
     load = [0] * n
     for f in sorted(files, key=lambda p: (-weigh(p), str(p))):

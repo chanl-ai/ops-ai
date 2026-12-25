@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, NotRequired, TypedDict
 
@@ -21,7 +21,7 @@ from ops_service_kit.settings import Settings
 
 from .people import FORMER_MEMBER
 from .store.document_list import owners_of
-from .store.knowledge import BaseRow, ItemChanges, ItemRow, KnowledgeStore
+from .store.knowledge import ItemChanges, ItemRow, KnowledgeStore
 
 if TYPE_CHECKING:
     from .service import ItemParts, ItemView, KnowledgeService, Who
@@ -54,9 +54,9 @@ class Bulk(TypedDict):
     skipped: int
 
 
-def leaves_out_outdated(b: BaseRow) -> bool:
+def leaves_out_outdated(settings: Mapping[str, object] | None) -> bool:
     """Whether a base's search leaves outdated documents out: it does unless the base turned that off."""
-    return narrow.an_object((b.settings or {}).get("sync") or {}, "sync").get("leaveOutOutdated") is not False
+    return narrow.an_object((settings or {}).get("sync") or {}, "sync").get("leaveOutOutdated") is not False
 
 
 def retired_parts(i: ItemRow) -> ItemParts:
@@ -81,7 +81,7 @@ async def outdated_use(store: KnowledgeStore, tenant: str, i: ItemRow) -> ItemPa
     linked = await store.links(tenant)
     bases = await store.bases(tenant)
     reading = {kb_id for kb_id, source_id in linked if source_id == i.source_id}
-    return {"outdatedStillUsed": any(not leaves_out_outdated(b) for b in bases if b.id in reading)}
+    return {"outdatedStillUsed": any(not leaves_out_outdated(b.settings) for b in bases if b.id in reading)}
 
 
 async def former_owners(svc: KnowledgeService, who: Who, kb_id: str) -> set[str]:

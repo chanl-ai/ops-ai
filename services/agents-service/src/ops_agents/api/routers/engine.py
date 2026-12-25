@@ -579,9 +579,12 @@ async def list_definitions(
 
 
 async def pending_requests(rt: Runtime) -> dict[str, PublishRequestRow]:
-    """Open publish requests of v2 workflows, by workflow id."""
+    """Open publish requests of v2 workflows, by workflow id, without those a delete of an earlier workflow with the
+    same id left open."""
     rows = await agent_registry(rt).all_requests()
-    return {r.subject_id: r for r in rows if r.kind == engine_lifecycle.KIND and r.status == "pending"}
+    waiting = [r for r in rows if r.kind == engine_lifecycle.KIND and r.status == "pending"]
+    versions = await definitions(rt).pinned({(r.subject_id, r.version) for r in waiting})
+    return {r.subject_id: r for r in waiting if engine_lifecycle.is_asked(r, versions.get((r.subject_id, r.version)))}
 
 
 def workflow_status(summary: DefinitionSummary, request: PublishRequestRow | None) -> str:
@@ -714,6 +717,14 @@ async def delete_definition(rt: Rt, me: Me, _: Tx, workflow_id: str) -> Response
     if row is None:
         raise NotFound(f"Workflow definition {workflow_id}")
     engine_lifecycle.require_rights(me, row, "delete")
+    await agent_registry(rt).withdraw_for_delete(
+        engine_lifecycle.KIND,
+        workflow_id,
+        team=row.team_id or "",
+        name=row.name,
+        by=me.actor,
+        digests={v.version: v.digest for v in await definitions(rt).versions(workflow_id)},
+    )
     outcome = await definitions(rt).delete_draft(workflow_id, team=current_team())
     if outcome == "missing":
         raise NotFound(f"Workflow definition {workflow_id}")

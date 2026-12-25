@@ -136,23 +136,18 @@ if [ "${#present[@]}" -gt 0 ]; then
   "$root/.venv/bin/python" "$root/scripts/scrub_board_paths.py" --root "$PWD" --check "${present[@]}" \
     || { echo "verify-staged: a staged file names a home path or the machine login; run .venv/bin/python scripts/scrub_board_paths.py --apply"; exit 1; }
 fi
-# Every check a commit can break is a name on the one list (make/checks.mk): the migration downgrades, test token
-# lifetimes, imports between services and the code rules of every service among them. They run on this export with the
-# export's own sources first (the shared venv's editable installs read the working tree, where other builders'
-# uncommitted files would decide the result), so a commit that breaks one cannot turn HEAD red for every builder.
-export_path="$(ls -d "$PWD"/packages/*/src "$PWD"/services/*/src 2>/dev/null | tr '\n' ':')$PWD/deploy/database:$PWD"
 # The one list of checks (make/checks.mk), each run when a staged path can change its result: access decided outside
-# can(), the standards ratchets and their history, the files written from code, import directions, the SDK drift check.
-# CI's checks job and `make verify` run the same list. They run on this export with the checkout's own tools; GIT_DIR
-# lets the history checks read the commits already made, which the export does not have.
+# can(), the standards ratchets and their history, the files written from code, import directions, the migration
+# downgrades, test token lifetimes, the SDK drift check. CI's checks job and `make verify` run the same list; the pre-push
+# hook runs its cheap names through the same script (scripts/hook-checks.sh), on this export with the export's own sources
+# first, so a commit that breaks one cannot turn HEAD red for every builder.
 printf '%s\n' "${staged[@]}" > "$run/.staged"
 # A service's typecheck target runs `uv run pyright`, which would build an environment in the export; this `uv` runs the
 # command from the checkout's own environment instead. Any other uv command (the SBOM check's `uv export --frozen` on a
 # lock change) goes to the real uv, which reads the export's lock and writes nothing.
 sh "$root/scripts/hook-uv-shim.sh" "$run/.bin"
-if [ -n "${OPS_FULL_HOOK:-}" ] && ! PATH="$run/.bin:$root/.venv/bin:$PATH" GIT_DIR="$git_dir" PYTHONPATH="$export_path" make -s -C "$tmp" checks STAGED=1 STAGED_FILES="$run/.staged" \
-  PY="$root/.venv/bin/python" PYRIGHT="$root/.venv/bin/pyright" LINT_IMPORTS="$root/.venv/bin/lint-imports --no-logo" >"$run/.checks.log" 2>&1; then
-  tail -60 "$run/.checks.log"; echo "verify-staged: make checks failed (above); fix what it names"; exit 1
+if [ -n "${OPS_FULL_HOOK:-}" ] && ! sh "$root/scripts/hook-checks.sh" "$root" "$tmp" "$run/.staged" "$run/.bin"; then
+  echo "verify-staged: make checks failed (above); fix what it names"; exit 1
 fi
 # Python files in the commit are linted and format-checked; a second each.
 mapfile -t py < <(GIT_INDEX_FILE="$index" git -C "$root" diff --cached --name-only --diff-filter=ACMR -- '*.py' || true)
