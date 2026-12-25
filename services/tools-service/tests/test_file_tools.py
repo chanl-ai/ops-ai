@@ -321,14 +321,11 @@ async def test_a_name_whose_matches_are_all_knowledge_files_is_answered_as_a_nam
     for n in range(MATCHES):
         await _knowledge_file(files, documents, f"rates-{n}.txt")
     held_back = await _ask(tools, "read_file", _person(CASES), file="rates")
-    nobody_has = await _ask(tools, "read_file", _person(CASES), file="ledger")
+    # The same name asked of a team that has no such file: the two replies are one, whole.
+    empty, _, _ = await _rig()
+    nobody_has = await _ask(empty, "read_file", _person(CASES), file="rates")
     assert not held_back.ok and not nobody_has.ok, (held_back.output, nobody_has.output)
-    assert json.dumps(held_back.output).replace("rates", "<name>") == json.dumps(nobody_has.output).replace(
-        "ledger", "<name>"
-    )
-    # A name search reads the newest matches only, so an older file the person may read can lie past them: the answer
-    # says what was found, never what the team has.
-    assert "has no file" not in held_back.output["error"], held_back.output
+    assert (held_back.ok, held_back.output) == (nobody_has.ok, nobody_has.output), (held_back, nobody_has)
 
 
 async def test_a_knowledge_files_fields_are_read_only_for_a_person_who_may_read_knowledge() -> None:
@@ -443,9 +440,33 @@ async def test_a_file_named_by_id_that_cannot_be_looked_up_is_answered_in_one_pl
     assert documents.reads == 0
 
 
-async def test_a_name_nobody_has_and_a_name_only_knowledge_files_have_get_one_reply_that_says_why() -> None:
-    """Asked for by name, a file that does not exist and one the person may not read are answered alike, whole: one
-    sentence giving both reasons, with no count, no id and no name but the one typed."""
+def _newest_first(monkeypatch: Any) -> list[list[str]]:
+    """The fake's name search answering as files-service does: newest first, and no more rows than the page asked
+    for. Returns the names each search left out, for a test to see that an older file lay past the page."""
+    real = FakeFilesService.handle
+    left_out: list[list[str]] = []
+
+    def paged(self: FakeFilesService, request: httpx.Request) -> httpx.Response:
+        answer = real(self, request)
+        if request.method == "GET" and request.url.path == "/v1/files" and answer.status_code == 200:
+            size = int(request.url.params["pageSize"])
+            rows = list(reversed(answer.json()["data"]["data"]))
+            left_out.append([str(r["name"]) for r in rows[size:]])
+            return httpx.Response(200, json={"data": {"data": rows[:size], "pagination": {"total": len(rows)}}})
+        return answer
+
+    # Before a rig is made: a client holds the handler it was made with.
+    monkeypatch.setattr(FakeFilesService, "handle", paged)
+    return left_out
+
+
+async def test_a_name_nobody_has_and_a_name_only_knowledge_files_have_get_one_reply_that_says_why(
+    monkeypatch: Any,
+) -> None:
+    """Asked for by name, a file that does not exist, one the person may not read and one older than the newest
+    files of that name are answered alike, whole: one sentence giving each reason, with no count, no id and no name
+    but the one typed."""
+    left_out = _newest_first(monkeypatch)
     typed = "salaries.xlsx"
     tools, _, _ = await _rig()
     nobody_has = await _ask(tools, "read_file", _person(CASES), file=typed)
@@ -462,13 +483,25 @@ async def test_a_name_nobody_has_and_a_name_only_knowledge_files_have_get_one_re
         },
     ), by_id.output
     assert documents.reads == 0
-    assert (held_back.ok, held_back.output) == (nobody_has.ok, nobody_has.output), (held_back, nobody_has)
-    said = json.dumps(held_back.output)
-    assert "Salaries.xlsx" not in said and fid not in said, held_back.output
-    assert (held_back.ok, held_back.output) == (
+    # An older file the person may read, then as many newer knowledge files of that name as a search reads.
+    tools, files, documents = await _rig()
+    older = await _upload(files, OPS, "old-Salaries.xlsx", "last year")
+    newer = [await _knowledge_file(files, documents, f"{n}-Salaries.xlsx") for n in range(MATCHES)]
+    assert len({older, *newer}) == MATCHES + 1
+    left_out.clear()
+    older_lies_past = await _ask(tools, "read_file", _person(CASES), file=typed)
+    assert left_out == [["old-Salaries.xlsx"]], "the search was to read the newest files only, past which the older lay"
+    assert documents.reads == 0
+    for same in (held_back, older_lies_past):
+        assert (same.ok, same.output) == (nobody_has.ok, nobody_has.output), (same, nobody_has)
+    said = json.dumps([held_back.output, older_lies_past.output])
+    assert "Salaries.xlsx" not in said, said
+    assert not any(file_id in said for file_id in (fid, older, *newer)), said
+    assert (nobody_has.ok, nobody_has.output) == (
         False,
         {
-            "error": f"No file named {typed} that the person asking may open was found: none has that name, or it "
-            "belongs to a knowledge base and the person asking may not read knowledge. Give the file's id."
+            "error": f"No file named {typed} that the person asking may open is among the newest files of that name, "
+            "because none has that name, or it belongs to a knowledge base and the person asking may not read "
+            "knowledge, or it is an older file, so give the file's id."
         },
-    ), held_back.output
+    ), nobody_has.output
