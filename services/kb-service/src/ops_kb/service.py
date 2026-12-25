@@ -58,6 +58,7 @@ from .files import FileIntake, FileMissing, FileNotScanned, FileRejected, Stored
 from .origin import Origin, source_team
 from .people import FORMER_MEMBER, PeopleDirectory, is_person_key
 from .query_steps import (
+    RERANK_CHARS,
     RERANK_FLOOR,
     RERANK_MARGIN_S,
     RERANK_POOL,
@@ -3018,8 +3019,8 @@ class KnowledgeService:
                 rewrite["skipped"] = "timeout"
             rewrite["ms"] = ms_since(started)
         scored = max(how.limit, RERANK_POOL) if within_s is None else 2 * how.limit
-        # A reranked search is fused without the per-document cap: the reranker sees every match of a long document,
-        # and the cap is applied to its order (`_reranked`).
+        # A reranked search is fused with a wider per-document cap: the reranker sees a long document's later matches
+        # beside other documents' pieces, and the cap of two is applied to its order (`_reranked`).
         pool = how.pool(scored) if steps.rerank_alias else how
         found = await self.retriever.search(tenant, [b.id for b in bases], searched, pool, deadline=deadline)
         found = dataclasses.replace(found, rewrite=rewrite)
@@ -3074,10 +3075,10 @@ class KnowledgeService:
     ) -> Found:
         """The fused pieces in the order the reranker scores them, cut to the bases' limit with at most two of one
         document and each base's own limit of its pieces (`per_base`). A piece scored under RERANK_FLOOR is dropped
-        and counted in the trace, so it never fills a place; a piece the reranker's reply left out has no score and
-        follows the scored ones. When the reranker cannot answer the fused order stands, cut the same way, and nothing
-        is dropped. `by` is the time on the event loop's clock a waiting caller's rerank ends; with none left, no call
-        is made."""
+        and counted in the trace, so it never fills a place, unless its text was longer than the model was shown; a
+        piece the reranker's reply left out has no score and follows the scored ones. When the reranker cannot answer
+        the fused order stands, cut the same way, and nothing is dropped. `by` is the time on the event loop's clock a
+        waiting caller's rerank ends; with none left, no call is made."""
         started = time.monotonic()
         pool = found.passages
         rerank: RerankTrace = {"ran": False, "model": alias, "scored": 0}
@@ -3098,7 +3099,13 @@ class KnowledgeService:
                 # ordered by the fused score, then the piece id, so the same question returns the same first piece.
                 judged = list(zip(pool, scores, strict=True))
                 ranked = order_by_band([(p, s) for p, s in judged if s is not None], tie=self.rerank_tie)
-                answering = [dataclasses.replace(p, reranked=s) for p, s in ranked if s >= RERANK_FLOOR]
+                # A piece longer than the model was shown may hold its answer past the cut: its low score is of the
+                # part read, so it keeps its place in the order and is never dropped for it.
+                answering = [
+                    dataclasses.replace(p, reranked=s)
+                    for p, s in ranked
+                    if s >= RERANK_FLOOR or len(_judged_text(p)) > RERANK_CHARS
+                ]
                 unscored = [p for p, s in judged if s is None]
                 passages = kept([*answering, *unscored], limit=limit, per_base=per_base)
                 rerank["ran"], rerank["scored"] = True, len(pool)
