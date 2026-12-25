@@ -265,7 +265,8 @@ async def test_a_job_that_ignores_its_stop_event_is_cancelled_after_the_wait_and
             raise
 
     parts = Parts(listeners=(Listener(app("/busy", events), port),), jobs=(deaf,))
-    settings = Settings(bind_host=HOST, stop_wait_s=0.2)
+    # The wait is the whole stop's: long enough for the server's own stop (uvicorn looks every 0.1 s) before the job's.
+    settings = Settings(bind_host=HOST, stop_wait_s=1.0)
     async with serving(service("busy", parts, events), settings=settings, ports=(port,)):
         await asyncio.wait_for(started.wait(), WAIT_S)
     assert events == ["busy built", "job started", "/busy down", "job cancelled", "busy closed"]
@@ -857,7 +858,7 @@ def test_a_service_whose_stop_hangs_still_ends_inside_the_one_stop_deadline(tmp_
     process = subprocess.Popen(
         [sys.executable, str(script), str(port), hangs],
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stderr=subprocess.STDOUT,  # the log lines go to stdout, the build's own line to stderr
         text=True,
         env={**os.environ, "OPS_BIND_HOST": HOST, "OPS_STOP_WAIT_S": str(STOP_WAIT_S)},
     )
@@ -869,12 +870,12 @@ def test_a_service_whose_stop_hangs_still_ends_inside_the_one_stop_deadline(tmp_
         except OSError:
             if process.poll() is not None or time.monotonic() > deadline:
                 process.kill()
-                pytest.fail(f"the process never listened\n{process.communicate()[1]}")
+                pytest.fail(f"the process never listened\n{process.communicate()[0]}")
             time.sleep(POLL_S)
     began = time.monotonic()
     process.send_signal(signal.SIGTERM)
     try:
-        _, said = process.communicate(timeout=WAIT_S)
+        said, _ = process.communicate(timeout=WAIT_S)
     except subprocess.TimeoutExpired:
         process.kill()
         pytest.fail(

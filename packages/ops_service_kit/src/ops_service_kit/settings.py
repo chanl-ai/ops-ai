@@ -229,9 +229,11 @@ class Settings(ScopedSettings):
     auth_mode: Literal["dev", "platform"] = "platform"
     # The database pool (OPS_DB__SIZE, OPS_DB__OVERFLOW, OPS_DB__WAIT_S).
     db: PoolSettings = PoolSettings()
-    # How long a stopping process waits for its servers to drain (an open stream is dropped after it), and then for
-    # its background loops to finish their pass. Below the smallest grace the platform gives a stopping process
-    # (deploy/fly kill_timeout, processes.toml grace_seconds), or the pass is killed.
+    # The one deadline of a whole stop, counted from the stop signal: requests in flight are dropped at a third of
+    # it, a server still shutting down or a worker still running is cancelled at 0.6 of it, a background loop still
+    # in its pass at 0.8 of it, and the service stops at it whatever is left (ops_service_kit.serve). The steps share
+    # it, never add up. The process then exits within 4 s more, so this stays 5 s under the smallest grace a platform
+    # gives a stopping process (deploy/fly kill_timeout and processes.toml grace_seconds, both 20 s or more).
     stop_wait_s: float = Field(default=15.0, gt=0)
     # How long a starting process waits for a service it needs at start (kb-service's seed uploads through
     # files-service), and how long each probe of it may take: a short probe keeps the whole wait near ready_wait_s.

@@ -18,6 +18,7 @@ import contextvars
 import math
 import signal
 import sys
+import traceback
 from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
@@ -39,6 +40,44 @@ Job = Callable[[asyncio.Event], Awaitable[None]]
 
 # How long the tasks still running when the process's work has ended get to finish once cancelled.
 LEFT_WAIT_S = 2.0
+# A stop has one deadline, `stop_wait_s` after it was asked, and each step ends by its share of it: requests in flight
+# are dropped at DRAINED, a server still shutting down or the service's own work still running is cancelled at
+# SERVED, a job still in its pass is cancelled at JOBS, and what swallowed its cancellation is left behind at the
+# deadline itself. The steps overlap, never add up.
+DRAINED, SERVED, JOBS = 1 / 3, 0.6, 0.8
+
+
+class _Deadline:
+    """The one deadline of a stop: `wait_s` after the first `begin`."""
+
+    def __init__(self, wait_s: float) -> None:
+        self.wait_s = wait_s
+        self._began: float | None = None
+
+    def begin(self) -> None:
+        if self._began is None:
+            self._began = asyncio.get_running_loop().time()
+
+    def left(self, share: float = 1.0) -> float:
+        """Seconds until `share` of the deadline has passed; the stop begins now when nothing began it."""
+        self.begin()
+        assert self._began is not None
+        return max(0.0, self._began + self.wait_s * share - asyncio.get_running_loop().time())
+
+
+async def _over[T](name: str, what: str, tasks: Sequence[asyncio.Task[T]], deadline: _Deadline, share: float) -> int:
+    """Waits for `tasks` until `share` of the stop's deadline, cancels what still runs and waits for that until the
+    deadline itself. Answers how many still run then: each swallowed its cancellation and is left behind."""
+    if not tasks:
+        return 0
+    _, late = await asyncio.wait(tasks, timeout=deadline.left(share))
+    if not late:
+        return 0
+    for task in late:
+        task.cancel()
+    _, stuck = await asyncio.wait(late, timeout=deadline.left())
+    log.error("service_stop_cut_short", process=name, what=what, cancelled=len(late), abandoned=len(stuck))
+    return len(stuck)
 
 
 class StartFailed(RuntimeError):
@@ -115,23 +154,24 @@ def _refused(error: ValidationError, *, prefix: str = "OPS_") -> str:
 
 
 def _said(error: BaseException) -> str:
-    """What an exit message or a log line says of a failed start: a value a model refused by its variable alone."""
+    """What an exit message or a log line says of a failed start: a value a model refused by its variable alone, and
+    any other error by its type alone. An error's text is whatever a library put there (an address with its
+    password, a row), so it is never printed."""
     if isinstance(error, ValidationError):
         return _refused(error, prefix="")
-    return f"{type(error).__name__}: {error}"
+    return type(error).__name__
+
+
+def _raised_at(error: BaseException) -> str:
+    """The file and line that raised `error`: where to look, with none of the error's text."""
+    frames = traceback.extract_tb(error.__traceback__)
+    return f"{frames[-1].filename}:{frames[-1].lineno}" if frames else "unknown"
 
 
 def _log_failed(event: str, error: Exception) -> None:
-    """Logs a failed start with its traceback, except a refused value's: pydantic's error text holds the value."""
-    if isinstance(error, ValidationError):
-        log.error(event, error=_said(error))
-    else:
-        log.error(event, exc_info=error)
-
-
-def _cause(error: Exception) -> Exception | None:
-    """What an exit made from `error` may carry as its cause: nothing when the error holds a refused value."""
-    return None if isinstance(error, ValidationError) else error
+    """Logs a failed start by what `_said` gives and where it was raised, never its text or its traceback (a
+    traceback ends with the text)."""
+    log.error(event, error=_said(error), raised_at=_raised_at(error))
 
 
 async def serve(service: Service, settings: Settings, stop: asyncio.Event) -> None:
@@ -140,13 +180,17 @@ async def serve(service: Service, settings: Settings, stop: asyncio.Event) -> No
         return
     async with service.build(settings) as parts:
         jobs_stop = asyncio.Event()
+        deadline = _Deadline(settings.stop_wait_s)
         # Tasks of their own, not a TaskGroup's: a group waits for every task without a limit, and a job that
         # swallows its cancellation would keep the service from ever stopping.
         jobs = [asyncio.create_task(_kept(service.name, job, jobs_stop)) for job in parts.jobs]
         try:
-            started, failed = await _work(parts, settings.bind_host, stop, settings.stop_wait_s)
+            started, failed = await _work(service.name, parts, settings.bind_host, stop, deadline)
         finally:
-            await _end(service.name, jobs, jobs_stop, settings.stop_wait_s)
+            jobs_stop.set()
+            stuck = await _over(service.name, "jobs", jobs, deadline, JOBS)
+            if stuck:
+                log.error("service_job_abandoned", process=service.name, jobs=stuck, waited_s=deadline.wait_s)
         if failed is not None:
             raise failed
     if not started:
@@ -223,7 +267,7 @@ def prepare_all(members: Sequence[Member]) -> list[Ready]:
             raise SystemExit(_named(name, e.code)) from e
         except Exception as e:
             context.run(_log_failed, "service_not_prepared", e)
-            raise SystemExit(_named(name, _said(e))) from _cause(e)
+            raise SystemExit(_named(name, _said(e))) from None
         ready.append(Ready(member.service, settings, context, member.hold))
     return ready
 
@@ -288,10 +332,13 @@ def _end_streams(ending: bool = True) -> None:
         library.AppStatus.should_exit = ending
 
 
-async def _listen(listeners: Sequence[Listener], host: str, stop: asyncio.Event, drain_s: float) -> bool:
-    """One server per listener until `stop` is set, then at most `drain_s` for the requests in flight: event streams
-    are told to end, and whatever is still open after the wait is dropped. A server that ends by itself takes the
-    others with it. Answers whether every server started."""
+async def _listen(
+    name: str, listeners: Sequence[Listener], host: str, stop: asyncio.Event, deadline: _Deadline
+) -> bool:
+    """One server per listener until `stop` is set, then the stop's deadline: event streams are told to end, requests
+    still in flight at DRAINED are dropped, and a server whose app is still shutting down at SERVED is cancelled
+    (uvicorn itself waits for an app's shutdown without a limit). A server that ends by itself takes the others with
+    it. Answers whether every server started."""
     if not stop.is_set():
         _end_streams(False)  # a flag left by an earlier stop in this process (one test after another)
     servers = [
@@ -304,13 +351,16 @@ async def _listen(listeners: Sequence[Listener], host: str, stop: asyncio.Event,
                 access_log=False,
                 proxy_headers=each.proxy_headers,
                 # uvicorn counts whole seconds; without a limit it waits for an open stream for ever.
-                timeout_graceful_shutdown=math.ceil(drain_s),
+                timeout_graceful_shutdown=math.ceil(deadline.wait_s * DRAINED),
             )
         )
         for each in listeners
     ]
+    stopping = asyncio.Event()
 
     def stop_all() -> None:
+        deadline.begin()
+        stopping.set()
         _end_streams()
         for server in servers:
             server.should_exit = True
@@ -328,21 +378,28 @@ async def _listen(listeners: Sequence[Listener], host: str, stop: asyncio.Event,
         await stop.wait()
         stop_all()
 
-    async with asyncio.TaskGroup() as group:
-        watching = group.create_task(when_stopped())
-        async with asyncio.TaskGroup() as serving:
-            for server in servers:
-                serving.create_task(run(server))
+    # Tasks of their own, not a TaskGroup's: a group waits for every task without a limit.
+    watching = asyncio.create_task(when_stopped())
+    serving = [asyncio.create_task(run(server)) for server in servers]
+    try:
+        await stopping.wait()
+        await _over(name, "servers", serving, deadline, SERVED)
+    finally:
         watching.cancel()
+        for task in serving:
+            task.cancel()
     return all(server.started for server in servers)
 
 
-async def _work(parts: Parts, host: str, stop: asyncio.Event, drain_s: float) -> tuple[bool, Exception | None]:
-    """The servers, and beside them the work that is the service itself: when either ends the other is told to.
-    Answers whether every server started, and the error the work ended with."""
+async def _work(
+    name: str, parts: Parts, host: str, stop: asyncio.Event, deadline: _Deadline
+) -> tuple[bool, Exception | None]:
+    """The servers, and beside them the work that is the service itself: when either ends the other is told to, and
+    work still running at SERVED of the stop's deadline is cancelled. Answers whether every server started, and the
+    error the work ended with."""
     work = parts.run
     if work is None:
-        return await _listen(parts.listeners, host, stop, drain_s), None
+        return await _listen(name, parts.listeners, host, stop, deadline), None
     ending = asyncio.Event()
     failed: list[Exception] = []
 
@@ -354,26 +411,24 @@ async def _work(parts: Parts, host: str, stop: asyncio.Event, drain_s: float) ->
         finally:
             ending.set()
 
-    async def listen() -> bool:
-        try:
-            if not parts.listeners:
-                await ending.wait()
-                return True
-            return await _listen(parts.listeners, host, ending, drain_s)
-        finally:
-            ending.set()
-
     async def when_stopped() -> None:
         await stop.wait()
         ending.set()
 
-    async with asyncio.TaskGroup() as group:
-        watching = group.create_task(when_stopped())
-        async with asyncio.TaskGroup() as both:
-            both.create_task(run())
-            listening = both.create_task(listen())
+    # Tasks of their own, as in `_listen`.
+    watching = asyncio.create_task(when_stopped())
+    running = asyncio.create_task(run())
+    try:
+        if parts.listeners:
+            started = await _listen(name, parts.listeners, host, ending, deadline)
+        else:
+            await ending.wait()
+            started = True
+    finally:
         watching.cancel()
-    return listening.result(), failed[0] if failed else None
+        ending.set()
+        await _over(name, "work", [running], deadline, SERVED)
+    return started, failed[0] if failed else None
 
 
 async def _kept(name: str, job: Job, stop: asyncio.Event) -> None:
@@ -382,23 +437,6 @@ async def _kept(name: str, job: Job, stop: asyncio.Event) -> None:
         await job(stop)
     except Exception as e:
         log.warning("service_job_stopped", process=name, error=f"{type(e).__name__}: {e}"[:500])
-
-
-async def _end(name: str, jobs: Sequence[asyncio.Task[None]], stop: asyncio.Event, wait_s: float) -> None:
-    """Tells the jobs to stop and waits `wait_s` for the pass each is in, then cancels what is still running and waits
-    as long again. A job still running after that swallowed its cancellation: it is logged and left behind, so the
-    service stops without it."""
-    stop.set()
-    if not jobs:
-        return
-    _, late = await asyncio.wait(jobs, timeout=wait_s)
-    for job in late:
-        job.cancel()
-    if not late:
-        return
-    _, stuck = await asyncio.wait(late, timeout=wait_s)
-    if stuck:
-        log.error("service_job_abandoned", process=name, jobs=len(stuck), waited_s=wait_s)
 
 
 async def _until_signalled(work: Callable[[asyncio.Event], Awaitable[None]]) -> None:
@@ -455,8 +493,10 @@ def main(service: Service) -> None:
         _run(lambda stop: serve(service, settings, stop))
     except StartFailed as e:
         raise SystemExit(STARTUP_FAILURE) from e
-    except ValidationError as e:
-        # A seed or a build refused a value: named by its variable, and `from None` as in `prepare`.
+    except Exception as e:
+        # A seed or a build failed: a refused value named by its variable, any other error by its type, and `from
+        # None` as in `prepare`, so nothing prints the error's own text.
+        _log_failed("service_failed", e)
         raise SystemExit(f"{service.name}: {_said(e)}") from None
 
 
