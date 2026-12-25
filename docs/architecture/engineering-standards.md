@@ -37,7 +37,7 @@ corrected.
 | [Errors, logging and observability](standards/observability.md) | `OB1` to `OB6` | Kit logging; one request line with ids; typed errors; up and ready; timeouts |
 | [Security](standards/security.md) | `SC1` to `SC6` | Two gateways; audit in the same transaction; secrets write-only; dependencies; nothing committed that identifies a customer |
 | [Tests](standards/testing.md) | `TS1` to `TS9` | Failure modes first; a budget per change; seen failing once; public seams; use cases per layer |
-| [Delivery, deploy and upgrade](standards/delivery.md) | `DL1` to `DL9` | Branch and pull request; one gate; a separate reviewer; staging on every merge; tagged production; proven upgrades |
+| [Delivery, deploy and upgrade](standards/delivery.md) | `DL1` to `DL9` | Branch and pull request; one gate; a separate reviewer; staging after each full run; tagged production; proven upgrades |
 
 ## The layers in one picture
 

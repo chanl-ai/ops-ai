@@ -27,6 +27,10 @@ ROOT = Path(__file__).resolve().parents[2]
 CLEAN_MAKE_ENV = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL")}
 
 
+# clock is 'false' only on a push to develop that planned nothing (scripts/ci_clock.py; test_ci_clock.py).
+CI_OK_IF = "always() && github.event.pull_request.draft != true && needs.plan.outputs.clock != 'false'"
+
+
 class PlanOutput(dict[str, str]):
     """The key=value lines ci-plan.sh prints, and in `stderr` its notices and warnings (the plan job's log)."""
 
@@ -176,7 +180,7 @@ def _gate(needs: dict[str, str]) -> int:
 def test_one_check_named_ci_ok_waits_for_every_other_job_whatever_they_did() -> None:
     job, others = _ci_ok()
     # Runs whatever the other jobs did, except for a draft, which has no job to judge (its conclusion is `skipped`).
-    assert (job.get("name"), job.get("if")) == ("ci-ok", "always() && github.event.pull_request.draft != true"), job
+    assert (job.get("name"), job.get("if")) == ("ci-ok", CI_OK_IF), job
     assert set(job["needs"]) == others, set(job["needs"]) ^ others
 
 
@@ -213,8 +217,8 @@ def test_a_merge_queue_run_is_planned_like_a_pull_request_from_the_queue_base() 
 def test_the_plan_of_a_main_push_starts_from_the_last_green_commit_not_the_event_before() -> None:
     run = _plan_step()["run"]
     assert "ci-last-green.sh" in run and "CI_FULL=true" in run, run
-    # A develop push is a full plan whatever its base, so the workflow looks up no base for it.
-    assert '"$GITHUB_REF" = refs/heads/main' in run and "refs/heads/develop" not in run, run
+    # A develop push is a full plan or none whatever its base, so the workflow looks up no base for it.
+    assert '"$GITHUB_REF" = refs/heads/main' in run and "branch=develop" not in run, run
 
 
 def test_every_output_key_the_plan_writes_or_a_job_reads_is_declared_on_the_plan_job(tmp_path: Path) -> None:
@@ -468,10 +472,11 @@ def test_a_draft_pull_request_runs_no_job_and_ci_ok_is_skipped_not_failed() -> N
             "staging-scan",
             "staging-batch",
             "generated-commit",
+            "develop-report",
         ):
             continue
         assert "plan" in job["needs"] and "always()" not in str(job.get("if")), name
-    assert jobs["ci-ok"]["if"] == "always() && github.event.pull_request.draft != true", jobs["ci-ok"]["if"]
+    assert jobs["ci-ok"]["if"] == CI_OK_IF, jobs["ci-ok"]["if"]
     assert jobs["ci-ok"]["needs"][0] == "plan"
     assert "push" in jobs["staging"]["if"] and "generated" in jobs["generated-commit"]["needs"]
 

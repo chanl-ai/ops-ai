@@ -180,7 +180,7 @@ def test_types_are_checked_for_the_members_whose_files_are_staged(tmp_path: Path
 
 def test_staging_does_not_skip_when_the_plan_skipped_a_job() -> None:
     assert "!cancelled()" in CI["jobs"]["staging"]["if"]
-    assert CI["jobs"]["staging"]["needs"] == "ci-ok"
+    assert CI["jobs"]["staging"]["needs"] == ["plan", "ci-ok"]
 
 
 def test_the_both_database_run_and_the_release_proof_are_required_with_their_triggers() -> None:
