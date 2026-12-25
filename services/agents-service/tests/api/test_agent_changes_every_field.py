@@ -257,7 +257,6 @@ DEFAULTS: dict[str, Any] = {
     "agents": [],
     "hooks": {},
     "output": {},
-    "evals": {},
 }
 # The fields with no default to write out, each with the reason.
 NO_DEFAULT = {
@@ -269,6 +268,7 @@ NO_DEFAULT = {
     "brief": "unset is no brief; an empty one is refused beside instructions",
     "promptMode": "unset follows whether there is a brief",
     "sandbox": "unset is no workspace; one names its image",
+    "evals": "unset is the agent's saved cases; an empty one is the version's own case list, with no case in it",
 }
 
 
@@ -293,3 +293,29 @@ async def test_a_field_saved_at_its_default_is_no_change_and_needs_no_review(rev
         if lines != ["No changes"] or asked["status"] != "approved":
             wrong[field] = f"version 2 lists {lines} and its request is {asked['status']}"
     assert not wrong, f"defaults that read as a change: {wrong}"
+
+
+FAILING = {"name": "calls lookup", "input": "Hello", "checks": [{"type": "calls_tool", "tool": "lookup_account"}]}
+
+
+async def test_a_version_failing_its_evals_is_not_published_unreviewed_by_saving_empty_evals(
+    reviewed: AsyncClient,
+) -> None:
+    c = reviewed
+    agent_id = await live_agent(c, "Checker")
+    _data(await c.put(f"/v1/agents/{agent_id}/eval-cases", json={"cases": [FAILING]}, headers=ADMIN_A))
+    # A rename alone needs no review, so the failed case is all that keeps version 2 from going live.
+    assert _data(await save_agent(c, agent_id, {"name": "Checker of claims"}, headers=BUILDER_A))["version"] == 2
+    run = _data(await c.post(f"/v1/agents/{agent_id}/eval-runs", json={}, headers=ADMIN_A))
+    assert run["gate"]["blocked"] is True, run["gate"]
+    ask = f"/v1/agents/{agent_id}/publish-requests"
+    held = await c.post(ask, json={"version": 2, "note": "renamed"}, headers=BUILDER_A)
+    assert held.status_code == 422, held.text
+
+    assert _data(await save_agent(c, agent_id, {"evals": {}}, headers=BUILDER_A))["version"] == 2
+    asked = await c.post(ask, json={"version": 2, "note": "renamed"}, headers=BUILDER_A)
+    status = asked.json().get("data", {}).get("status")
+    now = _data(await c.get(f"/v1/agents/{agent_id}", headers=ADMIN_A))["publishedVersion"]
+    went = f"after saving empty evals the publish answered {asked.status_code} {status} and v{now} is published"
+    assert (asked.status_code, status) in ((422, None), (201, "pending")), went
+    assert now == 1, went
