@@ -61,6 +61,9 @@ from ops_extract import checks, shapes  # noqa: E402
 from ops_extract.result import scored, walked  # noqa: E402
 from ops_extract.shapes import FieldDefinition  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+from own_upload import own_upload_url  # noqa: E402
+
 
 def _module(name: str, path: Path | None = None) -> Any:
     if name in sys.modules:
@@ -535,7 +538,7 @@ def _alias_rows(models: httpx.Client) -> dict[str, Json]:
 def upload(files: httpx.Client, name: str, body: bytes, fmt: str) -> str:
     meta = {"name": name, "size": len(body), "mime": MIME[fmt], "purpose": "case_attachment"}
     ticket = loan._data(files.post("/v1/files/uploads", json=meta))
-    files.put(ticket["uploadUrl"], headers=ticket.get("headers") or {}, content=body).raise_for_status()
+    files.put(own_upload_url(ticket["uploadUrl"]), headers=ticket.get("headers") or {}, content=body).raise_for_status()
     return str(loan._data(files.post(f"/v1/files/uploads/{ticket['fileId']}/complete"))["file"]["id"])
 
 

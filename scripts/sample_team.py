@@ -41,6 +41,7 @@ from typing import Any, cast
 
 import httpx
 from dev_egress import HOSTS, host_ip, private_address
+from own_upload import own_upload_url
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -375,7 +376,7 @@ def upload(who: Session, name: str, body: bytes, mime: str, purpose: str) -> str
     if ticket.get("uploadUrl"):
         # The local storage backend's ticket is files-service's own content route, which wants the caller's token; a
         # signed storage URL ignores it.
-        put = files.put(ticket["uploadUrl"], headers=ticket.get("headers") or {}, content=body)
+        put = files.put(own_upload_url(ticket["uploadUrl"]), headers=ticket.get("headers") or {}, content=body)
         if put.status_code == 409:  # the same Idempotency-Key: an earlier run stored these bytes
             return str(ticket["fileId"])
         if put.status_code >= 400:

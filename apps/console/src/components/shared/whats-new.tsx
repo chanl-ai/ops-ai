@@ -104,7 +104,7 @@ export function WhatsNew() {
     >
       <PopoverTrigger asChild>
         <Button variant="ghost" size="icon" className="relative size-8" aria-label="What’s new" data-testid="whats-new-trigger">
-          {pulsing && <span className="absolute inset-0 animate-ping rounded-full border-2 border-primary/40" aria-hidden />}
+          {pulsing && <span className="pointer-events-none absolute inset-0 animate-ping rounded-full border-2 border-primary/40" aria-hidden />}
           <WhatsNewMark />
           {unseen && <span className="absolute top-1 right-1 size-2 rounded-full bg-primary ring-2 ring-background" data-testid="whats-new-dot" role="img" aria-label="New changes" />}
         </Button>

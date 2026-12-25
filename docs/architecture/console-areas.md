@@ -126,4 +126,4 @@ Old flat routes answer one 307 to their tree page before any page renders: `prox
 | Area switcher | `AreaSwitcher`, `apps/console/src/components/shared/area-switcher.tsx`, on the same `DropdownMenu` parts |
 | Rows | `SidebarMenu`, `SidebarMenuItem`, `SidebarMenuButton` (`components/ui/sidebar.tsx`), filtered by `useCanCheck` |
 | Chats group | `SidebarChats`, `components/shell/sidebar-chats`, on Work only |
-| Header | `SiteHeader`, `components/site-header.tsx`: trigger, breadcrumb trail, search (⌘K), What's new, notifications |
+| Header | `SiteHeader`, `components/site-header.tsx`: trigger, breadcrumb trail, search (⌘K), What's new, notifications. With `area_tabs` off, the new chat and an open chat have no site header: their one row, `ChatBar` (`components/chat/chat-bar.tsx`), holds the trigger, search, What's new and notifications |
