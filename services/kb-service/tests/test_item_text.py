@@ -35,7 +35,7 @@ from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import json_list, json_object
 from ops_service_kit.settings import Settings
 
-from .conftest import kb_client, sync_run
+from .conftest import Serving, kb_client, sync_run
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_readings import base_with, documents
@@ -379,8 +379,8 @@ async def test_a_site_line_and_a_newsletter_line_cleaning_dropped_are_counted_an
     auth = Auth.for_dev(Settings(), audience="kb", name="james", email="james@harborpine.example", tenant_id=tenant)
     files = KnowledgeFiles(tmp_path)
     app = create_kb_app(engine, auth=auth, files=files, agents=StaticAgents(), tools=web,  # type: ignore[arg-type]
-                        readings=LocalReadings(files), schedule=False)  # fmt: skip
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as kb:
+                        readings=LocalReadings(files))  # fmt: skip
+    async with Serving(app, base_url="http://kb") as kb:
         src, _ = await site_source(kb)
         data(await kb.post(f"/v1/sources/{src['id']}/sync"))
         runs = data(await kb.get(f"/v1/sources/{src['id']}/runs"))["data"]

@@ -23,7 +23,7 @@ from ops_kb.store import KnowledgeStore
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
-from .conftest import kb_client, sync_run
+from .conftest import Serving, kb_client, sync_run
 from .pdfs import HARDSHIP, RATES
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -185,7 +185,7 @@ async def test_turning_on_repeated_line_removal_drops_them_without_another_sync(
     files = KnowledgeFiles(tmp_path)
     auth = Auth.for_dev(Settings(), audience="kb", name="james", email="james@harborpine.example", tenant_id=tenant)
     app = create_kb_app(engine, auth=auth, files=files, agents=StaticAgents(), tools=web,  # type: ignore[arg-type]
-                        readings=LocalReadings(files), schedule=False)  # fmt: skip
+                        readings=LocalReadings(files))  # fmt: skip
 
     async def settled(client: httpx.AsyncClient, source_id: str, saved: dict[str, Any]) -> None:
         if saved["rebuild"] is not None:
@@ -198,7 +198,7 @@ async def test_turning_on_repeated_line_removal_drops_them_without_another_sync(
         details = [data(await client.get(f"/v1/items/{i['id']}"))["detail"] for i in items]
         return [c["text"] for d in details for c in d["chunks"]]
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as client:
+    async with Serving(app, base_url="http://kb") as client:
         config = {"plugin": "opsai.web", "source": "site", "values": {"start": [f"{SITE}/"]}}
         src = data(
             await client.post("/v1/sources", json={"type": "tool", "name": "Depot pages", "config": config}), 201
