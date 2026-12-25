@@ -31,6 +31,9 @@ uv run pytest
 | P15 | A table in a list item becomes one run of text | `test_parsers.py::test_html_table_inside_a_list_item_is_read_as_a_table` |
 | P16 | Markdown list items are joined, an underlined heading stays text, or a `#` comment in a code block opens a section | `test_parsers.py::test_markdown_list_items_underlined_headings_and_code_blocks_keep_their_shape` |
 | P17 | A heading, list or table inside `<details>`, `<fieldset>` or a custom element is read as one run of words | `test_parsers.py::test_html_headings_lists_and_tables_inside_folding_grouping_and_custom_elements_keep_their_shape` |
+| P18 | A page in the character set it declares is read as Latin-1, so its accented letters change | `test_parsers.py::test_html_in_the_character_set_the_page_declares_keeps_its_words` |
+| P19 | A Windows text file loses its curly quotes and euro sign | `test_parsers.py::test_text_file_saved_by_a_windows_editor_keeps_its_quotes_and_currency_sign` |
+| P20 | Bytes that are not text are indexed as noise under a text file's name | `test_parsers.py::test_file_whose_bytes_are_not_text_in_any_character_set_is_refused_with_the_reason` |
 
 ## Reading
 
@@ -66,6 +69,7 @@ PNG scan and a two-page TIFF scan, all of a made-up enrolment form.
 | R23 | A form that wraps the whole page is read as furniture, so the page is cleaned to nothing | `test_reading_marks.py::test_a_form_that_wraps_the_page_keeps_its_text_and_a_small_search_form_is_still_dropped` |
 | R24 | A short article beside the page's text is taken for the page by "main content only" | `test_reading_marks.py::test_main_content_only_keeps_the_page_when_its_one_article_is_a_small_part_of_it` |
 | R25 | A section of the main content is dropped for one furniture word in its class or id | `test_reading_marks.py::test_a_section_of_the_main_content_named_menu_or_cookie_keeps_its_text` |
+| R26 | A file that is not text fails the reading with an error that carries no code | `test_reading.py::test_bytes_that_are_not_text_under_a_text_name_fail_the_reading_with_a_code` |
 
 ## Splitting
 

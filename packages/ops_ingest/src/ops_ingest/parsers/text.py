@@ -6,11 +6,23 @@ inside it opens nothing."""
 
 from __future__ import annotations
 
+import codecs
 import re
+from typing import Literal
 
 from ops_ingest.models import ParsedDocument, ParsingSettings, SourceMetadata
 from ops_ingest.parsers.builder import DocumentBuilder
 
+# A byte order mark names the character set outright.
+_BOMS = ((codecs.BOM_UTF8, "utf-8-sig"), (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16"))
+# `<meta charset="x">`, `content="text/html; charset=x"` or `<?xml encoding="x"?>`, looked for where a browser looks.
+_DECLARED = re.compile(
+    rb"""<meta[^>]{0,200}?charset\s*=\s*["']?\s*([\w.:-]+)|<\?xml[^>]{0,100}?encoding\s*=\s*["']([\w.:-]+)""", re.I
+)
+_DECLARED_WITHIN = 4096
+# Bytes no text file holds (tab, line breaks and form feed are text). More than this share of them is not text.
+_CONTROL = bytes(b for b in range(32) if b not in (9, 10, 12, 13))
+_CONTROL_SHARE = 0.01
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 # A heading written as a line of text with a line of = (level 1) or - (level 2) under it.
 _UNDERLINE = re.compile(r"^(=+|-{2,})\s*$")
@@ -20,11 +32,53 @@ _LIST_ITEM = re.compile(r"^\s*([-*+\u2022]|\d{1,9}[.)])\s+\S")
 _TABLE_RULE = re.compile(r"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$")
 
 
-def decode(data: bytes) -> str:
+class UndecodableError(ValueError):
+    """Bytes under a text file's name that are not text in any character set the file could be in."""
+
+    code: Literal["unreadable_file"] = "unreadable_file"
+
+
+def _declared(data: bytes) -> str | None:
+    """The character set an HTML or XML file says it is in, when Python knows it."""
+    found = _DECLARED.search(data[:_DECLARED_WITHIN])
+    if found is None:
+        return None
     try:
-        return data.decode("utf-8-sig")
+        return codecs.lookup((found.group(1) or found.group(2)).decode("ascii")).name
+    except LookupError:
+        return None
+
+
+def decode(data: bytes, *, filename: str = "The file") -> str:
+    """The file's text: UTF-8, else the character set the file declares, else Windows-1252, which is what an editor
+    that names none writes. Bytes that are not text (too many control bytes) raise `UndecodableError`: Latin-1
+    accepts any byte, so reading them with it indexed noise and told nobody."""
+    for bom, codec in _BOMS:
+        if data.startswith(bom):
+            return _strict(data, codec, filename)
+    try:
+        return data.decode("utf-8")
     except UnicodeDecodeError:
-        return data.decode("latin-1")
+        pass
+    control = sum(data.count(byte) for byte in _CONTROL)
+    if control <= len(data) * _CONTROL_SHARE:
+        # Latin-1 last: it reads the few bytes Windows-1252 leaves undefined, as it always has.
+        for codec in dict.fromkeys(c for c in (_declared(data), "cp1252", "latin-1") if c):
+            try:
+                return data.decode(codec)
+            except UnicodeDecodeError:
+                continue
+    raise UndecodableError(
+        f"{filename} is not text in UTF-8 or in the character set it declares, so it could not be decoded. "
+        "Save it as UTF-8 and upload it again."
+    )
+
+
+def _strict(data: bytes, codec: str, filename: str) -> str:
+    try:
+        return data.decode(codec)
+    except UnicodeDecodeError as e:
+        raise UndecodableError(f"{filename} could not be decoded as {codec}, the character set it starts as.") from e
 
 
 def _cells(line: str) -> list[str]:
@@ -40,7 +94,7 @@ def parse_text(
     fields: dict[str, str] | None = None,
 ) -> ParsedDocument:
     parsing = parsing or ParsingSettings()
-    text = decode(data).replace("\r\n", "\n")
+    text = decode(data, filename=filename).replace("\r\n", "\n")
     markdown = mime_type == "text/markdown" or filename.lower().endswith((".md", ".markdown"))
     builder = DocumentBuilder()
     lines = text.split("\n")

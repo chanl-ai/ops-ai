@@ -22,6 +22,7 @@ from typing import Protocol
 
 from ops_ingest.parsers import MAX_FILE_BYTES, UnreadableDeckError, UnsupportedFormatError, detect_mime
 from ops_ingest.parsers.ocr import WordOcr
+from ops_ingest.parsers.text import UndecodableError
 from ops_ingest.reading.images import IMAGE_MIMES, LOW_CONFIDENCE, Engines, ImageFile
 from ops_ingest.reading.models import (
     READER_VERSION,
@@ -104,7 +105,7 @@ def open_file(
     else:
         try:
             reader = ParsedFile(data, filename=filename, mime_type=mime)
-        except (UnsupportedFormatError, UnreadableDeckError) as exc:
+        except (UnsupportedFormatError, UnreadableDeckError, UndecodableError) as exc:
             raise ReadingError(exc.code, str(exc)) from exc
     try:
         yield reader

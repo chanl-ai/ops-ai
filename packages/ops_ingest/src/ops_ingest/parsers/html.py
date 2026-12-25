@@ -367,7 +367,7 @@ def parse_html(
     """With `clean`, furniture and everything outside the main element are dropped here. With `mark` (and no
     `clean`), they are kept and marked on each block, which is how the shared reading reads HTML."""
     parsing = parsing or ParsingSettings()
-    soup = BeautifulSoup(decode(data), "html.parser")
+    soup = BeautifulSoup(decode(data, filename=filename), "html.parser")
     builder = DocumentBuilder()
 
     title_tag = soup.find("title")
