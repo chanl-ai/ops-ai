@@ -79,6 +79,7 @@ sequenceDiagram
 | `OPS_MAIL_PROVIDER` and its settings | `none` | Reset links go out through `packages/ops_email`; `none` makes forgot answer 503 `mail_not_configured` |
 | `OPS_PLATFORM_SEED_FILE` | `services/platform-service/tests/fixtures/people.json` | Dev seed: `team_ops` with an admin, a builder and an approver |
 | `OPS_RISK_SOURCE`, `OPS_RISK_SAMPLE_FILE` | `sample`, `services/platform-service/seed/risk-sample.json` | Where the Risk area's reads come from (flag `risk_area`); `sample` serves the fictional portfolio in the file to every team and refuses writes; `stored` serves each team's saved projects and needs `OPS_KB_URL` |
+| `OPS_JOBS_OWNERS`, `OPS_JOBS_OWNER_TIMEOUT_S` | `["agents"]`, 2 | The services whose background jobs `GET /v1/jobs` lists together, as a JSON list of endpoint names whose addresses must be set, and the seconds each has to answer before the list names it in `unreachable` and leaves it out |
 | `OPS_SERVICE_SIGNING_KEY`, `OPS_SERVICE_SIGNING_KID` | unset, `svc-dev` | A calling service's own key; required outside dev |
 | `OPS_SERVICE_PUBLIC_KEYS` | `{}` | `{kid: {"service", "x"}}`: the services the internal app trusts |
 | `OPS_WORKSPACE_RESTORE_DAYS`, `OPS_TEAM_DELETE_AFTER_DAYS` | 30, 30 | How long a closed workspace can be restored before the purge, and how long a team stays archived before it can be deleted; uc-529 sets the second to 0 |

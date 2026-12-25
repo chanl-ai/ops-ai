@@ -573,6 +573,13 @@ class Settings(BaseSettings):
     # + kb_answer_wait_s (4 + 6 + 15 s) with some room for the second base. Past it the Ask fails with 503.
     risk_answer_timeout_s: float = Field(default=35.0, gt=0)
     risk_sample_file: Path = _REPO_ROOT / "services" / "platform-service" / "seed" / "risk-sample.json"
+    # The services whose background jobs platform-service joins into one list (GET /v1/jobs), by endpoint name, in the
+    # order shown: those that answer /v1/jobs today. documents and kb are added here when theirs do. Each needs its
+    # address (OPS_AGENTS_URL), or platform-service refuses to start.
+    jobs_owners: list[str] = ["agents"]
+    # How long each of them has to answer a jobs call; past it a list leaves it out and names it, and one job answers
+    # 503. They are asked at the same time, so this is also the longest the list waits.
+    jobs_owner_timeout_s: float = Field(default=2.0, gt=0)
     # Dev only: the sample teams' manifests (`make sample-teams` installs them). Their people who have an account are
     # offered on the dev sign-in page beside the seed's; a missing folder offers none.
     platform_sample_teams_dir: Path = _REPO_ROOT / "scripts" / "sample-team" / "teams"
