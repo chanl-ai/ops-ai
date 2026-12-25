@@ -1,6 +1,6 @@
 """What a caller sends with a search or a query, by failure mode: a filter or a stricter floor accepted and not
-applied; a looser floor widening the results below the base's own; and a field nothing reads accepted in silence, so
-a caller believes it narrowed what it got."""
+applied; a looser floor widening the results below the base's own; a field nothing reads accepted in silence, so
+a caller believes it narrowed what it got; and the further bases a query names accepted and never searched."""
 
 from __future__ import annotations
 
@@ -90,3 +90,24 @@ async def test_a_field_nothing_reads_is_refused_by_name(
         assert answer.status_code == 400, answer.text
         error = answer.json()["error"]
         assert error["code"] == "unsupported_field" and field in error["message"], error
+
+
+async def test_a_query_also_searches_the_further_bases_it_names_and_skips_one_the_caller_cannot_read(
+    client: httpx.AsyncClient,  # noqa: F811
+) -> None:
+    first = await base(client, "Fees", {"searchMode": "keyword", "rerank": False})
+    second = await base(client, "Freight", {"searchMode": "keyword", "rerank": False})
+    await pushed(client, [first], "Charge", EVERY_TERM)
+    await pushed(client, [second], "Pallets", "The pallet surcharge is 40 dollars for each pallet over the tenth.")
+    fraud = {"name": "Fraud", "owner": "b@x.com"}
+    theirs = data(await client.post("/v1/knowledge-bases", json=fraud, headers={"X-Team-Id": "team_fraud"}), 201)
+    assert (await client.get(f"/v1/knowledge-bases/{theirs['id']}")).status_code == 404, "the caller reads that base"
+
+    async def asked(also: list[str]) -> list[tuple[str, str]]:
+        body = {"question": "what is the pallet surcharge", "alsoKbIds": also}
+        found = data(await client.post(f"/v1/knowledge-bases/{first}/query", json=body))
+        return [(p["kbId"], p["title"]) for p in found["passages"]]
+
+    both = await asked([second])
+    assert both == [(second, "Pallets")], both
+    assert await asked([second, theirs["id"]]) == both
