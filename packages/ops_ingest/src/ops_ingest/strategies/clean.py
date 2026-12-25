@@ -13,13 +13,36 @@ import re
 
 from ops_ingest.models import Block, Paragraph, ParsedDocument, Section
 
-_TAG = re.compile(r"<[^>]{1,200}>")
+# Leftover markup is a tag of a known element with attributes written as attributes, a closing tag or a comment.
+# Anything else between the signs is the author's text: "rate < 5 and term > 3", "<your branch email>".
+_ELEMENTS = (
+    "a|abbr|article|aside|b|blockquote|body|br|button|caption|center|code|col|colgroup|dd|div|dl|dt|em|figcaption|"
+    "figure|font|footer|form|h[1-6]|head|header|hr|html|i|iframe|img|input|label|li|link|main|meta|nav|ol|option|p|"
+    "pre|script|section|select|small|span|strong|style|sub|sup|table|tbody|td|textarea|tfoot|th|thead|title|tr|u|ul"
+)
+_ATTRIBUTE = r"""\s+[\w:.-]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'<>]+))?"""
+_TAG = re.compile(
+    rf"<(?:{_ELEMENTS})(?:{_ATTRIBUTE}){{0,20}}\s*/?>|</(?:{_ELEMENTS})\s*>|<!--.{{0,200}}?-->",
+    re.IGNORECASE | re.DOTALL,
+)
+# A boilerplate line is short. A sentence that opens with the same words and goes on to say something is content.
+_BOILERPLATE_WORDS = 10
 _BOILERPLATE = re.compile(
     r"^(skip to (main )?content|back to top|share (this|on)\b|follow us\b|subscribe\b|"
-    r"(©|copyright)\s|all rights reserved|we use cookies|this (web)?site uses cookies|accept( all)? cookies|"
-    r"cookie (settings|preferences|policy))",
+    r"©|copyright\s*(©|\(c\)|\d{4})|all rights reserved|we use cookies|this (web)?site uses cookies|"
+    r"accept( all)? cookies|cookie (settings|preferences|policy))",
     re.IGNORECASE,
 )
+
+
+def is_boilerplate(line: str) -> bool:
+    """Whether a line of text is a short boilerplate line (a share link, a copyright notice, a cookie prompt)."""
+    return len(line.split()) <= _BOILERPLATE_WORDS and _BOILERPLATE.match(line) is not None
+
+
+def without_tags(text: str) -> str:
+    """`text` with leftover markup removed and its spaces joined."""
+    return " ".join(_TAG.sub(" ", text).split())
 
 
 def clean_document(document: ParsedDocument) -> tuple[ParsedDocument, int]:
@@ -30,8 +53,8 @@ def clean_document(document: ParsedDocument) -> tuple[ParsedDocument, int]:
         blocks: list[Block] = []
         for block in section.blocks:
             if isinstance(block, Paragraph):
-                stripped = " ".join(_TAG.sub(" ", block.text).split())
-                if not stripped or _BOILERPLATE.match(stripped):
+                stripped = without_tags(block.text)
+                if not stripped or is_boilerplate(stripped):
                     removed += len(block.text)
                     continue
                 removed += len(block.text) - len(stripped)
