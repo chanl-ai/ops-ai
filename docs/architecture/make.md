@@ -118,7 +118,7 @@ shell or secrets manager to `OPS_*`.
 | Name | Default | Set by | Read by |
 |---|---|---|---|
 | `OPS_PORT_OFFSET` | 0 | you | `make/env.mk`: added to every default port; names the compose project and state folders when not 0 |
-| `STACK_HOME` | the main checkout (first entry of `git worktree list`) | `env.mk` | `stack.sh`, `demo_salesforce.py`: where the stack's state lives |
+| `STACK_HOME` | the main checkout (first entry of `git worktree list`) | `env.mk` | `stack.sh`: where the stack's state lives |
 | `OPS_INFRA` | unset; `external` in a devcontainer; `shared` for an offset stack you choose | you or `.devcontainer/devcontainer.json` | `env.mk`, `db.mk`, `stack.sh`, `preview.py`: both values skip `db-up`/`db-down`. `external` sets `OPS_DATABASE_URL`, `OPS_TEST_DATABASE_URL`, `OPS_OPA_URL`, `OPS_SMTP_HOST`, `OPS_GREENMAIL_HOST`, `OPS_MAILPIT_HOST` to the compose service names and skips the in-process fake bank (the compose sidecar is `api.bank.test`). `shared` keeps those on localhost at the base ports and sets the database to `ops_runtime_<offset>` |
 | `OPS_COMPOSE_PROJECT` | `ops-runtime` (`ops-runtime-<offset>`) | `env.mk` | `docker compose -p` |
 | `OPS_CONSOLE_PORT`, `OPS_CONSOLE_RUNTIME_PORT` | 3016, 3017 | `env.mk` | `stack.sh`, console Makefile |

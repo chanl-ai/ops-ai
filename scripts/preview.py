@@ -208,9 +208,9 @@ class Previews:
 def clean_env() -> dict[str, str]:
     """The environment a preview's make runs in. The caller's make exported its own :3016 stack's ports and URLs
     (OPS_*), and a variable already in the environment beats the offset's value, so the preview would bind the
-    default stack's ports; only OPS_INFRA is a choice the caller makes for every stack."""
+    default stack's ports; only OPS_INFRA and OPS_PLUGINS_DIR are choices the caller makes for every stack."""
     drop = ("OPS_", "STACK_HOME", "MAKEFLAGS", "MFLAGS")
-    return {k: v for k, v in os.environ.items() if k == "OPS_INFRA" or not k.startswith(drop)}
+    return {k: v for k, v in os.environ.items() if k in ("OPS_INFRA", "OPS_PLUGINS_DIR") or not k.startswith(drop)}
 
 
 def run(*cmd: str, cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess:
