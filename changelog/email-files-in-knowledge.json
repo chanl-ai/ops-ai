@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Email files can be added to knowledge",
+  "description": "A saved email (.eml) is indexed with its subject, sender, date, body and attachments. An attachment that cannot be read is named in a warning.",
+  "tag": "new"
+}

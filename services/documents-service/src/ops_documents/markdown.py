@@ -8,26 +8,26 @@ as [x] or [ ]. A page whose image may not leave (the team's pageImages policy, t
 cleared for images) or whose model call still fails after VISION_TRIES keeps its text from the file's reading, marked
 `<!-- read: text layer -->`, so no page is ever dropped. Native files are converted without a model: Word, OpenDocument
 and RTF through pandoc (Word's headers, footers and text boxes added), HTML through pandoc with its header, footer and
-aside text, spreadsheets as their visible sheets with each cell as displayed, decks with their notes, email with its
-headers, body and attachments. Text, Markdown and CSV are read as they are."""
+aside text. Spreadsheets, decks and email go through the readers knowledge uses (`ops_ingest.parsers`): visible sheets
+with each cell as displayed, slides with their tables, charts and notes, email with its headers, body and attachments.
+Text, Markdown and CSV are read as they are."""
 
 from __future__ import annotations
 
 import asyncio
-import email
 import io
 import shutil
 import subprocess
 import tempfile
 from collections.abc import Awaitable, Callable, Sequence
-from email import policy
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Protocol, cast
 
 from ops_extract.page_images import PageImage
-from ops_ingest.models import Paragraph
+from ops_ingest.models import Paragraph, ParsedDocument
 from ops_ingest.parsers.docx import page_furniture
+from ops_ingest.parsers.email import read_email
 from ops_ingest.parsers.pptx import NOTES_HEADING, parse_pptx
 from ops_ingest.parsers.spreadsheet import workbook_sheets
 from ops_service_kit.http import Json, JsonValue
@@ -38,7 +38,7 @@ log = get_logger("ops_documents.markdown")
 
 STEP = "read:markdown"
 # Part of a stored Markdown reading's key: a change to the prompt or the converters reads files again.
-VERSION = "md4"
+VERSION = "md5"
 VISION_TRIES = 3
 # A failure worth another try; any other refusal (images not cleared, budget spent) keeps the text layer at once.
 PASSING = {"provider_error", "provider_timeout", "models_timeout", "rate_limited", "unreachable", "reply_empty"}
@@ -174,7 +174,7 @@ def native(data: bytes, name: str, mime: str, *, timeout_s: float) -> dict[int, 
     if ext == ".pptx" or mime == DECK:
         return {1: deck(data)}
     if ext == ".eml" or mime == "message/rfc822":
-        return {1: mail(data, timeout_s=timeout_s)}
+        return {1: mail(data)}
     if ext in (".txt", ".md", ".csv") or mime in ("text/plain", "text/markdown", "text/csv"):
         return {1: data.decode("utf-8", errors="replace")}
     if ext == ".docx" or mime == WORD:
@@ -289,20 +289,32 @@ def deck(data: bytes) -> str:
     return "\n\n".join(out)
 
 
-def mail(data: bytes, *, timeout_s: float) -> str:
-    """Headers and body, then each attachment a native converter reads; a scanned attachment is named, unread."""
-    msg = email.message_from_bytes(data, policy=policy.default)
-    head = "\n".join(f"{k}: {msg[k]}" for k in ("From", "To", "Date", "Subject") if msg[k])
-    body = msg.get_body(preferencelist=("plain", "html"))  # pyright: ignore[reportAttributeAccessIssue]
-    out = [f"<!-- region: email -->\n{head}\n\n{body.get_content() if body else ''}"]
-    for part in msg.iter_attachments():  # pyright: ignore[reportAttributeAccessIssue]
-        name = part.get_filename() or "attachment.bin"
-        payload = part.get_payload(decode=True)
-        units = (
-            native(payload, name, part.get_content_type(), timeout_s=timeout_s) if isinstance(payload, bytes) else None
-        )
-        if units is None:
-            out.append(f"<!-- region: attachment {name} (not read) -->")
-            continue
-        out += [f"<!-- region: attachment {name} page {k} -->\n{v}" for k, v in sorted(units.items())]
+def as_markdown(doc: ParsedDocument) -> str:
+    """A read document as Markdown: its headings by level, its paragraphs, and its tables."""
+    out: list[str] = []
+    for section in doc.sections:
+        if section.heading_path:
+            out.append("#" * min(max(section.level, 1), 6) + " " + section.heading_path[-1])
+        for block in section.blocks:
+            if isinstance(block, Paragraph):
+                out.append(block.text)
+            else:
+                out.append(
+                    "\n".join([*([block.caption] if block.caption else []), *table_lines([block.headers, *block.rows])])
+                )
+    return "\n\n".join(out)
+
+
+def mail(data: bytes) -> str:
+    """A saved email as the email reader gives it: its header lines and body, then each attachment as its own
+    format's reader read it. An attachment that was not read is named with the reason."""
+    message = read_email(data, filename="message.eml")
+    head = "\n".join([*message.headers, f"Subject: {message.subject}"])
+    body = as_markdown(message.body) if message.body is not None else ""
+    out = [f"<!-- region: email -->\n{head}\n\n{body}"]
+    for attachment in message.attachments:
+        if attachment.read is None:
+            out.append(f"<!-- region: attachment {attachment.name} (not read: {attachment.reason}) -->")
+        else:
+            out.append(f"<!-- region: attachment {attachment.name} -->\n{as_markdown(attachment.read)}")
     return "\n\n".join(out)
