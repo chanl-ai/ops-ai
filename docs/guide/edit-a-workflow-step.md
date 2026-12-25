@@ -49,6 +49,16 @@ Each entry reads as a name with one sentence beside it, and agents and workflows
 steps. If a saved step names an operation the list does not offer, it shows the name in words and says it is not offered
 here. Pick another one to replace it.
 
+## Fill an action's inputs
+
+Once you pick the operation, **Input** lists what that action takes, each under its own name, with "(optional)" beside
+the ones you may leave empty. Type a value or press **Use a field…**. A list or a set of named values comes from an
+earlier step, or you can write it under **All settings**.
+
+A value of the wrong kind, such as words where a number goes, is reported under its input. A saved value the action has
+no input for says so: remove it, or the step is refused. If the inputs cannot be listed, a line says why and you name
+the values yourself.
+
 ## Choose a step from a list
 
 Some settings ask for another step, for example the review a payment waits for. The list shows steps by their names, and
