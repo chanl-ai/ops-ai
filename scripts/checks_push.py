@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""`make checks-push`: before a push, the checks that turn most pull requests red, on what the branch changed.
+
+Each name is run as `make checks STAGED=1` on the files changed since BASE (committed, uncommitted and untracked),
+so make/checks.mk alone decides whether a change can affect it. JOBS of them run side by side (default 3: the Mac is
+shared). The generated pages are rewritten first; one that changed stops the push until it is committed.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+# Written from code: run in writing mode, one after another.
+GENERATED = {
+    "store-inventory": "docs/architecture/data.md",
+    "roles-matrix": "docs/architecture/roles-and-permissions.md",
+    "api-changelog": "docs/sdk/changelog-next-major.md",
+}
+SERVICES = ["agents", "documents", "files", "kb", "models", "platform", "runner", "tools"]
+NAMES = [
+    *GENERATED,
+    "typed-boundaries",
+    "portable-store",
+    "access-exceptions",
+    "isolation-markings",
+    "team-reads",
+    "known-traps",
+    "usecase-lint",
+    "ci-steps",
+    "ci-steps-self-test",
+    "cross-service",
+    "list-routes",
+    "api-changes-gap",
+    "changelog-entries",
+    "typecheck-packages",
+    *(f"typecheck-{s}-service" for s in SERVICES),
+]
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
+
+
+def changed(base: str) -> list[str]:
+    since = git("merge-base", base, "HEAD").strip()
+    names = git("diff", "--name-only", "--no-renames", since).split("\n")
+    names += git("ls-files", "--others", "--exclude-standard").split("\n")
+    return sorted({n for n in names if n})
+
+
+def check(name: str, staged: str, *extra: str) -> tuple[str, int, str]:
+    # An outer make's flags (-i, or a CHECKS= override) must not reach the inner one.
+    env = {k: v for k, v in os.environ.items() if k not in {"MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "MAKELEVEL"}}
+    cmd = ["make", "-s", "checks", "STAGED=1", f"STAGED_FILES={staged}", f"CHECKS={name}", *extra]
+    out = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+    return name, out.returncode, out.stdout + out.stderr
+
+
+def main() -> int:
+    os.chdir(git("rev-parse", "--show-toplevel").strip())
+    base = os.environ.get("BASE") or "origin/develop"
+    files = changed(base)
+    if not files:
+        print(f"checks-push: nothing changed since {base}")
+        return 0
+    with tempfile.NamedTemporaryFile("w", suffix=".txt") as listed:
+        listed.write("\n".join(files) + "\n")
+        listed.flush()
+        results = [check(name, listed.name, "CHECKS_WRITE=1") for name in GENERATED]
+        with ThreadPoolExecutor(int(os.environ.get("JOBS") or 3)) as pool:
+            results += pool.map(lambda name: check(name, listed.name), [n for n in NAMES if n not in GENERATED])
+    ran = [name for name, _, out in results if f"== {name}" in out]
+    failed = [(name, out) for name, code, out in results if code]
+    for name, out in failed:
+        print(f"--- {name}\n" + "\n".join(out.rstrip().split("\n")[-40:]))
+    print(f"checks-push: ran {', '.join(ran) or 'nothing'}")
+    pages = [p for p in GENERATED.values() if Path(p).exists()]
+    stale = git("status", "--porcelain", "--", *pages).rstrip() if pages else ""
+    if stale:
+        print(f"checks-push: these were regenerated or left uncommitted; commit these files:\n{stale}")
+    if failed:
+        print(f"checks-push: failed: {', '.join(name for name, _ in failed)}")
+    return 1 if failed or stale else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
