@@ -18,7 +18,8 @@
       "tests/store/test_type_seeds_race.py",
       "tests/engine/test_fair_claim.py",
       "tests/engine/test_chat_turns.py",
-      "tests/api/test_workflow_publish_agent_steps.py"
+      "tests/api/test_workflow_publish_agent_steps.py",
+      "tests/api/test_agent_changes_every_field.py"
     ],
     "models-service": [
       "tests/test_call_log_isolation_migration.py",

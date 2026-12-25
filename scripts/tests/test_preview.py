@@ -260,3 +260,15 @@ def test_stop_refuses_when_docker_cannot_say_who_runs_on_the_offset(tmp_path: Pa
     assert r.returncode == 1, r.stdout
     assert "would stop" not in r.stdout and reason in r.stderr, r.stderr
     assert (tmp_path / "previews" / "feat_a.json").exists()
+
+
+def test_a_preview_keeps_the_callers_plugins_folder_and_no_other_stack_setting() -> None:
+    env = {**host_env(), "OPS_PLUGINS_DIR": "/srv/plugins", "OPS_TOOLS_PORT": "1", "STACK_HOME": "/x"}
+    code = "import json, preview; print(json.dumps(preview.clean_env()))"
+    scripts = str(Path(__file__).resolve().parents[1])
+    out = subprocess.run(
+        [sys.executable, "-c", code], cwd=scripts, env=env, capture_output=True, text=True, check=True
+    ).stdout
+    seen = json.loads(out)
+    assert seen.get("OPS_PLUGINS_DIR") == "/srv/plugins"
+    assert "OPS_TOOLS_PORT" not in seen and "STACK_HOME" not in seen
