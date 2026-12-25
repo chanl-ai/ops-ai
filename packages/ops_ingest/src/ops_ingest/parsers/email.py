@@ -147,7 +147,12 @@ def _attachment(part: EmailMessage, parsing: ParsingSettings, limits: _Limits) -
                 limits.depth -= 1
         payload = part.get_payload(decode=True)
         data, mime = (payload if isinstance(payload, bytes) else b""), part.get_content_type()
-        if locked_office_file(data, mime) or locked_office_file(data, detect_mime(name)):
+        try:
+            named = detect_mime(name)
+        except UnsupportedFormatError:
+            # The name does not say what the file is; the part's own content type may, and the reader is asked below.
+            named = mime
+        if locked_office_file(data, mime) or locked_office_file(data, named):
             return Attachment(name, reason=LOCKED)
         try:
             read = parse(data, filename=name, mime_type=mime, parsing=parsing)
