@@ -210,3 +210,48 @@ def test_kb_set_sends_only_the_retrieval_settings_named(monkeypatch: pytest.Monk
         {"retrieval": {"threshold": 0.3, "chunkLimit": 8}},
         {"retrieval": {"rerank": False}},
     ]
+
+
+# Source settings
+
+
+def test_kb_set_source_sends_only_the_settings_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, lambda _r: _ok({"id": "src_1"})))
+
+    code = _run("set-source", "src_1", "--ocr", "off", "--sensitivity", "confidential")
+
+    assert (code, [(r.method, r.url.path) for r in seen]) == (0, [("PATCH", f"{KB}/sources/src_1")])
+    assert _bodies(seen, "PATCH") == [{"parsing": {"ocr": "off"}, "sensitivity": "confidential"}]
+
+
+def test_kb_set_source_with_no_option_is_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, lambda _r: _ok({"id": "src_1"})))
+
+    code = _run("set-source", "src_1")
+
+    said = capsys.readouterr().err
+    assert code != 0 and seen == [], f"exit {code}; sent {_bodies(seen, 'PATCH')}"
+    # The refusal is of a save that names nothing, not of a command that is not there.
+    assert said.strip() and "invalid choice" not in said, said
+
+
+def test_kb_add_source_carries_the_same_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, lambda _r: _ok({"id": "src_1"}, 201)))
+
+    code = _run("add-source", "Leases", "--kb", "kb_1", "--ocr", "off", "--sensitivity", "confidential")
+
+    assert (code, [(r.method, r.url.path) for r in seen]) == (0, [("POST", f"{KB}/sources")])
+    assert _bodies(seen, "POST") == [
+        {
+            "type": "push",
+            "name": "Leases",
+            "kbIds": ["kb_1"],
+            "parsing": {"ocr": "off"},
+            "sensitivity": "confidential",
+        }
+    ]
