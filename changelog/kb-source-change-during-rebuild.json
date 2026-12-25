@@ -1,6 +1,6 @@
 {
   "date": "2026-12-25",
   "title": "Changing a source during a rebuild works",
-  "description": "A new sensitivity or collection no longer fails while documents are being rebuilt.",
+  "description": "A new sensitivity or collection is saved with its passages, also during rebuilds.",
   "tag": "fix"
 }
