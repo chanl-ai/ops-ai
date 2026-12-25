@@ -18,9 +18,9 @@ Every Makefile, root or service, includes `make/env.mk` first (service Makefiles
 ## One stack per machine
 
 One stack runs on a machine, on the fixed ports below, from whichever checkout of the repository last ran `make up`.
-Its pids, logs and state (`.run/`, `.logs/`, `.data/`, the installed `plugins/`) live in the main checkout, which
+Its pids, logs and state (`.run/`, `.logs/`, `.data/`) live in the main checkout, which
 every worktree of the repository shares, so a stack started from another worktree replaces it instead of running
-beside it.
+beside it. Plugins are the exception: a stack loads the `plugins/` of the checkout it runs from.
 
 | Command | What it does |
 |---|---|
@@ -125,7 +125,7 @@ shell or secrets manager to `OPS_*`.
 | `OPS_AGENTS_PORT`, `OPS_TOOLS_PORT` | 8700, 8720 | `env.mk` | `stack.sh` |
 | `OPS_FILES_PORT` | 8750 | `env.mk` | `stack.sh` (files) |
 | `OPS_OPA_PORT`, `OPS_PG_PORT` | 8181, 5477 | `env.mk` | `stack.sh`, `deploy/compose/compose.yaml` |
-| `OPS_LOG_DIR`, `OPS_RUN_DIR`, `OPS_DATA_DIR` | `.logs`, `.run`, `.data` in the main checkout (`/offset-<n>` appended) | `env.mk` | `stack.sh`, which also points the services' `OPS_FILES_DIR`, `OPS_KB_FILES_DIR`, `OPS_RUNNER_CACHE_DIR`, `OPS_MAIL_FAKE_OUT_DIR` and `OPS_PLUGINS_DIR` (the main checkout's `plugins/`) there, unless `.env` sets them |
+| `OPS_LOG_DIR`, `OPS_RUN_DIR`, `OPS_DATA_DIR` | `.logs`, `.run`, `.data` in the main checkout (`/offset-<n>` appended) | `env.mk` | `stack.sh`, which also points the services' `OPS_FILES_DIR`, `OPS_KB_FILES_DIR`, `OPS_RUNNER_CACHE_DIR`, `OPS_MAIL_FAKE_OUT_DIR` there, and `OPS_PLUGINS_DIR` at the running checkout's `plugins/`, unless `.env` sets them |
 | `OPS_READY_TIMEOUT` | 90 | you | `stack.sh up` wait |
 | `OPS_CONSOLE_DIST_DIR`, `OPS_EMBED_DIST_DIR` | `.next` | the use-case runner, for its own build; a use case that starts its own stack (uc-111: `.next-own-stack`), because Next's dev server locks its build folder and a second one in the same folder exits. Each folder's type globs go in the app's `tsconfig.json` (`scripts/tests/test_usecase_own_stack.py`) | `apps/console/next.config.ts`, `apps/embed/next.config.ts` |
 | `OPS_GATEWAY_URL` | tools-service on `OPS_TOOLS_PORT` | `stack.sh` (agents and worker) | agents: tools come from and run through tools-service; agents are seeded from `services/agents-service/seed/` |
