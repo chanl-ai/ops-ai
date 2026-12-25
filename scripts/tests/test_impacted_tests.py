@@ -22,7 +22,8 @@ by its file name; a seed, a fixture or a docs app module that a test elsewhere r
 file that is not a TypeScript source runs every Python test and no console test; a count of test files not picked
 leaves out the tests under deploy/, sdk/python/tests and the console; a seed, a build file or a fixture inside a
 member, which a test elsewhere can read by a path it builds, runs the member's own tests and says nothing of the
-rest."""
+rest; an unsure note about a gate file, a docs file that is not prose or a Markdown file a test reads carries no
+count of the test files not picked, so the run does not end by saying it is not proof of that many."""
 
 from __future__ import annotations
 
@@ -908,3 +909,28 @@ def test_a_console_file_changed_with_one_that_picks_every_console_test_leaves_no
     _, node, notes = pick([CONSOLE_FILE, untested], root)
     assert ("apps/console", "src/**/*.test.ts") in node
     assert not unsure_notes(notes), f"every console test is picked, so none was left out: {notes}"
+
+
+@pytest.mark.parametrize(
+    ("changed", "picked", "not_picked"),
+    [
+        ("config/leak.json", {"scripts/tests/test_leak.py": "def test_x(): pass\n"}, 2),
+        ("docs/architecture/shapes.json", {}, 3),
+        ("docs/usecases/README.md", {"scripts/tests/test_registry.py": 'PAGE = ROOT / "docs/usecases/README.md"\n'}, 2),
+    ],
+    ids=["a gate file", "a docs file that is not prose and no test names", "a Markdown file a test reads"],
+)
+def test_every_unsure_note_counts_the_test_files_not_picked_and_the_list_ends_as_not_proof_with_that_count(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], changed: str, picked: dict[str, str], not_picked: int
+) -> None:
+    left_out = [*ELSEWHERE, "packages/c/tests/test_c.py"][:not_picked]
+    picker = picker_in(tree(tmp_path, {changed: "{}\n", **picked, **dict.fromkeys(left_out, "def test_x(): pass\n")}))
+    py, node, notes = picker.pick([changed])
+    assert sorted(py) == sorted(picked) and not node
+    about_it = [n for n in unsure_notes(notes) if changed in n]
+    assert len(about_it) == 1 and len(unsure_notes(notes)) == 1, (
+        f"one note starting `unsure:`, naming {changed}: {notes}"
+    )
+    assert re.search(rf"\b{not_picked}\b", about_it[0]), f"{not_picked} test files were not picked: {about_it[0]}"
+    _, lines = printed(picker, capsys, "--list", "--files", changed)
+    assert "not proof" in lines[-1] and re.search(rf"\b{not_picked}\b", lines[-1]), lines[-1]
