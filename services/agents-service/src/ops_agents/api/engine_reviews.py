@@ -1516,6 +1516,8 @@ async def decide(
     after = await _visible(rt, run_id)
     if after.get("outcome") == REQUEST_REVOKED:
         await withdraw_resume(rt.db, run_id, dict(waiting))
+        if call is not None:
+            await ReviewStore(rt.db).withdraw(run_id, str(call["step"]), approver.email)
     _refuse_revoked(after)
     await EventLog(rt.db).append(
         thread_id=run_id,

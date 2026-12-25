@@ -380,7 +380,7 @@ class WorkQueue:
             await c.execute(
                 w.update()
                 .where(w.c.tenant_id == self.tx.tenant(), w.c.dedupe_key == dedupe_key)
-                .values(kind="refused", status="done")
+                .values(kind="refused", status="done", payload=None)
             )
 
 
