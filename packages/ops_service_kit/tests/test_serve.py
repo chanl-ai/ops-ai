@@ -718,6 +718,8 @@ class Connection(BaseModel):
 def refuse():
     if how == "exits":
         raise SystemExit("The ledger's build is missing: run the fetch.")
+    if how == "raises":
+        raise ConnectionError("cannot reach https://user:pw-7c1e@ledger.example/v1")
     Connection.model_validate({"LEDGER_API_BASE": "user:pw-7c1e@not a host"})
 
 
@@ -775,6 +777,18 @@ def test_a_value_a_seed_or_a_build_refuses_is_named_and_never_printed(tmp_path: 
     assert "pw-7c1e" not in said and "not a host" not in said, said
 
 
+@pytest.mark.parametrize("mode", ["one", "all"])
+@pytest.mark.parametrize("where", ["seed", "build"])
+def test_an_error_a_seed_or_a_build_raises_is_named_by_its_type_and_its_text_never_printed(
+    tmp_path: Path, mode: str, where: str
+) -> None:
+    # The text of an error from a seed or a build is whatever a library put there: an address with its password.
+    status, said = refusing(tmp_path, mode, where, "raises")
+    assert status != 0, said
+    assert "ledger-service" in said and "ConnectionError" in said, said
+    assert "pw-7c1e" not in said and "ledger.example" not in said, said
+
+
 def test_a_value_a_schema_check_refuses_in_a_shared_process_is_named_and_never_printed() -> None:
     def schema(_: Settings) -> None:
         Connection.model_validate({"LEDGER_API_BASE": "user:pw-7c1e@not a host"})
@@ -796,3 +810,77 @@ def test_a_build_that_exits_by_itself_in_a_shared_process_is_named_and_the_other
     assert status != 0, said
     assert "ledger-service: The ledger's build is missing" in said, said
     assert "other: closed" in said, said
+
+
+# A service whose stop never finishes by itself: its app's lifespan shutdown waits for ever, or the work that is the
+# service itself ignores its stop event.
+HANGING = """
+import asyncio
+import sys
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from ops_service_kit.serve import Listener, Parts, Service, main
+
+
+@asynccontextmanager
+async def lifespan(_):
+    yield
+    await asyncio.Event().wait()
+
+
+async def work(stop):
+    await asyncio.Event().wait()
+
+
+@asynccontextmanager
+async def build(_):
+    hangs = sys.argv[2]
+    app = FastAPI(lifespan=lifespan) if hangs == "lifespan" else FastAPI()
+    try:
+        yield Parts(listeners=(Listener(app, int(sys.argv[1])),), run=work if hangs == "work" else None)
+    finally:
+        print("hanging: closed", file=sys.stderr, flush=True)
+
+
+main(Service(name="hanging-service", build=build))
+"""
+STOP_WAIT_S = 2.0
+
+
+@pytest.mark.parametrize("hangs", ["lifespan", "work"])
+def test_a_service_whose_stop_hangs_still_ends_inside_the_one_stop_deadline(tmp_path: Path, hangs: str) -> None:
+    port = free_port()
+    script = tmp_path / "hanging_service.py"
+    script.write_text(HANGING)
+    process = subprocess.Popen(
+        [sys.executable, str(script), str(port), hangs],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "OPS_BIND_HOST": HOST, "OPS_STOP_WAIT_S": str(STOP_WAIT_S)},
+    )
+    deadline = time.monotonic() + WAIT_S
+    while True:
+        try:
+            socket.create_connection((HOST, port), timeout=1).close()
+            break
+        except OSError:
+            if process.poll() is not None or time.monotonic() > deadline:
+                process.kill()
+                pytest.fail(f"the process never listened\n{process.communicate()[1]}")
+            time.sleep(POLL_S)
+    began = time.monotonic()
+    process.send_signal(signal.SIGTERM)
+    try:
+        _, said = process.communicate(timeout=WAIT_S)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        pytest.fail(
+            f"still running {WAIT_S} s after SIGTERM with a stop deadline of {STOP_WAIT_S} s: its {hangs} hangs"
+        )
+    took = time.monotonic() - began
+    # The deadline, and the short wait the closing loop gives what it cancels.
+    assert took < STOP_WAIT_S + 3, f"the stop took {took:.1f} s against a deadline of {STOP_WAIT_S} s"
+    assert "hanging: closed" in said and "hanging-service" in said, said
