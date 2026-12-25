@@ -15,6 +15,8 @@ from ops_access.platform_events import POLICY_CHANGED
 from ..store.modules import Module, Operation, ServiceEvent
 
 ACCESS_REQUESTED = "tool_access.requested"
+# An open request taken back: agents-service closes the task that waits for its decision.
+ACCESS_REVOKED = "tool_access.revoked"
 # The platform tool the access request's system workflow applies its decision with, run in this gateway (tools.py).
 APPLY_ACCESS = "apply_tool_access"
 # The platform tool the risk_review system workflow hands an AI Risk review's decision back with (tools.py), to
@@ -72,6 +74,18 @@ def access_event(m: AccessModule, a: AccessRequest) -> ServiceEvent:
             # The review step reads it as who requested (requestedBy) and refuses them as decider, like the apply step.
             "requestedByEmail": a.get("requested_by_email"),
         },
+    }
+
+
+def access_revoked_event(m: AccessModule, a: AccessRequest) -> ServiceEvent:
+    """The request's task is for no one any more. Keyed like the request, for the team it waits in."""
+    return {
+        "tenant_id": m["tenant_id"],
+        "team_id": a["decider_team"],
+        "name": ACCESS_REVOKED,
+        "key": a["id"],
+        "actor": None,
+        "payload": {"moduleId": m["id"], "approvalId": a["id"]},
     }
 
 

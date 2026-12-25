@@ -120,7 +120,7 @@ from .policy import (
     stricter_answer,
     tool_mode,
 )
-from .review_events import ACCESS_REQUESTED, access_event, policy_changed_event
+from .review_events import ACCESS_REQUESTED, access_event, access_revoked_event, policy_changed_event
 from .reviews import ReviewOpener
 from .schemas import (
     ApprovalRequestIn,
@@ -3352,6 +3352,7 @@ class ModuleService:
         if not reason.strip():
             raise ValidationFailed("Give a reason.")
         out: BulkOutcome = {"updated": [], "skipped": []}
+        closed: list[ServiceEvent] = []
         for approval_id in ids:
             a = next((x for x in m["approvals"] if x["id"] == approval_id), None)
             if a is None:
@@ -3363,10 +3364,13 @@ class ModuleService:
                     {"id": approval_id, "reason": "Already expired" if s == "expired" else f"Already {s}"}
                 )
                 continue
+            # Only an open request run as a workflow has a task waiting; an older one names its review (TAR-).
+            if s == "requested" and str(a["review_id"]).startswith(f"{ACCESS_REQUESTED}:"):
+                closed.append(access_revoked_event(m, a))
             a.update(status="revoked", reason=reason.strip(), decided_by=who.name, decided_at=self.clock())
             out["updated"].append(approval_id)
         if out["updated"]:
-            await self._save(m, touch=False)
+            await self._save(m, touch=False, events=closed)
         return out
 
     # ── Test console ──────────────────────────────────────────────────────
