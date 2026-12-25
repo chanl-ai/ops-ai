@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "New article details are saved when text is unchanged",
+  "description": "A sync now updates each passage with the details its source gives, also when the text is the same.",
+  "tag": "fix"
+}

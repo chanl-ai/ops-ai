@@ -47,7 +47,7 @@ from ops_store.search import contains
 from ops_store.store import Store
 from ops_store.team_scope import any_team, team_visible
 
-from .passage_details import SourceAsSaved, passage_details
+from .passage_details import SourceAsSaved, mapped, passage_details
 
 __all__ = [
     "ROLE",
@@ -808,17 +808,24 @@ class _PieceDetails(TypedDict):
     details: dict[str, JsonValue]
 
 
-async def _write_passage_details(c: AsyncConnection, tenant: str, source_id: str, source: SourceAsSaved) -> None:
+async def _write_passage_details(
+    c: AsyncConnection, tenant: str, source_id: str, source: SourceAsSaved, *, item_id: str | None = None
+) -> None:
     """Rewrites what a passage takes from its source (`_source_details`) on the passages of the source's documents,
-    and leaves every other detail of a passage as it is."""
+    and leaves every other detail of a passage as it is. With `item_id`, one document whose fields changed: every
+    detail the source maps follows them too, and one they no longer give goes."""
     i, ch = kb_items, kb_chunks
+    one_document = [] if item_id is None else [i.c.id == item_id]
+    followed: set[str] = set() if item_id is None else {*_SOURCE_DETAILS, *(m.key for m in mapped(source))}
     q = (
         sa.select(ch.c.id, ch.c.item_id, ch.c.metadata, i.c.fields)
         .join(i, sa.and_(i.c.tenant_id == ch.c.tenant_id, i.c.id == ch.c.item_id))
-        .where(ch.c.tenant_id == tenant, i.c.source_id == source_id, team_visible(ch), team_visible(i))
+        .where(ch.c.tenant_id == tenant, i.c.source_id == source_id, *one_document, team_visible(ch), team_visible(i))
         .order_by(ch.c.id)
     )
-    documents = sa.select(i.c.id).where(i.c.tenant_id == tenant, i.c.source_id == source_id, team_visible(i))
+    documents = sa.select(i.c.id).where(
+        i.c.tenant_id == tenant, i.c.source_id == source_id, *one_document, team_visible(i)
+    )
     hold = sa.update(i).where(i.c.tenant_id == tenant, i.c.id == sa.bindparam("held_id"))
     hold = in_one_trip(hold.values(title=i.c.title))
     write = sa.update(ch).where(ch.c.tenant_id == tenant, ch.c.id == sa.bindparam("piece_id"))
@@ -829,11 +836,11 @@ async def _write_passage_details(c: AsyncConnection, tenant: str, source_id: str
         await c.execute(hold, [{"held_id": x} for x in held_ids])
     writes: list[_PieceDetails] = []
     of_item: dict[str, Mapping[str, str]] = {}
-    for chunk_id, item_id, held, fields in (await c.execute(q)).all():
-        if item_id not in of_item:
-            of_item[item_id] = _source_details(source, fields)
+    for chunk_id, document_id, held, fields in (await c.execute(q)).all():
+        if document_id not in of_item:
+            of_item[document_id] = passage_details(source, fields) if followed else _source_details(source, fields)
         now = dict(held or {})
-        new = {**now, **of_item[item_id]}
+        new = {**{k: v for k, v in now.items() if k not in followed}, **of_item[document_id]}
         if new != now:
             writes.append({"piece_id": chunk_id, "details": new})
     if writes:
@@ -2468,7 +2475,8 @@ class KnowledgeStore(Store):
         """With `only_if`, written only while the item still has that status, so of two workers settling one reading
         the second writes nothing; `version` does the same for an item approved at a newer version since it was read.
         Whether a row was written. `late` marks a reading that ended after the run that
-        counted it: that run's counts move with the write, in its transaction."""
+        counted it: that run's counts move with the write, in its transaction. So do the passages' details when
+        `values` gives the document new `fields`."""
         i = kb_items
         q = sa.update(i).where(i.c.tenant_id == tenant, i.c.id == item_id)
         if only_if is not None:
@@ -2476,14 +2484,18 @@ class KnowledgeStore(Store):
         if version is not None:
             q = q.where(i.c.version == version)
         async with self.tx() as c:
-            if late:
-                source = sa.select(i.c.source_id).where(
+            source_id, source = "", None
+            if late or "fields" in values:
+                of = sa.select(i.c.source_id).where(
                     i.c.tenant_id == tenant,
                     i.c.id == item_id,
                     any_team(i, "the source of the item being written, to lock it; never shown"),
                 )
-                await _hold_source(c, tenant, (await c.execute(source)).scalar_one())
+                source_id = (await c.execute(of)).scalar_one()
+                source = await _hold_source(c, tenant, source_id)
             written = (await c.execute(q.values(**values))).rowcount > 0
+            if written and source and "fields" in values:
+                await _write_passage_details(c, tenant, source_id, source, item_id=item_id)
             if written and late:
                 await _count_late(c, tenant, item_id, str(values.get("status")))
             return written

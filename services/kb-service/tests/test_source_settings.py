@@ -565,3 +565,68 @@ async def test_a_save_that_arrives_while_passages_are_written_waits_and_reaches_
         event.remove(engine.sync_engine, "before_cursor_execute", arrive)
 
     assert await sensitivity_of(engine, tenant, item) == {"confidential"}
+
+
+def described(tools: FakeTools, metadata: dict[str, dict[str, str]]) -> None:
+    """The app answers each article named with these metadata, read again at every call."""
+    real = tools.call
+
+    async def call(tenant_id: str, team_id: str, tool: str, args: dict[str, Any], *, act: str) -> Answer:
+        got = await real(tenant_id, team_id, tool, args, act=act)
+        if tool == GET and args["id"] in metadata and isinstance(got.output, dict):
+            return replace(got, output={**got.output, "metadata": dict(metadata[args["id"]])})
+        return got
+
+    tools.call = call  # type: ignore[method-assign]
+
+
+async def details_of(engine: AsyncEngine, tenant: str, item_id: str, *keys: str) -> set[tuple[str, ...]]:
+    with acting_as(DEV_TEAM):
+        found = await KnowledgeStore(engine).chunks(tenant, item_id)
+    return {tuple(str((p.metadata or {}).get(k)) for k in keys) for p in found}
+
+
+async def mapped_source(client: httpx.AsyncClient, *mapped: tuple[str, str]) -> str:
+    """A synced article source mapping each detail named from a field of the article: its id."""
+    body = {
+        "type": "tool",
+        "name": "Salesforce articles",
+        "sensitivity": "internal",
+        "config": {"plugin": "opsai.salesforce", "source": "articles"},
+        "metadataMapping": [{"key": key, "from": f"field:{field}"} for key, field in mapped],
+    }
+    source_id = data(await client.post("/v1/sources", json=body), 201)["id"]
+    await tool_source.sync(client, source_id)
+    return source_id
+
+
+async def served_again(
+    client: httpx.AsyncClient, tools: FakeTools, engine: AsyncEngine, tenant: str, added: str
+) -> None:
+    """An article is served again with new details and the same text, `added` appended to its markup."""
+    fields = {"ka2": {"Classification": "internal", "Region": "east"}}
+    described(tools, fields)
+    source_id = await mapped_source(client, ("sensitivity", "Classification"), ("region", "Region"))
+    item = (await tool_source.items(client, source_id))["Report a lost card"]["id"]
+    assert await details_of(engine, tenant, item, "sensitivity", "region") == {("internal", "east")}
+
+    fields["ka2"] = {"Classification": "restricted"}
+    tools.articles["ka2"]["updated_at"] = "2026-10-09T09:00:00Z"
+    tools.articles["ka2"]["body"] += added
+    await tool_source.sync(client, source_id)
+
+    assert await details_of(engine, tenant, item, "sensitivity", "region") == {("restricted", "None")}
+
+    fields["ka2"] = {}
+    tools.articles["ka2"]["updated_at"] = "2026-10-10T09:00:00Z"
+    tools.articles["ka2"]["body"] += added
+    await tool_source.sync(client, source_id)
+
+    # With no details left, the source's own apply.
+    assert await details_of(engine, tenant, item, "sensitivity", "region") == {("internal", "None")}
+
+
+async def test_new_details_with_the_same_file_reach_the_passages(
+    tool_client: httpx.AsyncClient, tools: FakeTools, engine: AsyncEngine, tenant: str
+) -> None:
+    await served_again(tool_client, tools, engine, tenant, "")
