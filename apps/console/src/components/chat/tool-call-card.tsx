@@ -3,8 +3,12 @@
 import Link from 'next/link';
 
 import { ChatToolCall, type ChatToolState } from '@/components/shared/chat-blocks';
+import { RunStatus } from '@/components/workflows/run-journal/run-status';
 import { useChatAgents } from '@/hooks/chat-queries';
+import { useChatRun } from '@/hooks/engine-queries';
+import { startedRun, type StartedRun } from '@/lib/chat-run';
 import { ms } from '@/lib/format';
+import { shown } from '@/lib/masked-values';
 import type { ToolCall } from '@/lib/types/chat';
 
 const SPECIALIST_PREFIX = 'agent__';
@@ -14,16 +18,41 @@ const INTERNAL_SERVERS = new Set(['workflows', 'Workflows', 'ops', 'kernel']);
 
 const stateOf = (call: ToolCall): ChatToolState => (call.status === 'running' ? 'running' : call.status === 'failed' ? 'failed' : call.status === 'waiting' ? 'gated' : 'success');
 
-/** A v2 workflow tool answers with the run it started; v1 answers with a thread and has no run page. */
-const runIdOf = (call: ToolCall): string | null => {
-  if (call.server !== 'workflows' || typeof call.output !== 'object' || call.output === null) return null;
-  const runId = (call.output as { runId?: unknown }).runId;
-  return typeof runId === 'string' && runId ? runId : null;
-};
-
 /** One tool call: collapsed to its name and state, open to show where it ran, its input and its output. */
 export function ToolCallCard({ call }: { call: ToolCall }) {
-  const runId = runIdOf(call);
+  const run = startedRun(call);
+  return run ? <RunCallCard call={call} run={run} /> : <PlainCallCard call={call} />;
+}
+
+/** A call that started a workflow run: the run's own state, read with the person's rights and followed to its end. */
+function RunCallCard({ call, run }: { call: ToolCall; run: StartedRun }) {
+  const now = useChatRun(run);
+  return (
+    <ChatToolCall
+      name={call.label ?? call.name}
+      state={now.state}
+      input={call.input}
+      // What the call recorded is drawn only while it is still how the run ended.
+      output={now.recordedHolds ? call.output : undefined}
+      badge={<RunStatus status={now.tone} label={now.label} testId="chat-run-status" />}
+      summary={
+        <span data-testid="chat-run-state">
+          {[shown(now.text), now.note, now.stopped && 'Reload the page to check it again.'].filter(Boolean).join(' ')}
+          {now.openRun && (
+            <>
+              {' · '}
+              <Link href={`/build/runs/${encodeURIComponent(run.runId)}`} className="underline-offset-4 hover:underline">
+                Open run
+              </Link>
+            </>
+          )}
+        </span>
+      }
+    />
+  );
+}
+
+function PlainCallCard({ call }: { call: ToolCall }) {
   const specialist = call.name.startsWith(SPECIALIST_PREFIX);
   // A specialist call is named for the agent asked; the reply carries its name, the chat agents list covers the
   // call while it runs.
@@ -39,14 +68,6 @@ export function ToolCallCard({ call }: { call: ToolCall }) {
       {app}
       {call.status === 'success' && `${app ? ' · ' : ''}${ms(call.durationMs)}`}
       {call.status === 'waiting' && call.gated && ` · Waiting for ${call.gated.reviewers} to approve it at ${call.gated.gate}. Nothing changes in ${app ?? 'the app'} until then.`}
-      {runId && (
-        <>
-          {' · '}
-          <Link href={`/build/runs/${encodeURIComponent(runId)}`} className="underline-offset-4 hover:underline">
-            Open run
-          </Link>
-        </>
-      )}
     </>
   );
   const named = call.label ?? call.name;

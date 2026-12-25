@@ -1,5 +1,6 @@
 'use client';
 
+import * as React from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { usePagedQuery } from '@/hooks/paged-query';
@@ -9,6 +10,7 @@ import type { OpsAI } from '@chanl-ai/ops-ai';
 import type { BulkResult } from '@/lib/types/domain';
 import type { DefinitionView, DiffSide, EngineDefinition, EngineRunInput, EngineRunsParams, OptionSource, StartWorkflowInput, WorkingCopySaved } from '@/lib/types/engine';
 import type { SaveBase } from '@/lib/save-base';
+import { chatRunView, FOLLOW_MS, readAgainIn, type ChatRunView, type StartedRun } from '@/lib/chat-run';
 import { useTeamQuery } from './team-query';
 
 const ek = {
@@ -223,6 +225,24 @@ export const useEngineRun = (runId: string) =>
     // A run page left open in another tab still moves to the run's end, so it never shows Running after it finished.
     refetchIntervalInBackground: true,
   });
+
+/**
+ * A run a chat call started, as its card draws it. A conversation can stay open for days with many such cards, so unlike
+ * the run page this reads only while the tab is in view, less often over time, and stops after `FOLLOW_MS`; coming back
+ * to the tab still reads it once. `stopped` says the state on screen is no longer followed.
+ */
+export function useChatRun({ runId, recorded }: StartedRun): ChatRunView & { stopped: boolean } {
+  const [openedAt] = React.useState(() => Date.now());
+  const q = useTeamQuery({
+    queryKey: ek.run(runId),
+    queryFn: () => api.engine.run(runId),
+    refetchInterval: ({ state }) => readAgainIn(chatRunView(recorded, state).pollMs, Date.now() - openedAt),
+  });
+  const view = chatRunView(recorded, q);
+  // Each read, failed or not, draws the card again, so the last one finds the time is up.
+  const readAt = Math.max(q.dataUpdatedAt, q.errorUpdatedAt);
+  return { ...view, stopped: !!view.pollMs && readAt - openedAt >= FOLLOW_MS };
+}
 
 /** Deletes v2 drafts one by one; a workflow that has run comes back as skipped with the server's reason. */
 export function useDeleteDefinitions() {
