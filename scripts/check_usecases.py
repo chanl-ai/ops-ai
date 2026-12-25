@@ -214,6 +214,10 @@ def page_paths(root: Path) -> list[Path]:
     return out
 
 
+# The line packages/usecase-runner/src/scaffold.ts writes into a new script, which fails until the steps are written.
+SCAFFOLD_STUB = re.compile(r"""check\(\s*["']1 script written["'],\s*False\b""")
+
+
 def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -> tuple[list[Finding], dict[str, int]]:
     found: list[Finding] = []
     stats = {"pages": 0, "legacy_pages": 0, "scripts": 0}
@@ -356,6 +360,10 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
         rel = script.relative_to(root).as_posix()
         if res is None:
             found.append(Finding("check", rel, "does not parse"))
+        elif SCAFFOLD_STUB.search(text):
+            found.append(
+                Finding("check", rel, "still the stub `make usecase-new` wrote: the script has no steps (TS5)")
+            )
         elif not any(res):
             found.append(Finding("check", rel, "no check that can fail (none, `True`, or only a status 200)"))
         else:

@@ -4,11 +4,15 @@
 Each name is run as `make checks STAGED=1` on the files changed since BASE (committed, uncommitted and untracked),
 so make/checks.mk alone decides whether a change can affect it. JOBS of them run side by side (default 3: the Mac is
 shared). The generated pages are rewritten first; one that changed stops the push until it is committed.
+
+Two warnings change no exit status: files BASE and HEAD both changed that no longer merge (DL2), and files that were
+checked here but are not in a commit, so CI will not see them as they are.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -38,6 +42,7 @@ NAMES = [
     "list-routes",
     "api-changes-gap",
     "changelog-entries",
+    "pr-flow-tests",
     "typecheck-packages",
     *(f"typecheck-{s}-service" for s in SERVICES),
 ]
@@ -52,6 +57,27 @@ def changed(base: str) -> list[str]:
     names = git("diff", "--name-only", "--no-renames", since).split("\n")
     names += git("ls-files", "--others", "--exclude-standard").split("\n")
     return sorted({n for n in names if n})
+
+
+def uncommitted() -> list[str]:
+    names = git("diff", "--name-only", "--no-renames", "HEAD").split("\n")
+    names += git("ls-files", "--others", "--exclude-standard").split("\n")
+    return sorted({n for n in names if n})
+
+
+def conflicts(base: str) -> list[str]:
+    """The files a merge of `base` into HEAD would leave conflicted. The old three-tree form of merge-tree, which the
+    oldest git in use has; it prints each file's three versions, then a diff that holds the conflict markers."""
+    since = git("merge-base", base, "HEAD").strip()
+    found: list[str] = []
+    name = ""
+    for line in git("merge-tree", since, "HEAD", base).split("\n"):
+        entry = re.match(r"  (?:base|our|their|result) +\d{6} [0-9a-f]+ (.+)", line)
+        if entry:
+            name = entry[1]
+        elif line.startswith("+<<<<<<< ") and name not in found:
+            found.append(name)
+    return found
 
 
 def check(name: str, staged: str, *extra: str) -> tuple[str, int, str]:
@@ -74,7 +100,8 @@ def lint(files: list[str]) -> tuple[str, int, str]:
     ]
     return (
         "python-lint",
-        max(r.returncode for r in runs),
+        # Any failure: a killed ruff returns a negative code, which max() would rank below the other run's 0.
+        int(any(r.returncode for r in runs)),
         "== python-lint\n" + "".join(r.stdout + r.stderr for r in runs),
     )
 
@@ -104,6 +131,10 @@ def main() -> int:
         print(f"checks-push: these were regenerated or left uncommitted; commit these files:\n{stale}")
     if failed:
         print(f"checks-push: failed: {', '.join(name for name, _ in failed)}")
+    if unmerged := conflicts(base):
+        print(f"checks-push: warning: this branch conflicts with {base}: {', '.join(unmerged)}; merge it before review")
+    if dirty := uncommitted():
+        print(f"checks-push: warning: checked but uncommitted, so CI will not see it: {', '.join(dirty)}")
     return 1 if failed or stale else 0
 
 
