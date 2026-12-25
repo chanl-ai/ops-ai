@@ -16,6 +16,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, TypedDict
 
+from pydantic import JsonValue
+
 from .query_steps import RerankTrace, RewriteTrace
 from .store.fulltext import KeywordHit
 from .store.vectors import MeaningHit
@@ -86,7 +88,7 @@ class Scope:
         )
 
     def reads(
-        self, source_id: str, collection: str, tags: Sequence[str], pieces: Sequence[Mapping[str, object]]
+        self, source_id: str, collection: str, tags: Sequence[str], pieces: Sequence[Mapping[str, JsonValue]]
     ) -> bool:
         """Whether a search of the base may return a document, for the pages: the terms `fulltext.scope_sql` puts in
         SQL. `pieces` is the metadata of each live piece, read only when the scope has conditions."""
@@ -104,7 +106,7 @@ class Scope:
         return any(quantifier(_holds(piece.get(k), op, v) for k, op, v in self.conditions) for piece in pieces)
 
 
-def _holds(value: object, op: str, wanted: str) -> bool:
+def _holds(value: JsonValue, op: str, wanted: str) -> bool:
     """One metadata condition on a piece's value, as `fulltext._condition` compares it: as text, absent as NULL."""
     text = value if isinstance(value, str) or value is None else json.dumps(value, ensure_ascii=False)
     if op == "is_not":
