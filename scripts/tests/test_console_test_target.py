@@ -48,9 +48,13 @@ def test_the_named_file_runs_and_its_red_fails_the_target(tmp_path: Path, file: 
     assert red.returncode != 0 and "planted red" in red.stdout, red.stdout + red.stderr
 
 
-@pytest.mark.parametrize("file", ["", "apps/console/src/lib/gone.test.ts", "apps/console/src/lib/a.ts"])
-def test_no_file_a_missing_one_or_a_source_file_is_refused(tmp_path: Path, file: str) -> None:
+REFUSED = ["", "apps/console/src/lib/gone.test.ts", "apps/console/src/lib/a.ts", "apps/console/../../out.test.ts"]
+
+
+@pytest.mark.parametrize("file", REFUSED)
+def test_no_file_a_missing_one_a_source_file_or_a_path_out_of_the_apps_is_refused(tmp_path: Path, file: str) -> None:
     tree = make_tree(tmp_path)
     plant(tree, "apps/console/src/lib/a.ts", fails=False)
+    plant(tree, "out.test.ts", fails=False)
     done = console_test(tree, file)
     assert done.returncode != 0 and "make console-test: FILE=" in done.stdout, done.stdout + done.stderr
