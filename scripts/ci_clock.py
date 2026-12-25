@@ -7,7 +7,8 @@
   ci_clock.py report --result R ci.yml's develop-report: prints the merges since the last green full run and the failed
                                 jobs, and keeps the one issue `develop is red`.
   ci_clock.py start             `make ci-full-run`: re-runs the newest develop commit's push run, which makes it the
-                                full one, when that commit has none and one is owed. For the hours nothing merges.
+                                full one, when that commit has none and one is owed, or when its full run is red and
+                                started over FULL_EVERY ago. For the hours nothing merges.
 
 A full run is a ci.yml push run on develop whose job `full-run` ran (release.py asks the same); a run from before that
 job, which has none, was full. Its verdict is that run's `ci-ok`, of its latest attempt, so re-running a failed job
@@ -120,29 +121,30 @@ def report(read: Read, current: int, result: str, merges: Callable[[str], list[s
     return "\n".join(lines)
 
 
-def track(
-    read: Read, issues: Issues, current: int, result: str, *, attempt: int, merges: Callable[[str], list[str]]
-) -> str:
-    """The report of full run `current`, and its one issue: opened for a red that stays (this run's re-run, or the full
-    run before it, was red too: queue-retry re-runs a first failure), commented on while open, closed by a green run.
-    A run whose jobs cannot be read opens it with what is known."""
+def track(read: Read, issues: Issues, current: int, result: str, merges: Callable[[str], list[str]]) -> str:
+    """The report of full run `current`, and its one issue: opened by any red with none open (nothing re-runs a red
+    develop run by itself: GitHub runs main's copy of queue-retry.yml, which starts for the merge queue only),
+    commented on while open, closed by a green run unless a newer commit's full run is red. A run whose jobs cannot be
+    read opens it with what is known, and closes nothing."""
     try:
         text = report(read, current, result, merges)
-        before = next(full_runs(read, read(RUNS)["workflow_runs"], current), None)
-        red_before = before is not None and before[1] == "red"
+        runs: list[dict[str, Any]] = read(RUNS)["workflow_runs"]
+        made = next((r["created_at"] for r in runs if r["id"] == current), "")
+        newer = full_runs(read, [r for r in runs if r["created_at"] > made], current)
+        red_since = next((verdict for _, verdict in newer if verdict != "going"), "") == "red"
     except UNREAD as error:
         url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{REPO}/actions/runs/{current}"
         text = f"Full run of develop: {result}. Its jobs and merges could not be read ({error}). See {url}"
-        red_before = True
+        red_since = True
     # The repository is public: only an issue the workflow's own account opened is this one.
     mine = ["--state", "open", "--author", "app/github-actions", "--search", f'in:title "{TITLE}"']
     number = issues(["issue", "list", *mine, "--json", "number", "--jq", ".[0].number // empty"])
-    if result == "success":
+    if result == "success" and not red_since:
         if number:
             issues(["issue", "close", number, "--comment", text])
     elif number:
         issues(["issue", "comment", number, "--body", text])
-    elif attempt > 1 or red_before:
+    elif result != "success":
         issues(["issue", "create", "--title", TITLE, "--body", text])
     return text
 
@@ -156,11 +158,15 @@ def start(read: Read, rerun: Callable[[int], None], now: datetime) -> tuple[int,
             return 0, f"nothing started: {tip[:8]} has no push run yet"
         if run["status"] != "completed":
             return 0, f"nothing started: a run of {tip[:8]} is going already"
-        if was_full(jobs_of(read, run["id"]), finished=True):
-            return 0, f"nothing started: {tip[:8]} has had its full run"
-        owed, why = due(read, current=run["id"], attempt=1, now=now)
-        if not owed:
-            return 0, f"nothing started: {why}"
+        jobs = jobs_of(read, run["id"])
+        if not was_full(jobs, finished=True):
+            owed, why = due(read, current=run["id"], attempt=1, now=now)
+            if not owed:
+                return 0, f"nothing started: {why}"
+        elif jobs.get("ci-ok") == "success" or now - started(run) < FULL_EVERY:
+            return 0, f"nothing started: {tip[:8]} has had its full run (a red one runs again after {FULL_EVERY})"
+        else:
+            why = "its full run is red"
         rerun(run["id"])
     except UNREAD as error:
         if "already running" in str(error):
@@ -187,8 +193,7 @@ def main() -> int:
         print("true" if owed else "false")
         return 0
     if args.command == "report":
-        attempt = int(os.environ.get("GITHUB_RUN_ATTEMPT") or 1)
-        print(track(gh, gh_cli, current, args.result, attempt=attempt, merges=merged_since))
+        print(track(gh, gh_cli, current, args.result, merges=merged_since))
         return 0
     code, said = start(gh, gh_rerun, now)
     print(said)

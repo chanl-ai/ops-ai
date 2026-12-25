@@ -176,7 +176,7 @@ def develop_report(
         return open_issue if args[1] == "list" else ""
 
     read = read or api((99, 0, RED if result != "success" else GREEN), *runs)
-    text = ci_clock.track(read, issues, current=99, result=result, attempt=attempt, merges=lambda since: ["- m1"])
+    text = ci_clock.track(read, issues, current=99, result=result, merges=lambda since: ["- m1"])
     return text, asked
 
 
