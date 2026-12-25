@@ -1,15 +1,18 @@
 """test-impacted picks by failure mode: a one-file change runs the whole suite; a changed file's importer is missed; a
 test beside a console file is missed; a build-file change is guessed at; a nothing-to-run pick reads as a failure; the
-service Makefile ignores T, which is what made `make test PKG= T=` run everything."""
+service Makefile ignores T, which is what made `make test PKG= T=` run everything; a service's many picked files run
+on one worker; a merge of develop into the branch, or a pull request's merge checkout, counts what develop brought as
+the change and picks nearly every suite; a file the pick cannot place runs nothing."""
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from impacted_tests import commands, pick, python_tests  # pyright: ignore[reportMissingImports]
+from impacted_tests import changed_files, commands, pick, python_tests  # pyright: ignore[reportMissingImports]
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -66,3 +69,76 @@ def test_the_make_target_prints_the_pick_and_the_reason() -> None:
         check=True,
     ).stdout
     assert "pick scripts/tests/test_dependants.py" in out and "tests scripts/dependants.py" in out
+
+
+def test_several_picked_files_of_a_service_ask_for_that_many_workers_and_a_package_never_does() -> None:
+    picked = ["services/kb-service/tests/test_a.py", "services/kb-service/tests/test_b.py"]
+    picked += ["packages/ops_store/tests/test_a.py", "packages/ops_store/tests/test_b.py"]
+    by_member = {cmd[3]: cmd for cmd, _ in commands({t: ["x"] for t in picked}, [])}
+    assert by_member["PKG=services/kb-service"][4:] == ["T=tests/test_a.py tests/test_b.py", "PAR_AUTO=2"]
+    assert by_member["PKG=packages/ops_store"][4:] == ["T=tests/test_a.py tests/test_b.py"]
+
+
+# A throwaway repository: no hooks, no global or system settings, and none of the caller's GIT_ variables (a commit
+# hook that runs this file sets GIT_DIR and GIT_INDEX_FILE to the real repository's).
+GIT_ENV = {
+    **{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+    "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_NOSYSTEM": "1",
+}
+GIT_OPTIONS = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null")
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", *GIT_OPTIONS, *args], cwd=repo, env=GIT_ENV, capture_output=True, text=True, check=True)
+
+
+def commit(repo: Path, *files: str) -> None:
+    for f in files:
+        (repo / f).write_text(f"{f}\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", " ".join(files))
+
+
+def branched_repo(tmp_path: Path) -> Path:
+    """develop with one file, `feature` cut from it with one file of its own, then develop three files further on;
+    `develop-then` stays where the branch was cut. Left on `feature`."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "develop")
+    commit(repo, "base.py")
+    git(repo, "branch", "develop-then")
+    git(repo, "checkout", "-q", "-b", "feature")
+    commit(repo, "own.py")
+    git(repo, "checkout", "-q", "develop")
+    commit(repo, "theirs_a.py")
+    commit(repo, "theirs_b.py", "theirs_c.py")
+    git(repo, "checkout", "-q", "feature")
+    return repo
+
+
+def test_develop_merged_into_a_branch_adds_nothing_to_the_branchs_changed_files(tmp_path: Path) -> None:
+    repo = branched_repo(tmp_path)
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge develop", "develop")
+    assert changed_files("develop", root=repo) == ["own.py"]
+
+
+def test_a_pull_requests_merge_checkout_changes_only_the_branchs_files_even_with_no_base_ref(tmp_path: Path) -> None:
+    repo = branched_repo(tmp_path)
+    git(repo, "checkout", "-q", "--detach", "develop")
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge feature", "feature")
+    assert changed_files("develop", root=repo) == ["own.py"]
+    assert changed_files("origin/develop", root=repo) == ["own.py"], "a base this repository does not have"
+
+
+def test_a_branchs_commit_its_uncommitted_edit_and_its_untracked_file_are_all_changed_files(tmp_path: Path) -> None:
+    repo = branched_repo(tmp_path)
+    (repo / "base.py").write_text("edited, not committed\n")
+    (repo / "untracked.py").write_text("new\n")
+    assert changed_files("develop", root=repo) == ["base.py", "own.py", "untracked.py"]
+
+
+def test_a_file_the_pick_cannot_place_picks_every_python_test_and_says_it_is_unsure() -> None:
+    py, _, notes = pick(["tools/unknown.bin"])
+    assert sorted(py) == python_tests()
+    assert [n for n in notes if n.startswith("unsure: tools/unknown.bin ")]
