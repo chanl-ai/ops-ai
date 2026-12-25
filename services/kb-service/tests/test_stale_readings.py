@@ -1,5 +1,6 @@
 """Readings an older reader kept, by failure mode: a file added while documents-service is out of reach indexed from
-the older reading once it answers, so a source that cleans pages loses the page's text."""
+the older reading once it answers, so a source that cleans pages loses the page's text; and a file whose new reading
+failed indexed from the older one the document view still shows."""
 
 from __future__ import annotations
 
@@ -55,10 +56,14 @@ class KeptByOlderReader(LocalReadings):
     def __init__(self, intake: KnowledgeFiles) -> None:
         super().__init__(intake)
         self.older: dict[str, dict[str, Any]] = {}
+        # Where today's reading of a file stands, when it was asked for and is not done.
+        self.again: dict[str, dict[str, Any]] = {}
 
     async def reading_now(
         self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None
     ) -> dict[str, Any]:
+        if not self.down and file_id in self.again:
+            return {**self.older[file_id], "fileId": file_id, "readAgain": self.again[file_id]}
         if not self.down and (file_id, ocr) not in self.kept and file_id in self.older:
             return {**self.older[file_id], "fileId": file_id, "readAgain": {"status": "none"}}
         return await super().reading_now(tenant, team, file_id, ocr=ocr, pictures=pictures)
@@ -87,3 +92,32 @@ async def test_a_file_added_while_readings_are_out_of_reach_is_read_by_todays_re
         passages = data(await client.post("/v1/knowledge-bases/search", json=body))["passages"]
     assert readings.asks == [stored.file_id], "the schedule indexed the older reading and asked for no new one"
     assert any("4.4 percent" in p["text"] for p in passages), [p["text"] for p in passages]
+
+
+async def test_a_new_reading_that_failed_is_not_replaced_by_the_older_one(
+    engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    """The file's new reading was queued and then failed. documents-service still shows the older reading, for the
+    document view; the schedule reads the failure and indexes nothing of the older text."""
+    intake = KnowledgeFiles(tmp_path)
+    readings = KeptByOlderReader(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        kb = data(await client.post("/v1/knowledge-bases", json={"name": "Savings", "owner": OWNER}), 201)
+        src = await source_in(client, [kb["id"]], "Rates pages")
+        stored = await intake.put("t", DEV_TEAM, RATES, name="rates.html", mime="text/html", actor="james")
+        readings.older[stored.file_id] = read_before()
+        readings.pending[stored.file_id] = 1
+        data(await client.post(f"/v1/sources/{src['id']}/files", json={"fileIds": [stored.file_id]}))
+        run = await sync_run(client, src["id"])
+        assert run["counts"]["reading"] == 1, run
+        failure = {"code": "unreadable_file", "message": "rates.html could not be read."}
+        readings.again[stored.file_id] = {"status": "failed", "error": failure}
+        service = KnowledgeService(
+            KnowledgeStore(engine), intake, HybridRetriever(engine), StaticAgents(), readings=readings
+        )
+        await finish_readings(service)
+        [item] = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
+        body = {"kbIds": [kb["id"]], "question": "when does the Quay Street branch reopen"}
+        passages = data(await client.post("/v1/knowledge-bases/search", json=body))["passages"]
+    assert item["status"] == "failed", item
+    assert not any("Quay Street" in p["text"] for p in passages), [p["text"] for p in passages]
