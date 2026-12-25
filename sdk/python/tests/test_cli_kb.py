@@ -495,3 +495,84 @@ def test_every_kb_command_the_guide_shows_parses(capsys: pytest.CaptureFixture[s
             why = capsys.readouterr().err.strip().splitlines()
             refused.append(f"{where} -> {why[-1] if why else 'refused'}")
     assert refused == [], "\n".join(["the guide shows commands that do not parse:", *refused])
+
+
+# Folders
+
+PUT = "https://ops.test/put/"
+
+
+class _Service:
+    """What the files and knowledge services receive from one add: each upload's ticket and bytes by file id, and the
+    body that adds the files to the base."""
+
+    def __init__(self) -> None:
+        self.tickets: dict[str, dict[str, Any]] = {}
+        self.stored: dict[str, bytes] = {}
+        self.added: list[dict[str, Any]] = []
+        self.reply: dict[str, Any] = {}
+
+    def answer(self, r: httpx.Request) -> httpx.Response:
+        if str(r.url).startswith(PUT):
+            self.stored[r.url.path.rsplit("/", 1)[-1]] = r.content
+            return httpx.Response(200)
+        if r.url.path.endswith("/uploads"):
+            file_id = f"fil_{len(self.tickets) + 1}"
+            self.tickets[file_id] = json.loads(r.content)
+            return _ok({"fileId": file_id, "uploadUrl": f"{PUT}{file_id}"}, 201)
+        if r.url.path.endswith("/complete"):
+            return _ok({"file": {"id": r.url.path.split("/")[-2]}})
+        self.added.append(json.loads(r.content))
+        self.reply = {"sourceId": "src_1", "files": [{"fileId": i} for i in self.added[-1].get("fileIds", [])]}
+        return _ok(self.reply)
+
+    def kept(self) -> dict[str, bytes]:
+        """The bytes stored under each name the base was asked to keep."""
+        names: dict[str, str] = {}
+        for body in self.added:
+            names.update(body.get("names") or {})
+        return {name: self.stored.get(file_id, b"") for file_id, name in names.items()}
+
+
+def _serve(monkeypatch: pytest.MonkeyPatch) -> _Service:
+    monkeypatch.delenv("OPS_TEST_DATA", raising=False)
+    service = _Service()
+    _use(monkeypatch, _client([], service.answer))
+    return service
+
+
+def test_a_link_out_of_the_folder_is_not_sent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A folder add stands for the files in that folder. A link in it that points at a file beside the folder, or at a
+    # directory elsewhere, would send what the person never named; a link back into the folder would send a file twice.
+    handbook = tmp_path / "handbook"
+    (handbook / "leases").mkdir(parents=True)
+    (handbook / "rota.md").write_text("The clinic's night rota changes on the first Monday.")
+    (handbook / "leases" / "unit-4.md").write_text("The lease on unit 4 runs to March.")
+    (tmp_path / "wages.md").write_text("Depot wages, not for the handbook.")
+    (tmp_path / "vault").mkdir()
+    (tmp_path / "vault" / "alarm-codes.md").write_text("The depot's alarm code is 4471.")
+    try:
+        (handbook / "outside.md").symlink_to(tmp_path / "wages.md")
+        (handbook / "shared").symlink_to(tmp_path / "vault", target_is_directory=True)
+        (handbook / "again").symlink_to(handbook / "leases", target_is_directory=True)
+    except OSError as e:
+        pytest.skip(f"links cannot be made here: {e}")
+    service = _serve(monkeypatch)
+
+    code = _run("add-file", "kb_1", str(handbook), "--json")
+
+    out, err = capsys.readouterr()
+    inside = {
+        "handbook/rota.md": b"The clinic's night rota changes on the first Monday.",
+        "handbook/leases/unit-4.md": b"The lease on unit 4 runs to March.",
+    }
+    assert sorted(t["name"] for t in service.tickets.values()) == ["rota.md", "unit-4.md"], "the files uploaded"
+    assert service.kept() == inside, "the names kept, each with the bytes stored under it"
+    assert sorted(service.stored.values()) == sorted(inside.values()), "the bytes uploaded"
+    assert code == 0, err
+    skipped = [line for line in err.splitlines() if "outside_folder" in line]
+    for link in ("handbook/outside.md", "handbook/shared"):
+        assert any(link in line for line in skipped), f"{link} was left out without a line saying so: {err!r}"
+    assert json.loads(out) == service.reply, "with --json, stdout is the service's reply and nothing else"
