@@ -83,6 +83,8 @@ class Server {
   follows: { run: string; after: number }[] = [];
   /** Every new connection to a run fails, as with the network gone. */
   unreachable = false;
+  /** What a request to stop a run is answered with: 200, or a refusal's status. */
+  cancel = 200;
   private log = new Map<string, { seq: number; frame: Frame }[]>();
   private open: Open[] = [];
   // Seqs rise across the whole conversation and skip numbers: a run's other events are rows of the same log.
@@ -142,6 +144,10 @@ class Server {
       this.follows.push({ run: events[1]!, after });
       if (this.unreachable) throw new TypeError('fetch failed');
       return this.stream(events[1]!, after, init?.signal);
+    }
+    if (method === 'POST' && /^\/v1\/threads\/th_1\/runs\/run_\w+\/cancel$/.test(url.pathname)) {
+      if (this.cancel === 200) return Response.json({ success: true, data: {} });
+      return Response.json({ success: false, error: { code: this.cancel === 409 ? 'run_finished' : 'internal', message: 'The run was not stopped.' } }, { status: this.cancel });
     }
     if (method === 'POST' && url.pathname === '/v1/threads/th_1/runs/stream') return this.stream('a', 0, init?.signal);
     if (method === 'GET' && url.pathname === '/v1/threads/th_1') {
@@ -362,4 +368,85 @@ test('a connection that keeps dropping is tried three times, then the stored tex
   // An error that says nothing about retrying is judged by its code, which can offer Retry.
   assert.ok(!shown.canRetry && (!shown.error || shown.errorRetryable === false), 'nothing was typed here, so nothing is offered to run again');
   neverWrong(page);
+});
+
+const { toast } = await import('sonner');
+const SENT = 'And for a business account?';
+const cancelOf = (run: string) => `POST /v1/threads/th_1/runs/run_${run}/cancel`;
+/** Stop, as the composer's button presses it. */
+const pressStop = (p: Page) => (p.chat as unknown as { stop: (threadId: string) => void }).stop('th_1');
+
+/** Sends a message from a page that follows a running reply, and checks the sent turn stays once the follow has ended. */
+async function sendOver(page: Page, server: Server, when: string) {
+  const from = page.drawn.length;
+  page.chat.send('th_1', { content: SENT });
+  await until(() => server.posts.length === 1, 'the message is sent');
+  await pass(500);
+  const since = page.drawn.slice(from);
+  assert.ok(since.every((shown) => !!shown.live?.userMessage), `the sent message's turn was wiped by the reply followed before it (${when})`);
+  assert.equal(since[0]?.live?.userMessage?.content, SENT, 'the sent message is shown as it is sent');
+  assert.ok(page.now().live?.streaming && page.now().live?.userMessage, 'the sent turn is still the one shown');
+}
+
+test('a message sent while a rejoined reply runs keeps its own turn when the rejoin ends', async () => {
+  const streaming = new Server();
+  partWay(streaming);
+  await sendOver(await rejoin(streaming), streaming, 'while its stream was open');
+
+  // The same while the follow waits to connect again after a drop.
+  const waiting = new Server();
+  partWay(waiting);
+  const page = await rejoin(waiting);
+  waiting.unreachable = true;
+  waiting.drop();
+  await pass(200);
+  await sendOver(page, waiting, 'while it waited to connect again');
+});
+
+test('a stop pressed on a rejoined reply also stops the run that takes the reply over', async () => {
+  const server = new Server();
+  partWay(server);
+  const page = await rejoin(server);
+  pressStop(page);
+  await until(() => server.posts.includes(cancelOf('a')), 'the run being followed is asked to stop');
+  // That run dies before it stops and another process takes the reply over under a new run.
+  server.messages = [QUESTION, reply('a', PARTS.slice(0, 2).join(''), { stopped: true }), reply('b', '', { running: true })];
+  server.write('b', start('b'), ...text(PARTS[0]!));
+  server.close();
+  await until(() => server.follows.some((f) => f.run === 'b'), 'the page follows the run that took over');
+  await pass(500);
+  assert.deepEqual(server.posts, [cancelOf('a'), cancelOf('b')], 'the run that took the reply over goes on though Stop was pressed');
+});
+
+test('a stop that fails is told to the person, and a stop of a run that already ended is not', async (t) => {
+  const told = t.mock.method(toast, 'error', () => 0);
+  const failing = new Server();
+  failing.cancel = 500;
+  partWay(failing);
+  pressStop(await rejoin(failing));
+  await until(() => failing.posts.includes(cancelOf('a')), 'the run is asked to stop');
+  await pass(500);
+  assert.equal(told.mock.callCount(), 1, 'a stop the server failed is not told to the person');
+  assert.match(String(told.mock.calls[0]!.arguments[0]), /\S/, 'the toast says something');
+
+  told.mock.resetCalls();
+  const ended = new Server();
+  ended.cancel = 409;
+  partWay(ended);
+  pressStop(await rejoin(ended));
+  await until(() => ended.posts.includes(cancelOf('a')), 'the run is asked to stop');
+  await pass(500);
+  assert.equal(told.mock.callCount(), 0, 'a run that had already ended is reported as a failed stop');
+});
+
+test('a rejoined reply a stop was already asked for shows as stopping and is not asked again', async () => {
+  const server = new Server();
+  server.write('a', start('a'), ...text(...PARTS.slice(0, 2)));
+  server.messages = [QUESTION, reply('a', PARTS.slice(0, 2).join(''), { running: true, stopping: true })];
+  const page = await rejoin(server);
+  assert.equal(page.now().live?.stopping, true, 'the page does not say the reply is stopping');
+  // Stop is already under way, so a press asks the server for nothing more.
+  pressStop(page);
+  await pass(500);
+  assert.deepEqual(server.posts, [], 'the page asked again for a stop already asked for');
 });
