@@ -41,9 +41,10 @@ converter-down: ## Stop the converter container of this stack, its relay and its
 	@docker network rm $(CONVERTER_NET) >/dev/null 2>&1 || true
 	@echo "converter down"
 
-# MONO=1 runs the eight Python services and the worker as one process (services/mono), each on its own port with its
-# own settings, in about half the memory: for a small install or a development machine. A stack already running keeps
-# the mode it was started in, so restart, health, logs and down need no MONO=; MONO=0 goes back to a process each.
+# MONO=1 runs seven Python services and the worker as one process (services/mono), each on its own port with its
+# own settings, in less memory: for a small install or a development machine. The runner executes team-written code
+# and stays a process of its own. A stack already running keeps the mode it was started in, so restart, health, logs
+# and down need no MONO=; MONO=0 goes back to a process each.
 STARTED_MONO := $(shell [ -f $(OPS_RUN_DIR)/mono.pid ] && echo 1)
 MONO ?= $(STARTED_MONO)
 export OPS_STACK_MONO := $(if $(filter 1,$(MONO)),1,0)
