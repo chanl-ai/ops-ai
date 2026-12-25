@@ -90,6 +90,7 @@ on its own, and `ops.with_team("team_lending")` returns a client for the same cr
 | `threads` | `list`, `get` (the thread's state), `create`, `inbox(thread_id)` |
 | `teams` | `list` |
 | `runs` | `list`, `get`, `start`, `wait`, `stream`, `cancel`, `retry` (a stuck run, from its last step), `redrive` (a failed or stuck run, from its failed step; it raises `TypeError` today, so call `ops.raw.agents.runs_redrive_engine(run_id, {"version": "pinned"})` or `"live"` instead), `bulk(action, **filter)` (redrive or cancel every run a filter matches) |
+| `jobs` | `list(state=, kind=, team=, since=, search=, page=, page_size=)` (one page of background jobs; `team="all"` for every team; `unreachable` names the services that did not answer), `counts`, `get`, `retry`, `cancel`. A retry or cancel is sent once |
 | `tasks` | `list`, `get`, `decide`, `approve(task, decision=, password=)` (a held chat write is the chat's thread id; it asks the approver to confirm first) |
 | `chat` | `agents()`, `start(agent)`, `say(thread, text)` (streams the reply), `get`, `threads`, `remove`: the chat screen's calls |
 | `models` | `aliases()`, `providers()`, `keys()` and the other model-setup calls an account admin uses (the TypeScript SDK has none) |

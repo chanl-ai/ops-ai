@@ -87,6 +87,8 @@ extractions = sa.Table(
     sa.Index("ix_extractions_status", "status"),
     sa.Index("ix_extractions_file", "tenant_id", "file_id"),
     sa.Index("ix_extractions_type_reads", "tenant_id", "team", "type_id", "status", "finished_at"),
+    # The jobs list's order within a team (store/jobs_page.py).
+    sa.Index("ix_extractions_team_asked", "tenant_id", "team", "asked_at", "id"),
     info={**TENANT_SCOPED, **team_owned("team")},
 )
 

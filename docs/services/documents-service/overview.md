@@ -102,6 +102,20 @@ never writes to files-service itself. The event waits 5 seconds before it is due
 extraction marks the waiting one superseded (never sent, never marked sent), so several corrections in a row start one
 Save data run with the final read. Delivered and superseded rows are pruned after 7 days.
 
+## Background jobs
+
+`GET /v1/jobs` (`jobs_routes.py`, `store/jobs_page.py`) lists the acting team's readings, extractions and packet splits
+in the record every service answers its background jobs in (`ops_service_kit.jobs`), newest first: a waiting or running
+one always, a finished one for 30 days or from `since`. `team=all` needs `activity.view` in every team.
+
+| Rule | Detail |
+|---|---|
+| A message is a fixed sentence for the error's code | The stored error can hold a library's text or a line of the file, so it is never read |
+| A file is named as files-service names it to the person | A file they may not read, or one deleted, reads "File name not available"; `search` asks files-service for the files a name matches |
+| `POST /v1/jobs/{id}/retry` asks for a failed reading again, under the settings it was first asked with | 409 `reading_not_failed` in any other state, 409 `job_not_retryable` for an extraction or a split |
+| `POST /v1/jobs/{id}/cancel` answers 409 `job_not_cancellable` | A reading, an extraction and a split run to their end |
+| A file's kept Markdown is not a job | It is stored as a reading, but nobody asked for it |
+
 ## Splitting a packet into its documents
 
 A file holding several documents (a loan packet of statements, pay stubs and a W-2) is split into segments, each a run

@@ -47,6 +47,7 @@ SCHEDULE_CLOCK = "schedule_clock"  # the schedule clock ticks one tenant's saved
 SCHEDULE_VIEWS = "schedule_views"  # a live-places list shows the schedules of every team its caller may view
 # An agent's helpers list reads each helper in any team; the route shows only those its caller may view.
 HELPER_VIEWS = "helper_views"
+JOBS_EVERY_TEAM = "jobs_every_team"  # the jobs list asked for every team, by a person who reads activity in each
 RUN_RECONCILER = "run_reconciler"  # the run reconciler gives one tenant's run with nothing behind it its state
 TESTS = "tests"  # `tenant_scope`, which tests use to act for a tenant
 ASSISTANT_CATCH_UP = "assistant_catch_up"  # start-up: one tenant's Ops Assistants brought to the declared version
@@ -94,6 +95,7 @@ __all__ = [
     "CLAIM_THREAD",
     "ENGINE_PASS",
     "HELPER_VIEWS",
+    "JOBS_EVERY_TEAM",
     "LOCAL_TENANT",
     "MAIL_LISTENER",
     "MEMORY_RETENTION",

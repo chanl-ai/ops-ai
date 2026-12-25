@@ -296,6 +296,33 @@ class ItemUnit(TypedDict, closed=True):
     text: str
 
 
+class JobCounts(TypedDict, closed=True):
+    byKind: dict[str, int]
+    byState: dict[str, int]
+
+
+class JobError(TypedDict, closed=True):
+    code: str
+    message: str
+
+
+class JobPerson(TypedDict, closed=True):
+    id: str
+    name: str
+
+
+class JobProgress(TypedDict, closed=True):
+    done: int
+    total: int | None
+    unit: str
+
+
+class JobSubject(TypedDict, closed=True):
+    id: str
+    kind: str
+    name: str
+
+
 JsonValue: TypeAlias = Any
 
 
@@ -1175,6 +1202,41 @@ class ItemVersion(TypedDict, closed=True):
     version: str
 
 
+class JobOut(TypedDict, closed=True):
+    attempt: int
+    canCancel: bool
+    canRetry: bool
+    error: JobError | None
+    finishedAt: str | None
+    id: str
+    kind: Literal[
+        "knowledge_sync",
+        "knowledge_rebuild",
+        "document_reading",
+        "document_extraction",
+        "packet_split",
+        "workflow_run",
+        "event_delivery",
+    ]
+    nextTryAt: str | None
+    progress: JobProgress | None
+    queuedAt: str
+    startedAt: str | None
+    startedBy: JobPerson | None
+    state: Literal["waiting", "running", "done", "failed", "stuck", "cancelled"]
+    stateReason: Literal["person", "worker", "next_try"] | None
+    subject: JobSubject
+    teamId: str | None
+    teamName: str | None
+
+
+class JobsPage(TypedDict, closed=True):
+    counts: JobCounts
+    data: list[JobOut]
+    pagination: Pagination
+    unreachable: list[str]
+
+
 class KbAccess(TypedDict, closed=True):
     anyApiKey: bool
     documentPermissions: str
@@ -1544,6 +1606,16 @@ class EnvelopeDocumentList(TypedDict, closed=True):
 
 class EnvelopeItem(TypedDict, closed=True):
     data: Item
+    success: Literal[True]
+
+
+class EnvelopeJobOut(TypedDict, closed=True):
+    data: JobOut
+    success: Literal[True]
+
+
+class EnvelopeJobsPage(TypedDict, closed=True):
+    data: JobsPage
     success: Literal[True]
 
 

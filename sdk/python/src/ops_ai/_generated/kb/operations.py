@@ -199,6 +199,42 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "jobs_cancel": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/jobs/{job_id}/cancel",
+        "pathParams": ["job_id"],
+        "query": [],
+        "stream": False,
+    },
+    "jobs_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/jobs/{job_id}",
+        "pathParams": ["job_id"],
+        "query": [],
+        "stream": False,
+    },
+    "jobs_list": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/jobs",
+        "pathParams": [],
+        "query": ["state", "kind", "team", "since", "search", "page", "pageSize"],
+        "stream": False,
+    },
+    "jobs_retry": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/jobs/{job_id}/retry",
+        "pathParams": ["job_id"],
+        "query": [],
+        "stream": False,
+    },
     "knowledge_bases_add_documents": {
         "body": "json",
         "headers": [],
@@ -711,6 +747,47 @@ class Operations:
         "Verify"
         return self._t.call(SERVICE, OPERATIONS["items_verify"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def jobs_list(
+        self,
+        *,
+        state: list[str] | None = None,
+        kind: list[str] | None = None,
+        team: str | None = None,
+        since: str | None = None,
+        search: str | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+    ) -> JobsPage:
+        "List"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["jobs_list"],
+            {},
+            {
+                "state": state,
+                "kind": kind,
+                "team": team,
+                "since": since,
+                "search": search,
+                "page": page,
+                "pageSize": page_size,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def jobs_get(self, job_id: str) -> JobOut:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["jobs_get"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def jobs_cancel(self, job_id: str) -> JobOut:
+        "Cancel"
+        return self._t.call(SERVICE, OPERATIONS["jobs_cancel"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def jobs_retry(self, job_id: str) -> JobOut:
+        "Retry"
+        return self._t.call(SERVICE, OPERATIONS["jobs_retry"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def knowledge_bases_list(
         self,
         *,
@@ -1205,6 +1282,47 @@ class AsyncOperations:
     async def items_verify(self, item_id: str, body: VerifyIn) -> Item:
         "Verify"
         return await self._t.call(SERVICE, OPERATIONS["items_verify"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def jobs_list(
+        self,
+        *,
+        state: list[str] | None = None,
+        kind: list[str] | None = None,
+        team: str | None = None,
+        since: str | None = None,
+        search: str | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+    ) -> JobsPage:
+        "List"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["jobs_list"],
+            {},
+            {
+                "state": state,
+                "kind": kind,
+                "team": team,
+                "since": since,
+                "search": search,
+                "page": page,
+                "pageSize": page_size,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def jobs_get(self, job_id: str) -> JobOut:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["jobs_get"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def jobs_cancel(self, job_id: str) -> JobOut:
+        "Cancel"
+        return await self._t.call(SERVICE, OPERATIONS["jobs_cancel"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def jobs_retry(self, job_id: str) -> JobOut:
+        "Retry"
+        return await self._t.call(SERVICE, OPERATIONS["jobs_retry"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def knowledge_bases_list(
         self,

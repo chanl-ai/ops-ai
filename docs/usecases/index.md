@@ -409,3 +409,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-kb-3 | kb-service | Clean up a knowledge base's documents | api, cli, ui | `(no doc)` |
 | uc-kb-4 | kb-service | Search several knowledge bases in one call | api, sdk, cli, ui | `(no doc)` |
 | uc-kb-5 | kb-service | Work a knowledge base's unanswered questions | api, sdk, cli, ui | `(no doc)` |
+| uc-1310 | knowledge | See a failed job and try it again from one page | api, sdk, cli, ui | `knowledge/see-a-failed-job-and-try-it-again.md` |

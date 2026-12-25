@@ -48,6 +48,7 @@ import { createReferencesHttp } from './references-http';
 import { createWikiHttp } from './wiki-http';
 import { fetchWithIdentity } from './request-identity';
 import { addSort } from './sort-query';
+import { createJobsHttp } from './jobs-http';
 
 function qs(params: ListParams & { view?: string; group?: string }) {
   const q = new URLSearchParams({ page: String(params.page), pageSize: String(params.pageSize) });
@@ -265,6 +266,7 @@ export function createHttpApi(baseUrl: string): OpsApi {
   const { get, send, download } = createTransport(baseUrl);
 
   return {
+    jobs: createJobsHttp(),
     overview: { get: () => get('/overview') },
     agents: {
       get: (id) => get(`/agents/${id}`),

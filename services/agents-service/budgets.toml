@@ -265,6 +265,13 @@ queries = 1
 ["GET /v1/guardrails/{guardrail_id}"]
 queries = 9
 
+# The counts by status and the page.
+["GET /v1/jobs"]
+queries = 2
+
+["GET /v1/jobs/{job_id}"]
+not_budgeted = "the budget seed names no job id yet; one run is two statements, whatever the team holds"
+
 ["GET /v1/knowledge-usage"]
 queries = 1
 
