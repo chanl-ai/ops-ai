@@ -419,6 +419,8 @@ async function openEditor(t: TestContext) {
     panel: () => one('[data-testid="step-sheet"]', "the step's panel"),
     canvas: () => one('[data-testid="definition-canvas"]', 'the canvas'),
     inputs: () => one('[role="group"][aria-label="Input"]', "the step's inputs"),
+    /** A control of the panel that is no text box and no part of the inputs. */
+    button: () => one('[data-testid="definition-node-all-settings"]', "the panel's All settings button"),
     /** The name in the panel's title: the step it shows. */
     opened: () => one('[data-testid="detail-sheet-title"]', "the panel's title").textContent.trim(),
     /** The steps drawn on the canvas. */
@@ -514,23 +516,24 @@ test('Try again lists the inputs when they arrive and has the focus on the group
 
 test('Backspace with a step open removes the step only when the focus is on its panel or on the canvas', async (t) => {
   const kept: Record<string, boolean> = {};
-  for (const at of ['on the panel', 'on the canvas', 'in the inputs', 'lost to the page']) {
-    const { panel, canvas, inputs, steps, open, close } = await openEditor(t);
+  for (const at of ['on the panel', 'on the canvas', 'in the inputs', 'on a button of the panel', 'lost to the page']) {
+    const { panel, canvas, inputs, button, steps, open, close } = await openEditor(t);
     await open('look_up');
     assert.equal(page.activeElement, panel(), 'an opened step has the focus on its panel');
     await React.act(async () => {
       if (at === 'on the canvas') canvas().focus();
       if (at === 'in the inputs') inputs().focus();
+      if (at === 'on a button of the panel') button().focus();
       if (at === 'lost to the page') page.activeElement.blur();
     });
-    const holds = { 'on the panel': panel(), 'on the canvas': canvas(), 'in the inputs': inputs(), 'lost to the page': page.body }[at];
+    const holds = { 'on the panel': panel(), 'on the canvas': canvas(), 'in the inputs': inputs(), 'on a button of the panel': button(), 'lost to the page': page.body }[at];
     assert.equal(page.activeElement, holds, `the focus is ${at}`);
     assert.deepEqual(steps(), ['look_up', 'write_back']);
     await press('Backspace');
     kept[at] = steps().includes('look_up');
     await close();
   }
-  assert.deepEqual(kept, { 'on the panel': false, 'on the canvas': false, 'in the inputs': true, 'lost to the page': true });
+  assert.deepEqual(kept, { 'on the panel': false, 'on the canvas': false, 'in the inputs': true, 'on a button of the panel': true, 'lost to the page': true });
 });
 
 test('j or an arrow key pressed with the focus on a step\'s inputs leaves the panel on that step', async (t) => {
