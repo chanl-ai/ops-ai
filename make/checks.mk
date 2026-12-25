@@ -2,7 +2,7 @@
 # check in verify-changed.sh and pre-commit (`make checks STAGED=1`) all run `make checks`, so a check added here runs
 # in every one of them and none can run a shorter list. A check is a name in CHECKS, the command that runs it and, for
 # pre-commit, the staged paths that can change its result. Each is proven red by its own test or `--self-test`.
-.PHONY: checks checks-list checks-history ci-local gha-verify requeue
+.PHONY: checks checks-list checks-history checks-push ci-local gha-verify requeue
 
 ##@ Checks
 
@@ -83,14 +83,19 @@ check-paths.isolation-markings = ^deploy/database/|^(services|packages)/[^/]+/(s
 check-run.isolation-sites = $(PYTEST) packages/ops_store/tests/test_isolation_sites.py packages/ops_store/tests/test_relay_sites.py packages/ops_store/tests/test_loop_health.py
 check-paths.isolation-sites = ^packages/ops_store/|^(services|packages)/[^/]+/(src|tests)/.*\.py$$
 
+# A read of a team-owned table that names no team. Not in CHECKS (CI runs it with the ops_store tests): checks-push
+# names it, so a store change meets it before the push.
+check-run.team-reads = $(PYTEST) packages/ops_store/tests/test_team_reads.py
+check-paths.team-reads = ^services/[^/]+/src/[^/]+/store/|^packages/ops_store/tests/test_team_reads\.py$$
+
 # The waiting lists of the pytest ratchets only fall, by their history (scripts/baseline_history.py).
 check-run.ratchet-history = $(PYTEST) packages/ops_store/tests deploy/database/tests -k falls_in_the_history
 check-paths.ratchet-history = ^packages/ops_store/tests/(isolation_sites|relay_sites|loop_health)/|^deploy/database/tests/test_indexes\.py$$
 
 # Files written from code match it.
-check-run.store-inventory = $(PY) scripts/store_inventory.py --check
+check-run.store-inventory = $(PY) scripts/store_inventory.py $(if $(CHECKS_WRITE),,--check)
 check-paths.store-inventory = ^(services|packages)/[^/]+/(src|migrations)/|^docs/architecture/data\.md$$|^scripts/store_inventory\.py$$
-check-run.roles-matrix = $(PY) scripts/roles_matrix.py --check
+check-run.roles-matrix = $(PY) scripts/roles_matrix.py $(if $(CHECKS_WRITE),,--check)
 check-paths.roles-matrix = ^(services|packages)/[^/]+/(src|seed)/|^docs/architecture/roles-and-permissions\.md$$|^scripts/roles_matrix\.py$$
 check-run.sbom = $(PY) scripts/sbom.py --check
 check-paths.sbom = (^|/)pyproject\.toml$$|^uv\.lock$$|^docs/architecture/dependencies\.md$$
@@ -103,7 +108,7 @@ check-paths.sdk-drift = ^sdk/|^services/[^/]+/openapi\.json$$
 check-run.usecase-runner = $(SDK_TS_BUILD) && $(PNPM) --filter @ops-ai/usecase-runner verify
 check-paths.usecase-runner = ^packages/usecase-runner/|^docs/usecases/lib/
 # The SDK's next-major changelog lists every breaking row of the API changes page, and the page names every changed route.
-check-run.api-changelog = $(PY) sdk/changelog_from_api_changes.py --check
+check-run.api-changelog = $(PY) sdk/changelog_from_api_changes.py $(if $(CHECKS_WRITE),,--check)
 check-paths.api-changelog = ^docs/architecture/migration/api-changes\.md$$|^docs/sdk/changelog-next-major\.md$$|^sdk/changelog_from_api_changes\.py$$
 check-run.api-changes-gap = $(PY) sdk/api_changes_gap.py
 check-paths.api-changes-gap = ^services/[^/]+/openapi\.json$$|^docs/architecture/migration/api-changes\.md$$|^sdk/api_changes_gap\.py$$
@@ -297,6 +302,9 @@ check-paths.builder-watch-self-test = ^scripts/builder-watch\.sh$$
 ci-local: db-up ## CI's planned jobs run here in parallel (BASE=origin/develop, JOBS=<cores/2>, JOB=a,b job names or labels, FULL=1, PLAN=1; OUT=<file>.json result; RERUN=<file>.json only its red jobs; SHARDS=n SHARD=i; UCS="uc-1:api uc-2" adds use cases); exit 1 on any failure
 	@sha=$$(git -C $(ROOT) rev-parse HEAD); uv run python $(ROOT)/scripts/ci_local.py --base "$${BASE:-origin/develop}" $(if $(JOBS),--jobs $(JOBS)) $(if $(JOB),--job "$(JOB)") $(if $(FULL),--full) $(if $(PLAN),--plan) $(if $(OUT),--out "$(OUT)") $(if $(RERUN),--rerun "$(RERUN)") $(if $(SHARDS),--shards $(SHARDS) --shard $(or $(SHARD),1)) $(if $(UCS),--uc $(UCS)); rc=$$?; \
 	  $(if $(PLAN),:,python3 $(ROOT)/scripts/walk_log.py ci-log --tree $(ROOT) --sha "$$sha" --rc $$rc --base "$${BASE:-origin/develop}" $(if $(or $(JOB),$(RERUN),$(SHARDS)),--partial)); exit $$rc
+
+checks-push: ## Before a push: the checks that turn most pull requests red, on what the branch changed (BASE= JOBS=3); a regenerated page stops it until committed
+	@python3 $(ROOT)/scripts/checks_push.py
 
 checks-list: ## Print each check on the list with the command it runs
 	@$(foreach c,$(CHECKS),printf '%s\t%s\n' '$(c)' '$(check-run.$(c))';)
