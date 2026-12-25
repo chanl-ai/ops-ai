@@ -151,6 +151,27 @@ def importers(module: str, tests: dict[str, str]) -> list[str]:
     return [t for t, text in tests.items() if full.search(text) or (via_parent and via_parent.search(text))]
 
 
+class LeftOut(str):
+    """An `unsure:` note that also counts the test files it says were not picked."""
+
+    left: int
+
+    def __new__(cls, text: str, left: int) -> LeftOut:
+        note = super().__new__(cls, text)
+        note.left = left
+        return note
+
+
+GUIDES = ("README.md", "CLAUDE.md", "AGENTS.md")
+
+
+def reads(f: str, text: dict[str, str]) -> list[str]:
+    """Test files whose text names `f`: by its path, or by its last two parts (`lib/deployed_guard.py`), the way a
+    test that reads a file beside it writes the name. A bare file name is not a match: every guide is README.md."""
+    tail = "/".join(f.split("/")[-2:])
+    return [t for t, body in text.items() if f in body or ("/" in tail and tail in body)]
+
+
 def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], list[tuple[str, str]], list[str]]:
     """(python tests by reason, console/package node tests as (cwd, file), notes)."""
     all_tests = python_tests(root)
@@ -174,6 +195,17 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
             notes.append(f"{f}: shared build file, can affect everything; run `make test` for the full check")
             continue
         if f.endswith(".md") or f.startswith("docs/"):
+            # Prose is tested by nothing, but tests do read some of these: use-case helpers, the roles page, seeds.
+            # A folder's guide is prose wherever it sits, and a file that is gone is named by a test only as data
+            # (the picker's own tests name made-up pages).
+            if Path(f).name in GUIDES or not (root / f).is_file():
+                continue
+            named = reads(f, text)
+            for t in named:
+                add(t, f"names {f}")
+            prose = f.endswith(".md") and member_of(f) is None
+            if not named and not prose:
+                notes.append(f"unsure: {f} is not prose and no test names it, so nothing is picked for it")
             continue
         if needs_full(f):
             for t in all_tests:
@@ -215,7 +247,9 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
             continue
         if f.startswith("apps/console/src/") and f.endswith((".ts", ".tsx")):
             beside = re.sub(r"\.tsx?$", ".test.ts", f)
-            if f.endswith(".test.ts"):
+            if f.endswith(".test.ts") and not (root / f).is_file():
+                notes.append(f"{f} no longer exists (moved or deleted), so it is not run")
+            elif f.endswith(".test.ts"):
                 node.append(("apps/console", f.removeprefix("apps/console/")))
             elif (root / beside).is_file():
                 node.append(("apps/console", beside.removeprefix("apps/console/")))
@@ -245,12 +279,28 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
                 add(t, f"imports {mod}")
             for t in named:
                 add(t, f"named for {mod}")
+            own = [t for t in all_tests if t.startswith(member + "/")]
             if not hits and not named:
                 # Callers reach the module through the package's own names (`from pkg import X`), which an import
                 # line map cannot see; the member's own tests are the nearest safe pick.
-                own = [t for t in all_tests if t.startswith(member + "/")]
                 for t in own:
                     add(t, f"no test imports {mod}; {member}'s own tests")
+            elif len(own) <= WHOLE_MEMBER_MAX:
+                # A test that imports the module says nothing about the ones that reach it through the app.
+                for t in own:
+                    if t not in hits and t not in named:
+                        add(t, f"{member} has {len(own)} test files: its whole suite for {mod}")
+            else:
+                left = [t for t in own if t not in py]
+                if left:
+                    notes.append(
+                        LeftOut(
+                            f"unsure: {f}: only the tests that import or are named for {mod} are picked; the other "
+                            f"{len(left)} test files of {member} may reach it through the app and are not run "
+                            f"(make test PKG={member} runs them all)",
+                            len(left),
+                        )
+                    )
         elif member and (root / member / "tests").is_dir():
             for t in all_tests:
                 if t.startswith(member + "/tests/"):
@@ -322,16 +372,28 @@ def main(argv: list[str]) -> int:
     for n in notes:
         print(f"  note {n}")
     cmds = commands(py, node)
-    if not cmds:
-        print("test-impacted: nothing to run")
-        return 0
-    if args.list:
+    unsure = [n for n in notes if n.startswith("unsure:")]
+    left = sum(n.left for n in notes if isinstance(n, LeftOut))
+    # The last line of every run: a green pick with an unsure note has not run everything the change can break.
+    caveat = (
+        f"test-impacted: not proof: {len(unsure)} unsure note(s) above"
+        + (f", {left} test file(s) that may be affected were not run" if left else "")
+        if unsure
+        else ""
+    )
+    if not cmds or args.list:
+        if not cmds:
+            print("test-impacted: nothing to run")
+        if caveat:
+            print(caveat)
         return 0
     failed = 0
     for cmd, cwd in cmds:
         print(f"$ {' '.join(cmd)}", flush=True)
         failed |= subprocess.run(cmd, cwd=cwd, check=False).returncode != 0
     print("test-impacted: " + ("FAILED" if failed else "green"))
+    if caveat:
+        print(caveat)
     return int(failed)
 
 

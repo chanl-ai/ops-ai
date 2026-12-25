@@ -427,9 +427,8 @@ def main(argv: list[str]) -> int:
         if not only:
             print(f"ci-local: nothing failed in {args.rerun}")
     jobs = [] if args.rerun and not only else build_jobs(workflow, listed, plan, only)
-    changed = subprocess.run(
-        ["git", "diff", "--name-only", base, "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True
-    ).stdout.split()
+    # One list of changed files, the pick's own: a moved file counts where it was and where it went.
+    changed = impacted_tests.changed_files(args.base)
     if not (args.full or args.rerun or only):
         jobs, note = apply_impacted(jobs, changed, args.base)
         print(note)
