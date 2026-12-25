@@ -11,51 +11,31 @@ import { useToolRow } from '@/hooks/queries';
 
 import { FieldSourceContext } from './field-picker';
 import { MappingInput, MappingsInput } from './node-form';
-import { toolInputs, typeErrors, withHints, withInput } from './tool-inputs';
+import { type ToolInputs, toolInputs, typeErrors, withHints, withInput } from './tool-inputs';
 
 /**
- * Keeps the keyboard in a tool step's inputs when the control that has it is replaced or disabled: a read that comes
- * back, or another list of inputs, draws new controls for the same names. Focus goes to the same name's value field,
- * with the caret where it was, else to the box around the inputs. Focus the person moved elsewhere stays there.
- * `names` are the rows named by hand, whose fields are numbered; without it a field's id ends in its input's name.
+ * Holds the rows named by hand while the focus is in them or in a menu they opened, so a read that comes back does not
+ * replace the control a person is using. No focus is moved: the rows are swapped once it has left.
  */
-function useKeptFocus(id: string, names: string[] | undefined) {
-  const box = React.useRef<HTMLDivElement>(null);
-  const held = React.useRef<{ el: HTMLElement; name?: string } | null>(null);
-  const nameOf = (el: HTMLElement) => {
-    for (let at: HTMLElement | null = el; at && at !== box.current && at.getAttribute('data-testid') !== `${id}-rows`; at = at.parentElement) {
-      const key = (at.matches('[data-mapping]') ? at : at.querySelector('[data-mapping]'))?.getAttribute('data-mapping')?.slice(id.length + 1);
-      if (key !== undefined) return names ? names[Number(key)] : key;
-    }
-    return undefined;
-  };
-  // After every commit: a row can be renamed while its Name box has focus, and any commit can replace the control.
-  React.useLayoutEffect(() => {
-    const was = held.current;
-    if (!was) return;
-    if (was.el.isConnected && !(was.el as HTMLButtonElement).disabled) {
-      was.name = nameOf(was.el);
-      return;
-    }
-    held.current = null;
-    const now = document.activeElement;
-    if (now && now !== document.body && now !== was.el) return;
-    const key = names && was.name !== undefined ? names.indexOf(was.name) : was.name;
-    const field = key === undefined ? null : document.getElementById(`${id}-${key}`);
-    if (field && box.current?.contains(field)) field.focus();
-    if (!field || document.activeElement !== field) box.current?.focus();
-    // An input off the page still knows its caret. The Name box has no id, and its caret means nothing in the value.
-    else if (field instanceof HTMLInputElement && was.el instanceof HTMLInputElement && was.el.id) field.setSelectionRange(was.el.selectionStart, was.el.selectionEnd);
+function useHeldRows(action: string | undefined, latest: ToolInputs) {
+  const [held, setHeld] = React.useState<{ action: string | undefined; view: ToolInputs } | null>(null);
+  const focused = React.useRef<Element | null>(null);
+  // Asked a turn later: between two controls nothing has the focus yet, and leaving the browser window keeps it.
+  const recheck = () => void setTimeout(() => document.activeElement !== focused.current && setHeld(null));
+  // A control taken off the page (the box a picked field replaces) sends no blur.
+  React.useEffect(() => {
+    if (held) recheck();
   });
+  const view = held && held.action === action ? held.view : latest;
   return {
-    ref: box,
-    onFocus: (e: React.FocusEvent<HTMLElement>) => {
-      // React also reports focus in a menu these inputs opened, which is drawn elsewhere on the page.
-      if (box.current?.contains(e.target)) held.current = { el: e.target, name: nameOf(e.target) };
-    },
-    onBlur: (e: React.FocusEvent<HTMLElement>) => {
-      // Leaving the browser window blurs the control too, but it stays the page's active one.
-      if (document.activeElement !== e.target) held.current = null;
+    view,
+    // React reports focus and blur from a menu these rows opened too, though it is drawn elsewhere on the page.
+    rows: {
+      onFocus: (e: React.FocusEvent) => {
+        focused.current = e.target;
+        setHeld({ action, view });
+      },
+      onBlur: recheck,
     },
   };
 }
@@ -67,9 +47,14 @@ function useKeptFocus(id: string, names: string[] | undefined) {
 export function ToolInputsField({ id, label, action, value, error, onChange }: { id: string; label: string; action: string | undefined; value: Record<string, unknown>; error?: string; onChange: (next: Record<string, unknown>) => void }) {
   const { readOnly } = React.useContext(FieldSourceContext);
   const tool = useToolRow(action ?? null);
-  const view = toolInputs(action, { loading: tool.isLoading, data: tool.data, error: tool.error ?? undefined, errorUpdateCount: tool.errorUpdateCount }, value);
-  const kept = useKeptFocus(id, view.mode === 'free' ? Object.keys(value) : undefined);
-  const retry = () => void tool.refetch();
+  const read = { loading: tool.isLoading, data: tool.data, error: tool.error ?? undefined, errorUpdateCount: tool.errorUpdateCount };
+  const { view, rows } = useHeldRows(action, toolInputs(action, read, value));
+  const group = React.useRef<HTMLDivElement>(null);
+  // Asking for the inputs takes the focus out of the rows, so they are listed as soon as they arrive.
+  const retry = () => {
+    group.current?.focus();
+    void tool.refetch();
+  };
   let body: React.ReactNode;
   if (view.mode === 'loading')
     body = (
@@ -103,7 +88,9 @@ export function ToolInputsField({ id, label, action, value, error, onChange }: {
               </Button>
             ))}
         </div>
-        <MappingsInput id={id} value={value} onChange={onChange} canAdd={!view.noAdd} />
+        <div {...rows}>
+          <MappingsInput id={id} value={value} onChange={onChange} canAdd={!view.noAdd} />
+        </div>
       </>
     );
   else {
@@ -141,8 +128,8 @@ export function ToolInputsField({ id, label, action, value, error, onChange }: {
   }
   return (
     <FormFieldGroup label={label} optional={view.mode !== 'inputs'} error={error}>
-      {/* `nokey`: Backspace outside a text box deletes the selected step, unless it is pressed in an element of this class. */}
-      <div {...kept} role="group" aria-label={label} tabIndex={-1} className="nokey flex min-w-0 flex-col gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      {/* `nokey`: j, k and the arrows typed here do not change step, and React Flow's keys skip it. */}
+      <div ref={group} role="group" aria-label={label} tabIndex={-1} className="nokey flex min-w-0 flex-col gap-2 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {body}
       </div>
     </FormFieldGroup>
