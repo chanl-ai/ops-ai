@@ -504,3 +504,48 @@ async def test_a_failed_attachment_is_tried_again_when_its_page_did_not_change(
     with isolation.tenant_wide("test: the source's items as stored", tenant_id=tenant):
         stored = {i.path: i for i in await KnowledgeStore(engine).items(tenant, source_ids=[src["id"]])}
     assert (stored["ka1a"].status, stored["ka1a"].parent_id) == ("indexed", stored["ka1"].id), stored.get("ka1a")
+
+
+async def test_a_resumed_listing_of_changes_removes_nothing_once_a_complete_one_is_due(
+    kb: httpx.AsyncClient, tools: FakeTools, engine: AsyncEngine, tenant: str
+) -> None:
+    """A listing of changes stopped at a rate limit and resumed after the complete listing fell due was read as that
+    complete listing, so every item it did not name, all of them unchanged, was removed."""
+    src = await source(kb)
+    assert (await sync(kb, src["id"]))["status"] == "success"
+    for n in (4, 5, 6):
+        tools.articles[f"ka{n}"] = {"title": f"Notice {n}", "updated_at": f"2026-10-0{n}T09:00:00Z", "body": "<p>.</p>"}
+    tools.waits[f"{LIST}:2"] = iter([0.01] * 4)
+    assert (await sync(kb, src["id"]))["status"] == "partial"
+    await last_complete_listing_was(engine, tenant, src["id"], timedelta(days=8))
+    resumed = await sync(kb, src["id"])
+    assert (resumed["status"], resumed["counts"]["deleted"]) == ("success", 0), resumed
+    assert set(await items(kb, src["id"])) >= {"Reset a card PIN", "pin-steps.txt", "Report a lost card", "Notice 6"}
+
+
+async def test_a_fetch_slowed_down_on_a_page_the_listing_passed_is_still_indexed(
+    kb: httpx.AsyncClient, tools: FakeTools
+) -> None:
+    """With the listing and one fetch of its first page both rate limited, the sync carried on after that page, ended
+    as a success and moved its watermark, so the item stayed out of search with nothing saying so."""
+    tools.waits[f"{LIST}:2"] = iter([0.01])
+    tools.fail[f"{GET}:ka2"] = "RATE_LIMITED"
+    src = await source(kb)
+    run = await sync(kb, src["id"])
+    held = set(await items(kb, src["id"]))
+    assert run["status"] == "success" and "Report a lost card" in held, (run, sorted(held))
+
+
+async def test_a_page_whose_fetch_could_not_reach_the_app_is_fetched_by_the_next_sync(
+    kb: httpx.AsyncClient, tools: FakeTools
+) -> None:
+    """A fetch that could not reach the app was counted and the run still ended as a success with its watermark moved,
+    so the next sync listed nothing and the page stayed out."""
+    tools.fail[f"{GET}:ka2"] = "UPSTREAM_UNREACHABLE"
+    src = await source(kb)
+    first = await sync(kb, src["id"])
+    assert first["status"] == "partial", first
+    tools.calls.clear()
+    second = await sync(kb, src["id"])
+    assert second["status"] == "success" and "ka2" in tools.got(), (second, tools.got())
+    assert "Report a lost card" in await items(kb, src["id"])
