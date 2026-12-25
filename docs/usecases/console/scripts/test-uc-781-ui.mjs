@@ -236,23 +236,19 @@ await withUiStack(
             if (builder) {
               // Paused: the Pause button reads Resume and the lifecycle chip says Paused.
               await open(workflow);
-              // On a phone Pause is in the header's menu, which a keyboard reaches like the desktop button.
-              if (width < 640) {
-                await page.getByTestId('definition-more').click();
-                await page.getByTestId('definition-pause-menu').click();
-              } else await page.getByTestId('definition-pause').click();
+              // Pause and Resume are in the More actions menu at every width; Paused stays in the row.
+              await page.getByTestId('definition-more').click({ timeout: 8_000 });
+              await page.getByTestId('definition-pause-menu').click({ timeout: 8_000 });
               await page.getByTestId('definition-pause-confirm').click();
               await page.getByTestId('definition-pause-confirm').waitFor({ state: 'hidden' });
-              await page.getByTestId(width < 640 ? 'definition-more' : 'definition-resume').waitFor();
+              await page.locator('[data-testid="definition-stage"][data-stage="paused"]').waitFor({ timeout: 8_000 });
               const r = await rowsOf();
               if (r.lone) bad.push(`workflow paused: a lone action ${JSON.stringify(r.rows)}`);
-              if (width < 640) {
-                await page.getByTestId('definition-more').click();
-                await page.getByTestId('definition-resume-menu').click();
-              } else await page.getByTestId('definition-resume').click();
+              await page.getByTestId('definition-more').click({ timeout: 8_000 });
+              await page.getByTestId('definition-resume-menu').click({ timeout: 8_000 });
               await page.getByTestId('definition-pause-confirm').click();
               await page.getByTestId('definition-pause-confirm').waitFor({ state: 'hidden' });
-              await page.getByTestId(width < 640 ? 'definition-more' : 'definition-pause').waitFor();
+              await page.locator('[data-testid="definition-stage"][data-stage="live"]').waitFor({ timeout: 8_000 });
             }
             check(`3b ${tag} no action alone on its row, Saved beside Save`, !bad.length, bad);
           });

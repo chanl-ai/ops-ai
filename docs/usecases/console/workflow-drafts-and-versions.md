@@ -2,8 +2,9 @@
 
 Status: current. Id: `uc-761`. Service: `console`. Layers: sdk, cli, ui.
 
-The workflow editor saves a working copy a second after each change and makes no version until Publish. The header
-says where the save stands and how many problems remain; leaving with a change not yet saved asks first. A second
+The workflow editor saves a working copy when a person leaves a field, or after 3 seconds with no change, and makes no
+version until Publish. A change put back to what is stored saves nothing. The header
+says where the save stands and how many problems remain; leaving right after a change saves it first, and asks only when it cannot be saved. A second
 person's save made on an older copy is refused with who saved first. Publish lists what changed and every problem
 that stops it, and sends nothing while one remains; a change of step positions alone goes live with no review. The
 Versions tab compares two versions setting by setting and restores one as the working copy. A viewer sees the canvas
@@ -23,7 +24,7 @@ with no save state and no Publish.
 | 1 | James opens the workflow | No Save version button; Save is disabled; the save state reads "Saved" and nothing was sent; the problems chip reads "No problems" |
 | 2 | James changes a step's settings | "Saving…" then "Saved"; `PUT …/working-copy` was sent and the workflow still has one version |
 | 3 | James breaks a step | The chip counts the problem ("1 problem"); the copy still saved |
-| 4 | James presses Back before the save lands | "Discard changes?" asks; Keep editing stays |
+| 4 | James follows a link right after moving a step | He leaves with the move stored; opened again, the canvas draws it |
 | 5 | James opens Publish with the problem | The problem is listed with Fix; pressing Publish sends nothing and the workflow keeps one version |
 | 6 | Another builder saves on the copy James read, through the API | Refused with `stale_base`, naming James |
 | 7 | James fixes the step and publishes | The dialog lists the changed step; the publish waits for review ("In review") |

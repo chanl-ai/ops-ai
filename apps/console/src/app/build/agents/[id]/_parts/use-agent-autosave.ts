@@ -1,10 +1,11 @@
 'use client';
 
 import * as React from 'react';
-import { type AgentDraft, sameValue } from '@/components/agents/agent-settings';
+import type { AgentDraft } from '@/components/agents/agent-settings';
 import { useWorkspaceIdentity } from '@/hooks/me-queries';
 import { useReadAgentAgain, type useUpdateAgent } from '@/hooks/queries';
 import { useAutosave } from '@/hooks/use-autosave';
+import { sameValue } from '@/lib/autosave';
 import { onStaleSave, staleSave } from '@/lib/save-base';
 import type { Agent, AgentBrief, AgentPatch, PromptMode } from '@/lib/types/domain';
 
@@ -69,5 +70,5 @@ export function useAgentAutosave({
     },
   });
   const reload = () => readAgain().then(() => auto.clearStale());
-  return { saveNow: auto.saveNow, saveError: auto.error, stale: auto.stale, reload, reading: auto.reading, status: auto.status };
+  return { saveNow: auto.saveNow, saveError: auto.error, stale: auto.stale, reload, reading: auto.reading, status: auto.status, leave: auto.leave };
 }
