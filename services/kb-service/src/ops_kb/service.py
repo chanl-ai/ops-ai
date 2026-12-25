@@ -58,6 +58,7 @@ from .files import FileIntake, FileMissing, FileNotScanned, FileRejected, Stored
 from .origin import Origin, source_team
 from .people import FORMER_MEMBER, PeopleDirectory, is_person_key
 from .query_steps import (
+    RERANK_FLOOR,
     RERANK_MARGIN_S,
     RERANK_POOL,
     RERANK_SYSTEM,
@@ -3029,10 +3030,11 @@ class KnowledgeService:
 
     async def _scores(
         self, tenant: str, question: str, texts: list[str], alias: str, *, deadline: float | None = None
-    ) -> list[float]:
+    ) -> list[float | None]:
         """The rerank score of each text, asking the model only for texts this question and model have not scored: the
-        same question over the same piece keeps its score, so the order cannot move between asks. `deadline` is the
-        time on the event loop's clock the rerank stops waiting."""
+        same question over the same piece keeps its score, so the order cannot move between asks. None for a text the
+        model's reply left out, which is not a score of 0. `deadline` is the time on the event loop's clock the rerank
+        stops waiting."""
         if self.query_model is None:
             raise QueryStepFailed("no_query_model")
         q = hashlib.sha256(question.encode()).hexdigest()
@@ -3049,17 +3051,19 @@ class KnowledgeService:
                 question, [first[d] for d in missing], alias=alias, tenant=tenant, deadline=deadline
             )
             fresh = {d: v for d, v in zip(missing, asked, strict=True) if v is not None}
-            # A piece the reply left out is stored with no score, so a later ask scores it; this ask ranks it last.
+            # A piece the reply left out is stored with no score, so a later ask scores it; this ask has none for it.
             await self.store.save_scores(tenant, q, scorer, fresh)
             have = {**have, **fresh}
-        return [have.get(d, 0.0) for d in digests]
+        return [have.get(d) for d in digests]
 
     async def _reranked(
         self, tenant: str, found: Found, question: str, alias: str, limit: int, *, by: float | None = None
     ) -> Found:
         """The fused pieces in the order the reranker scores them, cut to the bases' limit with at most two of one
-        document; the fused order cut the same way when the reranker cannot answer. `by` is the time on the event
-        loop's clock a waiting caller's rerank ends; with none left, no call is made."""
+        document. A piece scored under RERANK_FLOOR is dropped and counted in the trace, so it never fills a place; a
+        piece the reranker's reply left out has no score and follows the scored ones. When the reranker cannot answer
+        the fused order stands, cut the same way, and nothing is dropped. `by` is the time on the event loop's clock a
+        waiting caller's rerank ends; with none left, no call is made."""
         started = time.monotonic()
         pool = found.passages
         rerank: RerankTrace = {"ran": False, "model": alias, "scored": 0}
@@ -3078,9 +3082,13 @@ class KnowledgeService:
                     )
                 # Scores within one point are a tie (the model's decimals differ run to run for the same fit); a tie is
                 # ordered by the fused score, then the piece id, so the same question returns the same first piece.
-                ranked = order_by_band(list(zip(pool, scores, strict=True)), tie=self.rerank_tie)
-                passages = kept([dataclasses.replace(p, reranked=s) for p, s in ranked], limit=limit)
+                judged = list(zip(pool, scores, strict=True))
+                ranked = order_by_band([(p, s) for p, s in judged if s is not None], tie=self.rerank_tie)
+                answering = [dataclasses.replace(p, reranked=s) for p, s in ranked if s >= RERANK_FLOOR]
+                unscored = [p for p, s in judged if s is None]
+                passages = kept([*answering, *unscored], limit=limit)
                 rerank["ran"], rerank["scored"] = True, len(pool)
+                rerank["dropped"] = len(ranked) - len(answering)
             except QueryStepFailed as e:
                 rerank["skipped"] = e.reason
             except TimeoutError:

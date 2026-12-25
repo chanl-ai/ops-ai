@@ -5889,6 +5889,11 @@
         "additionalProperties": false,
         "description": "Present when a base reranks: whether it ran, on which alias, how many pieces it scored, or why it was skipped.",
         "properties": {
+          "dropped": {
+            "default": 0,
+            "title": "Dropped",
+            "type": "integer"
+          },
           "model": {
             "title": "Model",
             "type": "string"

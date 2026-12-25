@@ -496,6 +496,7 @@ class ReadingPage(TypedDict, closed=True):
 
 
 class RerankOut(TypedDict, closed=True):
+    dropped: NotRequired[int]
     model: str
     ms: NotRequired[int]
     ran: bool

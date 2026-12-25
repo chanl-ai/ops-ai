@@ -34,6 +34,9 @@ RERANK_POOL = 20
 RERANK_MARGIN_S = 0.5
 # A piece's text sent to the reranker is cut to this many characters, so twenty pieces stay one modest call.
 RERANK_CHARS = 1200
+# A piece the reranker scores under this (of 10) does not answer the question: it is dropped, never given to the
+# answer model or returned to fill a place.
+RERANK_FLOOR = 1.0
 REWRITE_MODES = ("off", "rewrite")
 
 REWRITE_SYSTEM = (
@@ -104,11 +107,13 @@ class RewriteTrace(TypedDict):
 
 
 class RerankTrace(TypedDict):
-    """What the answer shows of the rerank: whether it ran, on which model, how many pieces it scored."""
+    """What the answer shows of the rerank: whether it ran, on which model, how many pieces it scored, and how many
+    of them it scored under RERANK_FLOOR, which were dropped."""
 
     ran: bool
     model: str
     scored: int
+    dropped: NotRequired[int]
     skipped: NotRequired[str]
     ms: NotRequired[int]
 

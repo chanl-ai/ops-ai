@@ -924,6 +924,8 @@ class RerankOut(Out):
     ran: bool
     model: str
     scored: int = 0
+    # Pieces the reranker scored under 1 of 10: they do not answer the question and are not returned.
+    dropped: int = 0
     skipped: str | None = None
     ms: int = 0
 
