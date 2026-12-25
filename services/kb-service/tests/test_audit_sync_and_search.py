@@ -136,3 +136,29 @@ async def test_a_modified_after_rule_reads_the_files_own_date_not_the_time_of_th
     data(await client.patch(f"/v1/sources/{src['id']}", json={"rules": [rule]}))
     run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
     assert (run["counts"]["excluded"], run["counts"]["upserted"]) == (1, 0), run["counts"]
+
+
+async def test_a_files_source_made_with_same_named_files_from_two_folders_holds_two_documents(
+    client: httpx.AsyncClient,
+) -> None:
+    """Add source > Files with a folder: Files keeps base names only, so the create names each file by its folder
+    path. Both `fees.pdf` files stay, each a document under its path, and neither is said to replace the other."""
+    kb = await _base(client, "Depot fees")
+    east, west = await _file(client, "fees.pdf", RATES), await _file(client, "fees.pdf", HARDSHIP)
+    body = {
+        "type": "file", "name": "Depot fee sheets", "collection": "Fees", "owner": OWNER, "kbIds": [kb["id"]],
+        "fileIds": [east, west], "names": {east: "east/fees.pdf", west: "west/fees.pdf"},
+    }  # fmt: skip
+    made = await client.post("/v1/sources", json=body)
+    paths: list[str] = []
+    replaced: list[Any] = []
+    if made.status_code == 201:
+        src: dict[str, Any] = made.json()["data"]
+        files: list[dict[str, Any]] = src.get("files") or []
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        paths = sorted(i["path"] for i in data(await client.get(f"/v1/sources/{src['id']}/items"))["data"])
+        replaced = [f.get("replaced") for f in files]
+    seen = (made.status_code, paths, replaced)
+    assert seen == (201, ["east/fees.pdf", "west/fees.pdf"], [False, False]), (
+        f"the create's status, the documents' names, then whether each file replaced one: {seen} {made.text[:160]}"
+    )
