@@ -26,7 +26,7 @@ export function createKnowledgeHttp(get: Get, send: Send, qs: (p: ListParams) =>
       documents: (id, p) => get(`/knowledge-bases/${id}/documents?${qs(p)}`),
       query: (id, i) => send('POST', `/knowledge-bases/${id}/query`, i),
       addPage: (id, i) => send('POST', `/knowledge-bases/${id}/pages`, i),
-      addDocuments: (id, fileIds) => send('POST', `/knowledge-bases/${id}/documents`, { fileIds }),
+      addDocuments: (id, fileIds, names) => send('POST', `/knowledge-bases/${id}/documents`, { fileIds, names }),
       bulkRefresh: (ids) => send('POST', '/knowledge-bases/bulk-refresh', { ids }),
       bulkRemove: (ids) => send('POST', '/knowledge-bases/bulk-delete', { ids }),
     },

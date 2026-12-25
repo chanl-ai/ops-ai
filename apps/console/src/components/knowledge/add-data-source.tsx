@@ -11,6 +11,7 @@ import { AddMenu } from '@/components/shared/add-menu';
 import { AddDocumentsDialog } from '@/components/shared/add-documents-dialog';
 import { AddSourceWizard } from '@/components/sources/add-source-wizard';
 import { useAddDocuments, useAddPage } from '@/hooks/knowledge-queries';
+import { addedSummary } from '@/lib/added-files';
 import { plural } from '@/lib/format';
 import type { DocumentRow, KnowledgeBaseDetail, Source } from '@/lib/types/knowledge';
 
@@ -71,10 +72,12 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         initialFiles={dropped}
         startWith={open === 'folder' ? 'folder' : undefined}
         isPending={addDocuments.isPending}
-        onSubmit={async (fileIds) => {
-          const r = await addDocuments.mutateAsync(fileIds);
+        onSubmit={async (fileIds, names) => {
+          const r = await addDocuments.mutateAsync({ fileIds, names });
           const failed = r.run.counts.failed ?? 0;
-          toast.success(`Added ${plural(r.files.length, 'file')} to ${kb.name}`, { description: failed ? `${plural(failed, 'file')} could not be read; the Documents tab says why.` : 'Indexed; agents can cite them now.' });
+          const said = addedSummary(r.files, kb.name);
+          const read = failed ? `${plural(failed, 'file')} could not be read; the Documents tab says why.` : 'Indexed; agents can cite them now.';
+          toast.success(said.title, { description: [said.replaced, read].filter(Boolean).join(' ') });
           setOpen(null);
         }}
       />

@@ -16,6 +16,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import type { UploadItem } from '@/hooks/file-queries';
+import { folderNames } from '@/lib/added-files';
 import { KB_PRESETS, TRACE_WORDS } from '@/lib/knowledge-words';
 import type { KnowledgeBaseInput, RetrievalPreset } from '@/lib/types/knowledge';
 
@@ -49,7 +50,7 @@ export function CreateKbDialog({
   isPending: boolean;
   /** The signed-in person's email. */
   defaultOwner: string;
-  onSubmit: (input: KnowledgeBaseInput, fileIds: string[]) => Promise<unknown>;
+  onSubmit: (input: KnowledgeBaseInput, fileIds: string[], names: Record<string, string>) => Promise<unknown>;
 }) {
   const schema = React.useMemo(() => schemaFor(!defaultOwner), [defaultOwner]);
   const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { name: '', owner: defaultOwner, description: '', preset: 'balanced' } });
@@ -70,7 +71,7 @@ export function CreateKbDialog({
 
   const submit = handleSubmit(async (v) => {
     try {
-      await onSubmit({ name: v.name.trim(), owner: v.owner.trim(), description: v.description.trim(), color: 'teal', sourceIds: [], preset: v.preset, collections: [] }, fileIds);
+      await onSubmit({ name: v.name.trim(), owner: v.owner.trim(), description: v.description.trim(), color: 'teal', sourceIds: [], preset: v.preset, collections: [] }, fileIds, folderNames(uploads));
     } catch (err) {
       // The service refuses a name the team already uses (409); it is shown under the name, not in the footer.
       if ((err as { status?: number }).status === 409) setError('name', { message: 'A knowledge base with this name already exists.' });

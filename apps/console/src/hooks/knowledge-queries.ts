@@ -55,7 +55,8 @@ export const useKnowledgeBases = (p: ListParams<KbFilters>) =>
 export const useKnowledgeBase = (id: string, enabled = true) =>
   useTeamQuery({ queryKey: kk.kb(id), queryFn: () => api.knowledge.kbs.get(id), enabled: enabled && !!id, refetchInterval: (q) => pollWhile(!!q.state.data?.indexing || !!q.state.data?.attached.some((a) => a.running)) });
 export const useAddPage = (id: string) => useWrite((i: { title: string; text: string }) => api.knowledge.kbs.addPage(id, i));
-export const useAddDocuments = (id: string) => useWrite((fileIds: string[]) => api.knowledge.kbs.addDocuments(id, fileIds), ['files']);
+export const useAddDocuments = (id: string) =>
+  useWrite(({ fileIds, names }: { fileIds: string[]; names?: Record<string, string> }) => api.knowledge.kbs.addDocuments(id, fileIds, names), ['files']);
 export const useKbDocuments = (id: string, p: ListParams<DocumentFilters>, polling = false) =>
   usePagedQuery({ queryKey: kk.documents(id, p), queryFn: () => api.knowledge.kbs.documents(id, p), refetchInterval: pollWhile(polling) });
 export const useSourcesList = (p: ListParams<SourceFilters>) =>
@@ -132,9 +133,9 @@ function useWrite<A, R>(fn: (a: A) => Promise<R>, alsoRoots: string[] = []) {
 // Files chosen in the create dialog are added once the base exists, so they index at once with its settings.
 export const useCreateKb = () =>
   useWrite(
-    async ({ input, fileIds = [] }: { input: KnowledgeBaseInput; fileIds?: string[] }) => {
+    async ({ input, fileIds = [], names }: { input: KnowledgeBaseInput; fileIds?: string[]; names?: Record<string, string> }) => {
       const kb = await api.knowledge.kbs.create(input);
-      const added = fileIds.length ? await api.knowledge.kbs.addDocuments(kb.id, fileIds) : undefined;
+      const added = fileIds.length ? await api.knowledge.kbs.addDocuments(kb.id, fileIds, names) : undefined;
       return { kb, added };
     },
     ['lookups', 'files'],
