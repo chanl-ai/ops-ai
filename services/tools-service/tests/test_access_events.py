@@ -259,3 +259,36 @@ class TestRemovalOnBothDatabases:
             skipped = r.json()["data"]["skipped"]
             assert skipped == [{"id": "mod_core_banking", "reason": f"Approved for {granted[0]}"}], r.text
         assert (await c.get(url, headers=people["james"])).is_success
+
+    async def test_a_held_module_stays_while_the_others_removed_with_it_go(
+        self,
+        signed_in: tuple[httpx.AsyncClient, dict[str, dict[str, str]]],  # noqa: F811
+    ) -> None:
+        """The refusal is caught and the request goes on in the same transaction, so nothing of the held module may
+        have been written by then."""
+        c, people = signed_in
+        first, third = [
+            (
+                await c.post(
+                    f"{MODULES}/blank", json={"displayName": n, "name": n, "type": "http"}, headers=people["james"]
+                )
+            ).json()["data"]["id"]
+            for n in ("ledger-export", "branch-hours")
+        ]
+        held = f"{MODULES}/mod_core_banking"
+        approvals = (await c.get(held, headers=people["james"])).json()["data"]["approvals"]
+        holders = list(dict.fromkeys(a["workflowName"] for a in approvals if a["status"] == "approved"))
+        assert holders, "the seed approves a workflow for this module"
+        ids = [first, "mod_core_banking", third]
+        r = await c.post(f"{MODULES}/bulk-delete", json={"ids": ids}, headers=people["james"])
+        assert r.is_success, r.text
+        said = holders[0] if len(holders) == 1 else f"{len(holders)} workflows"
+        assert r.json()["data"] == {
+            "updated": [first, third],
+            "skipped": [{"id": "mod_core_banking", "reason": f"Approved for {said}"}],
+        }, r.text
+        gone = [(await c.get(f"{MODULES}/{m}", headers=people["james"])).status_code for m in (first, third)]
+        assert gone == [404, 404]
+        kept = await c.get(held, headers=people["james"])
+        assert kept.is_success, kept.text
+        assert kept.json()["data"]["approvals"] == approvals

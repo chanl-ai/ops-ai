@@ -189,8 +189,8 @@ async def engine() -> AsyncIterator[AsyncEngine]:
 @pytest.fixture(scope="session", params=DATABASES)
 def database_url(request: pytest.FixtureRequest) -> Iterator[str]:
     """The test database on PostgreSQL, and a scratch SQL Server database holding the tools chain's golden DDL when
-    OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set (ops_store.testing). Only the store and isolation files ask for it,
-    through `both_engine`; the route tests stay on PostgreSQL."""
+    OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set (ops_store.testing). The store, isolation and module removal tests
+    ask for it, through `both_engine`; the other route tests stay on PostgreSQL."""
     if request.param == "postgresql":
         yield Settings().database_url
         return
