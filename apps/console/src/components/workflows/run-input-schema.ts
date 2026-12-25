@@ -128,7 +128,7 @@ export interface InputField {
 }
 
 /** The one type a property takes, reading past the `null` of an optional one (`["string", "null"]` or `anyOf`). */
-function typeOf(field: SchemaField): string | undefined {
+export function typeOf(field: SchemaField): string | undefined {
   const all = Array.isArray(field.type) ? field.type : field.type ? [field.type] : (field.anyOf ?? []).flatMap((s) => s.type ?? []);
   const named = all.filter((t) => t !== 'null');
   return named.length === 1 ? named[0] : undefined;
@@ -157,7 +157,11 @@ function mappedValue(field: SchemaField): MappedValue {
 export function inputFields(raw: Record<string, unknown>, { mapped = false }: { mapped?: boolean } = {}): InputField[] {
   const schema = raw as SchemaField;
   const required = new Set(schema.required ?? []);
-  return Object.entries(schema.properties ?? {}).flatMap(([name, field]): InputField[] => {
+  const properties = Object.entries(schema.properties ?? {});
+  // Two of a step's inputs that read the same in words (`wireId`, `wire_id`) go by their real names.
+  const labels = properties.map(([name, field]) => words(name, field));
+  const shared = new Set(mapped ? labels.filter((l, i) => labels.indexOf(l) !== i) : []);
+  return properties.flatMap(([name, field], at): InputField[] => {
     const widget = mapped ? 'mapping' : fileShape(field) ? null : widgetFor(field);
     if (!widget) return [];
     const mapping = mapped ? mappedValue(field) : undefined;
@@ -165,7 +169,7 @@ export function inputFields(raw: Record<string, unknown>, { mapped = false }: { 
     return [
       {
         name,
-        label: words(name, field),
+        label: shared.has(labels[at]) ? name : labels[at],
         required: required.has(name),
         widget,
         kind: mapping && (mapping.kind ?? 'text'),

@@ -11,7 +11,7 @@ import { useToolRow } from '@/hooks/queries';
 
 import { FieldSourceContext } from './field-picker';
 import { MappingInput, MappingsInput } from './node-form';
-import { toolInputs, typeErrors, withInput } from './tool-inputs';
+import { toolInputs, typeErrors, withHints, withInput } from './tool-inputs';
 
 /**
  * A tool step's Input: each input of the picked action under its own name, then saved names the action does not have.
@@ -21,6 +21,7 @@ export function ToolInputsField({ id, label, action, value, error, onChange }: {
   const { readOnly } = React.useContext(FieldSourceContext);
   const tool = useToolRow(action ?? null);
   const view = toolInputs(action, { loading: tool.isLoading, data: tool.data, error: tool.error ?? undefined }, value);
+  const retry = () => void tool.refetch();
   let body: React.ReactNode;
   if (view.mode === 'loading')
     body = (
@@ -40,20 +41,31 @@ export function ToolInputsField({ id, label, action, value, error, onChange }: {
           <p className="text-sm text-muted-foreground" data-testid={`${id}-why`}>
             {view.reason}
           </p>
-          {view.retry && (
-            <Button type="button" variant="outline" size="sm" onClick={() => void tool.refetch()} disabled={tool.isFetching}>
-              Try again
-            </Button>
-          )}
+          {view.retry &&
+            (readOnly ? (
+              // Reading again changes nothing, and a button inside the locked sheet's fieldset cannot be pressed.
+              <Button asChild variant="outline" size="sm">
+                <span role="button" tabIndex={0} onClick={retry} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), retry())}>
+                  Try again
+                </span>
+              </Button>
+            ) : (
+              <Button type="button" variant="outline" size="sm" onClick={retry} disabled={tool.isFetching}>
+                Try again
+              </Button>
+            ))}
         </div>
-        <MappingsInput id={id} value={value} onChange={onChange} />
+        <MappingsInput id={id} value={value} onChange={onChange} canAdd={!view.noAdd} />
       </>
     );
-  else
+  else {
+    // A row under its real name is asked for by that name, as written.
+    const asNamed = Object.fromEntries(view.rows.filter((row) => row.label === row.name).map((row) => [row.name, row.name]));
+    const errors = withHints(view.schema, { ...missingRequired(view.schema, value, asNamed), ...typeErrors(view.schema, value) });
     body = (
       <div className="flex min-w-0 flex-col gap-4 break-words" data-testid={`${id}-rows`}>
         {/* Keyed by action, so a half-typed value never carries over to another action's input of the same name. */}
-        <RunInputFields key={action} mapped schema={view.schema} value={value} onChange={onChange} idPrefix={id} errors={{ ...missingRequired(view.schema, value), ...typeErrors(view.schema, value) }} />
+        <RunInputFields key={action} mapped schema={view.schema} value={value} onChange={onChange} idPrefix={id} errors={errors} />
         {view.rows
           .filter((row) => row.note)
           .map((row) => (
@@ -76,6 +88,7 @@ export function ToolInputsField({ id, label, action, value, error, onChange }: {
           ))}
       </div>
     );
+  }
   return (
     <FormFieldGroup label={label} optional={view.mode !== 'inputs'} error={error}>
       {body}

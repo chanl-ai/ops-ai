@@ -87,11 +87,11 @@ export function RunInputFields({ schema: raw, value, onChange, errors, fileSourc
   );
 }
 
-/** What a submission is missing: each required field left empty, by name. */
-export function missingRequired(schema: Record<string, unknown>, value: Record<string, unknown>): Record<string, string> {
+/** What a submission is missing: each required field left empty, by name. `names` says a field another way. */
+export function missingRequired(schema: Record<string, unknown>, value: Record<string, unknown>, names: Record<string, string> = {}): Record<string, string> {
   const s = schema as Schema;
   const empty = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
-  return Object.fromEntries((s.required ?? []).filter((n) => s.properties?.[n] && empty(value[n])).map((n) => [n, `Fill in ${fieldLabel(n, s.properties![n]).toLowerCase()}.`]));
+  return Object.fromEntries((s.required ?? []).filter((n) => s.properties?.[n] && empty(value[n])).map((n) => [n, `Fill in ${names[n] ?? fieldLabel(n, s.properties![n]).toLowerCase()}.`]));
 }
 
 /**
