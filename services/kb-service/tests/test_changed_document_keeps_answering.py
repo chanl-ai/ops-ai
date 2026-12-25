@@ -899,3 +899,68 @@ async def test_a_retired_document_names_no_version_that_still_answers(stack: Sta
     restored = data(await stack.client.delete(f"/v1/items/{waiting['id']}/retired"))
     named = (waiting.get("answeringVersion"), retired.get("answeringVersion"), restored.get("answeringVersion"))
     assert named == ("v1", None, "v1"), named
+
+
+async def two_copies(stack: Stack) -> tuple[str, tuple[str, str, str], tuple[str, str, str]]:
+    """A base that reads one text in two sources: the base, then for the older and the newer copy the source, the item
+    and the file."""
+    src, kb, first = await indexed_help(stack)
+    body = {"type": "file", "name": "Branch PDFs", "collection": "Help", "owner": OWNER, "kbIds": [kb["id"]]}
+    other = data(await stack.client.post("/v1/sources", json=body), 201)
+    second = await upload(stack.client, other["id"], "help-copy.pdf", HELP)
+    assert data(await stack.client.post(f"/v1/sources/{other['id']}/sync"))["counts"]["upserted"] == 1
+    older = (src["id"], (await only_item(stack.client, src["id"]))["id"], first)
+    newer = (other["id"], (await only_item(stack.client, other["id"]))["id"], second["fileId"])
+    return kb["id"], older, newer
+
+
+async def every_answer(stack: Stack, kb_id: str) -> dict[str, list[tuple[str, str | None]]]:
+    """For each search lane, every passage of the early repayment section it answers with: the document and the file."""
+    out: dict[str, list[tuple[str, str | None]]] = {}
+    for lane, question in (("keyword", IN_ITS_WORDS), ("meaning", PARAPHRASE)):
+        found = await stack.search(kb_id, question)
+        out[lane] = [
+            (p["itemId"], p.get("fileId"))
+            for p in found["passages"]
+            if lane in p["lanes"] and p["section"].endswith("Early repayment")
+        ]
+    return out
+
+
+def once(item_id: str, file_id: str) -> dict[str, list[tuple[str, str | None]]]:
+    return {lane: [(item_id, file_id)] for lane in ("keyword", "meaning")}
+
+
+async def test_of_two_copies_one_retired_and_one_being_read_the_one_being_read_answers_once(stack: Stack) -> None:
+    """The newer copy is retired and the older one waits for its new version's reading: each lane finds the text once,
+    from the document being read, at its last indexed version."""
+    kb_id, older, newer = await two_copies(stack)
+    data(await stack.client.put(f"/v1/items/{newer[1]}/retired", json={}))
+    changed = (await upload(stack.client, older[0], "help.pdf", CHANGED_HELP))["fileId"]
+    stack.readings.pending[changed] = 1
+    data(await stack.client.post(f"/v1/sources/{older[0]}/sync"))
+    assert (await only_item(stack.client, older[0]))["status"] == "processing"
+    assert await every_answer(stack, kb_id) == once(older[1], older[2])
+
+
+async def test_a_copy_whose_new_version_failed_does_not_win_over_a_copy_indexed_after_its_answering_version(
+    stack: Stack,
+) -> None:
+    """The copies are ordered by when the version that answers was indexed. A failed reading of a newer file is not
+    that, so the copy indexed last goes on answering, once."""
+    kb_id, older, newer = await two_copies(stack)
+    assert await every_answer(stack, kb_id) == once(newer[1], newer[2])
+    await upload(stack.client, older[0], "help.pdf", DAMAGED_PDF)
+    data(await stack.client.post(f"/v1/sources/{older[0]}/sync"))
+    assert (await only_item(stack.client, older[0]))["status"] == "failed"
+    assert await every_answer(stack, kb_id) == once(newer[1], newer[2])
+
+
+async def test_an_outdated_copy_neither_hides_the_other_nor_is_the_other_said_to_be_left_out(stack: Stack) -> None:
+    """A base leaves outdated documents out, so the newer copy marked outdated answers nothing: the older one is found,
+    and its page does not say search leaves it out for that copy."""
+    kb_id, older, newer = await two_copies(stack)
+    data(await stack.client.put(f"/v1/items/{newer[1]}/outdated", json={"note": "Superseded."}))
+    assert await every_answer(stack, kb_id) == once(older[1], older[2])
+    shown = await only_item(stack.client, older[0])
+    assert ("duplicateOf" in shown, shown.get("warning")) == (False, None), shown

@@ -2897,8 +2897,11 @@ class KnowledgeService:
         """`late` is a reading that ended after the run that left the item reading: that run counts it failed."""
         if existing is not None:
             values: ItemChanges = {"status": "failed", "error_class": error[0], "error": error[1],
-                                   "digest": found.digest, "file_id": found.file_id,
-                                   "processed_at": datetime.now(UTC)}  # fmt: skip
+                                   "digest": found.digest, "file_id": found.file_id}  # fmt: skip
+            # `processed_at` is when the version that answers was indexed, which orders the copies of one text, so a
+            # newer file that failed does not move it while an earlier version answers.
+            if not existing.chunk_count:
+                values["processed_at"] = datetime.now(UTC)
             waiting = "reading" if existing.status == "reading" else None
             settling = late and waiting is not None
             await self._keep_answering(who, existing, values)
