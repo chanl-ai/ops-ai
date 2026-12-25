@@ -78,3 +78,27 @@ def test_a_workbook_reads_cells_as_shown_and_leaves_hidden_sheets_out() -> None:
     assert [t.sheet for t in parsed.tables] == ["Lane rates"], [t.sheet for t in parsed.tables]
     text = parsed.plain_text()
     assert not any(hidden_word in text for hidden_word in ("Workings", "Carrier margin", "0.3175")), text
+
+
+def test_a_batch_reads_stored_values_and_a_non_text_csv_as_before() -> None:
+    # The other caller of `spreadsheet_rows` is a workflow batch (agents-service, api/routers/batches.py), which maps
+    # each column to a workflow input and coerces it by the input's type: "5.0%" or "$1,250.00" is not a number, so a
+    # batch must get what the cell stores, whatever a knowledge base indexes for the same workbook.
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.append(["invoice", "tax_rate", "amount", "due"])
+    sheet.append(["INV-2041", 0.05, 1250, dt.date(2026, 3, 1)])
+    sheet["B2"].number_format = "0.0%"
+    sheet["C2"].number_format = '"$"#,##0.00'
+    buf = io.BytesIO()
+    book.save(buf)
+
+    header, rows = spreadsheet_rows(buf.getvalue(), filename="invoices.xlsx")
+
+    assert header == ["invoice", "tax_rate", "amount", "due"]
+    assert rows == [{"invoice": "INV-2041", "tax_rate": "0.05", "amount": "1250", "due": "2026-03-01"}], rows
+    # A CSV that is not text is still read as rows, never refused here: the batch route answers for it in its own
+    # words (no column matches a workflow input), and this function raises nothing new under it.
+    header, rows = spreadsheet_rows(b"\x00\x01\x02\xff\xfe not text \x00", filename="export.csv")
+    assert len(header) == 1 and rows == [], (header, rows)
