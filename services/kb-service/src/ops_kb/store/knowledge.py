@@ -1876,30 +1876,56 @@ class KnowledgeStore(Store):
                 .values(last_refreshed_at=db_now())
             )
 
-    async def reindex(self, tenant: str, item_id: str, values: ItemChanges, chunks: list[PieceWrite]) -> None:
+    async def reindex(
+        self,
+        tenant: str,
+        item_id: str,
+        values: ItemChanges,
+        chunks: list[PieceWrite],
+        *,
+        source_id: str,
+        version: int,
+        only_if: str | None = None,
+        late: bool = False,
+    ) -> None:
         """Rebuilds an item's chunks from the same content, keeping its version: the old chunks are withdrawn in the
-        transaction that inserts the new ones."""
+        transaction that inserts the new ones. An item no longer at `version` (or in `only_if`) raises ItemSettled and
+        nothing is written; `late` is as for `update_item`."""
+        key = (kb_items.c.tenant_id == tenant, kb_items.c.id == item_id, kb_items.c.version == version)
+        guard = () if only_if is None else (kb_items.c.status == only_if,)
         async with self.tx() as c:
             team = await self._team_of(c, kb_items, tenant, item_id)
+            if late:
+                await _hold_source(c, tenant, source_id)
             stored, units = _with_team(chunks, team)
-            await c.execute(
-                sa.update(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.id == item_id).values(**values)
-            )
+            written = await c.execute(sa.update(kb_items).where(*key, *guard).values(**values))
+            if written.rowcount == 0:
+                raise ItemSettled(item_id)
             stored, units = await _keep_unchanged(c, tenant, item_id, stored, units)
             if stored:
                 await c.execute(sa.insert(kb_chunks), stored)
             if units:
                 await c.execute(sa.insert(kb_units), units)
+            if late:
+                await _count_late(c, tenant, item_id, str(values.get("status")))
 
-    async def keep_current_version(self, tenant: str, item_id: str, *, file_id: str, digest: str) -> None:
+    async def keep_current_version(self, tenant: str, item_id: str, *, version: int, file_id: str, digest: str) -> None:
         """Records on the current version the file and digest it answers from, before the item takes a newer file's:
-        a read of the same text moves the item to a new snapshot without a new version."""
+        a read of the same text moves the item to a new snapshot without a new version. `version` is the one the caller
+        read, so a version made since keeps its own file. An item stored with no version row gets it here."""
         v = kb_item_versions
-        q = sa.update(v).where(
-            v.c.tenant_id == tenant, v.c.item_id == item_id, v.c.status == "current", team_visible(v)
-        )
+        mine = (v.c.tenant_id == tenant, v.c.item_id == item_id, team_visible(v))
+        q = sa.update(v).where(*mine, v.c.version == version, v.c.status == "current")
         async with self.tx() as c:
-            await c.execute(q.values(file_id=file_id, digest=digest))
+            if (await c.execute(q.values(file_id=file_id, digest=digest))).rowcount:
+                return
+            if (await c.execute(sa.select(v.c.version).where(*mine))).first() is not None:
+                return
+            team = await self._team_of(c, kb_items, tenant, item_id)
+            row = {"tenant_id": tenant, "team_id": team, "item_id": item_id, "version": version, "file_id": file_id,
+                   "digest": digest, "status": "current", "created_by": "knowledge sync",
+                   "created_at": db_now()}  # fmt: skip
+            await c.execute(sa.insert(v).values(**row))
 
     async def add_item(self, tenant: str, item: ItemWrite) -> None:
         """An item with no version yet (waiting for its reading, or failed before one), in its source's team."""
