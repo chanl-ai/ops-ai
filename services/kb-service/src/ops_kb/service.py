@@ -2480,8 +2480,12 @@ class KnowledgeService:
                 done = await self._read_file(
                     who, source, item, name=item.path, found=found, rebuild=False, origin=origin, settle=True
                 )
-            if item.reading_run:
-                await self.store.add_to_run(who.tenant_id, source.id, item.reading_run, run.spend())
+            # An item left reading before items kept their run adds its spend to the source's newest run instead.
+            counted = item.reading_run or next(
+                (r.id for r in await self.store.runs(who.tenant_id, source_id=source.id, limit=1)), None
+            )
+            if counted:
+                await self.store.add_to_run(who.tenant_id, source.id, counted, run.spend())
             if done.status != "reading" and not (item.status == "indexed" and done.unchanged):
                 settled += 1
                 if done.status == "indexed":

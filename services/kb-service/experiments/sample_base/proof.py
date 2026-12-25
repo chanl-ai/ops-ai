@@ -56,7 +56,7 @@ import httpx
 import pdfplumber
 from docx import Document
 from openpyxl import load_workbook
-from ops_ai import OpsAI
+from ops_ai import OpsAI, OpsError
 from ops_ai._transport import every_page  # pyright: ignore[reportPrivateUsage]
 from pptx import Presentation
 
@@ -671,13 +671,19 @@ def _upload(ops: Any, files: list[Path], ids: list[str]) -> None:
     answers a key it has seen with the file stored under it, which an earlier run may have deleted."""
     run = uuid.uuid4().hex[:12]
     for n, f in enumerate(files):
-        stored: dict[str, Any] = ops.upload(
-            f.name,
-            f.read_bytes(),
-            mime=mimetypes.guess_type(f.name)[0] or "application/octet-stream",
-            purpose="knowledge_source",
-            idempotency_key=f"kb-proof-{run}-{n}",
-        )
+        try:
+            stored: dict[str, Any] = ops.upload(
+                f.name,
+                f.read_bytes(),
+                mime=mimetypes.guess_type(f.name)[0] or "application/octet-stream",
+                purpose="knowledge_source",
+                idempotency_key=f"kb-proof-{run}-{n}",
+            )
+        except OpsError as e:
+            # A file whose bytes or complete step failed is still held by the files service under its ticket.
+            if e.file_id:
+                ids.append(e.file_id)
+            raise
         ids.append(str(stored["id"]))
 
 

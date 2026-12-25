@@ -137,6 +137,7 @@ def item_text(
     sections: JsonList = []
     stack: list[tuple[int, str]] = []
     current: Json | None = None
+    ends_on_furniture = False
     for p in pages:
         number = narrow.field(p, "number", int, 0)
         at = number if paged else None
@@ -161,8 +162,11 @@ def item_text(
                 so_far = json_list(current["blocks"])
                 last = json_object(so_far[-1]) if so_far else None
             first_on_page = False
+            # Furniture the cleaning keeps (a "Page 1 of 2" footer) ends no sentence the next page carries on.
+            after_furniture, ends_on_furniture = ends_on_furniture, bool(b.get("furniture"))
             if (
                 last is not None
+                and not after_furniture
                 and last.get("kind") == "paragraph"
                 and last.get("page") == number - 1
                 and not _FINISHED.search(str(last.get("text") or "").rstrip())
