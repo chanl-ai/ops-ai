@@ -5,8 +5,12 @@ is retired while its copy is left out or was never indexed."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 
 import httpx
+import pytest
+
+from ops_kb.store import KnowledgeStore
 
 from .conftest import sync_run
 from .test_bases_and_sources import data
@@ -116,3 +120,26 @@ async def test_retiring_the_copy_that_was_kept_reads_a_skipped_copy_again(client
         await asyncio.sleep(0.02)
     again = await _only_item(client, new)
     assert found == [skipped["id"]], f"the skipped copy is {again['status']}: {again.get('warning')}"
+
+
+async def test_a_retire_that_fails_while_freeing_copies_retires_nothing(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The retired mark and the freeing of the copies left out are one change: when the second fails, the document
+    is not retired and still answers, so no text is left with nothing answering for it."""
+    kb_id, _, new = await _two_sources(client)
+    await html_file(client, new, "depot.html", DEPOT)
+    await sync_run(client, new)
+    kept = await _only_item(client, new)
+
+    async def fails(self: KnowledgeStore, tenant: str, item_id: str, digest: str | None) -> list[object]:
+        del self, tenant, item_id, digest
+        raise RuntimeError("the database went away")
+
+    with monkeypatch.context() as broken, contextlib.suppress(RuntimeError):
+        broken.setattr(KnowledgeStore, "copies_of", fails)
+        refused = await client.put(f"/v1/items/{kept['id']}/retired")
+        assert refused.status_code >= 500, refused.text
+    after = await _only_item(client, new)
+    assert after["status"] == "indexed" and not after.get("retiredAt"), after
+    assert await _answering(client, kb_id) == [kept["id"]]
