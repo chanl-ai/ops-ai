@@ -16,9 +16,11 @@ import base64
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, TypedDict, cast
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
+from ops_ingest.rules import ItemFacts, Rule, evaluate_rules
 from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import new_id
@@ -276,6 +278,49 @@ def _keep(cfg: SourceConfig, place: Place) -> None:
             cfg[key] = value  # pyright: ignore[reportGeneralTypeIssues] - each key's value is its own declared type
 
 
+def _excluded_by(
+    rules: list[Rule],
+    cfg: SourceConfig,
+    *,
+    ref: str,
+    title: str,
+    url: str | None,
+    folder: str | None,
+    mime: str,
+    size: int,
+    updated: str | None,
+) -> str | None:
+    """The rule that keeps an app's item out, or None. A website's path rule reads the address's path, any other app's
+    the folder and name. An item whose system gives no date is not judged by a date rule."""
+    name = _filename({"id": ref, "title": title, "mime": mime})
+    path = urlsplit(url).path if cfg.get("site") and url else "/".join(p for p in (folder, name) if p)
+    try:
+        modified = datetime.fromisoformat(updated or "")
+    except ValueError:
+        modified = None
+        rules = [r for r in rules if r.field != "modified_after"]
+    facts = ItemFacts(
+        path=path, title=title, mime=mime, modified=modified or datetime.min.replace(tzinfo=UTC), size=size
+    )
+    decision = evaluate_rules(rules, facts)
+    return None if decision.included else decision.excluded_by
+
+
+async def _exclude(
+    service: KnowledgeService, who: Who, s: SourceRow, known: dict[str, ItemRow], out: list[ItemRow]
+) -> int:
+    """Takes the items a rule leaves out, and their attachments, out of the source."""
+    ids = {i.id for i in out}
+    gone = [*out, *(i for i in known.values() if i.parent_id in ids and i.id not in ids)]
+    if not gone:
+        return 0
+    removed = await service.store.remove_items(who.tenant_id, [i.id for i in gone])
+    for i in gone:
+        known.pop(i.path, None)
+    await release_snapshots(service, who, s, gone)
+    return removed
+
+
 class _KnowledgeState:
     """ops_sources' state port on a knowledge source: the place in the source's config, saved whole, and the held
     items as the source's knowledge items, read live so an item written earlier in the run answers as written."""
@@ -322,7 +367,8 @@ async def sync_tool_source(
     known = {i.path: i for i in await service.store.items(tenant, source_ids=[source_id])}
     state = _KnowledgeState(service, tenant, source_id, cfg, known)
     tools = SourceTools.of(cfg)
-    counts = {"listed": 0, "unchanged": 0, "upserted": 0, "deleted": 0, "failed": 0, "skipped": 0}
+    counts = {"listed": 0, "unchanged": 0, "upserted": 0, "deleted": 0, "failed": 0, "skipped": 0, "excluded": 0}
+    rules = service.settings_of(s).rules
     listing = await read_changes(
         reader,
         state,
@@ -362,10 +408,11 @@ async def sync_tool_source(
                 counts=counts,
                 errors=errors,
                 run_id=run_id,
+                log=log,
             )
 
         async def fetched(r: Json, item: Json) -> None:
-            await _put(
+            kept = await _put(
                 service,
                 who,
                 s,
@@ -376,7 +423,11 @@ async def sync_tool_source(
                 counts=counts,
                 errors=errors,
                 run_id=run_id,
+                log=log,
             )
+            if not kept:
+                # Its attachments go with it.
+                return
             children = item.get("children")
             for child in (an_object(c, "child item") for c in (a_list(children, "children") if children else [])):
                 kid_id = str(child["id"])
@@ -400,6 +451,7 @@ async def sync_tool_source(
                         counts=counts,
                         errors=errors,
                         run_id=run_id,
+                        log=log,
                     )
                 else:
                     counts["failed"] += 1
@@ -451,6 +503,22 @@ async def sync_tool_source(
                     f"{known[p].title}: no longer listed by the system, {'kept and flagged' if keep else 'removed'}"
                 )
         listing.settle(place, status)
+    # Items held from earlier runs are judged too: an unchanged one is never fetched again, so a new rule would
+    # otherwise not reach it.
+    removed_by_rule = 0
+    if rules:
+        held = {i.path: i for i in await service.store.items(tenant, source_ids=[source_id])}
+        out: list[ItemRow] = []
+        for i in held.values():
+            why = _excluded_by(
+                rules, cfg, ref=i.path, title=i.title, url=i.url, folder=i.folder, mime=i.mime, size=i.size,
+                updated=i.marker,
+            )  # fmt: skip
+            if why is not None:
+                out.append(i)
+                log.append(f"{i.title}: {why}")
+        counts["excluded"] += len(out)
+        removed_by_rule = await _exclude(service, who, s, held, out)
     if stopped:
         log.append(stopped)
     await state.save(place)
@@ -459,7 +527,7 @@ async def sync_tool_source(
         run_status = "skipped"
     indexed = counts["upserted"] > 0 or counts["unchanged"] > 0
     await service.settle_run(who, s, run_status, activate=indexed)
-    if counts["upserted"] or counts["deleted"]:
+    if counts["upserted"] or counts["deleted"] or removed_by_rule:
         _, by_source = await service._joined(tenant)  # pyright: ignore[reportPrivateUsage]
         await service.store.refreshed(tenant, by_source.get(source_id, []))
     spent_on(counts, log)
@@ -491,16 +559,36 @@ async def _put(
     counts: dict[str, int],
     errors: list[RunError],
     run_id: str,
-) -> None:
+    log: list[str],
+) -> bool:
     """One fetched item, kept as a knowledge snapshot in files-service before it is read, so a rebuild never fetches
     it again and a citation opens the copy used. Unchanged when files-service's digest of its bytes is the stored one
     (its marker updated); else read through the shared reading step and indexed as a new document or the next version
-    of the one stored under the system's id. The snapshot an older version used is let go."""
+    of the one stored under the system's id. The snapshot an older version used is let go. False when a rule of the
+    source leaves the item out: nothing of it is stored, and a version held before is removed."""
     data = _content(item)
     item_id = str(item["id"])
     ex = known.get(item_id)
     tenant, team, source_id = who.tenant_id, source_team(s), str(s.id)
     name, mime = _filename(item), str(item.get("mime") or "text/plain")
+    title = str(item.get("title") or item_id)
+    why = _excluded_by(
+        service.settings_of(s).rules,
+        SOURCE_CONFIG(s.config or {}),
+        ref=item_id,
+        title=title,
+        url=_as_given(item.get("url")),
+        folder=str(item["folder"]) if item.get("folder") else None,
+        mime=mime,
+        size=len(data),
+        updated=str(item.get("updated_at") or marker),
+    )
+    if why is not None:
+        counts["excluded"] += 1
+        log.append(f"{title}: {why}")
+        if ex is not None:
+            await _exclude(service, who, s, known, [ex])
+        return False
     try:
         stored = await service.files.put(
             tenant, team, data, name=name, mime=mime, actor=f"kb-sync:{source_id}", purpose="knowledge_snapshot"
@@ -511,11 +599,11 @@ async def _put(
         errors.append(
             {"itemTitle": _as_given(item.get("title")), "phase": "store", "errorClass": "snapshot", "message": str(e)}
         )
-        return
+        return True
     if ex is not None and ex.digest == stored.digest and ex.status == "indexed":
         await service.store.update_item(tenant, ex.id, {"marker": marker})
         counts["unchanged"] += 1
-        return
+        return True
     extra: ItemFetched = {
         "marker": marker,
         "parent_id": None,
@@ -549,6 +637,7 @@ async def _put(
         counts["unchanged"] += 1
     else:
         counts["upserted"] += 1
+    return True
 
 
 async def release_snapshots(service: KnowledgeService, who: Who, s: SourceRow, gone: list[ItemRow]) -> None:
