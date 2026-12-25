@@ -37,6 +37,7 @@ from tests.saves import save_agent
 BUILDER_A = person("alf", "team_a", "builder")
 ADMIN_A = person("ann", "team_a", "admin")
 ADMIN_B = person("bea", "team_b", "admin")
+BUILDER_B = person("bo", "team_b", "builder")
 DECISION_ROUTES = ("/v1/publish-requests/{id}/decision", "/reviews/{id}/decision")
 SKILL = {
     "name": "Hardship request triage",
@@ -111,8 +112,8 @@ async def serving(c: AsyncClient, agent_id: str) -> tuple[int | None, int | None
     return named, chat.get(agent_id)
 
 
-async def v2_saved(c: AsyncClient) -> tuple[str, str]:
-    """An agent of team A with v1 live and v2 saved as a draft: (agent id, the path that asks to publish it)."""
+async def v2_waiting(c: AsyncClient) -> tuple[str, str]:
+    """An agent of team A with v1 live and v2 waiting for review: (agent id, v2's request id)."""
     made = _data(await c.post("/v1/agents", json={"name": "Checker", "role": "Checks"}, headers=BUILDER_A), 201)
     agent_id = str(made["id"])
     ask = f"/v1/agents/{agent_id}/publish-requests"
@@ -120,12 +121,6 @@ async def v2_saved(c: AsyncClient) -> tuple[str, str]:
     assert _data(await decide(c, first["id"], "approved"))["status"] == "approved"
     saved = _data(await save_agent(c, agent_id, {"instructions": "Answer in one line."}, headers=BUILDER_A))
     assert (saved["version"], saved["publishedVersion"]) == (2, 1), saved
-    return agent_id, ask
-
-
-async def v2_waiting(c: AsyncClient) -> tuple[str, str]:
-    """An agent of team A with v1 live and v2 waiting for review: (agent id, v2's request id)."""
-    agent_id, ask = await v2_saved(c)
     second = _data(await c.post(ask, json={"version": 2, "note": "shorter"}, headers=BUILDER_A), 201)
     assert second["status"] == "pending", second
     assert await serving(c, agent_id) == (1, 1)
@@ -181,24 +176,32 @@ async def test_a_request_whose_publish_failed_is_rejected_and_v1_keeps_serving(
     assert await serving(c, agent_id) == (1, 1)
 
 
-async def test_a_publish_that_needs_no_review_and_fails_leaves_v1_serving_and_v2_a_draft_to_publish_again(
-    reviewed: tuple[AsyncClient, Any], monkeypatch: pytest.MonkeyPatch
+async def test_a_pause_that_arrives_while_an_approve_is_under_way_still_holds_after_it(
+    reviewed: tuple[AsyncClient, Any],
 ) -> None:
+    """The approve is held at its request's row, which the test locks, so the pause is sent and answered while the
+    approve is under way: after its checks and before it commits."""
     c, rt = reviewed
-    agent_id, ask = await v2_saved(c)
-    # The team's publishes need no review from here on: v2 goes live on the publish request itself.
-    monkeypatch.setattr(rt, "settings", rt.settings.model_copy(update={"registry_auto_approve": True}))
-    with monkeypatch.context() as broken:
-        broken.setattr(rt, "agent_graph", no_graph)
-        failed = await c.post(ask, json={"version": 2, "note": "shorter"}, headers=BUILDER_A)
-    assert failed.status_code >= 400, failed.text
+    engine: AsyncEngine = rt.db
+    agent_id, request_id = await v2_waiting(c)
+    reg = AgentRegistry(engine)
+    with tenant_scope(TENANT):
+        async with reg.tx() as held:
+            mine = sa.select(publish_requests.c.id).where(publish_requests.c.id == request_id)
+            assert (await held.execute(locked(mine, publish_requests))).scalars().all() == [request_id]
+            approving = asyncio.create_task(decide(c, request_id, "approved"))
+            assert await queued(engine, 1), "the approve waited on nothing, so the pause could not arrive during it"
+            pause = c.post(f"/v1/agents/{agent_id}/paused", json={"paused": True}, headers=ADMIN_A)
+            pausing = asyncio.create_task(pause)
+            # The pause answers at once, or waits behind the approve on a lock the approve already took.
+            assert await queued(engine, 2, or_done=pausing), "the pause neither answered nor waited"
+    approved, paused = await asyncio.wait_for(asyncio.gather(approving, pausing), DONE_S)
+    assert (approved.status_code, paused.status_code) == (200, 200), (approved.text, paused.text)
+    agent = _data(await c.get(f"/v1/agents/{agent_id}", headers=ADMIN_A))
     named, chat = await serving(c, agent_id)
-    versions = _data(await c.get(f"/v1/agents/{agent_id}/versions", headers=ADMIN_A))
-    states = [(v["version"], v["state"]) for v in versions]
-    left = f"the failed publish left v{named} named published, chat on v{chat} and the versions {states}"
-    assert (named, chat, states) == (1, 1, [(2, "draft"), (1, "published")]), left
-    again = await c.post(ask, json={"version": 2, "note": "shorter"}, headers=BUILDER_A)
-    assert (again.status_code, again.json().get("data", {}).get("status")) == (201, "approved"), again.text
+    ended = f"paused {agent['paused']}, v{named} named published, chat on v{chat}"
+    assert (agent["paused"], named, chat) == (True, 2, None), ended
+    _data(await c.post(f"/v1/agents/{agent_id}/paused", json={"paused": False}, headers=ADMIN_A))
     assert await serving(c, agent_id) == (2, 2)
 
 
@@ -299,6 +302,42 @@ async def test_an_old_request_does_not_publish_a_different_workflow_saved_under_
     assert kept.status_code == 404 or kept.json()["data"]["status"] != "approved", kept.text
 
 
+async def test_a_team_saving_under_a_deleted_workflows_id_neither_reads_nor_decides_its_old_request(
+    reviewed: tuple[AsyncClient, Any],
+) -> None:
+    """Team A's request was left open by a delete made before requests were withdrawn, and team B then saves a workflow
+    of its own under that id. The stored status is read because the request may be not found for everyone."""
+    c, rt = reviewed
+    path, request_id = await workflow_waiting(c, outcome="reviewed")
+    wid = path.rsplit("/", 1)[1]
+    reg = AgentRegistry(rt.db)
+    with tenant_scope(TENANT):
+        before = await reg.request(request_id)
+    await deleted(c, path)
+    await reopened(rt, request_id, before)
+    theirs = {"definition": definition(wid, outcome="team_b_never_reviewed")}
+    assert _data(await c.post("/v1/workflows/definitions", json=theirs, headers=BUILDER_B), 201)["version"] == 1
+
+    opened = await request_of(c, request_id, ADMIN_B)
+    assert opened.status_code == 404, f"team B's admin opened team A's old request ({opened.status_code})"
+    assert (await c.get(f"/reviews/{request_id}", headers=ADMIN_B)).status_code == 404
+    for view in ("open", "resolved"):
+        listed = _data(await c.get("/reviews", params={"view": view, "page": 1, "pageSize": 50}, headers=ADMIN_B))
+        assert request_id not in {r["id"] for r in listed["data"]}, f"listed for team B under {view}"
+    answers: list[int] = []
+    for decision in ("approved", "rejected"):
+        body = {"decision": decision, "reason": "Ours now"}
+        sent = await c.post(f"/v1/publish-requests/{request_id}/decision", json=body, headers=ADMIN_B)
+        answers.append(sent.status_code)
+    with tenant_scope(TENANT):
+        stored = (await reg.request(request_id)).status
+    now = _data(await c.get(path, headers=BUILDER_B))
+    ended = f"team B's approve and reject answered {answers}, the request is stored {stored}, workflow {now['stage']}"
+    assert all(a in (403, 404) for a in answers), ended
+    assert stored not in ("approved", "rejected"), ended
+    assert (now["liveVersion"], now["stage"]) == (None, "draft"), ended
+
+
 @pytest.mark.parametrize("kind", list(WAITING))
 async def test_another_teams_admin_neither_opens_lists_nor_decides_the_request_of_a_deleted_record(
     reviewed: tuple[AsyncClient, Any], kind: str
@@ -336,12 +375,12 @@ QUEUED_S = 5
 DONE_S = 30
 
 
-async def queued(engine: AsyncEngine, at_least: int) -> bool:
-    """Whether, within QUEUED_S, the database reports that many sessions waiting on a lock."""
+async def queued(engine: AsyncEngine, at_least: int, *, or_done: asyncio.Task[Any] | None = None) -> bool:
+    """Whether, within QUEUED_S, the database reports that many sessions waiting on a lock, or `or_done` finishes."""
     query = sa.text(LOCK_WAITS[engine.dialect.name])
     async with engine.connect() as conn:
         for _ in range(QUEUED_S * 50):
-            if int((await conn.execute(query)).scalar() or 0) >= at_least:
+            if (or_done is not None and or_done.done()) or int((await conn.execute(query)).scalar() or 0) >= at_least:
                 return True
             await asyncio.sleep(0.02)
     return False
