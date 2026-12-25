@@ -226,7 +226,8 @@ export interface paths {
         put?: never;
         /**
          * Start Written
-         * @description A new document with its sections empty: version 1, revision 1.
+         * @description A new document with its sections empty: version 1, revision 1. A repeat with the same Idempotency-Key and
+         *     body answers that document as it is now; the key with another body is 409.
          */
         post: operations["files_start_written"];
         delete?: never;
@@ -3278,7 +3279,10 @@ export interface operations {
     files_start_written: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description A retry with the same key returns the same file. */
+                "Idempotency-Key"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };

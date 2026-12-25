@@ -183,7 +183,7 @@ OPERATIONS: dict[str, Operation] = {
     },
     "files_start_written": {
         "body": "json",
-        "headers": [],
+        "headers": ["Idempotency-Key"],
         "method": "POST",
         "path": "/v1/files/written",
         "pathParams": [],
@@ -494,9 +494,11 @@ class Operations:
             SERVICE, OPERATIONS["files_put_content"], {"file_id": file_id}, {}, {"content-type": content_type}, None
         )  # type: ignore[no-any-return]
 
-    def files_start_written(self, body: WrittenIn) -> WrittenDocument:
+    def files_start_written(self, body: WrittenIn, *, idempotency_key: str | None = None) -> WrittenDocument:
         "Start Written"
-        return self._t.call(SERVICE, OPERATIONS["files_start_written"], {}, {}, {}, body)  # type: ignore[no-any-return]
+        return self._t.call(
+            SERVICE, OPERATIONS["files_start_written"], {}, {}, {"Idempotency-Key": idempotency_key}, body
+        )  # type: ignore[no-any-return]
 
     def files_get_written(self, document_id: str, *, revision: int | None = None) -> WrittenDocument:
         "Get Written"
@@ -797,9 +799,11 @@ class AsyncOperations:
             SERVICE, OPERATIONS["files_put_content"], {"file_id": file_id}, {}, {"content-type": content_type}, None
         )  # type: ignore[no-any-return]
 
-    async def files_start_written(self, body: WrittenIn) -> WrittenDocument:
+    async def files_start_written(self, body: WrittenIn, *, idempotency_key: str | None = None) -> WrittenDocument:
         "Start Written"
-        return await self._t.call(SERVICE, OPERATIONS["files_start_written"], {}, {}, {}, body)  # type: ignore[no-any-return]
+        return await self._t.call(
+            SERVICE, OPERATIONS["files_start_written"], {}, {}, {"Idempotency-Key": idempotency_key}, body
+        )  # type: ignore[no-any-return]
 
     async def files_get_written(self, document_id: str, *, revision: int | None = None) -> WrittenDocument:
         "Get Written"

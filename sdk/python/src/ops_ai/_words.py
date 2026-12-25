@@ -929,15 +929,19 @@ def _change_body(name: str | None, values: dict[str, Any] | None) -> dict[str, A
 
 
 class Written:
-    """Documents written section by section (a client letter), stored in Files. Only a signed-in person writes one."""
+    """Documents written section by section (a client letter), stored in Files. A person writes one,
+    or an API key with its own grants."""
 
     def __init__(self, raw: Any) -> None:
         self._raw = raw
 
-    def start(self, title: str, sections: list[dict[str, str]], **fields: Any) -> dict[str, Any]:
-        """A new document with empty sections, each `{"key", "title"}`."""
+    def start(
+        self, title: str, sections: list[dict[str, str]], *, idempotency_key: str | None = None, **fields: Any
+    ) -> dict[str, Any]:
+        """A new document with empty sections, each `{"key", "title"}`. With `idempotency_key` a repeat answers the
+        same document, and the call is retried."""
         body = {"title": title, "sections": sections, **fields}
-        return cast(dict[str, Any], self._raw.files.files_start_written(body))
+        return cast(dict[str, Any], self._raw.files.files_start_written(body, idempotency_key=idempotency_key))
 
     def get(self, document_id: str, *, revision: int | None = None) -> dict[str, Any]:
         return cast(dict[str, Any], self._raw.files.files_get_written(document_id, revision=revision))
@@ -956,9 +960,11 @@ class AsyncWritten:
     def __init__(self, raw: Any) -> None:
         self._raw = raw
 
-    async def start(self, title: str, sections: list[dict[str, str]], **fields: Any) -> dict[str, Any]:
+    async def start(
+        self, title: str, sections: list[dict[str, str]], *, idempotency_key: str | None = None, **fields: Any
+    ) -> dict[str, Any]:
         body = {"title": title, "sections": sections, **fields}
-        return cast(dict[str, Any], await self._raw.files.files_start_written(body))
+        return cast(dict[str, Any], await self._raw.files.files_start_written(body, idempotency_key=idempotency_key))
 
     async def get(self, document_id: str, *, revision: int | None = None) -> dict[str, Any]:
         return cast(dict[str, Any], await self._raw.files.files_get_written(document_id, revision=revision))

@@ -215,7 +215,9 @@ export const filesOperations = {
   },
   "files_start_written": {
     "body": "json",
-    "headers": [],
+    "headers": [
+      "Idempotency-Key"
+    ],
     "method": "POST",
     "path": "/v1/files/written",
     "pathParams": [],

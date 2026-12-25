@@ -475,15 +475,16 @@ export class Usage {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Documents written section by section (a client letter), stored in Files. Only a signed-in person writes one. The
- * Python SDK has the same noun (`ops.files.written`).
+ * Documents written section by section (a client letter), stored in Files. A signed-in person writes one, or an
+ * API key with its own grants. The Python SDK has the same noun (`ops.files.written`).
  */
 export class Written {
   constructor(private readonly raw: Raw) {}
 
-  /** A new document with empty sections. */
-  start(title: string, sections: { key: string; title: string }[], fields: Obj = {}): Promise<Obj> {
-    return call(this.raw, 'files', 'files_start_written', { body: { title, sections, ...fields } });
+  /** A new document with empty sections. With `idempotencyKey` a repeat answers the same document, and the call is retried. */
+  start(title: string, sections: { key: string; title: string }[], fields: Obj = {}, { idempotencyKey }: { idempotencyKey?: string } = {}): Promise<Obj> {
+    const headers = idempotencyKey === undefined ? {} : { headers: { 'Idempotency-Key': idempotencyKey } };
+    return call(this.raw, 'files', 'files_start_written', { body: { title, sections, ...fields }, ...headers });
   }
 
   get(documentId: string, { revision }: { revision?: number } = {}): Promise<Obj> {
