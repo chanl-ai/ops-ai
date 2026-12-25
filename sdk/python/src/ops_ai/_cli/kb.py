@@ -475,25 +475,29 @@ def add_files(
 def _named(paths: list[Path]) -> tuple[list[tuple[Path, str]], list[Skipped]]:
     """Each file on disk with the name to keep its document under, and what was left out of an added folder: a file
     of a folder keeps its path from the folder, the folder's name first as the console sends it; a file named by
-    itself keeps its base name, with as many parent folders as it takes to tell it from another of that name."""
+    itself keeps its base name. Two folders, or two files, of one name each take as many parent folders as it takes
+    to tell them apart."""
     found: list[tuple[Path, str]] = []
     skipped: list[Skipped] = []
-    alone: list[Path] = []
-    for path in paths:
-        if not path.is_dir():
-            alone.append(path)
-            continue
-        root = path.resolve()
+    folders = [p.resolve() for p in paths if p.is_dir()]
+    for root in folders:
+        first = _told_apart(root, folders)
         inside, left_out = files_in(root)
-        found += [(file.path, f"{root.name}/{file.inside}") for file in inside]
-        skipped += [Skipped(f"{root.name}/{s.inside}", s.code) for s in left_out]
+        found += [(file.path, f"{first}/{file.inside}") for file in inside]
+        skipped += [Skipped(f"{first}/{s.inside}", s.code) for s in left_out]
+    alone = [p for p in paths if not p.is_dir()]
     full = [p.resolve() for p in alone]
-    for path, at in zip(alone, full, strict=True):
-        depth = 1
-        while depth < len(at.parts) - 1 and any(o != at and o.parts[-depth:] == at.parts[-depth:] for o in full):
-            depth += 1
-        found.append((path, "/".join(at.parts[-depth:])))
+    found += [(path, _told_apart(at, full)) for path, at in zip(alone, full, strict=True)]
     return found, skipped
+
+
+def _told_apart(at: Path, others: list[Path]) -> str:
+    """The end of a path that tells it from the others given with it: its last name, with as many parent folders as it
+    takes when another ends in the same name (`p/docs` and `q/docs`)."""
+    depth = 1
+    while depth < len(at.parts) - 1 and any(o != at and o.parts[-depth:] == at.parts[-depth:] for o in others):
+        depth += 1
+    return "/".join(at.parts[-depth:])
 
 
 def _answer(answer: Any) -> str:
