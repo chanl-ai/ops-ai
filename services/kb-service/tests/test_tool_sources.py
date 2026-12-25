@@ -479,3 +479,28 @@ async def test_a_sync_slowed_down_a_fourth_time_ends_partial_and_says_so(
     assert run["status"] == "partial", run
     assert any("asked to slow down 3 times" in line for line in run["log"]), run["log"]
     assert listed_from(tools).count("2") == 4, "the limited page is asked once, then once after each of three waits"
+
+
+async def test_a_failed_attachment_is_tried_again_when_its_page_did_not_change(
+    kb: httpx.AsyncClient, tools: FakeTools, engine: AsyncEngine, tenant: str
+) -> None:
+    """An attachment whose fetch failed was only counted: the run read as a success, nothing named the file, and it
+    stayed out of search until its page was next edited."""
+    tools.attachments["ka1b"] = {"title": "pin-faq.txt", "updated_at": "2026-10-01T09:00:00Z", "body": "Question 1."}
+    tools.articles["ka1"]["children"] = ["ka1a", "ka1b"]
+    tools.fail[f"{GET}:ka1a"] = "UPSTREAM_ERROR"
+    src = await source(kb)
+    first = await sync(kb, src["id"])
+    named = [(e.get("itemTitle"), e.get("phase"), e.get("errorClass")) for e in first["errors"]]
+    assert named == [("pin-steps.txt", "get", "UPSTREAM_ERROR")], first
+    assert first["status"] == "partial", first
+    held = await items(kb, src["id"])
+    assert "pin-steps.txt" not in held and "pin-faq.txt" in held, sorted(held)
+    tools.calls.clear()
+    second = await sync(kb, src["id"])
+    assert second["status"] == "success", second
+    assert "ka1a" in tools.got() and "ka1b" not in tools.got(), tools.got()
+    assert (await items(kb, src["id"]))["Reset a card PIN"]["version"] == "v1"
+    with isolation.tenant_wide("test: the source's items as stored", tenant_id=tenant):
+        stored = {i.path: i for i in await KnowledgeStore(engine).items(tenant, source_ids=[src["id"]])}
+    assert (stored["ka1a"].status, stored["ka1a"].parent_id) == ("indexed", stored["ka1"].id), stored.get("ka1a")
