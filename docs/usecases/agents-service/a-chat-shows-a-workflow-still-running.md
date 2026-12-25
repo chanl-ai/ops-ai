@@ -1,0 +1,53 @@
+# A workflow started from chat outlasts the wait
+
+Status: current. Id: `uc-workflows-3`. Service: `agents-service`. Layers: api, ui.
+
+A person asks an agent to run a workflow, and the run takes longer than the reply waits for it. The reply ends with the
+run still going, and the chat shows the run's own state from then on: running, then succeeded or failed.
+
+## Stories
+
+| # | Story | Layer | Steps | Proved by |
+|---|---|---|---|---|
+| S1 | The reply ends soon, and the call shows a run still going, not a failure or a result | api | 1-3 | 2 |
+| S2 | The run the chat named goes on and ends, and only one run was made | api | 4-5 | 4 |
+| S3 | The chat card says running, also after a reload, then success once the run ends | ui | 6-8 | 8 |
+| S4 | The card of a run that ends without succeeding says failed | ui | 9-10 | 10 |
+
+## Preconditions
+
+| Needs | How |
+|---|---|
+| PostgreSQL and OPA | `make db-up` |
+| The run | `make usecase-test UC=uc-workflows-3 LAYER=api` (or `ui`) |
+
+The stack is the demo's on the fake model, on a database the run owns and removes. `ag_advisor` holds the seeded
+`customer_summary` workflow. No workflow runner worker runs while the agent replies, so the run stays queued for as
+long as the case needs.
+
+## Steps and expected results
+
+| # | Step | Expected |
+|---|---|---|
+| 1 | Ask `ag_advisor` to run the customer summary workflow | The reply ends within a minute; the call is not recorded as failed |
+| 2 | Read the call | The run id and the status `queued`, with no result and no error |
+| 3 | Read the reply's stream | It finishes without an error |
+| 4 | Start a worker and read the run until it ends | `succeeded`, with the customer's summary |
+| 5 | Count the workflow's runs | One more than before the question |
+| 6 | In the console, ask the same question | The workflow's card says running and links the run |
+| 7 | Reload the conversation | The card still says running |
+| 8 | Start a worker and stay on the page | The card says success |
+| 9 | Stop the worker and ask in a new conversation | The card says running |
+| 10 | Cancel that run and stay on the page | The card says failed |
+
+## Acceptance layers
+
+| Layer | Script | State |
+|---|---|---|
+| api | `agents-service/scripts/test-uc-workflows-3-api.py` | failing until the chat call carries the run's own status |
+| ui | `agents-service/scripts/test-uc-workflows-3-ui.mjs` | failing until the card reads the run |
+
+## Non-vacuous check
+
+`2 the call carries the run id and the run's own status` and `8 the card says success once the run ends` fail when the
+call records a run still going as failed, or when the card draws only what the call recorded.

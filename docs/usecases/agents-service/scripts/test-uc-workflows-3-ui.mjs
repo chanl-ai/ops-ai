@@ -1,0 +1,93 @@
+// uc-workflows-3 a workflow started from chat outlasts the wait, ui layer:
+// docs/usecases/agents-service/a-chat-shows-a-workflow-still-running.md. withUiStack's demo stack, signed in as James.
+// No worker runs while the agent replies, so the run is still queued when the reply ends.
+import { AGENTS_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack, replyDone } from '@ops-ai/usecase-runner/harness';
+
+const agents = `http://127.0.0.1:${AGENTS_PORT}`;
+const JAMES = 'j.richardson@harborpine.example';
+const PASSWORD = 'northfield-demo';
+const AGENT = 'ag_advisor';
+const WORKFLOW = 'customer_summary';
+const ASK = 'Run the customer summary workflow for Priya Natarajan.';
+
+const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD }) })).json()).data.token;
+const as = (token) => ({ Authorization: `Bearer ${token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' });
+const armed = (p) => (p.catch(() => undefined), p);
+
+/** The card of the workflow call; the search card's result names the workflow too. */
+const cardOf = (page) => page.getByTestId('chat-tool-call').filter({ hasText: `workflow__${WORKFLOW}` }).filter({ hasNotText: 'search_tools' }).first();
+
+/** The card's state once it is `wanted`, or what it still is after `ms`. */
+const stateOf = async (page, wanted, ms = 30_000) => {
+  let state = null;
+  for (const until = Date.now() + ms; Date.now() < until; ) {
+    state = await cardOf(page).getAttribute('data-state', { timeout: 1_000 }).catch(() => null);
+    if (state === wanted) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return state;
+};
+
+await withUiStack(
+  async (consoleUrl, stack) => {
+    const J = as(await tokenFor(JAMES));
+
+    const browser = await chromium.launch();
+    try {
+      const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.getByLabel('Email').fill(JAMES);
+      await page.getByLabel('Password').fill(PASSWORD);
+      await page.getByRole('button', { name: /^Sign in/ }).first().click();
+      await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
+
+      const ask = async () => {
+        const created = await (await fetch(`${agents}/chat/threads`, { method: 'POST', headers: J, body: JSON.stringify({ agentId: AGENT, kbIds: [] }) })).json();
+        if (!created.data) throw new Error(`setup: ${JSON.stringify(created).slice(0, 300)}`);
+        await page.goto(`${consoleUrl}/chat/${created.data.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const box = page.getByRole('textbox', { name: 'Message' });
+        await box.waitFor({ timeout: 120_000 });
+        await box.fill(ASK);
+        const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
+        await page.getByRole('button', { name: 'Send', exact: true }).click();
+        await replyDone(await sent, 120_000);
+      };
+      const runIdOnCard = async () => {
+        const href = await cardOf(page).getByRole('link', { name: 'Open run' }).getAttribute('href', { timeout: 15_000 }).catch(() => null);
+        return href?.split('/').pop() ?? '';
+      };
+
+      await ask();
+      const first = await stateOf(page, 'running');
+      const runId = await runIdOnCard();
+      check('6 with no worker the card says running and links the run', first === 'running' && runId !== '', { state: first, runId });
+
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const reloaded = await stateOf(page, 'running');
+      check('7 after a reload the card still says running', reloaded === 'running', { state: reloaded });
+
+      const worker = await stack.startWorker();
+      const ended = await stateOf(page, 'success', 90_000);
+      check('8 the card says success once the run ends, without a reload', ended === 'success', { state: ended });
+      await worker.stop();
+
+      await ask();
+      const second = await stateOf(page, 'running');
+      const secondId = await runIdOnCard();
+      check('9 a second conversation has its own run, shown as running', second === 'running' && secondId !== '' && secondId !== runId, { state: second, secondId, runId });
+
+      const cancelled = await fetch(`${agents}/v1/runs/${secondId}/cancel`, { method: 'POST', headers: J });
+      const failed = await stateOf(page, 'failed');
+      check('10 the card of a cancelled run says failed, without a reload', cancelled.ok && failed === 'failed', { cancel: cancelled.status, state: failed });
+
+      check('no page errors', errors.length === 0, errors);
+    } finally {
+      await browser.close();
+    }
+  },
+  { platform: true, demo: true },
+);
+
+finish();
