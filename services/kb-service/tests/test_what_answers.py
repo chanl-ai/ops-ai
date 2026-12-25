@@ -169,7 +169,7 @@ async def test_retiring_the_kept_copy_frees_a_skipped_copy_whose_newer_file_is_u
     intake = KnowledgeFiles(tmp_path)
     readings = LocalReadings(intake)
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
-        _, old, new = await _two_sources(client, cleaning={"duplicates": "skip"})
+        kb_id, old, new = await _two_sources(client, cleaning={"duplicates": "skip"})
         await html_file(client, new, "depot.html", DEPOT)
         await sync_run(client, new)
         kept, skipped = await _only_item(client, old), await _only_item(client, new)
@@ -182,4 +182,6 @@ async def test_retiring_the_kept_copy_frees_a_skipped_copy_whose_newer_file_is_u
         data(await client.put(f"/v1/items/{kept['id']}/retired"))
         with acting_as(DEV_TEAM):
             [waiting] = await KnowledgeStore(engine).items(tenant, item_id=skipped["id"])
+        if engine.dialect.name == "postgresql":  # SQL Server has no search lane to ask
+            assert await _answering(client, kb_id) == [skipped["id"]]
     assert waiting.answers, (waiting.status, waiting.duplicate_of, waiting.chunk_count)
