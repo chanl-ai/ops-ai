@@ -209,29 +209,31 @@ async def published_workflows(rt: Runtime) -> list[dict[str, Any]]:
 
 
 # How long a turn waits for a v2 workflow it started to end or pause; past it the turn gets the run's handle. The
-# reply's own limit (TurnRequest.deadline_seconds) also covers the model calls before and after the tool, so most of it
-# is left for them: a reply stopped at its limit would lose the run's id.
+# reply's own limit (TurnRequest.deadline_seconds, 120) also covers the model calls and every other wait, and a reply's
+# calls run one after the other: two full waits leave half of it to answer in.
 ENGINE_WAIT_SECONDS = 30.0
 ENGINE_POLL_SECONDS = 0.25
 # Nothing more happens to a run in one of these until time passes or someone acts, so the turn stops waiting.
 ENGINE_AT_REST = (*TERMINAL, "waiting", "stuck")
 
-# What the agent reads with a run that has not ended, by what the run waits for. Kept in the call's output, so a turn
-# resumed from the record reads it as the first one did.
+# What the agent reads with a run that has not ended, by what the run waited for. Kept in the call's output, first,
+# because later messages read that output from a line cut at its end (chat_history.read_line): in the past tense, since
+# the run may have ended by then, and with what the agent must not do before the rest.
 STILL_GOING = (
-    "The workflow run is still going and there is no result yet. It has not failed and it has not finished: tell the "
-    "person that this call's card shows its state. Do not start it again."
+    "Do not start it again. The workflow run was still going when this call returned, with no result yet, and it may "
+    "have ended since. It had not failed and had not finished."
 )
-WAITS_FOR = {
-    None: "It goes on by itself.",
-    "person": "It waits for a person, who answers it in Human Tasks.",
-    "time": "It waits for a set time and then goes on by itself.",
-    "runs": "It waits for other runs it started.",
-    "event": "It waits for something outside the workflow.",
+WAITED_FOR = {
+    "person": " It was waiting for a person, who answers it in Human Tasks.",
+    "time": " It was waiting for a set time.",
+    "runs": " It was waiting for other runs it started.",
+    "event": " It was waiting for something outside the workflow.",
 }
+CARD_SHOWS = " Tell the person that this call's card shows its state."
 STUCK = (
-    "The workflow run stopped part-way and there is no result yet. It has not failed and it has not finished: tell the "
-    "person someone can retry it from the run's page. Do not start it again."
+    "Do not start it again. The workflow run had stopped part-way when this call returned, with no result yet, and it "
+    "may have ended since. It had not failed and had not finished: tell the person someone can retry it from the run's "
+    "page."
 )
 
 
@@ -258,12 +260,15 @@ def run_outcome(run: RunRow) -> ToolOutcome:
     waits: str | None = None
     if run.status == "waiting":
         payload = narrow.an_object((run.waiting or {}).get("payload") or {}, "a waiting step's payload")
-        waits = waiting_for(payload)
+        # A run whose own steps have ended waits with no step named: only runs it started are left.
+        waits = waiting_for(payload) if run.waiting else "runs"
         out["waitingFor"] = waits
         if payload.get("kind") in REVIEW_KINDS:
             out |= {"status": "waiting_review", "reviewId": str(payload.get("step_id") or run.id)}
-    out["note"] = STUCK if run.status == "stuck" else f"{STILL_GOING} {WAITS_FOR[waits]}"
-    return ToolOutcome(ok=True, output=out, for_model=out)
+    note = STUCK if run.status == "stuck" else f"{STILL_GOING}{WAITED_FOR.get(waits or '', '')}{CARD_SHOWS}"
+    out = {"note": note, **out}
+    goes_on = None if run.status == "waiting" else f"workflow {run.workflow_id}, run {run.id}"
+    return ToolOutcome(ok=True, output=out, for_model=out, not_ended=goes_on)
 
 
 async def engine_workflows(rt: Runtime) -> list[dict[str, Any]]:
@@ -517,7 +522,11 @@ class ChildRuns:
         base: Json = {"workflow": workflow, "threadId": thread_id}
         if pending(snap):
             # Decided in Cases and Reviews like any workflow review; the parent does not wait for it.
-            return ToolOutcome(ok=True, output=base | {"status": "waiting_review", "reviewId": thread_id})
+            return ToolOutcome(
+                ok=True,
+                output={"note": f"{STILL_GOING}{WAITED_FOR['person']}", **base}
+                | {"status": "waiting_review", "reviewId": thread_id},
+            )
         runs = await graph_store(self.rt).runs(thread_id)
         if runs and runs[-1].status == "error":
             return ToolOutcome(ok=False, output=base | {"status": "failed"})

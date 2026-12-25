@@ -20,11 +20,19 @@ KERNEL_TOOLS = frozenset(
 PLAN_PART = "wp_plan"
 # A read's line is cut here: enough for the ids and names a follow-up needs, never a whole result set.
 READ_CHARS = 700
+# The input keeps what the output leaves free of that, and at least this much. The output starts inside the line however
+# long the input is: for a workflow whose run had not ended, that it is not to be started again and the run's id.
+INPUT_CHARS = 200
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 def read_line(name: str, given: Json, output: Any) -> str:
-    line = f"{name} {json.dumps(given, ensure_ascii=False)} answered {json.dumps(output, ensure_ascii=False)}"
-    return line if len(line) <= READ_CHARS else line[: READ_CHARS - 1] + "…"
+    answered = f" answered {json.dumps(output, ensure_ascii=False)}"
+    left = max(READ_CHARS - len(name) - 1 - len(answered), INPUT_CHARS)
+    return _cut(f"{name} {_cut(json.dumps(given, ensure_ascii=False), left)}{answered}", READ_CHARS)
 
 
 def history_entry(m: ChatMessage) -> Json:

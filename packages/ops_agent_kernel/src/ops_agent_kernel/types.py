@@ -371,6 +371,8 @@ class RanCall:
     tool: str
     input_hash: str
     output: Any
+    # `ToolOutcome.not_ended` of that call.
+    not_ended: str | None = None
 
 
 @dataclass(frozen=True)
@@ -467,6 +469,8 @@ class ToolCallRecord:
     cached: bool = False
     # Whose login of the app the call ran as, from the tool's outcome; None for a call with no account.
     signed_in: Json | None = None
+    # `ToolOutcome.not_ended`: what the call started and names here had not ended.
+    not_ended: str | None = None
 
 
 @dataclass(frozen=True)

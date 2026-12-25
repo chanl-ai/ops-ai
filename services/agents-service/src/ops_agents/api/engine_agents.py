@@ -206,6 +206,7 @@ def _ran(result: TurnResult) -> tuple[Json, ...]:
     them again; reads and the kernel's own tools reach no system that keeps an effect."""
     return tuple(
         {"key": r.key, "tool": r.tool, "inputHash": r.input_hash, "output": r.output}
+        | ({"notEnded": r.not_ended} if r.not_ended else {})
         for r in result.tool_calls
         if r.status == "ok" and r.access != "read" and not r.cached and r.tool not in KERNEL_TOOLS
     )
@@ -293,7 +294,14 @@ class KernelAgents:
             carried_plan=request.carried_plan,
             approved_calls=await self._approved(request),
             ran_calls=[
-                RanCall(str(r["key"]), str(r["tool"]), str(r["inputHash"]), r.get("output")) for r in request.ran_calls
+                RanCall(
+                    str(r["key"]),
+                    str(r["tool"]),
+                    str(r["inputHash"]),
+                    r.get("output"),
+                    str(r["notEnded"]) if r.get("notEnded") else None,
+                )
+                for r in request.ran_calls
             ],
             today=today(at=datetime.fromisoformat(request.started_at) if request.started_at else None),
         )

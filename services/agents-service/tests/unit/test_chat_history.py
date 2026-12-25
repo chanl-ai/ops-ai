@@ -1,14 +1,16 @@
 """What a follow-up turn is given from the reply before it, by failure mode: the skill it loaded is lost, so it loads
 again; the records it read are lost, so it searches again; a failed call or the kernel's own tools are passed on as
-reads; a large result is passed whole."""
+reads; a large result is passed whole; a long input hides the answer, or is cut with room left for it."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from ops_agents.api.chat_history import READ_CHARS, compacted, history_entry
+from ops_agents.api.chat_history import READ_CHARS, compacted, history_entry, read_line
+from ops_agents.api.child_runs import run_outcome
 from ops_agents.graphs.agent_wrapper import _earlier  # pyright: ignore[reportPrivateUsage]
 from ops_contracts.chat import ChatMessage, LoadedSkill, ToolCall
+from ops_engine.store import RunRow
 
 
 def call(name: str, output: Any, status: str = "success") -> ToolCall:
@@ -35,6 +37,15 @@ def test_a_reply_passes_on_its_skill_and_its_successful_reads_only() -> None:
     assert len(reads) == 2 and "006EDU" in reads[0] and reads[0].startswith("salesforce_query")
     assert len(reads[1]) == READ_CHARS
     assert history_entry(ChatMessage(id="m1", role="user", content="hi", at="t")) == {"role": "user", "content": "hi"}
+
+
+def test_a_long_input_leaves_room_for_the_run_and_fills_the_line_when_the_answer_is_short() -> None:
+    waiting = {"payload": {"kind": "approval", "step_id": "review_1"}}
+    run = RunRow.model_construct(id="wfrun_1", workflow_id="monthly_report", status="waiting", waiting=waiting)
+    started = read_line("workflow__monthly_report", {"letter": "x" * 5000}, run_outcome(run).output)
+    assert "Do not start it again" in started and "wfrun_1" in started and len(started) <= READ_CHARS, started
+    saved = read_line("save_note", {"text": "x" * 5000}, {"ok": True})
+    assert saved.endswith('answered {"ok": true}') and len(saved) == READ_CHARS, saved
 
 
 async def test_a_long_thread_reads_older_turns_as_one_summary_made_once_per_ten_messages() -> None:
