@@ -27,6 +27,10 @@ console step is only written once the same step exists through the SDK.
 | uc-629 | File preview | A file's page shows its preview or says why not | ui | not run |
 | uc-243 | Document types | Builders manage types, versions, samples and tests | ui | not run |
 | uc-672 | Read a scan with a document type | A scan, a half scan and a filled form are each read once | api, sdk | ok |
+| uc-1013 | A table continued on page two | A row on page two of a long PDF table is read under the headings printed on page one, cited as page 2 | api | api ok |
+| uc-1014 | A percent in a workbook | A workbook's cells read as the sheet shows them, and a hidden sheet is not read | api | api ok |
+| uc-1015 | A form field as a condition | A filled PDF form's field becomes a document detail a search can be narrowed by | api | api ok |
+| uc-1016 | An email with a price list attached | A saved email's attachment is read and its passages cite the email | api | api ok |
 
 ## Merged, dropped, kept
 

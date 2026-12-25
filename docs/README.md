@@ -784,3 +784,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/kb-service/a-source-whose-document-failed-to.md` | uc-1008: A source whose document failed to read says Degraded with the count |
 | `usecases/platform-service/a-risk-admin-keeps-a-risk.md` | uc-1010: A risk admin keeps a risk register |
 | `usecases/agents-service/fair-run-turns.md` | uc-1012: Fair run turns |
+| `usecases/kb-service/a-row-on-page-two-of.md` | uc-1013: A row on page two of a long PDF table answers under its column heading |
+| `usecases/kb-service/a-percent-in-a-workbook-answers.md` | uc-1014: A percent in a workbook answers as a percent |
+| `usecases/kb-service/a-filled-pdf-form-is-found.md` | uc-1015: A filled PDF form is found by a condition on one of its fields |
+| `usecases/kb-service/an-email-with-an-attached-price.md` | uc-1016: An email with an attached price list answers from the attachment and cites the email |

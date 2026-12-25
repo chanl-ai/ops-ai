@@ -475,3 +475,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1008 | kb-service | A source whose document failed to read says Degraded with the count | api | draft |
 | uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | draft |
 | uc-1012 | agents-service | Fair run turns | api | draft |
+| uc-1013 | kb-service | A row on page two of a long PDF table answers under its column heading | api | passing |
+| uc-1014 | kb-service | A percent in a workbook answers as a percent | api | passing |
+| uc-1015 | kb-service | A filled PDF form is found by a condition on one of its fields | api | passing |
+| uc-1016 | kb-service | An email with an attached price list answers from the attachment and cites the email | api | passing |
