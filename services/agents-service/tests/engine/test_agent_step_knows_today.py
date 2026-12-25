@@ -35,7 +35,7 @@ from ops_engine.store import DefinitionStore, RunStore
 from ops_engine.worker import Worker
 from ops_service_kit.http import Json
 from ops_service_kit.ids import new_id
-from tests.conftest import SEED, model_on
+from tests.conftest import SEED, emptied, model_on
 from tests.engine.test_worker import (
     CountingTools,
     drain,
@@ -189,6 +189,7 @@ async def test_a_step_approved_the_day_after_it_stopped_is_told_the_first_days_d
     engine: AsyncEngine,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    await emptied(engine)  # the fakes record every queued agent run
     now = [DAY_ONE]
     # Both clocks tell the same time, as they do in a process.
     clocks(monkeypatch, agent=lambda: now[0], steps=lambda: now[0])
@@ -221,6 +222,7 @@ async def test_a_step_stamped_just_before_midnight_and_first_told_the_date_just_
     engine: AsyncEngine,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    await emptied(engine)  # the fakes record every queued agent run
     # Midnight UTC falls between the engine stamping the step's start and the agent building its first prompt.
     clocks(monkeypatch, agent=lambda: AFTER_MIDNIGHT, steps=lambda: BEFORE_MIDNIGHT)
     model, notes = DatedNotes(), Notes()
@@ -238,6 +240,7 @@ async def test_a_redrive_after_midnight_of_a_step_that_failed_after_its_write_se
     engine: AsyncEngine,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    await emptied(engine)  # the fakes record every queued agent run
     now = [BEFORE_MIDNIGHT]
     clocks(monkeypatch, agent=lambda: now[0], steps=lambda: now[0])
     model, notes = DatedNotes(), Notes()

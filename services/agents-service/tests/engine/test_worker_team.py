@@ -14,6 +14,7 @@ from ops_agents.api.worker import enter_run
 from ops_agents.store.tenancy import current_team
 from ops_engine.ports import ToolResult
 from ops_engine.worker import Worker
+from tests.conftest import emptied
 from tests.engine.test_worker import (  # noqa: F401
     CountingTools,  # pyright: ignore[reportUnusedImport]
     drain,  # pyright: ignore[reportUnusedImport]
@@ -36,6 +37,7 @@ class TeamTools(CountingTools):
 
 
 async def test_a_runs_tool_call_acts_in_the_runs_team(engine: AsyncEngine) -> None:  # noqa: F811
+    await emptied(engine)  # the drain works every queued run
     tools = TeamTools()
     w: Worker = worker(engine, tools, InMemorySaver())
     w.host.enter_run = enter_run

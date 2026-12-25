@@ -28,7 +28,7 @@ from ops_engine.ports import Access, EnginePorts, ToolResult
 from ops_engine.store import NotLiveError, RunStore
 from ops_engine.worker import Worker, WorkerHost
 from ops_service_kit.settings import Settings
-from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model, signed_in, with_sign_in
+from tests.conftest import SEED, FakeGraphModels, emptied, fixture_knowledge, scripted_model, signed_in, with_sign_in
 from tests.run_rows import write_run
 
 JAMES = {"X-Dev-User": "j.richardson@harborpine.example"}
@@ -95,6 +95,8 @@ async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
 
 @pytest.fixture
 async def stack(engine: AsyncEngine) -> AsyncIterator[tuple[httpx.AsyncClient, Worker]]:
+    # A worker here works the oldest queued run of any tenant, those other tests left included.
+    await emptied(engine)
     # Publishing waits for a reviewer here; who may decide their own request is the Approvals decide cell.
     settings = Settings(database_url=str(engine.url), seed_dir=SEED, registry_auto_approve=False)
     app: FastAPI = create_app(

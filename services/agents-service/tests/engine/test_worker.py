@@ -32,6 +32,7 @@ from ops_engine.worker import Worker, WorkerHost
 from ops_service_kit.errors import Forbidden
 from ops_service_kit.ids import new_id
 from ops_store import isolation
+from tests.conftest import emptied
 from tests.run_rows import write_run
 
 # The dev caller in team_a, the team the engine tests run their workflows in: it decides only that team's reviews.
@@ -349,6 +350,8 @@ async def test_a_pass_acts_as_its_runs_team_whatever_team_the_claiming_loop_hold
     event and tool call (enter_run), as the database's team policy requires of a team-owned write. Without it the pass
     acts for no team, and a worker whose transactions did not name the run's team failed its first event on the
     policy (fb-16aa519c)."""
+    # One pass drains every tenant's queued runs, those other tests left included.
+    await emptied(engine)
     tenant, tools, saver = f"t-{uuid4().hex[:8]}", TeamTools(), InMemorySaver()
     run_id = await start(engine, tenant, {"customerId": "C-1", "amount": 250})
     # The loop serves every tenant: another tenant's queued run is drained by the same pass and is not this run's call.
