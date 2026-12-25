@@ -21,14 +21,20 @@ from .knowledge import ITEM_COLUMNS, ITEM_SORTS, ItemRow, KnowledgeStore, kb_bas
 
 # The console's word for an item being read.
 SHOWN_STATUS = {"reading": "processing"}
-WORD_MIMES = {"application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
+WORD_MIMES = {
+    "application/msword",
+    "application/vnd.ms-word.document.macroEnabled.12",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
 SHEET_MIMES = {
     "text/csv",
     "application/vnd.ms-excel",
+    "application/vnd.ms-excel.sheet.macroEnabled.12",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 SLIDE_MIMES = {
     "application/vnd.ms-powerpoint",
+    "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 }
 
