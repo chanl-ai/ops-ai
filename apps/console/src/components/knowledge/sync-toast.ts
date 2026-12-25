@@ -93,3 +93,11 @@ export function toastAdded(a: Added, action?: { label: string; onClick: () => vo
   const m = addMessage(a);
   toast[m.tone](m.title, { description: m.description || undefined, action });
 }
+
+/**
+ * What the bases list says and opens once New knowledge base answers: the message, the tab the base opens on, and
+ * how many of its files could not be read (for Try again). Files that were refused are said, and Documents opens.
+ */
+export function baseCreated(r: { kb: { name: string }; added?: { files: readonly unknown[]; run: FilesRun }; addError?: string }): { added: Added; tab: 'documents' | 'sources'; failed: number } {
+  return { added: { what: 'base', name: r.kb.name, files: r.added && { added: r.added.files.length, notAdded: [], run: r.added.run }, addError: r.addError }, tab: r.added || r.addError ? 'documents' : 'sources', failed: r.added?.run.counts.failed ?? 0 };
+}

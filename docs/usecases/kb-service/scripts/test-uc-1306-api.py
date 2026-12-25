@@ -229,6 +229,13 @@ def main() -> None:
         again = k.post(f"/v1/knowledge-bases/{second}/retry-failed")
         rows = settled(k, second, 2)
         check("12b Try again reads only the failed file again and fees.md stays ready", again.status_code in (200, 202) and by_status(rows, "indexed") == ["fees.md"], again.text[:200])
+
+        # 12c New base with 51 files, one more than one request adds: the base is made, the files are refused with a
+        # reason the screen can show, and nothing is added in part.
+        third = data(k.post("/v1/knowledge-bases", json={"name": f"Fees many {RUN}", "owner": OWNER}))["id"]
+        many = k.post(f"/v1/knowledge-bases/{third}/documents", json={"fileIds": [f"file_{n}" for n in range(51)]})
+        why = str((many.json().get("error") or {}).get("message") or "")
+        check("12c 51 files in one request are refused with a reason and the new base stays, with no document", many.status_code in (400, 422) and bool(why) and k.get(f"/v1/knowledge-bases/{third}").status_code == 200 and documents(k, third) == [], {"status": many.status_code, "why": why[:200]})
     finish()
 
 

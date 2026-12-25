@@ -37,7 +37,7 @@ The base Fees gets three files, one of them `broken.pdf`, a PDF that asks for a 
 | S8 | A website's limits and patterns are changed on its Settings, and a cleared pattern row is not saved | ui | 9 | 9 |
 | S9 | Files are added on the source page | api | 10 | 10 |
 | S10 | A push source shows its id, address and a sample request, waits for items, and the sample request makes one document | api | 11 | 11 |
-| S11 | A new base opens when one of its files fails, names it and offers to try that file again | api | 12 | 12 |
+| S11 | A new base opens when one of its files fails or its files are refused, says so and offers to try a failed file again | api | 12, 12b | 12, 12c |
 
 ## Preconditions
 
@@ -64,6 +64,7 @@ Run: `make usecase-test UC=uc-1306 LAYER=api`.
 | 10 | On the files source, Add files | The file is in the base |
 | 11 | Pushed by API: name it, Create source, open the source | A name only and one line that says what is made; then "ready to receive items"; the source's page has its id, address and a sample request, and the sample request makes one document |
 | 12 | New base with `broken.pdf` and `fees.md` | The base opens with one document, names the other, and offers Try again for that file |
+| 12b | New base with 51 files, one more than one request adds | The base is made and opens on Documents; the message says its files were not added, with the reason |
 
 ## Acceptance layers
 

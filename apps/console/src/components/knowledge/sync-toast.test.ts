@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { addMessage } from './sync-toast.ts';
+import { createBaseWithFiles } from '../../lib/new-base.ts';
+import { addMessage, baseCreated } from './sync-toast.ts';
 
 const run = (status: string, counts: Record<string, number>) => ({ status, counts });
 
@@ -60,4 +61,24 @@ test('a new base: created is said first, then what became of its files; files th
 test('files added to a source whose sync could not start wait for the next one; no sync is said to run', () => {
   const said = addMessage({ what: 'files', into: 'Branch files', added: 2, notAdded: [], run: null });
   assert.deepEqual(said, { tone: 'info', title: 'Added 2 files to Branch files', description: '2 waiting for the next sync.' });
+});
+
+test('a base made with 51 files, one more than one request adds: it is made, the refusal is said and Documents opens', async () => {
+  const kbs = {
+    create: async () => ({ id: 'kb1', name: 'Fees' }),
+    addDocuments: async (_id: string, ids: string[]) => {
+      if (ids.length > 50) throw new Error('At most 50 files can be added at once.');
+      return { files: ids, run: run('succeeded', { upserted: ids.length }) };
+    },
+  };
+  const said = baseCreated(await createBaseWithFiles(kbs, {}, Array.from({ length: 51 }, (_, n) => `file_${n}`)));
+  assert.equal(said.tab, 'documents');
+  assert.deepEqual(addMessage(said.added), { tone: 'warning', title: 'Created Fees', description: 'Its files were not added: At most 50 files can be added at once. Add them again on the Documents tab.' });
+});
+
+test('a base made with files that were read opens Documents and counts the ones that failed, for Try again', async () => {
+  const read = { ...run('partial', { upserted: 1, failed: 1 }), errors: [{ itemTitle: 'broken.pdf' }] };
+  const said = baseCreated({ kb: { name: 'Fees' }, added: { files: ['a', 'b'], run: read } });
+  assert.deepEqual([said.tab, said.failed], ['documents', 1]);
+  assert.equal(baseCreated({ kb: { name: 'Fees' } }).tab, 'sources');
 });

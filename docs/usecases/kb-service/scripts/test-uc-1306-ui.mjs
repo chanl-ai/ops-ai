@@ -197,6 +197,19 @@ await withUiStack(
       const opened = await page.waitForURL(`**/knowledge/${second}**`).then(() => true, () => false);
       check('12 the new base opens although one of its files cannot be read', opened, page.url());
 
+      // 12b. A new base with 51 files, one more than one request adds: the base opens on Documents and the message
+      // says the files were not added, never a plain success.
+      await page.goto(`${consoleUrl}/data/knowledge`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.getByRole('button', { name: 'New knowledge base' }).click({ timeout: 120_000 });
+      await create.locator('#kb-name').fill(`Fees many ${TAG}`);
+      await create.getByTestId('kb-create-files').locator('input[type=file]').first().setInputFiles(Array.from({ length: 51 }, (_, n) => text(`note-${n}.md`, `# Note ${n}\n\nNote ${n} of ${TAG}.`)));
+      const many = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/knowledge-bases')));
+      await create.getByTestId('kb-create').click({ timeout: 300_000 });
+      const third = (await (await many).json()).data.id;
+      const refused = await toastOf(`Created Fees many ${TAG}`);
+      const onDocuments = await page.waitForURL(`**/knowledge/${third}?tab=documents`).then(() => true, () => false);
+      check('12b a new base with 51 files opens on Documents and says its files were not added, with the reason', /Its files were not added: .+ Add them again on the Documents tab\./.test(refused) && onDocuments, { refused, url: page.url() });
+
       check('no page errors', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();

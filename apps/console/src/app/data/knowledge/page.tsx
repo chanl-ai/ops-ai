@@ -7,7 +7,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { Database, Globe, KeyRound, FlaskConical, Plus, RefreshCw, Server, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { toastSync } from '@/components/knowledge/sync-toast';
+import { baseCreated, toastAdded, toastSync } from '@/components/knowledge/sync-toast';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableRowActions } from '@/components/data-table-row-actions';
 import { DataTableWithViews } from '@/components/data-table-with-views';
@@ -23,7 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useSession } from '@/hooks/auth-queries';
-import { useCreateKb, useDeleteKb, useKnowledgeBases, useRefreshKb } from '@/hooks/knowledge-queries';
+import { useCreateKb, useDeleteKb, useKnowledgeBases, useRefreshKb, useRetryKbFailed } from '@/hooks/knowledge-queries';
 import { useFlagged } from '@/hooks/flag-queries';
 import { useCanBuild } from '@/hooks/me-queries';
 import { useSticky } from '@/hooks/use-sticky';
@@ -187,6 +187,7 @@ export default function KnowledgeBasesPage() {
   const list = useListParams<KbFilters>('name', undefined, undefined, SORT_COLUMNS);
   const query = useKnowledgeBases(list.params);
   const create = useCreateKb();
+  const retry = useRetryKbFailed();
   const { session } = useSession();
   const refresh = useRefreshKb();
   const remove = useDeleteKb();
@@ -290,12 +291,11 @@ export default function KnowledgeBasesPage() {
         isPending={create.isPending}
         defaultOwner={session?.user.email ?? ''}
         onSubmit={async (input, fileIds) => {
-          const { kb, added } = await create.mutateAsync({ input, fileIds });
-          const failed = added?.run.counts.failed ?? 0;
-          toast.success(`Created ${kb.name}`, {
-            description: added ? `${plural(added.files.length, 'file')} added${failed ? `; ${plural(failed, 'file')} could not be read` : ''}.` : 'Add documents or a source on its Sources tab; the first index build starts then.',
-          });
-          router.push(`/data/knowledge/${kb.id}?tab=${added ? 'documents' : 'sources'}`);
+          const made = await create.mutateAsync({ input, fileIds });
+          const said = baseCreated(made);
+          // Files that were refused or could not be read are said, never dropped: the base opens on Documents.
+          toastAdded(said.added, said.failed ? { label: 'Try again', onClick: () => toastSync(retry.mutateAsync(made.kb.id), 'Retrying failed documents…', 'Couldn’t retry') } : undefined);
+          router.push(`/data/knowledge/${made.kb.id}?tab=${said.tab}`);
         }}
       />
 
