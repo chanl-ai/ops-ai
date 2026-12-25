@@ -42,7 +42,7 @@ the assistant acts as you, it can reach only what your own sign-in allows.
 | A team mailbox | Emails that start a workflow, read once each, over IMAP, Gmail or Microsoft 365; replies go from the mailbox's address | built |
 | The HTTP API | Other systems starting a run or an agent with a team API key | built |
 | MCP | AI assistants calling the team's tools | partial: read tools, as test runs |
-| A due time | A run that starts when a date passes | built. A recurring schedule is planned |
+| A due time | A run that starts when a date passes | built. A workflow also runs on a repeating schedule ([Schedule a workflow](schedule-a-workflow.md)); an agent itself has only a one-time run, by the API or the Python SDK |
 | A webhook from another system | A signed incoming request that starts a run | planned |
 
 ## In a chat

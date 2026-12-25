@@ -283,8 +283,9 @@ A background run lives in the program that started it and is lost if that progra
 thread. `opsai agents run --mode background` exits as soon as it prints the ids, so its run is lost. Use background mode from a
 program that keeps running. Runs that carry on without the caller are planned.
 
-`ops.agents.schedule(id, message, due_at=...)` arms one run for a due time, and the same key runs only once. Repeating schedules
-are planned.
+`ops.agents.schedule(id, message, due_at=...)` in Python, or `POST /v1/agents/{id}/jobs`, arms one run for a due time, and the
+same key runs only once. An agent itself has no repeating schedule. To repeat, run it through a workflow
+([Run an agent on a schedule](#run-an-agent-on-a-schedule)).
 
 [Agent examples](examples/agents.md) shows each of these in Python, TypeScript and the command line.
 
