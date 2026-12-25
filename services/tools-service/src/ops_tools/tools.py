@@ -132,8 +132,9 @@ class LocalToolRunner:
         without one, or with none configured, such a send fails with that reason. `mailbox_sender(tenant, team,
         address)` is the sender of a named mailbox of the caller's team (mailboxes.MailboxSenders), used when
         send_reply names `mailbox`. `cases` is agents-service, where open_case opens a case in the caller's team.
-        `file_tools` reads the caller's team's files and documents through documents-service; `knowledge` searches
-        its knowledge bases through kb-service. `workspace` runs the Workspace app's tools (mcp_tools.WORKSPACE) as
+        `file_tools` reads the caller's team's files and documents through documents-service, a knowledge base's file
+        only when the person the call acts for may read knowledge; `knowledge` searches its knowledge bases
+        through kb-service. `workspace` runs the Workspace app's tools (mcp_tools.WORKSPACE) as
         the person the call acts for. `platform` is platform-service, as this service with `risk:manage`, where
         apply_risk_review hands an AI Risk review's decision back."""
         self.tools = LocalToolExecutor(catalog)
@@ -164,7 +165,10 @@ class LocalToolRunner:
         if tool in FILE_TOOL_NAMES:
             if self.file_tools is None:
                 return ToolOutcome(False, {"error": "This tools-service reads no files: documents-service is not set."})
-            return await self.file_tools.run(tool, cast(Json, arguments), tenant=caller.tenant_id, team=caller.team_id)
+            person = principal_of(caller.acting_for, caller.tenant_id) if caller.acting_for else None
+            return await self.file_tools.run(
+                tool, cast(Json, arguments), tenant=caller.tenant_id, team=caller.team_id, person=person
+            )
         if tool in KNOWLEDGE_TOOL_NAMES:
             if self.knowledge is None:
                 return ToolOutcome(False, {"error": "This tools-service searches no knowledge: kb-service is not set."})
