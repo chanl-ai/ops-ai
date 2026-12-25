@@ -45,9 +45,9 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from ops_service_kit.settings import migrating
 from ops_service_kit.testdb import migration_refusal
 
-from . import background, isolation
+from . import background
 from .conformance import sql_server_database
-from .outbox import RELAY, Relay
+from .outbox import Relay
 from .schema import MSSQL_PRECONDITIONS, differences, isolated_tables
 
 # The databases a store test runs on; the SQL Server case skips unless OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set.
@@ -90,14 +90,6 @@ async def _row(client: HealthClient, key: str) -> dict[str, Any]:
 SEND_BATCH = 1000
 
 
-async def _due(relay: Relay) -> int:
-    """How many events the relay would take now: unsent, and due by its clock."""
-    t = relay.table
-    count = sa.select(sa.func.count()).select_from(t).where(t.c.sent_at.is_(None), t.c.next_at <= relay.clock())
-    async with isolation.system_tx(relay.engine, RELAY, role=relay.role) as conn:
-        return int((await conn.execute(count)).scalar_one())
-
-
 async def send_all(relay: Relay, *, batch: int = SEND_BATCH) -> int:
     """Tries every due event of the outbox once, however many there are; returns how many were delivered. A test hands
     its events off with this, never with one `once()`: that takes the oldest batch of the whole outbox, and the tests
@@ -113,11 +105,11 @@ async def send_all(relay: Relay, *, batch: int = SEND_BATCH) -> int:
     kept, relay.batch = relay.batch, batch
     delivered = 0
     try:
-        due = await _due(relay)
+        due = await relay.due()
         while due:
             sent = await relay.once()
             delivered += sent
-            left = await _due(relay)
+            left = await relay.due()
             if not sent and left >= due:
                 raise RuntimeError(
                     f"send_all: {left} event(s) are still due after a pass that delivered none; a failed event "
