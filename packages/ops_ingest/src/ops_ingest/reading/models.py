@@ -98,10 +98,30 @@ class Block(_Model):
     sheet: str | None = None
     #: Whether the block came from the text layer, from OCR, or from a model describing the page's picture.
     read_by: Literal["text", "ocr", "model"] = "text"
-    #: An HTML block inside page furniture (navigation, banners, footers), or inside the main or article element. Kept
-    #: in the reading so a cleaning change splits it again without reading the page again.
+    #: Page furniture (HTML navigation, banners and footers, a page's running number line, a slide's footer), or inside
+    #: the main or article element. Kept in the reading so a cleaning change splits it again without reading it again.
     furniture: bool = False
     main: bool = False
+
+
+#: A page number on its own: "Page 3", "Page 3 of 12", "- 3 -", "3 / 12".
+_DASH = r"[-\u2013\u2014]"
+_PAGE_NUMBER = re.compile(
+    rf"(page\s+\d{{1,4}}|{_DASH}?\s*\d{{1,3}}(?=\s*({_DASH}|of|/|$)))(\s*(of|/)\s*\d{{1,4}})?\s*{_DASH}?",
+    re.IGNORECASE,
+)
+#: How far into a page, as a share of its height, a running header or footer sits.
+_MARGIN = 0.1
+
+
+def page_number_line(box: Box | None, lines: list[Line]) -> bool:
+    """Whether a text-layer or OCR paragraph is a page's running header or footer: a short line in the top or bottom
+    margin holding the page number. Only that shape, because a source that cleans page furniture drops the block."""
+    if box is None or not (box[1] >= 1 - _MARGIN or box[3] <= _MARGIN):
+        return False
+    if len(lines) > 2 or sum(len(line.text) for line in lines) > 80:
+        return False
+    return any(_PAGE_NUMBER.fullmatch(part.strip()) for line in lines for part in re.split(r"[|·•]", line.text))
 
 
 class Word(_Model):

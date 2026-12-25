@@ -31,7 +31,7 @@ from ops_store.dialect import db_epoch
 from ops_store.jobs import QUEUED
 
 from .conftest import OPS, Make
-from .test_renditions import NOTE_PAGES, drawn, note
+from .test_renditions import NOTE_PAGES, ask, drawn, note, read_all
 
 # The longest three asks can span: two waits at the cap of 30 s the reading never waits past. A conversion runs up to
 # the worker's own timeout (90 s), which three asks cannot cover; this is the part of it they can.
@@ -203,3 +203,40 @@ async def test_three_asks_spaced_by_what_the_converter_says_last_as_long_as_a_co
         f"the converter says to wait {said} s; the reading asked 3 times over {waits.now:.0f} s ({waits.said}) and "
         f"gave up with a conversion of {LONG_CONVERSION_S:.0f} s still running: {got.get('error')}"
     )
+
+
+@pytest.mark.parametrize("status", [502, 504])
+async def test_a_502_or_504_from_the_converter_reads_the_file_as_text_and_draws_it_on_a_later_ask(
+    make: Make, status: int
+) -> None:
+    """A proxy in front of the worker (502) or a conversion past its time (504) is neither a busy worker nor a refused
+    file: the reading is not failed or asked again at once, even with a Retry-After, and the file is drawn later."""
+    requests: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(status, headers={"Retry-After": "0"}, content=b"<html>gateway error</html>")
+        return httpx.Response(200, content=drawn(*NOTE_PAGES), headers={"Content-Type": "application/pdf"})
+
+    settings = Settings(environment="dev", documents_converter_url="http://127.0.0.1:9")
+    http = httpx.AsyncClient(transport=httpx.MockTransport(answer), base_url="http://converter")
+    s = make(
+        converter=HttpConverter(
+            ServiceClient.for_settings(settings, http, service="documents", audience="documents_converter")
+        )
+    )
+    fid = await s.stored(note(), name="decision.docx", mime=DOCX)
+    readings = s.extractor.readings
+    assert readings is not None
+    start = readings.clock()
+    async with s.client as c:
+        text = await read_all(s, c, fid)
+        asked_first = len(requests)
+        await ask(s, c, fid, after_h=25, start=start)
+        await readings.drain()
+        later = await read_all(s, c, fid)
+    assert text["status"] == "done" and text["renditionId"] is None, text
+    assert [b["text"] for p in text["pages"] for b in p["blocks"]] == list(NOTE_PAGES)
+    assert asked_first == 1, f"a {status} was asked again at once: {asked_first} requests"
+    assert later["renditionId"] and len(requests) == 2, f"never drawn after the {status}: {later}"

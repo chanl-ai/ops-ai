@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 import shutil
 import tempfile
 import time
@@ -57,6 +58,18 @@ def pdf(pages: list[str | None]) -> bytes:
             for line in page.split(". "):
                 text.textLine(line)
             c.drawText(text)
+        c.showPage()
+    c.save()
+    return out.getvalue()
+
+
+def footed(pages: list[str]) -> bytes:
+    """A text page per string, each with a "Page n of m" footer at the bottom."""
+    out = io.BytesIO()
+    c = Canvas(out, pagesize=LETTER)
+    for number, line in enumerate(pages, start=1):
+        c.drawString(72, 700, line)
+        c.drawString(280, 40, f"Page {number} of {len(pages)}")
         c.showPage()
     c.save()
     return out.getvalue()
@@ -220,6 +233,35 @@ def main() -> None:
             ),
             [{key: d.get(key) for key in ("title", "status", "duplicateOf", "warning")} for d in both],
         )
+
+        halves = ["The event queue carries every claim photo to the", "adjusters within five minutes of upload."]
+        footer = blocks(text_of(k, push(k, src["id"], "footed.pdf", footed(halves), "application/pdf")))
+        said = [b["text"] for b in footer]
+        check(
+            "16 a PDF's kept page number footer is a block of its own, never merged with other words",
+            any("adjusters within" in t for t in said)
+            and all(re.sub(r"Page \d of 2", "", t).strip() == "" for t in said if "of 2" in t),
+            said,
+        )
+
+        tidy = data(k.post("/v1/sources", json={"type": "push", "name": "Tidied files", "kbIds": [base["id"]]}))
+        data(k.patch(f"/v1/sources/{tidy['id']}", json={"cleaning": {"furniture": True}}))
+        cleaned = blocks(text_of(k, push(k, tidy["id"], "footed-tidy.pdf", footed(halves), "application/pdf")))
+        check(
+            "18 with page furniture cleaned, no page number footer is in the text",
+            any("adjusters within" in b["text"] for b in cleaned) and not any("of 2" in b["text"] for b in cleaned),
+            cleaned,
+        )
+
+        if OCR:
+            warning = data(k.get(f"/v1/items/{plan}")).get("warning")
+            drawing = data(k.get(f"/v1/items/{plan}/text"))
+            check(
+                "17 a drawing-only PDF's warning names its page, and its text view does not call it a failure",
+                warning == "No text was found in the picture of page 1, so agents cannot cite it."
+                and drawing["status"] == "done",
+                {"warning": warning, "text": drawing},
+            )
 
         other = k.get("/v1/items/itm_missing/text")
         check("5 a document the team does not have has no text to show", other.status_code == 404, other.text[:300])
