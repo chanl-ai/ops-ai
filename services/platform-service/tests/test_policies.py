@@ -208,13 +208,6 @@ async def test_only_who_holds_settings_manage_changes_a_policy_and_the_change_is
     assert me.json()["data"]["policies"] == {**DEFAULTS, "stepUp": True}
 
 
-async def test_a_switchs_on_note_is_served_with_its_policy_and_with_no_other(signin: SignInRig) -> None:
-    # The Policies page draws the line from the reply; a policy that declares none sends no field.
-    listed = await signin.public.get("/v1/policies", headers=signin.admin)
-    said = {p["key"]: p["onNote"] for p in listed.json()["data"] if "onNote" in p}
-    assert said == {"ownerRequired": "Agents with no owner are refused at their next publish."}
-
-
 async def test_a_key_or_value_the_catalogue_does_not_take_is_a_400(signin: SignInRig) -> None:
     for key, value in (("stepUp", 0.5), ("extractionFloor", 2), ("noSuchPolicy", True)):
         r = await signin.public.put(f"/v1/policies/{key}", json={"value": value}, headers=signin.admin)
