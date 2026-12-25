@@ -132,6 +132,32 @@ async def test_a_reading_made_at_once_shows_how_long_it_took(make: Make) -> None
     assert found["queuedAt"] == found["startedAt"], found
 
 
+async def test_a_finished_reading_never_serves_one_instant_for_its_start_and_end(
+    make: Make, engine: AsyncEngine
+) -> None:
+    """A text file is read in under a millisecond, and rows kept before start times were stored hold one instant
+    with their duration beside it."""
+    svc = make()
+    at = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
+    async with svc.client as c:
+        with isolation.tenant_wide("test: keep readings made at once", tenant_id=svc.tenant):
+            for digest, took in (("e" * 64, 0), ("f" * 64, 4200)):
+                await readings_of(svc).store.put_done(
+                    digest, "v1", "text", facts={}, pages=[], file_id=f"file_{took}", team="team_ops",
+                    actor="usr_priya", duration_ms=took, at=at,
+                )  # fmt: skip
+            async with isolation.isolated_tx(engine) as conn:
+                t = documents_readings
+                await conn.execute(sa.update(t).where(t.c.file_digest == "f" * 64).values(started_at=t.c.finished_at))
+        found = (await listed(c, since="2026-12-01T00:00:00Z"))["data"]
+    taken = {
+        job["subject"]["id"]: datetime.fromisoformat(job["finishedAt"]) - datetime.fromisoformat(job["startedAt"])
+        for job in found
+    }
+    assert 0 < taken["file_0"].total_seconds() < 1, found
+    assert taken["file_4200"].total_seconds() == 4.2, found
+
+
 async def test_another_teams_reading_is_not_listed(
     make: Make, monkeypatch: pytest.MonkeyPatch, engine: AsyncEngine
 ) -> None:

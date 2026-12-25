@@ -77,6 +77,7 @@ class WorkRow(Out):
     attempts: int
     error_code: str | None
     # A reading's only.
+    duration_ms: int | None
     pages_done: int | None
     pages_total: int | None
     settings: str | None
@@ -107,7 +108,7 @@ def _readings(*, every_team: bool = False) -> sa.Select[*tuple[Any, ...]]:
         # store.readings.job_key, written in SQL.
         (t.c.team + ":" + t.c.file_digest + ":" + t.c.reader_version + ":" + t.c.settings_key).label("key"),
         t.c.status, t.c.team, t.c.file_id, t.c.actor.label("asked_by"), t.c.created_at.label("queued_at"),
-        t.c.started_at, t.c.finished_at, t.c.attempts, t.c.error_code, t.c.pages_done, t.c.pages_total,
+        t.c.started_at, t.c.finished_at, t.c.attempts, t.c.error_code, t.c.duration_ms, t.c.pages_done, t.c.pages_total,
         settings.label("settings"),
     ).where(
         t.c.tenant_id == isolation.tenant(),
@@ -145,6 +146,7 @@ def _splits(*, every_team: bool = False) -> sa.Select[*tuple[Any, ...]]:
 def _no_pages() -> tuple[sa.ColumnElement[Any], ...]:
     """A reading's own columns, empty: typed, since a union takes a column's type from its first select."""
     return (
+        sa.cast(sa.null(), sa.Integer).label("duration_ms"),
         sa.cast(sa.null(), sa.Integer).label("pages_done"),
         sa.cast(sa.null(), sa.Integer).label("pages_total"),
         sa.cast(sa.null(), sa.String(200)).label("settings"),

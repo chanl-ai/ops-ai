@@ -8,7 +8,7 @@ answer 409."""
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
@@ -94,6 +94,9 @@ SENTENCES: dict[str, str] = {
 }
 
 Caller = Callable[..., Awaitable[Who]]
+
+
+_INSTANT = timedelta(milliseconds=1)
 
 
 class _Person(BaseModel):
@@ -296,6 +299,14 @@ def _is_person(row: WorkRow) -> bool:
     return "@" in row.asked_by or row.asked_by.startswith("usr_")
 
 
+def _started(row: WorkRow) -> datetime | None:
+    """When the work started. A finished reading kept with one instant for its start and end has its start worked
+    out from its duration, at least 1 ms: one instant reads as never timed, and a short text is read in under that."""
+    if row.started_at is None or row.finished_at is None or row.finished_at - row.started_at >= _INSTANT:
+        return row.started_at
+    return row.finished_at - max(timedelta(milliseconds=row.duration_ms or 0), _INSTANT)
+
+
 def _job(row: WorkRow, due: float | None, named: _Named, *, may_retry: bool) -> JobOut:
     state = STATE_OF[row.status]
     ended = state in ("done", "failed")
@@ -305,6 +316,7 @@ def _job(row: WorkRow, due: float | None, named: _Named, *, may_retry: bool) -> 
     if state == "waiting":
         reason = "next_try" if later is not None else "worker"
     asker = row.asked_by
+    started = _started(row)
     name = named.people.get(asker.lower() if "@" in asker else asker, asker)
     return JobOut(
         id=job_id(SERVICE, row.work, row.key),
@@ -319,8 +331,8 @@ def _job(row: WorkRow, due: float | None, named: _Named, *, may_retry: bool) -> 
         if row.work == READING
         else None,
         error=_error(row) if state == "failed" else None,
-        queued_at=iso_time(row.queued_at),
-        started_at=iso_time(row.started_at) if row.started_at and state != "waiting" else None,
+        queued_at=iso_time(min(row.queued_at, started) if started else row.queued_at),
+        started_at=iso_time(started) if started and state != "waiting" else None,
         finished_at=iso_time(row.finished_at) if row.finished_at and ended else None,
         next_try_at=iso_time(datetime.fromtimestamp(later, UTC)) if later is not None else None,
         attempt=max(1, row.attempts),
