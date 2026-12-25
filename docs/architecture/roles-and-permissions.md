@@ -632,7 +632,7 @@ retired id is not reused.
 | D42 | People may call service routes, each with the cell it needs, answering their team's records only |
 | D43 | An approver or admin of the Security team decides a module security review for a security change, of the module's team otherwise; never the requester or saver |
 | D44 | The module's team decides a tool access request in Human Tasks, with the same requester policy and step-up; the module's builders and admins revoke grants |
-| D45 | A tools review run is owned by the deciding team; `created_by` is who asked, so the requester rule applies |
+| D45 | A tools review run is owned by the deciding team; `created_by` is who asked, so the requester rule applies. A tool access run names the asker on its review step (`requestedBy`) instead: they may be in no deciding team |
 | D46 | Publishes wait for review per team and area: always, major (default) or never; a security change is always reviewed by Security; an unreadable policy waits |
 | D47 | A builder or admin of the agent's team makes a widget deployment; a person reaches it with a 15-minute session from the customer's SSO token or a team key, bound to deployment, origin and person |
 | D48 | A widget session does not approve; the decision is made in Reviews |
