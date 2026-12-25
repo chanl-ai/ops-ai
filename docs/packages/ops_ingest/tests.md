@@ -70,6 +70,7 @@ PNG scan and a two-page TIFF scan, all of a made-up enrolment form.
 | R24 | A short article beside the page's text is taken for the page by "main content only" | `test_reading_marks.py::test_main_content_only_keeps_the_page_when_its_one_article_is_a_small_part_of_it` |
 | R25 | A section of the main content is dropped for one furniture word in its class or id | `test_reading_marks.py::test_a_section_of_the_main_content_named_menu_or_cookie_keeps_its_text` |
 | R26 | A file that is not text fails the reading with an error that carries no code | `test_reading.py::test_bytes_that_are_not_text_under_a_text_name_fail_the_reading_with_a_code` |
+| R27 | A list item that is page furniture is not marked, because the list is marked once | `test_reading_marks.py::test_a_list_item_that_is_page_furniture_is_marked_alone` |
 
 ## Splitting
 
@@ -97,6 +98,7 @@ PNG scan and a two-page TIFF scan, all of a made-up enrolment form.
 | S20 | A long spreadsheet or export becomes a piece per row beside a text splitter, multiplying a source's pieces, embeddings and rebuild cost | `test_split.py::test_a_table_over_the_row_limit_stays_text_beside_a_splitter_but_is_rows_for_a_rows_only_source` |
 | S21 | `clean` drops a sentence that opens like a boilerplate line | `test_clean.py::test_a_sentence_that_opens_like_boilerplate_is_kept_and_a_bare_boilerplate_line_is_dropped` |
 | S22 | `clean` removes the text between a less-than and a greater-than sign as a tag | `test_clean.py::test_text_between_comparison_signs_is_kept_and_a_leftover_tag_is_removed` |
+| S23 | `clean` keeps a share or subscribe line that is one item of a list | `test_clean.py::test_a_boilerplate_line_inside_a_list_is_dropped_and_the_other_items_stay` |
 
 ## Metadata, dedupe, versions, rules
 
