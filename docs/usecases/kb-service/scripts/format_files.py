@@ -1,4 +1,4 @@
-"""The files uc-1013 to uc-1016 ask about, made in memory so no real file is committed, and the three calls each of
+"""The files uc-1260 to uc-1263 ask about, made in memory so no real file is committed, and the three calls each of
 those scripts repeats: wait for a base's documents, search it, read a document's pieces. Each file is from another
 trade: a freight tariff, a hotel's rate sheet, a motor claim form and a builders' merchant's emailed price list."""
 

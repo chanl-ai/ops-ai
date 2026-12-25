@@ -381,7 +381,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1008 | kb-service | A source whose document failed to read says Degraded with the count | api | `kb-service/a-source-whose-document-failed-to.md` |
 | uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | `platform-service/a-risk-admin-keeps-a-risk.md` |
 | uc-1012 | agents-service | Fair run turns | api | `agents-service/fair-run-turns.md` |
-| uc-1013 | kb-service | A row on page two of a long PDF table answers under its column heading | api | `kb-service/a-row-on-page-two-of.md` |
-| uc-1014 | kb-service | A percent in a workbook answers as a percent | api | `kb-service/a-percent-in-a-workbook-answers.md` |
-| uc-1015 | kb-service | A filled PDF form is found by a condition on one of its fields | api | `kb-service/a-filled-pdf-form-is-found.md` |
-| uc-1016 | kb-service | An email with an attached price list answers from the attachment and cites the email | api | `kb-service/an-email-with-an-attached-price.md` |
+| uc-1260 | kb-service | A row on page two of a long PDF table answers under its column heading | api | `knowledge/pdf-table-continued-on-page-two.md` |
+| uc-1261 | kb-service | A percent in a workbook answers as a percent | api | `knowledge/workbook-percent-and-hidden-sheet.md` |
+| uc-1262 | kb-service | A filled PDF form is found by a condition on one of its fields | api | `knowledge/form-field-as-a-search-condition.md` |
+| uc-1263 | kb-service | An email with an attached price list answers from the attachment and cites the email | api | `knowledge/email-with-an-attached-price-list.md` |

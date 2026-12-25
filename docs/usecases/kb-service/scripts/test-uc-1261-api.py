@@ -1,6 +1,6 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1014, api layer: docs/usecases/kb-service/a-percent-in-a-workbook-answers.md. Runs on a local stack as the
+"""uc-1261, api layer: docs/usecases/knowledge/workbook-percent-and-hidden-sheet.md. Runs on a local stack as the
 builder: a hotel's rate sheet, a workbook with a percent cell, a currency cell and a hidden sheet, is added to a new
 base. A question about the rate must reach the figure as the sheet shows it, and nothing from the hidden sheet may be
 found. What the run makes carries its own prefix and `scratch()` deletes it at the end. No model is called."""

@@ -1,6 +1,6 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1015, api layer: docs/usecases/kb-service/a-filled-pdf-form-is-found.md. Runs on a local stack as the builder: a
+"""uc-1262, api layer: docs/usecases/knowledge/form-field-as-a-search-condition.md. Runs on a local stack as the builder: a
 file source maps the form field PolicyNumber to the document detail `policy`, a filled motor claim form is added and
 synced, and a search with a condition on `policy` must find the form for its own number and nothing for another. What
 the run makes carries its own prefix and `scratch()` deletes it at the end. No model is called."""

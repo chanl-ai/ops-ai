@@ -1,6 +1,6 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1016, api layer: docs/usecases/kb-service/an-email-with-an-attached-price.md. Runs on a local stack as the
+"""uc-1263, api layer: docs/usecases/knowledge/email-with-an-attached-price-list.md. Runs on a local stack as the
 builder: a saved email from a builders' merchant, with its trade price list attached as a CSV, is added to a new base.
 A question about one item's price must reach the price, and the passage must name the email as its document, not a
 separate one. What the run makes carries its own prefix and `scratch()` deletes it at the end. No model is called."""

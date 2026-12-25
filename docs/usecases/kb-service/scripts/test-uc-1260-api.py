@@ -1,6 +1,6 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1013, api layer: docs/usecases/kb-service/a-row-on-page-two-of.md. Runs on a local stack as the builder: a
+"""uc-1260, api layer: docs/usecases/knowledge/pdf-table-continued-on-page-two.md. Runs on a local stack as the builder: a
 two-page freight tariff whose table continues on page two without its heading row is added to a new base, and a
 question about a page-two row must reach that row with the fee under the table's headings. What the run makes carries
 its own prefix and `scratch()` deletes it at the end, also when a step fails. No model is called."""
