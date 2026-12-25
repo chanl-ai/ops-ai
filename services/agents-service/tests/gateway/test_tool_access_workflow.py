@@ -7,6 +7,7 @@ request from a person outside the deciding team is decided there and never appli
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import uuid4
@@ -20,7 +21,6 @@ from ops_agents.api.acting_for import CallPeople
 from ops_engine.worker import Worker
 from ops_identity import ActingForTokens, dev_service_signer, mint_service_token
 from ops_identity.acting_for import refused
-from ops_tools.modules.review_events import access_event
 
 from ..conftest import signed_in
 from .conftest import Gateway
@@ -222,7 +222,9 @@ def members_only(worker: Worker, engine: AsyncEngine) -> None:
     cast(Any, worker.host.ports.tools).gateway.people = CallPeople.on(ActingForTokens(mint_one), engine)
 
 
-async def asked_from_another_team(client: httpx.AsyncClient, worker: Worker) -> tuple[str, str]:
+async def asked_from_another_team(
+    client: httpx.AsyncClient, worker: Worker, access_event: Callable[..., Any]
+) -> tuple[str, str]:
     """The event tools-service reports for a request ASKER made, as its own code builds it; the run waits at its
     review. Returns (run id, approval id)."""
     key = f"apr_{uuid4().hex[:10]}"
@@ -255,10 +257,11 @@ async def test_a_grant_for_an_asker_outside_the_deciding_team_is_applied_once(
     stack: tuple[httpx.AsyncClient, Worker],  # noqa: F811
     gateway: Gateway,
     engine: AsyncEngine,
+    access_event: Callable[..., Any],
 ) -> None:
     client, worker = stack
     members_only(worker, engine)
-    run_id, approval_id = await asked_from_another_team(client, worker)
+    run_id, approval_id = await asked_from_another_team(client, worker, access_event)
     sheet = await client.get(f"/reviews/{run_id}", headers=REVIEWER | TEAM)
     ok = await client.post(f"/reviews/{run_id}/decision", json={"decision": "approve"}, headers=REVIEWER | TEAM)
     assert (sheet.status_code, ok.status_code) == (200, 200), (sheet.text, ok.text)
@@ -273,10 +276,11 @@ async def test_a_refusal_for_an_asker_outside_the_deciding_team_is_applied_once_
     stack: tuple[httpx.AsyncClient, Worker],  # noqa: F811
     gateway: Gateway,
     engine: AsyncEngine,
+    access_event: Callable[..., Any],
 ) -> None:
     client, worker = stack
     members_only(worker, engine)
-    run_id, approval_id = await asked_from_another_team(client, worker)
+    run_id, approval_id = await asked_from_another_team(client, worker, access_event)
     body = {"decision": "reject", "inputs": {"reason": "Use the read-only module"}}
     r = await client.post(f"/reviews/{run_id}/decision", json=body, headers=REVIEWER | TEAM)
     assert r.status_code == 200, r.text
@@ -289,10 +293,11 @@ async def test_an_asker_outside_the_deciding_team_does_not_decide_their_own_requ
     stack: tuple[httpx.AsyncClient, Worker],  # noqa: F811
     gateway: Gateway,
     engine: AsyncEngine,
+    access_event: Callable[..., Any],
 ) -> None:
     client, worker = stack
     members_only(worker, engine)
-    run_id, _ = await asked_from_another_team(client, worker)
+    run_id, _ = await asked_from_another_team(client, worker, access_event)
     own = await client.post(f"/reviews/{run_id}/decision", json={"decision": "approve"}, headers=signed_in(ASKER))
     assert (own.status_code, own.json()["error"]["code"]) == (403, "own_request"), own.text
     assert (await finish(worker, client, run_id))["status"] == "waiting" and gateway.decisions.applied == []
