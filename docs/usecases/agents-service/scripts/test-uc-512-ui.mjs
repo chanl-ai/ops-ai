@@ -339,8 +339,10 @@ await withUiStack(
       const badFix = [];
       const problemsOf = {};
 
-      // A control a step lacks must not hold the scan for the default half minute.
+      // A control a step lacks must not hold the scan for the default half minute. One the scan has counted is there,
+      // so opening it waits for what it opens, however slow the machine.
       page.setDefaultTimeout(4000);
+      const there = { timeout: 30_000 };
       for (let i = 0; i < newest.length; i += 1) {
         const t = newest[i];
         const sheet = page.getByTestId('step-sheet');
@@ -365,10 +367,11 @@ await withUiStack(
           const selected = ((await box.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
           const shownWords = codeIn(selected, LIST_WORDS);
           if (shownWords.length) seen.push({ type: t.id, hits: shownWords.map((w) => `selected value of ${field || k}: ${w}`).slice(0, 3) });
-          await box.click();
+          await box.click(there);
           const list = page.getByRole('listbox');
-          await list.waitFor({ timeout: 10_000 }).catch(() => undefined);
-          // A searched list loads its choices after it opens.
+          // Open means a choice is shown: a searched list loads its choices after it opens. The rest of a list that
+          // starts with a fixed first row follow it a moment later.
+          await list.getByRole('option').first().waitFor(there).catch(() => undefined);
           await page.waitForTimeout(600);
           const opened = await list.isVisible().catch(() => false);
           const options = (await list.getByRole('option').allInnerTexts().catch(() => [])).map((o) => o.replace(/\s+/g, ' ').trim());
@@ -381,17 +384,17 @@ await withUiStack(
           lists[`${t.id}:${field.split('-').pop() || k}`] = options;
           found.push(options.join(' | '));
           await page.keyboard.press('Escape');
-          await list.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => undefined);
+          await list.waitFor({ state: 'hidden', ...there }).catch(() => undefined);
         }
         const opener = sheet.getByTestId('field-picker-open').first();
         if (await opener.isVisible().catch(() => false)) {
-          await opener.click();
-          await page.getByTestId('field-picker').waitFor({ timeout: 10_000 }).catch(() => undefined);
+          await opener.click(there);
+          await page.getByTestId('field-picker').waitFor(there).catch(() => undefined);
           // The picker lists other steps' names and field names, which are data; only code words are scanned there.
           const pickerText = (await page.getByTestId('field-picker').innerText().catch(() => '')).replace(/\s+/g, ' ');
           const pickerHits = codeIn(pickerText, [CODE_WORDS[0], CODE_WORDS[1], /zz\d\d/i, /\[object Object\]/]);
           if (pickerHits.length) seen.push({ type: t.id, hits: pickerHits });
-          await opener.click();
+          await opener.click(there);
         }
         const hits = codeIn(found.join(' || '));
         if (hits.length) seen.push({ type: t.id, hits: hits.slice(0, 4) });
@@ -409,7 +412,7 @@ await withUiStack(
           // A problem about a setting offers Fix and Fix reaches that setting; one about no setting offers none.
           if (!check.field) { if (hasFix) badFix.push({ type: t.id, problem: text, why: 'Fix offered for a problem with no setting' }); continue; }
           if (!hasFix) { badFix.push({ type: t.id, problem: text, why: `no Fix for the setting ${check.field}` }); continue; }
-          await fix.click({ timeout: 5000 }).catch(() => undefined);
+          await fix.click(there).catch(() => undefined);
           await page.waitForTimeout(400);
           const want = `node-${check.node}-${check.field}`;
           const landed = await page.evaluate((w) => {
