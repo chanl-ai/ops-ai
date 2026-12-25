@@ -246,7 +246,7 @@ def sheets(data: bytes) -> dict[int, str]:
     """A workbook's visible sheets, one unit each, as the workbook reader gives them (each cell as shown, a formula's
     computed value): the same rows a knowledge base indexes."""
     units: dict[int, str] = {}
-    for n, (title, read) in enumerate(workbook_sheets(data), 1):
+    for n, (title, read) in enumerate(workbook_sheets(data, as_shown=True), 1):
         rows = [r for r in read if any(c.strip() for c in r)]
         if not rows:
             continue

@@ -5,8 +5,9 @@
 The first non-empty row is the header row. A workbook's cells read as a person sees them, by each cell's number format:
 0.05 formatted as a percent is "5.0%", a currency format keeps its sign, thousands separators and decimals, a formula
 gives its computed value, a whole number stored as a float is written without `.0`, and dates are ISO strings. Hidden
-sheets are left out: they hold workings nobody meant to publish. `workbook_sheets` is the one reader of a workbook, for
-knowledge, for a batch's rows and for the Markdown an extraction reads.
+sheets are left out: they hold workings nobody meant to publish. `workbook_sheets` is the one reader of a workbook: as
+shown for knowledge and for the Markdown an extraction reads, and as stored (its default) for `spreadsheet_rows`, whose
+caller is a workflow batch that coerces each value by its input's type.
 """
 
 from __future__ import annotations
@@ -55,36 +56,45 @@ def _number(value: float, number_format: str) -> str:
     return f"{text} {sign.group()}"
 
 
-def _cell(cell: Any) -> str:
-    """One workbook cell as a person sees it."""
-    value: object = cell.value
+def _stored(value: object) -> str:
+    """A cell's stored value as text: a whole number without `.0`, a date as an ISO string."""
     if value is None:
         return ""
     if isinstance(value, bool):
         return "TRUE" if value else "FALSE"
-    if isinstance(value, int | float):
-        return _number(value, str(getattr(cell, "number_format", None) or "General"))
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
     if isinstance(value, dt.datetime):
         return value.date().isoformat() if value.time() == dt.time(0) else value.isoformat()
-    if isinstance(value, dt.date | dt.time):
+    if isinstance(value, dt.date):
         return value.isoformat()
     return str(value).strip()
 
 
-def _sheets(workbook: Any) -> list[tuple[str, list[list[str]]]]:
+def _shown(cell: Any) -> str:
+    """One workbook cell as a person sees it: a number by its cell's format, anything else as stored."""
+    value: object = cell.value
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return _number(value, str(getattr(cell, "number_format", None) or "General"))
+    return _stored(value)
+
+
+def _sheets(workbook: Any, *, as_shown: bool, hidden: bool) -> list[tuple[str, list[list[str]]]]:
     return [
-        (sheet.title, [[_cell(c) for c in row] for row in sheet.iter_rows()])
+        (sheet.title, [[_shown(c) if as_shown else _stored(c.value) for c in row] for row in sheet.iter_rows()])
         for sheet in workbook.worksheets
-        if sheet.sheet_state == "visible"
+        if hidden or sheet.sheet_state == "visible"
     ]
 
 
-def workbook_sheets(data: bytes) -> list[tuple[str, list[list[str]]]]:
-    """Each visible sheet of a workbook as its name and its rows of cells as shown, in sheet order. A formula reads as
-    the value the workbook last computed for it."""
+def workbook_sheets(data: bytes, *, as_shown: bool = False) -> list[tuple[str, list[list[str]]]]:
+    """Each sheet of a workbook as its name and its rows of cells, in sheet order; a formula reads as the value the
+    workbook last computed for it. By default every sheet with each cell's stored value, which is what a caller that
+    computes with the values needs. With `as_shown`, what a person reading the workbook sees: each cell by its number
+    format, and the visible sheets only."""
     workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     try:
-        return _sheets(workbook)
+        return _sheets(workbook, as_shown=as_shown, hidden=not as_shown)
     finally:
         workbook.close()
 
@@ -114,8 +124,9 @@ def _csv_rows(data: bytes) -> list[list[str]]:
 
 
 def spreadsheet_rows(data: bytes, *, filename: str) -> tuple[list[str], list[dict[str, str]]]:
-    """A CSV or the first visible sheet of an Excel workbook as its header row and one dict per row after it, keyed by
-    the header (a batch starts one run per row). Blank rows are left out; the dialect of a CSV is sniffed as `parse_csv`
+    """A CSV or the first sheet of an Excel workbook as its header row and one dict per row after it, keyed by the
+    header (a batch starts one run per row). Values are the ones the cells store, never their formatted text: the batch
+    coerces each by its workflow input's type. Blank rows are left out; the dialect of a CSV is sniffed as `parse_csv`
     does, so a quoted comma stays inside its value."""
     if filename.lower().endswith((".xlsx", ".xlsm")):
         sheets = workbook_sheets(data)
@@ -140,7 +151,7 @@ def parse_xlsx(
     workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     builder = DocumentBuilder()
     try:
-        for name, rows in _sheets(workbook):
+        for name, rows in _sheets(workbook, as_shown=True, hidden=False):
             _add_sheet(builder, name, rows, parsing.tables)
         props = workbook.properties
         title = props.title or None
