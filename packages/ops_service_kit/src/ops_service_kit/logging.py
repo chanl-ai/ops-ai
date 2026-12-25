@@ -185,6 +185,11 @@ def quiet_request_logs() -> None:
         _logging.getLogger(name).setLevel(_logging.WARNING)
 
 
+def name_service(service: str) -> None:
+    """For the current context, every line carries this service's name in place of the process's."""
+    raise NotImplementedError
+
+
 def configure_logging(service: str, *, level: int = _logging.INFO, stream: TextIO | None = None) -> None:
     """Once at start: every record in the process, as JSON lines on stdout (`stream` for a test). Run uvicorn with
     `log_config=None` so its loggers reach this handler instead of their own, and `access_log=False`: each request's

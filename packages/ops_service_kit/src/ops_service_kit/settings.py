@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from functools import cache
 from importlib.metadata import entry_points
@@ -1000,6 +1000,17 @@ def _package_of(folder: Path) -> str:
 def endpoint_env(name: str) -> str:
     """The environment name that sets an endpoint's address."""
     return f"OPS_{name.upper()}_URL"
+
+
+def enter_scope(name: str, environment: Mapping[str, str]) -> None:
+    """For the current context, the process is the service `name` and Settings() reads `environment` in place of the
+    process's own, so several services in one process each keep their own values."""
+    raise NotImplementedError
+
+
+def scope() -> str | None:
+    """The service the current context runs as when several share the process; None in a process of one service."""
+    raise NotImplementedError
 
 
 def named_env_value(name: str | None) -> str | None:

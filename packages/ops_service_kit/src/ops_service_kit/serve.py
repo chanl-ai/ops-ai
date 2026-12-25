@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import signal
-from collections.abc import Awaitable, Callable, Generator, Sequence
+from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from types import FrameType
@@ -48,6 +49,8 @@ class Parts:
 
     listeners: Sequence[Listener]
     jobs: Sequence[Job] = ()
+    # Work that is the service itself (a worker that listens on no port): the service ends when it does.
+    run: Job | None = None
 
 
 def _no_endpoints(_: Settings) -> Sequence[str]:
@@ -131,6 +134,42 @@ async def _unless_stopped(work: Awaitable[None], stop: asyncio.Event) -> bool:
     if failed:
         raise failed[0]
     return not running.cancelled()
+
+
+def scope(name: str, environment: Mapping[str, str]) -> contextvars.Context:
+    """A context in which the process is the service `name` alone: its settings and the name on its log lines."""
+    raise NotImplementedError
+
+
+@dataclass(frozen=True)
+class Member:
+    """One service of a process that runs several, with the environment its settings are read from."""
+
+    service: Service
+    environment: Mapping[str, str]
+    # Awaited before the member starts.
+    hold: Callable[[], Awaitable[None]] | None = None
+
+
+@dataclass(frozen=True)
+class Ready:
+    """A prepared member: its settings and the context it runs in."""
+
+    service: Service
+    settings: Settings
+    context: contextvars.Context
+    hold: Callable[[], Awaitable[None]] | None = None
+
+
+def prepare_all(members: Sequence[Member]) -> list[Ready]:
+    """`prepare` of each member in its own scope, before any loop runs; exits naming the member that cannot start."""
+    raise NotImplementedError
+
+
+async def serve_all(ready: Sequence[Ready], stop: asyncio.Event) -> None:
+    """Every member at once, each in its scope, until `stop` is set; raises StartFailed naming the member that failed
+    or ended by itself, once the others have stopped."""
+    raise NotImplementedError
 
 
 class _Server(uvicorn.Server):
