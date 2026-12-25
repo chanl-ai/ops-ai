@@ -492,6 +492,9 @@ class ChatMessage(ReplyShape):
     # Retry may run this reply again from the call that failed: it is the latest reply, it failed on a retryable
     # error, and its run stored a question. Decided by the service, so the console never repeats the rule.
     can_retry: bool = False
+    # True only on the reply whose run is still being written, so a reloaded page knows which one to follow. A
+    # finished reply, and the message of a done frame, never carries it.
+    running: bool | None = None
 
 
 class ChatThreadBase(ReplyShape):

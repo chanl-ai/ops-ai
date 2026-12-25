@@ -653,6 +653,8 @@ async def _thread_messages(
             builder.apply(e.type, e.data, e.at)
         if not builder.ended and run.status != "running":
             reply.stopped = True  # the client left mid-reply, or the process died before the run ended
+        elif not builder.ended:
+            reply.running = True  # still being written: a reloaded page follows this run's frames
         # A reply a person stopped is kept though it said nothing, so the thread shows where it stopped.
         stopped_by_person = bool(reply.stopped and builder.ended)
         shown = reply.content or reply.tool_calls or reply.widgets or reply.error or reply.budget or stopped_by_person

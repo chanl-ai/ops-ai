@@ -6610,6 +6610,7 @@ class ChatMessage(TypedDict, closed=True):
     remembered: list[RememberedItem] | None
     role: Literal["user", "assistant"]
     runId: str | None
+    running: bool | None
     settings: EffectiveSettings | None
     skillRun: SkillRunState | None
     skills: list[LoadedSkill] | None

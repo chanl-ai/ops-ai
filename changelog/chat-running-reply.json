@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "A chat says which reply is still being written", "description": "A conversation read through the API now marks the reply that is still running, so a reloaded page can pick it up.", "tag": "improved"}

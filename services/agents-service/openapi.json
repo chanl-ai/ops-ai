@@ -7719,6 +7719,18 @@
             "default": null,
             "title": "Runid"
           },
+          "running": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Running"
+          },
           "settings": {
             "anyOf": [
               {
@@ -7896,7 +7908,8 @@
           "skillRun",
           "turn",
           "runId",
-          "canRetry"
+          "canRetry",
+          "running"
         ],
         "title": "ChatMessage",
         "type": "object"
