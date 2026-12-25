@@ -586,7 +586,11 @@ HELD: ContextVar[tuple[Jobs, Job] | None] = ContextVar("kb_held_job", default=No
 JOB_LEASE_S = 90.0
 # Columns of a run that are the job's, never shown.
 _HIDDEN = ("tenant_id", "team_id", "started_by", "job_kind", "queued_at", "job_options")
-WAITING = ("queued", "running")
+# Every status a run (`kb_runs.status`) holds. What reads a run by its status (`store.jobs.STATE_OF`) is checked
+# against this list, and a writer's status is typed by it.
+RunStatus = Literal["queued", "running", "success", "partial", "skipped", "failed", "cancelled"]
+# The statuses of a run that has not ended.
+WAITING: tuple[RunStatus, ...] = ("queued", "running")
 # A run queued longer than this with no run ahead of it is waiting for a worker.
 WORKER_WAIT = timedelta(seconds=60)
 
@@ -1556,7 +1560,7 @@ class RunWrite(TypedDict):
     trigger: str
     started_at: datetime
     duration_sec: float
-    status: str
+    status: RunStatus
     counts: dict[str, int]
     errors: list[RunError]
     log: list[str]
@@ -1567,7 +1571,7 @@ class RunChanges(TypedDict, total=False):
     """The columns of a run a change sets: its end, or its counts as it goes."""
 
     duration_sec: float
-    status: str
+    status: RunStatus
     counts: dict[str, int]
     errors: list[RunError]
     log: list[str]
@@ -3373,7 +3377,7 @@ def _released(tenant: str, source_id: str, owner: str) -> sa.Update:
     )
 
 
-def run_status(counts: Mapping[str, int], *, trigger: str) -> str:
+def run_status(counts: Mapping[str, int], *, trigger: str) -> RunStatus:
     """A finished run's status from its counts. A settings rebuild re-reads documents already indexed, so a failure
     there leaves the rest answering (partial); a sync with failures and nothing indexed failed."""
     failed = counts.get("failed", 0)
@@ -3383,8 +3387,8 @@ def run_status(counts: Mapping[str, int], *, trigger: str) -> str:
 
 
 def _recounted(
-    counts: Mapping[str, int], ended: Mapping[str, int], *, trigger: str, status: str
-) -> tuple[dict[str, int], str]:
+    counts: Mapping[str, int], ended: Mapping[str, int], *, trigger: str, status: RunStatus
+) -> tuple[dict[str, int], RunStatus]:
     """A run's counts with the readings that ended after it counted them (`ended`, by item status) moved off Reading
     to Failed, or to what indexed means for the run (upserted, or rebuilt for a rebuild). The status follows only when
     it is the one its counts gave: cancelled, skipped, or a status a sync set for another reason stays."""

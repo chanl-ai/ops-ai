@@ -51,7 +51,7 @@ from .files import FileNotScanned, Stored
 from .origin import Origin, source_team
 from .schemas import PreviewPage, Scope, ScopesPage, SourcePreview
 from .settled import parse_error
-from .store.knowledge import ItemChanges, ItemFetched, ItemRow, RunError, RunWrite, SourceRow, next_run_id
+from .store.knowledge import ItemChanges, ItemFetched, ItemRow, RunError, RunStatus, RunWrite, SourceRow, next_run_id
 
 if TYPE_CHECKING:
     from .service import KnowledgeService, Who
@@ -602,7 +602,7 @@ async def sync_tool_source(
         log.append(f"Cancelled by {by}.")
     tries.count(counts)
     await state.save(place)
-    run_status = "partial" if status == "partial" else "failed" if status == "failed" else "success"
+    run_status: RunStatus = "partial" if status == "partial" else "failed" if status == "failed" else "success"
     if status == "skipped":
         run_status = "skipped"
     if by:

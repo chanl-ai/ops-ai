@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "A waiting sync shows on the Jobs page",
+  "description": "A sync or rebuild that has not started shows as waiting, can be opened and can be stopped.",
+  "tag": "fix"
+}

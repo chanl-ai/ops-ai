@@ -5,7 +5,8 @@ finished whole; and a stop that goes around the run's own cancel."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import asyncio
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -138,8 +139,14 @@ async def test_stopping_a_running_rebuild_is_the_runs_own_cancel_and_a_second_st
         try:
             saved = data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"size": 300}}))
             run_id = saved["rebuild"]["id"]
+            # The rebuild is waiting until a worker takes it; this stop is of one that is running.
             before = await client.get(f"/v1/jobs/{job(run_id)}")
-            assert before.status_code == 200, before.text
+            for _ in range(300):
+                assert before.status_code == 200, before.text
+                if before.json()["data"]["state"] != "waiting":
+                    break
+                await asyncio.sleep(0.02)
+                before = await client.get(f"/v1/jobs/{job(run_id)}")
             assert (before.json()["data"]["state"], before.json()["data"]["canCancel"]) == ("running", True)
             stop = await client.post(f"/v1/jobs/{job(run_id)}/cancel")
             assert stop.status_code == 200 and stop.json()["data"]["id"] == job(run_id), stop.text
@@ -151,3 +158,22 @@ async def test_stopping_a_running_rebuild_is_the_runs_own_cancel_and_a_second_st
         assert (after["state"], after["canCancel"]) == ("cancelled", False), after
         again = await client.post(f"/v1/jobs/{job(run_id)}/cancel")
         assert again.status_code == 409 and again.json()["error"]["code"] == "run_not_running", again.text
+
+
+async def test_a_waiting_run_is_listed_and_counted_as_waiting_and_stopped_once(
+    engine: AsyncEngine, tenant: str, client: httpx.AsyncClient
+) -> None:
+    src = await file_source(client)
+    # Older than the list reaches back for finished runs: an unfinished one is listed however long it has waited.
+    asked = datetime.now(UTC) - timedelta(days=90)
+    waiting = a_run(src["id"], trigger="settings", status="queued", started_at=asked, counts={})
+    await insert_rows(engine, tenant, DEV_TEAM, kb_runs, waiting)
+    page = await listed(client)
+    [found] = page["data"]
+    assert (found["id"], found["state"], found["stateReason"]) == (job(waiting["id"]), "waiting", "worker"), found
+    assert (found["canCancel"], found.get("startedAt"), found.get("finishedAt")) == (True, None, None), found
+    assert (page["counts"]["byState"], page["pagination"]["total"]) == ({"waiting": 1}, 1), page
+    stop = await client.post(f"/v1/jobs/{job(waiting['id'])}/cancel")
+    assert stop.status_code == 200 and stop.json()["data"]["state"] == "cancelled", stop.text
+    again = await client.post(f"/v1/jobs/{job(waiting['id'])}/cancel")
+    assert again.status_code == 409 and again.json()["error"]["code"] == "run_not_running", again.text

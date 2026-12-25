@@ -159,6 +159,7 @@ from .store.knowledge import (
     RunChanges,
     RunError,
     RunRow,
+    RunStatus,
     RunWrite,
     SourceChanges,
     SourceRow,
@@ -2138,7 +2139,7 @@ class KnowledgeService:
         stages.timed(counts)
         log: list[str] = []
         errors: list[RunError] = []
-        status = "success"
+        status: RunStatus = "success"
         at: ItemRow | None = None
         phase = "parse"
         started = datetime.now(UTC)

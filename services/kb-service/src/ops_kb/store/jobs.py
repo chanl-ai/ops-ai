@@ -8,7 +8,7 @@ from collections import Counter
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, get_args
 
 import sqlalchemy as sa
 from pydantic import BeforeValidator
@@ -22,7 +22,9 @@ from ops_store.search import contains
 from ops_store.team_scope import any_team, team_visible
 
 from .knowledge import (
+    WAITING,
     KnowledgeStore,
+    RunStatus,
     _whole_counts,  # pyright: ignore[reportPrivateUsage] - the one reading of a run's stored counts
     kb_runs,
     kb_sources,
@@ -37,7 +39,8 @@ REBUILD_TRIGGER = "settings"
 RUNNING, PARTIAL, FAILED, SKIPPED = "running", "partial", "failed", "skipped"
 # Each status of a run (`kb_runs.status`) as a job's state. A partial run finished and left documents out; a skipped
 # one found its app off and had nothing to read.
-STATE_OF: dict[str, JobState] = {
+STATE_OF: dict[RunStatus, JobState] = {
+    "queued": "waiting",
     RUNNING: "running",
     "success": "done",
     PARTIAL: "done",
@@ -45,6 +48,8 @@ STATE_OF: dict[str, JobState] = {
     FAILED: "failed",
     "cancelled": "cancelled",
 }
+if missing := set(get_args(RunStatus)) - set(STATE_OF):
+    raise RuntimeError(f"no job state for the run status {sorted(missing)}")
 
 
 class JobRun(Out):
@@ -55,13 +60,14 @@ class JobRun(Out):
     source_id: str
     source_name: str
     trigger: str
-    status: str
+    status: RunStatus
     counts: Annotated[dict[str, int], BeforeValidator(_whole_counts)]
     started_by: str
     started_at: datetime
     duration_sec: float
     finished_at: datetime | None
     cancelled_by: str | None
+    next_try_at: datetime | None
 
     @property
     def kind(self) -> JobKind:
@@ -70,7 +76,7 @@ class JobRun(Out):
     @property
     def ended_at(self) -> datetime | None:
         """When it ended: a sync is written once, at its end, with how long it took and no finish time."""
-        if self.status == RUNNING:
+        if self.status in WAITING:
             return None
         return self.finished_at or self.started_at + timedelta(seconds=self.duration_sec)
 
@@ -85,9 +91,9 @@ class JobRuns:
 
 
 async def job_page(store: KnowledgeStore, tenant: str, q: JobsParams, *, every_team: bool = False) -> JobRuns:
-    """The acting team's runs (`every_team`: the tenant's; the caller checked the right to it). A running one is always
-    listed, a finished one from `since` on. The counts leave the state and kind filters out; `total` counts under all
-    of them."""
+    """The acting team's runs (`every_team`: the tenant's; the caller checked the right to it). An unfinished one is
+    always listed, a finished one from `since` on. The counts leave the state and kind filters out; `total` counts
+    under all of them."""
     r, s = kb_runs, kb_sources
     # A sync keeps no finish time, so it is held to its start, the earlier of the two by its own duration.
     ended = sa.func.coalesce(r.c.finished_at, r.c.started_at)
@@ -95,7 +101,7 @@ async def job_page(store: KnowledgeStore, tenant: str, q: JobsParams, *, every_t
         r.c.tenant_id == tenant,
         any_team(r, JOBS_EVERY_TEAM) if every_team else team_visible(r),
         any_team(s, JOBS_EVERY_TEAM) if every_team else team_visible(s),
-        sa.or_(r.c.status == RUNNING, ended >= datetime.fromisoformat(q.finished_since(now_iso()))),
+        sa.or_(r.c.status.in_(WAITING), ended >= datetime.fromisoformat(q.finished_since(now_iso()))),
     ]
     if words := (q.search or "").strip():
         where.append(sa.or_(contains(s.c.name, words), contains(r.c.id, words)))
