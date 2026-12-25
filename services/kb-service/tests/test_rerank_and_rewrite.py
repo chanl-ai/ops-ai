@@ -1,5 +1,6 @@
 """Rerank and query rewrite, by failure mode: a step that calls a model while off, a rerank whose scores do not decide
-the order or the limit, a reranker that fails taking the search down with it, a rewritten question that is not the
+the order or the limit, passages the reranker scored 0 filling the list given to the answer model, a reranker that
+fails taking the search down with it, a rewritten question that is not the
 one searched or not shown, the agents' search route skipping the steps the Playground runs, and a rewrite mode that is
 not built being saved."""
 
@@ -144,6 +145,50 @@ async def test_rerank_scores_decide_the_order_and_the_limit_of_an_answer(
     assert both["rerank"]["ran"] and both["rerank"]["scored"] == 2 and both["rerank"]["model"] == "bank-standard"
     assert [c["documentTitle"] for c in one["chunks"]] == ["Wire fees"], one["chunks"]
     assert reranked(fake)[0] == ("domestic wire", 2, "bank-standard"), fake.asked
+
+
+async def base_of_six_wire_pages(client: httpx.AsyncClient, no_answer: str) -> str:
+    """A base that reranks, writes its answers and holds six documents matching "domestic wire"."""
+    kb_id = await base_with_pages(client, {"rerank": True, "chunkLimit": 4})
+    answer = {"shape": "answer_with_citations", "noAnswerMessage": no_answer}
+    data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"answer": answer}))
+    for title, rule in (
+        ("Wire limits", "over the daily limit is held"),
+        ("Wire recalls", "is recalled through the branch"),
+        ("Wire forms", "needs a signed form"),
+        ("Wire hours", "is taken at the counter on weekdays"),
+    ):
+        page = {"title": title, "text": f"## {title}\n\nA domestic wire {rule}."}
+        data(await client.post(f"/v1/knowledge-bases/{kb_id}/pages", json=page), 201)
+    return kb_id
+
+
+async def test_passages_the_reranker_scored_0_are_dropped_and_never_reach_the_answer_model(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """Four places and six matches: the one scored 9 and the one the reranker left out stay, in that order; the four
+    scored 0 do not fill the other places."""
+    fake = FakeQuery({"25 dollars": 9})
+    fake.left_out = {"5 pm"}
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        found = await query(client, await base_of_six_wire_pages(client, "Ask the payments desk."), "domestic wire")
+    assert reranked(fake) == [("domestic wire", 6, "bank-standard")], fake.asked
+    assert [p["title"] for p in found["passages"]] == ["Wire fees", "Wire cutoff"], found["passages"]
+    assert [p.get("reranked") for p in found["passages"]] == [9, None], found["passages"]
+    assert found["rerank"].get("dropped") == 4, found["rerank"]
+    assert [a[1] for a in fake.asked if a[0] == "answer"] == [("domestic wire", 2, "bank-standard")], fake.asked
+
+
+async def test_a_question_whose_every_passage_scored_0_gets_the_bases_no_answer_message_and_no_answer_call(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    fake = FakeQuery()
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as client:
+        found = await query(client, await base_of_six_wire_pages(client, "Ask the payments desk."), "domestic wire")
+    assert reranked(fake) == [("domestic wire", 6, "bank-standard")], fake.asked
+    assert (found["answer"], found.get("noAnswer")) == ("Ask the payments desk.", True), found
+    assert (found["passages"], found["citations"]) == ([], []), found
+    assert [a for a in fake.asked if a[0] == "answer"] == [], fake.asked
 
 
 def test_scores_8_9_and_9_1_swapped_give_the_same_order() -> None:
