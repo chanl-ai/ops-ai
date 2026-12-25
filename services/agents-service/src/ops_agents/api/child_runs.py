@@ -31,9 +31,10 @@ from ..store.events import EventLog
 from ..store.graphs import StoredThread
 from ..store.leases import LeaseHeldError
 from ..store.tenancy import NoTenantError, current_team
-from .auth import Principal, caller_of
+from .auth import Principal, caller_of, person_email
 from .deps import Runtime
 from .engine_runs import start_run
+from .run_person import run_email
 from .runs import as_thread_team, config, execute, graph_store, pending, require_graphs, resolve
 from .workflow_registry import registry, thread_pin
 
@@ -43,6 +44,14 @@ log = get_logger("ops_agents.api.child_runs")
 # when that person may reach it: the turn's authority is the person's rights and the agent's grants together. A turn
 # with no person follows `refused_with_no_person`.
 TURN_PERSON: ContextVar[Principal | None] = ContextVar("ops_turn_person", default=None)
+
+
+def turn_email() -> str:
+    """The email of the person the running turn acts for, empty when it acts for nobody. The one answer for its
+    tool calls, the approvals they ask for, and the workflows and helpers it starts: the thread's person
+    (RUN_PERSON), else the person whose request runs it."""
+    person = TURN_PERSON.get()
+    return run_email() or (person_email(person) if person is not None else "")
 
 
 def refused_with_no_person(parent: StoredThread | None, team: str | None, what: str) -> ApiError | None:
@@ -252,8 +261,8 @@ def workflow_tool_description(row: Mapping[str, JsonValue]) -> str:
 
 def _started_by(parent_meta: Json) -> str:
     agent = f"agent:{parent_meta.get('agentId') or parent_meta.get('agentName') or 'agent'}"
-    person = TURN_PERSON.get()
-    return f"{person.email} via {agent}" if person is not None else agent
+    email = turn_email()
+    return f"{email} via {agent}" if email else agent
 
 
 async def run_child(rt: Runtime, thread_id: str, graph_input: Json, *, run_id: str) -> None:
@@ -376,10 +385,11 @@ class ChildRuns:
             return ToolOutcome(ok=False, output={"error": message, "code": why.code if why else "not_published"})
         parent = await store.thread_row(parent_thread_id)
         assert parent is not None, "a tool runs inside its parent's run"
+        started_for = turn_email()
         thread_meta: Json = {
             "startedBy": "agent",
-            # The person a chat turn ran it for, beside the agent that started it.
-            **({"startedFor": person.email} if (person := TURN_PERSON.get()) is not None else {}),
+            # The person the asking turn acts for, beside the agent that started it.
+            **({"startedFor": started_for} if started_for else {}),
             "agentName": parent.meta_object().get("agentName") or "an agent",
             **(meta or {}),
             "parentThreadId": parent_thread_id,
