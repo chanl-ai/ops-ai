@@ -20,6 +20,7 @@ import type {
   SyncOptions,
   WrittenItemInput,
 } from '@/lib/types/knowledge';
+import { createBaseWithFiles } from '@/lib/new-base';
 import { isRiskBaseName } from '@/lib/risk-base-name';
 import type { ListParams } from '@/lib/types/query';
 import { useCan } from './me-queries';
@@ -55,6 +56,9 @@ export const useKnowledgeBases = (p: ListParams<KbFilters>) =>
 export const useKnowledgeBase = (id: string, enabled = true) =>
   useTeamQuery({ queryKey: kk.kb(id), queryFn: () => api.knowledge.kbs.get(id), enabled: enabled && !!id, refetchInterval: (q) => pollWhile(!!q.state.data?.indexing || !!q.state.data?.attached.some((a) => a.running)) });
 export const useAddPage = (id: string) => useWrite((i: { title: string; text: string }) => api.knowledge.kbs.addPage(id, i));
+/** The base's documents a search for `title` finds, asked once before a page is saved (not cached: the answer must be current). */
+export const useFindDocumentsTitled = (id: string) => useMutation({ mutationFn: (title: string) => api.knowledge.kbs.documents(id, { page: 1, pageSize: 50, search: title }) });
+/** `names` holds the folder path of each file that came with its folder, by file id. */
 export const useAddDocuments = (id: string) =>
   useWrite(({ fileIds, names }: { fileIds: string[]; names?: Record<string, string> }) => api.knowledge.kbs.addDocuments(id, fileIds, names), ['files']);
 export const useKbDocuments = (id: string, p: ListParams<DocumentFilters>, polling = false) =>
@@ -131,13 +135,10 @@ function useWrite<A, R>(fn: (a: A) => Promise<R>, alsoRoots: string[] = []) {
 }
 
 // Files chosen in the create dialog are added once the base exists, so they index at once with its settings.
+/** A new base and its files; a base whose files are refused is still returned, with why (`createBaseWithFiles`). */
 export const useCreateKb = () =>
   useWrite(
-    async ({ input, fileIds = [], names }: { input: KnowledgeBaseInput; fileIds?: string[]; names?: Record<string, string> }) => {
-      const kb = await api.knowledge.kbs.create(input);
-      const added = fileIds.length ? await api.knowledge.kbs.addDocuments(kb.id, fileIds, names) : undefined;
-      return { kb, added };
-    },
+    ({ input, fileIds = [], names }: { input: KnowledgeBaseInput; fileIds?: string[]; names?: Record<string, string> }) => createBaseWithFiles(api.knowledge.kbs, input, fileIds, names),
     ['lookups', 'files'],
   );
 export const useUpdateKb = (id: string) => useWrite((p: KnowledgeBasePatch) => api.knowledge.kbs.update(id, p), ['lookups']);
@@ -154,6 +155,8 @@ export const useCreateSource = () =>
 export const useUpdateSource = (id: string) => useWrite((p: SourcePatch) => api.knowledge.sources.update(id, p));
 export const useDeleteSource = () => useWrite((id: string) => api.knowledge.sources.remove(id));
 export const usePutSourceItem = () => useWrite(({ id, input }: { id: string; input: WrittenItemInput }) => api.knowledge.sources.putItem(id, input));
+/** The source's items a search for `title` finds, asked once before a page is saved into it (not cached). */
+export const useFindItemsTitled = (id: string) => useMutation({ mutationFn: (title: string) => api.knowledge.sources.items(id, { page: 1, pageSize: 50, search: title }) });
 export const useAddSourceFiles = () => useWrite(({ id, fileIds, names }: { id: string; fileIds: string[]; names?: Record<string, string> }) => api.knowledge.sources.addFiles(id, fileIds, names), ['files']);
 export const useSyncSource = () => useWrite(({ id, opts }: { id: string; opts?: SyncOptions }) => api.knowledge.sources.sync(id, opts));
 export const useAiEstimate = (id: string, enabled = true) => useTeamQuery({ queryKey: kk.aiEstimate(id), queryFn: () => api.knowledge.sources.aiEstimate(id), enabled });

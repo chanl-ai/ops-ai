@@ -72,30 +72,20 @@ await withUiStack(
       await page.waitForURL(/\/knowledge\/[^/?]+/, { timeout: 60_000 });
       const kbId = new URL(page.url()).pathname.split('/').pop();
 
-      // Add source: Files, the PDF uploaded to files-service, then Create and sync, which makes the source with the file
-      // by id, attaches it to the base and starts its first sync.
+      // Upload files: the PDF uploaded to files-service, then added to the base by id, which makes the base's own
+      // documents source the first time and reads the file at once.
       await page.getByTestId('kb-add-source').click();
-      await page.getByTestId('kb-add-apps').click();
-      const add = page.getByTestId('add-source-wizard');
-      await add.getByTestId('add-source-kind-file').click({ timeout: 60_000 });
-      await add.getByTestId('add-source-next').click();
-      await add.getByTestId('add-source-name').fill(`Lending sheets ${TAG}`);
+      await page.getByTestId('kb-add-files').click();
+      const add = page.getByRole('dialog', { name: 'Upload files' });
       const ticketed = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${files}/v1/files/uploads`, { timeout: 60_000 }));
-      await add.locator('input[type="file"]').first().setInputFiles(join(PDFS, 'branch-operations-manual.pdf'));
+      await add.getByTestId('add-documents-upload').locator('input[type="file"]').first().setInputFiles(join(PDFS, 'branch-operations-manual.pdf'));
       const ticket = await ticketed;
-      await add.getByTestId('add-source-upload-items').locator('[data-phase="ready"]').first().waitFor({ timeout: 60_000 }).catch(() => undefined);
-      await add.getByTestId('add-source-next').click();
-      await add.getByRole('heading', { name: 'Defaults applied' }).waitFor({ timeout: 30_000 });
-      const creating = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/sources'), { timeout: 60_000 }));
-      await add.getByTestId('add-source-create').click();
+      const creating = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/v1/knowledge-bases/${kbId}/documents`), { timeout: 120_000 }));
+      await add.getByTestId('add-documents-submit').click({ timeout: 120_000 });
       const created = await creating;
-      const source = created ? (await created.json()).data : undefined;
+      const source = created ? { id: (await created.json()).data?.sourceId } : undefined;
       const sentFiles = created ? JSON.parse(created.request().postData() ?? '{}').fileIds : undefined;
-      // The toast's View source opens the source; its Items tab shows the file as the sync reads it.
-      const viewed = await page.locator('[data-sonner-toast]').getByRole('button', { name: 'View source' }).click({ timeout: 30_000 }).then(
-        () => page.waitForURL(/\/data\/sources\/[^/?]+/, { timeout: 60_000 }).then(() => true, () => false),
-        () => false,
-      );
+      // The source's Items tab shows the file as the sync reads it.
       const sourceUrl = `${consoleUrl}/integrations/sources/${source?.id}?tab=items`;
       await page.goto(sourceUrl, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       let indexed = false;
@@ -109,7 +99,7 @@ await withUiStack(
         }
       }
       if (!indexed) await page.screenshot({ path: join(EVIDENCE, 'uc-075-source.png'), fullPage: true });
-      check('the PDF uploads to files-service, the source is created with it by id, and it indexes after the first sync', ticket?.status() === 201 && created?.status() === 201 && sentFiles?.length === 1 && viewed && indexed, { upload: ticket?.status(), created: created?.status(), sentFiles, viewed, indexed, sourceUrl, items: indexed ? undefined : (await page.locator('main').innerText().catch(() => '')).slice(-400) });
+      check('the PDF uploads to files-service, is added to the base by id, and it indexes', ticket?.status() === 201 && [201, 202].includes(created?.status()) && sentFiles?.length === 1 && !!source?.id && indexed, { upload: ticket?.status(), created: created?.status(), sentFiles, indexed, sourceUrl, items: indexed ? undefined : (await page.locator('main').innerText().catch(() => '')).slice(-400) });
 
       // The list finds it by search.
       await page.goto(`${consoleUrl}/knowledge`, { waitUntil: 'domcontentloaded', timeout: 120_000 });

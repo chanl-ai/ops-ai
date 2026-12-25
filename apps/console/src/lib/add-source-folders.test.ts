@@ -39,7 +39,7 @@ test('Add source sends the folder path of each uploaded file, so two files of on
     name: 'Branch fee sheets',
     values: {},
     schedule: { kind: 'manual' },
-    ai: { questions: false, drafts: false },
+    ai: { questions: false, drafts: false, cards: false },
     fileIds: uploads.map((u) => u.fileId),
     names: folderNames(uploads),
   });

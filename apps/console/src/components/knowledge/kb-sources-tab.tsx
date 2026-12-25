@@ -12,6 +12,7 @@ import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableRowActions } from '@/components/data-table-row-actions';
 import { DataTableWithViews } from '@/components/data-table-with-views';
 import { retryLine, RUN_LABEL, scheduleLabel, SourceHealthText, SourceKindIcon, waitingWords } from '@/components/knowledge/knowledge-meta';
+import { emptySources } from '@/components/knowledge/add-choices';
 import { useAddDataSource } from '@/components/knowledge/add-data-source';
 import { DialogShell } from '@/components/shared/dialog-shell';
 import { ListCell, TextCell } from '@/components/shared/table-cells';
@@ -83,6 +84,7 @@ export function KbSourcesTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canBui
 
   const watched = useWatchedRun(kb.id);
   const add = useAddDataSource(kb, { sourceCreated: (s) => watched.watch(s.id) });
+  const empty = emptySources();
   const openSource = React.useCallback((r: KbSourceView) => router.push(`/data/sources/${r.sourceId}`), [router]);
   const syncNow = React.useCallback(
     (r: KbSourceView) =>
@@ -225,8 +227,8 @@ export function KbSourcesTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canBui
           <EmptyState
             icon={Plug}
             title="No sources yet"
-            description={canBuild ? 'Add a website, connect an app, or upload files.' : 'Nobody has added a source here yet.'}
-            action={canBuild ? { label: 'Add a website or app', onClick: () => add.show('apps') } : undefined}
+            description={canBuild ? empty.description : 'Nobody has added a source here yet.'}
+            action={canBuild ? { label: empty.action.label, onClick: () => add.show(empty.action.opens) } : undefined}
             secondaryAction={canBuild ? { label: 'Attach existing source', onClick: () => add.show('attach') } : undefined}
           />
         }

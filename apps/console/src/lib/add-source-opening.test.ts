@@ -42,6 +42,6 @@ test('From your apps lists only what the team’s apps offer, and links to Conne
 test('a source added to a base keeps the base’s split steps, with the AI steps switched on added to them', () => {
   const fixed: BaseSourceDefaults = { strategies: ['fixed'], size: 200, overlap: 20, childSize: 120 };
   const p = { kind: website, name: 'Rate pages', values: { start: ['https://help.example.com'] }, schedule: { kind: 'manual' } as const, fileIds: [] };
-  assert.deepEqual(createInput({ ...p, ai: { questions: false, drafts: false }, base: fixed }).ingest?.strategies, ['fixed']);
-  assert.deepEqual(createInput({ ...p, ai: { questions: true, drafts: true }, base: fixed }).ingest?.strategies, ['fixed', 'faq', 'faq_pairs']);
+  assert.deepEqual(createInput({ ...p, ai: { questions: false, drafts: false, cards: false }, base: fixed }).ingest?.strategies, ['fixed']);
+  assert.deepEqual(createInput({ ...p, ai: { questions: true, drafts: true, cards: false }, base: fixed }).ingest?.strategies, ['fixed', 'faq', 'faq_pairs']);
 });

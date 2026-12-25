@@ -3,16 +3,19 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ChevronDown, CircleDashed, Layers, Pause, Play, RefreshCw, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { ChevronDown, CircleDashed, Layers, Pause, PenLine, Play, RefreshCw, ShieldAlert, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { toastSync } from '@/components/knowledge/sync-toast';
+import { AddPageDialog } from '@/components/knowledge/add-page-dialog';
+import { lookUpTitle, pageName } from '@/components/knowledge/page-title';
+import { toastAdded, toastSync } from '@/components/knowledge/sync-toast';
 import { SensitivityBadge, SourceKindIcon, SourceStatusBadge } from '@/components/knowledge/knowledge-meta';
 import { SourceHostsWaiting } from '@/components/knowledge/source-hosts-waiting';
 import { ConnectionChip } from '@/components/integrations/integration-meta';
 import { PageLayout } from '@/components/page-layout';
 import { PageTabPanel, PageTabs } from '@/components/shared/page-tabs';
 import { SourceOverview } from '@/components/sources/source-overview';
+import { AddDocumentsDialog } from '@/components/shared/add-documents-dialog';
 import { DeleteDialog } from '@/components/shared/delete-dialog';
 import { DialogShell } from '@/components/shared/dialog-shell';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -24,7 +27,8 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { STRATEGY_LABEL } from '@/components/sources/ingest-meta';
-import { useDeleteSource, usePauseSource, useSource, useSyncSource } from '@/hooks/knowledge-queries';
+import { useKnowledgeApiUrl } from '@/hooks/knowledge-address';
+import { useAddSourceFiles, useDeleteSource, useFindItemsTitled, usePauseSource, usePutSourceItem, useSource, useSyncSource } from '@/hooks/knowledge-queries';
 import { useTabParam } from '@/hooks/use-tab-param';
 import { count, plural } from '@/lib/format';
 import type { SyncOptions } from '@/lib/types/knowledge';
@@ -52,6 +56,12 @@ export default function SourcePage() {
   const remove = useDeleteSource();
   const [fullOpen, setFullOpen] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
+  const [adding, setAdding] = React.useState<'files' | 'page' | null>(null);
+  const addFiles = useAddSourceFiles();
+  const putItem = usePutSourceItem();
+  const findTitle = useFindItemsTitled(id);
+  const replacing = React.useRef<{ path?: string | null } | null>(null);
+  const apiBase = useKnowledgeApiUrl();
 
   if (query.isPending)
     return (
@@ -97,7 +107,18 @@ export default function SourcePage() {
         backHref="/data/connectors"
         actions={
           s.canEdit === false ? undefined : (
-          <div className="flex items-center">
+          <div className="flex items-center gap-2">
+            {s.type === 'file' && (
+              <Button variant="outline" onClick={() => setAdding('files')} data-testid="source-add-files">
+                <Upload className="size-4" /> Add files
+              </Button>
+            )}
+            {s.type === 'text' && (
+              <Button variant="outline" onClick={() => setAdding('page')} data-testid="source-add-page">
+                <PenLine className="size-4" /> Add page
+              </Button>
+            )}
+            <div className="flex items-center">
             <LoadingButton className="rounded-r-none" isLoading={sync.isPending} disabled={syncBlocked} onClick={() => startSync(undefined, `Syncing ${s.name}…`)}>
               <RefreshCw className="size-4" /> {running ? 'Syncing…' : 'Sync now'}
             </LoadingButton>
@@ -120,6 +141,7 @@ export default function SourcePage() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            </div>
           </div>
           )
         }
@@ -214,6 +236,7 @@ export default function SourcePage() {
                 onSync={() => startSync(undefined, `Syncing ${s.name}…`)}
                 onRetryFailed={() => startSync({ retry: true }, `Retrying ${plural(s.itemsFailed, 'failed item')}…`)}
                 tabHref={tabHref}
+                apiBase={apiBase}
               />
             )}
             {tab === 'items' && <SourceItemsTab source={s} onSync={() => startSync(undefined, `Syncing ${s.name}…`)} />}
@@ -251,6 +274,47 @@ export default function SourcePage() {
           >
             <p className="text-sm text-muted-foreground">It takes longer than an incremental sync. Agents keep answering from the current index while it runs.</p>
           </DialogShell>
+
+          <AddDocumentsDialog
+            open={adding === 'files'}
+            onOpenChange={(o) => !o && setAdding(null)}
+            title="Add files"
+            description={`Each file is stored in Files and added to ${s.name}; a sync then reads it.`}
+            purpose="knowledge_source"
+            noun="file"
+            folder
+            uploadTitle="Drop files or a folder here, or choose files"
+            askDiscard
+            isPending={addFiles.isPending || sync.isPending}
+            onSubmit={async (fileIds, names, folders) => {
+              const taken = await addFiles.mutateAsync({ id: s.id, fileIds, names: folders });
+              const has = new Set(taken.map((f) => f.fileId));
+              // The files are in the source from here on: a sync that cannot start must not read as a failed add.
+              const run = await sync.mutateAsync({ id: s.id }).catch(() => null);
+              toastAdded({ what: 'files', into: s.name, added: taken.length, notAdded: fileIds.filter((id) => !has.has(id)).map((id) => names[id] ?? 'a file picked from Files'), run });
+              setAdding(null);
+            }}
+          />
+          <AddPageDialog
+            open={adding === 'page'}
+            onOpenChange={(o) => !o && setAdding(null)}
+            title="Add page"
+            saving={putItem.isPending}
+            // Every item of a typed text source is a page, so a title found here is the page a save would replace.
+            // Every item of a typed text source is a page. The page found is kept, so Replace writes under that
+            // page's own name and never makes a second one beside it.
+            findTitle={(title) =>
+              lookUpTitle((search) => findTitle.mutateAsync(search).then((found) => ({ data: found.data.map((i) => ({ title: i.title, path: i.path, docType: 'typed' })) })), title).then((found) => {
+                replacing.current = found.page;
+                return found.clash;
+              })
+            }
+            onSubmit={(input, replaces) =>
+              putItem
+                .mutateAsync({ id: s.id, input: { name: (replaces && replacing.current?.path) || pageName(input.title), title: input.title, text: input.text } })
+                .then((w) => toastAdded({ what: 'page', title: input.title, outcome: w.outcome, status: w.item?.status }))
+            }
+          />
 
           <DeleteDialog
             open={deleteOpen}

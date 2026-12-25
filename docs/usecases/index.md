@@ -402,3 +402,9 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1261 | kb-service | A percent in a workbook answers as a percent | api | `knowledge/workbook-percent-and-hidden-sheet.md` |
 | uc-1262 | kb-service | A filled PDF form is found by a condition on one of its fields | api | `knowledge/form-field-as-a-search-condition.md` |
 | uc-1263 | kb-service | An email with an attached price list answers from the attachment and cites the email | api | `knowledge/email-with-an-attached-price-list.md` |
+| uc-1306 | kb-service | Add data in four ways without leaving the page | api, ui | `knowledge/add-data-in-four-ways.md` |
+| uc-kb-1 | kb-service | A knowledge sync survives a stopped server | api, ui | `(no doc)` |
+| uc-kb-2 | kb-service | Keep a document's trust current | api, cli, ui | `(no doc)` |
+| uc-kb-3 | kb-service | Clean up a knowledge base's documents | api, cli, ui | `(no doc)` |
+| uc-kb-4 | kb-service | Search several knowledge bases in one call | api, sdk, cli, ui | `(no doc)` |
+| uc-kb-5 | kb-service | Work a knowledge base's unanswered questions | api, sdk, cli, ui | `(no doc)` |

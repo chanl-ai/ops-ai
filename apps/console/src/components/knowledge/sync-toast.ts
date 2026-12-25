@@ -1,6 +1,6 @@
 import { toast } from 'sonner';
-import { count, plural } from '@/lib/format';
-import type { SyncRun } from '@/lib/types/knowledge';
+import { count, plural } from '../../lib/format.ts';
+import type { ItemStatus, SyncRun } from '@/lib/types/knowledge';
 
 /**
  * One toast for a sync from click to answer. Sync now, Refresh and Retry failed answer when the sync ends or after
@@ -22,4 +22,82 @@ export function toastSync(asked: Promise<SyncRun | SyncRun[]>, doing: string, fa
     },
     (e: Error) => toast.error(fail, { id, description: e.message }),
   );
+}
+
+type FilesRun = { status: string; counts: SyncRun['counts']; errors?: { itemTitle?: string }[] };
+
+/** What an add did, as the route answered it: a new base with its files, files into a base or a source, one page, or a new source. */
+export type Added =
+  | { what: 'files'; into: string; added: number; notAdded: string[]; run: FilesRun | null }
+  | { what: 'base'; name: string; files?: { added: number; notAdded: string[]; run: FilesRun }; addError?: string }
+  | { what: 'page'; title: string; outcome: 'created' | 'updated' | 'unchanged' | 'queued'; status?: ItemStatus; error?: string | null }
+  | { what: 'source'; name: string; pushed: boolean; syncing: boolean; approval: { state: 'approved' } | { state: 'waiting'; reason: string } | { state: 'none' } };
+
+export interface AddMessage {
+  tone: 'success' | 'info' | 'warning' | 'error';
+  title: string;
+  description: string;
+}
+
+const READY = 'Ready: agents can cite it now.';
+
+/**
+ * The words for an add, for every way of adding: counts in one order (ready, being read, skipped, failed), a file
+ * that failed or was sent but not added by name, and a sync named only when one runs. A queued run has read nothing yet, so
+ * every file it took is "being read".
+ */
+export function addMessage(a: Added): AddMessage {
+  if (a.what === 'page') {
+    if (a.outcome === 'queued') return { tone: 'success', title: `Added ${a.title}`, description: 'Being read: it is searchable when the rebuild of this knowledge base ends.' };
+    if (a.outcome === 'unchanged') return { tone: 'info', title: `${a.title} is unchanged`, description: 'The text is the same as the saved page.' };
+    if (a.status !== 'indexed') return { tone: 'error', title: `${a.title} was saved but not indexed`, description: a.error || 'The Documents tab says why.' };
+    return { tone: 'success', title: a.outcome === 'updated' ? `${a.title} replaced` : `Added ${a.title}`, description: READY };
+  }
+  if (a.what === 'base') {
+    const title = `Created ${a.name}`;
+    if (a.addError) return { tone: 'warning', title, description: `Its files were not added: ${a.addError} Add them again on the Documents tab.` };
+    if (!a.files) return { tone: 'success', title, description: 'Add documents or a source; the first index build starts then.' };
+    const files = addMessage({ what: 'files', into: a.name, ...a.files });
+    return { tone: files.tone === 'error' ? 'warning' : files.tone, title, description: files.description };
+  }
+  if (a.what === 'source') {
+    const title = `${a.name} created`;
+    if (a.pushed) return { tone: 'success', title, description: 'Waiting for items: it has no sync of its own.' };
+    if (!a.syncing) return { tone: 'info', title, description: 'No sync has started: press Sync now on the source.' };
+    if (a.approval.state === 'waiting') return { tone: 'warning', title, description: `The first sync is under way. Its AI steps are waiting for approval: ${a.approval.reason}` };
+    return { tone: 'success', title, description: a.approval.state === 'approved' ? 'The first sync is under way, with its AI steps approved.' : 'The first sync is under way.' };
+  }
+  const notAdded = a.notAdded.length ? `Not added: ${a.notAdded.join(', ')}.` : '';
+  if (!a.added) return { tone: 'error', title: `No file was added to ${a.into}`, description: notAdded };
+  // Null: the files are in the source and no sync could start, so they wait for the next one.
+  if (!a.run) return { tone: a.notAdded.length ? 'warning' : 'info', title: `Added ${plural(a.added, 'file')} to ${a.into}`, description: [`${count(a.added)} waiting for the next sync.`, notAdded].filter(Boolean).join(' ') };
+  const c = a.run.counts;
+  const failed = c.failed ?? 0;
+  const names = (a.run.errors ?? []).flatMap((e) => (e.itemTitle ? [e.itemTitle] : []));
+  const parts: [number, string][] =
+    a.run.status === 'queued'
+      ? [[a.added, 'being read']]
+      : [
+          [c.upserted ?? 0, 'ready'],
+          [c.reading ?? 0, 'being read'],
+          [(c.skipped ?? 0) + (c.unchanged ?? 0), 'skipped'],
+          [failed, names.length ? `failed: ${names.join(', ')}` : 'failed'],
+        ];
+  const counts = parts.filter(([n]) => n > 0).map(([n, word]) => `${count(n)} ${word}`).join(', ');
+  const which = failed && !names.length ? 'The Documents tab says which.' : '';
+  return { tone: failed || a.notAdded.length ? 'warning' : 'success', title: `Added ${plural(a.added, 'file')} to ${a.into}`, description: [counts && `${counts}.`, which, notAdded].filter(Boolean).join(' ') };
+}
+
+/** Shows an add's message as one toast, with an optional action. */
+export function toastAdded(a: Added, action?: { label: string; onClick: () => void }): void {
+  const m = addMessage(a);
+  toast[m.tone](m.title, { description: m.description || undefined, action });
+}
+
+/**
+ * What the bases list says and opens once New knowledge base answers: the message, the tab the base opens on, and
+ * how many of its files could not be read (for Try again). Files that were refused are said, and Documents opens.
+ */
+export function baseCreated(r: { kb: { name: string }; added?: { files: readonly unknown[]; run: FilesRun }; addError?: string }): { added: Added; tab: 'documents' | 'sources'; failed: number } {
+  return { added: { what: 'base', name: r.kb.name, files: r.added && { added: r.added.files.length, notAdded: [], run: r.added.run }, addError: r.addError }, tab: r.added || r.addError ? 'documents' : 'sources', failed: r.added?.run.counts.failed ?? 0 };
 }

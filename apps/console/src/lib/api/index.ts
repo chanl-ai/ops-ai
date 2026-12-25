@@ -4,6 +4,7 @@ import { DEFAULT_USER_ID, DEMO_PASSWORD, DEMO_TOTP, USERS } from './mock/auth/se
 import { createCasesOnlyHttp, createChatOnlyHttp, createHttpApi, createKnowledgeOnlyHttp, createRegistryOnlyHttp,
   createRegistryPromptVariables, createRegistryToolsDirectory, createRegistryToolsList, createToolsOnlyHttp } from './http';
 import { createMockApi } from './mock';
+import { knowledgeAddress } from '@/lib/push-request';
 import { createMockAuthProvider } from './mock/auth';
 import { createNoNotifications } from './notifications-none';
 import { recordMockReads } from './sample-reads';
@@ -36,6 +37,8 @@ const embedUrl = process.env.NEXT_PUBLIC_OPS_EMBED_URL;
 const authProviderName = process.env.NEXT_PUBLIC_AUTH_PROVIDER ?? 'mock';
 /** The agents service's public address (it ends in /v1), as the Channels tab's API snippets name it. */
 export const agentsApiUrl = (registryUrl ?? chatUrl ?? baseUrl ?? 'https://ops.example.com/v1').replace(/\/$/, '');
+/** The knowledge service's public address (it ends in /v1), as a push source's sample request names it. */
+export const knowledgeApiUrl = knowledgeAddress(knowledgeUrl, baseUrl);
 const onPlatform = authProviderName === 'platform' && Boolean(platformUrl);
 const onRealService = Boolean(chatUrl || casesUrl || registryUrl || toolsUrl || knowledgeUrl || (authProviderName === 'platform' && platformUrl));
 

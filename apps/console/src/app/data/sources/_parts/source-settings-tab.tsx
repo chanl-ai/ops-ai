@@ -10,7 +10,7 @@ import { PageSaveActions } from '@/components/shared/page-save-actions';
 import { MetadataMappingEditor } from '@/components/sources/metadata-mapping-editor';
 import { PRESET_LABEL } from '@/components/sources/ingest-meta';
 import { SchedulePicker } from '@/components/sources/schedule-picker';
-import { valueErrors } from '@/components/sources/source-values';
+import { changedValues, valueErrors } from '@/components/sources/source-values';
 import { SourceValuesForm } from '@/components/sources/source-values-form';
 import { DangerZone } from '@/components/shared/danger-zone';
 import { FieldRow } from '@/components/shared/field-row';
@@ -49,8 +49,8 @@ const pick = (src: SourceDetail): Draft => ({
   values: valuesOf(src),
 });
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-/** The website inputs a source's Settings edits; the rest are set when it is added. */
-const RULE_INPUTS = ['include', 'exclude', 'depth', 'rate'];
+/** The website inputs a source's Settings edits: where it starts, its limits, its patterns and its pace. */
+const RULE_INPUTS = ['start', 'depth', 'max_pages', 'include', 'exclude', 'rate'];
 const MIN_SIZE = 100;
 const MAX_SIZE = 2000;
 
@@ -139,7 +139,14 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
     if (invalid) return;
     // Only what changed is sent; the service merges each part key by key and validates the whole.
     const patch = Object.fromEntries(changed.map((k) => [k, d[k]])) as SourcePatch;
-    if (patch.values) patch.values = Object.fromEntries(Object.entries(d.values).filter(([k, v]) => !same(v, saved.values[k])));
+    if (patch.values) {
+      // A cleared pattern row is not a pattern: it is dropped, and a save of blank rows alone sends no values.
+      const values = changedValues(d.values, saved.values);
+      if (values) patch.values = values;
+      else delete patch.values;
+    }
+    // Blank rows were the only edit: nothing to send, and the form goes back to what is saved.
+    if (!Object.keys(patch).length) return setEdits({});
     // The approval is the knowledge owner's, on its own route; a save never sends it.
     if (patch.ingest) patch.ingest = { ...d.ingest, approval: undefined } as unknown as IngestSettings;
     try {

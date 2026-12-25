@@ -2,22 +2,25 @@ import { DEFAULT_SOURCE_STEPS, DEFAULT_SPLIT_SIZES } from './split-steps.ts';
 import type { IngestStrategy } from './types/knowledge-ingest';
 import type { BaseSourceDefaults, Schedule, SourceInput, SourceKindOption } from './types/knowledge';
 
-/** The two steps that call a model at each sync: likely questions (`faq`) and FAQ drafts (`faq_pairs`). */
+/** The three steps that call a model at each sync: likely questions (`faq`), FAQ drafts (`faq_pairs`) and a card for
+ *  each document (`card`). */
 export interface AiSwitches {
   questions: boolean;
   drafts: boolean;
+  cards: boolean;
 }
 
-/** The kind's default steps with the two AI steps set as switched; the rest of the kind's steps are kept as they are. */
+/** The kind's default steps with the three AI steps set as switched; the rest of the kind's steps are kept as they are. */
 export function strategiesWith(defaults: IngestStrategy[], ai: AiSwitches): IngestStrategy[] {
-  const kept = defaults.filter((s) => s !== 'faq' && s !== 'faq_pairs');
-  return [...kept, ...(ai.questions ? (['faq'] as const) : []), ...(ai.drafts ? (['faq_pairs'] as const) : [])];
+  const kept = defaults.filter((s) => s !== 'faq' && s !== 'faq_pairs' && s !== 'card');
+  return [...kept, ...(ai.questions ? (['faq'] as const) : []), ...(ai.drafts ? (['faq_pairs'] as const) : []), ...(ai.cards ? (['card'] as const) : [])];
 }
 
 /** Whether the kind's defaults already turn an AI step on, so the switch starts on. */
 export const aiDefaults = (kind: SourceKindOption): AiSwitches => ({
   questions: kind.defaults.ingest.strategies.includes('faq'),
   drafts: kind.defaults.ingest.strategies.includes('faq_pairs'),
+  cards: kind.defaults.ingest.strategies.includes('card'),
 });
 
 /**
@@ -27,11 +30,14 @@ export const aiDefaults = (kind: SourceKindOption): AiSwitches => ({
 export const PIECES_LOW = 1;
 export const PIECES_HIGH = 5;
 
-/** The first sync's model calls for `units` pages or files, as a low-to-high range; null when no AI step is on. */
-export function firstSyncCalls(units: number, ai: AiSwitches): { low: number; high: number } | null {
+/**
+ * The first sync's model calls for `units` pages or files: a low-to-high range for questions and drafts, which ask
+ * once per passage, and `cards`, one call per page or file with no range. Null when no AI step is on.
+ */
+export function firstSyncCalls(units: number, ai: AiSwitches): { low: number; high: number; cards: number } | null {
   const steps = Number(ai.questions) + Number(ai.drafts);
-  if (!steps || units <= 0) return null;
-  return { low: units * PIECES_LOW * steps, high: units * PIECES_HIGH * steps };
+  if ((!steps && !ai.cards) || units <= 0) return null;
+  return { low: units * PIECES_LOW * steps, high: units * PIECES_HIGH * steps, cards: ai.cards ? units : 0 };
 }
 
 /**
