@@ -32,7 +32,7 @@ from ops_kb.store.knowledge import KnowledgeStore
 from ops_service_kit.settings import Settings
 
 from . import test_tool_sources as tool_source
-from .conftest import kb_client
+from .conftest import Serving, kb_client
 from .files_fake import FakeFilesService
 from .pdfs import DAMAGED_PDF, RATES, blank_scan_pdf, policy_pdf
 from .readings_fake import LocalReadings, NoWords
@@ -180,9 +180,9 @@ async def connected(engine: AsyncEngine, tenant: str) -> AsyncIterator[tuple[_Co
         agents=StaticAgents(),
         tools=tools,  # type: ignore[arg-type]
         readings=readings,
-        schedule=False,
     )
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as client:
+    # The app's job worker runs while the client is open, so a sync ends within the request.
+    async with Serving(app, base_url="http://kb") as client:
         yield _Connected(client, fake, readings), tools
 
 
