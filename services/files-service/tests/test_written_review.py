@@ -17,8 +17,9 @@ from typing import Any, cast
 
 import httpx
 import pytest
-import sqlalchemy as sa
 from fastapi import FastAPI
+from sqlalchemy import event
+from sqlalchemy.exc import OperationalError
 
 from ops_files.store import AsyncEngine
 from ops_files_client import FileInfo, readable_by
@@ -168,9 +169,9 @@ async def test_a_failed_database_step_leaves_no_stored_object(
 
     def refuse(_c: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
         if failing and statement.startswith("INSERT") and "written_revisions" in statement:
-            raise sa.exc.OperationalError(statement, {}, Exception("the database went away"))
+            raise OperationalError(statement, {}, Exception("the database went away"))
 
-    sa.event.listen(engine.sync_engine, "before_cursor_execute", refuse)
+    event.listen(engine.sync_engine, "before_cursor_execute", refuse)
     async with client() as c:
         _answering(c)
         doc = await start(c)
@@ -205,9 +206,9 @@ async def test_a_commit_whose_reply_is_lost_keeps_the_revision_and_its_text(
         commit(connection)
         if revised:
             revised, lost = False, lost + 1
-            raise sa.exc.OperationalError("COMMIT", {}, Exception("the reply was lost"))
+            raise OperationalError("COMMIT", {}, Exception("the reply was lost"))
 
-    sa.event.listen(engine.sync_engine, "before_cursor_execute", saw)
+    event.listen(engine.sync_engine, "before_cursor_execute", saw)
     monkeypatch.setattr(dialect, "do_commit", reply_lost)
     async with client() as c:
         _answering(c)
