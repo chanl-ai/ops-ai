@@ -118,7 +118,8 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
     if (!itemOffered(allows, item)) return null;
     const parentSubRow = children?.length === 1;
     const subRows = parentSubRow && children ? [{ title: item.tabTitle ?? item.title, url: item.url, icon: item.tabIcon }, ...children] : (children ?? []);
-    const active = onParentPage && !parentSubRow;
+    // A row drawn without its child pages (Chat) lights for them too, since no sub-row can.
+    const active = (onParentPage || (inSection && !item.children?.length)) && !parentSubRow;
     const count = badges[item.url];
     const row = (
       <SidebarMenuButton asChild tooltip={item.title} isActive={active}>
