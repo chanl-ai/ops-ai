@@ -26,7 +26,7 @@ import { heldPersonOptions } from '@/hooks/options-queries';
 import { embeddingRefusal } from '@/lib/embedding-refusal';
 import { count } from '@/lib/format';
 import { GIVES_BACK, TABLE_ROWS } from '@/lib/knowledge-words';
-import { DEFAULT_SOURCE_STEPS, splitFieldsOf, stepsOfSplitFields } from '@/lib/split-steps';
+import { DEFAULT_SOURCE_STEPS, DEFAULT_SPLIT_SIZES, splitFieldsOf, stepsOfSplitFields } from '@/lib/split-steps';
 import type { KnowledgeBaseDetail, KnowledgeBasePatch, BaseSourceDefaults } from '@/lib/types/knowledge';
 
 const MODES = [
@@ -103,7 +103,7 @@ type Values = z.infer<typeof schema>;
 /** The stored sections as the form's values. */
 function valuesOf(kb: KnowledgeBaseDetail): Values {
   const r = kb.retrieval;
-  const sd: BaseSourceDefaults = kb.sourceDefaults ?? { strategies: [...DEFAULT_SOURCE_STEPS], size: 400, overlap: 40, childSize: 120 };
+  const sd: BaseSourceDefaults = kb.sourceDefaults ?? { strategies: [...DEFAULT_SOURCE_STEPS], ...DEFAULT_SPLIT_SIZES };
   const first = r.filters?.conditions?.[0];
   return {
     chunking: { ...splitFieldsOf(sd.strategies), size: sd.size, overlap: sd.overlap, childSize: sd.childSize },
@@ -257,7 +257,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
           </p>
         </SettingsSection>
 
-        <SettingsSection title="Search" description="Applied to every search of this base: by agents, the query route, MCP and the Playground.">
+        <SettingsSection title="Search" description="Applied to every search of this base: by agents, the query route, MCP and Test.">
           <div className="flex flex-col gap-5">
             <FormField id="set-mode" label="Mode" hint={MODES.find((m) => m.value === v.search.searchMode)?.hint}>
               <Controller control={control} name="search.searchMode" render={({ field }) => (
@@ -323,7 +323,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
               )}
             </div>
             <SwitchField control={control} name="search.rerank" id="set-rerank" label="Rerank" description="A model scores the best 20 passages from 0 to 10 for how well they answer the question, and the passages returned follow its order." />
-            <SwitchField control={control} name="search.rewrite" id="set-rewrite" label="Rewrite the question" description="A model rewrites the question with your instruction before it is searched. The Playground shows the question as asked and as searched." />
+            <SwitchField control={control} name="search.rewrite" id="set-rewrite" label="Rewrite the question" description="A model rewrites the question with your instruction before it is searched. Test shows the question as asked and as searched." />
             {v.search.rewrite && (
               <FormField id="set-instruction" label="Rewrite instruction" hint="For example: name the product the customer asks about, and use the bank’s terms for it." error={err('search.rewriteInstructions')?.message}>
                 <Controller control={control} name="search.rewriteInstructions" render={({ field }) => <Textarea id="set-instruction" rows={3} {...field} />} />

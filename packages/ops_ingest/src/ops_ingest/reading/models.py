@@ -18,6 +18,29 @@ from pydantic.alias_generators import to_camel
 #: Part of every stored reading's key. Raised whenever the output for the same bytes and settings changes, so an old
 #: reading is read again rather than served.
 READER_VERSION = "reading-7"
+#: The version in which the reading of some file types last changed, with those types. A reading of one of them is
+#: stored under that version when it is later than READER_VERSION, so only files of those types are read again and a
+#: scan, whose reading did not change and costs money, keeps the reading it has.
+CHANGED_IN: dict[str, frozenset[str]] = {
+    "reading-8": frozenset({"text/html", "application/xhtml+xml", "text/markdown", "text/plain"}),
+}
+
+
+def version_number(version: str) -> int | None:
+    """The count at the end of a reader version; None for a version that carries none."""
+    _, _, count = version.rpartition("-")
+    return int(count) if count.isdecimal() else None
+
+
+def version_of(mime_type: str | None, newest: str = READER_VERSION) -> str:
+    """The reader version a file of this type is read and stored under: `newest`, or the later version that last
+    changed how the type is read (CHANGED_IN)."""
+    base = version_number(newest)
+    if base is None:
+        return newest
+    later = [(n, v) for v, types in CHANGED_IN.items() if mime_type in types and (n := version_number(v)) and n > base]
+    return max(later)[1] if later else newest
+
 
 OcrMode = Literal["off", "auto", "always"]
 #: How a page was read: its text layer, OCR of the whole page, its text layer plus OCR of its picture areas, a model
@@ -98,10 +121,30 @@ class Block(_Model):
     sheet: str | None = None
     #: Whether the block came from the text layer, from OCR, or from a model describing the page's picture.
     read_by: Literal["text", "ocr", "model"] = "text"
-    #: An HTML block inside page furniture (navigation, banners, footers), or inside the main or article element. Kept
-    #: in the reading so a cleaning change splits it again without reading the page again.
+    #: Page furniture (HTML navigation, banners and footers, a page's running number line, a slide's footer), or inside
+    #: the main or article element. Kept in the reading so a cleaning change splits it again without reading it again.
     furniture: bool = False
     main: bool = False
+
+
+#: A page number on its own: "Page 3", "Page 3 of 12", "- 3 -", "3 / 12".
+_DASH = r"[-\u2013\u2014]"
+_PAGE_NUMBER = re.compile(
+    rf"(page\s+\d{{1,4}}|{_DASH}?\s*\d{{1,3}}(?=\s*({_DASH}|of|/|$)))(\s*(of|/)\s*\d{{1,4}})?\s*{_DASH}?",
+    re.IGNORECASE,
+)
+#: How far into a page, as a share of its height, a running header or footer sits.
+_MARGIN = 0.1
+
+
+def page_number_line(box: Box | None, lines: list[Line]) -> bool:
+    """Whether a text-layer or OCR paragraph is a page's running header or footer: a short line in the top or bottom
+    margin holding the page number. Only that shape, because a source that cleans page furniture drops the block."""
+    if box is None or not (box[1] >= 1 - _MARGIN or box[3] <= _MARGIN):
+        return False
+    if len(lines) > 2 or sum(len(line.text) for line in lines) > 80:
+        return False
+    return any(_PAGE_NUMBER.fullmatch(part.strip()) for line in lines for part in re.split(r"[|·•]", line.text))
 
 
 class Word(_Model):

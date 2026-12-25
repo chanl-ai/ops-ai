@@ -19,7 +19,7 @@ other folder (onion order, one stack, calling the API as a person, tests, commit
 | The console on the mock alone | `pnpm dev` (:3016) or `pnpm dev:runtime` (:3017, chat on the agents service); not while `make up` holds the port |
 | Type-check | `pnpm typecheck` |
 | Standards check | `pnpm check:standards` (`scripts/check-standards.mjs`; `--write-baseline` locks in a drop it reports; rule 23 holds page sizes above 50, browser-side sums and counts, and `fetch(` outside `lib/api` to `scripts/data-baseline.json`) |
-| Unit tests | `pnpm test` (`node --test 'src/**/*.test.ts'`, beside the code they test under `src/lib/`) |
+| Unit tests | `pnpm test` (`node --test 'src/**/*.test.ts'`, beside the code they test under `src/lib/`); one file from the repo root: `make console-test FILE=apps/console/src/lib/<file>.test.ts` |
 | All of the above, plus the embed app's type-check | `pnpm verify` |
 | Production build | `pnpm build` |
 | Make verbs | `make help`: `install`, `run`, `lint`, `typecheck`, `verify`, `stop`, `logs`, `health`, `clean`. `make test` prints "no tests yet" and runs nothing; use `pnpm test` |
@@ -66,6 +66,7 @@ because the route returns it is fixed in the service, never in the hook or compo
 - A settings page with no route of its own in `AREAS` (`src/lib/api/index.ts`) falls to the unserved `/settings` entry and shows the sample banner above real data => pass `sample={false}` (or `sample`) on `SettingsPageLayout`; `src/app/settings/live-pages.test.ts` fails otherwise
 - A link built from stored or model-written data => pass it through `safeHref` or `consolePath` (`src/lib/safe-href.ts`); CodeQL does not recognise them as a sanitizer and may still flag the sink, so write no second link check to quiet it and say so on the pull request
 - A chat client call to a `/v1/...` route written as `/threads/...` => the chat client's base is the service root (its `/chat/...` paths carry no prefix), so the call 404s; write the `/v1` in the path as the other area clients do
+- A write refused because the record changed elsewhere (409) leaves the old state and its buttons on screen => invalidate the queries in `onSettled`, not only `onSuccess`
 - Every page shows "can't reach its services" with no failed request, and a read's error is `ops.raw.<service>.<op> is not a function` => the SDK's dist is older than its generated sources (`make sdk` does not build it); `make restart SVC=console` rebuilds it, or run `sh scripts/ensure-sdk-ts-built.sh`
 - A page for a team's own setting (`team.manage`, `access.manage`) gated with `useCanInTeam` refuses a team admin => use `useCan`, which reads the cell in the acting team; `useCanInTeam` holds only Security-team cells and workspace-wide roles
 - `next dev` exits on an agent-detection security nudge when `AI_AGENT`, `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` are set => unset them for the dev server

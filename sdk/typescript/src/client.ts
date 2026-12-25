@@ -293,13 +293,22 @@ export class Files extends Resource {
     this.watches = new Watches(raw);
   }
 
-  /** Uploads bytes the way the console does: a ticket, the bytes, then complete. */
-  async upload(name: string, content: Uint8Array<ArrayBuffer>, { mime, purpose }: { mime: string; purpose: string }) {
-    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', content));
-    const digest = Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('');
+  /**
+   * Uploads bytes the way the console does: a ticket, the bytes, then complete. The ticket is asked under a key made
+   * from the bytes, purpose, type and name, the same key the Python SDK gives, so the same upload again answers with
+   * the file already stored and the same bytes under another name, type or purpose are another file. A caller that
+   * deletes its files after each run names its own `idempotencyKey` per run.
+   */
+  async upload(
+    name: string,
+    content: Uint8Array<ArrayBuffer>,
+    { mime, purpose, idempotencyKey }: { mime: string; purpose: string; idempotencyKey?: string },
+  ) {
+    const digest = await sha256(content);
+    const key = await sha256(new TextEncoder().encode(`${digest}\n${purpose}\n${mime}\n${name}`));
     const ticket = (await this.raw.files.files_create_upload({
       body: { name, size: content.byteLength, mime, purpose, digest } as never,
-      headers: { 'Idempotency-Key': `sdk-${digest.slice(0, 32)}` },
+      headers: { 'Idempotency-Key': idempotencyKey ?? `sdk-${key.slice(0, 32)}` },
     })) as { fileId: string; uploadUrl?: string; headers?: Record<string, string> };
     if (ticket.uploadUrl) {
       const put = await fetch(ticket.uploadUrl, {
@@ -312,6 +321,11 @@ export class Files extends Resource {
     const done = (await this.raw.files.files_complete_upload({ path: { file_id: ticket.fileId } })) as Record<string, unknown>;
     return (done.file as Record<string, unknown> | undefined) ?? done;
   }
+}
+
+async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 export class Knowledge extends Resource {

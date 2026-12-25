@@ -342,6 +342,15 @@ export const toolsOperations = {
     ],
     "stream": false
   },
+  "apps_off_knowledge_sources": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/knowledge-sources/off",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
   "apps_open_connect_link": {
     "body": "json",
     "headers": [],

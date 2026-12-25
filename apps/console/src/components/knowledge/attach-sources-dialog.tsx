@@ -33,7 +33,7 @@ export function AttachSourcesDialog({ open, onOpenChange, kb }: { open: boolean;
       onOpenChange={onOpenChange}
       size="md"
       title="Attach sources"
-      description={`Sources ${kb.name} does not read yet. Their items are indexed on the next refresh.`}
+      description={`Sources ${kb.name} does not read yet. Documents they have already indexed can be searched at once.`}
       footer={
         <div className="flex w-full justify-end gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={attach.isPending}>
@@ -45,7 +45,7 @@ export function AttachSourcesDialog({ open, onOpenChange, kb }: { open: boolean;
             onClick={async () => {
               try {
                 await attach.mutateAsync(picked);
-                toast.success(`Attached ${plural(picked.length, 'source')}`, { description: 'Refresh the index to search them.' });
+                toast.success(`Attached ${plural(picked.length, 'source')}`, { description: 'Documents they have already indexed can be searched now.' });
                 onOpenChange(false);
               } catch (e) {
                 toast.error('Couldn’t attach', { description: (e as Error).message });

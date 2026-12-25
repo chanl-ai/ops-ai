@@ -12,6 +12,7 @@ export const SAVE_COMBO = 'mod+s';
  * The header actions of a record's edit page, in the one order every such page uses: save state, Save, Test, the
  * primary action, the overflow menu. Pass them to `PageLayout`'s `actions`; a page cannot reorder them. Save also
  * answers Cmd/Ctrl+S, listed in the command menu. `primary` is the only filled button; the others are outlines.
+ * The workflow canvas passes no `save`: it saves itself, and its menu holds Save now.
  */
 export function RecordActions({
   status,

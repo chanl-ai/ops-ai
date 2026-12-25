@@ -21,8 +21,8 @@ from .store.team_defaults import TeamDefaults
 
 log = get_logger("ops_tools.defaults")
 
-# 2: the Workspace app.
-DEFAULTS_VERSION = 2
+# 2: the Workspace app. 3: the knowledge search takes a collection, filters, a limit and verifiedOnly.
+DEFAULTS_VERSION = 3
 
 
 async def ensure_defaults(

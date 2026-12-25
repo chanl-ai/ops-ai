@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Knowledge base settings list its detail fields",
+  "description": "A knowledge base's settings now offer the detail fields its sources map, so a condition on document details can be set.",
+  "tag": "fix"
+}

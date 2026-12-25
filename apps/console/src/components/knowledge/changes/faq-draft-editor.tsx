@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea';
 import type { KnowledgeChange } from '@/lib/types/knowledge-changes';
 
 import { FaqCheck } from './change-chips';
-import { decidable } from './change-columns';
+import { editable as canEdit } from './change-decisions';
 
 type Act = 'save' | 'approve' | 'reject';
 
@@ -28,7 +28,7 @@ export function FaqDraftEditor({ change: c, busy, onAct, reasonError }: { change
   React.useEffect(() => {
     setReason('');
   }, [c.id]);
-  const editable = decidable(c);
+  const editable = canEdit(c);
   const edited = question.trim() !== (c.faq?.question ?? '') || answer.trim() !== (c.faq?.answer ?? '');
   const missing = !question.trim() ? 'Write the question.' : !answer.trim() ? 'Write the answer.' : undefined;
   const pair = { question: question.trim(), answer: answer.trim() };

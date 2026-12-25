@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated, Literal, cast
 
-from pydantic import Field, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import In, Json, JsonValue, ListResult, Out
@@ -302,6 +302,11 @@ class AttachIn(In):
     source_ids: list[str]
 
 
+# The name to keep a file's document under, by file id, such as its path inside an added folder. Files keeps base
+# names only.
+FileNames = dict[str, Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]] | None
+
+
 class SourceIn(In):
     type: str
     name: Name
@@ -314,6 +319,7 @@ class SourceIn(In):
     status: str | None = None
     tags: list[str] = Field(default=[])
     file_ids: list[str] = Field(default=[])
+    names: FileNames = None
     kb_ids: list[str] = Field(default=[])
     sync: bool = False
     # A "tool" source's plugin and source names: {"plugin": "opsai.salesforce", "source": "articles"}. Any
@@ -647,6 +653,8 @@ class Item(Out):
     # text typed as an owner (a team's name) as written, and the stored value while the directory cannot answer.
     owner_name: str
     version: str
+    # The earlier version search still answers from while the newest file is being read or has failed, else absent.
+    answering_version: str | None = None
     effective_date: str
     review_by: str
     # fresh, stale (its source missed its schedule) or no_schedule (the source only syncs when asked).
@@ -914,6 +922,9 @@ class Narrowed(In):
 
 class QueryIn(Narrowed):
     also_kb_ids: list[str] | None = None
+    # Rerank as an agent's search does (twice the passage limit, inside the search's whole wait), so the result can be
+    # compared with what an agent gets; the reply's rerank says which limits ran.
+    agent_limits: bool = False
 
 
 class PageIn(In):
@@ -999,6 +1010,11 @@ class RerankOut(Out):
     ran: bool
     model: str
     scored: int = 0
+    # Pieces the reranker scored under 1 of 10: they do not answer the question and are not returned.
+    dropped: int = 0
+    # The limits it ran under: an agent's search scores twice the passage limit inside the search's whole wait; a
+    # query scores a larger pool with a wait of its own.
+    limits: Literal["agent", "query"] | None = None
     skipped: str | None = None
     ms: int = 0
 
@@ -1228,8 +1244,11 @@ class SourceKind(Out):
     # cannot (a connection that signs in each person, no connection).
     can_create: bool = True
     cannot_create_because: str | None = None
-    # Why as a code (connection_missing, sign_in_not_team), so a screen can offer the fix that fits.
+    # Why as a code (connection_missing, sign_in_not_team, app_off), so a screen can offer the fix that fits.
     cannot_create_code: str | None = None
+    # An app kind's app as the team has it, and whether the caller may turn apps on and set them up.
+    state: Literal["off", "needs_sign_in_setup", "not_connected", "ready"] | None = None
+    may_manage: bool | None = None
     previews: bool = False
     pickers: bool = False
     # What a source of this kind is set up with (start addresses, sites, spaces).
@@ -1340,11 +1359,25 @@ class SourcePatch(In):
 
 class FileIdsIn(In):
     file_ids: list[str] = Field(min_length=1, max_length=50)
+    names: FileNames = None
+
+
+class AddDocumentsIn(FileIdsIn):
+    """The files to add to a knowledge base's documents."""
 
 
 class AddedFile(Out):
     file_id: str
     name: str
+    # Another file already had this name in the source: this one takes that document's place.
+    replaced: bool
+    # A document held under this file's base name alone, from an add without its folder. It stays and still answers.
+    beside: str | None = None
+
+
+class CreatedSource(Source):
+    # The files named at creation, as the add routes answer them.
+    files: list[AddedFile] = Field(default=[])
 
 
 class AddedDocuments(Out):

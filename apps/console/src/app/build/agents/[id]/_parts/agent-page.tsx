@@ -26,7 +26,6 @@ import {
   WidgetsSection,
   LimitsSection,
   RecentRunsCard,
-  sameValue,
   ToolsSection,
   UsedInCard,
 } from '@/components/agents/agent-settings';
@@ -47,6 +46,7 @@ import type { BriefBandsHandle } from '@/components/agents/brief-bands';
 import { keptEdits, keptEditsByGroup } from '@/lib/kept-edits';
 import { type ToolUseProblems, toolUseProblems } from '@/lib/tool-use';
 import { LeaveGuard } from '@/components/shared/leave-guard';
+import { sameValue } from '@/lib/autosave';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { AgentBrief, PromptMode } from '@/lib/types/domain';
 import type { PublishBlocker } from '@/lib/types/references';
@@ -300,7 +300,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   // The agent's own one-step workflow goes with it on delete (agents-service agent_users), so it never blocks one.
   const liveUse = workflowsRunning(agent).filter((u) => u.status === 'live');
   const blockers = deleteBlockers(liveUse, embeds.data ?? []);
-  const { saveNow, saveError, stale, reload, reading } = useAgentAutosave({
+  const { saveNow, saveError, stale, reload, reading, leave } = useAgentAutosave({
     agent,
     update,
     draft,
@@ -391,7 +391,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   return (
     <>
       {/* On every tab, Versions and Channels included: the draft lives across tabs, so leaving from any of them asks. */}
-      <LeaveGuard unsaved={dirty && editable} failed={!!saveError} within={`/build/agents/${agent.id}`} />
+      <LeaveGuard unsaved={dirty && editable} failed={!!saveError} within={`/build/agents/${agent.id}`} autosave={leave} />
       <PageLayout
         icon={Bot}
         backHref="/build/agents"

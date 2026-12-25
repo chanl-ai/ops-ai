@@ -87,6 +87,11 @@ def walk(repo: Path, sha: str, result: str = "pass") -> None:
     )
 
 
+def test_the_scripts_own_self_test_passes() -> None:
+    done = subprocess.run(["python3", str(WALK_LOG), "--self-test"], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
 def test_a_push_with_no_walk_line_is_refused_and_names_the_commands(tmp_path: Path) -> None:
     repo, base = make_repo(tmp_path)
     head = commit(repo, "app.txt", "2\n")
@@ -274,6 +279,7 @@ def test_ship_wants_a_pass_and_accepts_a_logged_skip_or_an_exempt_diff(tmp_path:
     # A head that is not in this tree is judged by the paths on stdin; the exempt rule is walk_log.py's alone.
     assert ship(repo, "1" * 40, "feat/x", "docs/a.html\nREADME.md\n").returncode == 0
     assert ship(repo, "1" * 40, "feat/x", "docs/a.html\nsrc/a.py\n").returncode != 0
+    assert ship(repo, "1" * 40, "feat/x", "").returncode != 0  # no base and no file list is not an exempt diff
     plat, _ = fake_platform(tmp_path)
     assert push(repo, head, head, WALK_SKIP="no screen", LANE_PLATFORM=str(plat)).returncode == 0
     assert ship(repo, head, "feat/x", "app.txt\n").returncode == 0  # a logged skip for the head counts

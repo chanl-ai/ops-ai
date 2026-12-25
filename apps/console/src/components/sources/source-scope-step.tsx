@@ -5,7 +5,8 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 
 import { DataTableWithViews } from '@/components/data-table-with-views';
-import { SourceValuesForm, valueErrors } from '@/components/sources/source-values-form';
+import { valueErrors } from '@/components/sources/source-values';
+import { SourceValuesForm } from '@/components/sources/source-values-form';
 import { useSourcePreview } from '@/hooks/knowledge-queries';
 import { count, plural } from '@/lib/format';
 import type { SourceKindOption, SourceKindPreview } from '@/lib/types/knowledge';

@@ -92,12 +92,18 @@ def test_the_long_suites_run_as_shards_beside_their_checks(tmp_path: Path) -> No
     assert agents == ["checks"] + [f"test {i}/4" for i in range(1, 5)], agents
     tools = sorted(j["part"] for j in jobs if j["service"] == "tools-service")
     assert tools == ["checks", "test 1/3", "test 2/3", "test 3/3"], tools
+    platform = sorted(j["part"] for j in jobs if j["service"] == "platform-service")
+    assert platform == ["checks", "test 1/3", "test 2/3", "test 3/3"], platform
+    # The checks part runs `make checks`, which verify must include so neither runs less than the other.
+    for service in {j["service"] for j in jobs if j["part"] == "checks"}:
+        makefile = (ROOT / "services" / service / "Makefile").read_text()
+        assert re.search(r"^checks:", makefile, re.M) and re.search(r"^verify: checks\b", makefile, re.M), service
     # The short verifies share one job, which names each service; the long ones keep their own.
     verify = [j["service"] for j in jobs if j["part"] == "verify"]
     assert {"documents-service", "files-service", "models-service", "runner-service"} in [
         set(v.split()) for v in verify
     ]
-    assert {"kb-service", "platform-service"} <= set(verify), verify
+    assert "kb-service" in verify, verify
 
 
 def test_a_service_change_runs_that_service_and_no_repo_job(tmp_path: Path) -> None:

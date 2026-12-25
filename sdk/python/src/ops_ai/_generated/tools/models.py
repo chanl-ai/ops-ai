@@ -528,6 +528,7 @@ class KindField(TypedDict, closed=True):
 
 
 class KnowledgeSourceView(TypedDict, closed=True):
+    appState: NotRequired[str | None]
     changesTool: NotRequired[str | None]
     connectionId: str | None
     connectionStatus: str | None

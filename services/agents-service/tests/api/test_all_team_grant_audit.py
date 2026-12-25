@@ -31,7 +31,9 @@ async def test_turning_on_all_team_knowledge_bases_writes_one_audit_entry(databa
         await outbox_relay(engine, {"platform": platform}).once()
         await engine.dispose()
     written = [body["payload"] for _, body, _, _ in platform.posted if body["name"] == "audit.recorded"]
-    assert [p["targetId"] for p in written] == [view["agentId"]], written
+    # The outbox is shared with every test on this database, so only this agent's entries are counted.
+    ours = [p["detail"]["allTeamKnowledgeBases"] for p in written if p["targetId"] == view["agentId"]]
+    assert ours == [True], written
 
 
 # On SQLite, as the other discard tests: on PostgreSQL the discard route cannot delete eval runs.

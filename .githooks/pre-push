@@ -2,9 +2,10 @@
 # ops-ai hook: lint and format of the Python files the pushed commits change, and the console's whole unit suite when the
 # pushed commits change the console or embed app (the commit hook runs only the tests next to the staged files). A
 # checkpoint push reports a red suite and goes on: the head commit's message holds "[skip ci]", or OPS_CHECKPOINT_PUSH=1.
-# A lane branch is pushed only after a local walk of that exact commit is logged (scripts/walk_log.py; WALK_SKIP="<reason>"
-# overrides, logged), and a third push without a new walk is refused. scripts/walk_log.py alone says which refs are gated;
-# this hook keeps no list of its own.
+# A lane branch is pushed only after a local walk of that exact commit is logged, or of an earlier commit of the branch
+# when only documentation or changelog files changed since (WALK_SKIP="<reason>" overrides, logged), and a third push
+# of the walked commit itself without a new walk is refused. scripts/walk_log.py alone says which files count, which
+# refs are gated and which pushes need a walk; this hook keeps no list of its own.
 # A push is counted when the hook lets it through, before it reaches the remote, so a failed network push spends a slot.
 # The other tests run in CI. A ref whose commits all exist on the remote already (an rc pointer at a develop commit,
 # a tag on a merged commit) skips the console suite: those commits were tested before they reached the remote, and a

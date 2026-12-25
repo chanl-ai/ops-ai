@@ -25,6 +25,15 @@ uv run pytest
 | P9 | `clean` leaves navigation, cookie banner, sidebar, footer or script text | `test_parsers.py::test_html_clean_removes_page_furniture` |
 | P10 | `clean` removes real content whose class contains a boilerplate substring (`lead` contains `ad`) | `test_parsers.py::test_html_clean_keeps_content_with_lookalike_classes` |
 | P11 | A file over 50 MB is parsed instead of failing with `too_large` | `test_parsers.py::test_oversized_file_is_refused` |
+| P12 | A cell merged down or across leaves the rows after it short, so a value sits under the wrong heading | `test_parsers.py::test_html_merged_cells_leave_every_value_under_its_own_column` |
+| P13 | A table inside a layout table is read twice, as itself and as cells of the outer table | `test_parsers.py::test_html_table_inside_a_layout_table_is_read_once_with_only_its_own_rows` |
+| P14 | Numbered steps lose their numbers and sub-items are joined into their parent | `test_parsers.py::test_html_numbered_steps_keep_their_numbers_and_sub_items_stay_on_their_own_lines` |
+| P15 | A table in a list item becomes one run of text | `test_parsers.py::test_html_table_inside_a_list_item_is_read_as_a_table` |
+| P16 | Markdown list items are joined, an underlined heading stays text, or a `#` comment in a code block opens a section | `test_parsers.py::test_markdown_list_items_underlined_headings_and_code_blocks_keep_their_shape` |
+| P17 | A heading, list or table inside `<details>`, `<fieldset>` or a custom element is read as one run of words | `test_parsers.py::test_html_headings_lists_and_tables_inside_folding_grouping_and_custom_elements_keep_their_shape` |
+| P18 | A page in the character set it declares is read as Latin-1, so its accented letters change | `test_parsers.py::test_html_in_the_character_set_the_page_declares_keeps_its_words` |
+| P19 | A Windows text file loses its curly quotes and euro sign | `test_parsers.py::test_text_file_saved_by_a_windows_editor_keeps_its_quotes_and_currency_sign` |
+| P20 | Bytes that are not text are indexed as noise under a text file's name | `test_parsers.py::test_file_whose_bytes_are_not_text_in_any_character_set_is_refused_with_the_reason` |
 
 ## Reading
 
@@ -56,6 +65,12 @@ PNG scan and a two-page TIFF scan, all of a made-up enrolment form.
 | R19 | HTML furniture is lost from the reading, so a cleaning change has to read the page again | `test_reading_marks.py::test_the_reading_keeps_furniture_marked_so_cleaning_needs_no_second_read` |
 | R20 | Furniture is left in after cleaning, or text outside the main element stays with "main content only" | `test_reading_marks.py::test_cleaning_drops_furniture_and_keeps_the_main_content` |
 | R21 | "Main content only" empties a page with no main element | `test_reading_marks.py::test_main_content_only_keeps_a_page_with_no_main_element_whole` |
+| R22 | A docs layout named for its sidebar is read as furniture, with the article inside it | `test_reading_marks.py::test_a_layout_named_for_its_sidebar_still_keeps_its_article` |
+| R23 | A form that wraps the whole page is read as furniture, so the page is cleaned to nothing | `test_reading_marks.py::test_a_form_that_wraps_the_page_keeps_its_text_and_a_small_search_form_is_still_dropped` |
+| R24 | A short article beside the page's text is taken for the page by "main content only" | `test_reading_marks.py::test_main_content_only_keeps_the_page_when_its_one_article_is_a_small_part_of_it` |
+| R25 | A section of the main content is dropped for one furniture word in its class or id | `test_reading_marks.py::test_a_section_of_the_main_content_named_menu_or_cookie_keeps_its_text` |
+| R26 | A file that is not text fails the reading with an error that carries no code | `test_reading.py::test_bytes_that_are_not_text_under_a_text_name_fail_the_reading_with_a_code` |
+| R27 | A list item that is page furniture is not marked, because the list is marked once | `test_reading_marks.py::test_a_list_item_that_is_page_furniture_is_marked_alone` |
 
 ## Splitting
 
@@ -81,6 +96,10 @@ PNG scan and a two-page TIFF scan, all of a made-up enrolment form.
 | S18 | A rows-only source turns a small table into pipe text, indexing its ignored columns and printing the no-tables note | `test_split.py::test_a_rows_only_source_splits_every_table_into_rows_however_small` |
 | S19 | Row pieces are numbered before text, so a long table fills the pieces a document card reads | `test_split.py::test_a_documents_text_pieces_come_before_its_row_pieces` |
 | S20 | A long spreadsheet or export becomes a piece per row beside a text splitter, multiplying a source's pieces, embeddings and rebuild cost | `test_split.py::test_a_table_over_the_row_limit_stays_text_beside_a_splitter_but_is_rows_for_a_rows_only_source` |
+| S21 | `clean` drops a sentence that opens like a boilerplate line | `test_clean.py::test_a_sentence_that_opens_like_boilerplate_is_kept_and_a_bare_boilerplate_line_is_dropped` |
+| S22 | `clean` removes the text between a less-than and a greater-than sign as a tag | `test_clean.py::test_text_between_comparison_signs_is_kept_and_a_leftover_tag_is_removed` |
+| S23 | `clean` keeps a share or subscribe line that is one item of a list | `test_clean.py::test_a_boilerplate_line_inside_a_list_is_dropped_and_the_other_items_stay` |
+| S24 | A `fixed` window that runs over a heading indexes neither heading's words, so a question worded like a heading finds no passage | `test_split.py::test_a_fixed_window_across_two_headings_holds_each_headings_words` |
 
 ## Metadata, dedupe, versions, rules
 
@@ -101,6 +120,8 @@ PNG scan and a two-page TIFF scan, all of a made-up enrolment form.
 | R3 | An include rule overrides an exclude rule | `test_rules.py::test_exclude_wins_over_include` |
 | R4 | `*` in a path glob crosses folders | `test_rules.py::test_single_star_stays_in_folder` |
 | R5 | Title, MIME, modified-after or size-under rules are ignored or mis-parsed | `test_rules.py::test_rule_fields` |
+| R6 | An exclude rule with an empty value matches every item, so a sync removes every document | `test_rules.py::test_an_exclude_rule_with_no_title_words_matches_no_document` |
+| R7 | An include rule with an empty value matches no item, so every item matches no include rule and a sync removes every document | `test_rules.py::test_an_include_rule_with_no_title_words_leaves_every_document_in` |
 
 ## Seen failing
 

@@ -29,7 +29,7 @@ import { serverPagination } from '@/components/shared/server-pagination';
 import { useCreatedRows } from '@/hooks/use-created-rows';
 import { useListParams } from '@/hooks/use-list-params';
 import { useProviderTypes, useSharedDefault } from '@/hooks/model-queries';
-import { useProviderConnections } from '@/hooks/provider-connection-queries';
+import { useDeleteProviderConnection, useProviderConnections } from '@/hooks/provider-connection-queries';
 import { useCheckProviderKey, useProviderKeys, useRemoveProviderKey, useSaveProviderKey } from '@/hooks/provider-key-queries';
 import { keyWhere, modelSetupOnly, setupAccess } from '@/lib/model-forms';
 import { plural, relativeTime } from '@/lib/format';
@@ -113,7 +113,7 @@ function Region({ c }: { c: ProviderConnection }) {
 }
 
 /** The connection table's columns; `labels` gives each registry type's name and `actions` the row menu. */
-function connectionColumns(labels: Record<string, string>, actions: { onModels: (c: ProviderConnection) => void; onTest: (c: ProviderConnection) => void }): ColumnDef<ProviderConnection>[] {
+function connectionColumns(labels: Record<string, string>, actions: { onModels: (c: ProviderConnection) => void; onTest: (c: ProviderConnection) => void; onDelete: (c: ProviderConnection) => void }): ColumnDef<ProviderConnection>[] {
   return [
     {
       accessorKey: 'name',
@@ -156,6 +156,7 @@ function connectionColumns(labels: Record<string, string>, actions: { onModels: 
             actions={[
               { label: 'Models', icon: List, onClick: (r) => actions.onModels(r.original) },
               { label: 'Test connection', icon: Plug, onClick: (r) => actions.onTest(r.original), disabledReason: row.original.keyRef ? undefined : 'This connection takes no key, so there is nothing to test.' },
+              { label: 'Delete', icon: Trash2, variant: 'destructive', onClick: (r) => actions.onDelete(r.original) },
             ]}
           />
         </StopRowClick>
@@ -235,6 +236,8 @@ export default function ModelProvidersPage() {
   const remove = useRemoveProviderKey();
   const [editing, setEditing] = React.useState<{ replacing: string | null } | null>(null);
   const [removing, setRemoving] = React.useState<string | null>(null);
+  const removeConnection = useDeleteProviderConnection();
+  const [deleting, setDeleting] = React.useState<ProviderConnection | null>(null);
   const cols = React.useMemo(() => columns((k) => setEditing({ replacing: k.name }), (k) => setRemoving(k.name)), []);
   const labels = React.useMemo(() => Object.fromEntries((types.data ?? []).map((t) => [t.id, t.label])), [types.data]);
   const testConnection = async (c: ProviderConnection) => {
@@ -246,7 +249,7 @@ export default function ModelProvidersPage() {
       toast.error(`Couldn’t test ${c.name}`, { description: (e as Error).message });
     }
   };
-  const connCols = React.useMemo(() => connectionColumns(labels, { onModels: setListing, onTest: testConnection }), [labels]); // eslint-disable-line react-hooks/exhaustive-deps
+  const connCols = React.useMemo(() => connectionColumns(labels, { onModels: setListing, onTest: testConnection, onDelete: setDeleting }), [labels]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <SettingsPageLayout
@@ -330,6 +333,24 @@ export default function ModelProvidersPage() {
         }}
       />
       <ConnectionModelsSheet connection={listing} onClose={() => setListing(null)} />
+      <DeleteDialog
+        open={!!deleting}
+        onOpenChange={(o) => !o && setDeleting(null)}
+        entityType="connection"
+        entityName={deleting?.name}
+        description="A connection an alias still uses cannot be deleted. Its saved key is deleted too, unless another connection signs in with it."
+        isLoading={removeConnection.isPending}
+        onConfirm={async () => {
+          const { id, name } = deleting!;
+          try {
+            await removeConnection.mutateAsync(id);
+            toast.success(`Deleted ${name}`);
+            setDeleting(null);
+          } catch (e) {
+            toast.error(`Couldn’t delete ${name}`, { description: (e as Error).message });
+          }
+        }}
+      />
       <DeleteDialog
         open={!!removing}
         onOpenChange={(o) => !o && setRemoving(null)}

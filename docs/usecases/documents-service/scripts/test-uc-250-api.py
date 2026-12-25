@@ -97,6 +97,16 @@ def main() -> None:
         httpx.Client(base_url=knowledge.files_url, headers=OPS, timeout=60) as files,
         httpx.Client(base_url=knowledge.documents_url, headers=OPS, timeout=180) as documents,
     ):
+        # A team that sets nothing sees personal data masked, which would show an SSN, a tax ID or an account number as a
+        # placeholder; this case compares each value read with the one printed, so the team shows them in full.
+        james = bearer(signed_in(people, "j.richardson@harborpine.example"), "team_ops")
+        shown = people.put("/v1/policies/aiStepsMaskPersonalData", json={"value": False}, headers=james)
+        check(
+            "0 the team shows personal data in full, so a value read is the value printed",
+            shown.status_code == 200,
+            shown.text[:200],
+        )
+
         ids: dict[str, str] = {}
         reads: dict[str, dict[str, Any]] = {}
         wrong: list[str] = []

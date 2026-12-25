@@ -28,6 +28,7 @@ import type { Lookups } from '@/lib/api';
 import { relativeTime } from '@/lib/format';
 import { type AgentKnowledge, DISCOVERY_CAP_MAX, type KnowledgeReach, knowledgeReach, parseDiscoveryCap, pinsGranted, searchesKnowledge, type ToolUseDraft, type ToolUseProblems, toolUseDraftOf } from '@/lib/tool-use';
 import type { WidgetPin, WidgetSettings } from '@/lib/types/widgets';
+import { sameValue } from '@/lib/autosave';
 import type { Agent, AgentControls, AgentGuardrails, AgentLimits, AgentPatterns, AgentPublicKeyOverride, AgentRun, Channel, GrantableTool, MemorySettings, ModelAlias, ModelSettings, SkillMenu } from '@/lib/types/domain';
 
 
@@ -121,13 +122,6 @@ export function followPins(d: AgentDraft, toolIds: string[]): AgentDraft {
 }
 
 /** Section names whose values differ between the saved agent and the draft. */
-/** Key order aside: the API answers an object's keys in its own order, so a key-order difference is no edit. */
-const canonical = (v: unknown): string =>
-  JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b))) : x));
-
-/** Whether two values of a draft field are the same value. */
-export const sameValue = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
-
 export function changedSections(saved: AgentDraft, draft: AgentDraft) {
   const keys = (Object.keys(draft) as (keyof AgentDraft)[]).filter((k) => !sameValue(saved[k], draft[k]));
   return [...new Set(keys.map((k) => SECTION[k]))];

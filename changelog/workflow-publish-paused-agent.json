@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "A paused agent blocks publishing its workflow",
+  "description": "The publish dialog names the paused agent and opens it so you can resume it. Approving a waiting publish is refused too.",
+  "tag": "improved"
+}

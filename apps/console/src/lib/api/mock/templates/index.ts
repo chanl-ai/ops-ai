@@ -232,7 +232,7 @@ export function createTemplatesMock(deps: TemplatesDeps) {
 
   function decide(r: Review, input: ReviewDecisionInput): Review {
     const ts = r.templateSubmission!;
-    if (!isOpen(r)) throw new ApiError(`${r.id} was already decided.`, 409);
+    if (!isOpen(r)) throw new ApiError(`${r.id} was already decided.`, 409, undefined, 'already_decided');
     if (teamDirectory.current().scope !== 'all') throw new ApiError('Only the platform team decides template submissions. Switch to Platform to decide.', 403);
     if (input.decision !== 'approved' && !input.reason?.trim()) throw new ApiError('A reason is required to reject or return.', 400);
     const t = templates.find((x) => x.id === ts.templateId) ?? notFound('Template');

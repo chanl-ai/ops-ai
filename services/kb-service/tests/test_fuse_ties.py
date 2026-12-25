@@ -13,7 +13,8 @@ def row(chunk: str, score: float) -> dict[str, Any]:
     return {
         "chunk_id": chunk, "lane_score": score, "item_id": f"itm_{chunk}", "kb_id": "kb_1", "version": 1,
         "title": chunk, "section": "", "page": None, "position": 0, "text": f"text {chunk}", "unit_kind": "chunk",
-        "unit_text": f"text {chunk}", "file_id": "", "url": None, "verified": False,
+        "unit_text": f"text {chunk}", "file_id": "", "url": None, "verified": False, "boosted": False,
+        "review_overdue": False,
     }  # fmt: skip
 
 

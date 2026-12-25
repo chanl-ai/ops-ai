@@ -25,7 +25,13 @@ await withUiStack(
       const registryTeams = [];
       page.on('request', (r) => isRegistry(r) && (registryAuth.push(r.headers().authorization ?? null), registryTeams.push(r.headers()['x-team-id'] ?? null)));
       // A call the agents service's CORS refuses never gets a response; counting answers catches that.
-      page.on('response', (r) => isRegistry(r.request()) && registryStatus.push(r.status()));
+      const answered = new WeakSet();
+      page.on('response', (r) => isRegistry(r.request()) && (answered.add(r.request()), registryStatus.push(r.status())));
+      // Leaving a page cancels its calls still in flight, and those never get an answer. A CORS refusal fails as
+      // net::ERR_FAILED, so it is still counted.
+      let changingPage = false;
+      let cancelled = 0;
+      page.on('requestfailed', (r) => changingPage && isRegistry(r) && !answered.has(r) && r.failure()?.errorText === 'net::ERR_ABORTED' && cancelled++);
 
       // Non-vacuous half: a wrong password keeps the person on /login with no session stored.
       await page.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -42,10 +48,12 @@ await withUiStack(
       const claims = first ? JSON.parse(Buffer.from(first.token.split('.')[1], 'base64url').toString()) : {};
       check('the demo password signs James in as builder on team_ops with a 15-minute token', left && first?.principal?.roles?.team_ops === 'builder' && claims.exp - claims.iat === 900 && claims.aud?.includes('agents'), { left, roles: first?.principal?.roles, ttl: claims.exp - claims.iat });
 
+      changingPage = true;
       await page.goto(`${consoleUrl}/agents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      changingPage = false;
       await page.getByTestId('page-title').first().waitFor({ timeout: 120_000 });
-      for (let i = 0; i < 40 && registryStatus.length < registryAuth.length; i++) await page.waitForTimeout(250);
-      check('registry calls carry his token and are answered', registryAuth.length > 0 && registryAuth.every((a) => a === `Bearer ${first?.token}`) && registryStatus.length === registryAuth.length && registryStatus.every((s) => s < 400), { calls: registryAuth.length, statuses: registryStatus });
+      for (let i = 0; i < 40 && registryStatus.length + cancelled < registryAuth.length; i++) await page.waitForTimeout(250);
+      check('registry calls carry his token and are answered', registryStatus.length > 0 && registryAuth.every((a) => a === `Bearer ${first?.token}`) && registryStatus.length + cancelled === registryAuth.length && registryStatus.every((s) => s < 400), { calls: registryAuth.length, cancelled, statuses: registryStatus });
       // The console's own team choice (team_platform by default) is outside his token; services would answer 403.
       check('registry calls name a team his token holds (team_ops)', registryTeams.length > 0 && registryTeams.every((t) => t === 'team_ops'), registryTeams);
       // The switcher lists his own teams from platform-service (one: Operations); teams are created in platform settings.

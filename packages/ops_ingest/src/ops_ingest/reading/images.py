@@ -29,6 +29,7 @@ from ops_ingest.reading.models import (
     ReadingError,
     ReadingSettings,
     Word,
+    page_number_line,
     page_text,
 )
 
@@ -99,14 +100,16 @@ def ocr_blocks(page: int, words: list[tuple[OcrWord, Box]], *, first_id: int = 0
             for members in lines.values()
         ]
         boxes = [line.box for line in read if line.box is not None]
+        box = _union(boxes) if boxes else None
         blocks.append(
             Block(
                 id=f"p{page}.b{first_id + len(blocks)}",
                 kind="paragraph",
                 text=" ".join(line.text for line in read),
-                box=_union(boxes) if boxes else None,
+                box=box,
                 lines=read,
                 read_by="ocr",
+                furniture=page_number_line(box, read),
             )
         )
     return blocks

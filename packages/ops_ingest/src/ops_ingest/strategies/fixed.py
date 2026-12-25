@@ -2,13 +2,15 @@
 # Copyright 2026 chanl-ai
 """`fixed`: equal windows of `size` tokens stepping by `size - overlap`, ignoring headings.
 
-Windows are cut at word boundaries. Each chunk records the section and page its first word came from.
+Windows are cut at word boundaries. Each chunk records the section and page its first word came from. A window
+that runs over a heading still has that one label, so what is indexed for it also carries the headings of every
+section it holds words of (`headings_over`); its `text` stays the words of the window alone.
 """
 
 from __future__ import annotations
 
 from ops_ingest.models import Chunk, ParsedDocument
-from ops_ingest.strategies.base import SplitContext, section_words
+from ops_ingest.strategies.base import SplitContext, headings_over, section_words
 
 
 def split_fixed(document: ParsedDocument, ctx: SplitContext, *, include_tables: bool) -> list[Chunk]:
@@ -30,7 +32,15 @@ def split_fixed(document: ParsedDocument, ctx: SplitContext, *, include_tables: 
         text = " ".join(w for w, _, _ in words[start:end])
         _, at, page = words[start]
         section = document.sections[at]
-        chunks.append(Chunk(index=0, text=text, indexed_text=text, section_path=list(section.heading_path), page=page))
+        covered = [document.sections[i] for i in dict.fromkeys(i for _, i, _ in words[start:end])]
+        # With context headers on, the first section's headings are added with the title after the split.
+        named = covered[1:] if ctx.uses("context_headers") else covered
+        seen = section.heading_path if ctx.uses("context_headers") else []
+        headings = headings_over(named, seen)
+        indexed = "\n".join([*headings, "", text]) if headings else text
+        chunks.append(
+            Chunk(index=0, text=text, indexed_text=indexed, section_path=list(section.heading_path), page=page)
+        )
         if end >= len(words):
             break
         # Step back by `overlap` tokens, always moving forward by at least one word.

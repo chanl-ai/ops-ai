@@ -62,6 +62,7 @@ from .query_steps import ModelsQuery, QueryModel
 from .readings import DocumentsReadings, Readings
 from .schedule import keep_syncing
 from .schemas import (
+    AddDocumentsIn,
     AddedDocuments,
     AddedFile,
     AiApprovalIn,
@@ -72,6 +73,7 @@ from .schemas import (
     BulkIn,
     BulkOut,
     ChangeList,
+    CreatedSource,
     DecideIn,
     DocumentList,
     DraftEdit,
@@ -631,16 +633,20 @@ def create_kb_app(
         response_model=Envelope[AddedDocuments],
         responses={202: {"model": Envelope[AddedDocuments]}},
     )
-    async def add_documents(kb_id: str, body: FileIdsIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def add_documents(kb_id: str, body: AddDocumentsIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Files already in Files, added to the base's documents source (made the first time) and synced at once.
         Answers once the sync ends, with its counts; a sync still going after 25 s answers 202, its run `queued`."""
-        added = await service.add_documents(who, kb_id, body.file_ids)
+        added = await service.add_documents(who, kb_id, body.file_ids, body.names)
         added["run"] = (await service.waited(who, [added["run"]]))[0]
         return ok(added, _sync_status([added["run"]]))
 
     @kbs.post("/{kb_id}/query", name="query", response_model=Envelope[PlaygroundAnswer], dependencies=SEARCHERS)
     async def query_knowledge_base(kb_id: str, body: QueryIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(await service.query(who, kb_id, body.question, asked=body))
+        return ok(
+            await service.query(
+                who, kb_id, body.question, asked=body, agent_limits=body.agent_limits, also=body.also_kb_ids or []
+            )
+        )
 
     @kbs.delete("/{kb_id}/sources/{source_id}", response_model=Envelope[KnowledgeBase])
     async def detach_source(kb_id: str, source_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
@@ -694,7 +700,7 @@ def create_kb_app(
     async def get_source(source_id: str, who: Person, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.get_source(who, source_id))
 
-    @sources.post("", name="create", status_code=201, response_model=Envelope[Source])
+    @sources.post("", name="create", status_code=201, response_model=Envelope[CreatedSource])
     async def create_source(body: SourceIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(await service.create_source(who, cast(SourceInput, body.model_dump(by_alias=True))), 201)
 
@@ -735,7 +741,7 @@ def create_kb_app(
     async def add_files(source_id: str, body: FileIdsIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Files already in Files, by id: each must be the team's and scanned clean, and is referenced there so it is
         kept while the source reads it. The next sync indexes them."""
-        return ok(await service.add_files(who, source_id, body.file_ids))
+        return ok(await service.add_files(who, source_id, body.file_ids, body.names))
 
     @sources.post(
         "/{source_id}/sync",

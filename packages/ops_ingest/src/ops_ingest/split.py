@@ -32,7 +32,7 @@ from ops_ingest.models import (
     SplitCounts,
     SplitResult,
 )
-from ops_ingest.strategies.base import SplitContext
+from ops_ingest.strategies.base import SplitContext, set_furniture_apart
 from ops_ingest.strategies.clean import clean_document
 from ops_ingest.strategies.context_headers import add_context_headers
 from ops_ingest.strategies.faq import add_faq
@@ -53,14 +53,14 @@ DOCUMENTS_SPLIT: list[IngestStrategy] = ["structure", "context_headers", "table_
 # compares against to find the sources whose tables are still in their text.
 LEGACY_DOCUMENTS_SPLIT: list[IngestStrategy] = ["structure", "context_headers"]
 
-# A source's steps name the first preset they match, and `email_templates` equals the legacy list, so a source saved
-# before rows became pieces reads as Email templates until it is upgraded.
+# A source's preset is read back from its steps, so each preset here has steps no other has. The headings-only steps
+# (`LEGACY_DOCUMENTS_SPLIT`) name none: they were `documents` before rows became pieces and are what a plain split at
+# headings uses, so a preset holding them (`email_templates` once did) would name every such source after a guess.
 PRESETS: dict[str, list[IngestStrategy]] = {
     "documents": list(DOCUMENTS_SPLIT),
     "policy_manual": ["structure", "context_headers", "parent_child"],
     "help_centre": ["clean", "structure", "context_headers"],
     "rate_table": ["table_rows"],
-    "email_templates": list(LEGACY_DOCUMENTS_SPLIT),
 }
 
 _STEP_NAMES = {
@@ -186,6 +186,7 @@ class Pipeline:
                 ctx.notes.append("This document has no tables, so it was split as text.")
 
         include_tables = not rows
+        document, furniture = set_furniture_apart(document)
         if "fixed" in strategies:
             chunks.extend(split_fixed(document, ctx, include_tables=include_tables))
         elif "topic" in strategies and ai("topic"):
@@ -208,6 +209,11 @@ class Pipeline:
             add_faq(chunks, ctx)
         # Before context headers, so each quote is matched against the section's own text.
         pairs = draft_pairs(chunks, ctx) if ai("faq_pairs") else []
+        # Footers join after the AI steps, so no model is asked about them, and last, so a document card, which reads
+        # the first pieces, is not made from them.
+        for footer in furniture:
+            footer.index, footer.tokens = len(chunks), ctx.count(footer.text)
+            chunks.append(footer)
         if "context_headers" in strategies:
             add_context_headers(chunks, ctx)
 

@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "A long document no longer crowds out others in reranking", "description": "The reranker scores at most five passages of one document, so other documents that answer are scored beside it.", "tag": "fix"}

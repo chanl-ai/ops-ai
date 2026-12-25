@@ -50,8 +50,11 @@ DISCARD_S = 10.0
 # suffix names the bytes it must start with: anything else would be opened by LibreOffice as some other format (plain
 # text, at worst), so it is refused first. HTML has no fixed start and is checked for markup only.
 ZIP = b"PK\x03\x04"
+# Old binary Word files are OLE compound documents, which start with this signature.
+OLE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 STARTS = {
     ".docx": ZIP, ".pptx": ZIP, ".xlsx": ZIP, ".odt": ZIP, ".rtf": b"{\\rtf", ".html": b"", ".htm": b"",
+    ".doc": OLE,
 }  # fmt: skip
 SUFFIXES = tuple(STARTS)
 # Hidden slides are exported too, so slide N of a deck is page N of the PDF (JSON filter options, LibreOffice 7.4+).
@@ -59,6 +62,17 @@ DECK_FILTER = 'pdf:impress_pdf_Export:{"ExportHiddenSlides":{"type":"boolean","v
 WORD_FILTER = "pdf:writer_pdf_Export"
 FILTERS = {".pptx": DECK_FILTER, ".xlsx": "pdf:calc_pdf_Export", ".html": "pdf:writer_web_pdf_Export",
            ".htm": "pdf:writer_web_pdf_Export"}  # fmt: skip
+
+
+# Written into each call's fresh profile, so no macro runs whatever LibreOffice's defaults are.
+MACROS_OFF = """<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry">
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting">
+<prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Security/Scripting">
+<prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>
+</oor:items>
+"""
 
 
 def of_its_format(data: bytes, suffix: str) -> bool:
@@ -142,6 +156,9 @@ def convert(data: bytes, suffix: str) -> tuple[int, bytes | str]:
         source.write_bytes(data)
         out = work / "out"
         out.mkdir()
+        settings = work / "profile" / "user"
+        settings.mkdir(parents=True)
+        (settings / "registrymodifications.xcu").write_text(MACROS_OFF)
         cmd = [
             "soffice", "--headless", "--norestore", "--nolockcheck", "--nodefault", "--nofirststartwizard",
             f"-env:UserInstallation=file://{work / 'profile'}",

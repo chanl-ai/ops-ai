@@ -10,6 +10,7 @@ team of the base, source or document they belong to.
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
@@ -960,6 +961,10 @@ class CardRow(Out):
     claims: list[JsonValue]
 
 
+# An item's status describes its newest file; in these, the version indexed before it may still answer.
+NEWEST_NOT_INDEXED = ("reading", "failed")
+
+
 class ItemRow(Out):
     """A document of a source: its file, current version, reading state and what its fetch and index were built
     from. `team_id` stays: the schedule reads which team's file each waiting item belongs to."""
@@ -1012,6 +1017,18 @@ class ItemRow(Out):
     # Whether the read found an open flag, so a page with none reads no flags; true where the read did not ask.
     has_flags: bool = True
     last_used_at: datetime | None = None
+    current_file_id: str | None = None
+
+    @property
+    def answering_file_id(self) -> str:
+        """The file of the version that answers. `file_id` is the newest one; while that is being read or has failed,
+        an earlier version's pieces stay live and its file is the current version's. Empty when that file is not
+        known: the current version names none, or none is recorded and the newest file was never indexed."""
+        if self.current_file_id == "":
+            return ""
+        if self.status in NEWEST_NOT_INDEXED and self.chunk_count:
+            return self.current_file_id or ""
+        return self.file_id
 
 
 class FlagRow(Out):
@@ -1032,7 +1049,18 @@ ITEM_SORTS: dict[str, sa.ColumnElement[Any]] = {
     "sizeBytes": kb_items.c.size,
     "processedAt": kb_items.c.processed_at,
 }
-ITEM_COLUMNS = [c for c in kb_items.c if c.name != "tenant_id"]
+ITEM_COLUMNS = [
+    *(c for c in kb_items.c if c.name != "tenant_id"),
+    sa.select(kb_item_versions.c.file_id)
+    .where(
+        kb_item_versions.c.tenant_id == kb_items.c.tenant_id,
+        kb_item_versions.c.item_id == kb_items.c.id,
+        kb_item_versions.c.status == "current",
+    )
+    .correlate(kb_items)
+    .scalar_subquery()
+    .label("current_file_id"),
+]
 
 
 def _has_flags(tenant: str) -> sa.Label[bool]:
@@ -1050,6 +1078,7 @@ class SameText(Out):
     title: str
     source_id: str
     processed_at: datetime | None
+    duplicate_of: str | None
 
 
 class CopyName(Out):
@@ -1378,6 +1407,11 @@ class RunError(TypedDict, total=False):
     message: str | None
 
 
+def parse_line(item_id: str, title: str, error_class: str | None, message: str | None) -> RunError:
+    """The run's line for a document that could not be read or indexed."""
+    return {"itemId": item_id, "itemTitle": title, "phase": "parse", "errorClass": error_class, "message": message}
+
+
 class RunWrite(TypedDict):
     """The columns of a sync run to insert."""
 
@@ -1648,6 +1682,21 @@ class KnowledgeStore(Store):
                 )
                 return {str(r[0]): int(r[1]) for r in await c.execute(q)}
 
+    async def bases_reading(self, tenant: str, source_ids: list[str]) -> dict[str, set[str]]:
+        """The bases that read each source, in every team: what decides whether a copy can leave search. Ids only,
+        never shown; the row policy would hide another team's base and let its only copy be left out."""
+        found: dict[str, set[str]] = {s: set() for s in source_ids}
+        with isolation.tenant_wide(READERS, tenant_id=tenant):
+            async with self.tx() as c:
+                q = sa.select(kb_base_sources.c.source_id, kb_base_sources.c.kb_id).where(
+                    kb_base_sources.c.tenant_id == tenant,
+                    kb_base_sources.c.source_id.in_(source_ids),
+                    any_team(kb_base_sources, READERS),
+                )
+                for r in await c.execute(q):
+                    found[str(r.source_id)].add(str(r.kb_id))
+        return found
+
     async def create_base(self, row: NewBase, source_ids: list[str]) -> None:
         async with self.tx() as c:
             try:
@@ -1699,6 +1748,16 @@ class KnowledgeStore(Store):
         for s in dict.fromkeys(source_ids):
             link = {"tenant_id": tenant, "team_id": team, "kb_id": kb_id, "source_id": s}
             await c.execute(insert_ignore(c, kb_base_sources, link, keys=("tenant_id", "kb_id", "source_id")))
+        # Documents are indexed per source, so a base given an indexed source can be searched at once, with no sync.
+        indexed = sa.select(kb_items.c.id).where(
+            kb_items.c.tenant_id == tenant,
+            kb_items.c.source_id.in_(source_ids),
+            kb_items.c.status == "indexed",
+            team_visible(kb_items),
+        )
+        if (await c.execute(indexed.limit(1))).first() is not None:
+            key = (kb_bases.c.tenant_id == tenant, kb_bases.c.id == kb_id)
+            await c.execute(sa.update(kb_bases).where(*key).values(last_refreshed_at=db_now()))
 
     async def create_source(self, row: NewSource, kb_ids: list[str]) -> None:
         async with self.tx() as c:
@@ -1749,7 +1808,9 @@ class KnowledgeStore(Store):
 
     async def remove_source(self, tenant: str, source_id: str) -> bool:
         async with self.tx() as c:
-            runs = sa.select(kb_runs.c.id).where(kb_runs.c.tenant_id == tenant, kb_runs.c.source_id == source_id)
+            runs = sa.select(kb_runs.c.id).where(
+                kb_runs.c.tenant_id == tenant, kb_runs.c.source_id == source_id, team_visible(kb_runs)
+            )
             await c.execute(sa.delete(kb_jobs).where(kb_jobs.c.tenant_id == tenant, kb_jobs.c.key.in_(runs)))
             q = sa.delete(kb_sources).where(kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
             return (await c.execute(q)).rowcount > 0
@@ -2194,20 +2255,56 @@ class KnowledgeStore(Store):
                 .values(last_refreshed_at=db_now())
             )
 
-    async def reindex(self, tenant: str, item_id: str, values: ItemChanges, chunks: list[PieceWrite]) -> None:
+    async def reindex(
+        self,
+        tenant: str,
+        item_id: str,
+        values: ItemChanges,
+        chunks: list[PieceWrite],
+        *,
+        source_id: str,
+        version: int,
+        only_if: str | None = None,
+        late: bool = False,
+    ) -> None:
         """Rebuilds an item's chunks from the same content, keeping its version: the old chunks are withdrawn in the
-        transaction that inserts the new ones."""
+        transaction that inserts the new ones. An item no longer at `version` (or in `only_if`) raises ItemSettled and
+        nothing is written; `late` is as for `update_item`."""
+        key = (kb_items.c.tenant_id == tenant, kb_items.c.id == item_id, kb_items.c.version == version)
+        guard = () if only_if is None else (kb_items.c.status == only_if,)
         async with self.tx() as c:
             team = await self._team_of(c, kb_items, tenant, item_id)
+            if late:
+                await _hold_source(c, tenant, source_id)
             stored, units = _with_team(chunks, team)
-            await c.execute(
-                sa.update(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.id == item_id).values(**values)
-            )
+            written = await c.execute(sa.update(kb_items).where(*key, *guard).values(**values))
+            if written.rowcount == 0:
+                raise ItemSettled(item_id)
             stored, units = await _keep_unchanged(c, tenant, item_id, stored, units)
             if stored:
                 await c.execute(sa.insert(kb_chunks), stored)
             if units:
                 await c.execute(sa.insert(kb_units), units)
+            if late:
+                await _count_late(c, tenant, item_id, str(values.get("status")))
+
+    async def keep_current_version(self, tenant: str, item_id: str, *, version: int, file_id: str, digest: str) -> None:
+        """Records on the current version the file and digest it answers from, before the item takes a newer file's:
+        a read of the same text moves the item to a new snapshot without a new version. `version` is the one the caller
+        read, so a version made since keeps its own file. An item stored with no version row gets it here."""
+        v = kb_item_versions
+        mine = (v.c.tenant_id == tenant, v.c.item_id == item_id, team_visible(v))
+        q = sa.update(v).where(*mine, v.c.version == version, v.c.status == "current")
+        async with self.tx() as c:
+            if (await c.execute(q.values(file_id=file_id, digest=digest))).rowcount:
+                return
+            if (await c.execute(sa.select(v.c.version).where(*mine))).first() is not None:
+                return
+            team = await self._team_of(c, kb_items, tenant, item_id)
+            row = {"tenant_id": tenant, "team_id": team, "item_id": item_id, "version": version, "file_id": file_id,
+                   "digest": digest, "status": "current", "created_by": "knowledge sync",
+                   "created_at": db_now()}  # fmt: skip
+            await c.execute(sa.insert(v).values(**row))
 
     async def add_item(self, tenant: str, item: ItemWrite) -> None:
         """An item with no version yet (waiting for its reading, or failed before one), in its source's team."""
@@ -2228,15 +2325,25 @@ class KnowledgeStore(Store):
             return await rows(c, q.order_by(kb_items.c.created_at, kb_items.c.id), ItemRow)
 
     async def update_item(
-        self, tenant: str, item_id: str, values: ItemChanges, *, only_if: str | None = None, late: bool = False
+        self,
+        tenant: str,
+        item_id: str,
+        values: ItemChanges,
+        *,
+        only_if: str | None = None,
+        version: int | None = None,
+        late: bool = False,
     ) -> bool:
         """With `only_if`, written only while the item still has that status, so of two workers settling one reading
-        the second writes nothing; whether a row was written. `late` marks a reading that ended after the run that
+        the second writes nothing; `version` does the same for an item approved at a newer version since it was read.
+        Whether a row was written. `late` marks a reading that ended after the run that
         counted it: that run's counts move with the write, in its transaction."""
         i = kb_items
         q = sa.update(i).where(i.c.tenant_id == tenant, i.c.id == item_id)
         if only_if is not None:
             q = q.where(i.c.status == only_if)
+        if version is not None:
+            q = q.where(i.c.version == version)
         async with self.tx() as c:
             if late:
                 source = sa.select(i.c.source_id).where(
@@ -2276,7 +2383,7 @@ class KnowledgeStore(Store):
         keeps the addresses waiting on the source, which only `change_addresses` writes."""
         async with self.tx() as c:
             if "config" in values:
-                key = (kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
+                key = (kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id, team_visible(kb_sources))
                 await c.execute(locked(sa.select(kb_sources.c.id).where(*key), kb_sources))
                 held = (await c.execute(sa.select(kb_sources.c.config).where(*key))).scalar()
                 config = {k: v for k, v in (values["config"] or {}).items() if k != "addresses"}
@@ -2291,6 +2398,41 @@ class KnowledgeStore(Store):
             if audit is not None:
                 team = await self._team_of(c, kb_sources, tenant, source_id)
                 await record_audit(c, kb_outbox, tenant_id=tenant, team_id=team, **audit)
+
+    async def set_passage_details(self, tenant: str, source_id: str, details: Mapping[str, Mapping[str, str]]) -> int:
+        """Rewrites the `department` and `sensitivity` details held on the passages of the source's items, from
+        `details` by item id, and leaves every other detail of a passage as it is. Returns the passages changed."""
+        moved = ("department", "sensitivity")
+        q = (
+            sa.select(kb_chunks.c.id, kb_chunks.c.item_id, kb_chunks.c.metadata)
+            .join(
+                kb_items, sa.and_(kb_items.c.tenant_id == kb_chunks.c.tenant_id, kb_items.c.id == kb_chunks.c.item_id)
+            )
+            .where(
+                kb_chunks.c.tenant_id == tenant,
+                kb_items.c.source_id == source_id,
+                team_visible(kb_chunks),
+                team_visible(kb_items),
+            )
+            .order_by(kb_chunks.c.id)
+        )
+        # Passages of one document mostly hold the same details, so they are written together: one statement for each
+        # distinct set of details, by primary key in sorted order, 500 passages at a time.
+        writes: dict[str, list[str]] = {}
+        async with self.tx() as c:
+            for chunk_id, item_id, held in (await c.execute(q)).all():
+                now = dict(held or {})
+                new = {**now, **{k: v for k, v in details.get(item_id, {}).items() if k in moved}}
+                if new != now:
+                    writes.setdefault(json.dumps(new, sort_keys=True), []).append(chunk_id)
+            for new_json, ids in writes.items():
+                for at in range(0, len(ids), 500):
+                    await c.execute(
+                        sa.update(kb_chunks)
+                        .where(kb_chunks.c.tenant_id == tenant, kb_chunks.c.id.in_(ids[at : at + 500]))
+                        .values(metadata=json.loads(new_json))
+                    )
+        return sum(len(ids) for ids in writes.values())
 
     async def detach(self, tenant: str, kb_id: str, source_id: str) -> None:
         async with self.tx() as c:
@@ -2359,7 +2501,8 @@ class KnowledgeStore(Store):
                 await _hold_source(c, tenant, source_id)
                 ended = await _ended_readings(c, tenant, str(row["id"]))
                 counts, status = _recounted(row["counts"], ended, trigger=row["trigger"], status=row["status"])
-                row = {**row, "counts": counts, "status": status}
+                errors = await _with_failed_readings(c, tenant, str(row["id"]), row["errors"])
+                row = {**row, "counts": counts, "status": status, "errors": errors}
             held = HELD.get()
             if held is None or held[1].key != str(row["id"]):
                 await c.execute(sa.insert(kb_runs).values(**row, team_id=team))
@@ -2459,13 +2602,27 @@ class KnowledgeStore(Store):
                     ended.append(str(row.source_id))
         return ended
 
+    async def copies_of(self, tenant: str, item_id: str, digest: str | None) -> list[ItemRow]:
+        """The documents left out of search for `item_id`, and the live ones never indexed because another document
+        held the cleaned content `digest`."""
+        i = kb_items
+        left_out = i.c.duplicate_of == item_id
+        if digest:
+            skipped = sa.and_(i.c.status == "skipped", i.c.content_digest == digest, i.c.retired_at.is_(None))
+            left_out = sa.or_(left_out, skipped)
+        q = sa.select(*ITEM_COLUMNS, _has_flags(tenant)).where(
+            i.c.tenant_id == tenant, i.c.id != item_id, left_out, team_visible(i)
+        )
+        async with self.tx() as c:
+            return await rows(c, q.order_by(i.c.created_at, i.c.id), ItemRow)
+
     async def same_content(self, tenant: str, item_id: str, digest: str) -> list[SameText]:
         """Indexed items other than `item_id` with the same cleaned content, in a source read by any knowledge base
         that reads the item's source."""
         i, other, link, mine = kb_items, kb_items.alias("other"), kb_base_sources, kb_base_sources.alias("mine")
         bases = sa.select(mine.c.kb_id).where(mine.c.tenant_id == tenant, mine.c.source_id == other.c.source_id)
         q = (
-            sa.select(i.c.id, i.c.title, i.c.source_id, i.c.processed_at)
+            sa.select(i.c.id, i.c.title, i.c.source_id, i.c.processed_at, i.c.duplicate_of)
             .join(link, (link.c.tenant_id == i.c.tenant_id) & (link.c.source_id == i.c.source_id))
             .join(other, (other.c.tenant_id == i.c.tenant_id) & (other.c.id == item_id))
             .where(
@@ -2473,6 +2630,8 @@ class KnowledgeStore(Store):
                 i.c.id != item_id,
                 i.c.content_digest == digest,
                 i.c.status == "indexed",
+                # A retired document answers nothing, so it is never the copy another one is left out for.
+                i.c.retired_at.is_(None),
                 link.c.kb_id.in_(bases),
                 team_visible(i),
             )
@@ -2531,6 +2690,8 @@ class KnowledgeStore(Store):
                 values["counts"] = counts
                 if "status" in values:
                     values["status"] = status
+                if "errors" in values:
+                    values["errors"] = await _with_failed_readings(c, tenant, run_id, values["errors"])
             await c.execute(sa.update(r).where(r.c.tenant_id == tenant, r.c.id == run_id).values(**values))
             ended = "status" in values and await _ends_job(c, run_id, values["status"], values.get("errors", []))
         if ended:
@@ -2716,12 +2877,16 @@ class KnowledgeStore(Store):
             team = await self._team_of(conn, kb_items, tenant, str(rows[0]["item_id"]))
             await conn.execute(sa.insert(kb_changes), [{**r, "tenant_id": tenant, "team_id": team} for r in rows])
 
-    async def update_change(self, tenant: str, change_id: str, values: ChangeChanges) -> None:
+    async def update_change(self, tenant: str, change_id: str, values: ChangeChanges) -> bool:
+        """Whether a row was written. A person's decision or edit (`decided_by` or `detail`), and a sync's mark that
+        a newer change replaces this one (`superseded`), are written only while the change can still be decided: of
+        two made at once the second writes nothing, so a sync never writes over a decision."""
         c = kb_changes
+        q = sa.update(c).where(c.c.tenant_id == tenant, c.c.id == change_id, team_visible(c))
+        if "decided_by" in values or "detail" in values or values.get("status") == "superseded":
+            q = q.where(c.c.status.in_(DECIDABLE))
         async with self.tx() as conn:
-            await conn.execute(
-                sa.update(c).where(c.c.tenant_id == tenant, c.c.id == change_id, team_visible(c)).values(**values)
-            )
+            return (await conn.execute(q.values(**values))).rowcount > 0
 
     async def replace_faq_units(self, tenant: str, item_id: str, units: list[FaqUnitWrite]) -> None:
         """The item's approved FAQ pairs as units of its live pieces, in place of the ones it had."""
@@ -2915,6 +3080,25 @@ async def _ended_readings(c: AsyncConnection, tenant: str, run_id: str) -> dict[
     return {str(status): int(n) for status, n in (await c.execute(q)).all()}
 
 
+async def _with_failed_readings(
+    c: AsyncConnection, tenant: str, run_id: str, listed: list[RunError], *, only: str | None = None
+) -> list[RunError]:
+    """`listed` with a line for each document `run_id` left reading whose reading has since failed (`only` that one),
+    once each."""
+    i = kb_items
+    q = sa.select(i.c.id, i.c.title, i.c.error_class, i.c.error).where(
+        i.c.tenant_id == tenant,
+        i.c.reading_run == run_id,
+        i.c.status == "failed",
+        any_team(i, "the run's own failed documents, for the run's errors"),
+    )
+    if only is not None:
+        q = q.where(i.c.id == only)
+    have = {e.get("itemId") for e in listed}
+    found = (await c.execute(q.order_by(i.c.id))).all()
+    return [*listed, *(parse_line(str(r.id), r.title, r.error_class, r.error) for r in found if r.id not in have)]
+
+
 async def _count_late(c: AsyncConnection, tenant: str, item_id: str, outcome: str) -> None:
     """Moves one reading that ended after its run was written from Reading to `outcome` on that run, and on no other:
     a run still running counts it when it writes its counts, and an item no run left waiting moves nothing."""
@@ -2924,13 +3108,15 @@ async def _count_late(c: AsyncConnection, tenant: str, item_id: str, outcome: st
     ).scalar_one_or_none()
     if run_id is None:
         return
-    q = sa.select(r.c.trigger, r.c.status, r.c.counts).where(r.c.tenant_id == tenant, r.c.id == run_id)
+    q = sa.select(r.c.trigger, r.c.status, r.c.counts, r.c.errors).where(r.c.tenant_id == tenant, r.c.id == run_id)
     run = (await c.execute(q)).one_or_none()
     if run is None or run.status == "running":
         return
     stored = cast(dict[str, int], _whole_counts(run.counts))
     counts, status = _recounted(stored, {outcome: 1}, trigger=run.trigger, status=run.status)
-    await c.execute(sa.update(r).where(r.c.tenant_id == tenant, r.c.id == run_id).values(counts=counts, status=status))
+    errors = await _with_failed_readings(c, tenant, run_id, run.errors, only=item_id)
+    q = sa.update(r).where(r.c.tenant_id == tenant, r.c.id == run_id)
+    await c.execute(q.values(counts=counts, status=status, errors=errors))
 
 
 def engine_for(url: str) -> AsyncEngine:

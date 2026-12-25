@@ -199,7 +199,7 @@ agent = next(a for a in builder.agents.list() if a["name"] == "Branch Concierge"
 wanted = ["get_account", "get_statement", "place_hold"]
 offered = {o["id"] for o in builder.agents.tool_options("Core banking")}
 assert offered >= set(wanted), offered
-# The seeded agent holds two tools this team no longer offers; saving exactly these three replaces them.
+# The seeded agent holds tools of its own; saving exactly these three replaces them.
 builder.agents.update(agent["id"], {"toolIds": wanted})
 assert builder.agents.publish(agent["id"])["status"] == "approved"
 ```
@@ -212,7 +212,7 @@ const agent = found.find((a: { name: string }) => a.name === 'Branch Concierge')
 const wanted = ['get_account', 'get_statement', 'place_hold'];
 const offered = new Set((await builder.agents.toolOptions('Core banking')).map((o: { id: string }) => o.id));
 assert.ok(wanted.every((id) => offered.has(id)));
-// The seeded agent holds two tools this team no longer offers; saving exactly these three replaces them.
+// The seeded agent holds tools of its own; saving exactly these three replaces them.
 await builder.agents.update(agent.id, { toolIds: wanted });
 assert.equal((await builder.agents.publish(agent.id)).status, 'approved');
 ```
@@ -220,7 +220,7 @@ assert.equal((await builder.agents.publish(agent.id)).status, 'approved');
 ```bash tab="CLI"
 opsai policies set toolWritesNeedApproval true --profile security --team team_ops
 AGENT=$(opsai agents --json list | jq -r '.[] | select(.name == "Branch Concierge") | .id')
-# The seeded agent holds two tools this team no longer offers; saving exactly these three replaces them.
+# The seeded agent holds tools of its own; saving exactly these three replaces them.
 opsai agents --json export "$AGENT" | jq '.toolIds = ["get_account", "get_statement", "place_hold"]' > branch-concierge.json
 opsai agents apply branch-concierge.json
 opsai agents --json publish "$AGENT" | jq -e '.status == "approved"'
@@ -362,7 +362,7 @@ script checks that the clip is under 15 s and 2 MB.
 | 6 | James runs `get_account` and `get_statement` from the test panel against the test environment | both reach the bank (a missing or wrong key answers 401); the URL the statement route repeats shows `api_key=[secret]` |
 | 7 | James grants `get_account`, `get_statement` and `place_hold` to Branch Concierge and publishes it | the agent holds the three |
 | 8 | James asks `call get_account {"account_id": "CHQ-2219"}` | "Here is what I found."; one call by the agent in the log |
-| 9 | James asks `call place_hold {...25...}` | an approval card; no call logged and no new hold at the bank |
+| 9 | James asks `call place_hold {...25...}` | an approval card with no Approve for James, since only an Admin may approve their own request; no call logged and no new hold at the bank |
 | 10 | Maya approves it in Reviews | one call runs and the bank holds exactly one new hold of 25 |
 | 11 | James opens the module's Activity tab | the write's row names the agent that made it, Maya (by her sign-in email) as approver and the outcome, and links to the chat thread. The person who asked is not shown yet: the caller is the agents service until the runner signs a run context naming the user (planned, data-and-ai-gateways 4.3) |
 | 12 | Every page | no page error, and the key never appears |

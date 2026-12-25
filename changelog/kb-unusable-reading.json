@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "A bad file reading says so",
+  "description": "A file whose reading cannot be used fails with a reason.",
+  "tag": "fix"
+}

@@ -1729,6 +1729,7 @@ export interface components {
             pagesDone: number;
             /** Pagestotal */
             pagesTotal: number | null;
+            readAgain?: components["schemas"]["ReadAgain"] | null;
             /** Readerversion */
             readerVersion: string;
             readingTier?: components["schemas"]["ReadingTierUsed"] | null;
@@ -1950,6 +1951,19 @@ export interface components {
             readings: number;
             /** Samples */
             samples: number;
+        };
+        /**
+         * ReadAgain
+         * @description Where the file's reading by today's reader stands, on a reading an older reader kept: never asked for, waiting,
+         *     or failed with the reason.
+         */
+        ReadAgain: {
+            error?: components["schemas"]["ReadingError"] | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "none" | "queued" | "reading" | "failed";
         };
         /** ReadingBlock */
         ReadingBlock: {

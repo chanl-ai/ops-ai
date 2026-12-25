@@ -22,7 +22,7 @@ Each script starts its own stack with platform sign-in; no model key is needed.
 |---|---|---|
 | 1 | Ravi opens Agents, Workflows, Skills, Guardrails, Widgets, Tools and Knowledge bases | No create button on any of them |
 | 2 | Ravi opens an agent | A "View only" notice naming the roles that edit agents and who holds them (James Richardson); no Save or More actions; the Name field is disabled |
-| 2b | Ravi opens the dispute_email workflow | A "View only" notice; no Publish or More actions (the page reads the workflow's own `canEdit`, `canDelete`, `canPublish`) |
+| 2b | Ravi opens the dispute_email workflow | A "View only" badge; no Publish, and More actions offers no Pause or Resume (the page reads the workflow's own `canEdit`, `canDelete`, `canPublish`) |
 | 3 | James opens the same pages, agent and workflow | Every create button; Save shows, no notice, Name editable; the workflow's More actions shows |
 | 4 | Both sign-ins | The console asked `GET /v1/me/permissions` what each person may do |
 | 5 | James creates an agent, workflow, workflow definition, guardrail, skill, knowledge base and source through the services | Each answers 2xx (setup; any other status stops the run) |

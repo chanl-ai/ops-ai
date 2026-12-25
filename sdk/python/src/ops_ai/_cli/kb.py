@@ -4,20 +4,72 @@ adding a file or a written page, syncing, the playground's question, and the cha
 from __future__ import annotations
 
 import argparse
+import json
 import mimetypes
+import sys
 import time
 from pathlib import Path
 from typing import Any
 
 from ops_ai import OpsAI
 from ops_ai._transport import every_page
+from ops_ai.folder import OUTSIDE_FOLDER, Skipped, files_in
 
-from .common import client, emit, marked, parser, refuse, short, table, verb_options
+from .common import client, emit, marked, parser, refuse, short, table, values, verb_options
 
 PURPOSE = "knowledge_source"
+# The views of the changes list, as the Changes page's tabs name them; the first is what waits on review.
+CHANGE_VIEWS = ("open", "mine", "resolved", "all")
+# How a search's filters combine, and the operator of a filter given as KEY=VALUE.
+FILTER_MATCHES = ("all", "any")
+FILTER_IS = "is"
+# A source's reading and cleaning settings, as the service keeps them: each cleaning switch with its key.
+OCR_MODES = ("off", "auto", "always")
+DUPLICATES = ("flag", "skip")
+CLEANING_SWITCHES = {
+    "furniture": ("furniture", "drop what the reading marked as page headers, footers and page numbers"),
+    "main-content": ("mainContent", "keep only what the reading marked as a page's main content"),
+    "site-repeats": ("siteRepeats", "drop lines repeated across a website's pages"),
+}
+# What a `--settings` file may hold: the settings a source keeps, and nothing that says which source it is.
+SOURCE_SETTINGS = (
+    "collection",
+    "owner",
+    "sensitivity",
+    "tags",
+    "schedule",
+    "parsing",
+    "cleaning",
+    "ingest",
+    "rules",
+    "metadataMapping",
+    "aiCeiling",
+)
+SET_SOURCE = (
+    "Change a source's settings; only what is named changes. Changing --ocr reads every file of the source again. "
+    "Changing a cleaning switch, --duplicates, --split or a settings file's metadataMapping splits the stored readings "
+    "again and reads no file. Both run in the background. --split replaces the whole list of steps, so name every step "
+    "to keep. Rules are applied at the next sync."
+)
+# Why a path of an added folder was not sent, in words, by its code.
+SKIPPED_WORDS = {OUTSIDE_FOLDER: "it is a link that leads out of the folder"}
+# What a plugin source's input takes, in words, by the type its plugin declares.
+INPUT_WORDS = {"boolean": "true or false", "integer": "a whole number", "number": "a number"}
+# What a base's search and its rewrite step can be set to, as the service keeps them.
+SEARCH_MODES = ("keyword", "meaning", "hybrid")
+REWRITE_MODES = ("off", "rewrite")
 
 
 def main(argv: list[str]) -> int:
+    ns = build_parser().parse_args(argv)
+    try:
+        return _dispatch(ns, client(ns))
+    except Exception as exc:
+        return refuse(exc)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Every `opsai kb` verb with its options; parsing with it sends nothing."""
     ap = parser("opsai kb", "Knowledge bases, sources, items, search and changes.")
     sub = ap.add_subparsers(dest="verb", required=True)
     common = [verb_options()]
@@ -42,16 +94,28 @@ def main(argv: list[str]) -> int:
     create = sub.add_parser("create", parents=common, help="a knowledge base")
     create.add_argument("name")
     create.add_argument("--owner", help="the person who answers for it")
-    add_source = sub.add_parser("add-source", parents=common, help="a source feeding knowledge bases")
+    settings = [*common, _source_options()]
+    add_source = sub.add_parser("add-source", parents=settings, help="a source feeding knowledge bases")
     add_source.add_argument("name")
     add_source.add_argument("--kb", action="append", required=True, help="a knowledge base id; repeat for several")
     add_source.add_argument("--type", help="the source type; push (the default) takes items from `opsai kb push`")
     add_source.add_argument("--plugin", help="a plugin's source, e.g. opsai.sharepoint; the type is then tool")
     add_source.add_argument("--source", help="which of the plugin's sources, e.g. files")
     add_source.add_argument(
-        "--value", action="append", default=[], metavar="NAME=ID[,ID]", help="what was picked for a picker; repeat"
+        "--value",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="one input of the plugin's source, in the type it declares: ids as a,b; true or false; a number; repeat",
     )
     add_source.add_argument("--access", help="who reads its documents; team (the default) is the only value")
+    set_source = sub.add_parser(
+        "set-source",
+        parents=settings,
+        help="a source's settings, as its Settings tab sets them; only what is named changes",
+        description=SET_SOURCE,
+    )
+    set_source.add_argument("source")
     scopes = sub.add_parser("scopes", parents=common, help="what a plugin source's picker lists, as Add source shows")
     scopes.add_argument("--plugin", required=True)
     scopes.add_argument("--source", required=True)
@@ -80,20 +144,32 @@ def main(argv: list[str]) -> int:
     bulk.add_argument("--owner", help="for owner: who the documents go to")
     bulk.add_argument("--review-due", help="for review: the date, YYYY-MM-DD")
     bulk.add_argument("--until", help="for verify: the review date, YYYY-MM-DD")
-    set_ = sub.add_parser("set", parents=common, help="a base's retrieval settings, as its Retrieval tab sets them")
+    set_ = sub.add_parser("set", parents=common, help="a base's search settings, as its Settings tab sets them")
     set_.add_argument("kb")
+    set_.add_argument("--mode", choices=SEARCH_MODES, help="search by keywords, by meaning, or both (hybrid)")
+    set_.add_argument(
+        "--meaning-weight", type=float, help="the mix of the two in a hybrid search: 0 is all keywords, 1 all meaning"
+    )
+    set_.add_argument(
+        "--keyword-floor", type=float, help="the least share of the question's words a passage holds, 0 to 1"
+    )
+    set_.add_argument("--meaning-floor", type=float, help="the least a passage is like the question in meaning, 0 to 1")
+    set_.add_argument("--passages", type=int, help="how many passages a search returns, 1 to 50")
     set_.add_argument("--rerank", choices=["on", "off"])
     set_.add_argument("--query-model", help="the model alias rerank and rewrite call")
-    set_.add_argument("--rewrite", help="the query rewrite mode, e.g. rewrite; none turns it off")
-    set_.add_argument("--rewrite-instructions")
+    set_.add_argument("--rewrite", choices=REWRITE_MODES, help="rewrite the question before it is searched, or off")
+    set_.add_argument("--rewrite-instructions", help="what the rewrite is told, up to 1,000 characters")
     push = sub.add_parser("push", parents=common, help="put one item into a push source; the same item is unchanged")
     push.add_argument("source")
     push.add_argument("--name", required=True, help="the item's name in the source, e.g. fees/overdraft")
     push.add_argument("--title", required=True)
     push.add_argument("--text", required=True, help="the item's text, or @file to read it from a file")
+    push.add_argument("--url", help="the page the item came from, which an answer that cites it links to")
     add_file = sub.add_parser("add-file", parents=common, help="upload files into a knowledge base and sync them")
     add_file.add_argument("kb")
-    add_file.add_argument("paths", nargs="*", help="files on disk, each uploaded first")
+    add_file.add_argument(
+        "paths", nargs="*", help="files or folders on disk, each file uploaded first; a folder's files keep their paths"
+    )
     add_file.add_argument("--file-id", action="append", default=[], help="a file already in Files; repeat")
     add_file.add_argument("--wait", action="store_true", help="wait until the files are read, not only queued")
     add_text = sub.add_parser("add-text", parents=common, help="a written page; the same title saves a new version")
@@ -120,15 +196,28 @@ def main(argv: list[str]) -> int:
     solve = asked.add_parser("solve", parents=common, help="mark a question solved")
     solve.add_argument("question")
     solve.add_argument("--item", help="the document that fixed it")
+    search.add_argument("--collection", help="only passages of this collection")
+    search.add_argument(
+        "--filter",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="only passages whose document detail KEY is VALUE; repeat for several",
+    )
+    search.add_argument("--match", choices=FILTER_MATCHES, help="pass all the filters (the default) or any one of them")
+    search.add_argument(
+        "--keyword-floor", type=float, help="the least share of the question's words a passage holds, 0 to 1"
+    )
+    search.add_argument(
+        "--meaning-floor", type=float, help="the least a passage is like the question in meaning, 0 to 1"
+    )
     changes = sub.add_parser("changes", parents=common, help="knowledge changes waiting on review")
-    changes.add_argument("--kb")
-    changes.add_argument("--view")
+    changes.add_argument("--kb", help="only changes to this knowledge base's documents")
+    changes.add_argument(
+        "--view", choices=CHANGE_VIEWS, default=CHANGE_VIEWS[0], help="open (the default), mine, resolved or all"
+    )
     sub.add_parser("change", parents=common, help="one knowledge change").add_argument("change")
-    ns = ap.parse_args(argv)
-    try:
-        return _dispatch(ns, client(ns))
-    except Exception as exc:
-        return refuse(exc)
+    return ap
 
 
 def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
@@ -152,7 +241,7 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         return emit(ns, kb.sources_get(ns.source))
     if ns.verb == "items":
         rows = every_page(lambda **q: kb.sources_list_items(ns.source, **q), search=ns.search)
-        return table(ns, rows, "id", "title", "status", "mime")
+        return table(ns, rows, "id", "title", "status", "mimeType")
     if ns.verb == "text":
         found = dict(ops.knowledge.text(ns.item, page=ns.page))
         if ns.page is None and found.get("paged"):
@@ -167,6 +256,13 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         return emit(ns, ops.knowledge.add_base(ns.name, owner=ns.owner))
     if ns.verb == "add-source":
         return emit(ns, _add_source(ops, ns))
+    if ns.verb == "set-source":
+        changed = _source_settings(ns)
+        if not changed:
+            raise ValueError(
+                "name at least one setting to change, such as --ocr off; `opsai kb set-source -h` lists them"
+            )
+        return emit(ns, kb.sources_update(ns.source, changed))
     if ns.verb == "scopes":
         asked = {"plugin": ns.plugin, "source": ns.source, "query": ns.query, "parent": ns.parent}
         found = kb.sources_scopes({k: v for k, v in asked.items() if v})
@@ -194,7 +290,8 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         return emit(ns, kb.knowledge_bases_update(ns.kb, {"retrieval": _retrieval(ns)}))
     if ns.verb == "push":
         text = Path(ns.text[1:]).read_text() if ns.text.startswith("@") else ns.text
-        return emit(ns, ops.knowledge.push(ns.source, ns.name, title=ns.title, text=text))
+        link = {"url": ns.url} if ns.url else {}
+        return emit(ns, ops.knowledge.push(ns.source, ns.name, title=ns.title, text=text, **link))
     if ns.verb == "add-file":
         if not ns.paths and not ns.file_id:
             return refuse(ValueError("name files on disk, or --file-id for a file already in Files"))
@@ -223,13 +320,13 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         return emit(ns, kb.knowledge_bases_change(ns.question, {"status": "solved", **fixed}))
     if ns.verb == "search":
         if ns.also:
-            found = kb.knowledge_bases_search({"kbIds": [ns.kb, *ns.also], "question": ns.question})
+            found = kb.knowledge_bases_search({"kbIds": [ns.kb, *ns.also], "question": ns.question, **_narrowed(ns)})
             return emit(ns, found, text=_answer(found))
-        answer = kb.knowledge_bases_query(ns.kb, {"question": ns.question})
+        answer = kb.knowledge_bases_query(ns.kb, {"question": ns.question, **_narrowed(ns)})
         return emit(ns, answer, text=_answer(answer))
     if ns.verb == "changes":
         rows = every_page(kb.changes_list, kb_id=ns.kb, view=ns.view)
-        return table(ns, rows, "id", "kind", "status", "title")
+        return table(ns, rows, "id", "origin", "status", "documentTitle", "summary")
     if ns.verb == "change":
         return emit(ns, kb.changes_get(ns.change))
     return 2
@@ -267,30 +364,160 @@ def _rows_of(found: Any, key: str) -> list[Any]:
     return list(found.get(key) or []) if isinstance(found, dict) else []
 
 
+def _values(ops: OpsAI, ns: argparse.Namespace) -> dict[str, Any]:
+    """Each `--value` in the type the plugin's source declares for that input, as Add source sends it: the kinds list
+    names every input of every source a team can add. An input the source does not declare, or a source the list does
+    not hold, goes as a list of text, for the service to judge."""
+    kinds = ops.raw.kb.sources_kinds() if ns.value else []
+    kind = next(
+        (k for k in kinds if isinstance(k, dict) and (k.get("plugin"), k.get("source")) == (ns.plugin, ns.source)), {}
+    )
+    declared = kind.get("inputs") if isinstance(kind.get("inputs"), dict) else {}
+    out: dict[str, Any] = {}
+    for pair in ns.value:
+        name, _, text = pair.partition("=")
+        spec = declared.get(name)
+        out[name] = _typed(name, text, spec.get("type") if isinstance(spec, dict) else None)
+    return out
+
+
+def _typed(name: str, text: str, declared: object) -> Any:
+    """One value as its input's declared type; text that is not of that type is refused with the input named."""
+    try:
+        if declared == "boolean":
+            return {"true": True, "false": False}[text.strip().lower()]
+        if declared == "integer":
+            return int(text)
+        if declared == "number":
+            return float(text)
+    except (KeyError, ValueError):
+        raise ValueError(
+            f"{name}: {text!r} is not {INPUT_WORDS[str(declared)]}, which this source takes for it"
+        ) from None
+    if declared == "string":
+        return text
+    return [item for item in text.split(",") if item]
+
+
+def _source_options() -> argparse.ArgumentParser:
+    """The settings a source keeps, for `add-source` and `set-source` alike."""
+    parent = argparse.ArgumentParser(add_help=False)
+    held = parent.add_argument_group("source settings")
+    held.add_argument("--collection", help="the collection its documents belong to, which a search can be kept to")
+    held.add_argument("--owner", help="the person who answers for the source")
+    held.add_argument("--sensitivity", help="how sensitive its documents are, e.g. internal or confidential")
+    held.add_argument("--tags", metavar="TAG[,TAG]", help='its tags, replacing the ones it has; "" removes them all')
+    held.add_argument(
+        "--ocr", choices=OCR_MODES, help="read text from page pictures: never, when a page needs it, always"
+    )
+    for option, (_, what) in CLEANING_SWITCHES.items():
+        held.add_argument(f"--{option}", choices=["on", "off"], help=what)
+    held.add_argument(
+        "--duplicates", choices=DUPLICATES, help="a document whose text another already holds: flag or skip"
+    )
+    held.add_argument(
+        "--split", metavar="STEP[,STEP]", help="the steps its documents are split by, e.g. structure,context_headers"
+    )
+    held.add_argument(
+        "--settings",
+        metavar="@FILE.json",
+        help="settings with many parts (rules, metadataMapping, schedule) as the API takes them; named options win",
+    )
+    return parent
+
+
+def _source_settings(ns: argparse.Namespace) -> dict[str, Any]:
+    """Only the settings named, in the shape a source's create and update take: the file's first, then each option
+    over it, a stage's keys merged so an option changes one key of the stage and not the others."""
+    out: dict[str, Any] = {}
+    if ns.settings:
+        if not ns.settings.startswith("@"):
+            raise ValueError("--settings takes a JSON file as @file.json")
+        out = json.loads(Path(ns.settings[1:]).read_text())
+        if not isinstance(out, dict):
+            raise ValueError(f'{ns.settings[1:]}: the settings are a JSON object, such as {{"rules": []}}')
+        other = sorted(set(out) - set(SOURCE_SETTINGS))
+        if other:
+            raise ValueError(
+                f"{ns.settings[1:]}: {', '.join(other)} cannot be set from a settings file, "
+                f"which holds only {', '.join(SOURCE_SETTINGS)}"
+            )
+    for name in ("collection", "owner", "sensitivity"):
+        if getattr(ns, name) is not None:
+            out[name] = getattr(ns, name)
+    if ns.tags is not None:
+        out["tags"] = [tag.strip() for tag in ns.tags.split(",") if tag.strip()]
+    cleaning: dict[str, Any] = {
+        key: getattr(ns, option.replace("-", "_")) == "on"
+        for option, (key, _) in CLEANING_SWITCHES.items()
+        if getattr(ns, option.replace("-", "_"))
+    }
+    if ns.duplicates:
+        cleaning["duplicates"] = ns.duplicates
+    stages: dict[str, dict[str, Any]] = {
+        "parsing": {"ocr": ns.ocr} if ns.ocr else {},
+        "cleaning": cleaning,
+        "ingest": {"strategies": [step.strip() for step in ns.split.split(",") if step.strip()]} if ns.split else {},
+    }
+    for stage, named in stages.items():
+        if named:
+            out[stage] = {**(out.get(stage) or {}), **named}
+    return out
+
+
 def _add_source(ops: OpsAI, ns: argparse.Namespace) -> Any:
     fields: dict[str, Any] = {}
     if ns.plugin:
-        values = {}
-        for pair in ns.value:
-            name, _, ids = pair.partition("=")
-            values[name] = [i for i in ids.split(",") if i]
-        fields["config"] = {"plugin": ns.plugin, "source": ns.source, "values": values}
+        fields["config"] = {"plugin": ns.plugin, "source": ns.source, "values": _values(ops, ns)}
     if ns.access is not None:
         fields["access"] = ns.access
+    fields.update(_source_settings(ns))
     return ops.knowledge.add_source(ns.name, ns.kb, type=ns.type or ("tool" if ns.plugin else "push"), **fields)
 
 
-def _retrieval(ns: argparse.Namespace) -> dict[str, Any]:
-    """Only what was named, so the base's other retrieval settings stay as they are."""
+def _narrowed(ns: argparse.Namespace) -> dict[str, Any]:
+    """What one search asks on top of the base's own settings, as the Playground sends it: only what was named. A
+    floor under the base's own changes nothing, since a question narrows a search and never widens it."""
     out: dict[str, Any] = {}
+    if ns.collection:
+        out["collection"] = ns.collection
+    conditions = [
+        {"key": key, "op": FILTER_IS, "value": value} for pair in ns.filter for key, value in values([pair]).items()
+    ]
+    if ns.match and not conditions:
+        raise ValueError("--match chooses between filters: give at least one --filter KEY=VALUE")
+    if conditions:
+        out["filters"] = {"match": ns.match or FILTER_MATCHES[0], "conditions": conditions}
+    if ns.keyword_floor is not None:
+        out["threshold"] = ns.keyword_floor
+    if ns.meaning_floor is not None:
+        out["meaningThreshold"] = ns.meaning_floor
+    return out
+
+
+# Each `opsai kb set` option with the retrieval setting it saves.
+RETRIEVAL_OPTIONS = {
+    "mode": "searchMode",
+    "meaning_weight": "hybridWeight",
+    "keyword_floor": "threshold",
+    "meaning_floor": "meaningThreshold",
+    "passages": "chunkLimit",
+    "query_model": "queryModel",
+    "rewrite": "rewrite",
+    "rewrite_instructions": "rewriteInstructions",
+}
+
+
+def _retrieval(ns: argparse.Namespace) -> dict[str, Any]:
+    """Only what was named, so the base's other retrieval settings stay as they are. A value out of range is the
+    service's to refuse. Nothing named is refused here: an empty save changes nothing and reads as if it had."""
+    out: dict[str, Any] = {
+        key: getattr(ns, name) for name, key in RETRIEVAL_OPTIONS.items() if getattr(ns, name) is not None
+    }
     if ns.rerank:
         out["rerank"] = ns.rerank == "on"
-    if ns.query_model:
-        out["queryModel"] = ns.query_model
-    if ns.rewrite:
-        out["rewrite"] = ns.rewrite
-    if ns.rewrite_instructions is not None:
-        out["rewriteInstructions"] = ns.rewrite_instructions
+    if not out:
+        raise ValueError("name at least one setting to change, such as --rerank off; `opsai kb set -h` lists them")
     return out
 
 
@@ -298,14 +525,59 @@ def add_files(
     ops: OpsAI, kb: str, paths: list[Path], ns: argparse.Namespace | None = None, file_ids: list[str] | None = None
 ) -> Any:
     """The knowledge base's Add files: each file uploaded to Files for knowledge, or named by its id when it is already
-    there, then added to the base's documents source, which syncs them."""
+    there, then added to the base's documents source, which syncs them. A folder stands for every file in it, each
+    kept under its path from the folder; hidden files are left out."""
     ids = list(file_ids or [])
-    for path in paths:
+    names: dict[str, str] = {}
+    found, skipped = _named(paths)
+    for left_out in skipped:
+        # On the error stream, so what is printed for --json stays the service's reply.
+        sys.stderr.write(f"{left_out.inside} was not sent: {SKIPPED_WORDS[left_out.code]} ({left_out.code})\n")
+    for path, kept in found:
         mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         name = marked(ns, path.name) if ns is not None else path.name
         made = ops.upload(name, path.read_bytes(), mime=mime, purpose=PURPOSE)
         ids.append(str(made.get("id") or made.get("fileId")))
-    return ops.raw.kb.knowledge_bases_add_documents(kb, {"fileIds": ids})
+        if kept != path.name:
+            names[ids[-1]] = marked(ns, kept) if ns is not None else kept
+    # The route takes 50 files at a time.
+    answers: list[Any] = []
+    for start in range(0, max(len(ids), 1), 50):
+        batch = ids[start : start + 50]
+        held = {i: names[i] for i in batch if i in names}
+        body: dict[str, Any] = {"fileIds": batch, **({"names": held} if held else {})}
+        answers.append(ops.raw.kb.knowledge_bases_add_documents(kb, body))
+    if len(answers) == 1:
+        return answers[0]
+    return {**answers[-1], "files": [f for a in answers for f in a["files"]]}
+
+
+def _named(paths: list[Path]) -> tuple[list[tuple[Path, str]], list[Skipped]]:
+    """Each file on disk with the name to keep its document under, and what was left out of an added folder: a file
+    of a folder keeps its path from the folder, the folder's name first as the console sends it; a file named by
+    itself keeps its base name. Two folders, or two files, of one name each take as many parent folders as it takes
+    to tell them apart."""
+    found: list[tuple[Path, str]] = []
+    skipped: list[Skipped] = []
+    folders = [p.resolve() for p in paths if p.is_dir()]
+    for root in folders:
+        first = _told_apart(root, folders)
+        inside, left_out = files_in(root)
+        found += [(file.path, f"{first}/{file.inside}") for file in inside]
+        skipped += [Skipped(f"{first}/{s.inside}", s.code) for s in left_out]
+    alone = [p for p in paths if not p.is_dir()]
+    full = [p.resolve() for p in alone]
+    found += [(path, _told_apart(at, full)) for path, at in zip(alone, full, strict=True)]
+    return found, skipped
+
+
+def _told_apart(at: Path, others: list[Path]) -> str:
+    """The end of a path that tells it from the others given with it: its last name, with as many parent folders as it
+    takes when another ends in the same name (`p/docs` and `q/docs`)."""
+    depth = 1
+    while depth < len(at.parts) - 1 and any(o != at and o.parts[-depth:] == at.parts[-depth:] for o in others):
+        depth += 1
+    return "/".join(at.parts[-depth:])
 
 
 def _answer(answer: Any) -> str:

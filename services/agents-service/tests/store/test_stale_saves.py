@@ -22,7 +22,7 @@ from ops_agents.store.agent_registry import AgentRegistry, digest_of
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.skills import SkillRegistry
 from ops_engine.store import DefinitionStore
-from ops_engine.store.definitions import StaleWorkingCopy, WorkingCopy
+from ops_engine.store.definitions import StaleWorkingCopy
 from ops_engine.store.tables import engine_definitions
 from ops_service_kit.errors import Conflict
 from ops_service_kit.settings import Settings
@@ -176,10 +176,7 @@ async def test_an_autosave_waits_on_a_publish_and_not_on_a_lock_of_an_older_vers
         assert not waiting.done(), "the save did not wait on a publish holding the versions"
         release.set()
         await held
-        # Once the publish commits, SQL Server reads version 5 and refuses the save; PostgreSQL keeps the row it waited
-        # on and writes the copy on version 4, which the view then shows as an outdated copy. Neither drops a change.
+        # The save waited on the workflow's lock, so it reads the newest version only once the publish has committed:
+        # it sees version 5 and is refused as made on an older one, on PostgreSQL and SQL Server alike.
         done = (await asyncio.wait_for(asyncio.gather(waiting, return_exceptions=True), timeout=5))[0]
-        if isinstance(done, StaleWorkingCopy):
-            assert done.version == 5, done
-        else:
-            assert isinstance(done, WorkingCopy) and (done.definition["name"], done.base_version) == ("Edited again", 4)
+        assert isinstance(done, StaleWorkingCopy) and done.version == 5, done

@@ -255,6 +255,37 @@ def test_kb_add_file_uploads_for_knowledge_and_adds_it_to_the_base(
     assert json.loads(seen[-1].content) == {"fileIds": ["fil_1"]}
 
 
+def test_kb_add_file_given_a_folder_names_each_file_by_its_path_inside_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Two files of one name in different subfolders are two documents only when each is sent under its path."""
+    issued: list[str] = []
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        if r.url.path.endswith("/uploads"):
+            issued.append(f"fil_{len(issued) + 1}")
+            return _ok({"fileId": issued[-1]}, 201)
+        if r.url.path.endswith("/complete"):
+            return _ok({"file": {"id": issued[-1]}})
+        return _ok({"sourceId": "src_1", "files": [{"fileId": i} for i in issued]})
+
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "kb", _client(seen, answer))
+    for branch, text in (("east", "The Hull depot charges 42.00 a pallet."), ("west", "The Leeds clinic waives fees.")):
+        (tmp_path / "branches" / branch).mkdir(parents=True)
+        (tmp_path / "branches" / branch / "fees.md").write_text(text)
+    code = main(["kb", "add-file", "kb_1", str(tmp_path / "branches"), "--json"])
+    sent: dict[str, Any] = json.loads(seen[-1].content) if seen else {}
+    names: dict[str, str] = sent.get("names") or {}
+    kept = sorted(n.removeprefix("branches/") for n in names.values())
+    assert (code, sorted(sent.get("fileIds") or []), sorted(names), kept) == (
+        0,
+        ["fil_1", "fil_2"],
+        ["fil_1", "fil_2"],
+        ["east/fees.md", "west/fees.md"],
+    ), f"the exit code, the files added, the files named, and their names: {sent}"
+
+
 def test_kb_add_source_sends_the_access_asked_for_and_prints_the_refusal(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

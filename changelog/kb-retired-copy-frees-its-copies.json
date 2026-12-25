@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "Retiring a document brings back its copies", "description": "Documents left out of search because a retired document had the same text answer again. A copy that was never indexed is read again automatically.", "tag": "fix"}

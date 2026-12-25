@@ -58,6 +58,24 @@ def test_fixed_windows_respect_size_and_overlap() -> None:
     assert texts[-1][-1] == "w0599"
 
 
+def test_a_fixed_window_across_two_headings_holds_each_headings_words() -> None:
+    """A window that spans two sections has one label, so a heading it does not carry is lost to search: a question
+    in the heading's words finds no passage, though the paragraph under it is indexed."""
+    doc = md(
+        "# Depot handbook\n\n"
+        "## Tyre rotation schedule\n\nSwap the front and rear pairs every 10,000 km.\n\n"
+        "## Brake inspection interval\n\nCheck pads and discs every 20,000 km or once a year."
+    )
+    result = split(doc, settings(strategies=["fixed"], size=200, overlap=20))
+    for heading, body in (
+        ("Tyre rotation schedule", "Swap the front and rear pairs"),
+        ("Brake inspection interval", "Check pads and discs"),
+    ):
+        holding = [c for c in result.chunks if body in c.text]
+        assert holding, f"no passage holds the paragraph under {heading}"
+        assert all(heading in c.indexed_text for c in holding), (heading, [c.indexed_text for c in holding])
+
+
 def test_context_header_once_per_chunk_with_overlap() -> None:
     doc = md(f"# Card policy\n\n## Fees\n\n{sentences(30)}")
     result = split(doc, settings(strategies=["structure", "context_headers"], size=100, overlap=40))

@@ -60,12 +60,13 @@ if [[ "${OPS_INFRA:-}" == external ]]; then
   unset OPS_EGRESS_RESOLVE
 fi
 # What the stack stores lives in the main checkout (STACK_HOME, make/env.mk) like its pids and logs, whichever checkout
-# runs the code: uploaded files, knowledge files, sent dev mail, the runner's Python build and the installed plugins
-# stay put when make review moves the stack to the review worktree. A value .env sets wins.
+# runs the code: uploaded files, knowledge files, sent dev mail and the runner's Python build stay put when make review
+# moves the stack to the review worktree. Plugins are code, so they are the running checkout's own plugins/ (this script
+# has cd'd to it): another checkout's copies would replace the built-in ones this code ships. A value .env sets wins.
 STATE_HOME=${STACK_HOME:-$PWD}
 DATA_DIR=${OPS_DATA_DIR:-$STATE_HOME/.data}
 export OPS_FILES_DIR=${OPS_FILES_DIR:-$DATA_DIR/files} OPS_KB_FILES_DIR=${OPS_KB_FILES_DIR:-$DATA_DIR/kb-files} \
-  OPS_RUNNER_CACHE_DIR=${OPS_RUNNER_CACHE_DIR:-$DATA_DIR/runner} OPS_PLUGINS_DIR=${OPS_PLUGINS_DIR:-$STATE_HOME/plugins} \
+  OPS_RUNNER_CACHE_DIR=${OPS_RUNNER_CACHE_DIR:-$DATA_DIR/runner} OPS_PLUGINS_DIR=${OPS_PLUGINS_DIR:-$PWD/plugins} \
   OPS_MAIL_FAKE_OUT_DIR=${OPS_MAIL_FAKE_OUT_DIR:-$RUN_DIR/fake-mail-out}
 # Named rather than left to the setting's default: a service that reads it only when set (sign-in's local caller)
 # treats an unset one as an install.

@@ -818,7 +818,7 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def knowledge_bases_add_documents(self, kb_id: str, body: FileIdsIn) -> AddedDocuments:
+    def knowledge_bases_add_documents(self, kb_id: str, body: AddDocumentsIn) -> AddedDocuments:
         "Add Documents"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_add_documents"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 
@@ -951,7 +951,7 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def sources_create(self, body: SourceIn) -> Source:
+    def sources_create(self, body: SourceIn) -> CreatedSource:
         "Create"
         return self._t.call(SERVICE, OPERATIONS["sources_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
@@ -1299,7 +1299,7 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def knowledge_bases_add_documents(self, kb_id: str, body: FileIdsIn) -> AddedDocuments:
+    async def knowledge_bases_add_documents(self, kb_id: str, body: AddDocumentsIn) -> AddedDocuments:
         "Add Documents"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_add_documents"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 
@@ -1434,7 +1434,7 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def sources_create(self, body: SourceIn) -> Source:
+    async def sources_create(self, body: SourceIn) -> CreatedSource:
         "Create"
         return await self._t.call(SERVICE, OPERATIONS["sources_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 

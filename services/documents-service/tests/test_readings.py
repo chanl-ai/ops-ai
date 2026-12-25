@@ -27,7 +27,7 @@ from ops_documents.store.extractions import service_outbox
 from ops_documents.store.readings import ReadingRow
 from ops_files_client.testing import FakeFilesService
 from ops_identity import dev_service_signer, mint_service_token
-from ops_ingest.reading import READER_VERSION, ReadingError, open_file, read
+from ops_ingest.reading import READER_VERSION, ReadingError, open_file, read, version_of
 from ops_store import isolation
 
 from .conftest import OPS, Make, tenant_outbox
@@ -87,7 +87,7 @@ async def test_a_second_read_of_the_same_bytes_reads_nothing(make: Make, content
         layout = await c.post("/v1/documents/layout", json={"fileId": fid, "ocr": True}, headers=OPS)
     body = first.json()["data"]
     assert first.status_code == 200 and body["status"] == "done", first.text
-    assert body["pages"][0]["text"].startswith("Invoice INV-2207") and body["readerVersion"] == READER_VERSION
+    assert body["pages"][0]["text"].startswith("Invoice INV-2207") and body["readerVersion"] == version_of("text/plain")
     assert again.json()["data"]["pages"] == body["pages"] and layout.status_code == 200
     assert content_reads == [fid], "read once; the second ask and the layout come from the stored reading"
 

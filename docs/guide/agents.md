@@ -107,8 +107,8 @@ When a change you saved turns out wrong, you can drop it and return to what is l
 3. **Confirm.** The dialog names the draft and the live version, and says the live version is not touched. The draft is
    deleted for good.
 
-The agent then shows the live version again. Once the draft is gone, you start a new one by editing the agent or
-restoring a published version.
+The agent then shows the live version again. The draft's eval runs are deleted with it, and the live version's runs stay.
+Once the draft is gone, you start a new one by editing the agent or restoring a published version.
 
 If the newest version is the live one, there is no draft and no **Discard draft** button. The button is also off while
 a publish request for the draft waits for review, and its tooltip says to withdraw the request first. The person who

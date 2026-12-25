@@ -1,8 +1,8 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
 """uc-957 open a deck or Word file as pages, cli layer: docs/usecases/kb-service/open-a-deck-or-word-file-as-pages.md,
-story S5 (step 5). With no converter worker, a pushed deck still gives its text to `opsai kb text`, reading the address
-from a saved profile. Own kb-service with its files-service and documents-service; no model is called."""
+stories S5 and S8 (steps 5 and 12). With no converter worker, a pushed deck still gives its text to `opsai kb text`,
+and `opsai kb set-source` changes the source's settings, reading the address from a saved profile. Own kb-service with its files-service and documents-service; no model is called."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from usecase_harness import ROOT, check, data, finish, kb
 
@@ -47,6 +48,27 @@ def main() -> None:
             "5 a slide of pictures says it was not described, and a slide with only a title prints its title",
             "not described" in ran.stdout and "[p4 text] Questions" in ran.stdout,
             {"out": ran.stdout[-900:]},
+        )
+
+        def opsai(*args: str) -> dict[str, Any]:
+            argv = ["uv", "run", "--quiet", "--project", str(ROOT / "sdk" / "python"), "opsai", "kb", *args, "--json"]
+            ran = subprocess.run(argv, env=env, capture_output=True, text=True, check=False, timeout=300)
+            return json.loads(ran.stdout) if ran.returncode == 0 and ran.stdout.strip() else {"error": ran.stderr[-400:]}
+
+        # Two settings are named, one of them inside the cleaning stage: the source reads both back, and the name and
+        # the stage's other switches, which were not named, are as they were.
+        before = opsai("source", src["id"])
+        saved = opsai("set-source", src["id"], "--collection", "claims", "--duplicates", "skip")
+        shown = opsai("source", src["id"])
+        kept = {k: v for k, v in (before.get("cleaning") or {}).items() if k != "duplicates"}
+        check(
+            "12 opsai kb set-source saves only the settings named, and opsai kb source reads them back",
+            saved.get("collection") == "claims"
+            and shown.get("collection") == "claims"
+            and (shown.get("cleaning") or {}) == {**kept, "duplicates": "skip"}
+            and bool(kept)
+            and (shown.get("name"), shown.get("parsing")) == ("Project files", before.get("parsing")),
+            {"saved": saved.get("collection") or saved, "before": before.get("cleaning"), "shown": shown.get("cleaning")},
         )
     finish()
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import io
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -118,6 +119,18 @@ async def test_a_word_paragraph_lands_on_the_page_it_is_drawn_on(make: Make) -> 
     assert got["facts"]["paged"] is True and got["facts"]["pageCount"] == 2
 
 
+async def test_an_old_binary_word_file_is_read_from_its_drawing_instead_of_refused(make: Make) -> None:
+    """A .doc has no text reader here, so without the drawing it fails as an old format; drawn, its pages read."""
+    s = make(converter=Converter())
+    fid = await s.stored(
+        b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1 card decline", name="Card Decline.doc", mime="application/msword"
+    )
+    async with s.client as c:
+        got = await read_all(s, c, fid)
+    assert got["status"] == "done", got
+    assert [p["text"] for p in got["pages"]] == list(NOTE_PAGES), got["pages"]
+
+
 async def test_a_drawing_keeps_the_sensitivity_of_the_file_it_was_drawn_from(make: Make) -> None:
     s = make(converter=Converter())
     fid = await s.stored(note(), name="salaries.docx", mime=DOCX, sensitivity="restricted")
@@ -216,7 +229,7 @@ async def test_a_failed_drawing_is_drawn_again_after_its_wait_while_the_text_rea
     assert drawn_now["renditionId"] and on == [[NOTE_PAGES[0]], [NOTE_PAGES[1]]], drawn_now
 
 
-@pytest.mark.parametrize(("status", "calls"), [(504, 3), (422, 1)])
+@pytest.mark.parametrize(("status", "calls"), [(502, 3), (504, 3), (422, 1)])
 async def test_a_drawing_is_tried_again_at_most_its_tries_and_never_after_the_converter_refuses_the_file(
     make: Make, status: int, calls: int
 ) -> None:
@@ -259,6 +272,21 @@ async def test_a_drawing_waiting_on_its_scan_keeps_the_reading_waiting_and_is_no
     assert waiting["status"] in ("queued", "reading"), waiting
     assert done["status"] == "done" and done["renditionId"] == drawn[0], done
     assert converter.calls == 1 and len(drawn) == 1, "drawn once while its scan was waited on"
+
+
+MACRO_MEMO = (Path(__file__).resolve().parents[3] / "packages/ops_ingest/tests/fixtures/escrow_memo.docm").read_bytes()
+
+
+async def test_a_macro_enabled_word_file_is_never_sent_to_the_converter(make: Make) -> None:
+    # The converter opens a file in an office program, the one place a macro could run.
+    converter = Converter()
+    s = make(converter=converter)
+    mime = "application/vnd.ms-word.document.macroEnabled.12"
+    fid = await s.stored(MACRO_MEMO, name="escrow_memo.docm", mime=mime)
+    async with s.client as c:
+        got = await read_all(s, c, fid)
+    assert got["status"] == "done" and got["renditionId"] is None and converter.calls == 0, (converter.calls, got)
+    assert "second approver" in got["pages"][0]["blocks"][0]["text"], got
 
 
 async def test_the_same_file_in_two_teams_gets_a_drawing_each_that_the_other_cannot_read(make: Make) -> None:

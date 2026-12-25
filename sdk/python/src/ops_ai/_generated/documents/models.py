@@ -633,6 +633,11 @@ class ListResultTemplateView(TypedDict, closed=True):
     pagination: Pagination
 
 
+class ReadAgain(TypedDict, closed=True):
+    error: NotRequired[ReadingError | None]
+    status: Literal["none", "queued", "reading", "failed"]
+
+
 class ReadingBlock(TypedDict, closed=True):
     box: NotRequired[list[float] | None]
     caption: NotRequired[str | None]
@@ -824,6 +829,7 @@ class FileReading(TypedDict, closed=True):
     pages: NotRequired[list[ReadingPage] | None]
     pagesDone: int
     pagesTotal: int | None
+    readAgain: NotRequired[ReadAgain | None]
     readerVersion: str
     readingTier: NotRequired[ReadingTierUsed | None]
     renditionId: NotRequired[str | None]

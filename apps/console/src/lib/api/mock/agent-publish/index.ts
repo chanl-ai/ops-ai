@@ -187,7 +187,7 @@ export function createAgentPublishMock(deps: AgentPublishDeps) {
   };
 
   const decide = (r: Review, input: Parameters<OpsApi['reviews']['decide']>[1]): Review => {
-    if (!isOpen(r)) throw new ApiError(`${r.id} was already decided.`, 409);
+    if (!isOpen(r)) throw new ApiError(`${r.id} was already decided.`, 409, undefined, 'already_decided');
     const a = agentOr404(r.agentPublish!.agentId);
     const body = enrich(r).agentPublish!;
     const v = body.version;

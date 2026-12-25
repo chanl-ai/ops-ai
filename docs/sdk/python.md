@@ -116,6 +116,14 @@ A `raw` operation returns one page as a dictionary with `data`, `pagination` and
 `pagination["hasNext"]` to go on. The [HTTP API](../reference/http-api.md#how-a-call-is-shaped) page describes the query
 and the reply.
 
+A list's own filters are the ones its operation declares, and the knowledge lists declare none yet.
+`ops.knowledge.list(...)` and `ops.raw.kb.sources_list(...)` take the shared query only, so to keep the bases made from
+one template, or the sources of one type or status, list them and filter the rows in your code:
+
+```python
+paused = [s for s in ops.raw.kb.sources_list(page_size=50)["data"] if s["status"] == "paused"]
+```
+
 ```python
 page = ops.raw.agents.agents_list(page=1, page_size=20, sort_by="name", sort_order="asc", search="claims")
 for agent in page["data"]:
@@ -148,14 +156,17 @@ custom app's connection id), and an account is a connection id.
 
 | Attribute | Verbs |
 |---|---|
-| `knowledge` | `add_base(name, owner=)`, `add_source(name, kb_ids, type="push")`, `add_page(kb_id, title, text)` (the same title saves a new version), `push(source_id, name, title=, text=)` (the same name and text again answers `unchanged`), `text(item_id, *, page=None)` (an item's text, section by section), `card(item_id)` (what the document is and its claims). See [Read the text from code](../guide/knowledge.md#read-the-text-from-code) |
+| `knowledge` | `add_base(name, owner=)`, `add_source(name, kb_ids, type="push")`, `add_page(kb_id, title, text)` (the same title saves a new version), `push(source_id, name, title=, text=, url=)` (the same name and text again answers `unchanged`; `url` is optional, the page the item came from, which an answer that cites it links to), `text(item_id, *, page=None)` (an item's text, section by section), `card(item_id)` (what the document is and its claims). See [Read the text from code](../guide/knowledge.md#read-the-text-from-code) |
 | `templates` | `list(kind=, source=)`, `install(template, kind=, **fields)`: the team's own copy of a template |
 | `me.connectors` | `list()`, `connect(app, link=, account=, team=)` (returns `authorizeUrl`), `finish(state, code, error=)`, `accounts()`, `disconnect(app, account=)` |
 
 ```python
 base = ops.knowledge.add_base("Branch procedures", owner="branch.ops@harborpine.example")
 source = ops.knowledge.add_source("Policies", [base["id"]])
-ops.knowledge.push(source["id"], "fees/overdraft", title="Overdraft fees", text="Fees are waived on the first day.")
+ops.knowledge.push(
+    source["id"], "fees/overdraft", title="Overdraft fees", text="Fees are waived on the first day.",
+    url="https://intranet.harborpine.example/fees/overdraft",
+)
 
 made = ops.templates.install("plugin:opsai.starters:doc-coauthoring")  # made["created"] is True the first time
 

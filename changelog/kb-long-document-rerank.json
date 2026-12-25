@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "Reranking sees every match of a long document", "description": "The reranker now scores every matching passage of a long document, so the one that answers can come first.", "tag": "fix"}

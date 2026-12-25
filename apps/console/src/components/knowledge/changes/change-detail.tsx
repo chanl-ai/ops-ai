@@ -4,12 +4,16 @@ import * as React from 'react';
 import Link from 'next/link';
 import { AlertTriangle, BookOpen, CheckCircle2, FlaskConical, Route, XCircle } from 'lucide-react';
 
+import { FormField } from '@/components/shared/form-field';
+import { LoadingButton } from '@/components/shared/loading-button';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
+import { Textarea } from '@/components/ui/textarea';
 import { count, dateTime, plural } from '@/lib/format';
 import type { KnowledgeChange } from '@/lib/types/knowledge-changes';
 
 import { statusWord } from './change-chips';
+import { decidable } from './change-decisions';
 import { PassageDiff } from './diff';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -21,8 +25,34 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-/** What changed, why, what it disagrees with, and which workflows depend on it. */
-export function ChangeDetailBody({ change: c }: { change: KnowledgeChange }) {
+interface Decide {
+  busy: 'save' | 'approve' | 'reject' | null;
+  onDecide: (decision: 'approve' | 'reject', reason?: string) => void;
+  reasonError?: string;
+}
+
+/** Approve or reject a changed document held for review, with the reason kept beside the decision. */
+function HeldDecision({ busy, onDecide, reasonError }: Decide) {
+  const [reason, setReason] = React.useState('');
+  return (
+    <div className="flex flex-col gap-4">
+      <FormField id="change-reason" label="Reason (optional)" hint="Shown with the decision." error={reasonError}>
+        <Textarea id="change-reason" value={reason} onChange={(e) => setReason(e.target.value)} rows={2} maxLength={500} data-testid="change-reason" />
+      </FormField>
+      <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
+        <LoadingButton variant="outline" className="text-destructive-text" isLoading={busy === 'reject'} disabled={!!busy} onClick={() => onDecide('reject', reason.trim() || undefined)} data-testid="change-reject">
+          Reject
+        </LoadingButton>
+        <LoadingButton isLoading={busy === 'approve'} disabled={!!busy} onClick={() => onDecide('approve', reason.trim() || undefined)} data-testid="change-approve">
+          Approve
+        </LoadingButton>
+      </div>
+    </div>
+  );
+}
+
+/** What changed, why, what it disagrees with, which workflows depend on it, and the decision while one is open. */
+export function ChangeDetailBody({ change: c, ...decide }: { change: KnowledgeChange } & Decide) {
   const docHref = c.kbs[0] ? `/data/knowledge/${c.kbs[0].id}?tab=documents&doc=${c.documentId}` : undefined;
   return (
     <div className="flex flex-col gap-6">
@@ -101,7 +131,10 @@ export function ChangeDetailBody({ change: c }: { change: KnowledgeChange }) {
         )}
       </Section>
 
-      {c.status !== 'pending' && (
+      {decidable(c) && <HeldDecision key={c.id} {...decide} />}
+      {c.status === 'pending' && !c.canDecide && <p className="text-sm text-muted-foreground">Only the knowledge owner of {c.sourceName} decides this change.</p>}
+
+      {c.status !== 'pending' && c.status !== 'source_changed' && (
         <Section title="Decision">
           <div className="flex items-start gap-2 text-sm">
             {c.status === 'approved' || c.status === 'applied' ? <CheckCircle2 className="mt-0.5 size-4 text-success-text" /> : <XCircle className="mt-0.5 size-4 text-destructive-text" />}

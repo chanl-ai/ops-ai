@@ -407,12 +407,16 @@ class Files(Resource):
         run names a key per run, so a later run is not answered with a file it deleted."""
         meta, key = _upload_meta(name, content, mime, purpose)
         ticket = self._raw.files.files_create_upload(meta, idempotency_key=idempotency_key or key)
-        if ticket.get("uploadUrl"):
-            headers = {**_headers(transport.config, {}), **(ticket.get("headers") or {})}
-            put = transport.http.put(ticket["uploadUrl"], headers=headers, content=content)
-            if put.status_code != 409:  # 409: an earlier call stored these bytes under the same key
-                _result(put)
-        done = self._raw.files.files_complete_upload(ticket["fileId"])
+        try:
+            if ticket.get("uploadUrl"):
+                headers = {**_headers(transport.config, {}), **(ticket.get("headers") or {})}
+                put = transport.http.put(ticket["uploadUrl"], headers=headers, content=content)
+                if put.status_code != 409:  # 409: an earlier call stored these bytes under the same key
+                    _result(put)
+            done = self._raw.files.files_complete_upload(ticket["fileId"])
+        except OpsError as e:
+            e.file_id = str(ticket["fileId"])
+            raise
         return done.get("file") or done
 
 
@@ -433,12 +437,16 @@ class AsyncFiles(AsyncResource):
     ) -> Any:
         meta, key = _upload_meta(name, content, mime, purpose)
         ticket = await self._raw.files.files_create_upload(meta, idempotency_key=idempotency_key or key)
-        if ticket.get("uploadUrl"):
-            headers = {**_headers(transport.config, {}), **(ticket.get("headers") or {})}
-            put = await transport.http.put(ticket["uploadUrl"], headers=headers, content=content)
-            if put.status_code != 409:
-                _result(put)
-        done = await self._raw.files.files_complete_upload(ticket["fileId"])
+        try:
+            if ticket.get("uploadUrl"):
+                headers = {**_headers(transport.config, {}), **(ticket.get("headers") or {})}
+                put = await transport.http.put(ticket["uploadUrl"], headers=headers, content=content)
+                if put.status_code != 409:
+                    _result(put)
+            done = await self._raw.files.files_complete_upload(ticket["fileId"])
+        except OpsError as e:
+            e.file_id = str(ticket["fileId"])
+            raise
         return done.get("file") or done
 
 

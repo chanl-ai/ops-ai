@@ -21,7 +21,7 @@ from alembic.config import Config
 from fastapi import Header, Request
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from ops_access import ANY_TEAM, OWNER, builtin_roles_for
+from ops_access import ANY_TEAM, INSTALL_CELL, OWNER, builtin_roles_for, encode_grid
 from ops_identity import Principal, dev_service_signer, mint_service_token
 from ops_identity.fastapi import current_principal, current_tenant_caller
 from ops_models.app import create_models_app
@@ -159,6 +159,9 @@ def people(tenant: str, *, owner: bool = False) -> Any:
             team_ids=[team],
             roles={team: x_role or "admin"},
             access={team: held, **({ANY_TEAM: [OWNER.id]} if owner or x_owner else {})},
+            # The install's own account's Owner holds install.manage in its stored grid, which platform-service puts in
+            # the token's grids; the built-in Owner seed leaves it out, so an Owner of any other account has none.
+            grids={OWNER.id: encode_grid([*OWNER.grants, INSTALL_CELL])} if x_owner else {},
             scopes=[],
             auth_method="session",
             # The workspace's Security team, which platform-service names in every person's token.

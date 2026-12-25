@@ -13,9 +13,16 @@ class AccessMembers(TypedDict, closed=True):
     principals: list[str]
 
 
+class AddDocumentsIn(TypedDict, closed=True):
+    fileIds: list[str]
+    names: NotRequired[dict[str, str] | None]
+
+
 class AddedFile(TypedDict, closed=True):
+    beside: NotRequired[str | None]
     fileId: str
     name: str
+    replaced: bool
 
 
 class AiApprovalIn(TypedDict, closed=True):
@@ -176,6 +183,7 @@ class FaqDraft(TypedDict, closed=True):
 
 class FileIdsIn(TypedDict, closed=True):
     fileIds: list[str]
+    names: NotRequired[dict[str, str] | None]
 
 
 class FileSourceConfig(TypedDict, closed=True):
@@ -475,6 +483,7 @@ class PublicLink(TypedDict, closed=True):
 
 
 class QueryIn(TypedDict, closed=True):
+    agentLimits: NotRequired[bool]
     alsoKbIds: NotRequired[list[str] | None]
     collection: NotRequired[str | None]
     filters: NotRequired[FilterGroup | None]
@@ -525,6 +534,8 @@ class ReadingPage(TypedDict, closed=True):
 
 
 class RerankOut(TypedDict, closed=True):
+    dropped: NotRequired[int]
+    limits: NotRequired[Literal["agent", "query"] | None]
     model: str
     ms: NotRequired[int]
     ran: bool
@@ -687,6 +698,7 @@ class SourceIn(TypedDict, closed=True):
     kbIds: NotRequired[list[str]]
     metadataMapping: NotRequired[list[dict[str, JsonValue]] | None]
     name: str
+    names: NotRequired[dict[str, str] | None]
     owner: NotRequired[str | None]
     parsing: NotRequired[dict[str, JsonValue] | None]
     rules: NotRequired[list[dict[str, JsonValue]] | None]
@@ -895,8 +907,50 @@ class BulkOut(TypedDict, closed=True):
     skipped: int
 
 
+class CreatedSource(TypedDict, closed=True):
+    access: str
+    aiCeiling: NotRequired[float]
+    aiStepsWaiting: list[str]
+    cleaning: SourceCleaning
+    collection: str
+    config: ToolSourceConfig | FileSourceConfig
+    createdAt: str
+    deletedAtSource: str
+    files: NotRequired[list[AddedFile]]
+    health: SourceHealth
+    id: str
+    ingest: SourceIngest
+    itemsFailed: int
+    itemsIndexed: int
+    itemsPending: int
+    kind: str
+    kindLabel: str
+    lastRunStatus: NotRequired[str | None]
+    lastSyncAt: NotRequired[str | None]
+    metadataMapping: list[SourceMetadataMapping]
+    name: str
+    nextSyncAt: NotRequired[str | None]
+    notifyOnFailure: bool
+    owner: str
+    parsing: SourceParsing
+    permissions: SourcePermissions
+    rebuild: NotRequired[SyncRun | None]
+    rules: list[SourceRule]
+    schedule: ScheduleManual | ScheduleHourly | ScheduleDaily | ScheduleWeekly
+    scopeSummary: str
+    sensitivity: str
+    staleAfterDays: int
+    status: str
+    tags: list[str]
+    titleFrom: str
+    type: str
+    usedByKbIds: list[str]
+    waitingHosts: list[WaitingHost]
+
+
 class DocumentRow(TypedDict, closed=True):
     acl: list[str]
+    answeringVersion: NotRequired[str | None]
     chunkCount: int
     collection: str
     digest: str
@@ -962,6 +1016,11 @@ class EnvelopeBasesAnswer(TypedDict, closed=True):
 
 class EnvelopeBulkOut(TypedDict, closed=True):
     data: BulkOut
+    success: Literal[True]
+
+
+class EnvelopeCreatedSource(TypedDict, closed=True):
+    data: CreatedSource
     success: Literal[True]
 
 
@@ -1040,6 +1099,7 @@ class EventIn(TypedDict, closed=True):
 
 class Item(TypedDict, closed=True):
     acl: list[str]
+    answeringVersion: NotRequired[str | None]
     chunkCount: int
     collection: str
     digest: str
@@ -1570,6 +1630,7 @@ class ItemText(TypedDict, closed=True):
 
 class ItemWithDetail(TypedDict, closed=True):
     acl: list[str]
+    answeringVersion: NotRequired[str | None]
     chunkCount: int
     collection: str
     detail: ItemDetail
@@ -1688,12 +1749,14 @@ class SourceKind(TypedDict, closed=True):
     group: Literal["built_in", "apps"]
     inputs: NotRequired[dict[str, JsonValue]]
     kind: str
+    mayManage: NotRequired[bool | None]
     needsConnection: NotRequired[bool]
     pickers: NotRequired[bool]
     plugin: NotRequired[str | None]
     previews: NotRequired[bool]
     site: NotRequired[bool]
     source: NotRequired[str | None]
+    state: NotRequired[Literal["off", "needs_sign_in_setup", "not_connected", "ready"] | None]
     title: str
     type: str
 

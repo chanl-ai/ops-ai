@@ -17,8 +17,11 @@ export interface EngineApi {
   diff(workflowId: string, from: DiffSide, to: DiffSide): Promise<DefinitionDiff>;
   /** What a publish of the working copy would change, what stops it, and whether it waits for a review. */
   publishPreview(workflowId: string): Promise<WorkflowPublishPreview>;
-  /** Opens a publish request for a draft in Reviews; 409 when one is open or the version is not a draft. */
-  /** Opens a draft's publish request; with `baseVersion`/`baseDigest` it publishes the working copy in one call, refused before any version is made while a blocker remains. */
+  /**
+   * Opens a draft's publish request; with `baseVersion`/`baseDigest` it publishes the working copy in one call. Every
+   * blocker the preview lists refuses it before any version is made: 422, 403 for a mailbox the caller may not watch,
+   * or 409 for a paused agent (`agent_paused`), an open request or a version that is not a draft.
+   */
   requestPublish(workflowId: string, input: { version?: number; note: string; baseVersion?: number; baseDigest?: string }): Promise<DefinitionPublishRequest>;
   /** Stops (true) or restarts live runs of the live version; 409 before a version is live. */
   setPaused(workflowId: string, paused: boolean): Promise<DefinitionView>;

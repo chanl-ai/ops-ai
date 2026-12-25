@@ -4193,9 +4193,9 @@ export interface paths {
          *     under the dev auto-approve setting). 409 when the version is not a draft or a request is already open, 422 when it
          *     no longer passes its checks, 403 unless the caller is a builder or admin of the owning team (an admin for a
          *     workflow no team owns). With `baseVersion` and `baseDigest` it publishes the working copy: every blocker the
-         *     publish preview lists refuses it (422, or 403 for a mailbox the caller may not watch) before any version is made,
-         *     then the next version is made and its request opened. The request lists what each step acts on: its operation,
-         *     agent and approver.
+         *     publish preview lists refuses it (422, 409 `agent_paused` while an agent it runs is paused, or 403 for a mailbox
+         *     the caller may not watch) before any version is made, then the next version is made and its request opened. The
+         *     request lists what each step acts on: its operation, agent and approver.
          *     No request transaction: the team's accounts (tools-service) and the review deadline (platform-service) are asked
          *     with none open.
          */

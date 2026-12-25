@@ -105,9 +105,10 @@ async def pending(rt: Runtime, deployment_id: str) -> str | None:
     return None
 
 
-async def team(rt: Runtime, req: PublishRequestRow) -> str | None:
-    row = await _store(rt).get(str(req.subject_id))
-    return str(row["team_id"]) if row is not None else None
+def team(req: PublishRequestRow) -> str:
+    """The deployment's team, as the request stored it: the store shows a deployment only to its own team, so a
+    reviewer of another team would read it as one no team owns."""
+    return narrow.required(req.body, "teamId", str)
 
 
 async def view(rt: Runtime, req: PublishRequestRow) -> ReviewView:
