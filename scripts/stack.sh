@@ -3,7 +3,7 @@
 # console with chat on the agents service.
 # Each runs in the background with its log in $OPS_LOG_DIR/<svc>.log and its pid in $OPS_RUN_DIR/<svc>.pid. Ports and
 # directories come from make/env.mk; run through make, under your secrets manager.
-# Usage: scripts/stack.sh up|down|restart|health|start <svc>|stop <svc>|logs <svc>|stop-stale|check-fresh|head-fresh|note-migrations|stop-for-reset
+# Usage: scripts/stack.sh up|down|restart|restart-scope <svc>|health|start <svc>|stop <svc>|logs <svc>|stop-stale|check-fresh|head-fresh|note-migrations|stop-for-reset|mono-env
 set -euo pipefail
 # Job control puts each background service in its own process group, so `down` stops its children (uv, node) too.
 set -m
@@ -82,6 +82,22 @@ fi
 PLATFORM_INTERNAL_PORT=${OPS_PLATFORM_INTERNAL_PORT:-8711}
 mkdir -p "$LOG_DIR" "$RUN_DIR"
 RUN_ABS=$(cd "$RUN_DIR" && pwd)
+# One process (make up MONO=1): seven Python services and the worker run as the one process `mono`
+# (services/mono), each on its own port with its own settings, so the libraries load once. A small install or a
+# development machine; the default stays one process per service. A stack already running keeps its mode.
+# The runner is never one of them: it executes code a team wrote and holds no key and no database login, and inside
+# the one process its sandbox would share memory with every other service's. It stays a process of its own.
+MONO_SERVICES=(models platform agents tools files documents kb worker)
+MONO=${OPS_STACK_MONO:-$([[ -f "$RUN_DIR/mono.pid" ]] && echo 1 || echo 0)}
+# The one process starts at its first service, models, and its tools-service trusts the certificate that is there then:
+# the fake bank goes first, and `up` waits for it as it does before tools-service of its own.
+if [[ "$MONO" == 1 && "${OPS_INFRA:-}" != external ]]; then UP_SERVICES=(fakeai fakebank models "${SERVICES[@]}" worker); fi
+MONO_DIR=$RUN_ABS/mono
+# The worker inside the one process starts once this file exists (`start worker`), as its own process starts last.
+MONO_GO=$MONO_DIR/worker.go
+# What holds a service's pid, auth mode and commit: the one process for each service it runs, else the service itself.
+# RAW_UNITS=1 names a service's own process whatever the mode, to stop a stack left running the other way.
+unit_of() { if [[ "${MONO:-0}" == 1 && "${RAW_UNITS:-0}" != 1 && " ${MONO_SERVICES[*]} " == *" $1 "* ]]; then echo mono; else echo "$1"; fi; }
 
 port_of() { case "$1" in platform) echo "$PLATFORM_PORT" ;; agents) echo "$AGENTS_PORT" ;; tools) echo "$TOOLS_PORT" ;; kb) echo "$KB_PORT" ;; files) echo "$FILES_PORT" ;; documents) echo "$DOCUMENTS_PORT" ;; runner) echo "$RUNNER_PORT" ;; console) echo "$CONSOLE_PORT" ;; embed) echo "$EMBED_PORT" ;; models) echo "$MODELS_PORT" ;; fakeai) echo "$FAKE_OPENAI_PORT" ;; fakebank) echo "$FAKE_BANK_PORT" ;; apidocs) echo "$API_DOCS_PORT" ;; esac; }
 
@@ -217,6 +233,9 @@ cmd_of() {
     # CONVERTER=1 points documents-service at the converter container (make converter-up) so Word files and decks get pages.
     # documents-service extracts on its own models-service key, whatever key the root .env hands agents.
     documents) echo "$(auth_env)env $(converter_env)OPS_DOCUMENTS_PORT=$DOCUMENTS_PORT OPS_FILES_URL=http://127.0.0.1:$FILES_PORT OPS_KB_URL=http://127.0.0.1:$KB_PORT OPS_TOOLS_URL=http://127.0.0.1:$TOOLS_PORT OPS_AGENTS_URL=http://127.0.0.1:$AGENTS_PORT OPS_MODELS_URL=http://127.0.0.1:$MODELS_PORT OPS_MODELS_KEY=mk_dev_extract uv run --directory services/documents-service python -m ops_documents" ;;
+    # Every service's connections come from this one machine's memory too: each pool keeps 2 and opens 8 more under
+    # load, where a process of its own keeps 5 and opens 10 (OPS_DB__SIZE and OPS_DB__OVERFLOW in .env win).
+    mono) echo "env OPS_DB__SIZE=${OPS_DB__SIZE:-2} OPS_DB__OVERFLOW=${OPS_DB__OVERFLOW:-8} uv run --directory services/mono python -m ops_mono $MONO_DIR --worker-when $MONO_GO" ;;
     console)
       # OPS_CONSOLE_MODE=prod (cloud boxes) serves a production build; see scripts/console-prod.sh. Local dev keeps next dev.
       if [[ "${OPS_CONSOLE_MODE:-dev}" == prod ]]; then CONSOLE_RUN="env NEXT_PUBLIC_OPS_DEMO_SIGNIN=1 bash scripts/console-prod.sh $CONSOLE_PORT"
@@ -232,8 +251,35 @@ cmd_of() {
   esac
 }
 
-known() { [[ " ${SERVICES[*]} ${WORKERS[*]} ${FAKES[*]} " == *" ${1:-} "* ]] || { echo "unknown service '${1:-}'; one of: ${SERVICES[*]} ${WORKERS[*]} ${FAKES[*]}" >&2; exit 2; }; }
-pidfile() { echo "$RUN_DIR/$1.pid"; }
+# The folder a service runs from when it is a process of its own.
+home_of() { case "$1" in worker) echo services/agents-service ;; *) echo "services/$1-service" ;; esac; }
+# Each service's environment for the one process, one file per service in $RUN_DIR/mono: the words its own command
+# passes it (cmd_of), so it keeps its own key, addresses and timeouts and reads no other service's. One process has
+# one working folder, so a path a service reads from its own folder (a seed file) is written whole.
+mono_env() {
+  local svc word key value home
+  mkdir -p "$MONO_DIR"
+  chmod 700 "$MONO_DIR"
+  set -f # a value such as ["http://localhost:3020"] is a word, never a file pattern
+  for svc in "${MONO_SERVICES[@]}"; do
+    home=$PWD/$(home_of "$svc")
+    (umask 077; : >"$MONO_DIR/$svc.env")
+    for word in $(cmd_of "$svc"); do
+      [[ "$word" == uv ]] && break
+      [[ "$word" == *=* ]] || continue
+      key=${word%%=*} value=${word#*=}
+      if [[ "$value" != /* && "$value" == */* && -e "$home/$value" ]]; then value=$home/$value; fi
+      printf '%s=%s\n' "$key" "$value"
+    done >>"$MONO_DIR/$svc.env"
+  done
+  set +f
+}
+
+restart_scope() {
+  if [[ "$(unit_of "$1")" == mono ]]; then echo "$1: runs in the one process (MONO=1) with ${MONO_SERVICES[*]}; restarting it restarts all of them"; fi
+}
+known() { [[ " ${SERVICES[*]} ${WORKERS[*]} ${FAKES[*]} $([[ "$MONO" == 1 ]] && echo mono) " == *" ${1:-} "* ]] || { echo "unknown service '${1:-}'; one of: ${SERVICES[*]} ${WORKERS[*]} ${FAKES[*]}" >&2; exit 2; }; }
+pidfile() { echo "$RUN_DIR/$(unit_of "$1").pid"; }
 # Running, and the process this script started: a pid file outlives its process when that dies without `stop` (a
 # crash, a killed session), and the system reuses the pid. The pid counts only while it runs the service's command
 # from the checkout that started it (its .rev stamp; every checkout shares one run folder, so that may be another
@@ -243,7 +289,7 @@ alive() {
   local file pid cmd cwd root needle needles
   file=$(pidfile "$1")
   [[ -f "$file" ]] || return 1
-  needles=$(cmd_needle "$1")
+  needles=$(cmd_needle "$(unit_of "$1")")
   [[ -n "$needles" ]] || { echo "stack.sh: no command known for '$1' (cmd_needle); add it" >&2; exit 2; }
   pid=$(cat "$file")
   kill -0 "$pid" 2>/dev/null || return 1
@@ -281,7 +327,7 @@ pid_cwd() {
 }
 mtime_of() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
 # The auth mode a running service was started with. A file missing from before modes were recorded means dev.
-authfile() { echo "$RUN_DIR/$1.auth"; }
+authfile() { echo "$RUN_DIR/$(unit_of "$1").auth"; }
 started_auth() { cat "$(authfile "$1")" 2>/dev/null || echo dev; }
 # Each reader below takes a command's whole output before it picks from it. Under pipefail a reader that stops early
 # (`| head -1`, `grep -q`) leaves the writer to die of SIGPIPE, the pipe answers 141, and set -e ends the script:
@@ -334,6 +380,7 @@ module_of() {
     models) echo "-m ops_models" ;;
     runner) echo "-m ops_runner" ;;
     fakebank) echo "-m fake_bank" ;;
+    mono) echo "-m ops_mono" ;;
   esac
 }
 
@@ -359,7 +406,11 @@ migrations_of() { case "$1" in platform | agents | tools | kb | files | document
 # New code started on an older schema fails at its first query (a 500 on sign-in once 0024 was committed but never
 # applied), so each start applies the service's own migrations first and starts nothing when they fail.
 migrate() {
-  local dir out
+  local dir out each
+  if [[ "$1" == mono ]]; then
+    for each in "${MONO_SERVICES[@]}"; do [[ "$each" == worker ]] || migrate "$each" || return 1; done
+    return 0
+  fi
   dir=$(migrations_of "$1")
   [[ -n "$dir" && -f "$dir/alembic.ini" ]] || return 0
   if ! out=$(uv run --directory "$dir" alembic upgrade head 2>&1); then
@@ -370,7 +421,16 @@ migrate() {
 }
 
 start() {
-  local svc=$1 port pid
+  local svc port pid each
+  svc=$(unit_of "$1")
+  if [[ "$svc" == mono ]]; then
+    # `start worker` is the go-ahead for the worker inside the process; any other start of the process gives it too,
+    # unless the caller holds the worker back (up --no-worker).
+    if [[ "$1" == worker || "${HOLD_WORKER:-0}" != 1 ]]; then mkdir -p "$MONO_DIR" && touch "$MONO_GO"; fi
+    # One start per run of this script: every service of the process asks for it.
+    if [[ "${MONO_STARTED:-0}" == 1 ]]; then return; fi
+    MONO_STARTED=1
+  fi
   port=$(port_of "$svc")
   # A service started under the other auth mode would keep serving it while the target names this one, so a walk
   # that means to exercise platform tokens could run against dev headers.
@@ -393,6 +453,15 @@ start() {
   fi
   # A port held by a process this script did not start belongs to someone else; it is reported, never killed.
   if [[ -n "$port" ]] && pid=$(listener "$port") && [[ -n "$pid" ]]; then echo "$port already served by pid $pid, skipping $svc"; return; fi
+  if [[ "$svc" == mono ]]; then
+    for each in "${MONO_SERVICES[@]}"; do
+      port=$(port_of "$each")
+      if [[ -n "$port" ]] && pid=$(listener "$port") && [[ -n "$pid" ]]; then echo "$port ($each) already served by pid $pid, skipping $svc"; return; fi
+    done
+    port=
+    if [[ "${HOLD_WORKER:-0}" == 1 && "$1" != worker ]]; then rm -f "$MONO_GO"; fi
+    mono_env
+  fi
   migrate "$svc" || return 1
   # The runner's pinned Python build: fetched into .data/runner once, checked by SHA-256 on every start. The
   # command line is word-split, not parsed by a shell, so this runs here rather than chained in cmd_of.
@@ -412,18 +481,45 @@ start() {
   stamp "$svc"
   # The address tools-service dials for the dev mail and bank hosts is fixed when it starts (OPS_EGRESS_RESOLVE);
   # health compares it with the address now, since a network change leaves it dialling one that no longer answers.
-  [[ "$svc" == tools ]] && private_address >"$RUN_DIR/tools.pinned"
+  [[ "$svc" == tools || "$svc" == mono ]] && private_address >"$RUN_DIR/tools.pinned"
   echo "$svc: started${port:+ on :$port} (pid $!, log ${LOG_DIR#"$PWD"/}/$svc.log)"
 }
 
+# Whether a pid is a live process: one that has ended and waits to be reaped is not.
+running() { kill -0 "$1" 2>/dev/null && [[ "$(ps -o stat= -p "$1" 2>/dev/null)" != Z* ]]; }
+# The services a stop left running; the script then ends with status 1.
+STILL_RUNNING=()
+
 stop() {
-  local svc=$1 pid
+  local svc pid tries
+  svc=$(unit_of "$1")
   if alive "$svc"; then
     pid=$(cat "$(pidfile "$svc")")
     kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-    for _ in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
-    echo "$svc: stopped (pid $pid)"
+    # The one process ends when its slowest service has (tools-service takes about 11 s), and holds every port until
+    # then: a start that follows at once would find them taken and start nothing.
+    tries=50
+    # A Python program has its own stop time, which lets requests in flight finish (stop_wait_s and the exit waits,
+    # 19 s); the wait is longer than that, and ends as soon as the process is gone.
+    if [[ " ${PY_SERVICES[*]} mono " == *" $svc "* ]]; then tries=300; fi
+    for _ in $(seq 1 "$tries"); do running "$pid" || break; sleep 0.1; done
+    # Still there after the wait: it ignored the signal or hangs in its shutdown. It is killed, and when even that
+    # leaves it running the stop says so and keeps the pid file, so the next start and health still know whose it is.
+    if running "$pid"; then
+      kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+      for _ in $(seq 1 20); do running "$pid" || break; sleep 0.1; done
+      if running "$pid"; then
+        echo "$svc: still running (pid $pid) after SIGTERM and SIGKILL; its pid file is kept" >&2
+        STILL_RUNNING+=("$svc")
+        return 0
+      fi
+      echo "$svc: killed (pid $pid): it was still running $((tries / 10)) s after SIGTERM"
+    else
+      echo "$svc: stopped (pid $pid)"
+    fi
   fi
+  # Each service's environment file holds its keys and database login; start writes them again (mono_env).
+  if [[ "$svc" == mono ]]; then rm -f "$MONO_DIR"/*.env; fi
   # Leftovers from a start that did not kill the last process: same command, this stack's env or fake-bank dir.
   if [[ "$svc" == worker ]]; then
     stop_pids $(stack_cmd_pids "ops_agents.api.worker")
@@ -442,12 +538,12 @@ stop() {
 
 # What a service's process has loaded and does not reload: a Python service's own folder (code and migrations),
 # packages/ and the lock; for the Next apps only their package.json and config and the lock (next dev reloads sources).
-code_dirs() { case "$1" in platform) echo services/platform-service packages uv.lock ;; agents | worker) echo services/agents-service packages uv.lock ;; models) echo services/models-service packages uv.lock ;; tools) echo services/tools-service packages uv.lock ;; kb) echo services/kb-service packages uv.lock ;; files) echo services/files-service packages uv.lock ;; documents) echo services/documents-service packages uv.lock ;; runner) echo services/runner-service packages uv.lock ;; fakeai) echo services/models-service/scripts/fake_openai services/models-service/seed/demo-fake-openai ;; fakebank) echo services/tools-service/scripts/fake_bank ;; console) if [[ "${OPS_CONSOLE_MODE:-dev}" == prod ]]; then echo apps/console packages pnpm-lock.yaml; else echo apps/console/package.json apps/console/next.config.ts pnpm-lock.yaml; fi ;; embed) echo apps/embed/package.json apps/embed/next.config.ts pnpm-lock.yaml ;; apidocs) echo scripts/api_docs.py ;; esac; }
+code_dirs() { case "$1" in platform) echo services/platform-service packages uv.lock ;; agents | worker) echo services/agents-service packages uv.lock ;; models) echo services/models-service packages uv.lock ;; tools) echo services/tools-service packages uv.lock ;; kb) echo services/kb-service packages uv.lock ;; files) echo services/files-service packages uv.lock ;; documents) echo services/documents-service packages uv.lock ;; runner) echo services/runner-service packages uv.lock ;; fakeai) echo services/models-service/scripts/fake_openai services/models-service/seed/demo-fake-openai ;; fakebank) echo services/tools-service/scripts/fake_bank ;; console) if [[ "${OPS_CONSOLE_MODE:-dev}" == prod ]]; then echo apps/console packages pnpm-lock.yaml; else echo apps/console/package.json apps/console/next.config.ts pnpm-lock.yaml; fi ;; embed) echo apps/embed/package.json apps/embed/next.config.ts pnpm-lock.yaml ;; apidocs) echo scripts/api_docs.py ;; mono) echo services packages uv.lock ;; esac; }
 # Every service `make up` checks before it starts the rest: the Python ones and the fakes, and the Next apps and the
 # API docs page, which run from whichever checkout started them.
 CHECKED=("${PY_SERVICES[@]}" console embed apidocs)
 # Written at each start: the checkout the process runs from and the commit it started on.
-stampfile() { echo "$RUN_DIR/$1.rev"; }
+stampfile() { echo "$RUN_DIR/$(unit_of "$1").rev"; }
 stamp() { printf '%s %s\n' "$PWD" "$(git rev-parse HEAD 2>/dev/null || echo none)" >"$(stampfile "$1")"; }
 
 # Why a running service does not run this checkout's code, or nothing when it does: it started from another checkout
@@ -460,7 +556,7 @@ stale_why() {
   read -r root rev <"$(stampfile "$1")" 2>/dev/null || { echo "started with no record of its checkout"; return 0; }
   if [[ "$root" != "$PWD" ]]; then echo "runs from $root"; return 0; fi
   # shellcheck disable=SC2046 # code_dirs prints space-separated paths on purpose
-  if ! git diff --quiet "$rev" HEAD -- $(code_dirs "$1") 2>/dev/null; then
+  if ! git diff --quiet "$rev" HEAD -- $(code_dirs "$(unit_of "$1")") 2>/dev/null; then
     echo "runs ${rev:0:8}, and its code differs at $(git rev-parse --short HEAD)"
     return 0
   fi
@@ -512,8 +608,21 @@ stop_moved() {
   echo "$now" >"$RUN_DIR/dev-address"
 }
 
+# A stack left running the other way holds the ports this one needs: the nine processes when this one runs the one
+# process, the one process when it does not.
+stop_other_mode() {
+  local svc
+  if [[ "$MONO" == 1 ]]; then
+    for svc in "${MONO_SERVICES[@]}"; do if RAW_UNITS=1 alive "$svc"; then RAW_UNITS=1 stop "$svc"; fi; done
+  elif alive mono; then
+    stop mono
+  fi
+  return 0
+}
+
 stop_stale() {
   local extras pid svc why
+  stop_other_mode
   stop_moved
   # uv + its python child are two pids; more than that is a leftover worker still claiming work.
   extras=$(stack_cmd_pids "ops_agents.api.worker" | wc -l | tr -d ' ')
@@ -568,7 +677,7 @@ wait_ready() {
     alive "$svc" || continue
     [[ -n "$(url_of "$svc")" ]] || continue
     until curl -s -o /dev/null --max-time 3 "$(url_of "$svc")"; do
-      if ! alive "$svc"; then echo "$svc: exited during start; see ${LOG_DIR#"$PWD"/}/$svc.log" >&2; break; fi
+      if ! alive "$svc"; then echo "$svc: exited during start; see ${LOG_DIR#"$PWD"/}/$(unit_of "$svc").log" >&2; break; fi
       if ((SECONDS > deadline)); then echo "$svc: not answering after ${OPS_READY_TIMEOUT:-90}s" >&2; break; fi
       sleep 1
     done
@@ -648,6 +757,7 @@ PY
 health() {
   local failed=0 only=${1:-} code state pid
   echo "  stack: from $PWD at $(git rev-parse --short HEAD 2>/dev/null), ports offset ${OPS_PORT_OFFSET:-0}"
+  if [[ "$MONO" == 1 ]]; then echo "  mode: one process (MONO=1) runs ${MONO_SERVICES[*]}; restarting one restarts them all"; fi
   printf '  %-8s %-6s %-34s %-12s %s\n' SERVICE PORT URL STATE OWNER
   for svc in "${SERVICES[@]}"; do
     [[ -n "$only" && "$only" != "$svc" ]] && continue
@@ -659,7 +769,11 @@ health() {
       failed=1
     fi
   done
-  if alive worker; then
+  if alive worker && [[ "$(unit_of worker)" == mono && ! -f "$MONO_GO" ]]; then
+    # The process is up and the worker inside it still waits for its go-ahead (`start worker`).
+    row worker - - "held" "$(owner_of worker "")"
+    failed=1
+  elif alive worker; then
     row worker - - "running" "$(owner_of worker "")"
     if [[ -z "$only" ]]; then
       local extras
@@ -740,10 +854,14 @@ health() {
 # counts, docs and tests included: a service two commits behind its neighbour answered 500 on routes the neighbour had
 # changed, and a use case run against it proves code the branch no longer has.
 off_head() {
-  local svc root rev head
+  local svc root rev head seen=" "
   head=$(git rev-parse HEAD 2>/dev/null) || return 0
   for svc in "${CHECKED[@]}"; do
     [[ -n "${1:-}" && "$1" != "$svc" ]] && continue
+    # The one process is reported once, under its own name, not once per service it runs.
+    if [[ -z "${1:-}" ]]; then svc=$(unit_of "$svc"); fi
+    [[ "$seen" == *" $svc "* ]] && continue
+    seen+="$svc "
     alive "$svc" || continue
     if ! read -r root rev <"$(stampfile "$svc")" 2>/dev/null; then echo "$svc started with no record of its commit"; continue; fi
     # OPS_STACK_TREE: a box runs use cases in ~/uc against the stack started from ~/ops-ai; sprite-lane.sh names that one tree.
@@ -785,15 +903,33 @@ head_fresh() {
   return 0
 }
 
+# The name a service's log lines carry (service.name), which picks its lines out of the one process's log.
+log_name() { case "$1" in worker) echo agents-worker ;; *) echo "$1-service" ;; esac; }
+
 logs() {
   known "${1:-}"
-  [[ -f "$LOG_DIR/$1.log" ]] || { echo "no log yet: ${LOG_DIR#"$PWD"/}/$1.log (start it with make up)" >&2; exit 1; }
-  if [[ "${OPS_LOGS_FOLLOW:-1}" == 1 ]]; then tail -n 50 -f "$LOG_DIR/$1.log"; else tail -n "${OPS_LOGS_LINES:-50}" "$LOG_DIR/$1.log"; fi
+  local unit file name out
+  unit=$(unit_of "$1")
+  file=$LOG_DIR/$unit.log
+  [[ -f "$file" ]] || { echo "no log yet: ${LOG_DIR#"$PWD"/}/$unit.log (start it with make up)" >&2; exit 1; }
+  if [[ "$unit" == mono && "$1" != mono ]]; then
+    # One log for the process; every line names the service that wrote it. SVC=mono shows them all.
+    name="\"service.name\":\"$(log_name "$1")\""
+    if [[ "${OPS_LOGS_FOLLOW:-1}" == 1 ]]; then
+      tail -n +1 -f "$file" | grep --line-buffered -F "$name"
+    else
+      out=$(grep -F "$name" "$file" || true)
+      tail -n "${OPS_LOGS_LINES:-50}" <<<"$out"
+    fi
+    return
+  fi
+  if [[ "${OPS_LOGS_FOLLOW:-1}" == 1 ]]; then tail -n 50 -f "$file"; else tail -n "${OPS_LOGS_LINES:-50}" "$file"; fi
 }
 
 case "${1:-}" in
   up)
     # --no-worker leaves the worker to the caller: make up seeds the mailboxes' secrets and egress hosts first.
+    if [[ "${2:-}" == --no-worker ]]; then HOLD_WORKER=1; fi
     for svc in "${UP_SERVICES[@]}"; do
       [[ "${2:-}" == --no-worker && "$svc" == worker ]] && continue
       start "$svc"
@@ -804,9 +940,18 @@ case "${1:-}" in
     done
     wait_ready
     ;;
-  down) for svc in "${SERVICES[@]}" "${WORKERS[@]}" "${FAKES[@]}"; do stop "$svc"; done ;;
+  down)
+    for svc in "${SERVICES[@]}" "${WORKERS[@]}" "${FAKES[@]}"; do stop "$svc"; done
+    # Whichever way the stack was started: the one process, and a service left running as a process of its own.
+    MONO=1
+    stop mono
+    for svc in "${MONO_SERVICES[@]}"; do RAW_UNITS=1 stop "$svc"; done
+    rm -f "$MONO_GO"
+    ;;
+  # One line when restarting the named service restarts more than it: under MONO=1 its process is everyone's.
+  restart-scope) known "${2:-}"; restart_scope "$2" ;;
   restart)
-    if [[ -n "${2:-}" ]]; then known "$2"; stop "$2"; start "$2"; else for svc in "${SERVICES[@]}"; do stop "$svc"; done; for svc in "${SERVICES[@]}"; do start "$svc"; done; fi
+    if [[ -n "${2:-}" ]]; then known "$2"; restart_scope "$2"; stop "$2"; start "$2"; else for svc in "${SERVICES[@]}"; do stop "$svc"; done; for svc in "${SERVICES[@]}"; do start "$svc"; done; fi
     wait_ready
     ;;
   start) known "${2:-}"; start "$2"; wait_ready ;;
@@ -820,5 +965,8 @@ case "${1:-}" in
   check-fresh) check_fresh ;;
   head-fresh) head_fresh ;;
   stop-for-reset) stop_for_reset ;;
+  # Writes each service's environment file for the one process without starting it.
+  mono-env) mono_env ;;
   *) echo "usage: scripts/stack.sh up [--no-worker]|down|restart [svc]|health [svc]|start <svc>|stop <svc>|logs <svc>" >&2; exit 2 ;;
 esac
+if ((${#STILL_RUNNING[@]})); then exit 1; fi

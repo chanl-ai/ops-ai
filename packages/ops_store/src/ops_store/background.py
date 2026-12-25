@@ -33,14 +33,13 @@ from collections import deque
 from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from dataclasses import asdict, dataclass, field, replace
-from functools import cache
 from typing import Any, Literal, Protocol, TypedDict
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ops_service_kit.logging import get_logger
-from ops_service_kit.settings import Settings
+from ops_service_kit.settings import Settings, per_scope, scope
 
 from . import isolation
 from .schema import system
@@ -79,9 +78,9 @@ class Process:
     per_instance: bool = False
 
 
-@cache
+@per_scope
 def plugins_on() -> bool:
-    """Whether the install has any plugin (Settings.plugins), read once per process."""
+    """Whether the install has any plugin (Settings.plugins), read once per service."""
     return Settings().plugins
 
 
@@ -388,6 +387,7 @@ EXEMPT: dict[str, str] = {
     "ops_runner.wasm.*": "waits inside one code run, for its guest's pipes and lines, bounded by the run's time limit",
     "ops_tools.opa.*": "retries loading the policy at start-up",
     "ops_kb.__main__.wait_for_files": "start-up probe of files-service, bounded by ready_wait_s, then ends",
+    "ops_mono.__main__._when_exists*": "the worker's wait for its go-ahead file when it shares a process, then ends",
     "ops_identity.client.*": "pages through one list call",
     "ops_email.inbound.*": "reads one mailbox for the mail listener",
     "ops_agents.api.email_trigger.EmailTriggers.idle_forever": "holds one mailbox's IDLE connection; mail listener",
@@ -641,9 +641,26 @@ async def run(
             await asyncio.wait_for(stop.wait(), timeout=pause)
 
 
+class ScopedHeartbeats:
+    """One MemoryHeartbeats per service of the process: where several services share a process, each reads and writes
+    only its own (`ops_service_kit.settings.scope`), so one's /health/background never answers with another's loops."""
+
+    def __init__(self) -> None:
+        self._held: dict[str | None, MemoryHeartbeats] = {}
+
+    def _mine(self) -> MemoryHeartbeats:
+        return self._held.setdefault(scope(), MemoryHeartbeats())
+
+    async def write(self, beat: Heartbeat) -> None:
+        await self._mine().write(beat)
+
+    async def read(self) -> list[Heartbeat]:
+        return await self._mine().read()
+
+
 # The heartbeats of loops running inside this one process (files, documents and tools run theirs beside their web
 # server); `/health/background` answers from it.
-LOCAL = MemoryHeartbeats()
+LOCAL = ScopedHeartbeats()
 
 
 class NoSupervisor(RuntimeError):
@@ -659,8 +676,10 @@ class _Group:
     beats: dict[tuple[str, int], Beat] = field(default_factory=dict[tuple[str, int], Beat])
 
 
-# The TaskGroups of the lifespans running in this process, innermost last; `start` puts a task on the last.
-_GROUPS: list[_Group] = []
+# The TaskGroups of the lifespans running in this process, innermost last; `start` puts a task on the last. Kept per
+# service where several share the process: a request's task is not the lifespan's, so the key is the scope's name, and
+# one service's task never lands on a lifespan that ends with another service.
+_GROUPS: dict[str | None, list[_Group]] = {}
 
 
 @asynccontextmanager
@@ -669,11 +688,12 @@ async def supervisor() -> AsyncGenerator[None]:
     the tasks still running and waits for them, so nothing a request started outlives the process's shutdown."""
     async with asyncio.TaskGroup() as group:
         held = _Group(group)
-        _GROUPS.append(held)
+        mine = _GROUPS.setdefault(scope(), [])
+        mine.append(held)
         try:
             yield
         finally:
-            _GROUPS.remove(held)
+            mine.remove(held)
             for task in held.tasks:
                 task.cancel()
 
@@ -685,10 +705,11 @@ async def start(coro: Coroutine[Any, Any, None], *, key: str, store: HeartbeatSt
     A failure is caught and recorded rather than raised, so one failed task never cancels the group's others. Every
     task under one key shares the lifespan's one heartbeat for it: a later task's success does not write over an
     earlier one's failure, and doneHour counts them all."""
-    if not _GROUPS:
+    mine = _GROUPS.get(scope())
+    if not mine:
         coro.close()
         raise NoSupervisor("background.start needs the lifespan to hold background.supervisor()")
-    held = _GROUPS[-1]
+    held = mine[-1]
     beat = held.beats.get((key, id(store)))
     if beat is None:
         beat = held.beats[(key, id(store))] = Beat(key, store)

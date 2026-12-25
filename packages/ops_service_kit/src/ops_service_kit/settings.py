@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import cache
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -18,7 +19,15 @@ from typing import Annotated, Any, Literal, cast
 from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import AliasChoices, BaseModel, Field, HttpUrl, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    EnvSettingsSource,
+    NoDecode,
+    PydanticBaseSettingsSource,
+    SecretsSettingsSource,
+    SettingsConfigDict,
+)
+from pydantic_settings.sources.utils import parse_env_vars
 
 from .flags import Flags
 from .flags import check as check_flags
@@ -54,8 +63,9 @@ def _installed_plugins() -> bool:
 def _secrets_dir() -> Path | None:
     """Secrets as files (Docker and Kubernetes secrets): a file per setting, named after its env name in any case
     (ops_review_key for OPS_REVIEW_KEY), read when no env value is set. /run/secrets unless OPS_SECRETS_DIR names
-    another folder; none when the folder does not exist."""
-    folder = Path(os.environ.get("OPS_SECRETS_DIR") or "/run/secrets")
+    another folder; none when the folder does not exist. Read from the environment the settings are being read from,
+    each time they are: a service that shares its process reads its own folder, never another's files."""
+    folder = Path(environment().get("OPS_SECRETS_DIR") or "/run/secrets")
     return folder if folder.is_dir() else None
 
 
@@ -155,15 +165,63 @@ ENDPOINTS = (
 )
 
 
-class Settings(BaseSettings):
+# The service this context runs as and the environment its settings are read from, when several services share one
+# process (enter_scope). Unset in a process of one service, which reads its own environment.
+_SCOPE: ContextVar[tuple[str, Mapping[str, str]] | None] = ContextVar("ops_service_scope", default=None)
+
+
+class _Environment(EnvSettingsSource):
+    """The environment Settings reads: the scope's when the context is one service of several, else the process's."""
+
+    def _load_env_vars(self) -> Mapping[str, str | None]:
+        held = _SCOPE.get()
+        if held is None:
+            return super()._load_env_vars()
+        return parse_env_vars(held[1], self.case_sensitive, self.env_ignore_empty, self.env_parse_none_str)
+
+
+class ScopedSettings(BaseSettings):
+    """Settings read from the environment of the service they are built in: the scope's where several services share
+    a process, else the process's. Every settings class a service reads its environment with extends this."""
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        return init_settings, _Environment(settings_cls), dotenv_settings, file_secret_settings
+
+
+class Settings(ScopedSettings):
     # An empty value is unset, so a compose file can name every setting and leave the ones a site does not use blank.
     model_config = SettingsConfigDict(
         env_prefix="OPS_",
         env_nested_delimiter="__",
         extra="ignore",
-        secrets_dir=_secrets_dir(),
         env_ignore_empty=True,
     )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # The secrets folder is the reading service's own, found now and not when this module was imported.
+        files = SecretsSettingsSource(settings_cls, secrets_dir=_secrets_dir())
+        return (
+            *super().settings_customise_sources(
+                settings_cls, init_settings, env_settings, dotenv_settings, file_secret_settings
+            )[:-1],
+            files,
+        )
 
     environment: Literal["dev", "test", "production"] = "dev"
     # dev: a fixed user, no sign-in, and only when a development stack or a test names it. platform: every caller is
@@ -171,15 +229,23 @@ class Settings(BaseSettings):
     auth_mode: Literal["dev", "platform"] = "platform"
     # The database pool (OPS_DB__SIZE, OPS_DB__OVERFLOW, OPS_DB__WAIT_S).
     db: PoolSettings = PoolSettings()
-    # How long a stopping process waits for its background loops to finish their pass. Below the smallest grace the
-    # platform gives a stopping process (deploy/fly kill_timeout, processes.toml grace_seconds), or the pass is killed.
+    # The one deadline of a whole stop of a process that runs several services (MONO=1), counted from the stop signal:
+    # requests in flight are dropped `stop_exit_wait_s` before it, a worker still running is cancelled at 0.6 of it, a
+    # background loop still in its pass at 0.8 of it, and the services stop at it whatever is left
+    # (ops_service_kit.serve). The steps share it, never add up. The process then exits within 4 s more, so this stays
+    # 5 s under the smallest grace a platform gives a stopping process (deploy/fly kill_timeout and processes.toml
+    # grace_seconds, both 20 s or more). A thread still busy is not cut: the interpreter waits for it, and the process
+    # can outlast those 4 s by as long as the thread runs. A service alone in its process has no limit of its own.
     stop_wait_s: float = Field(default=15.0, gt=0)
+    # After the stop: how long the tasks still running get to end once cancelled, and then the loop's threads, each.
+    # Twice this is the 4 s above.
+    stop_exit_wait_s: float = Field(default=2.0, gt=0)
     # How long a starting process waits for a service it needs at start (kb-service's seed uploads through
     # files-service), and how long each probe of it may take: a short probe keeps the whole wait near ready_wait_s.
     ready_wait_s: float = Field(default=60.0, gt=0)
     ready_probe_s: float = Field(default=2.0, gt=0)
     # Each service this process calls. None: this install does not run that service, or this process does not call it.
-    # A process names the ones it cannot run without in `require`, first thing in its __main__.
+    # A service names the ones it cannot run without as `Service.endpoints`, which the shared start requires first.
     agents: Endpoint | None = None
     tools: Endpoint | None = None
     kb: Endpoint | None = None
@@ -870,7 +936,8 @@ class Settings(BaseSettings):
         return ("platform_internal",) if self.auth_mode == "platform" else ()
 
     def require(self, *names: str) -> None:
-        """First call in every __main__: exits naming each endpoint that is unset, before anything opens."""
+        """Exits naming each endpoint that is unset. The shared start (`serve.prepare`) calls it with the service's
+        `endpoints` before anything opens."""
         unknown = [n for n in names if n not in ENDPOINTS]
         if unknown:
             raise ValueError(f"Settings has no endpoint {', '.join(unknown)}")
@@ -1002,10 +1069,52 @@ def endpoint_env(name: str) -> str:
     return f"OPS_{name.upper()}_URL"
 
 
+def enter_scope(name: str, environment: Mapping[str, str]) -> None:
+    """For the current context, the process is the service `name` and Settings() reads `environment` in place of the
+    process's own, so several services in one process each keep their own values. Every task and thread started
+    from the context inherits it (asyncio.create_task, asyncio.to_thread)."""
+    _SCOPE.set((name, dict(environment)))
+
+
+def scope() -> str | None:
+    """The service the current context runs as when several share the process; None in a process of one service.
+    What a module keeps once per process (a registry, a cached setting) it keeps once per scope."""
+    held = _SCOPE.get()
+    return held[0] if held is not None else None
+
+
+class _PerScope[T]:
+    def __init__(self, read: Callable[[], T]) -> None:
+        self._read = read
+        self._held: dict[str | None, T] = {}
+
+    def __call__(self) -> T:
+        key = scope()
+        if key not in self._held:
+            self._held[key] = self._read()
+        return self._held[key]
+
+    def cache_clear(self) -> None:
+        self._held.clear()
+
+
+def per_scope[T](read: Callable[[], T]) -> _PerScope[T]:
+    """`read`, answered once per service: what `functools.cache` is to a process of one service, for a value read
+    from settings, which a process that runs several services holds one of each."""
+    return _PerScope(read)
+
+
+def environment() -> Mapping[str, str]:
+    """The environment the current context's Settings are read from: the scope's inside one, else the process's. For
+    an entry point that hands each of several services its own (ops_mono); this module alone reads the process's."""
+    held = _SCOPE.get()
+    return held[1] if held is not None else os.environ
+
+
 def named_env_value(name: str | None) -> str | None:
     """The trimmed value of the environment variable another setting names (a secret whose name varies by deploy, as
     OPS_PROVIDER_KEY_ENV names OPENAI_API_KEY); None when no name is given or the variable is unset or blank."""
-    return os.environ.get(name, "").strip() or None if name else None
+    return environment().get(name, "").strip() or None if name else None
 
 
 SESSION_TOKEN_KEY_MIN = 32
@@ -1014,6 +1123,16 @@ _PUBLIC_DEFAULTS = {
     "session_token_key": _DEV_SESSION_TOKEN_KEY,
     "secrets_key": _DEV_SECRETS_KEY,
 }
+
+
+class StartRefused(Exception):
+    """A start refused in the product's own words: a sentence that names a setting or a revision and says what to do,
+    with no value in it. An exit message and a log line print its text; any other error that stops a start is named by
+    its type alone (`serve._said`), since its text is whatever a library put there."""
+
+
+class KeyNotSet(StartRefused, ValueError):
+    """A key still at its public default, or too short, outside dev."""
 
 
 def require_keys(settings: Settings, *names: str) -> None:
@@ -1026,10 +1145,10 @@ def require_keys(settings: Settings, *names: str) -> None:
     for name in names:
         value = getattr(settings, name).get_secret_value()
         if value == _PUBLIC_DEFAULTS[name]:
-            raise ValueError(f"{name} must be set outside dev; the default is public")
+            raise KeyNotSet(f"{name} must be set outside dev; the default is public")
         # Widget sessions, step-ups and resume links are HMACs under this key; a short one can be guessed.
         if name == "session_token_key" and len(value) < SESSION_TOKEN_KEY_MIN:
-            raise ValueError(f"{name} must be at least {SESSION_TOKEN_KEY_MIN} characters outside dev")
+            raise KeyNotSet(f"{name} must be at least {SESSION_TOKEN_KEY_MIN} characters outside dev")
 
 
 # Addresses of running services that make exports for the stack it starts (make/env.mk). A test whose Settings picked

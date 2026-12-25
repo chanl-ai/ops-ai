@@ -171,7 +171,7 @@ classes (designed).
 | Chat lives in `agents-service` | Chat sessions, threads and messages belong to `agents-service`; replaces the default in spec 14 Q2 |
 | Definitions are pinned per thread | Immutable versioned JSON definitions with a digest (ADR-0003); each thread compiles and pins `(definition, version, digest)`, so the pin survives a republish |
 | Human in the loop is a shared package | `ops_hitl` (planned) holds Reviews, Cases, work items and the token signing key behind its own API, so agents and workflows decide through one queue; agents-service hosts it |
-| Services are independent of processes | Each service runs as its own process; where one machine runs several, the process host in `deploy/host` starts them from one image. Several services inside one process is planned |
+| Services are independent of processes | Each service runs as its own process by default; where one machine runs several, the process host in `deploy/host` starts them from one image. A small install or a development machine can run seven services and the worker inside one process (`services/mono`, `make up MONO=1`); the code-tools runner stays a process of its own |
 
 ## Contracts that cross services
 
@@ -239,7 +239,7 @@ SQL Server 2025 and Azure SQL are being added ([ADR-0017](decisions/database-sup
 | Tools service stands alone | `ops_tools` stops importing the seed catalogue and local executors from `ops_agents.activities` (`registry.py`, `tools.py`, `__main__.py`); then `tests/gateway` moves to `services/tools-service/tests`, which needs agents fixtures until then |
 | `ops_hitl` | Move the Reviews facade, decisions and token minting out of `agents-service` into the package |
 | `ops_triggers` | Build the package |
-| Several services in one process | The process host starts each service as its own process today |
+| Several services in one process | Built for the development stack (`services/mono`, `make up MONO=1`): seven services and the worker in one process, the code-tools runner apart. The process host and the deploy targets still start each service as its own process |
 | Migrations per service | Done for tools: own chain (`alembic_version_tools`) adopting `gateway_calls` and `gateway_fences`; agents 0006 and 0008 still create them on a fresh database. Left: review tables, with `ops_hitl` |
 | `ops_service_kit` contents | Envelope, auth and wiring move in; the seed directory default stops pointing into agents tests |
 | `ops_engine` | Finish the runner's remaining parts |

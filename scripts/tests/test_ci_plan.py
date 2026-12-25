@@ -115,7 +115,8 @@ def test_the_long_suites_run_as_shards_beside_their_checks(tmp_path: Path) -> No
 def test_a_service_change_runs_that_service_and_no_repo_job(tmp_path: Path) -> None:
     p = plan(tmp_path, "services/documents-service/src/ops_documents/app.py")
     assert (p["full"], p["repo_pool"]) == ("false", ""), p
-    assert json.loads(p["service_jobs"]) == [{"service": "documents-service", "part": "verify"}], p
+    jobs = [{"service": "documents-service", "part": "verify"}, {"service": "mono", "part": "verify"}]
+    assert json.loads(p["service_jobs"]) == jobs, p
 
 
 def test_a_documents_only_change_runs_only_the_docs_job_and_a_service_change_runs_sql_server(tmp_path: Path) -> None:
@@ -963,6 +964,30 @@ def test_a_cache_list_that_fails_leaves_every_job_running_and_the_warning_names_
     assert not json.loads(failing["reused"]), failing["reused"]
     assert json.loads(failing["cache_keys"]) == json.loads(without["cache_keys"]), "the jobs still store their result"
     assert "::warning" in failing.stderr and "API rate limit exceeded" in failing.stderr, failing.stderr
+
+
+def test_every_service_that_can_verify_itself_has_a_pool_and_a_typecheck_gate() -> None:
+    """A service folder with a verify target that no pool runs is tested by nobody: `make verify` and the hosted run
+    start only the pools, and the commit gate type-checks only the listed services."""
+    typed = subprocess.run(
+        ["make", "-s", "-f", "make/checks.mk", "-f", "/dev/stdin", "print-typed"],
+        cwd=ROOT,
+        env=CLEAN_MAKE_ENV,
+        input="print-typed: ; @echo $(TYPED_SERVICES)\n",
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    pool = verify_pool()
+    unrun: list[str] = []
+    for makefile in sorted((ROOT / "services").glob("*/Makefile")):
+        name = makefile.parent.name
+        targets = makefile.read_text()
+        if re.search(r"^verify:", targets, re.M) and f"pool-{name.removesuffix('-service')}" not in pool:
+            unrun.append(f"{name}: no pool")
+        if re.search(r"^typecheck:", targets, re.M) and name not in typed:
+            unrun.append(f"{name}: not type-checked")
+    assert unrun == [], unrun
 
 
 def test_the_sql_server_list_and_each_services_both_databases_list_name_the_same_files() -> None:

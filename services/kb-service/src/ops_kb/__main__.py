@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-import uvicorn
 
 from ops_identity import Auth, ServiceClient
-from ops_service_kit.logging import configure_logging, get_logger
+from ops_service_kit.logging import get_logger
+from ops_service_kit.serve import Listener, Parts, Service
+from ops_service_kit.serve import main as start
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 from ops_store.schema_version import require_current_schema
@@ -37,6 +40,8 @@ MOVE_FILES = "background process: the start-up move between file stores repoints
 
 async def _seed(settings: Settings) -> None:
     """The demo's two knowledge bases, in dev only; "used by" is not read while seeding, so no agents call is made."""
+    if settings.environment != "dev":
+        return
     engine = engine_for(settings.database_url)
     service = KnowledgeService(
         KnowledgeStore(engine),
@@ -95,19 +100,33 @@ async def wait_for_files(settings: Settings) -> None:
     log.warning("files_service_not_ready", url=settings.files.base)
 
 
-def main() -> None:
-    settings = Settings()
+def endpoints(settings: Settings) -> Sequence[str]:
     # agents-service says which agents use a knowledge base and runs the workflows that listen to its events.
     # With platform-service on the stack, its internal port also keeps the audit log of settings changes.
-    settings.require(
-        "agents", *(("platform_internal",) if settings.platform is not None else settings.identity_endpoints)
-    )
-    require_current_schema(settings.database_url, MIGRATIONS)
-    configure_logging(service="kb-service")
-    if settings.environment == "dev":
-        asyncio.run(_seed(settings))
-    app = create_kb_app(engine_for(settings.database_url), auth=Auth.from_settings(settings, audience="kb"))
-    uvicorn.run(app, host=settings.bind_host, port=settings.kb_port, log_config=None, access_log=False)
+    return ("agents", *(("platform_internal",) if settings.platform is not None else settings.identity_endpoints))
+
+
+@asynccontextmanager
+async def build(settings: Settings) -> AsyncGenerator[Parts]:
+    engine = engine_for(settings.database_url)
+    try:
+        app = create_kb_app(engine, auth=Auth.from_settings(settings, audience="kb"))
+        yield Parts(listeners=(Listener(app, settings.kb_port),))
+    finally:
+        await engine.dispose()
+
+
+SERVICE = Service(
+    name="kb-service",
+    build=build,
+    endpoints=endpoints,
+    schema=lambda settings: require_current_schema(settings.database_url, MIGRATIONS),
+    seed=_seed,
+)
+
+
+def main() -> None:
+    start(SERVICE)
 
 
 if __name__ == "__main__":

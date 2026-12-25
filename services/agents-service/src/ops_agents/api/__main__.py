@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-import uvicorn
-
-from ops_service_kit.logging import configure_logging
-from ops_service_kit.settings import Settings, require_keys
+from ops_service_kit.serve import Listener, Parts, Service
+from ops_service_kit.serve import main as start
+from ops_service_kit.settings import Settings
 from ops_store.schema_version import require_current_schema
 
 from .app import create_app
@@ -16,21 +17,24 @@ from .app import create_app
 MIGRATIONS = Path(__file__).resolve().parents[3] / "migrations"
 
 
+@asynccontextmanager
+async def build(settings: Settings) -> AsyncGenerator[Parts]:
+    # The app's lifespan opens the runtime and seeds it, and closes its database on the way out. The caller's address
+    # is read only through the install's own proxies (client_address).
+    yield Parts(listeners=(Listener(create_app(settings), settings.port, proxy_headers=False),))
+
+
+SERVICE = Service(
+    name="agents-service",
+    build=build,
+    endpoints=lambda settings: settings.identity_endpoints,
+    keys=("session_token_key",),
+    schema=lambda settings: require_current_schema(settings.database_url, MIGRATIONS),
+)
+
+
 def main() -> None:
-    configure_logging(service="agents-service")
-    settings = Settings()
-    settings.require(*settings.identity_endpoints)
-    require_keys(settings, "session_token_key")
-    require_current_schema(settings.database_url, MIGRATIONS)
-    # The caller's address is read only through the install's own proxies (client_address).
-    uvicorn.run(
-        create_app(settings),
-        host=settings.bind_host,
-        port=settings.port,
-        log_config=None,
-        access_log=False,
-        proxy_headers=False,
-    )
+    start(SERVICE)
 
 
 if __name__ == "__main__":

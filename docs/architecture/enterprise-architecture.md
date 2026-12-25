@@ -188,7 +188,7 @@ A run is one piece of work by an agent or a workflow, with a status, a budget an
 
 ## Service map
 
-A service is a package with API routes, background loops and its own database migrations. Each is named after the console section it serves, and each runs as its own process. A process host (`deploy/host`) starts any set of them from one image; running several services inside one process is planned.
+A service is a package with API routes, background loops and its own database migrations. Each is named after the console section it serves, and each runs as its own process by default. A process host (`deploy/host`) starts any set of them from one image. On a small install or a development machine, `services/mono` runs seven of them and the worker inside one process; the code-tools runner, which executes code a team wrote, always stays a process of its own.
 
 | Service | Serves | Owns | Port | Status |
 |---|---|---|---|---|

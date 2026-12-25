@@ -23,6 +23,7 @@ gates) are in the root guide and are not repeated here:
 | `files-service/` | `ops_files` | 8750 | Data Hub: uploads | File bytes, versions, references, legal holds, storage settings | [CLAUDE.md](files-service/CLAUDE.md) |
 | `documents-service/` | `ops_documents` | 8760 | Data Hub: Documents | Extractions, document types, layouts, templates; reads bytes through files-service, never holds them | [CLAUDE.md](documents-service/CLAUDE.md) |
 | `runner-service/` | `ops_runner` | 8770 | Code tools | Code tools' Python on WASM; no network, no secrets, no database | [CLAUDE.md](runner-service/CLAUDE.md) |
+| `mono/` | `ops_mono` | every port above but the runner's | none | Nothing of its own: starts seven services and the worker in one process (`make up MONO=1`), each in its own scope; never runner-service, which runs team-written code and stays its own process | [CLAUDE.md](mono/CLAUDE.md) |
 | `hitl-service/` | none | none | none | Stub folder; Reviews live in agents-service ([human in the loop](../docs/architecture/human-in-the-loop.md)) | [CLAUDE.md](hitl-service/CLAUDE.md) |
 
 `make up` runs all of them except hitl-service; `make health` lists each with its port and pid.
@@ -56,6 +57,7 @@ answer "not started" even though `make up` runs them; use the root `make logs SV
 
 | Concern | Rule | Where |
 |---|---|---|
+| Start and stop | Each `__main__` declares a `serve.Service` and calls `serve.main`; no service calls uvicorn or installs a signal handler itself. The schema check is handed in, since the kit does not import `ops_store` | `packages/ops_service_kit/src/ops_service_kit/serve.py` |
 | Settings | Read once from the environment by the settings class; no service reads `os.environ` | `packages/ops_service_kit/src/ops_service_kit/settings.py` |
 | Envelope | Routes return `ok(data)`, which wraps `{success: true, data}`; errors raise an `ApiError` subclass (`NotFound`, `Forbidden`, `Conflict`, `ValidationFailed`, ...) and `install_error_handlers(app)` turns it into `{success: false, error: {code, message, status, requestId}}` | `packages/ops_service_kit/src/ops_service_kit/http.py:179`, `:219`; `errors.py:8` |
 | Lists | Paged on the server: `paged(rows, total, page, page_size)` gives `{data, pagination, facets}`; counts and totals come from the store, never from a client | `http.py:172` |

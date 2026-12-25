@@ -1,32 +1,32 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.12.*"
 
 [options]
 exclude-newer = "2026-09-27T00:00:00Z"
 
 [options.exclude-newer-package]
-setuptools = "2026-10-20T00:00:00Z"
-s3transfer = "2026-11-05T00:00:00Z"
-pillow = "2026-10-17T00:00:00Z"
-opentelemetry-api = "2026-10-30T00:00:00Z"
+asyncpg = "2026-10-07T00:00:00Z"
+black = "2026-10-11T00:00:00Z"
+boto3 = "2026-11-05T00:00:00Z"
+botocore = "2026-11-05T00:00:00Z"
+certifi = "2026-10-21T00:00:00Z"
 dnspython = "2026-11-04T00:00:00Z"
 joserfc = "2026-10-19T00:00:00Z"
-black = "2026-10-11T00:00:00Z"
-asyncpg = "2026-10-07T00:00:00Z"
-opentelemetry-semantic-conventions = "2026-10-30T00:00:00Z"
-litellm = "2026-11-05T00:00:00Z"
-boto3 = "2026-11-05T00:00:00Z"
-opentelemetry-sdk = "2026-10-30T00:00:00Z"
-langgraph-sdk = "2026-10-07T00:00:00Z"
-opentelemetry-instrumentation-threading = "2026-10-30T00:00:00Z"
-botocore = "2026-11-05T00:00:00Z"
-werkzeug = "2026-09-28T00:00:00Z"
-certifi = "2026-10-21T00:00:00Z"
-strands-agents = "2026-11-26T00:00:00Z"
-opentelemetry-instrumentation = "2026-10-30T00:00:00Z"
-soupsieve = "2026-11-04T00:00:00Z"
 langgraph = "2026-10-07T00:00:00Z"
+langgraph-sdk = "2026-10-07T00:00:00Z"
+litellm = "2026-11-05T00:00:00Z"
+opentelemetry-api = "2026-10-30T00:00:00Z"
+opentelemetry-instrumentation = "2026-10-30T00:00:00Z"
+opentelemetry-instrumentation-threading = "2026-10-30T00:00:00Z"
+opentelemetry-sdk = "2026-10-30T00:00:00Z"
+opentelemetry-semantic-conventions = "2026-10-30T00:00:00Z"
+pillow = "2026-10-17T00:00:00Z"
+s3transfer = "2026-11-05T00:00:00Z"
+setuptools = "2026-10-20T00:00:00Z"
+soupsieve = "2026-11-04T00:00:00Z"
+strands-agents = "2026-11-26T00:00:00Z"
+werkzeug = "2026-09-28T00:00:00Z"
 
 [manifest]
 members = [
@@ -49,6 +49,7 @@ members = [
     "ops-kb-service",
     "ops-metering",
     "ops-models-service",
+    "ops-mono",
     "ops-pii",
     "ops-platform-service",
     "ops-plugin-sdk",
@@ -1919,6 +1920,7 @@ dependencies = [
     { name = "ops-kb-service" },
     { name = "ops-metering" },
     { name = "ops-models-service" },
+    { name = "ops-mono" },
     { name = "ops-platform-service" },
     { name = "ops-plugin-sdk" },
     { name = "ops-policy" },
@@ -1972,6 +1974,7 @@ requires-dist = [
     { name = "ops-kb-service", editable = "services/kb-service" },
     { name = "ops-metering", editable = "packages/ops_metering" },
     { name = "ops-models-service", editable = "services/models-service" },
+    { name = "ops-mono", editable = "services/mono" },
     { name = "ops-platform-service", editable = "services/platform-service" },
     { name = "ops-plugin-sdk", editable = "packages/ops_plugin_sdk" },
     { name = "ops-policy", editable = "packages/ops_policy" },
@@ -2407,6 +2410,45 @@ dev = [
 ]
 
 [[package]]
+name = "ops-mono"
+version = "0.1.0"
+source = { editable = "services/mono" }
+dependencies = [
+    { name = "ops-agents-service" },
+    { name = "ops-documents-service" },
+    { name = "ops-files-service" },
+    { name = "ops-kb-service" },
+    { name = "ops-models-service" },
+    { name = "ops-platform-service" },
+    { name = "ops-runner-service" },
+    { name = "ops-service-kit" },
+    { name = "ops-store" },
+    { name = "ops-tools-service" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "ops-service-kit", extra = ["testing"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ops-agents-service", editable = "services/agents-service" },
+    { name = "ops-documents-service", editable = "services/documents-service" },
+    { name = "ops-files-service", editable = "services/files-service" },
+    { name = "ops-kb-service", editable = "services/kb-service" },
+    { name = "ops-models-service", editable = "services/models-service" },
+    { name = "ops-platform-service", editable = "services/platform-service" },
+    { name = "ops-runner-service", editable = "services/runner-service" },
+    { name = "ops-service-kit", editable = "packages/ops_service_kit" },
+    { name = "ops-store", editable = "packages/ops_store" },
+    { name = "ops-tools-service", editable = "services/tools-service" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "ops-service-kit", extras = ["testing"], editable = "packages/ops_service_kit" }]
+
+[[package]]
 name = "ops-pii"
 version = "0.1.0"
 source = { editable = "packages/ops_pii" }
@@ -2532,6 +2574,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "structlog" },
+    { name = "uvicorn" },
 ]
 
 [package.optional-dependencies]
@@ -2556,6 +2599,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.9,<3" },
     { name = "pydantic-settings", specifier = ">=2.5,<3" },
     { name = "structlog", specifier = ">=26.1,<27" },
+    { name = "uvicorn", specifier = ">=0.36" },
 ]
 provides-extras = ["testing"]
 

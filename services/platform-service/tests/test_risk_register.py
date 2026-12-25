@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -33,6 +33,7 @@ from ops_platform.store.roles import mirror_membership
 from ops_platform.store.tables import members, role_assignments
 from ops_platform.store.tenancy import TenantDb
 from ops_service_kit.ids import new_id, now_iso
+from ops_service_kit.serve import prepare
 from ops_service_kit.settings import Settings, endpoint_env
 
 from .conftest import DEMO_PASSWORD, SignInRig, alembic_config, seed_tx
@@ -193,28 +194,18 @@ async def test_an_install_with_no_source_set_saves_projects(no_source_set: None,
 def test_the_service_names_the_knowledge_setting_when_the_area_is_on_and_starts_without_it_when_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    started: list[str] = []
-
-    async def serve(settings: Settings) -> None:
-        started.append(settings.risk_source)
-
-    def nothing(*_args: object, **_kwargs: object) -> None:
-        return None
-
-    # Only the outside world: the keys, the schema check, the log setup and the server itself.
-    for name in ("require_keys", "require_current_schema", "configure_logging"):
-        monkeypatch.setattr(entry, name, nothing)
-    monkeypatch.setattr(entry, "serve", serve)
+    # Only the outside world is left out: the schema check. Everything else the start decides before it serves runs
+    # as it does in the process (ops_service_kit.serve.prepare), on the service as its entry point declares it.
+    service = replace(entry.SERVICE, schema=None)
     monkeypatch.delenv("OPS_RISK_SOURCE", raising=False)
     monkeypatch.delenv(endpoint_env("kb"), raising=False)
     monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
     with pytest.raises(SystemExit) as refused:
-        entry.main()
+        prepare(service)
     assert endpoint_env("kb") in str(refused.value), refused.value
-    assert started == []
     monkeypatch.delenv("OPS_FLAGS")
-    entry.main()
-    assert len(started) == 1
+    started: Settings = prepare(service)
+    assert started.kb is None and started.risk_source == "stored"
 
 
 # T2

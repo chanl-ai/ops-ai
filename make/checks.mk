@@ -203,7 +203,7 @@ check-paths.gateway-routes = ^deploy/.*Caddyfile$$|^deploy/compose/app\.yaml$$|^
 # test file's untyped helper reached CI because nothing on this list type-checked tests. Pre-commit runs only the members
 # whose files are staged. Code outside tests stays at zero errors; a test file may hold no more than its row in the
 # member's tests-typecheck-baseline.txt (scripts/check_tests_typecheck.py), which only falls.
-TYPED_SERVICES = agents-service documents-service files-service kb-service models-service platform-service runner-service tools-service
+TYPED_SERVICES = agents-service documents-service files-service kb-service models-service mono platform-service runner-service tools-service
 CHECK_TYPED = typecheck-packages $(addprefix typecheck-,$(TYPED_SERVICES))
 CHECKS += $(CHECK_TYPED)
 check-run.typecheck-packages = $(PY) scripts/check_tests_typecheck.py packages

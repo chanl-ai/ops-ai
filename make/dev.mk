@@ -41,7 +41,15 @@ converter-down: ## Stop the converter container of this stack, its relay and its
 	@docker network rm $(CONVERTER_NET) >/dev/null 2>&1 || true
 	@echo "converter down"
 
-up: stack-guard db-owner-guard offset-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
+# MONO=1 runs seven Python services and the worker as one process (services/mono), each on its own port with its
+# own settings, in less memory: for a small install or a development machine. The runner executes team-written code
+# and stays a process of its own. A stack already running keeps the mode it was started in, so restart, health, logs
+# and down need no MONO=; MONO=0 goes back to a process each.
+STARTED_MONO := $(shell [ -f $(OPS_RUN_DIR)/mono.pid ] && echo 1)
+MONO ?= $(STARTED_MONO)
+export OPS_STACK_MONO := $(if $(filter 1,$(MONO)),1,0)
+
+up: stack-guard db-owner-guard offset-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; MONO=1 runs the Python services and the worker as one process; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
 	@# Services started before their code last changed run old code: stopped here, started again after the schema step.
 	@$(STACK) stop-stale
 	@# Always migrate, never drop data on its own. A chain the database holds ahead of this checkout, or one that never
@@ -114,13 +122,13 @@ NOTE_REVISIONS = uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_
 # they ran. The stale-process note is only for a migrate that worked. Fails when any step did.
 MIGRATE_NOTING = failed=0; for d in $(2); do $(MAKE) $(1) -C $$d migrate || { failed=1; break; }; done; [ $$failed != 0 ] || $(STACK) note-migrations || failed=1; $(NOTE_REVISIONS) || failed=1; [ $$failed = 0 ]
 
-restart: ## Restart the services `make up` started (SVC=agents|worker|tools|kb|files|platform|console for one), migrating each first
+restart: ## Restart the services `make up` started (SVC=agents|worker|tools|kb|files|platform|console for one; under MONO=1 a Python service restarts the one process), migrating each first
 	@# Each service's chain is applied between stop and start, as make up does, so a restart of newer code never
 	@# meets a table without its new columns. The console, the embed app, the API docs page, the runner and the fakes
 	@# have no database; the worker uses agents-service's.
 	@$(call files_only_refuse,box-dev)
 	@if [ -n "$(SVC)" ]; then \
-		$(STACK) stop $(SVC) && \
+		$(STACK) restart-scope $(SVC) && $(STACK) stop $(SVC) && \
 		{ case "$(SVC)" in console|worker|embed|apidocs|runner|fakeai|fakebank) ;; *) $(BEGIN_REVISIONS) && { $(call MIGRATE_NOTING,-s,$(SVC_DIR_$(SVC))); };; esac; } && \
 		$(STACK) start $(SVC); \
 	else \
@@ -145,7 +153,7 @@ sample-teams: ## Install the first teams (scripts/sample-team/teams/*.json) with
 		uv run --quiet --project $(ROOT) python $(ROOT)/scripts/sample_team.py install --manifest "$$f" $(if $(EXPECT_FOUND),--expect-found) || exit 1; \
 	done
 
-logs: ## Follow one service's log: make logs SVC=agents|tools|runner|console (FOLLOW=0 to print and exit)
+logs: ## Follow one service's log: make logs SVC=agents|tools|runner|console (FOLLOW=0 to print and exit); under MONO=1 a Python service's lines are picked out of the one log, SVC=mono shows them all
 	@OPS_LOGS_FOLLOW=$(if $(FOLLOW),$(FOLLOW),1) $(STACK) logs $(SVC)
 
 runner-wasm: ## Fetch the code runner's pinned Python build into .data/runner and check its SHA-256 (make up does it too)

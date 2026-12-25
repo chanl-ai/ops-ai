@@ -30,6 +30,7 @@ LOGGER_NAMES = {"log", "logger"}
 # Request-model fields that hold a name a person types: they take `ops_service_kit.names.Name`, not a bare `str`.
 NAME_FIELDS = frozenset({"name", "title", "label", "display_name"})
 # `path:Class.field` of each one still on a bare `str`; the list only shrinks.
+SHARED_START = Path(__file__).resolve().parent / "serve.py"
 NAME_BASELINE = ROOT / "packages/ops_service_kit/name-fields-baseline.txt"
 # Routes a caller reaches without signing in: the probes, the API documents and the loaders a page fetches.
 PUBLIC_ROUTES = frozenset(
@@ -203,6 +204,12 @@ def check_logging(path: Path, tree: ast.AST) -> list[str]:
     return out
 
 
+def _starts_servers(path: Path) -> bool:
+    """The code held to uvicorn's log settings: every service, and the shared start they all run through. A Config
+    made for any purpose installs uvicorn's own handlers unless it is told not to."""
+    return path.is_relative_to(ROOT / "services") or path.resolve() == SHARED_START
+
+
 def check_log_call(at: Path, path: Path, node: ast.Call, func: ast.Attribute) -> list[str]:
     """Rule 6b: one log setup (a second format, or uvicorn's own handlers, would print lines a collector cannot
     parse), and event names a search can find (a value in the event makes every line a different event)."""
@@ -210,7 +217,7 @@ def check_log_call(at: Path, path: Path, node: ast.Call, func: ast.Attribute) ->
     if func.attr == "basicConfig":
         out.append(f"{at}:{node.lineno} rule 6b: logging.basicConfig; a process calls configure_logging")
     receiver = func.value.id if isinstance(func.value, ast.Name) else None
-    if receiver == "uvicorn" and func.attr in {"run", "Config"} and path.is_relative_to(ROOT / "services"):
+    if receiver == "uvicorn" and func.attr in {"run", "Config"} and _starts_servers(path):
         kw = {k.arg: (k.value.value if isinstance(k.value, ast.Constant) else k.value) for k in node.keywords}
         if (
             "log_level" in kw
