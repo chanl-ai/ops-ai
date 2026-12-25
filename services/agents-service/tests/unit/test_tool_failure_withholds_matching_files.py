@@ -76,3 +76,16 @@ def test_a_failure_that_lists_no_files_is_only_the_tools_sentence() -> None:
         "code": None,
         "message": said,
     }
+
+
+def test_a_gateway_error_wrapped_twice_still_gives_its_code_status_and_message() -> None:
+    """The tool's own error arrives wrapped once more: the failure still says what the bank said, not a blank
+    "The call failed."."""
+    said = {"code": "insufficient_funds", "status": 422, "side": "upstream", "message": "The balance is 80.00."}
+    failure = _failure(ToolOutcome(False, {"error": {"error": said}}), "place_hold")
+    assert failure == {
+        "tool": "place_hold",
+        "status": 422,
+        "code": "insufficient_funds",
+        "message": "The balance is 80.00.",
+    }, failure
