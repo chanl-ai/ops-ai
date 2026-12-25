@@ -111,12 +111,18 @@ PRUNE_KEEP = ("ops_test", "ops_usecase_isolated")
 
 
 async def prune(
-    url: str, hours: float = 3, prefixes: tuple[str, ...] = PRUNE_PREFIXES, dry_run: bool = False
+    url: str,
+    hours: float = 3,
+    prefixes: tuple[str, ...] = PRUNE_PREFIXES,
+    dry_run: bool = False,
+    now: float | None = None,
 ) -> tuple[list[str], int]:
     """Drops idle databases starting with a prefix that were created over `hours` ago; returns names and bytes freed."""
     c: Any = await asyncpg.connect(url)  # pyright: ignore[reportUnknownMemberType]
     dropped: list[str] = []
     freed = 0
+    # Read before the listing: on a busy server it takes seconds, which would be added to every database's age.
+    now = time.time() if now is None else now
     try:
         rows = await c.fetch(
             "SELECT d.datname, pg_database_size(d.oid) AS bytes, "
@@ -124,7 +130,6 @@ async def prune(
             "(SELECT count(*) FROM pg_stat_activity a WHERE a.datname = d.datname) AS sessions "
             "FROM pg_database d WHERE NOT d.datistemplate"
         )
-        now = time.time()
         for r in rows:
             name = str(r["datname"])
             if name in PRUNE_KEEP or not name.startswith(prefixes) or r["sessions"]:
