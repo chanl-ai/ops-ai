@@ -623,6 +623,8 @@ class Item(Out):
     # text typed as an owner (a team's name) as written, and the stored value while the directory cannot answer.
     owner_name: str
     version: str
+    # The earlier version search still answers from while the newest file is being read or has failed, else absent.
+    answering_version: str | None = None
     effective_date: str
     review_by: str
     # fresh, stale (its source missed its schedule) or no_schedule (the source only syncs when asked).

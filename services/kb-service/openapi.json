@@ -681,6 +681,17 @@
             "title": "Acl",
             "type": "array"
           },
+          "answeringVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answeringversion"
+          },
           "chunkCount": {
             "title": "Chunkcount",
             "type": "integer"
@@ -2258,6 +2269,17 @@
             "title": "Acl",
             "type": "array"
           },
+          "answeringVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answeringversion"
+          },
           "chunkCount": {
             "title": "Chunkcount",
             "type": "integer"
@@ -2988,6 +3010,17 @@
             },
             "title": "Acl",
             "type": "array"
+          },
+          "answeringVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answeringversion"
           },
           "chunkCount": {
             "title": "Chunkcount",

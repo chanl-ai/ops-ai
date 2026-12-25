@@ -1097,6 +1097,8 @@ export interface components {
         DocumentRow: {
             /** Acl */
             acl: string[];
+            /** Answeringversion */
+            answeringVersion?: string | null;
             /** Chunkcount */
             chunkCount: number;
             /** Collection */
@@ -1723,6 +1725,8 @@ export interface components {
         Item: {
             /** Acl */
             acl: string[];
+            /** Answeringversion */
+            answeringVersion?: string | null;
             /** Chunkcount */
             chunkCount: number;
             /** Collection */
@@ -1959,6 +1963,8 @@ export interface components {
         ItemWithDetail: {
             /** Acl */
             acl: string[];
+            /** Answeringversion */
+            answeringVersion?: string | null;
             /** Chunkcount */
             chunkCount: number;
             /** Collection */

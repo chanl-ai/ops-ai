@@ -3704,6 +3704,12 @@ class KnowledgeService:
             "owner": i.owner,
             "ownerName": (named or {}).get(i.owner, i.owner),
             "version": f"v{i.version}",
+            # A duplicate left out of search (a skipped copy too) has live pieces that answer nothing.
+            **(
+                ItemParts(answeringVersion=f"v{i.version}")
+                if i.status in NEWEST_NOT_INDEXED and i.chunk_count and i.duplicate_of is None
+                else ItemParts()
+            ),
             "effectiveDate": (i.processed_at or i.created_at).date().isoformat(),
             **self.review_state(s),
             "sensitivity": s.sensitivity,
@@ -4690,6 +4696,7 @@ class ItemParts(TypedDict, total=False):
     warning: str
     duplicateOf: str
     duplicateCopy: CopyView
+    answeringVersion: str
     folder: str
     pageCount: int
 

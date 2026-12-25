@@ -216,6 +216,7 @@ class IngestColumn(TypedDict, closed=True):
 
 class Item(TypedDict, closed=True):
     acl: list[str]
+    answeringVersion: NotRequired[str | None]
     chunkCount: int
     collection: str
     digest: str
@@ -851,6 +852,7 @@ class BasesAnswer(TypedDict, closed=True):
 
 class DocumentRow(TypedDict, closed=True):
     acl: list[str]
+    answeringVersion: NotRequired[str | None]
     chunkCount: int
     collection: str
     digest: str
@@ -1433,6 +1435,7 @@ class ItemText(TypedDict, closed=True):
 
 class ItemWithDetail(TypedDict, closed=True):
     acl: list[str]
+    answeringVersion: NotRequired[str | None]
     chunkCount: int
     collection: str
     detail: ItemDetail
