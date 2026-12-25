@@ -44,6 +44,11 @@ MATCHES = 10
 # What an agent is told when the files service refuses: fixed sentences, never the refusal's own text.
 FILES_NOT_REACHED = "The team's files cannot be reached right now. Try again in a moment."
 FILES_NOT_SEARCHED = "The team's files cannot be searched right now. Try again in a moment."
+# What a person who names a file is told when none they may open was found, whatever the cause.
+NO_FILE_TO_OPEN = (
+    "No file named {name} that the person asking may open was found: none has that name, or it belongs to a "
+    "knowledge base and the person asking may not read knowledge. Give the file's id."
+)
 
 
 def _reason(answer: Json, otherwise: str) -> str:
@@ -138,15 +143,9 @@ class FileTools:
         if not picks:
             if person is None:
                 return ToolOutcome(False, {"error": f"The team has no file named {ref}."})
-            # One wording whether nothing matched or every match was held back, so it is no hint; only the newest
-            # matches are looked at, so it does not say there is none.
-            return ToolOutcome(
-                False,
-                {
-                    "error": f"No file named {ref} that the person asking may read is among the newest matches. "
-                    "Give its id."
-                },
-            )
+            # One answer, whole, whether nothing matched or every match was held back, so it is no hint that a
+            # file of that name exists; it names the reason that may apply, and only the name as it was typed.
+            return ToolOutcome(False, {"error": NO_FILE_TO_OPEN.format(name=ref)})
         listed = [{"fileId": f.id, "name": f.name, "type": f.mime} for f in picks]
         return ToolOutcome(
             False, {"error": f"Several of the team's files match {ref}; name one by its id.", "files": listed}
