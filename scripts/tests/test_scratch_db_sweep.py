@@ -124,3 +124,37 @@ def test_prune_drops_an_idle_old_database_and_keeps_one_with_a_session(made: lis
     assert names == [idle] and freed > 0
     assert not asyncio.run(exists(idle)) and asyncio.run(exists(busy))
     assert asyncio.run(sweep.prune(ADMIN, hours=3, prefixes=(prefix,), dry_run=True)) == ([], 0)
+
+
+def test_a_database_dropped_after_the_sweep_listed_it_is_skipped_not_an_error() -> None:
+    async def look() -> float | None:
+        c = await asyncpg.connect(ADMIN)
+        try:
+            # No database has this oid, as when another run drops one between the list and the file times.
+            return await sweep.last_write(c, DEAD)
+        finally:
+            await c.close()
+
+    assert asyncio.run(look()) is None
+
+
+def test_prune_picks_only_an_old_idle_database_named_as_ours(made: list[str]) -> None:
+    """Every prefix and database the real run would see, so a dry run: nothing of another session is dropped."""
+    tag = f"{os.getpid():x}"
+    old = make(made, f"ops_test_pick{tag}_old")
+    busy = make(made, f"ops_test_pick{tag}_busy")
+    lookalikes = [make(made, f"ops_testing_pick{tag}"), make(made, f"my_ops_test_pick{tag}")]
+    time.sleep(5)
+    now = time.time()
+    young = make(made, f"ops_test_pick{tag}_young")
+
+    async def run() -> list[str]:
+        held = await asyncpg.connect(ADMIN.replace("/postgres", f"/{busy}"))
+        try:
+            names, _ = await sweep.prune(ADMIN, hours=3 / 3600, dry_run=True, now=now)
+            return names
+        finally:
+            await held.close()
+
+    picked = sorted({*asyncio.run(run())} & {old, busy, young, *lookalikes})
+    assert picked == [old], picked

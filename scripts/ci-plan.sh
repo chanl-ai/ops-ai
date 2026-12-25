@@ -79,7 +79,7 @@ fi
 # The long suites run as test shards (scripts/test_shard.py) beside one job for their lint, types and gates. A shard
 # stays under about 12 minutes of tests; fewer, longer shards pay the checkout, setup and database container once each
 # (measured 2026-11: 45 to 60 seconds of every job against 300 for a shard's tests).
-declare -A SHARDS=([agents-service]=4 [kb-service]=2 [platform-service]=3 [tools-service]=4)
+declare -A SHARDS=([agents-service]=5 [kb-service]=2 [platform-service]=2 [tools-service]=4)
 # These share one job (one checkout, setup and database), run one after the other with a result line each, about 7
 # minutes together (measured 2026-12: models 5, files 1.5, runner under 1). documents-service takes 6 to 9 alone.
 SHORT=(files-service models-service runner-service)
@@ -120,8 +120,12 @@ fi
 # The script tests read ci.yml (test_ci_plan.py), so a workflow change runs them too; they also hold the parity and
 # guard tests of docs/usecases/lib (test_usecase_deployed_guard.py), and they copy files out of deploy/fly and
 # deploy/images (test_stg_prototype.py takes staging/apps.py and the chain list), so a change there runs them too: one
-# of deploy/fly/staging/apps.py alone merged with the script tests skipped and broke develop.
-echo "scripts=$(flag '^(scripts/|\.github/workflows/|docs/usecases/lib/|deploy/(fly|images)/)')"
+# of deploy/fly/staging/apps.py alone merged with the script tests skipped and broke develop. They also drive the hooks,
+# the actions, the make files and the SQL Server runners (deploy/database/mssql_), and read the config files named here
+# from the repository itself.
+read='quarantine\.json|review-levels\.txt|docs-public-paths\.txt|ci-cache-settings\.json'
+scripts=$(flag "^(scripts/|\.github/|\.githooks/|make/|Makefile\$|docs/usecases/lib/|deploy/(fly|images)/|deploy/database/mssql_|config/($read)\$)")
+echo "scripts=$scripts"
 # code=false for a change of documents only (markdown or docs/): the code jobs skip, while the checks job (checklist
 # below), the leak scan and the docs job still run. A use-case script or the harness under docs/usecases is code: the checks job lints
 # it and runs make checks' usecase-outputs rule, which the docs job does not.

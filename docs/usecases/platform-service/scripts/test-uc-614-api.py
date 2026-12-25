@@ -13,10 +13,12 @@ from contextlib import ExitStack
 from pathlib import Path
 
 from usecase_harness import (
+    AGENTS_PORT,
     PLATFORM_INTERNAL_PORT,
     PLATFORM_PORT,
     ROOT,
     TOOLS_PORT,
+    agents,
     check,
     finish,
     platform,
@@ -43,6 +45,7 @@ ENV = {
     **os.environ,
     "OPS_PLATFORM_PORT": str(PLATFORM_PORT),
     "OPS_TOOLS_PORT": str(TOOLS_PORT),
+    "OPS_AGENTS_PORT": str(AGENTS_PORT),
     "OPS_API_TOKENS": str(TOKENS),
 }
 DEMO_PASSWORD = "northfield-demo"
@@ -61,6 +64,8 @@ def make(*args: str) -> tuple[int, str]:
 with ExitStack() as stack:
     api, _ = stack.enter_context(platform())
     stack.enter_context(tools(AUTH))
+    # Step 5 sends a call to agents-service: the run's own, never the one a developer's stack holds on its port.
+    stack.enter_context(agents(gateway_url=f"http://127.0.0.1:{TOOLS_PORT}", env=AUTH))
 
     # 1. Each role reads its own session answer, signed in as its seeded person, acting in its team.
     for role, email in ROLES.items():
@@ -107,7 +112,11 @@ with ExitStack() as stack:
         "5 /v1/templates is refused naming agents and documents", code != 0 and "agents and documents" in out, out[:200]
     )
     code, out = make("api", "GET", "/v1/templates", "SVC=agents", "AS=builder")
-    check("5 SVC=agents sends it to agents-service", out.startswith("GET agents/v1/templates as builder"), out[:200])
+    check(
+        "5 SVC=agents sends it to agents-service",
+        code == 0 and out.startswith("GET agents/v1/templates as builder") and ": 200" in out,
+        out[:200],
+    )
 
     # 6. One Python SDK call as the approver.
     code, out = make("sdk-call", 'CALL=ops.raw.platform.me_get()["user"]["email"]', "AS=approver")
