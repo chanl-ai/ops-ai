@@ -2,8 +2,10 @@
 # Copyright 2026 chanl-ai
 """Written documents, by review finding, through the routes: a source's file read only when its kind says `file`;
 a write racing a delete leaving stored text; a failed database step leaving a stored object; a retried start making
-a second document; a value the database refuses answering 500; a typed title changed; an image kept in the text.
-Also two guards: no upload makes a written document, and a by-id read for a person asks files.view."""
+a second document; a value the database refuses answering 500; a typed title changed; an image kept in the text;
+a lost commit reply leaving a revision with no text.
+Also guards: no upload makes a written document, a by-id read for a person asks files.view, an API key starts none,
+and two starts at once with one key make one."""
 
 from __future__ import annotations
 
@@ -16,15 +18,19 @@ from typing import Any, cast
 import httpx
 import pytest
 import sqlalchemy as sa
+from fastapi import FastAPI
 
 from ops_files.store import AsyncEngine
 from ops_files_client import FileInfo, readable_by
 from ops_identity import Principal
+from ops_identity.fastapi import current_caller
 from ops_service_kit.errors import Forbidden
 from ops_storage.local import LocalObjectStore
+from ops_store import isolation
 from tests import test_api
 from tests.test_api import OPS, PDF, SECURITY, Client, _data  # pyright: ignore[reportPrivateUsage]
-from tests.test_written import WRITTEN, letter, read, start, write
+from tests.test_written import WRITTEN, letter, read, start, texts, write
+from tests.test_written_guards import _Together  # pyright: ignore[reportPrivateUsage]
 
 client = test_api.client
 
@@ -181,6 +187,67 @@ async def test_a_failed_database_step_leaves_no_stored_object(
     assert _objects(tmp_path) == before
 
 
+async def test_a_commit_whose_reply_is_lost_keeps_the_revision_and_its_text(
+    client: Client, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dialect = engine.sync_engine.dialect
+    commit = dialect.do_commit
+    losing = revised = False
+    lost = 0
+
+    def saw(_c: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+        nonlocal revised
+        if losing and statement.startswith("INSERT") and "written_revisions" in statement:
+            revised = True
+
+    def reply_lost(connection: Any) -> None:
+        nonlocal revised, lost
+        commit(connection)
+        if revised:
+            revised, lost = False, lost + 1
+            raise sa.exc.OperationalError("COMMIT", {}, Exception("the reply was lost"))
+
+    sa.event.listen(engine.sync_engine, "before_cursor_execute", saw)
+    monkeypatch.setattr(dialect, "do_commit", reply_lost)
+    async with client() as c:
+        _answering(c)
+        doc = (await start(c))["id"]
+        losing = True
+        await write(c, doc, "cash", "Cash is 3%.", base=1)
+        losing = False
+        back = await c.get(f"{WRITTEN}/{doc}", headers=OPS)
+        after = await write(c, doc, "next", "In March.", base=2)
+
+        key = {**OPS, "Idempotency-Key": "letter-lost"}
+        body = {"title": "Letter", "sections": [{"key": "cash", "title": "Cash"}]}
+        losing = True
+        await c.post(WRITTEN, json=body, headers=key)
+        losing = False
+        again = await c.post(WRITTEN, json=body, headers=key)
+
+        assert lost == 2
+        statuses = (back.status_code, after.status_code, again.status_code)
+        assert statuses == (200, 200, 201), f"read, next write, start again: {statuses}"
+        assert (_data(back)["revision"], texts(_data(back))["cash"]) == (2, "Cash is 3%.")
+        assert texts(await read(c, doc))["next"] == "In March."
+        assert (await write(c, _data(again)["id"], "cash", "Cash.", base=1)).status_code == 200
+
+
+async def test_two_starts_at_once_with_one_key_make_one_document(client: Client, tmp_path: Path) -> None:
+    store = _Together(tmp_path / "objects", signing_key=b"k" * 32)
+    async with client(store=store) as c:
+        key = {**OPS, "Idempotency-Key": "letter-once"}
+        body = {"title": "Letter", "sections": [{"key": "cash", "title": "Cash"}]}
+        store.arm()
+        answers = await asyncio.gather(*(c.post(WRITTEN, json=body, headers=key) for _ in range(2)))
+
+    assert [r.status_code for r in answers] == [201, 201], [r.text[:120] for r in answers]
+    one, two = (_data(r)["id"] for r in answers)
+    assert one == two
+    # One stored object: the local store keeps its bytes and its meta file.
+    assert len(_objects(tmp_path)) == 2 and _objects(tmp_path, one) == _objects(tmp_path), _objects(tmp_path)
+
+
 async def test_a_start_sent_twice_with_one_key_makes_one_document(client: Client) -> None:
     async with client() as c:
         key = {**OPS, "Idempotency-Key": "letter-1"}
@@ -243,13 +310,45 @@ async def test_section_text_with_an_image_is_refused_naming_it(client: Client) -
         assert (await read(c, doc))["revision"] == 1
 
 
-async def test_a_written_document_is_not_uploaded_nor_read_without_files_view(client: Client, tenant: str) -> None:
+def _sign_in_key(c: httpx.AsyncClient, tenant: str, scopes: list[str]) -> None:
+    """The next calls come from an API key of team_ops holding `scopes`."""
+    app = cast(FastAPI, cast(httpx.ASGITransport, c._transport).app)  # pyright: ignore[reportPrivateUsage]
+
+    async def as_key() -> Principal:
+        key = Principal(
+            kind="api_key",
+            sub="key_1",
+            email="james@harborpine.example",
+            name="reporting",
+            tenant_id=tenant,
+            team_id="team_ops",
+            team_ids=["team_ops"],
+            roles={},
+            scopes=scopes,
+            auth_method="api_key",
+            key_id="key_1",
+        )
+        isolation.enter_caller(key, dev=False)
+        return key
+
+    app.dependency_overrides[current_caller] = as_key
+
+
+async def test_a_written_document_is_not_uploaded_nor_read_without_files_view(
+    client: Client, tenant: str, tmp_path: Path
+) -> None:
     async with client() as c:
         doc = (await start(c))["id"]
         upload = {"name": "x.md", "size": 3, "mime": "text/markdown", "purpose": "written_document"}
         uploaded = await c.post("/v1/files/uploads", json=upload, headers=OPS)
         file = FileInfo.model_validate(_data(await c.get(f"/v1/files/{doc}", headers=OPS)))
+        before = _objects(tmp_path)
+        _sign_in_key(c, tenant, ["files:view", "files:create"])
+        body = {"title": "Letter", "sections": [{"key": "cash", "title": "Cash"}]}
+        keyed = await c.post(WRITTEN, json=body, headers=OPS)
     assert uploaded.status_code == 400, uploaded.text[:200]
+    assert keyed.status_code == 403, keyed.text[:200]
+    assert _objects(tmp_path) == before, "an API key's start stored something"
 
     def person(role: str) -> Principal:
         return Principal(
