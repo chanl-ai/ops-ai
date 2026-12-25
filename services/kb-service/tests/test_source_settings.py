@@ -220,7 +220,7 @@ async def test_a_plain_headings_split_is_never_named_email_templates(
     async with kb_client(engine, tenant) as client:
         manual = ["structure", "context_headers", "parent_child"]
         assert await preset_after(client, src["id"], manual) == "policy_manual"
-        assert await preset_after(client, src["id"], ["structure", "context_headers"]) != "email_templates"
+        assert await preset_after(client, src["id"], ["structure", "context_headers"]) == "custom"
 
 
 def test_the_card_step_changes_no_piece_and_no_preset() -> None:
