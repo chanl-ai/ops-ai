@@ -617,9 +617,9 @@ def create_kb_app(
             return Response(text, media_type="text/csv", headers=headers)
         return ok({**await service.documents(who, kb_id, q), "bulkMax": Settings().kb_bulk_max})
 
-    @kbs.get("/{kb_id}/pages/lookup", name="page_lookup", response_model=Envelope[TitleLookup], dependencies=SEARCHERS)
+    @kbs.get("/{kb_id}/pages/lookup", name="page_lookup", response_model=Envelope[TitleLookup])
     async def page_lookup(  # pyright: ignore[reportUnusedFunction]
-        kb_id: str, who: Person, title: Annotated[str, Query(min_length=1, max_length=300)]
+        kb_id: str, who: Person, _reader: KnowledgeReader, title: Annotated[str, Query(min_length=1, max_length=300)]
     ) -> JSONResponse:
         """Which page of the base a page written under this title would replace, and the base's other documents
         that carry the title. Asked before a page is saved; nothing is written."""
@@ -806,11 +806,12 @@ def create_kb_app(
         written = await service.put_item(who, source_id, cast(ItemInput, body.model_dump(exclude_none=True)))
         return ok(written, 202 if written["outcome"] == "queued" else 200)
 
-    @sources.get(
-        "/{source_id}/items/lookup", name="item_lookup", response_model=Envelope[TitleLookup], dependencies=SEARCHERS
-    )
+    @sources.get("/{source_id}/items/lookup", name="item_lookup", response_model=Envelope[TitleLookup])
     async def item_lookup(  # pyright: ignore[reportUnusedFunction]
-        source_id: str, who: Person, title: Annotated[str, Query(min_length=1, max_length=300)]
+        source_id: str,
+        who: Person,
+        _reader: KnowledgeReader,
+        title: Annotated[str, Query(min_length=1, max_length=300)],
     ) -> JSONResponse:
         """Which item of the source a page written under this title would replace, and the source's other items
         that carry the title. Nothing is written."""
