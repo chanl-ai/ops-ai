@@ -1,0 +1,93 @@
+"""`make checks-push` (scripts/checks_push.py): the checks that turn most pull requests red, run before a push."""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts/checks_push.py"
+
+# Stands in for make/checks.mk: one check is red, and the writing run of one generator rewrites its page.
+MAKEFILE = """checks:
+\t@grep -q new.py $(STAGED_FILES)
+\t@echo "== $(CHECKS)"
+\t@if [ "$(CHECKS)" = portable-store ]; then echo ERROR boom; exit 1; fi
+\t@if [ "$(CHECKS_WRITE)$(CHECKS)" = 1store-inventory ]; then echo $(FRESH) > docs/architecture/data.md; fi
+"""
+
+
+def checkout(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    (repo / "docs/architecture").mkdir(parents=True)
+    (repo / "Makefile").write_text(MAKEFILE)
+    (repo / "docs/architecture/data.md").write_text("old\n")
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(repo), "-c", "user.email=a@b.c", "-c", "user.name=a", *args], check=True)
+
+    git("init", "-q", "-b", "develop")
+    git("add", ".")
+    git("commit", "-qm", "start")
+    # Not committed and not added: a push check that reads commits alone would not see it.
+    (repo / "new.py").write_text("x = 1\n")
+    return repo
+
+
+def run(repo: Path, fresh: str) -> subprocess.CompletedProcess[str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MAKE", "GIT_"))}
+    env |= {"BASE": "develop", "FRESH": fresh}
+    return subprocess.run([sys.executable, str(SCRIPT)], cwd=repo, env=env, capture_output=True, text=True, check=False)
+
+
+def test_a_red_check_is_named_with_its_output_and_the_rest_still_run(tmp_path: Path) -> None:
+    out = run(checkout(tmp_path), "old")
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert "ERROR boom" in out.stdout and "failed: portable-store" in out.stdout, out.stdout
+    assert "usecase-lint" in out.stdout and "commit these files" not in out.stdout, out.stdout
+
+
+def test_a_generated_file_the_run_rewrote_stops_the_push(tmp_path: Path) -> None:
+    out = run(checkout(tmp_path), "new")
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert "commit these files" in out.stdout and "docs/architecture/data.md" in out.stdout, out.stdout
+
+
+def test_every_name_it_runs_has_a_command_and_a_store_change_reads_for_team_filters() -> None:
+    spec = importlib.util.spec_from_file_location("checks_push", SCRIPT)
+    assert spec and spec.loader
+    push = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(push)
+
+    def dry(*args: str) -> str:
+        cmd = ["make", "-n", "-C", str(ROOT), "checks", *args]
+        return subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+
+    plan = dry(f"CHECKS={' '.join(push.NAMES)}")
+    assert "bash -c ''" not in plan and plan.count("keep_going.sh ") >= len(push.NAMES), plan
+    staged = Path(os.environ.get("TMPDIR", "/tmp")) / f"ops-push-{os.getpid()}.txt"
+    staged.write_text("services/kb-service/src/ops_kb/store/documents.py\n")
+    try:
+        out = subprocess.run(
+            [
+                "make",
+                "-s",
+                "-C",
+                str(ROOT),
+                "checks",
+                "STAGED=1",
+                f"STAGED_FILES={staged}",
+                "CHECKS=team-reads",
+                "PY=echo",
+                "PYTEST=echo",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    finally:
+        staged.unlink()
+    assert "test_team_reads.py" in out, out

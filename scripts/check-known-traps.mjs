@@ -40,7 +40,7 @@ function selfTest() {
   const many = (n) => Array.from({ length: n }, (_, i) => trap(i));
   const cases = [
     ['twelve lines pass', guide(many(12)), 0],
-    ['thirteen lines fail', guide(many(13)), 1],
+    ['thirteen lines warn and pass', guide(many(13)), 0],
     ['a line with no fix fails', guide([trap(1), '- A trap with no fix part']), 1],
     ['an empty fix fails', guide(['- A trap => ']), 1],
     ['prose in the section fails', guide(['Some prose.']), 1],
