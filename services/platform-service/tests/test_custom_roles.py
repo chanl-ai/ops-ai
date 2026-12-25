@@ -384,3 +384,28 @@ async def test_a_role_created_holding_approve_own_requests_writes_its_own_audit_
     mine_rows = [e for e in audit if e.get("targetId") == rid]
     actions = [e.get("platformAction") or e.get("action") for e in mine_rows]
     assert "role.create" in actions and "role.self_approval" in actions, mine_rows
+
+
+async def test_a_role_is_never_saved_with_the_shared_scope(platform: Platform) -> None:
+    _, ah = await _admin(platform)
+    shared = [{"area": "knowledge", "action": "view", "scope": "shared"}]
+    made = await platform.public.post("/v1/roles", headers=ah, json={"name": "Named only", "permissions": shared})
+    desk = await platform.public.post("/v1/roles", headers=ah, json={"name": "Case desk", "permissions": CASE_DESK})
+    path = f"/v1/roles/{desk.json()['data']['id']}"
+    changed = await platform.public.put(f"{path}/permissions", headers=ah, json={"permissions": shared})
+    kept = (await platform.public.get(path, headers=ah)).json()["data"]["permissions"]
+    assert (made.status_code, changed.status_code) == (400, 400), (made.text, changed.text)
+    assert sorted((p["area"], p["action"], p["scope"]) for p in kept) == [
+        ("knowledge", "create", "all"),
+        ("knowledge", "edit", "all"),
+    ], kept
+
+
+async def test_there_is_no_project_contributor_role_to_read_or_in_the_roles_list(platform: Platform) -> None:
+    _, ah = await _admin(platform)
+    read = await platform.public.get("/v1/roles/project_contributor", headers=ah)
+    listed = (await platform.public.get("/v1/roles", headers=ah, params={"pageSize": 100})).json()["data"]["data"]
+    ids = [r["id"] for r in listed]
+    # The control: the list holds the built-in roles, so a missing id is not an empty page.
+    assert "builder" in ids, ids
+    assert (read.status_code, "project_contributor" in ids) == (404, False), read.text

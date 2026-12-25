@@ -108,3 +108,23 @@ async def test_an_admin_of_another_team_cannot_change_it(engine: AsyncEngine, te
             assert r.status_code == 403 and r.json()["error"]["code"] == code, r.text
     async with _signed_in(engine, tenant, "lee@harborpine.example", "team_lending", {"team_lending": "admin"}) as lee:
         assert (await lee.patch(f"/v1/knowledge-bases/{kb['id']}", json={"name": "Lending rules"})).status_code == 200
+
+
+async def test_limiting_a_base_to_named_people_is_refused_on_create_and_on_change_and_the_base_stays_open(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    named = {"members": {"mode": "named", "principals": [{"id": "usr_maya", "level": "owner"}]}}
+    roles = {"team_lending": "builder"}
+    async with _signed_in(engine, tenant, "maya@harborpine.example", "team_lending", roles) as maya:
+        kb = data(await maya.post("/v1/knowledge-bases", json=OWNED_BY_MAYA), 201)
+        # The control: the whole team is still a list a base may be given.
+        whole_team = await maya.patch(f"/v1/knowledge-bases/{kb['id']}", json={"access": {"members": {"mode": "all"}}})
+        assert whole_team.status_code == 200, whole_team.text
+        limited = {"name": "Payroll review", "owner": "maya@harborpine.example", "access": named}
+        made = await maya.post("/v1/knowledge-bases", json=limited)
+        changed = await maya.patch(f"/v1/knowledge-bases/{kb['id']}", json={"access": named})
+        names = [b["name"] for b in data(await maya.get("/v1/knowledge-bases"))["data"]]
+    async with _signed_in(engine, tenant, "lee@harborpine.example", "team_lending", roles) as lee:
+        teammate = await lee.get(f"/v1/knowledge-bases/{kb['id']}")
+    assert (made.status_code, changed.status_code) == (400, 400), (made.text, changed.text)
+    assert ("Payroll review" in names, teammate.status_code) == (False, 200), (names, teammate.text)

@@ -830,3 +830,19 @@ async def test_a_repeat_with_another_owner_is_refused_and_the_same_owner_answers
     assert (same.status_code, same.json()["data"]["ownerUserId"]) == (200, mate), same.text
     other = await signin.public.post(PROJECTS, json={**body, "ownerUserId": None}, headers=signin.admin)
     assert (other.status_code, other.json()["error"]["code"]) == (409, "already_created"), other.text
+
+
+async def test_a_new_projects_base_is_open_to_its_team_and_contributors_are_not_accepted(
+    edge: Edge, signin: SignInRig
+) -> None:
+    made = await signin.public.post(PROJECTS, json=_body("Vendor review"), headers=signin.admin)
+    assert made.status_code == 201, made.text
+    base = edge.kb.bases[made.json()["data"]["kbId"]]
+    # A base made with no people list is open to its team, so no list and the whole team read the same.
+    access: dict[str, Any] = base.get("access") or {}
+    members: dict[str, Any] = access.get("members") or {}
+    mode = members.get("mode", "all")
+    mate = await _teammate(signin, f"risk-helper@{signin.zone}")
+    asked = _body("Claims triage", contributors=[{"userId": mate, "level": "viewer"}])
+    refused = await signin.public.post(PROJECTS, json=asked, headers=signin.admin)
+    assert (mode, refused.status_code, len(edge.kb.bases)) == ("all", 400, 1), (base, refused.text)

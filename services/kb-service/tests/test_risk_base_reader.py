@@ -1,10 +1,7 @@
-"""The AI Risk reviewer's read of a risk project's knowledge base, by failure mode: a holder of AI Risk manage who is
-not listed refused a base made for a risk project, or let into a named base that is not one, or let change what they
-read; the base list showing a risk reviewer another named base, or hiding a risk base from them; a base marked `app:
-"risk"` made by someone without AI Risk manage, or its mark changed by a PATCH; and a base's detail naming the wrong
-reason a person reached it (`reachedAs`: risk_reviewer, listed, owner, creator, team or service). `app` is set at
-create only. Tokens are minted and verified as platform-service's are; a person holding AI Risk manage carries it in
-a custom role's cells, as the token of a risk lead does."""
+"""A risk project's knowledge base, by failure mode: a base marked `app: "risk"` made by someone without AI Risk
+manage, or its mark changed by a PATCH. `app` is set at create only. Tokens are minted and verified as
+platform-service's are; a person holding AI Risk manage carries it in a custom role's cells, as the token of a risk
+lead does."""
 
 from __future__ import annotations
 
@@ -63,43 +60,11 @@ def _as(engine: AsyncEngine, tenant: str, name: str, *, risk: bool = False, role
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb", headers=headers)
 
 
-def _named(*people: tuple[str, str]) -> dict[str, Any]:
-    return {"members": {"mode": "named", "principals": [{"id": f"usr_{n}", "level": lv} for n, lv in people]}}
-
-
 async def _make(client: httpx.AsyncClient, name: str, *, app: str | None = None, **more: Any) -> str:
     body: dict[str, Any] = {"name": name, "owner": f"james@{DOMAIN}", **more}
     if app is not None:
         body["app"] = app
     return data(await client.post("/v1/knowledge-bases", json=body), 201)["id"]
-
-
-async def test_a_risk_manager_not_listed_reads_a_risk_base_only_and_changes_nothing(
-    engine: AsyncEngine, tenant: str
-) -> None:
-    async with _as(engine, tenant, "james", risk=True) as james:
-        risk_base = await _make(james, "Vendor review", app="risk", access=_named(("james", "editor")))
-        plain = await _make(james, "Payroll review", access=_named(("james", "editor")))
-    async with _as(engine, tenant, "leo", risk=True, role="viewer") as leo:
-        assert (await leo.get(f"/v1/knowledge-bases/{risk_base}")).status_code == 200
-        edit = await leo.patch(f"/v1/knowledge-bases/{risk_base}", json={"description": "Changed"})
-        assert (edit.status_code, edit.json()["error"]["code"]) == (403, "not_shared"), edit.text
-        other = await leo.get(f"/v1/knowledge-bases/{plain}")
-        assert (other.status_code, other.json()["error"]["code"]) == (403, "not_shared"), other.text
-
-
-async def test_the_base_list_shows_a_risk_manager_the_risk_bases_and_no_other_named_base(
-    engine: AsyncEngine, tenant: str
-) -> None:
-    async with _as(engine, tenant, "james", risk=True) as james:
-        risk_base = await _make(james, "Vendor review", app="risk", access=_named(("james", "editor")))
-        plain = await _make(james, "Payroll review", access=_named(("james", "editor")))
-    async with _as(engine, tenant, "leo", risk=True, role="viewer") as leo:
-        listed = {r["id"] for r in data(await leo.get("/v1/knowledge-bases"))["data"]}
-    async with _as(engine, tenant, "ravi") as ravi:
-        theirs = {r["id"] for r in data(await ravi.get("/v1/knowledge-bases"))["data"]}
-    assert (risk_base in listed, plain in listed) == (True, False), listed
-    assert (risk_base in theirs, plain in theirs) == (False, False), theirs
 
 
 async def test_a_base_marked_risk_needs_ai_risk_manage_and_a_patch_never_changes_the_mark(
@@ -115,26 +80,3 @@ async def test_a_base_marked_risk_needs_ai_risk_manage_and_a_patch_never_changes
         await james.patch(f"/v1/knowledge-bases/{plain}", json={"app": "risk"})
         marks = [data(await james.get(f"/v1/knowledge-bases/{k}")).get("app") for k in (risk_base, plain)]
     assert marks == ["risk", None], marks
-
-
-async def test_a_base_detail_names_how_the_caller_reached_it(engine: AsyncEngine, tenant: str) -> None:
-    async with _as(engine, tenant, "james", risk=True) as james:
-        # Named, with James not on the list: he reaches it as its creator; Nadia as listed; Maya as the owner.
-        named = await _make(
-            james, "Vendor review", app="risk", access=_named(("nadia", "viewer")), owner=f"maya@{DOMAIN}"
-        )
-        open_base = await _make(james, "Branch manual")
-
-        async def reached(client: httpx.AsyncClient, kb_id: str) -> str:
-            return data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["reachedAs"]
-
-        creator = await reached(james, named)
-    async with _as(engine, tenant, "nadia") as nadia:
-        listed = await reached(nadia, named)
-    async with _as(engine, tenant, "maya") as maya:
-        owner = await reached(maya, named)
-    async with _as(engine, tenant, "leo", risk=True, role="viewer") as leo:
-        reviewer = await reached(leo, named)
-    async with _as(engine, tenant, "ravi") as ravi:
-        team = await reached(ravi, open_base)
-    assert [creator, listed, owner, reviewer, team] == ["creator", "listed", "owner", "risk_reviewer", "team"]
