@@ -31,6 +31,7 @@ import {
   UsedInCard,
 } from '@/components/agents/agent-settings';
 import { AgentBriefEditor, legacyBrief, MoveIntoBrief } from '@/components/agents/agent-brief-editor';
+import { AgentGovernanceLine } from '@/components/agents/agent-governance';
 import { AgentModelButton } from '@/components/agents/agent-model-dialog';
 import { AgentModelLimitsSection } from '@/components/agents/agent-model-limits-section';
 import { AgentCompareView } from '@/components/agents/test-compare';
@@ -62,6 +63,7 @@ import { DraftBriefDialog } from '@/components/agents/draft-brief-dialog';
 
 import { useInstructionsAssist } from './instructions-assist';
 import { useAgentAutosave } from './use-agent-autosave';
+import { GovernanceSheet } from './governance-sheet';
 import { WidgetEmbeds } from '@/components/deployments/widget-embed';
 import { PageLayout } from '@/components/page-layout';
 import { PhoneIconTip, PhoneLabel } from '@/components/shared/phone-icon-tip';
@@ -187,6 +189,13 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const me = useWorkspaceIdentity()?.user.email;
   const [publishOpen, setPublishOpen] = React.useState(false);
   const [deployOpen, setDeployOpen] = React.useState(false);
+  const [governanceOpen, setGovernanceOpen] = React.useState(false);
+  // The control that opened the owner sheet, which takes focus back when it closes.
+  const governanceOpener = React.useRef<HTMLElement | null>(null);
+  const editGovernance = () => {
+    governanceOpener.current = document.activeElement as HTMLElement | null;
+    setGovernanceOpen(true);
+  };
   const widgetScriptUrl = useWidgetScriptUrl();
   const embeds = useWidgetDeployments(agent.id);
   // The newest version's state decides the header: a draft offers Request publish, one in review links to it.
@@ -416,6 +425,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
             <span className="text-xs text-muted-foreground">
               {teamName} · used in {agent.usedIn.length} workflow{agent.usedIn.length === 1 ? '' : 's'} · updated {relativeTime(agent.updatedAt)}
             </span>
+            <AgentGovernanceLine governance={agent.governance} agentName={agent.name} canEdit={canBuild} onEdit={editGovernance} />
           </>
         }
         tabs={
@@ -748,11 +758,16 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
             publishedVersion={agent.publishedVersion}
             owner={teamName}
             onOpenEvals={() => setTab('evals')}
+            onSetOwner={editGovernance}
             isPending={requestPublish.isPending}
             onSubmit={async (note) => {
               const r = await requestPublish.mutateAsync({ version: agent.version, note });
               announcePublish({ name: agent.name, version: agent.version, live: r.status === 'approved', liveNote: 'New conversations use it.', decidedBy: `Another publisher in ${teamName}`, reviewId: r.id, openReview: (id) => router.push(`/work/tasks?review=${id}`) });
             }}
+          />
+          <GovernanceSheet agent={agent} teamName={teamName} open={governanceOpen} onOpenChange={setGovernanceOpen}
+            // Set owner's row is gone once an owner is set; the publish dialog under the sheet then takes its note.
+            onClosedFocus={() => (governanceOpener.current?.isConnected ? governanceOpener.current : document.getElementById('publish-note'))?.focus()}
           />
           {assist.dialogs}
           <DraftBriefDialog agentId={agent.id} brief={brief} onBrief={setBriefEdit} open={draftOpen} onOpenChange={setDraftOpen} />

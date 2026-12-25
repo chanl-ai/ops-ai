@@ -1,6 +1,7 @@
 {
   "labels": {
     "src/app/_shell/app-shell.tsx": 2,
+    "src/app/build/agents/[id]/_parts/governance-sheet.tsx": 1,
     "src/app/build/agents/[id]/_parts/instructions-assist.tsx": 1,
     "src/app/build/guardrails/[id]/page.tsx": 2,
     "src/app/build/runs/batches/[id]/page.tsx": 2,

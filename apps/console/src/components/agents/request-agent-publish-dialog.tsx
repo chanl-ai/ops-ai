@@ -1,8 +1,10 @@
 'use client';
 
 import * as React from 'react';
+import { UserRound } from 'lucide-react';
 
 import { EvalSteps, isEvalProblem } from '@/components/agents/eval-problems';
+import { setsOwner } from '@/components/agents/owner-problems';
 import { PublishDialog, type BlockerRow } from '@/components/shared/publish-dialog';
 import { Button } from '@/components/ui/button';
 import { useAgentPublishCheck, useAgentPublishPreview } from '@/hooks/queries';
@@ -45,6 +47,7 @@ export function RequestAgentPublishDialog({
   onGoTo,
   onAddBack,
   onOpenEvals,
+  onSetOwner,
   adding,
 }: {
   open: boolean;
@@ -60,15 +63,18 @@ export function RequestAgentPublishDialog({
   onAddBack: (ref: Ref) => void;
   /** Closes the dialog and shows the agent's Evals tab. */
   onOpenEvals: () => void;
+  /** Opens the owner sheet over the dialog, which stays open so the note typed is kept. */
+  onSetOwner: () => void;
   adding?: boolean;
 }) {
   const preview = useAgentPublishPreview(agentId, version, open);
   const check = useAgentPublishCheck(agentId, version, open);
   // A publish the service refuses (422 `cannot_publish`) shows its own list here, the same one the check returns.
   const [refused, setRefused] = React.useState<PublishBlocker[] | null>(null);
+  // A check read again (the owner was set over the dialog) replaces what a refused publish listed.
   React.useEffect(() => {
-    if (open) setRefused(null);
-  }, [open]);
+    setRefused(null);
+  }, [open, check.dataUpdatedAt]);
   const problems = refused ?? check.data?.problems ?? [];
   const blockers: BlockerRow[] = refused ? refused.map(blockerOf) : (check.data?.blockers ?? []);
   const blocked = refused ? true : check.data ? !check.data.canRequest : false;
@@ -90,9 +96,15 @@ export function RequestAgentPublishDialog({
             : `Workflows keep pinning v${publishedVersion} until this is approved and they are republished.`
       }
       blockers={blockers}
-      where={(b) => (b.field ? (HEADING[b.field] ?? b.field) : null)}
+      where={(b) => (setsOwner(b.code) ? 'Owner' : b.field ? (HEADING[b.field] ?? b.field) : null)}
       onJump={(b) => b.field && (onOpenChange(false), onGoTo(b.field))}
       rowAction={(b, i) => {
+        if (setsOwner(b.code))
+          return (
+            <Button type="button" variant="outline" onClick={onSetOwner}>
+              <UserRound className="size-4" /> Set owner
+            </Button>
+          );
         const evalProblem = problems.find((q) => q.kind === b.code && isEvalProblem(q));
         if (evalProblem)
           return (

@@ -9,6 +9,7 @@ import type { OpsAI } from '@chanl-ai/ops-ai';
 import type { ToolRowFilters } from '@/lib/types/tool-directory';
 import type {
   Agent,
+  AgentGovernanceChange,
   AgentPatch,
   GatePolicyInput,
   ReviewDecisionInput,
@@ -134,6 +135,21 @@ function useWrite<A, R>(fn: (a: A) => Promise<R>, roots: string[]) {
 /** Saves fields on the agent's draft, made on `base`: the agent as the page last read it. */
 export const useUpdateAgent = (id: string) =>
   useWrite(({ base, ...fields }: AgentPatch & { base: Agent }) => api.agents.update(id, { ...fields, ...baseOf(base) }), ['agents', 'agent', 'tools', 'kbs']);
+/**
+ * Changes who answers for the agent or its declared data class, on its own route: never part of the draft the page
+ * saves. Reads the agent and its publish check again.
+ */
+export function useSetAgentGovernance(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (change: AgentGovernanceChange) => api.agents.setGovernance(id, change),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: teamKey(qk.agent(id)), exact: true }),
+        qc.invalidateQueries({ queryKey: [...qk.agent(id), 'publish-check'] }),
+      ]),
+  });
+}
 /**
  * The one way the console changes an agent's tool list or knowledge list outside an @ insert: the stored agent is
  * read, `change` is made on it and saved naming the copy it was read from, so a change made from a list the page

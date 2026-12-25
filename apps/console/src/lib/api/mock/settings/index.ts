@@ -112,7 +112,9 @@ export function createSettingsMock({ log, me }: { log: AuditLog; me: string }): 
           const team = scoped(members).filter((m) => m.status === 'active');
           const q = search?.trim().toLowerCase();
           const hit = ids?.length ? team.filter((m) => ids.some((i) => i.toLowerCase() === m.email.toLowerCase())) : q ? team.filter((m) => `${m.name} ${m.email}`.toLowerCase().includes(q)) : team;
-          return { data: hit.map((m) => ({ id: m.email, label: m.name, hint: m.email })), nextCursor: null };
+          // One person in two teams is one choice, as the service lists them in the acting team only.
+          const people = new Map(hit.map((m) => [m.email, { id: m.email, label: m.name, hint: m.email }]));
+          return { data: [...people.values()], nextCursor: null };
         }),
       setRole: (ids, role) =>
         respond(() =>

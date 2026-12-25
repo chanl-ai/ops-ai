@@ -133,7 +133,14 @@ function PolicyCard({ policy, cells, sample, teamId }: { policy: WorkspacePolicy
           )}
         </div>
       ) : (
-        <ChoiceCards name={policy.key} label={titleOf(policy)} choices={kind === 'floor' ? FLOOR : SWITCH} value={draft} onChange={setDraft} />
+        <div className="flex flex-col gap-2">
+          <ChoiceCards name={policy.key} label={titleOf(policy)} choices={kind === 'floor' ? FLOOR : SWITCH} value={draft} onChange={setDraft} />
+          {teamSwitch && policy.onNote && draft === 'true' && (
+            <p className="text-xs text-muted-foreground" data-testid={`policy-${policy.key}-note`}>
+              {policy.onNote}
+            </p>
+          )}
+        </div>
       )}
     </SettingCard>
   );
