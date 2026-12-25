@@ -329,6 +329,10 @@ async def test_a_team_saving_under_a_deleted_workflows_id_neither_reads_nor_deci
     for view in ("open", "resolved"):
         listed = _data(await c.get("/reviews", params={"view": view, "page": 1, "pageSize": 50}, headers=ADMIN_B))
         assert request_id not in {r["id"] for r in listed["data"]}, f"listed for team B under {view}"
+    page = {"page": 1, "pageSize": 50}
+    rows = _data(await c.get("/v1/workflows", params=page, headers=BUILDER_B))["data"]
+    asked = {row["id"]: row.get("pendingPublish") for row in rows}
+    assert asked == {wid: None}, f"team B's Workflows list shows team A's request on its own workflow: {asked}"
     answers: list[int] = []
     for decision in ("approved", "rejected"):
         body = {"decision": decision, "reason": "Ours now"}
@@ -369,6 +373,45 @@ async def test_another_teams_admin_neither_opens_lists_nor_decides_the_request_o
     assert mine.json()["data"]["status"] == "withdrawn", f"{after} {mine.json()['data']['status']}"
 
 
+async def test_the_approved_request_of_a_deleted_workflow_no_team_owns_still_opens_and_reads_approved(
+    reviewed: tuple[AsyncClient, Any],
+) -> None:
+    """A workflow no team owns is one every team sees, as a seeded one is; the test takes the team off a workflow it
+    made, since no route makes one without a team."""
+    c, rt = reviewed
+    wid = f"wf_{uuid4().hex[:8]}"
+    path = f"/v1/workflows/definitions/{wid}"
+    _data(await c.post("/v1/workflows/definitions", json={"definition": definition(wid)}, headers=BUILDER_A), 201)
+    t = engine_definitions
+    with tenant_scope(TENANT):
+        async with AgentRegistry(rt.db).tx() as conn:
+            moved = await conn.execute(t.update().where(t.c.workflow_id == wid).values(team_id=None))
+        assert moved.rowcount == 1, "the workflow's team was not taken off"
+    asked = _data(await c.post(f"{path}/publish-requests", json={}, headers=BUILDER_A), 201)
+    assert _data(await decide(c, asked["id"], "approved"))["status"] == "approved"
+    await deleted(c, path)
+    after = await request_of(c, asked["id"])
+    assert after.status_code == 200, f"the approved request of the deleted workflow no longer opens: {after.text}"
+    assert after.json()["data"]["status"] == "approved", after.text
+
+
+async def test_a_stored_request_of_an_unknown_kind_does_not_stop_the_reviews_list(
+    reviewed: tuple[AsyncClient, Any],
+) -> None:
+    c, rt = reviewed
+    _, request_id = await workflow_waiting(c)
+    p = publish_requests
+    with tenant_scope(TENANT):
+        async with AgentRegistry(rt.db).tx() as conn:
+            mine = (await conn.execute(sa.select(p).where(p.c.id == request_id))).mappings().one()
+            # A request as a later or earlier release of the service stored it: a kind this one has no reader for.
+            other = {**mine, "id": "ZZP-1001", "kind": "retired_kind", "subject_id": "nothing", "team_id": ""}
+            await conn.execute(p.insert().values(**other))
+    listed = await c.get("/reviews", params={"view": "open", "page": 1, "pageSize": 50}, headers=ADMIN_A)
+    assert listed.status_code == 200, f"the Reviews list answered {listed.status_code}: {listed.text[:300]}"
+    assert request_id in {r["id"] for r in listed.json()["data"]["data"]}, "the team's own request is not listed"
+
+
 # The sessions of this database now waiting on a lock another session holds.
 LOCK_WAITS = {
     "postgresql": "select count(*) from pg_stat_activity "
@@ -382,13 +425,18 @@ DONE_S = 30
 
 async def queued(engine: AsyncEngine, at_least: int, *, or_done: asyncio.Task[Any] | None = None) -> bool:
     """Whether, within QUEUED_S, the database reports that many sessions waiting on a lock, or `or_done` finishes."""
-    query = sa.text(LOCK_WAITS[engine.dialect.name])
-    async with engine.connect() as conn:
-        for _ in range(QUEUED_S * 50):
-            if (or_done is not None and or_done.done()) or int((await conn.execute(query)).scalar() or 0) >= at_least:
-                return True
-            await asyncio.sleep(0.02)
+    for _ in range(QUEUED_S * 50):
+        if (or_done is not None and or_done.done()) or await lock_waits(engine) >= at_least:
+            return True
+        await asyncio.sleep(0.02)
     return False
+
+
+async def lock_waits(engine: AsyncEngine) -> int:
+    """One look on a connection of its own: PostgreSQL keeps a transaction's first reading of pg_stat_activity, so a
+    second look in the same one never sees a session that started waiting after it."""
+    async with engine.connect() as conn:
+        return int((await conn.execute(sa.text(LOCK_WAITS[engine.dialect.name]))).scalar() or 0)
 
 
 @pytest.mark.parametrize("first", ["approve", "delete"])
