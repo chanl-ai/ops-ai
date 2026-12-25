@@ -357,3 +357,93 @@ async def test_send_all_leaves_a_later_pass_taking_one_batch(setup: tuple[AsyncE
         await emit(engine, table, f"later{n}")
     assert await relay.once() == 10, "a pass after send_all took more than the relay's batch"
     assert len(await unsent(engine, table)) == 5
+
+
+class CountedRelay(Relay):
+    """A relay that notes, for each pass, the most events it could take and how many it delivered."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.passes: list[tuple[int, int]] = []
+
+    async def once(self) -> int:
+        limit = self.batch
+        delivered = await super().once()
+        self.passes.append((limit, delivered))
+        return delivered
+
+
+async def test_send_all_delivers_more_events_than_one_batch_in_passes_no_larger_than_the_batch(
+    setup: tuple[AsyncEngine, sa.Table],
+) -> None:
+    """A pass marks the events it took in one statement, and a database takes only so many values in one: an outbox
+    larger than that is handed off a batch at a time, to the last event."""
+    engine, table = setup
+    receiver = Receiver()
+    receiver.up = True
+    relay = CountedRelay(engine, table, receiver, clock=lambda: 100.0)
+    for n in range(25):
+        await emit(engine, table, f"k{n}", now=1.0 + n / 100)
+
+    assert await store_testing.send_all(relay, batch=10) == 25
+    keys = [e["body"]["key"] for e in receiver.got]
+    assert sorted(keys) == sorted(f"k{n}" for n in range(25)) and len(keys) == len(set(keys)), keys
+    assert await unsent(engine, table) == []
+    assert {limit for limit, _ in relay.passes} == {10}, f"a pass took more than the batch asked for: {relay.passes}"
+    assert len(relay.passes) >= 3 and sum(n for _, n in relay.passes) == 25, relay.passes
+
+
+async def test_send_all_in_batches_goes_on_past_a_whole_batch_that_fails_and_tries_each_failure_once(
+    setup: tuple[AsyncEngine, sa.Table],
+) -> None:
+    """Whether to go on is read from the events still due, never from what the last pass delivered: the oldest batch
+    can all fail while the events behind it are deliverable."""
+    engine, table = setup
+    got: list[str] = []
+
+    async def send(event: dict[str, Any]) -> None:
+        if event["tenantId"] == "globex":
+            raise ConnectionError("globex's receiver is down")
+        got.append(event["body"]["key"])
+
+    relay = Relay(engine, table, send, clock=lambda: 100.0)
+    for n in range(10):
+        await emit(engine, table, f"theirs{n}", now=1.0 + n / 100, tenant="globex")
+    for n in range(5):
+        await emit(engine, table, f"ours{n}", now=50.0 + n / 100)
+
+    assert await store_testing.send_all(relay, batch=10) == 5
+    assert sorted(got) == [f"ours{n}" for n in range(5)], got
+    async with engine.connect() as c:
+        failed = (await c.execute(sa.select(table).where(table.c.tenant_id == "globex"))).mappings().all()
+    assert len(failed) == 10
+    assert {(r["attempts"], r["sent_at"]) for r in failed} == {(1, None)}, "a failed event was tried again at once"
+
+
+async def test_send_all_stops_with_an_error_when_a_pass_delivers_nothing_and_leaves_as_many_events_due(
+    setup: tuple[AsyncEngine, sa.Table],
+) -> None:
+    """An event that fails and is due again by the next reading of the clock would be tried round and round: the
+    hand-off says so after one fruitless pass, before the events become dead letters."""
+    engine, table = setup
+    readings = [0.0]
+
+    def clock() -> float:
+        # Every reading is later than any backoff a failure sets, so a failed event is always due again.
+        readings[0] += 10_000.0
+        return readings[0]
+
+    async def send(event: dict[str, Any]) -> None:
+        raise ConnectionError("agents-service is down")
+
+    relay = Relay(engine, table, send, clock=clock)
+    for n in range(3):
+        await emit(engine, table, f"k{n}", now=1.0 + n / 100)
+
+    with pytest.raises(RuntimeError, match="still due"):
+        await asyncio.wait_for(store_testing.send_all(relay, batch=10), timeout=20)
+    async with engine.connect() as c:
+        rows = (await c.execute(sa.select(table))).mappings().all()
+    assert len(rows) == 3 and MAX_ATTEMPTS > 1
+    assert {(r["attempts"], r["sent_at"]) for r in rows} == {(1, None)}, "the events were tried again before the error"
+    assert all(r["next_at"] is not None for r in rows), "an event became a dead letter instead of staying due"

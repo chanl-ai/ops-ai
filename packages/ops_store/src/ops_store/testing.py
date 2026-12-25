@@ -89,11 +89,11 @@ async def _row(client: HealthClient, key: str) -> dict[str, Any]:
 EVERY_EVENT = 2**31 - 1
 
 
-async def send_all(relay: Relay) -> int:
+async def send_all(relay: Relay, *, batch: int = EVERY_EVENT) -> int:
     """Tries every due event of the outbox once, however many there are; returns how many were delivered. A test hands
     its events off with this, never with one `once()`: that takes the oldest batch of the whole outbox, and the tests
     that ran earlier in the same database leave theirs in it, so the test would pass alone and fail behind them."""
-    batch, relay.batch = relay.batch, EVERY_EVENT
+    batch, relay.batch = relay.batch, batch
     try:
         return await relay.once()
     finally:
