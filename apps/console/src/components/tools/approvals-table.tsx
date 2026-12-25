@@ -10,7 +10,7 @@ import { relativeTime } from '@/lib/format';
 import type { ModuleApproval, ModuleOperation } from '@/lib/types/tool-modules';
 import { cn } from '@/lib/utils';
 
-import { offersRevoke, type Revoker } from './approval-actions';
+import { offersRevoke } from './approval-actions';
 import { ApprovalStatusBadge, ENV_LABEL, ExpiryText } from './module-meta';
 
 /** A request made before it ran as a workflow names its review (TAR-…); one since names its run's key. */
@@ -22,7 +22,7 @@ export function ApprovalsTable({
   approvals,
   operations,
   me,
-  revoker,
+  canRevoke,
   onDecide,
   onRevoke,
   busy,
@@ -31,7 +31,7 @@ export function ApprovalsTable({
   operations: ModuleOperation[];
   /** The signed-in person's name and email; a request records whichever its service saw. */
   me: string[];
-  revoker: Revoker;
+  canRevoke: boolean | undefined;
   onDecide: (a: ModuleApproval, decision: 'approved' | 'rejected') => void;
   onRevoke: (a: ModuleApproval) => void;
   busy: boolean;
@@ -111,7 +111,7 @@ export function ApprovalsTable({
                         </Button>
                       </>
                     ) : null}
-                    {offersRevoke(a, revoker) && (
+                    {offersRevoke(a, canRevoke) && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button size="icon" variant="ghost" className="size-8" aria-label={`Actions for ${a.workflowName}`}>

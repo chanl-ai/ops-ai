@@ -318,6 +318,7 @@ class ToolModuleDetail(ToolModule):
     # What the caller may do with it; absent on a response to a service.
     can_delete: bool | None = None
     can_publish: bool | None = None
+    can_revoke: bool | None = None
     # Only on a save made while a version waits for Security that applied its stricter approval and refused the rest.
     not_saved: NotSaved | None = None
 

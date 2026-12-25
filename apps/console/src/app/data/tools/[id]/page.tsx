@@ -40,7 +40,7 @@ import { TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useToolCall } from '@/hooks/governance-queries';
 import { useCurrentPerson } from '@/hooks/auth-queries';
-import { useCan, useCanBuild, useNavAllows } from '@/hooks/me-queries';
+import { useCanBuild, useNavAllows } from '@/hooks/me-queries';
 import {
   useAddOperation,
   useDecideModuleApproval,
@@ -59,7 +59,6 @@ import {
   useUpdateOperation,
 } from '@/hooks/tool-module-queries';
 import { useTabParam } from '@/hooks/use-tab-param';
-import { useTeam } from '@/hooks/use-team';
 import { plural, shortDate } from '@/lib/format';
 import { TOOL_CALL_LOG } from '@/lib/nav';
 import type { ModuleApproval, OperationPatch } from '@/lib/types/tool-modules';
@@ -80,8 +79,6 @@ export default function ModulePage() {
   const mayReadCalls = useNavAllows()(TOOL_CALL_LOG) === true;
   const tab: Tab = asked === 'activity' && !mayReadCalls ? 'operations' : asked;
   const teamCanBuild = useCanBuild('tools');
-  const decides = useCan('tools', 'decide');
-  const { teamId } = useTeam();
   const query = useToolModule(id);
   const activity = useModuleActivity(id, tab === 'activity');
   const me = useCurrentPerson().ids;
@@ -341,7 +338,7 @@ export default function ModulePage() {
                       approvals={m.approvals}
                       operations={m.operations}
                       me={me}
-                      revoker={{ decides, teamId, canEdit: m.canEdit }}
+                      canRevoke={m.canRevoke}
                       busy={decide.isPending || revoke.isPending}
                       onRevoke={setRevoking}
                       onDecide={(a, decision) => (decision === 'rejected' ? setRejecting(a) : setApproving(a))}

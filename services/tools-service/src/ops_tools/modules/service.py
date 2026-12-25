@@ -411,6 +411,7 @@ class Rights(TypedDict):
     canEdit: bool
     canDelete: bool
     canPublish: bool
+    canRevoke: bool
 
 
 class ModuleDetail(ModuleRow):
@@ -428,6 +429,7 @@ class ModuleDetail(ModuleRow):
     runContexts: list[RunContext]
     canDelete: NotRequired[bool]
     canPublish: NotRequired[bool]
+    canRevoke: NotRequired[bool]
     # Set only on a save during a review that applied its stricter approval and refused the rest.
     notSaved: NotRequired[NotSavedView]
 
@@ -1338,6 +1340,8 @@ class ModuleService:
             "canEdit": self._may(who, m, "edit"),
             "canDelete": self._may(who, m, "delete"),
             "canPublish": self._may(who, m, "publish"),
+            # Revoking a tool approval, open or granted (`revoke_approvals`).
+            "canRevoke": self._may(who, m, "decide"),
         }
 
     def _may(self, who: Caller, m: Aggregate, action: str) -> bool:
@@ -1393,11 +1397,8 @@ class ModuleService:
         }
         if who is not None:
             rights = self._rights(who, m)
-            detail["canEdit"], detail["canDelete"], detail["canPublish"] = (
-                rights["canEdit"],
-                rights["canDelete"],
-                rights["canPublish"],
-            )
+            detail["canEdit"], detail["canDelete"] = rights["canEdit"], rights["canDelete"]
+            detail["canPublish"], detail["canRevoke"] = rights["canPublish"], rights["canRevoke"]
         return detail
 
     async def _with_answers(

@@ -3,11 +3,11 @@ import { test } from 'node:test';
 
 import { offersRevoke } from './approval-actions.ts';
 
-// Revoking takes Approvals decide on tools in the team that owns the module; an approver decides without editing.
-test('an open request offers Revoke to the people who may revoke, and to no one else', () => {
-  const open = { status: 'requested' as const, deciderTeam: 'team_ops' };
-  const approver = { decides: true, teamId: 'team_ops', canEdit: false };
-  assert.equal(offersRevoke(open, approver), true, 'an approver of the deciding team');
-  assert.equal(offersRevoke(open, { ...approver, decides: false, canEdit: true }), false, 'no decide right');
-  assert.equal(offersRevoke(open, { ...approver, teamId: 'team_lending' }), false, 'another team');
+// The module's detail says whether the person may revoke (canRevoke), by the check the route runs.
+test('open and granted requests offer Revoke to the people who may revoke, and to no one else', () => {
+  assert.deepEqual(
+    (['requested', 'approved'] as const).map((status) => [offersRevoke({ status }, true), offersRevoke({ status }, false), offersRevoke({ status }, undefined)]),
+    [[true, false, false], [true, false, false]],
+  );
+  assert.equal(offersRevoke({ status: 'rejected' }, true), false, 'a closed request has nothing to revoke');
 });

@@ -201,11 +201,25 @@ def owns(source: str, name: str) -> bool:
     return name.startswith(EVENT_OWNERS.get(source, ()))
 
 
+# Never started as the actor they name: a request for a tool is decided in the deciding team, where the asker may be no
+# member, so no token is made for them there. A tools-service of an earlier release still names them.
+NO_ONES_RUN = frozenset({("tools", "tool_access.requested")})
+
+
 def starter(source: str, name: str, actor: str | None) -> tuple[str, str | None]:
     """A run's (created_by, started_via). An event that is someone's request starts their run: created_by is their
-    email, so who may decide or cancel it reads them, and started_via names the event. Otherwise the event itself."""
+    email, so who may decide or cancel it reads them, and started_via names the event. Otherwise, and for NO_ONES_RUN,
+    the event itself."""
     event = f"event:{source}/{name}"
-    return (actor, event) if actor else (event, None)
+    return (actor, event) if actor and (source, name) not in NO_ONES_RUN else (event, None)
+
+
+def run_input(source: str, name: str, actor: str | None, payload: Json) -> Json:
+    """What the event's run is given. A NO_ONES_RUN request still names its asker, so the review step refuses them as
+    decider when the payload did not say who they are."""
+    if actor and (source, name) in NO_ONES_RUN:
+        return {"requestedByEmail": actor, **cast(dict[str, Json], payload)}
+    return payload
 
 
 async def emit(
@@ -341,7 +355,7 @@ async def _deliver(
                 stored,
                 team_id=str(event.team_id),
                 mode="live",
-                input=cast(Json, event.payload),
+                input=run_input(str(event.source), name, event.actor, cast(Json, event.payload)),
                 run_key=run_key if n == 1 else f"{run_key}:{n}",
                 created_by=created_by,
                 started_via=via,
