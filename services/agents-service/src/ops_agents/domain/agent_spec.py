@@ -23,6 +23,7 @@ from pydantic import Field, ValidationError, model_validator
 from ops_agent_kernel.layout import LayoutError, check_schema
 from ops_agent_kernel.prompt_writer import DEFAULT_HEADINGS, Brief, BriefSection, Heading, head, section_problem
 from ops_agents.domain.evals import spec_case
+from ops_contracts.agent_settings import DOCUMENT_KEY, DOCUMENT_ONLY
 from ops_service_kit.http import In, Json, JsonList, JsonValue
 from ops_service_kit.ids import canonical_json
 from ops_service_kit.names import Name, Name80
@@ -34,8 +35,6 @@ SPEC_MAX_BYTES: Final = 262_144
 OUTPUT_SCHEMA_MAX_BYTES: Final = 32 * 1024
 # An agent's own per-turn cap on search_tools, present and load_skill; 0 is an agent that never discovers.
 DISCOVERY_CAP_MAX: Final = 20
-# The key of a stored version that holds the document as written and the per-field digests.
-DOCUMENT_KEY: Final = "specDocument"
 # What a version saved without a cap runs on (api/agent_registry.py PLATFORM_MODEL_CALLS).
 DEFAULT_STEPS: Final = 50
 
@@ -812,35 +811,6 @@ FIELDS: Final = (
     "output",
     "evals",
 )
-# Kept only in the document: today's version has no key for them.
-DOCUMENT_ONLY: Final = frozenset({"agents", "sandbox", "hooks", "output", "evals"})
-# What a version without the key reads as: a spec save writes each of these, a version saved before it may not. A
-# version from before `modelSettings` runs on the model's defaults, so saving it with `{}` is no change.
-ABSENT_AS: Final[Mapping[str, JsonValue]] = {
-    "modelSettings": {},
-    "skillPins": [],
-    "guardrailPins": [],
-    "widgetPins": [],
-    "skillMenu": "team",
-    "allTeamKnowledgeBases": False,
-    "patterns": {"thinking": "default", "parallelReads": True},
-}
-# The parts of the document's loop the stored caps and patterns hold.
-_LOOP_STORED: Final = frozenset({"maxSteps", "maxToolCalls", "parallelReads"})
-
-
-def settings_of(stored: Mapping[str, JsonValue]) -> Json:
-    """Every setting a stored version holds, for comparing two versions: each stored key as it is, so a new one is
-    compared without being named here, and what only the document holds as `specDocument.<field>`. The document itself
-    repeats the version's own keys, so it is left out, as are a key at the value its absence reads as and a seed's
-    fragments, which split its instructions."""
-    doc, _ = _doc(stored)
-    out: Json = {k: v for k, v in stored.items() if k not in (DOCUMENT_KEY, "fragments") and ABSENT_AS.get(k, ...) != v}
-    out |= {f"{DOCUMENT_KEY}.{k}": doc[k] for k in DOCUMENT_ONLY if k in doc}
-    loop = {k: v for k, v in cast(Json, doc.get("loop") or {}).items() if k not in _LOOP_STORED}
-    if loop and loop != {"kind": "auto"}:
-        out[f"{DOCUMENT_KEY}.loop"] = loop
-    return out
 
 
 def _digest(value: JsonValue) -> str:

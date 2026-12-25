@@ -21,10 +21,10 @@ from dataclasses import dataclass
 from typing import Literal, cast, get_args
 
 from ops_access import publish_mode
+from ops_contracts.agent_settings import settings_of
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.logging import get_logger
 
-from ..domain.agent_spec import settings_of
 from ..store.tenancy import NoTenantError
 from .deps import Runtime
 from .platform_policies import PolicyUnread
