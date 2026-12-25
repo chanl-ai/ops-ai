@@ -4,14 +4,13 @@ import Link from 'next/link';
 
 import type { PublishBlocker } from '@/lib/types/references';
 
-const OWNER_KINDS: ReadonlySet<string> = new Set(['owner_missing', 'owner_left', 'owner_setting_unread']);
-export const isOwnerProblem = (kind: string) => OWNER_KINDS.has(kind);
-/** A problem that setting an owner fixes; an unread setting has nothing to fix. */
+export const isOwnerProblem = (kind: string) => kind.startsWith('owner_');
+/** A problem that setting an owner fixes; any other owner problem, such as one the service could not read, has no action. */
 export const setsOwner = (kind: string) => kind === 'owner_missing' || kind === 'owner_left';
 
-/** What a reviewer does about an approval the owner rule refused: the builder sets an owner, or they try again. */
+/** What a reviewer does about an approval the owner rule refused: the builder sets an owner, or the service says why. */
 export function OwnerRefusal({ problems, agentId }: { problems: PublishBlocker[]; agentId?: string }) {
-  if (!problems.some((p) => setsOwner(p.kind))) return problems.length ? <p>The team’s owner setting could not be read just now; try approving again in a moment.</p> : null;
+  if (!problems.some((p) => setsOwner(p.kind))) return problems.map((p) => <p key={p.kind}>{p.message}</p>);
   return (
     <>
       <p>Ask the builder to set an owner, then approve again.</p>

@@ -67,7 +67,8 @@ export interface PublishBlocker {
     | 'eval_setting_unread'
     | 'owner_missing'
     | 'owner_left'
-    | 'owner_setting_unread';
+    | 'owner_setting_unread'
+    | 'owner_unread';
   /** An eval problem carries the gate's steps, worded by the service. */
   details?: { steps: import('./assurance').GateStep[] } | null;
   /** For a reference blocker, `<kind>:<id>`. */
