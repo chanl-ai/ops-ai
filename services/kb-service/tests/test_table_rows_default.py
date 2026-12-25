@@ -985,20 +985,24 @@ async def test_withdrawals_and_deletes_take_their_row_locks_in_key_order(engine:
         await store.reindex(tenant, item_id, {"chunk_count": len(first)}, _split(tenant, item_id, first))
 
     ran: dict[str, list[str]] = {}
+    together: dict[str, bool] = {}
 
-    def seen(_c: object, _cur: object, statement: str, parameters: Any, _x: object, many: bool) -> None:
+    def seen(_c: object, cursor: object, statement: str, parameters: Any, _x: object, many: bool) -> None:
         found = re.match(r"UPDATE (kb_chunks|kb_items)\b.*SET (withdrawn_at|title)", statement, re.DOTALL)
         if found and many:
             # Positional on both drivers: one sequence of values for each set.
             ran[found[1]] = [next(str(v) for v in each if str(v).startswith(("chk_", "item_"))) for each in parameters]
+            together[found[1]] = bool(getattr(cursor, "fast_executemany", False))
 
     handed = ["item_c", "item_a", "item_d", "item_b"]
-    event.listen(engine.sync_engine, "before_cursor_execute", seen)
+    # After the run, when the cursor shows how the driver sent it.
+    event.listen(engine.sync_engine, "after_cursor_execute", seen)
     try:
         with acting_as(DEV_TEAM):
             await store.reindex(tenant, item_id, {"chunk_count": 1}, _split(tenant, item_id, ["gains this"]))
             await store.remove_items(tenant, handed)
     finally:
-        event.remove(engine.sync_engine, "before_cursor_execute", seen)
+        event.remove(engine.sync_engine, "after_cursor_execute", seen)
+    assert together == dict.fromkeys(("kb_chunks", "kb_items"), engine.dialect.name == "mssql")
     assert len(ran["kb_chunks"]) == DROPPED
     assert ran == {"kb_chunks": sorted(ran["kb_chunks"]), "kb_items": sorted(handed)}

@@ -1,6 +1,6 @@
 {
   "date": "2026-12-25",
   "title": "Faster document pages, matching filters",
-  "description": "Document pages and deletes are faster for large sources, and search now reads before, after and one-of filters as those pages do.",
+  "description": "Document pages of large sources open faster. In search filters, one-of with no values finds nothing, and before/after sorts capitals first.",
   "tag": "fix"
 }
