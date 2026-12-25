@@ -238,14 +238,8 @@ jobs:
           # Only the checks run the chat loader in a browser; installing one took most of a test shard's time.
           browser: ${{ matrix.service == 'agents-service' && !startsWith(matrix.part, 'test') }}
           infra: "true"
-      # documents-service converts Word, HTML and RTF through pandoc and turns scans upright with Tesseract's
-      # orientation data; its tests fail rather than skip when CI lacks them (tests/test_vision_reader.py). It is a
-      # short suite (scripts/ci-plan.sh SHORT), so its tests run in the shared verify job alone.
-      - name: Install pandoc and Tesseract for documents-service
-        if: contains(matrix.service, 'documents-service') && matrix.part == 'verify'
-        run: |
-          scripts/retry-network.sh -l "apt update" -- sudo apt-get update -qq
-          scripts/retry-network.sh -t 180 -l "apt install" -- sudo apt-get install -y -qq --no-install-recommends pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd
+          # documents-service has one `verify` job of its own (scripts/ci-plan.sh), which runs its tests.
+          document_tools: ${{ contains(matrix.service, 'documents-service') && matrix.part == 'verify' }}
       - name: S3 test store
         # The S3 plugin's tests run against it and skip without it. A service container takes no command, and
         # SeaweedFS needs one, so make starts it.
