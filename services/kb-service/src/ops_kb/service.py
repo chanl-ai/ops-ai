@@ -166,6 +166,7 @@ from .store.knowledge import (
     UnitWrite,
     VersionWrite,
     base_health,
+    job_lease,
     jobs_for,
     next_run_id,
     run_status,
@@ -1860,8 +1861,7 @@ class KnowledgeService:
     async def take_lease(self, tenant: str, source_id: str) -> Lease | None:
         """The source's lease, renewed in the background until released; None when another run holds it."""
         held = HELD.get()
-        takes = None if held is None else f"job:{held[1].id}:"
-        owner = new_id("lease") if held is None else f"{takes}{held[1].generation}"
+        takes, owner = (None, new_id("lease")) if held is None else job_lease(held[1])
         if not await self.store.claim(tenant, source_id, owner=owner, seconds=LEASE.total_seconds(), takes=takes):
             return None
         return Lease(self.store, tenant, source_id, owner)
