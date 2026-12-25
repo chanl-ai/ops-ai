@@ -11,11 +11,14 @@ from typing import Any
 from ops_ai import OpsAI
 from ops_ai._transport import every_page
 
-from .common import client, emit, marked, parser, refuse, short, table, verb_options
+from .common import client, emit, marked, parser, refuse, short, table, values, verb_options
 
 PURPOSE = "knowledge_source"
 # The views of the changes list, as the Changes page's tabs name them; the first is what waits on review.
 CHANGE_VIEWS = ("open", "mine", "resolved", "all")
+# How a search's filters combine, and the operator of a filter given as KEY=VALUE.
+FILTER_MATCHES = ("all", "any")
+FILTER_IS = "is"
 
 
 def main(argv: list[str]) -> int:
@@ -88,6 +91,21 @@ def main(argv: list[str]) -> int:
     search = sub.add_parser("search", parents=common, help="ask a knowledge base, as its Playground tab does")
     search.add_argument("kb")
     search.add_argument("question")
+    search.add_argument("--collection", help="only passages of this collection")
+    search.add_argument(
+        "--filter",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="only passages whose document detail KEY is VALUE; repeat for several",
+    )
+    search.add_argument("--match", choices=FILTER_MATCHES, help="pass all the filters (the default) or any one of them")
+    search.add_argument(
+        "--keyword-floor", type=float, help="the least share of the question's words a passage holds, 0 to 1"
+    )
+    search.add_argument(
+        "--meaning-floor", type=float, help="the least a passage is like the question in meaning, 0 to 1"
+    )
     changes = sub.add_parser("changes", parents=common, help="knowledge changes waiting on review")
     changes.add_argument("--kb", help="only changes to this knowledge base's documents")
     changes.add_argument(
@@ -159,7 +177,7 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
             return emit(ns, kb.sources_sync(ns.target, {"full": ns.full}))
         return emit(ns, kb.knowledge_bases_refresh(ns.target))
     if ns.verb == "search":
-        answer = kb.knowledge_bases_query(ns.kb, {"question": ns.question})
+        answer = kb.knowledge_bases_query(ns.kb, {"question": ns.question, **_narrowed(ns)})
         return emit(ns, answer, text=_answer(answer))
     if ns.verb == "changes":
         rows = every_page(kb.changes_list, kb_id=ns.kb, view=ns.view)
@@ -204,6 +222,26 @@ def _add_source(ops: OpsAI, ns: argparse.Namespace) -> Any:
     if ns.access is not None:
         fields["access"] = ns.access
     return ops.knowledge.add_source(ns.name, ns.kb, type=ns.type or ("tool" if ns.plugin else "push"), **fields)
+
+
+def _narrowed(ns: argparse.Namespace) -> dict[str, Any]:
+    """What one search asks on top of the base's own settings, as the Playground sends it: only what was named. A
+    floor under the base's own changes nothing, since a question narrows a search and never widens it."""
+    out: dict[str, Any] = {}
+    if ns.collection:
+        out["collection"] = ns.collection
+    conditions = [
+        {"key": key, "op": FILTER_IS, "value": value} for pair in ns.filter for key, value in values([pair]).items()
+    ]
+    if ns.match and not conditions:
+        raise ValueError("--match chooses between filters: give at least one --filter KEY=VALUE")
+    if conditions:
+        out["filters"] = {"match": ns.match or FILTER_MATCHES[0], "conditions": conditions}
+    if ns.keyword_floor is not None:
+        out["threshold"] = ns.keyword_floor
+    if ns.meaning_floor is not None:
+        out["meaningThreshold"] = ns.meaning_floor
+    return out
 
 
 def _retrieval(ns: argparse.Namespace) -> dict[str, Any]:

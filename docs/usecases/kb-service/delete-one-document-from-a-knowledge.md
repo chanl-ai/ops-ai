@@ -31,6 +31,7 @@ source. It runs on the target stack's kb-service and calls no model.
 | S4 | The next sync does not read it back | api | 4, 5 | 4 |
 | S5 | A builder deletes one document with `opsai kb` and it leaves search | cli | 6-10 | 9 |
 | S6 | The plain `opsai kb search` view names each passage's piece number and place | cli | 11 | 11 |
+| S7 | A builder narrows one search with `opsai kb search` options | cli | 12, 13 | 12 |
 
 ## Preconditions
 
@@ -55,6 +56,8 @@ source. It runs on the target stack's kb-service and calls no model.
 | 9 | `opsai kb search` for the wire fee and `opsai kb documents` | No passage is Wire fees or holds its text; Card limits is still found and is the only document listed |
 | 10 | `opsai kb delete-document <id>` again with the same id | Exits non-zero with the service's answer for a missing document, not the command's usage text |
 | 11 | `opsai kb search` for the card limit, once with `--json` and once as the plain view | Each passage the JSON lists has a piece number from 1 and a place; the plain view prints `#<piece number> <place>` for each |
+| 12 | `opsai kb search` for "debit card overdraft", then again with `--keyword-floor 0.9`, with `--collection mortgages` and with `--filter region=north` | The plain search finds Card limits; each narrowed search returns no passage |
+| 13 | `opsai kb search` with `--filter region` | Exits non-zero and names the filter; nothing is searched |
 
 Step 2 runs on a local stack only: the staging role accounts all sit in one team, so it prints SKIP there. A website page staying gone until its tombstone is lifted are proved in
 `services/kb-service/tests/test_delete_document.py`; a use case acts in one team and the target has no test website.

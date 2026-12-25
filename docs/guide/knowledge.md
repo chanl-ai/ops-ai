@@ -35,6 +35,28 @@ console from the base's **Test** button under **Knowledge bases**.
 To let an agent use the base, open the agent, add the base under **Knowledge** and publish the agent. From then on, its
 answers cite the base.
 
+### Narrow one search
+
+A search can be kept to part of a base for one question, as the **Test** sheet's filters do:
+
+```bash
+opsai kb search <kb-id> "How much notice ends a lease?" --collection leases
+opsai kb search <kb-id> "Who covers the night shift?" --filter site=hull-depot --filter region=north --match any
+opsai kb search <kb-id> "What does a missed visit cost?" --keyword-floor 0.7 --meaning-floor 0.5
+```
+
+| Option | What it does |
+|---|---|
+| `--collection <name>` | Returns only passages from sources in that collection |
+| `--filter <key>=<value>` | Returns only passages whose document detail `key` is exactly `value`. Repeat it for several conditions |
+| `--match all` or `--match any` | With several filters, a passage must pass all of them (the default) or any one |
+| `--keyword-floor <0 to 1>` | Raises the keyword floor for this question |
+| `--meaning-floor <0 to 1>` | Raises the meaning floor for this question |
+
+These options only narrow. They apply on top of the base's own scope and filters, and a floor under the base's own
+changes nothing. A filter written without `=` is refused before anything is searched. The command has no option for
+the number of passages: the base's **Search** setting decides it.
+
 ## Keep answers current
 
 ```mermaid caption="How a knowledge base keeps answers current: sources are read and indexed, and an agent answers with a citation or says it has nothing"

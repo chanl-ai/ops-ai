@@ -1,10 +1,10 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
 """uc-986 a builder deletes one document from a knowledge base, cli layer: docs/usecases/kb-service/delete-one-document-
-from-a-knowledge.md, stories S5 and S6 (steps 6-11). A builder holds two payment pages in a push source, deletes one with
+from-a-knowledge.md, stories S5 to S7 (steps 6-13). A builder holds two payment pages in a push source, deletes one with
 `opsai kb delete-document`, and the base no longer finds it; the plain `opsai kb search` view prints each passage's piece
-number and place. Own kb-service with its files-service and documents-service, reading the address from a saved
-profile; no model is called."""
+number and place, and `--keyword-floor`, `--collection` and `--filter` each narrow a search. Own kb-service with its
+files-service and documents-service, reading the address from a saved profile; no model is called."""
 
 from __future__ import annotations
 
@@ -130,6 +130,27 @@ def main() -> None:
             and all((p.get("pieceNumber") or 0) >= 1 and p.get("location") for p in found_json)
             and all(want in plain for want in wants),
             {"wants": wants, "plain": plain[-400:], "stderr": stderr_tail(err3)},
+        )
+
+        # Narrowing, one option at a time against the same question, so each check can fail on its own option. The
+        # question shares two of its three words with Card limits: found at the base's floor, not at a higher one.
+        question = "debit card overdraft"
+        wide = passages(kb_id, question)
+        _, floored, _ = opsai("search", kb_id, question, "--keyword-floor", "0.9")
+        _, elsewhere, _ = opsai("search", kb_id, question, "--collection", "mortgages")
+        _, unmet, _ = opsai("search", kb_id, question, "--filter", "region=north")
+        check(
+            "12 a higher keyword floor, another collection and a filter no document meets each return no passage",
+            any(p.get("title") == "Card limits" for p in wide)
+            and all(isinstance(r, dict) and r.get("passages") == [] for r in (floored, elsewhere, unmet)),
+            {"wide": [p.get("title") for p in wide], "floored": floored, "elsewhere": elsewhere, "unmet": unmet},
+        )
+
+        code4, _, err4 = opsai("search", kb_id, question, "--filter", "region")
+        check(
+            "13 a filter with no value is refused by the command, naming it",
+            code4 != 0 and "region" in err4 and "name=value" in err4,
+            {"exit": code4, "stderr": stderr_tail(err4)},
         )
     finish()
 
