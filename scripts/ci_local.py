@@ -466,7 +466,7 @@ def main(argv: list[str]) -> int:
         # The last word of the table: a green run of a pick that could not place every test proves less than it shows.
         print(
             f"ci-local: not proof: the impacted pick has {unsure} unsure note(s) above; "
-            "the tests they count were not run"
+            "tests the change may affect were not run"
         )
     if args.out:
         everything = results + [carried(e) for e in earlier if e["label"] not in {r.job.label for r in results}]

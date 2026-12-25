@@ -11,26 +11,34 @@ The pick, by changed file:
   neither exists, the member's own tests. Tests that reach the module through the app cannot be told apart, so a
   member of at most WHOLE_MEMBER_MAX test files is picked whole; above that an `unsure` note counts the member's test
   files that were not picked;
-- any other file inside a Python member (migrations, seed, openapi.json): that member's whole tests folder;
+- any other file inside a Python member (migrations, seed, openapi.json): that member's whole tests folder, with an
+  `unsure` note, since a test of another folder can read it by a path it builds;
 - a script in scripts/: scripts/tests/test_<script>.py, the tests that import it, the tests of every script that
-  imports it (straight or through another script), and the tests that name its path;
+  imports it (straight or through another script), and the tests that name its path. A test that only names the
+  path does not place the script: with no test of its own and no importer it picks every Python test. A script that a
+  make file, a hook, a workflow, a shell gate or a package script runs prints an `unsure` note naming what runs it;
+- any file at all: the test files whose text holds its whole path, since they read it or run it;
 - a gate file (config/*.json, changelog/**/*.json, .gitignore, .githooks/*, or any file in scripts/ that is not Python,
   such as a shell or Node gate): every test in scripts/tests, the only pytest that drives them, plus an `unsure` note;
 - a deploy file: the scripts/tests files whose text names its path; when none does, every scripts/tests file plus an
   `unsure` note. Tests inside deploy/ are not picked yet. A pyproject.toml under deploy/ is shared like any other;
 - a console file: the .test.ts beside it, or the console's own tests when none sits beside it; packages/usecase-runner:
-  that package's own tests; apps/docs: its `build` script (`pnpm -C apps/docs build`), no Python test.
+  that package's own tests; apps/docs: its `test` and `build` scripts, no Python test; a console file that is not
+  a TypeScript source (build settings, the package file, a style sheet): the console's whole test glob.
 A change to the root uv.lock, pyproject.toml, Makefile or make/ can affect everything, so it is reported and left to the
 full check (`make test`); the other picks still run.
 - a file under docs/ or a Markdown file: the test files whose text names it (its path, or its last two path parts);
   prose and folder guides that no test names pick nothing; a docs file that is not prose and that no test names
-  prints an `unsure` note, and a member's own Markdown (a seed) picks that member's tests with one.
+  prints an `unsure` note, and a member's own Markdown (a seed) picks that member's tests with one. A Python file
+  under docs/ also picks the tests that import it by its file name, and stays `unsure`: a test can read it by a
+  bare name.
 - a console file: also the console tests that import it; the console's other tests are then counted in an `unsure`
   note, since one can still reach it through another module.
 The rule under all of it: when the pick cannot show that every test reaching a changed file is picked, it prints an
 `unsure` note with the count of test files not picked (a shared build file, a large member, the console, and the
 tests under deploy/ and sdk/python/tests, which this script never runs), and the run ends with a line saying it is
-not proof and how many test files were not run.
+not proof and how many test files were not run. The count is taken over every test file of the tree in any
+language (`every_test`), so a change that picks every Python test still counts the console, deploy and SDK tests.
 A path the pick cannot place (outside every package and service, a script with no test and no importer, a module
 nothing refers to) selects every Python test and prints an `unsure` note: never nothing.
 """
@@ -46,6 +54,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SKIPPED_DIRS = frozenset({".git", ".venv", "node_modules", ".next", "dist", ".data", ".logs", ".run"})
 BUILD_FILES = ("uv.lock", "pyproject.toml", "Makefile", "package.json", "pnpm-lock.yaml")
 
 
@@ -61,9 +70,8 @@ def needs_full(path: str) -> bool:
     return path.startswith(SHARED_PREFIXES) or Path(path).name == "pyproject.toml"
 
 
-def dependants(member: str, root: Path = ROOT) -> set[str]:
-    """Members whose src or tests import `member`'s top-level package, directly or through another member: a
-    service that uses a package only in its tests still breaks when the package changes."""
+def member_uses(root: Path = ROOT) -> dict[str, set[str]]:
+    """Each member with the members whose top-level packages its src or tests import."""
     tops: dict[str, str] = {}
     imports: dict[str, set[str]] = {}
     for top in ("packages", "services"):
@@ -75,7 +83,14 @@ def dependants(member: str, root: Path = ROOT) -> set[str]:
             code = [*src.rglob("*.py"), *(src.parent / "tests").rglob("*.py")]
             text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in code)
             imports[m] = set(re.findall(r"^\s*(?:from|import)\s+([A-Za-z_]\w*)", text, re.MULTILINE))
-    uses = {m: {tops[i] for i in names if i in tops and tops[i] != m} for m, names in imports.items()}
+    return {m: {tops[i] for i in names if i in tops and tops[i] != m} for m, names in imports.items()}
+
+
+def dependants(member: str, root: Path = ROOT, uses: dict[str, set[str]] | None = None) -> set[str]:
+    """Members whose src or tests import `member`'s top-level package, directly or through another member: a
+    service that uses a package only in its tests still breaks when the package changes. `uses` is `member_uses`
+    read once by a caller that asks for several members."""
+    uses = member_uses(root) if uses is None else uses
     found: set[str] = set()
     todo = [member]
     while todo:
@@ -147,11 +162,7 @@ def python_tests(root: Path = ROOT) -> list[str]:
     for top in ("packages", "services", "scripts/tests"):
         base = root / top
         if base.is_dir():
-            found += [
-                str(p.relative_to(root))
-                for p in base.rglob("test_*.py")
-                if not {".venv", "node_modules"} & set(p.parts)
-            ]
+            found += [str(p.relative_to(root)) for p in base.rglob("test_*.py") if not SKIPPED_DIRS & set(p.parts)]
     return sorted(found)
 
 
@@ -164,7 +175,12 @@ def importers(module: str, tests: dict[str, str]) -> list[str]:
         if parent
         else None
     )
-    return [t for t, text in tests.items() if full.search(text) or (via_parent and via_parent.search(text))]
+    # The plain search first: a regular expression over every test file for every name is what made a pick slow.
+    return [
+        t
+        for t, text in tests.items()
+        if leaf in text and (full.search(text) or (via_parent and via_parent.search(text)))
+    ]
 
 
 class LeftOut(str):
@@ -200,26 +216,33 @@ def reads(f: str, text: dict[str, str], *, gone: bool = False) -> list[str]:
     return [
         t
         for t, body in text.items()
-        if not OWN_TESTS.match(t)
+        if tail in body
+        and not OWN_TESTS.match(t)
         and ((whole is not None and whole.search(body)) or (by_tail is not None and by_tail.search(body)))
     ]
 
 
-def script_users(stem: str, root: Path = ROOT) -> dict[str, str]:
-    """Scripts that import the script `stem`, straight or through another script: each with the script it imports on
-    the way. A test of one of them reaches `stem` without naming it."""
-    found: dict[str, str] = {}
-    scripts = {
+def script_sources(root: Path = ROOT) -> dict[str, str]:
+    """The text of every script that is not a test, by module name."""
+    return {
         p.stem: p.read_text(encoding="utf-8", errors="replace")
         for p in (root / "scripts").rglob("*.py")
-        if "tests" not in p.parts and not {".venv", "node_modules"} & set(p.parts)
+        if "tests" not in p.parts and not SKIPPED_DIRS & set(p.parts)
     }
+
+
+def script_users(stem: str, root: Path = ROOT, scripts: dict[str, str] | None = None) -> dict[str, str]:
+    """Scripts that import the script `stem`, straight or through another script: each with the script it imports on
+    the way. A test of one of them reaches `stem` without naming it. `scripts` is `script_sources` read once by a
+    caller that asks for several scripts."""
+    found: dict[str, str] = {}
+    scripts = script_sources(root) if scripts is None else scripts
     todo = [stem]
     while todo:
         cur = todo.pop()
         uses = re.compile(rf"^\s*(?:from|import)\s+{re.escape(cur)}(?:\s|$|\.|,)", re.MULTILINE)
         for name, body in scripts.items():
-            if name != stem and name not in found and uses.search(body):
+            if name != stem and name not in found and cur in body and uses.search(body):
                 found[name] = cur
                 todo.append(name)
     return found
@@ -250,6 +273,58 @@ def console_importers(f: str, root: Path = ROOT) -> list[str]:
 # Python tests the picker never runs, by the folder a change to which they answer for.
 OUTSIDE_TESTS = ("deploy", "sdk/python/tests")
 
+TEST_FILE = re.compile(r"^(test_.+\.py|.+\.test\.(ts|tsx|mjs|js))$")
+
+
+def every_test(root: Path = ROOT) -> list[str]:
+    """Every test file of the tree, in any language and any folder: the ones a pick can run and the ones it never
+    does (deploy/, the SDKs, the docs app, examples). What a note counts as not picked is taken from this list."""
+    found: list[str] = []
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SKIPPED_DIRS]
+        found += [str((Path(folder) / name).relative_to(root)) for name in files if TEST_FILE.match(name)]
+    return sorted(found)
+
+
+def node_files(node: list[tuple[str, str]], root: Path = ROOT) -> set[str]:
+    """The test files the node picks run: a glob or a file by its path, a package's `test` script as every test
+    file of that package, any other script (a build) as none."""
+    found: set[str] = set()
+    for cwd, key in node:
+        if key == "test":
+            found |= {f"{cwd}/{t}" for t in every_test(root / cwd)}
+        elif not is_script(key):
+            found |= {str(p.relative_to(root)) for p in (root / cwd).glob(key)}
+    return found
+
+
+def build_text(root: Path = ROOT) -> dict[str, str]:
+    """The text of the files that run scripts outside any test: make files, hooks, workflows, shell gates and package
+    scripts."""
+    globs = (
+        "Makefile",
+        "make/*.mk",
+        ".githooks/*",
+        ".github/workflows/*",
+        ".github/actions/**/*.yml",
+        "services/*/Makefile",
+        "packages/*/Makefile",
+        "scripts/**/*.sh",
+        "package.json",
+        "apps/*/package.json",
+    )
+    return {
+        str(p.relative_to(root)): p.read_text(encoding="utf-8", errors="replace")
+        for g in globs
+        for p in sorted(root.glob(g))
+        if p.is_file() and not SKIPPED_DIRS & set(p.parts)
+    }
+
+
+def names_path(f: str, body: str) -> bool:
+    """Whether `body` holds the whole path `f`, not a longer path that ends with it."""
+    return f in body and re.search(rf"(?<![\w/.-]){re.escape(f)}(?![\w-])", body) is not None
+
 
 def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], list[tuple[str, str]], list[str]]:
     """(python tests by reason, console/package node tests as (cwd, file), notes)."""
@@ -270,13 +345,45 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
     build: list[str] = []
     console: list[str] = []
     outside: dict[str, list[str]] = {}
+    # Changes that pick every Python test (a shared file, a file nothing places), files a test may read by a bare
+    # name, and scripts the build runs: what none of them shows is the tests outside the pick.
+    shared: list[str] = []
+    cannot: list[int] = []
+    by_name: list[str] = []
+    data: list[str] = []
+    run_by: dict[str, list[str]] = {}
+    # Read once, the first time a changed file needs them.
+    read_scripts: list[dict[str, str]] = []
+    read_uses: list[dict[str, set[str]]] = []
+    read_builds: list[dict[str, str]] = []
+
+    def scripts() -> dict[str, str]:
+        if not read_scripts:
+            read_scripts.append(script_sources(root))
+        return read_scripts[0]
+
+    def uses() -> dict[str, set[str]]:
+        if not read_uses:
+            read_uses.append(member_uses(root))
+        return read_uses[0]
+
+    def builds() -> dict[str, str]:
+        if not read_builds:
+            read_builds.append(build_text(root))
+        return read_builds[0]
 
     def unplaced(f: str) -> None:
+        cannot.append(len(notes))
         notes.append(f"unsure: {f} has no test and no dependant that selection can find; every Python test is picked")
         for t in all_tests:
             add(t, f"{f} cannot be placed")
 
     for f in changed:
+        if "/" in f and f not in text and not f.startswith("docs/") and not f.endswith(".md"):
+            # In every branch below: a test that holds the file's whole path reads it or runs it.
+            for t, body in text.items():
+                if not OWN_TESTS.match(t) and names_path(f, body):
+                    add(t, f"names {f}")
         for top in OUTSIDE_TESTS:
             if f.startswith(top.split("/tests")[0] + "/"):
                 outside.setdefault(top, []).append(f)
@@ -290,7 +397,15 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
             named = reads(f, text, gone=gone)
             for t in named:
                 add(t, f"names {f}")
+            if f.endswith(".py") and not gone:
+                # A test that puts the folder on sys.path imports the file by its name alone.
+                for t in importers(Path(f).stem, text):
+                    if not OWN_TESTS.match(t):
+                        add(t, f"imports {Path(f).stem}")
+                        named.append(t)
             home = member_of(f)
+            if named and not gone and not f.endswith(".md"):
+                by_name.append(f)
             if named or gone or Path(f).name in GUIDES or (f.endswith(".md") and home is None):
                 continue
             if home is None:
@@ -302,6 +417,7 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
                     add(t, f"{f} is in {home}, whole package tests")
             continue
         if needs_full(f):
+            shared.append(f)
             for t in all_tests:
                 add(t, f"{f} is shared: every Python test")
             continue
@@ -312,20 +428,24 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
             # Its own test, the tests that import it, the tests of every script that imports it (a test of the
             # caller breaks with it), and the tests that run it by path.
             stem = Path(f).stem.replace("-", "_")
-            before = len(py)
-            via = {stem: "", **dict.fromkeys(script_users(stem, root), f", which reaches {stem}")}
+            placed = False
+            via = {stem: "", **dict.fromkeys(script_users(stem, root, scripts()), f", which reaches {stem}")}
             for name, how in via.items():
                 same = f"scripts/tests/test_{name}.py"
                 if same in text:
+                    placed = True
                     add(same, f"tests {f}" if name == stem else f"tests {name}{how}")
                 for t in importers(name, text):
+                    placed = True
                     add(t, f"imports {name}{how}")
             for t in reads(f, text):
                 add(t, f"names {f}")
-            if len(py) == before and not any(
-                f"tests {f}" in why or f"names {f}" in why for v in py.values() for why in v
-            ):
+            if not placed:
+                # A test that only holds the path may list it as data: that does not show the test runs the script.
                 unplaced(f)
+            runners = [b for b, body in builds().items() if b != f and names_path(f, body)]
+            if runners:
+                run_by[f] = runners
             continue
         if GATE_FILE.match(f) or f.startswith("deploy/"):
             # A deploy file picks the script tests that name it; a gate file, or a deploy file no script test names,
@@ -343,9 +463,17 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
                 unplaced(f)
             continue
         if f.startswith("apps/docs/"):
-            # No test files: its build (links, tables, icons, then next build) is the only check.
-            if ("apps/docs", "build") not in node:
-                node.append(("apps/docs", "build"))
+            # Its build (links, tables, icons, then next build) and, when it has one, its `test` script.
+            package = root / "apps/docs/package.json"
+            has_test = package.is_file() and re.search(r'"test"\s*:', package.read_text(encoding="utf-8")) is not None
+            for script in ("test",) * has_test + ("build",):
+                if ("apps/docs", script) not in node:
+                    node.append(("apps/docs", script))
+            continue
+        if f.startswith("apps/console/") and not (f.startswith("apps/console/src/") and f.endswith((".ts", ".tsx"))):
+            # Build settings, the package file, a style sheet: the console's own tests are the ones that reach them.
+            if ("apps/console", "src/**/*.test.ts") not in node:
+                node.append(("apps/console", "src/**/*.test.ts"))
             continue
         if f.startswith("apps/console/src/") and f.endswith((".ts", ".tsx")):
             beside = re.sub(r"\.tsx?$", ".test.ts", f)
@@ -367,6 +495,8 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
                     node.append(("apps/console", "src/**/*.test.ts"))
             continue
         if f.startswith("packages/usecase-runner/"):
+            if not f.startswith("packages/usecase-runner/src/"):
+                data.append(f)
             if (root / "packages/usecase-runner").is_dir() and ("packages/usecase-runner", "src/*.test.ts") not in node:
                 node.append(("packages/usecase-runner", "src/*.test.ts"))
             continue
@@ -375,7 +505,7 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
             unplaced(f)
             continue
         before = sum(len(v) for v in py.values())
-        for dep in sorted(dependants(member, root)):
+        for dep in sorted(dependants(member, root, uses())):
             for t in all_tests:
                 if t.startswith(dep + "/"):
                     add(t, f"{dep} imports {member}")
@@ -402,6 +532,8 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
             else:
                 narrow.setdefault(member, []).append((f, mod))
         elif member and (root / member / "tests").is_dir():
+            # A seed, a migration, a make file: a test of another folder can read it by a path it builds.
+            data.append(f)
             for t in all_tests:
                 if t.startswith(member + "/tests/"):
                     add(t, f"{f} is in {member}, whole package tests")
@@ -434,9 +566,7 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
             )
     for top, files in outside.items():
         never = sorted(
-            str(p.relative_to(root))
-            for p in (root / top).rglob("test_*.py")
-            if not {".venv", "node_modules"} & set(p.parts)
+            str(p.relative_to(root)) for p in (root / top).rglob("test_*.py") if not SKIPPED_DIRS & set(p.parts)
         )
         if never:
             notes.append(
@@ -445,16 +575,55 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
                     never,
                 )
             )
-    if build:
-        left = [t for t in all_tests if t not in py]
-        if left:
-            notes.append(
-                LeftOut(
-                    f"unsure: {', '.join(build)}: shared build file, can affect everything; the {len(left)} Python "
-                    "test files not picked are not run: `make test` for the full check",
-                    left,
-                )
+    if not (build or shared or cannot or by_name or data or run_by):
+        return py, node, notes
+    picked = set(py) | node_files(node, root)
+    left = [t for t in every_test(root) if t not in picked]
+    if not left:
+        return py, node, notes
+    rest = f"the {len(left)} test files outside them (the console, deploy/, the SDKs) are not run"
+    for at in cannot:
+        notes[at] = LeftOut(f"{notes[at]}; {rest}", left)
+    if shared:
+        notes.append(
+            LeftOut(
+                f"unsure: {', '.join(shared)}: shared, so every Python test of the pick's roots is picked; {rest}", left
             )
+        )
+    for f in by_name:
+        notes.append(
+            LeftOut(
+                f"unsure: {f}: the tests that name its path or import it are picked; another test can still read it "
+                f"by its name alone, and the {len(left)} test files not picked are not run",
+                left,
+            )
+        )
+    if data:
+        notes.append(
+            LeftOut(
+                f"unsure: {', '.join(data)}: not a module, so the tests of its own folder and the tests that hold its "
+                f"path are picked; a test elsewhere can read it by a path it builds, and the {len(left)} test files "
+                "not picked are not run",
+                left,
+            )
+        )
+    for f, runners in run_by.items():
+        more = f" and {len(runners) - 1} more" if len(runners) > 1 else ""
+        notes.append(
+            LeftOut(
+                f"unsure: {f} is run by {runners[0]}{more}, outside any test the pick can find; the {len(left)} "
+                "test files not picked may depend on what it does and are not run",
+                left,
+            )
+        )
+    if build:
+        notes.append(
+            LeftOut(
+                f"unsure: {', '.join(build)}: shared build file, can affect everything; the {len(left)} test files "
+                "not picked are not run: `make test` for the full check",
+                left,
+            )
+        )
     return py, node, notes
 
 
