@@ -234,3 +234,62 @@ async def test_a_change_of_loop_kind_waits_for_review_and_the_live_version_keeps
     asked = _data(await c.post(ask, json={"version": 2, "note": "plans first"}, headers=BUILDER_A), 201)
     now = _data(await c.get(f"/v1/agents/{agent_id}", headers=ADMIN_A))["publishedVersion"]
     assert (asked["status"], now) == ("pending", 1), f"the request is {asked['status']} and v{now} is published"
+
+
+# What each field reads as when a spec leaves it out.
+DEFAULTS: dict[str, Any] = {
+    "modelSettings": {},
+    "channels": ["chat"],
+    "toolIds": [],
+    "tools": {},
+    "collections": [],
+    "allTeamKnowledgeBases": False,
+    "skills": [],
+    "skillMenu": "team",
+    "accounts": {},
+    "guardrails": [],
+    "privacy": {"maskPersonalData": True},
+    "whenUnsure": "handoff",
+    "memory": {"enabled": True},
+    "widgets": {},
+    "limits": {},
+    "loop": {"kind": "auto", "replans": 2},
+    "agents": [],
+    "hooks": {},
+    "output": {},
+    "evals": {},
+}
+# The fields with no default to write out, each with the reason.
+NO_DEFAULT = {
+    **LEFT_OUT,
+    "name": "required",
+    "role": "required",
+    "model": "unset is the install's model, which no alias names",
+    "instructions": "unset is a line written from the name and the role",
+    "brief": "unset is no brief; an empty one is refused beside instructions",
+    "promptMode": "unset follows whether there is a brief",
+    "sandbox": "unset is no workspace; one names its image",
+}
+
+
+async def test_a_field_saved_at_its_default_is_no_change_and_needs_no_review(reviewed: AsyncClient) -> None:
+    c = reviewed
+    fields = {f.alias or name for name, f in AgentSpec.model_fields.items()}
+    assert fields == set(DEFAULTS) | set(NO_DEFAULT), sorted(fields ^ (set(DEFAULTS) | set(NO_DEFAULT)))
+
+    wrong: dict[str, str] = {}
+    for field, default in DEFAULTS.items():
+        agent_id = await live_agent(c, f"Checker {field}")
+        saved = await save_agent(c, agent_id, {field: default}, headers=BUILDER_A)
+        if saved.status_code != 200:
+            wrong[field] = f"the save was refused: {saved.text[:200]}"
+            continue
+        if saved.json()["data"]["version"] == 1:
+            continue
+        ask = f"/v1/agents/{agent_id}/publish-requests"
+        asked = _data(await c.post(ask, json={"version": 2, "note": "as it was"}, headers=BUILDER_A), 201)
+        versions = _data(await c.get(f"/v1/agents/{agent_id}/versions", headers=ADMIN_A))
+        lines = next(v["changes"] for v in versions if v["version"] == 2)
+        if lines != ["No changes"] or asked["status"] != "approved":
+            wrong[field] = f"version 2 lists {lines} and its request is {asked['status']}"
+    assert not wrong, f"defaults that read as a change: {wrong}"
