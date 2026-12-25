@@ -12,7 +12,7 @@ Two of the base's settings help here. Rerank has a model reorder the closest mat
 question, and a new base starts with it on. Question rewrite turns a loosely worded question into better search terms
 before the search runs, and a new base starts with it off. Each search then shows you what was done to the question.
 
-Rerank shapes the **Test** sheet, `opsai kb search` and the query route. It does not change what an agent retrieves.
+Rerank shapes the **Test** sheet, `opsai kb search`, the query route, and what an agent or a workflow retrieves.
 When you no longer need a base, deleting it first tells you which agents still use it.
 
 ## The plan
@@ -81,9 +81,9 @@ wording or the base is at fault. If you delete a base without reading the dialog
   search gave them, and the trace says "The search order was kept" with the reason. A passage's score is remembered
   for 30 days by default, so the same question over the same passages does not ask the model again. A different model
   scores them again.
-- Rerank applies to **Test**, `opsai kb search` and the query route. An agent's or a workflow's search does not rerank.
-  To tune what an agent sees, change **Keyword floor**, **Meaning floor** and **Passages returned** under **Settings ›
-  Search** ([Knowledge](../knowledge.md#settings)).
+- An agent's or a workflow's search reranks too, with less time: up to twice the number of passages the bases return,
+  within the whole search's wait of at most 4 seconds. To tune what an agent sees, you can also change **Keyword floor**,
+  **Meaning floor** and **Passages returned** under **Settings › Search** ([Knowledge](../knowledge.md#settings)).
 
 ## Next
 
