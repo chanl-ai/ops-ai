@@ -344,7 +344,8 @@ export interface paths {
         /**
          * Create
          * @description Creates a draft at version 1. With `spec`, the document is checked as a spec save checks it: 422 `spec_invalid`
-         *     naming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created.
+         *     naming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created. The
+         *     person creating it is its owner, and the team's admin its sponsor when the team has exactly one.
          */
         post: operations["agents_create"];
         delete?: never;
@@ -551,6 +552,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/{agent_id}/governance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Governance
+         * @description Sets the agent's owner, sponsor or declared data class. A field left out stays as it is and null clears it.
+         *     They belong to the agent, not to a version: no draft is saved, what is live does not change, and each field that
+         *     changed is one entry in the audit log.
+         *
+         *     Needs agents.edit in the agent's team. 422 `not_in_team` when the owner or sponsor is not an active member of that
+         *     team, 422 `class_below_tools` when the class is lower than the highest its tools declare (`details.minimum`), and
+         *     503 `dependency_unavailable` when the team's people or the tools' classes cannot be read; nothing is saved in any
+         *     of them.
+         */
+        put: operations["agents_set_governance"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/{agent_id}/helpers": {
         parameters: {
             query?: never;
@@ -664,8 +692,9 @@ export interface paths {
         /**
          * Publish Check
          * @description What stops the newest draft from being published, each with the field it is in (`position`): a reference the
-         *     brief names that the agent does not hold. Nothing is opened or changed; the publish refuses the same list
-         *     (422 `cannot_publish`). 422 `not_newest_draft` for any other version.
+         *     brief names that the agent does not hold, or no owner while the team requires one. Nothing is
+         *     opened or changed; the publish refuses the same list (422 `cannot_publish`). 422
+         *     `not_newest_draft` for any other version.
          */
         get: operations["agents_publish_check"];
         put?: never;
@@ -834,8 +863,8 @@ export interface paths {
         };
         /**
          * Read Spec
-         * @description The agent as a spec document: the newest version, or `version`, read in one request transaction. The CLI
-         *     writes it as YAML.
+         * @description The agent as a spec document: the newest version, or `version`. Its `governance` block (owner, sponsor and data
+         *     class) is there to read: a save ignores it. The CLI writes the document as YAML.
          */
         get: operations["agents_read_spec"];
         /**
@@ -4865,6 +4894,7 @@ export interface components {
             controls: components["schemas"]["AgentControls"];
             /** Digest */
             digest?: string | null;
+            governance: components["schemas"]["Governance"];
             /** Guardrailpins */
             guardrailPins: components["schemas"]["GuardrailPin"][];
             guardrails: components["schemas"]["Guardrails"];
@@ -5275,6 +5305,13 @@ export interface components {
             /** Collections */
             collections?: string[] | null;
             evals?: components["schemas"]["Evals"] | null;
+            /**
+             * Governance
+             * @description Read only: the agent's owner, sponsor and data class when the file was exported. A save, a check and a comparison ignore it; change them with PUT /v1/agents/{id}/governance.
+             */
+            governance?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
             /** Guardrails */
             guardrails?: (string | components["schemas"]["GuardrailRef"])[] | components["schemas"]["GuardrailSet"] | null;
             hooks?: components["schemas"]["Hooks"] | null;
@@ -10283,6 +10320,64 @@ export interface components {
              */
             step: "structural" | "pass_rate" | "regressions";
         };
+        /**
+         * Governance
+         * @description Who answers for the agent and the class of data it works with; kept on the agent, not in a version.
+         */
+        Governance: {
+            dataClass: components["schemas"]["GovernanceDataClass"];
+            owner: components["schemas"]["GovernancePerson"] | null;
+            sponsor: components["schemas"]["GovernancePerson"] | null;
+        };
+        /**
+         * GovernanceDataClass
+         * @description The class of data the agent works with: the higher of the declared one and the tools' highest.
+         */
+        GovernanceDataClass: {
+            /** Declared */
+            declared: ("public" | "internal" | "confidential" | "restricted") | null;
+            /** Fromtools */
+            fromTools: ("public" | "internal" | "confidential" | "restricted") | null;
+            /** Notcounted */
+            notCounted: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "declared" | "from_tools" | "unknown" | "not_set";
+            /** Toolsunread */
+            toolsUnread: boolean;
+            /** Value */
+            value: ("public" | "internal" | "confidential" | "restricted") | null;
+        };
+        /**
+         * GovernanceIn
+         * @description What to change: a field left out stays as it is, and null clears it.
+         */
+        GovernanceIn: {
+            /** Dataclass */
+            dataClass?: ("public" | "internal" | "confidential" | "restricted") | null;
+            /** Owner */
+            owner?: string | null;
+            /** Sponsor */
+            sponsor?: string | null;
+        };
+        /**
+         * GovernancePerson
+         * @description The agent's owner or sponsor. `email` and `name` are null for a caller who may not read the team's people.
+         */
+        GovernancePerson: {
+            /** Admin */
+            admin: boolean;
+            /** Email */
+            email: string | null;
+            /** Inteam */
+            inTeam: boolean | null;
+            /** Name */
+            name: string | null;
+            /** Role */
+            role: string | null;
+        };
         /** GraphBody */
         GraphBody: {
             /** Graph */
@@ -12605,7 +12700,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "missing_field" | "missing_reference" | "unavailable_reference" | "bad_step" | "bad_check" | "bad_exit" | "sub_skill_not_held" | "prompt_rule_in_text" | "review_open" | "already_published" | "deprecated" | "too_long" | "mention" | "hint" | "eval_failed" | "eval_not_run" | "eval_no_cases" | "eval_setting_unread";
+            kind: "missing_field" | "missing_reference" | "unavailable_reference" | "bad_step" | "bad_check" | "bad_exit" | "sub_skill_not_held" | "prompt_rule_in_text" | "review_open" | "already_published" | "deprecated" | "too_long" | "mention" | "hint" | "eval_failed" | "eval_not_run" | "eval_no_cases" | "eval_setting_unread" | "owner_missing" | "owner_left" | "owner_setting_unread";
             /** Message */
             message: string;
             position?: components["schemas"]["BlockerPosition"] | null;
@@ -21425,6 +21520,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Union_EvalRunRecord__AgentEvalRun__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    agents_set_governance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GovernanceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Agent_"];
                 };
             };
             /** @description Invalid request */
