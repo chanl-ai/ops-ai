@@ -2238,11 +2238,12 @@ class KnowledgeStore(Store):
             await conn.execute(sa.insert(kb_changes), [{**r, "tenant_id": tenant, "team_id": team} for r in rows])
 
     async def update_change(self, tenant: str, change_id: str, values: ChangeChanges) -> bool:
-        """Whether a row was written. A person's decision or edit (`decided_by` or `detail`) is written only while
-        the change can still be decided, so of two made at once the second writes nothing."""
+        """Whether a row was written. A person's decision or edit (`decided_by` or `detail`), and a sync's mark that
+        a newer change replaces this one (`superseded`), are written only while the change can still be decided: of
+        two made at once the second writes nothing, so a sync never writes over a decision."""
         c = kb_changes
         q = sa.update(c).where(c.c.tenant_id == tenant, c.c.id == change_id, team_visible(c))
-        if "decided_by" in values or "detail" in values:
+        if "decided_by" in values or "detail" in values or values.get("status") == "superseded":
             q = q.where(c.c.status.in_(DECIDABLE))
         async with self.tx() as conn:
             return (await conn.execute(q.values(**values))).rowcount > 0
