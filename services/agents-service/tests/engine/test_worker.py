@@ -32,7 +32,6 @@ from ops_engine.worker import Worker, WorkerHost
 from ops_service_kit.errors import Forbidden
 from ops_service_kit.ids import new_id
 from ops_store import isolation
-from tests.conftest import emptied
 from tests.run_rows import write_run
 
 # The dev caller in team_a, the team the engine tests run their workflows in: it decides only that team's reviews.
@@ -85,7 +84,9 @@ def worker(engine: AsyncEngine, tools: CountingTools, saver: InMemorySaver, *, t
     return Worker(host)
 
 
-async def start(engine: AsyncEngine, tenant: str, payload: dict[str, Any], key: str | None = None) -> str:
+async def start(
+    engine: AsyncEngine, tenant: str, payload: dict[str, Any], key: str | None = None, team: str = "team_a"
+) -> str:
     tx = EngineTransactions(engine)
     with tenant_scope(tenant):
         version, _ = await DefinitionStore(tx).publish(
@@ -96,7 +97,7 @@ async def start(engine: AsyncEngine, tenant: str, payload: dict[str, Any], key: 
             tx,
             {
                 "id": run_id,
-                "team_id": "team_a",
+                "team_id": team,
                 "workflow_id": BASIC.id,
                 "version": version,
                 "digest": BASIC.digest(),
@@ -336,12 +337,15 @@ class TeamEvents(RunEvents):
 
     def __init__(self, log_: EventLog) -> None:
         super().__init__(log_)
-        self.teams: list[str | None] = []
+        self.teams: list[tuple[str, str | None]] = []
+
+    def teams_of(self, run_id: str) -> set[str | None]:
+        return {team for r, team in self.teams if r == run_id}
 
     async def append(
         self, run_id: str, team_id: str, type_: str, node: str | None, data: Any, *, generation: int | None = None
     ) -> None:
-        self.teams.append(isolation.team())
+        self.teams.append((run_id, isolation.team()))
         await super().append(run_id, team_id, type_, node, data, generation=generation)
 
 
@@ -350,12 +354,12 @@ async def test_a_pass_acts_as_its_runs_team_whatever_team_the_claiming_loop_hold
     event and tool call (enter_run), as the database's team policy requires of a team-owned write. Without it the pass
     acts for no team, and a worker whose transactions did not name the run's team failed its first event on the
     policy (fb-16aa519c)."""
-    # One pass drains every tenant's queued runs, those other tests left included.
-    await emptied(engine)
     tenant, tools, saver = f"t-{uuid4().hex[:8]}", TeamTools(), InMemorySaver()
     run_id = await start(engine, tenant, {"customerId": "C-1", "amount": 250})
-    # The loop serves every tenant: another tenant's queued run is drained by the same pass and is not this run's call.
-    await start(engine, f"t-{uuid4().hex[:8]}", {"customerId": "C-2", "amount": 250})
+    # The loop serves every tenant: one pass drains another tenant's queued run of another team too, and each run acts
+    # as its own team.
+    other = f"t-{uuid4().hex[:8]}"
+    other_id = await start(engine, other, {"customerId": "C-2", "amount": 250}, team="team_ops")
     owner = f"test-{uuid4().hex[:6]}"
     events = TeamEvents(EventLog(engine))
     host = WorkerHost(
@@ -375,8 +379,8 @@ async def test_a_pass_acts_as_its_runs_team_whatever_team_the_claiming_loop_hold
         run = await RunStore(EngineTransactions(engine)).get(run_id) or {}
         written = await EventLog(engine).run_events(run_id, run_id, 0)
     assert run["status"] == "waiting"
-    assert events.teams and set(events.teams) == {"team_a"}, events.teams
-    assert tools.teams_of(tenant) == ["team_a"]
+    assert (events.teams_of(run_id), events.teams_of(other_id)) == ({"team_a"}, {"team_ops"}), events.teams
+    assert (tools.teams_of(tenant), tools.teams_of(other)) == (["team_a"], ["team_ops"]), tools.teams
     assert written and written[0].type == "started"
 
 

@@ -23,7 +23,6 @@ from ops_engine.store import DefinitionStore, RunStore, SqlJournal
 from ops_engine.worker import Worker
 from ops_service_kit.http import Json
 from ops_service_kit.ids import new_id
-from tests.conftest import emptied
 from tests.engine.test_worker import (
     CountingTools,
     drain,
@@ -76,7 +75,6 @@ class TwoHeldWrites:
 async def test_an_agent_step_with_two_reviews_in_one_pass_ends_on_the_second_decision(
     engine: AsyncEngine,  # noqa: F811
 ) -> None:
-    await emptied(engine)  # the fake records the turn of every queued run
     tenant, agents = f"t-{uuid4().hex[:8]}", TwoHeldWrites()
     host = worker(engine, CountingTools(), InMemorySaver()).host
     w = Worker(replace(host, ports=EnginePorts(tools=CountingTools(), reviews=host.ports.reviews, agents=agents)))
@@ -109,7 +107,6 @@ async def test_an_agent_step_with_two_reviews_in_one_pass_ends_on_the_second_dec
 async def test_the_writes_sent_before_a_review_come_only_from_the_run_and_are_not_shown_to_its_readers(
     engine: AsyncEngine,  # noqa: F811
 ) -> None:
-    await emptied(engine)  # the fake records the turn of every queued run
     tenant, agents = f"t-{uuid4().hex[:8]}", TwoHeldWrites()
     host = worker(engine, CountingTools(), InMemorySaver()).host
     w = Worker(replace(host, ports=EnginePorts(tools=CountingTools(), reviews=host.ports.reviews, agents=agents)))
