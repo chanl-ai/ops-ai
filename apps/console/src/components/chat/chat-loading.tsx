@@ -17,12 +17,13 @@ export function MessagesSkeleton() {
  * What a chat page draws while the session and the team load: the chat's own frame (header, history, the box a
  * message is typed in) instead of the table-shaped page skeleton every other route gets. The height is the chat
  * workspace's, so nothing moves when the page takes its place. It is also drawn before the shell, where
- * --header-height is unset: `siteHeader` says whether the page to come sits under one.
+ * --header-height is unset: `siteHeader` says whether the page to come sits under one, and `inShell` is false, so the
+ * frame keeps the gap the shell leaves above its page.
  */
-export function ChatLoading({ thread, siteHeader = false }: { thread: boolean; siteHeader?: boolean }) {
+export function ChatLoading({ thread, siteHeader = false, inShell = false }: { thread: boolean; siteHeader?: boolean; inShell?: boolean }) {
   return (
     <div
-      className={cn('flex min-h-[480px] flex-col overflow-hidden', siteHeader ? 'h-[calc(100svh-1rem-var(--header-height,3.5rem))]' : 'h-[calc(100svh-1rem-var(--header-height,0px))]')}
+      className={cn('flex min-h-[480px] flex-col overflow-hidden', !inShell && 'md:mt-2', siteHeader ? 'h-[calc(100svh-1rem-var(--header-height,3.5rem))]' : 'h-[calc(100svh-1rem-var(--header-height,0px))]')}
       data-testid="chat-loading"
     >
       <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3">

@@ -45,7 +45,19 @@ function useWrite<A, R>(fn: (a: A) => Promise<R>, alsoRoots: string[] = []) {
 
 export const useCreateThread = () => useWrite((i: ChatThreadInput) => api.chat.threads.create(i));
 export const useUpdateThread = () => useWrite(({ id, patch }: { id: string; patch: ChatThreadPatch }) => api.chat.threads.update(id, patch));
-export const useDeleteThread = () => useWrite((id: string) => api.chat.threads.remove(id));
+/** The open page still shows the deleted chat until it moves on, so that chat's own reads are not asked again: they would
+ * answer 404. They are marked stale, so going back to its address asks and says it is gone. */
+export function useDeleteThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.chat.threads.remove(id),
+    onSuccess: (_answer, id) =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['chat'], predicate: (q) => !q.queryKey.includes(id) }),
+        qc.invalidateQueries({ queryKey: ['chat'], predicate: (q) => q.queryKey.includes(id), refetchType: 'none' }),
+      ]),
+  });
+}
 export const useBulkUpdateThreads = () => useWrite(({ ids, patch }: { ids: string[]; patch: Pick<ChatThreadPatch, 'pinned' | 'archived'> }) => api.chat.threads.bulkUpdate(ids, patch));
 export const useBulkDeleteThreads = () => useWrite((ids: string[]) => api.chat.threads.bulkRemove(ids));
 export const useMessageFeedback = () =>

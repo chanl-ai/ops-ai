@@ -52,11 +52,11 @@ const PageLoading = () => (
  * session gets a sign-in-again screen, and a workspace that requires two-step verification sends an unenrolled
  * session to /mfa/setup before any page loads.
  */
-function Loading() {
+function Loading({ inShell = false }: { inShell?: boolean }) {
   const pathname = usePathname();
   const areaTabs = useFlagState('area_tabs');
   if (inSignInWindow(pathname)) return <WindowLoading />;
-  return inChatWorkspace(pathname) ? <ChatLoading thread={pathname !== '/chat'} siteHeader={!chatOwnsHeader(areaTabs, pathname)} /> : <PageLoading />;
+  return inChatWorkspace(pathname) ? <ChatLoading thread={pathname !== '/chat'} siteHeader={!chatOwnsHeader(areaTabs, pathname)} inShell={inShell} /> : <PageLoading />;
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -153,7 +153,7 @@ function Guarded({ children }: { children: React.ReactNode }) {
         {/* The page scrolls here; it and every box inside that scrolls take a keyboard stop when nothing in them can. */}
         <div ref={setScroller} className="@container/main flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
           <ServicesDownBanner />
-          <ClientGate fallback={<Loading />}>{children}</ClientGate>
+          <ClientGate fallback={<Loading inShell />}>{children}</ClientGate>
         </div>
       </SidebarInset>
       {expired && <SessionEndedDialog name={session?.user.name ?? wasIn.current?.name} next={here} />}

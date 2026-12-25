@@ -37,9 +37,11 @@ export interface KbOption {
   color: string;
 }
 
-/** The knowledge bases a conversation grounds its answers in, as removable chips plus an Add menu. */
-/** `oneLine`: the chips stay on one line and scroll sideways, for a header that has one line for them. */
 /**
+ * The knowledge bases a conversation grounds its answers in, as removable chips plus an Add menu.
+ *
+ * `oneLine`: the chips stay on one line and scroll sideways beside the button that adds one, which is never cut; its
+ * words show once the chat's bar has room for them.
  * `kbs` names the chips (the ones the page looked up by id). `within` is the agent's own list of ids: the menu searches
  * only those on the server, and an agent that holds none offers none. Left out, the menu searches every knowledge base
  * the person can read.
@@ -47,25 +49,26 @@ export interface KbOption {
 export function KbChips({ kbs, within, value, onChange, disabled, agentName, oneLine = false, picker = true }: { kbs: KbOption[]; within?: string[]; value: string[]; onChange: (ids: string[]) => void; disabled?: boolean; agentName?: string; oneLine?: boolean; /** False where the search list is already open beside the chips. */ picker?: boolean }) {
   const selected = value.map((id) => kbs.find((k) => k.id === id) ?? { id, name: id, color: 'slate' });
   return (
-    <div className={cn('flex items-center gap-1.5', oneLine ? 'min-w-0 overflow-x-auto [scrollbar-width:none] [&>*]:shrink-0' : 'flex-wrap')}>
-      {selected.map((k) => (
-        <Badge key={k.id} variant="outline" className="h-7 gap-1.5 rounded-full bg-background pr-0 pl-2 font-normal">
-          <KbDot color={k.color} className="size-2" />
-          <span className="max-w-40 truncate">{k.name}</span>
-          {!disabled && (
-            <Button type="button" variant="ghost" size="icon" className="size-6 rounded-full" onClick={() => onChange(value.filter((v) => v !== k.id))} aria-label={`Remove ${k.name}`}>
-              <X className="size-3" />
-            </Button>
-          )}
-        </Badge>
-      ))}
+    <div className={cn('flex items-center gap-1.5', oneLine ? cn('[&>button]:shrink-0', disabled ? 'min-w-0' : 'min-w-8 @min-[1000px]/chat-bar:min-w-28') : 'flex-wrap')}>
+      <div className={oneLine ? cn('flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&>*]:shrink-0', !selected.length && 'hidden') : 'contents'}>
+        {selected.map((k) => (
+          <Badge key={k.id} variant="outline" className="h-7 gap-1.5 rounded-full bg-background pr-0 pl-2 font-normal">
+            <KbDot color={k.color} className="size-2" />
+            <span className="max-w-40 truncate">{k.name}</span>
+            {!disabled && (
+              <Button type="button" variant="ghost" size="icon" className="size-6 rounded-full" onClick={() => onChange(value.filter((v) => v !== k.id))} aria-label={`Remove ${k.name}`}>
+                <X className="size-3" />
+              </Button>
+            )}
+          </Badge>
+        ))}
+      </div>
       {!disabled && picker && (
         <Popover>
           <PopoverTrigger asChild>
-            <Button variant="outline" size="sm" className="h-6 gap-1 rounded-full px-2 text-xs" aria-label={value.length ? 'Knowledge' : 'Add knowledge'}>
+            <Button variant="outline" size="sm" className="h-6 gap-1 rounded-full px-2 text-xs" aria-label={value.length ? 'Knowledge' : 'Add knowledge'} title={oneLine ? 'Add knowledge' : undefined}>
               {value.length ? <Plus className="size-3" /> : <Database className="size-3" />}
-              {/* On one header line at phone width the words would be cut; the icon stays, named for screen readers. */}
-              <span className={cn(oneLine && 'max-sm:sr-only')}>{value.length ? 'Knowledge' : 'Add knowledge'}</span>
+              <span className={cn(oneLine && 'sr-only @min-[1000px]/chat-bar:not-sr-only')}>{value.length ? 'Knowledge' : 'Add knowledge'}</span>
             </Button>
           </PopoverTrigger>
           <PopoverContent align="start" className="w-72 p-0">

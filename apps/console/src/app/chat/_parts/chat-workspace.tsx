@@ -423,8 +423,8 @@ function ThreadView({
           <button
             type="button"
             disabled={!owner}
-            title={owner ? 'Rename' : undefined}
-            className="min-h-7 max-w-xs min-w-12 truncate rounded px-1 text-left text-sm font-semibold enabled:hover:bg-accent"
+            title={owner ? `${t.title} (select to rename)` : t.title}
+            className="min-h-7 max-w-md min-w-12 truncate rounded px-1 text-left text-sm font-semibold enabled:hover:bg-accent"
             onClick={() => {
               setTitleDraft(t.title);
               setEditingTitle(true);
@@ -432,6 +432,8 @@ function ThreadView({
           >
             {t.title}
           </button>
+        ) : query.isError ? (
+          <span className="truncate px-1 text-sm font-semibold">Chat</span>
         ) : (
           <Skeleton className="h-5 w-48" />
         )}
