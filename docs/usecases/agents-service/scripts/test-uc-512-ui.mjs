@@ -469,10 +469,12 @@ await withUiStack(
         const tool = await get(`/v1/tools/${encodeURIComponent(o.value)}`);
         const props = tool?.inputSchema?.properties ?? {};
         const need = (tool?.inputSchema?.required ?? []).filter((n) => props[n]?.type === 'string' || props[n]?.type === 'number' || props[n]?.type === 'integer');
-        if (need.length) known.push({ id: o.value, label: o.label, props, need, optional: Object.keys(props).filter((n) => !(tool.inputSchema.required ?? []).includes(n)) });
+        if (need.length) known.push({ id: o.value, label: o.label, props, need, reads: tool.access === 'read', optional: Object.keys(props).filter((n) => !(tool.inputSchema.required ?? []).includes(n)) });
       }
-      // The action with both a required and an optional input, when the stack offers one.
-      const action = known.sort((x, y) => Math.min(y.optional.length, 1) - Math.min(x.optional.length, 1))[0];
+      // An action that only reads, so publishing it asks for no approval, with both a required and an optional input
+      // when the stack offers one.
+      const fit = (t) => (t.reads ? 2 : 0) + Math.min(t.optional.length, 1);
+      const action = known.sort((x, y) => fit(y) - fit(x))[0];
       if (!action) throw new Error(`setup: no offered tool declares a required input (${offered.length} offered)`);
       // An input's label as the form words it: its title, or its name in words.
       const labelOf = (name) => action.props[name].title ?? name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase().replace(/\bid\b/g, 'ID').replace(/^\w/, (ch) => ch.toUpperCase());
@@ -496,7 +498,7 @@ await withUiStack(
       await openStep(page, 'call');
       const callSettings = page.getByTestId('step-settings');
       // No action picked yet: the rows a builder names by hand, with the saved one in them.
-      const freeFirst = (await callSettings.getByRole('button', { name: 'Add field' }).isVisible().catch(() => false)) && (await callSettings.getByLabel('Name').first().inputValue().catch(() => '')) === 'legacy_note';
+      const freeFirst = (await callSettings.getByRole('button', { name: 'Add field' }).isVisible().catch(() => false)) && (await callSettings.getByLabel('Name', { exact: true }).first().inputValue().catch(() => '')) === 'legacy_note';
       await callSettings.getByLabel('Operation', { exact: true }).click();
       await page.getByRole('option').filter({ hasText: action.label }).first().click();
       await rowOf(page, action.need[0]).waitFor({ timeout: 30_000 }).catch(() => undefined);
@@ -508,15 +510,18 @@ await withUiStack(
         freeFirst && marked(listed) && stale && staleShown && inputWidths.ok, { freeFirst, listed, required: action.need, optional: action.optional, stale, staleShown, inputWidths });
 
       // 24. A required input takes a field of an earlier step; it is saved as that field and reopens as its chip.
-      await rowOf(page, action.need[0]).getByRole('button', { name: /Use a field/ }).click();
+      // A step the form does not draw must not stop the checks after it, so each click here may miss.
       const inputPicker = page.getByTestId('field-picker');
-      await inputPicker.getByPlaceholder('Search fields…').fill('amou');
-      await inputPicker.locator('[cmdk-group]').filter({ hasText: 'Fields' }).getByRole('option').first().click();
-      const savedCall = await until(async () => {
+      const picked = await rowOf(page, action.need[0]).getByRole('button', { name: /Use a field/ }).click({ timeout: 10_000 }).then(() => true, () => false);
+      if (picked) {
+        await inputPicker.getByPlaceholder('Search fields…').fill('amou').catch(() => undefined);
+        await inputPicker.locator('[cmdk-group]').filter({ hasText: 'Fields' }).getByRole('option').first().click({ timeout: 10_000 }).catch(() => undefined);
+      }
+      const savedCall = picked ? await until(async () => {
         const v = await get(`/v1/workflows/definitions/${D}`);
         const call = v?.workingCopy?.definition?.nodes?.find((n) => n.id === 'call');
         return call?.parameters?.input?.[action.need[0]] === '$.nodes.fields.out.amount' ? { view: v, parameters: call.parameters } : undefined;
-      }, 60);
+      }, 60) : undefined;
       await openEditor(page, consoleUrl, D);
       await openStep(page, 'call');
       await rowOf(page, action.need[0]).waitFor({ timeout: 30_000 }).catch(() => undefined);
@@ -554,6 +559,8 @@ await withUiStack(
       H = await as(JAMES);
       const callBase = (await get(`/v1/workflows/definitions/${D}`))?.saveBase ?? {};
       const callPublished = await fetch(`${agents}/v1/workflows/definitions/${D}/publish-requests`, { method: 'POST', headers: H, body: JSON.stringify({ note: 'Call the app', baseVersion: callBase.version, baseDigest: callBase.digest }) });
+      // A viewer without the tools view right would see the rows named by hand, which is the fallback and not this step.
+      const raviReads = (await fetch(`${agents}/v1/tools/${encodeURIComponent(action.id)}`, { headers: await as(RAVI) })).status;
       await viewer.setViewportSize({ width: 1440, height: 1000 });
       await openEditor(viewer, consoleUrl, D);
       await openStep(viewer, 'call');
@@ -569,7 +576,7 @@ await withUiStack(
       };
       await shot(viewer, 'tool-inputs-viewer-1440.png');
       check('25 a viewer reading the published version sees the same inputs and marks and the picked field, with no field picker, nothing to clear or remove and no input to type in',
-        callPublished.ok && marked(readLabels) && readRow.includes('Fields → Amount') && Object.values(canChange).every((n) => n === 0), { publish: callPublished.status, readLabels, readRow, canChange });
+        callPublished.ok && raviReads === 200 && marked(readLabels) && readRow.includes('Fields → Amount') && Object.values(canChange).every((n) => n === 0), { publish: callPublished.status, raviReads, readLabels, readRow, canChange });
       if (errors.length) console.log('page errors', errors.slice(0, 3));
     } finally {
       await browser.close();
