@@ -13,7 +13,7 @@ from collections.abc import Callable, Collection
 from ops_ingest.reading.models import NOT_DESCRIBED, Cell
 from ops_ingest.reading.parsed import cleaned_out, table_rows
 from ops_ingest.strategies.clean import dropped_line
-from ops_kb.repeats import line_digest
+from ops_kb.repeats import kept_lines
 from ops_kb.source_settings import Cleaning
 from ops_service_kit import narrow
 from ops_service_kit.http import Json, JsonList
@@ -48,7 +48,7 @@ def dropped_by(
         if kind != "paragraph":
             return False
         text = str(b.get("text") or "")
-        return line_digest(text) in lines or (boilerplate and dropped_line(text))
+        return not kept_lines(text, lines) or (boilerplate and dropped_line(text))
 
     return dropped
 
@@ -172,6 +172,9 @@ def item_text(
             if dropped(b):
                 continue
             kind, text = b.get("kind"), str(b.get("text") or "")
+            if kind == "paragraph" and cleaning.site_repeats:
+                # A list is one paragraph: its lines repeated across the site were not indexed, so are not shown.
+                text = kept_lines(text, repeats)
             if kind in ("title", "heading"):
                 level = narrow.field(b, "level", int, 1)
                 while stack and stack[-1][0] >= level:

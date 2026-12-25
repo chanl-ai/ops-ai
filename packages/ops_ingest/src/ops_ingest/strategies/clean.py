@@ -39,10 +39,15 @@ _BOILERPLATE = re.compile(
 _MARKER = re.compile(r"^\s*(?:[-*\u2022]|\d{1,3}[.)])\s+")
 
 
+def unmarked(line: str) -> str:
+    """A list line without the marker it starts with; any other line as it is."""
+    return _MARKER.sub("", line, count=1)
+
+
 def is_boilerplate(line: str) -> bool:
     """Whether a line of text is a short boilerplate line (a share link, a copyright notice, a cookie prompt). A
     list item is judged without its marker."""
-    line = _MARKER.sub("", line, count=1)
+    line = unmarked(line)
     return len(line.split()) <= _BOILERPLATE_WORDS and _BOILERPLATE.match(line) is not None
 
 
