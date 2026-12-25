@@ -41,6 +41,7 @@ from ops_ingest.split import LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, document_d
 from ops_ingest.strategies.clean import clean_document
 from ops_ingest.strategies.faq import piece_digest
 from ops_ingest.text import approx_tokens
+from ops_kb import stages
 from ops_kb.item_text import dropped_by, item_text
 from ops_service_kit import narrow
 from ops_service_kit.errors import ApiError, Conflict, Forbidden, NotFound, ServiceUnavailable, ValidationFailed
@@ -2007,7 +2008,8 @@ class KnowledgeService:
         if self.embedder is None or self.vectors is None:
             return 0
         try:
-            return await embed_pending(self.vectors, self.embedder, tenant)
+            with stages.stage("embedding"):
+                return await embed_pending(self.vectors, self.embedder, tenant)
         except EmbedFailed as e:
             logger.warning("kb_embed_deferred", tenant=tenant, code=e.code)
             return 0
@@ -2074,6 +2076,7 @@ class KnowledgeService:
             "total": done_before + len(stale), "checked": done_before, "rebuilt": done_before,
             "reading": 0, "failed": 0, "skipped": 0,
         }  # fmt: skip
+        stages.timed(counts)
         log: list[str] = []
         errors: list[RunError] = []
         status = "success"
@@ -2198,6 +2201,7 @@ class KnowledgeService:
         superseded: dict[str, set[str]] = {}
         uploaded: dict[str, str] = s.file_names or {}
         counts["reading"] = 0
+        stages.timed(counts)
         for file_id in s.file_ids if only is None else [f for f in s.file_ids if uploaded.get(f) == only]:
             try:
                 found = await self.files.describe(who.tenant_id, source_team(s), file_id)
@@ -2600,7 +2604,8 @@ class KnowledgeService:
         warning: str | None = None
         title, pages = item_title(s, name, doc, title_given), doc.source.page_count
         settings = self.settings_of(s)
-        chunks, result = await self._chunks(who, s, doc, item_id=existing.id, version=existing.version, title=title)
+        with stages.stage("splitting"):
+            chunks, result = await self._chunks(who, s, doc, item_id=existing.id, version=existing.version, title=title)
         drawing = not chunks and _drawing(doc)
         if chunks or drawing:
             warning = _unread(doc, drawing=drawing)
@@ -2714,13 +2719,16 @@ class KnowledgeService:
         try:
             ocr = self.settings_of(s).parsing.ocr
             team = source_team(s)
-            raw = (
-                await self.readings.reading_now(who.tenant_id, team, found.file_id, ocr=ocr, pictures=s.sensitivity)
-                if settle
-                else None
-            )
-            if raw is None or raw.get("status") == "none" or never_read_again(raw):
-                raw = await self.readings.reading(who.tenant_id, team, found.file_id, ocr=ocr, pictures=s.sensitivity)
+            with stages.stage("reading"):
+                raw = (
+                    await self.readings.reading_now(who.tenant_id, team, found.file_id, ocr=ocr, pictures=s.sensitivity)
+                    if settle
+                    else None
+                )
+                if raw is None or raw.get("status") == "none" or never_read_again(raw):
+                    raw = await self.readings.reading(
+                        who.tenant_id, team, found.file_id, ocr=ocr, pictures=s.sensitivity
+                    )
             answer = ReadingAnswer.model_validate(todays(raw) if settle else raw)
         except (DocumentsRefused, ValidationError) as e:
             if isinstance(e, ValidationError):
@@ -2747,11 +2755,13 @@ class KnowledgeService:
         # A fetched item's fields (from its fetch, or kept on it for a rebuild) feed the metadata mapping.
         kept_fields = {k: str(v) for k, v in existing.fields.items()} if existing and existing.fields else None
         fields = origin.extra.get("fields") or kept_fields
-        doc = parsed_of(answer, fields=fields, furniture=cleaning.furniture, main_content=cleaning.main_content)
-        # Each paragraph's digest is kept before lines repeated across the site are dropped, so they can be counted.
-        lines = lines_of(doc)
-        if cleaning.site_repeats:
-            doc = without(doc, set(repeats_of(s)))
+        with stages.stage("cleaning"):
+            doc = parsed_of(answer, fields=fields, furniture=cleaning.furniture, main_content=cleaning.main_content)
+            # Each paragraph's digest is kept before lines repeated across the site are dropped, so they can be
+            # counted.
+            lines = lines_of(doc)
+            if cleaning.site_repeats:
+                doc = without(doc, set(repeats_of(s)))
         # A version is split again only from its own file. Anything else is the next version, so a first success
         # after a failed read is version 1.
         if existing is not None and (rebuild or existing.status in NEWEST_NOT_INDEXED):
@@ -2981,7 +2991,8 @@ class KnowledgeService:
         warning: str | None = None
         settings = self.settings_of(s)
         title, pages = item_title(s, name, doc, title_given), doc.source.page_count
-        chunks, result = await self._chunks(who, s, doc, item_id=item_id, version=version, title=title)
+        with stages.stage("splitting"):
+            chunks, result = await self._chunks(who, s, doc, item_id=item_id, version=version, title=title)
         drawing = not chunks and _drawing(doc)
         if chunks or drawing:
             warning = _unread(doc, drawing=drawing)
@@ -4993,8 +5004,8 @@ def _run(r: RunRow) -> RunView:
         "startedAt": _iso(r.started_at),
         "durationSec": r.duration_sec,
         "status": r.status,
-        "counts": r.counts,
-        "phases": [],
+        "counts": stages.without(r.counts),
+        "phases": stages.phases(r.counts),
         "errors": r.errors,
         "log": r.log,
         **(RunParts(finishedAt=_iso(r.finished_at)) if r.finished_at else RunParts()),

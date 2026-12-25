@@ -3534,7 +3534,8 @@ export interface components {
         };
         /**
          * RunPhase
-         * @description One step of a run as the console draws it; no run records its steps yet, so the list is empty.
+         * @description One stage of a run and the time it took over all the run's documents: reading, cleaning, splitting and
+         *     embedding, in that order, each only when the run did it. A run from before stages were timed has none.
          */
         RunPhase: {
             /** Durationms */

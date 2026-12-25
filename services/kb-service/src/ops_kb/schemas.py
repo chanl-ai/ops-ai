@@ -387,7 +387,8 @@ class KnowledgeBaseRow(KnowledgeBase):
 
 
 class RunPhase(Out):
-    """One step of a run as the console draws it; no run records its steps yet, so the list is empty."""
+    """One stage of a run and the time it took over all the run's documents: reading, cleaning, splitting and
+    embedding, in that order, each only when the run did it. A run from before stages were timed has none."""
 
     name: str
     duration_ms: int

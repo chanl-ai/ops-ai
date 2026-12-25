@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "A sync shows where its time went", "description": "Each sync run now lists how long reading, cleaning, splitting and embedding took, so a slow sync can be traced to its stage.", "tag": "new"}

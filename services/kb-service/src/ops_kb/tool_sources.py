@@ -45,6 +45,7 @@ from ops_sources import (
 )
 from ops_store import documents
 
+from . import stages
 from .ai import spent_on
 from .files import FileNotScanned, Stored
 from .origin import Origin, source_team
@@ -396,6 +397,7 @@ async def sync_tool_source(
     state = _KnowledgeState(service, tenant, source_id, cfg, known)
     tools = SourceTools.of(cfg)
     counts = {"listed": 0, "unchanged": 0, "upserted": 0, "deleted": 0, "failed": 0, "skipped": 0, "excluded": 0}
+    stages.timed(counts)
     rules = service.settings_of(s).rules
     tries = TRIES_KEPT.get() or Tries()
     listing = await read_changes(

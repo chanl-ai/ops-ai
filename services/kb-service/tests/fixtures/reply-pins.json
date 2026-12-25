@@ -1194,7 +1194,23 @@
         "finishedAt": "<time+00:00>",
         "id": "<run>",
         "log": [],
-        "phases": [],
+        "phases": [
+          {
+            "durationMs": "<durationMs>",
+            "name": "cleaning",
+            "status": "done"
+          },
+          {
+            "durationMs": "<durationMs>",
+            "name": "reading",
+            "status": "done"
+          },
+          {
+            "durationMs": "<durationMs>",
+            "name": "splitting",
+            "status": "done"
+          }
+        ],
         "sourceId": "<src>",
         "startedAt": "<time+00:00>",
         "status": "success",
@@ -1323,7 +1339,23 @@
             "finishedAt": "<time+00:00>",
             "id": "<run>",
             "log": [],
-            "phases": [],
+            "phases": [
+              {
+                "durationMs": "<durationMs>",
+                "name": "cleaning",
+                "status": "done"
+              },
+              {
+                "durationMs": "<durationMs>",
+                "name": "reading",
+                "status": "done"
+              },
+              {
+                "durationMs": "<durationMs>",
+                "name": "splitting",
+                "status": "done"
+              }
+            ],
             "sourceId": "<src>",
             "startedAt": "<time+00:00>",
             "status": "success",
@@ -1347,7 +1379,23 @@
             "finishedAt": "<time+00:00>",
             "id": "<run>",
             "log": [],
-            "phases": [],
+            "phases": [
+              {
+                "durationMs": "<durationMs>",
+                "name": "cleaning",
+                "status": "done"
+              },
+              {
+                "durationMs": "<durationMs>",
+                "name": "reading",
+                "status": "done"
+              },
+              {
+                "durationMs": "<durationMs>",
+                "name": "splitting",
+                "status": "done"
+              }
+            ],
             "sourceId": "<src>",
             "startedAt": "<time+00:00>",
             "status": "success",
@@ -2589,7 +2637,23 @@
             "finishedAt": "<time+00:00>",
             "id": "<run>",
             "log": [],
-            "phases": [],
+            "phases": [
+              {
+                "durationMs": "<durationMs>",
+                "name": "cleaning",
+                "status": "done"
+              },
+              {
+                "durationMs": "<durationMs>",
+                "name": "reading",
+                "status": "done"
+              },
+              {
+                "durationMs": "<durationMs>",
+                "name": "splitting",
+                "status": "done"
+              }
+            ],
             "sourceId": "<src>",
             "startedAt": "<time+00:00>",
             "status": "success",
@@ -2613,7 +2677,23 @@
             "finishedAt": "<time+00:00>",
             "id": "<run>",
             "log": [],
-            "phases": [],
+            "phases": [
+              {
+                "durationMs": "<durationMs>",
+                "name": "cleaning",
+                "status": "done"
+              },
+              {
+                "durationMs": "<durationMs>",
+                "name": "reading",
+                "status": "done"
+              },
+              {
+                "durationMs": "<durationMs>",
+                "name": "splitting",
+                "status": "done"
+              }
+            ],
             "sourceId": "<src>",
             "startedAt": "<time+00:00>",
             "status": "success",
@@ -2784,7 +2864,23 @@
         "finishedAt": "<time+00:00>",
         "id": "<run>",
         "log": [],
-        "phases": [],
+        "phases": [
+          {
+            "durationMs": "<durationMs>",
+            "name": "cleaning",
+            "status": "done"
+          },
+          {
+            "durationMs": "<durationMs>",
+            "name": "reading",
+            "status": "done"
+          },
+          {
+            "durationMs": "<durationMs>",
+            "name": "splitting",
+            "status": "done"
+          }
+        ],
         "sourceId": "<src>",
         "startedAt": "<time+00:00>",
         "status": "success",

@@ -37,7 +37,7 @@ _DATE = re.compile(r"^\d{4}-\d\d-\d\d$")
 # validation_error is compared as itself.
 _ID = re.compile(r"^([a-z]+)_(?:(?=[0-9a-z]*[0-9])[0-9a-z]{6,40}|[0-9a-f]{12})$")
 # Measured, so only their being numbers is compared.
-_MEASURED = {"durationSec", "lastRunDurationSec", "medianLatencyMs", "retrievalMs", "synthesisMs"}
+_MEASURED = {"durationMs", "durationSec", "lastRunDurationSec", "medianLatencyMs", "retrievalMs", "synthesisMs"}
 
 
 def _key(k: str) -> str:
