@@ -103,8 +103,8 @@
         "aiStepsWaiting": [],
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "",
@@ -450,8 +450,8 @@
         ],
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "",
@@ -537,8 +537,8 @@
         ],
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "",
@@ -966,8 +966,8 @@
         ],
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "",
@@ -1055,8 +1055,8 @@
         ],
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "",

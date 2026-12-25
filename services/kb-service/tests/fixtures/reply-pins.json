@@ -7,8 +7,8 @@
         "aiStepsWaiting": [],
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "",
@@ -406,8 +406,8 @@
         ],
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "",
@@ -797,8 +797,8 @@
               ],
               "cleaning": {
                 "duplicates": "flag",
-                "furniture": false,
-                "mainContent": false,
+                "furniture": true,
+                "mainContent": true,
                 "siteRepeats": false
               },
               "collection": "Lending",
@@ -1147,7 +1147,7 @@
         "sensitivity": "internal",
         "settingsUsed": {
           "current": true,
-          "indexedWith": "ef690a3fb05fb453",
+          "indexedWith": "4c645afe6f80e742",
           "preset": "documents",
           "strategies": [
             "structure",
@@ -1217,8 +1217,8 @@
         "canPublish": false,
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "Lending",
@@ -1881,8 +1881,8 @@
             ],
             "cleaning": {
               "duplicates": "flag",
-              "furniture": false,
-              "mainContent": false,
+              "furniture": true,
+              "mainContent": true,
               "siteRepeats": false
             },
             "collection": "",
@@ -1961,8 +1961,8 @@
             ],
             "cleaning": {
               "duplicates": "flag",
-              "furniture": false,
-              "mainContent": false,
+              "furniture": true,
+              "mainContent": true,
               "siteRepeats": false
             },
             "collection": "Lending",
@@ -2315,8 +2315,8 @@
         ],
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "Lending",
