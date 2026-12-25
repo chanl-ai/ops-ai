@@ -135,7 +135,8 @@ export class VersionsUi extends Versions {
     }
     await page.goto(`${this.t.console}/build/skills/${thing.id}?tab=versions`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     await page.getByTestId('skill-versions-tab').waitFor({ timeout: 120_000 });
-    const row = page.getByTestId('skill-version-row').filter({ hasText: new RegExp(`\\bv${version}\\b`) }).first();
+    // By the version's own element: a row's text runs together ("v2In review..."), so a word pattern never matches.
+    const row = page.getByTestId('skill-version-row').filter({ has: page.getByText(`v${version}`, { exact: true }) }).first();
     // The tab's frame shows before its rows load; every version lists at least one line.
     await row.locator('li').first().waitFor({ timeout: 120_000 });
     await this.shot(`${thing.name}: Versions tab, v${version}`);
