@@ -45,6 +45,8 @@ class Answer:
     output: JsonValue = None
     code: str = ""
     message: str = ""
+    # Not called: the run was asked to stop first.
+    stopped: bool = False
 
 
 class ToolNames(TypedDict, total=False):

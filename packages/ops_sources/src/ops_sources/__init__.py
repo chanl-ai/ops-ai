@@ -24,7 +24,7 @@ from .contract import (
     refusal_of,
     source_values,
 )
-from .fetching import GONE_TWICE, STOPPED, Fetched, Fetcher, OnItem, Pacer
+from .fetching import GONE_TWICE, Fetched, Fetcher, OnItem, Pacer
 from .listing import FULL_EVERY, MAX_PAGES, OVERLAP, STALE_CURSOR, Listing, read_changes, refuse_while_disconnected
 from .places import find_places
 from .reader import ToolReader
@@ -40,7 +40,6 @@ __all__ = [
     "OVERLAP",
     "RECONNECT",
     "STALE_CURSOR",
-    "STOPPED",
     "TEAM_SIGN_IN",
     "Answer",
     "Declared",

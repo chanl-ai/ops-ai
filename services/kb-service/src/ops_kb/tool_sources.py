@@ -28,7 +28,6 @@ from ops_sources import (
     AT_ONCE,
     FULL_EVERY,
     MAX_PAGES,
-    STOPPED,
     Answer,
     Declared,
     Fetcher,
@@ -433,7 +432,7 @@ async def sync_tool_source(
                     counts["unchanged"] += 1
                     continue
                 kid = await fetcher.fetch(kid_id)
-                if kid.code == STOPPED:
+                if kid.stopped:
                     break
                 if kid.ok:
                     await _put(

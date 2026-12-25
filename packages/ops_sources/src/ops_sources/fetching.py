@@ -63,10 +63,6 @@ class Fetched:
     retrying: list[str] = field(default_factory=list[str])
 
 
-# A fetch not made because the run was asked to stop.
-STOPPED = "STOPPED"
-
-
 class Fetcher:
     """A run's fetches of one source: at most `tools.fetch_at_once` at a time, one turn of the pace each."""
 
@@ -94,7 +90,7 @@ class Fetcher:
         tag: dict[str, JsonValue] = {"tag": held.tag} if self.tools.get_takes_tag and held and held.tag else {}
         async with self.lock:
             if self.stop is not None and await self.stop():
-                return Answer(False, code=STOPPED, message="The run was cancelled.")
+                return Answer(False, message="The run was cancelled.", stopped=True)
             await self.paced.turn()
             if self.tools.get is None:
                 raise KeyError("getTool")
@@ -131,7 +127,7 @@ class Fetcher:
         answers = [f.result() for f in fetches]
         for r, got in zip(changed, answers, strict=True):
             item_id = str(r["id"])
-            if got.code == STOPPED:
+            if got.stopped:
                 continue
             if not got.ok and got.code == "NOT_FOUND" and (held := self.state.held(item_id)) is not None:
                 # Gone at the source: removed on the second run in a row that finds it gone, then tombstoned.
