@@ -36,6 +36,8 @@ NO_READER = "there is no reader for this kind of file"
 NOT_OPENED = "it could not be opened"
 OLDER_FORMAT = "it is in an older format; save it in the current format and attach it again"
 LOCKED = "it needs a password to open"
+#: The code on a reader's error for a file saved with a password.
+LOCKED_CODE = "locked_file"
 NO_NAME = "attachment"
 #: How many attachments one file is read for, the attachments of messages attached inside it counted too.
 MAX_ATTACHMENTS = 100
@@ -121,13 +123,11 @@ def _attachment(part: EmailMessage, parsing: ParsingSettings, limits: _Limits) -
         LegacyFormatError,
         OcrUnavailableError,
         TooLargeError,
-        UnreadableDeckError,
         UnsupportedFormatError,
         detect_mime,
         parse,
     )
     from ops_ingest.reading import locked_office_file  # noqa: PLC0415
-    from ops_ingest.reading.models import ReadingError  # noqa: PLC0415
 
     name = PurePosixPath(part.get_filename() or NO_NAME).name or NO_NAME
     try:
@@ -173,11 +173,13 @@ def _attachment(part: EmailMessage, parsing: ParsingSettings, limits: _Limits) -
         return Attachment(name, reason="it is too large")
     except OcrUnavailableError:
         return Attachment(name, reason="it is a scan and OCR is not installed")
-    except ReadingError as e:
-        return Attachment(name, reason=LOCKED if e.code == "locked_file" else NOT_OPENED)
+    except ValueError as e:
+        # A reader refuses a file with a ValueError of its own; the one for a file saved with a password carries
+        # this code, whichever reader raised it.
+        return Attachment(name, reason=LOCKED if getattr(e, "code", None) == LOCKED_CODE else NOT_OPENED)
     except RecursionError:
         return Attachment(name, reason=TOO_DEEP)
-    except (UnreadableDeckError, zipfile.BadZipFile, LookupError, ValueError, OSError, SyntaxError):
+    except (zipfile.BadZipFile, LookupError, OSError, SyntaxError):
         # SyntaxError is what the XML readers raise for a part that is not well formed.
         return Attachment(name, reason=NOT_OPENED)
 
