@@ -1517,6 +1517,29 @@ def _role_headers(role: str, roles_team: int = 1) -> dict[str, str]:
         return as_role(platform_api, role, None, roles_team=roles_team)
 
 
+# The mail side services a use case reaches, each with its port variable and base port (make/env.mk).
+SIDE_PORTS = {
+    "greenmail-smtp": ("OPS_GREENMAIL_SMTP_PORT", 3025),
+    "greenmail-imap": ("OPS_GREENMAIL_IMAP_PORT", 3143),
+    "mailpit-smtp": ("OPS_MAILPIT_SMTP_PORT", 1025),
+    "mailpit-http": ("OPS_MAILPIT_HTTP_PORT", 8025),
+}
+
+
+def side_port(name: str) -> int:
+    """The port of a mail side service by make/env.mk's `mail_port` rule: its variable when set; the base port on
+    OPS_INFRA=shared, where an offset stack reuses the default stack's containers; else the base plus a tenth of
+    OPS_PORT_OFFSET. A script asks here instead of repeating a port."""
+    if name not in SIDE_PORTS:
+        raise SystemExit(f"FAIL side service '{name}' is not one of {', '.join(SIDE_PORTS)}")
+    var, base = SIDE_PORTS[name]
+    if os.environ.get(var):
+        return int(os.environ[var])
+    if os.environ.get("OPS_INFRA") == "shared":
+        return base
+    return base + int(os.environ.get("OPS_PORT_OFFSET") or 0) // 10
+
+
 def service_url(service: str) -> str:
     """Where `service` answers on the target: the local stack's port, or the staging origin's /api/<service>."""
     if OPS_ENV == "staging":

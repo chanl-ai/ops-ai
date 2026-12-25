@@ -14,6 +14,8 @@ import { caseDir } from './evidence.ts';
 import { BASE_URL_VAR, pgUrl } from './isolation.ts';
 import { commandFor } from './run.ts';
 export { requireStagingOrigin } from './deployed.ts';
+// The local addresses a script asks for instead of building one from a literal port.
+export { pgUrl, sidePort, stackUrl } from './addresses.ts';
 
 import { chromium as playwrightChromium, type Browser, type BrowserContext } from 'playwright';
 
@@ -42,7 +44,7 @@ export const IDP_PORT = Number(process.env.OPS_USECASE_IDP_PORT ?? 8797);
 export const RUNNER_PORT = Number(process.env.OPS_USECASE_RUNNER_PORT ?? 8789);
 /** The OIDC client secret name a `signIn` stack's platform-service holds. */
 export const SIGNIN_SECRET = 'uc-oidc';
-const FAKE_OPENAI_PORT = Number(process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795);
+export const FAKE_OPENAI_PORT = Number(process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795);
 /** The committed fake-OpenAI rules (the levy's and the demo's); services/models-service/scripts/fake_openai reads `<folder>/script.json`. */
 const DEMO_RULES = 'services/models-service/seed/demo-fake-openai';
 /** The provider key the run's fake OpenAI expects from a connection that names one (FAKE_OPENAI_API_KEY): a use case
