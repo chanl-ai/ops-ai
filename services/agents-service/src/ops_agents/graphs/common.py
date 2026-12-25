@@ -76,6 +76,21 @@ def today(time_zone: str | None = None, at: datetime | None = None) -> str:
     return f"Today is {day:%A}, {day.day} {day:%B} {day.year} ({name})."
 
 
+def sent_now() -> str:
+    """The time a message is sent, as `moment` reads it back when its turn runs."""
+    return now_utc().isoformat()
+
+
+def moment(value: object) -> datetime | None:
+    """The time `value` names, else None: a run's raw input may carry any text here, and only a time is read."""
+    try:
+        at = datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    # The first and last years are refused: moving them to a time zone can leave the calendar.
+    return at if at is not None and at.tzinfo is not None and 1 < at.year < 9999 else None
+
+
 # The time zone of the person whose turn is running, for the helper agents that turn asks.
 TURN_ZONE: ContextVar[str | None] = ContextVar("ops_turn_zone", default=None)
 

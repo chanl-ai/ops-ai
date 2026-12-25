@@ -201,7 +201,7 @@ class NodeCall:
     # The run so far as mappings read it ({input, nodes}), and the definition, for a step that names another node.
     scope: Mapping[str, JsonValue]
     definition: WorkflowDefinition | None = None
-    # When the attempt began, on a pass that continues it after a wait; None on its first pass.
+    # When the step's first attempt began, the same for every later attempt and for the pass after a wait.
     started_at: str | None = None
 
 
@@ -1814,6 +1814,9 @@ class Wrapper:
                 return {channel(nid): _envelope(done)}
         params = cast(Json, resolve(self.node.parameters, scope_of(state)))
         last = rows[-1] if rows else None
+        # Every attempt is given the first one's start: a retried agent step must build the same prompt, so the
+        # write it repeats under the same key carries the same input and the gateway answers it once.
+        step_began = rows[0].started_at if rows else None
 
         def row(attempt: int, effects: str, status: Any = "running") -> StepRow:
             key = f"{run_id}:{nid}:{iteration}:{attempt}"
@@ -1844,7 +1847,7 @@ class Wrapper:
                 state.get(INPUT),
                 scope_of(state),
                 self.definition,
-                r.started_at,
+                step_began,
             )
 
         executor = EXECUTORS[self.type.executor]
@@ -1945,7 +1948,8 @@ class Wrapper:
 
         while True:
             r = row(attempt, effects)
-            await self.journal.begin(r)
+            r = await self.journal.begin(r)
+            step_began = step_began or r.started_at
             left = max(1.0, policy.total_seconds - (monotonic() - began))
             try:
                 outcome = await asyncio.wait_for(executor(call(r)), min(timeout, left))

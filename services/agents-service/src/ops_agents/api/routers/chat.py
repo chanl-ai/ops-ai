@@ -77,7 +77,7 @@ from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import json_object
 from ops_store import isolation
 
-from ...graphs.common import known_zone, today
+from ...graphs.common import known_zone, sent_now
 from ...graphs.metering import step_calls
 from ...store.chat_list import ChatListQuery, ChatPage, chat_facets, chat_page
 from ...store.events import EventLog
@@ -907,7 +907,7 @@ async def _prepare_message(
         "requested_by": me.email,
         "asker": me.email,
         "time_zone": known_zone(body.time_zone),
-        "today": today(body.time_zone),
+        "sent_at": sent_now(),
     }
     # The / menu needs skills: view in the conversation's team; a part picked earlier keeps loading only while the
     # person still holds it.
