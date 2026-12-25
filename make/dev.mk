@@ -169,7 +169,7 @@ endif
 demo-risk-walk: ## After demo-risk: walk the bank story (project, owner, assessment, hand-set level, inventory, audit export, evidence file) and print PASS/FAIL per step; files in .logs/demo-risk-walk. ENV=staging behind the same CONFIRM gate
 	@$(if $(filter staging,$(ENV)),DEMO_ENV=staging CONFIRM=$(CONFIRM)) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_risk_walk.py
 
-fake-apps: ## The fake SharePoint and Confluence that start with the stack: with no DO, allows their addresses as Security, signs SharePoint in for the team (AS=admin) and prints Confluence's made-up address, email and token; APP=confluence|sharepoint DO=edit|delete|restrict|sign-out|slow-down|fail|reset [PAGE=<title>] changes an app
+fake-apps: ## The fake SharePoint, Confluence and Zendesk that start with the stack: with no DO, allows their addresses as Security, signs SharePoint and Zendesk in for the team (AS=admin) and prints Confluence's made-up address, email and token; APP=confluence|sharepoint|zendesk DO=edit|delete|restrict|sign-out|slow-down|fail|reset [PAGE=<title>] changes an app
 	@cd $(ROOT)/services/tools-service/scripts && uv run --quiet --project $(ROOT) python -m fake_apps.setup \
 		$(if $(APP),--app '$(APP)') $(if $(DO),--do '$(DO)') $(if $(PAGE),--page '$(PAGE)') $(if $(AS),--admin '$(AS)') $(if $(SECURITY),--security '$(SECURITY)')
 

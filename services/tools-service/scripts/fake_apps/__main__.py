@@ -4,8 +4,8 @@ One certificate, made on the first start in the folder given and kept until it e
 answer as and doubles as the CA tools-service trusts for them (scripts/stack.sh bundles it into OPS_EGRESS_CA_FILE and
 maps the names in OPS_EGRESS_RESOLVE). The apps listen on this machine's private address, which egress can list; the
 control route listens on the loopback address only. `info.json` in the folder names the address and port for the stack
-script, with no credential in it; the made-up Microsoft client secret and Confluence token are kept beside it in
-`secrets.json` (mode 600), so a restart keeps the sign-ins a team already made valid for Confluence.
+script, with no credential in it; the made-up Microsoft and Zendesk client secrets and the Confluence token are kept
+beside it in `secrets.json` (mode 600), so a restart keeps the sign-ins a team already made valid for Confluence.
 
     python -m fake_apps .run/fake-apps
 """
@@ -24,11 +24,13 @@ from typing import Any, cast
 
 import uvicorn
 
-from .systems import HOSTS, SignIn, systems
+from .systems import HOSTS, ZENDESK_HOST, SignIn, systems
 
 PORT = int(os.environ.get("FAKE_APPS_PORT", "8747"))
 CONTROL_PORT = int(os.environ.get("FAKE_APPS_CONTROL_PORT", "8748"))
 LIB = Path(__file__).resolve().parents[4] / "docs" / "usecases" / "lib"
+# The made-up secrets a folder keeps: Microsoft's client secret, Confluence's API token, Zendesk's client secret.
+SECRETS = ("clientSecret", "confluenceToken", "zendeskSecret")
 
 
 def certificate(folder: Path) -> tuple[Path, Path]:
@@ -49,11 +51,12 @@ def certificate(folder: Path) -> tuple[Path, Path]:
 def kept_secrets(folder: Path) -> dict[str, str]:
     """The made-up client secret and API token of this folder's fakes, made once."""
     path = folder / "secrets.json"
-    if path.exists():
-        return cast(dict[str, str], json.loads(path.read_text()))
-    made = {"clientSecret": secrets.token_urlsafe(24), "confluenceToken": secrets.token_urlsafe(24)}
-    path.touch(mode=0o600)
-    path.write_text(json.dumps(made))
+    held = cast(dict[str, str], json.loads(path.read_text())) if path.exists() else {}
+    # A folder made before an app was added keeps its secrets and gains the new one.
+    made = {name: held.get(name) or secrets.token_urlsafe(24) for name in SECRETS}
+    if made != held:
+        path.touch(mode=0o600)
+        path.write_text(json.dumps(made))
     return made
 
 
@@ -73,6 +76,9 @@ def main() -> None:
         ca_file=cert,
         client_secret=kept["clientSecret"],
         confluence_token=kept["confluenceToken"],
+        # Zendesk signs in on its own pages, so ending one sign-in leaves the other.
+        help_login=cast(SignIn, token_endpoint(f"https://{ZENDESK_HOST}")),
+        zendesk_client_secret=kept["zendeskSecret"],
     )
     running.port = PORT
     (folder / "info.json").write_text(

@@ -1,7 +1,8 @@
 """What a team does to connect the fake apps, over tools-service's own routes: Security allows the fakes' names and
 private range; a team admin adds the team's Microsoft app (its client id and secret), turns SharePoint on with it and
-signs the team in through the fake Microsoft sign-in; and Confluence is turned on with an account's email and API
-token and tested. Each function answers the steps' statuses and the account's id, never a credential, state or code.
+signs the team in through the fake Microsoft sign-in; Zendesk is turned on with the team's OAuth client and signed in
+on the fake's own page; and Confluence is turned on with an account's email and API token and tested. Each function
+answers the steps' statuses and the account's id, never a credential, state or code.
 
 `python -m fake_apps.setup` does the first two on the running stack and prints the Confluence address, email and
 token, so a person can do that sign-in in the console; with an action it changes an app instead (`make fake-apps`)."""
@@ -22,7 +23,8 @@ from .systems import ACTIONS, APPS, browser_sign_in
 
 SHAREPOINT_APP = "plugin:opsai.sharepoint"
 CONFLUENCE_APP = "plugin:opsai.confluence"
-NOTE = "fake SharePoint and Confluence"
+ZENDESK_APP = "plugin:opsai.zendesk"
+NOTE = "fake SharePoint, Confluence and Zendesk"
 Headers = dict[str, str]
 
 
@@ -72,6 +74,40 @@ def sharepoint(gw: httpx.Client, info: dict[str, Any], admin: Headers) -> dict[s
         "opened": f"{opened.hostname}{opened.path}",
         "done": done.status_code,
         **({} if done.status_code == 200 else {"said": done.text[:300]}),
+    }
+
+
+def zendesk(gw: httpx.Client, info: dict[str, Any], admin: Headers) -> dict[str, Any]:
+    """The team's Zendesk OAuth client with the account's address, Zendesk turned on with it, and the team signed in
+    through the fake's own sign-in page, which answers on the fakes' address only."""
+    app = info["zendesk"]
+    made = gw.post(
+        "/v1/app-credentials",
+        json={
+            "app": ZENDESK_APP,
+            "name": "Acme Zendesk client",
+            "clientId": app["clientId"],
+            "clientSecret": app["clientSecret"],
+            "settings": {"site_url": app["siteUrl"]},
+        },
+        headers=admin,
+    )
+    credential = str(_data(made).get("id") or "cred_missing")
+    on = gw.put(f"/v1/apps/{ZENDESK_APP}/team", json={"enabled": True, "credentialId": credential}, headers=admin)
+    account = str(_data(on).get("connectionId") or "con_missing")
+    started = gw.post(f"/v1/apps/{ZENDESK_APP}/accounts/{account}/sign-in", json={"account": "team"}, headers=admin)
+    opened = urlsplit(str(_data(started).get("authorizeUrl") or ""))
+    back = browser_sign_in(info["address"], info["port"], opened.geturl()) if started.status_code == 200 else {}
+    done = gw.post(
+        "/v1/sign-ins/complete", json={"state": back.get("state", ""), "code": back.get("code", "")}, headers=admin
+    )
+    return {
+        "credential": made.status_code,
+        "on": on.status_code,
+        "account": account,
+        "opened": f"{opened.hostname}{opened.path}",
+        "done": done.status_code,
+        **({} if done.status_code == 200 else {"said": (made.text if made.status_code >= 400 else done.text)[:300]}),
     }
 
 
@@ -136,11 +172,13 @@ def main(argv: list[str]) -> int:
     with httpx.Client(base_url=tools, timeout=60) as gw:
         allowed = allow(gw, info, security)
         signed = sharepoint(gw, info, admin)
-    ok = all(s in (200, 201, 409) for s in allowed) and signed["done"] == 200
+        helped = zendesk(gw, info, admin)
+    ok = all(s in (200, 201, 409) for s in allowed) and signed["done"] == 200 and helped["done"] == 200
     site = info["confluence"]
     lines = [
         f"addresses allowed: {'yes' if all(s in (200, 201, 409) for s in allowed) else allowed}",
         f"SharePoint: {'signed in for the team' if signed['done'] == 200 else signed}",
+        f"Zendesk: {'signed in for the team' if helped['done'] == 200 else helped}",
         "Confluence is left for you: in Apps, turn Confluence on and enter",
         f"  address  {site['siteUrl']}",
         f"  email    {site['email']}",
