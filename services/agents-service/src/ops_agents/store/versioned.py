@@ -5,14 +5,14 @@ tables, the versions table's column naming the record, its row models and its no
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import ClassVar
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ops_service_kit.errors import NotFound
-from ops_service_kit.http import Out
+from ops_service_kit.http import Json, Out
 from ops_store.dialect import locked
 from ops_store.rows import Select, one
 from ops_store.rows import rows as read_rows
@@ -26,6 +26,13 @@ def change_list(changes: list[str] | None) -> list[str]:
     if changes is None:
         return ["Created"]
     return changes or ["No changes"]
+
+
+def changed_fields(old: Json, new: Json, labels: Mapping[str, str]) -> list[str]:
+    """Every field that differs, in the order of `labels` and then by name, so a field no label names is still listed,
+    under its own name."""
+    names = [*labels, *sorted((old.keys() | new.keys()) - labels.keys())]
+    return [f"Changed {labels.get(k, k)}" for k in names if old.get(k) != new.get(k)]
 
 
 class VersionedRegistry[H: Out, V: Out](RuntimeStore):

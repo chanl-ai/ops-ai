@@ -27,11 +27,12 @@ from ops_store.schema import TEAM_OWNED, TENANT_SCOPED, team_owned_via
 from ops_store.search import contains
 from ops_store.team_scope import any_team, team_visible
 
+from ..domain.agent_spec import DOCUMENT_KEY, settings_of
 from .base import metadata
 from .evals import eval_runs
 from .graphs import graph_threads, mine
 from .tenancy import HELPER_VIEWS, OWNER, SERVE_PUBLISHED, UNIQUE_KEY, current_tenant
-from .versioned import VersionedRegistry, change_list
+from .versioned import VersionedRegistry, change_list, changed_fields
 
 registry_agents = sa.Table(
     "registry_agents",
@@ -137,6 +138,7 @@ REQUEST_PREFIXES = {
     "egress_host": "EGH",
 }
 
+# The fields a template update merges (api/routers/templates.py). A change list compares every stored field instead.
 SPEC_FIELDS = (
     "name",
     "role",
@@ -157,17 +159,33 @@ SPEC_FIELDS = (
     "tools",
     "modelSettings",
 )
-# What a key a version was saved without reads as: a version from before `modelSettings` runs on the model's
-# defaults, the same as one saved with no settings, so saving it with `{}` is no change.
-# What a version without the key reads as: a spec save writes each of these, a version saved before it may not.
-ABSENT_AS: dict[str, JsonValue] = {
-    "modelSettings": {},
-    "skillPins": [],
-    "guardrailPins": [],
-    "widgetPins": [],
-    "skillMenu": "team",
-    "allTeamKnowledgeBases": False,
-    "patterns": {"thinking": "default", "parallelReads": True},
+ALL_TEAM = "allTeamKnowledgeBases"
+# A version's settings as its change list words them, in the order it lists them.
+CHANGE_LABELS = {
+    **{k: k for k in SPEC_FIELDS},
+    "toolIds": "tools",
+    "collections": "knowledge bases",
+    "guardrailPins": "guardrail pins",
+    "skillPins": "skill pins",
+    "limits": "caller limits",
+    "widgetPins": "widgets",
+    "widgets": "widget settings",
+    "promptMode": "prompt mode",
+    "patterns": "thinking and parallel reads",
+    "tools": "pinned tools, discovery cap and knowledge search",
+    "modelSettings": "model settings",
+    "modelFallback": "model fallback",
+    "accounts": "accounts",
+    "memory": "memory",
+    "skillMenu": "skill menu",
+    "suggestions": "suggested questions",
+    "neverHeading": "never rules heading",
+    f"{DOCUMENT_KEY}.loop": "loop",
+    f"{DOCUMENT_KEY}.agents": "helper agents",
+    f"{DOCUMENT_KEY}.sandbox": "sandbox",
+    f"{DOCUMENT_KEY}.hooks": "hooks",
+    f"{DOCUMENT_KEY}.output": "output format",
+    f"{DOCUMENT_KEY}.evals": "evals",
 }
 
 
@@ -212,24 +230,12 @@ def slugify(name: str) -> str:
 
 
 def changes_between(old: Json, new: Json) -> list[str]:
-    labels = {
-        "toolIds": "tools",
-        "collections": "knowledge bases",
-        "guardrailPins": "guardrail pins",
-        "skillPins": "skill pins",
-        "limits": "caller limits",
-        "widgetPins": "widgets",
-        "widgets": "widget settings",
-        "promptMode": "prompt mode",
-        "patterns": "thinking and parallel reads",
-        "tools": "pinned tools, discovery cap and knowledge search",
-        "modelSettings": "model settings",
-    }
-    out = [
-        f"Changed {labels.get(k, k)}"
-        for k in SPEC_FIELDS
-        if old.get(k, ABSENT_AS.get(k)) != new.get(k, ABSENT_AS.get(k))
-    ]
+    was_set, now_set = settings_of(old), settings_of(new)
+    # The widest knowledge grant says which way it went, as its audit entry does.
+    had, has = was_set.pop(ALL_TEAM, False), now_set.pop(ALL_TEAM, False)
+    out = changed_fields(was_set, now_set, CHANGE_LABELS)
+    if bool(had) != bool(has):
+        out.append(f"Switched all of the team's knowledge bases {'on' if has else 'off'}")
     # A guardrail switched off or on names itself, so the review says what stopped (or started) being checked.
     # A pin without an id, or a list of something else, raises as indexing it did.
     pins = [narrow.an_object(p, "guardrail pin") for p in narrow.a_list(new.get("guardrailPins") or [], "pins")]

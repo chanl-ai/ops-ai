@@ -814,6 +814,33 @@ FIELDS: Final = (
 )
 # Kept only in the document: today's version has no key for them.
 DOCUMENT_ONLY: Final = frozenset({"agents", "sandbox", "hooks", "output", "evals"})
+# What a version without the key reads as: a spec save writes each of these, a version saved before it may not. A
+# version from before `modelSettings` runs on the model's defaults, so saving it with `{}` is no change.
+ABSENT_AS: Final[Mapping[str, JsonValue]] = {
+    "modelSettings": {},
+    "skillPins": [],
+    "guardrailPins": [],
+    "widgetPins": [],
+    "skillMenu": "team",
+    "allTeamKnowledgeBases": False,
+    "patterns": {"thinking": "default", "parallelReads": True},
+}
+# The parts of the document's loop the stored caps and patterns hold.
+_LOOP_STORED: Final = frozenset({"maxSteps", "maxToolCalls", "parallelReads"})
+
+
+def settings_of(stored: Mapping[str, JsonValue]) -> Json:
+    """Every setting a stored version holds, for comparing two versions: each stored key as it is, so a new one is
+    compared without being named here, and what only the document holds as `specDocument.<field>`. The document itself
+    repeats the version's own keys, so it is left out, as are a key at the value its absence reads as and a seed's
+    fragments, which split its instructions."""
+    doc, _ = _doc(stored)
+    out: Json = {k: v for k, v in stored.items() if k not in (DOCUMENT_KEY, "fragments") and ABSENT_AS.get(k, ...) != v}
+    out |= {f"{DOCUMENT_KEY}.{k}": doc[k] for k in DOCUMENT_ONLY if k in doc}
+    loop = {k: v for k, v in cast(Json, doc.get("loop") or {}).items() if k not in _LOOP_STORED}
+    if loop and loop != {"kind": "auto"}:
+        out[f"{DOCUMENT_KEY}.loop"] = loop
+    return out
 
 
 def _digest(value: JsonValue) -> str:

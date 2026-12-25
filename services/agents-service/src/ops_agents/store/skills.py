@@ -31,7 +31,7 @@ from ops_store.team_scope import any_team, team_visible
 from .agent_registry import digest_of, refuse_stale
 from .base import metadata
 from .tenancy import OWNER, current_tenant
-from .versioned import VersionedRegistry, change_list
+from .versioned import VersionedRegistry, change_list, changed_fields
 
 registry_skills = sa.Table(
     "registry_skills",
@@ -115,7 +115,7 @@ LABELS = {
 
 
 def changes_between(old: Json, new: Json) -> list[str]:
-    return [f"Changed {label}" for k, label in LABELS.items() if old.get(k) != new.get(k)]
+    return changed_fields(old, new, {**LABELS, "source": "skill text"})
 
 
 def tokens_of(content: Json) -> int:
