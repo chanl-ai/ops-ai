@@ -298,7 +298,9 @@ def _excluded_by(
         modified = datetime.fromisoformat(updated or "")
     except ValueError:
         modified = None
-        rules = [r for r in rules if r.field != "modified_after"]
+        # An include rule that cannot be judged might have let the item in, so then no include rule is judged.
+        unknown = any(r.kind == "include" and r.field == "modified_after" for r in rules)
+        rules = [r for r in rules if r.field != "modified_after" and not (unknown and r.kind == "include")]
     facts = ItemFacts(
         path=path, title=title, mime=mime, modified=modified or datetime.min.replace(tzinfo=UTC), size=size
     )
@@ -581,7 +583,7 @@ async def _put(
         folder=str(item["folder"]) if item.get("folder") else None,
         mime=mime,
         size=len(data),
-        updated=str(item.get("updated_at") or marker),
+        updated=marker,
     )
     if why is not None:
         counts["excluded"] += 1
