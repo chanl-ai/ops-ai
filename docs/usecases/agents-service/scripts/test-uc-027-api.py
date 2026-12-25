@@ -34,7 +34,8 @@ with tools(approval_rules=True) as gateway, agents(gateway_url=str(gateway.base_
     code, events = run(api, tid, {"input": {"email": EMAILS[0]}})
     check("1 dispute paused for review", code == 200 and events[-1]["data"]["status"] == "interrupted", events[-1:])
     hold(tid)
-    # The run's starter may not decide its own request (403 own_request), so the team's approver decides.
+    # The gateway refuses the reply's send to the person who asked for it (403 own_request, OwnRequests.refusal in
+    # tools-service), so the team's approver decides.
     busy = api.post(f"/reviews/{tid}/decision", json={"decision": "approved"}, headers=approver())
     check(
         "2 the decision is recorded while the thread is busy (409, resumes later)",

@@ -14,7 +14,7 @@ that the plan is checked by a person even when nobody is watching the run.
 | Person | Role | Does what |
 |---|---|---|
 | James Carter | builder in Operations | Turns plan review on, runs the workflow, reads the waiting run and its plan |
-| Maya Okafor | reviewer in Operations | Decides the plan: the person who started a run may not decide their own request unless they are an Admin (`own_request`, `packages/ops_access/src/ops_access/check.py`) |
+| Maya Okafor | reviewer in Operations | Decides the plan: the person who started the run is offered no decision on it (the review answers `canDecide` false for him, by the checks of its decision route) |
 | Nadia Petrov | reviewer in Security | Tries to decide a review of another team's run |
 
 ## In this example

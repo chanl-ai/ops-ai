@@ -149,8 +149,9 @@ def dev_user(name: str, *, team: str | None = None) -> dict[str, str]:
 
 def approver(team: str = "team_ops") -> dict[str, str]:
     """The dev headers of the person who decides what someone else asked for: the seed's approver (Maya Okafor),
-    acting in `team`. Approving your own request is an Admin's alone (403 `own_request`, `Access.can` in
-    packages/ops_access/src/ops_access/check.py), so a script never decides as the caller that started the run."""
+    acting in `team`. A held write is refused to the person who asked for it (403 `own_request`, the gateway's
+    `OwnRequests.refusal` in services/tools-service/src/ops_tools/modules/policy.py); `Access.can` lets the role-less
+    dev caller decide its own request, so the refusal a script meets is the gateway's. A script decides as this person."""
     return dev_user("m.okafor@harborpine.example", team=team)
 
 
