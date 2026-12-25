@@ -200,6 +200,7 @@ Object.assign(globalThis, {
   removeEventListener: (...off: Parameters<El['removeEventListener']>) => page.removeEventListener(...off),
   getComputedStyle: () => new Proxy({}, { get: (_, name) => (name === 'getPropertyValue' ? () => '' : '') }),
   ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+  MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
   NodeFilter: { SHOW_ELEMENT: 1, FILTER_ACCEPT: 1, FILTER_SKIP: 3 },
   requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
   cancelAnimationFrame: (id: ReturnType<typeof setTimeout>) => clearTimeout(id),
@@ -550,4 +551,63 @@ test('j or an arrow key pressed with the focus on a step\'s inputs leaves the pa
   await React.act(async () => panel().focus());
   await press('j');
   assert.equal(opened(), 'Write back', 'j pressed on the panel moves to the next step');
+});
+
+test('a key pressed in a list or menu of a panel, open or closed, is its own and never changes the record shown', async (t) => {
+  const { DetailSheet } = await import('@/components/shared/detail-sheet');
+  const { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } = await import('@/components/ui/select');
+  const { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } = await import('@/components/ui/dropdown-menu');
+  const h = React.createElement;
+  const moved: string[] = [];
+  let shown = true;
+  const items = ['Fixed text', 'From a step'];
+  // As the step panel draws them: the list (Value kind) and the menu (a text editor's toolbar) sit outside the panel.
+  const list = h(Select, { defaultValue: items[0] }, h(SelectTrigger, { id: 'kind' }, h(SelectValue)), h(SelectContent, null, items.map((i) => h(SelectItem, { key: i, value: i }, i))));
+  const menu = h(DropdownMenu, null, h(DropdownMenuTrigger, { id: 'more' }, 'More'), h(DropdownMenuContent, null, items.map((i) => h(DropdownMenuItem, { key: i }, i))));
+  const navigation = { currentIndex: 1, totalCount: 3, onPrev: () => void moved.push('previous'), onNext: () => void moved.push('next') };
+  const host = page.body.appendChild(page.createElement('div'));
+  const root = createRoot(host as unknown as HTMLElement);
+  t.after(async () => {
+    await React.act(async () => root.unmount());
+    page.body.removeChild(host);
+  });
+  const props = { open: true, onOpenChange: (open: boolean) => void (shown = open), title: 'Look up', navigation, modal: false, testId: 'panel' };
+  const panel = h(DetailSheet, props as unknown as React.ComponentProps<typeof DetailSheet>, list, menu);
+  await React.act(async () => root.render(panel));
+  await settle();
+
+  const keys = ['ArrowDown', 'ArrowUp', 'j', 'k'];
+  const jumps: Record<string, string[]> = {};
+  for (const [id, role] of [['kind', 'listbox'], ['more', 'menu']]) {
+    const closed = page.getElementById(id)!;
+    const drawn = () => page.body.querySelector(`[role="${role}"]`);
+    for (const key of keys) {
+      await React.act(async () => closed.focus());
+      moved.length = 0;
+      await press(key);
+      jumps[`${key} on the closed ${role}`] = [...moved];
+      if (drawn()) await press('Escape');
+      assert.ok(!drawn(), `the ${role} is closed again`);
+
+      await React.act(async () => closed.focus());
+      await press('Enter');
+      assert.ok(drawn()?.contains(page.activeElement), `Enter opens the ${role} and gives it the focus`);
+      moved.length = 0;
+      await press(key);
+      jumps[`${key} in the open ${role}`] = [...moved];
+      assert.ok(drawn(), `${key} leaves the ${role} open`);
+      await press('Escape');
+      assert.ok(!drawn(), `Escape closes the ${role}`);
+      assert.ok(shown, `Escape in the ${role} leaves the panel open`);
+    }
+  }
+  assert.deepEqual(Object.fromEntries(Object.entries(jumps).filter(([, to]) => to.length)), {}, 'keys that changed the record');
+
+  // The same keys from the panel itself are the shortcut, and Escape there closes it.
+  await React.act(async () => page.body.querySelector('[data-testid="panel"]')!.focus());
+  moved.length = 0;
+  for (const key of keys) await press(key);
+  assert.deepEqual(moved, ['next', 'previous', 'next', 'previous']);
+  await press('Escape');
+  assert.ok(!shown, 'Escape on the panel closes it');
 });
