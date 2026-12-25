@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readFresh, exitCode, storiesFrom } from './results.mjs';
+import { readFresh, exitCode, neverRan, storiesFrom } from './results.mjs';
 
 test('a result file written before this run started is refused, not read', () => {
   const dir = mkdtempSync(join(tmpdir(), 'uc-results-'));
