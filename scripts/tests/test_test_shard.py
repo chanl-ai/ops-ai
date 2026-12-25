@@ -4,12 +4,15 @@ number runs nothing and passes."""
 
 from __future__ import annotations
 
+import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
+import test_seconds  # noqa: E402
 import test_shard  # noqa: E402
 
 
@@ -58,3 +61,78 @@ def test_a_shard_number_outside_the_count_is_refused() -> None:
         check=False,
     )
     assert run.returncode == 2 and run.stdout == "", run
+
+
+def suite(tmp_path: Path, files: dict[str, int], seconds: dict[str, float] | None) -> tuple[Path, Path]:
+    """A service's tests folder holding `files` (name: tests in it), and a table of seconds for it."""
+    tests = tmp_path / "x-service" / "tests"
+    tests.mkdir(parents=True)
+    for name, count in files.items():
+        write(tests, name, count)
+    table = tmp_path / "seconds.json"
+    if seconds is not None:
+        table.write_text(json.dumps({"suites": {"x-service": {f"tests/{n}": s for n, s in seconds.items()}}}))
+    return tests, table
+
+
+def names(shards: list[list[Path]]) -> list[list[str]]:
+    return [[f.name for f in s] for s in shards]
+
+
+def test_a_slow_file_of_few_tests_is_placed_by_its_seconds_not_its_tests(tmp_path: Path) -> None:
+    files = {"test_slow.py": 1, "test_a.py": 30, "test_b.py": 30, "test_c.py": 30}
+    tests, table = suite(tmp_path, files, {"test_slow.py": 300, "test_a.py": 60, "test_b.py": 60, "test_c.py": 60})
+    assert names(test_shard.shards(tests, 2, table)) == [["test_slow.py"], ["test_a.py", "test_b.py", "test_c.py"]]
+
+
+def test_a_file_the_table_lacks_runs_weighed_by_its_tests_and_a_deleted_files_entry_counts_for_nothing(
+    tmp_path: Path,
+) -> None:
+    # 2 seconds a test in the known file, so the new file of 50 tests weighs 100 and goes alone.
+    files = {"test_old.py": 10, "test_new.py": 50, "test_tiny.py": 1}
+    tests, table = suite(tmp_path, files, {"test_old.py": 20, "test_tiny.py": 2, "test_gone.py": 999})
+    assert names(test_shard.shards(tests, 2, table)) == [["test_new.py"], ["test_old.py", "test_tiny.py"]]
+
+
+def test_no_table_or_a_broken_one_still_runs_every_file(tmp_path: Path) -> None:
+    tests, table = suite(tmp_path, {"test_a.py": 3, "test_b.py": 2}, None)
+    for content in (None, "not json", "{}"):
+        if content is not None:
+            table.write_text(content)
+        assert names(test_shard.shards(tests, 2, table)) == [["test_a.py"], ["test_b.py"]], content
+
+
+def test_every_runner_computes_the_same_split_wherever_the_checkout_is(tmp_path: Path) -> None:
+    files = {f"test_{c}.py": 2 for c in "abcdefg"}
+    tests, table = suite(tmp_path / "one", files, dict.fromkeys(files, 5))
+    shutil.copytree(tmp_path / "one", tmp_path / "another" / "deeper")
+    there = tmp_path / "another" / "deeper"
+    assert names(test_shard.shards(tests, 3, table)) == names(
+        test_shard.shards(there / "x-service" / "tests", 3, there / "seconds.json")
+    )
+
+
+def test_the_committed_table_places_every_file_of_the_real_suites_once() -> None:
+    assert test_shard.seconds(), "scripts/test_seconds.json is not read"
+    for svc, n in (("agents-service", 4), ("tools-service", 4), ("platform-service", 3), ("kb-service", 2)):
+        tests = ROOT / "services" / svc / "tests"
+        placed = [f for s in test_shard.shards(tests, n) for f in s]
+        assert sorted(placed) == sorted(tests.rglob("test_*.py")), svc
+
+
+def test_the_refresh_adds_up_setup_call_and_teardown_by_file_from_a_jobs_log() -> None:
+    log = "\n".join(
+        [
+            "2026-12-25T21:25:30.05Z 12.50s setup    tests/api/test_a.py::test_x[postgresql]",
+            "2026-12-25T21:25:30.06Z 1.25s call     tests/api/test_a.py::test_x[postgresql]",
+            "2026-12-25T21:25:30.07Z 0.25s teardown tests/api/test_a.py::test_x[postgresql]",
+            "2026-12-25T21:25:30.08Z 3.00s call     tests/test_b.py::test_y",
+            "2026-12-25T21:25:30.09Z PASSED tests/test_b.py::test_y",
+        ]
+    )
+    assert test_seconds.read(log) == {"tests/api/test_a.py": 14.0, "tests/test_b.py": 3.0}
+
+
+def test_ci_prints_the_durations_the_refresh_reads() -> None:
+    ci = (ROOT / ".github/workflows/ci.yml").read_text()
+    assert "--durations=0" in next(line for line in ci.splitlines() if line.strip().startswith("PYTEST_ADDOPTS:"))
