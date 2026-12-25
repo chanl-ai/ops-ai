@@ -662,8 +662,19 @@ await withUiStack(
         await page.goto(`${consoleUrl}/build/agents/${noted.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await brief.waitFor({ timeout: 120_000 });
         await sectionOf(page, 'How to answer').waitFor({ timeout: 60_000 }).catch(() => undefined);
-        const notedSaved = armed(page.waitForResponse(async (r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${noted.id}/spec` && r.ok() && ((await r.json().catch(() => ({}))).data?.spec?.brief?.sections ?? []).some((x) => x.heading === 'Compliance notes' && x.text), { timeout: 30_000 }));
         await addSection(page).click({ timeout: 10_000 }).catch(() => undefined);
+        // The menu can open on the browser's saved copy of the list: read the groups once the added section is in it.
+        await menuItem(page, 'Compliance notes').waitFor({ timeout: 30_000 }).catch(() => undefined);
+        await menuItem(page, 'Add custom section').waitFor({ timeout: 10_000 }).catch(() => undefined);
+        const ownGroups = [];
+        for (const group of await page.getByRole('listbox').getByRole('group', { name: 'Your sections', exact: true }).all())
+          ownGroups.push((await group.getByRole('option').allInnerTexts()).map((t) => t.trim().split('\n')[0].trim()));
+        check(
+          '32 Add section shows one Your sections group, holding the added section and Add custom section',
+          ownGroups.length === 1 && ['Compliance notes', 'Add custom section'].every((label) => ownGroups[0].includes(label)),
+          { ownGroups },
+        );
+        const notedSaved = armed(page.waitForResponse(async (r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${noted.id}/spec` && r.ok() && ((await r.json().catch(() => ({}))).data?.spec?.brief?.sections ?? []).some((x) => x.heading === 'Compliance notes' && x.text), { timeout: 30_000 }));
         await menuItem(page, 'Compliance notes').click({ timeout: 10_000 }).catch(() => undefined);
         const drawn = await write('Compliance notes', 'Say the call is recorded.');
         const stored = Boolean(await notedSaved.catch(() => null));
@@ -718,14 +729,18 @@ await withUiStack(
       const preset = await made('/v1/agents', { name: `Preset desk ${RUN}`, role: 'Helps cardholders with disputes' });
       await made(`/v1/agents/${preset.id}/spec`, await specBody(agents, J, preset.id, { brief: { purpose: 'Help cardholders dispute a charge.', howToAnswer: 'Keep answers short.', handOff: ['The cardholder asks for a person.'], never: [NEVER_RULE] } }), 'PUT');
       await page.setViewportSize({ width: 1440, height: 1000 });
+      // The browser keeps its last copy of the section list, which can still be the one step 32 changed.
+      const freshList = armed(page.waitForResponse((r) => r.request().method() === 'GET' && r.url() === LIST && r.ok(), { timeout: 30_000 }));
       await page.goto(`${consoleUrl}/build/agents/${preset.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await brief.waitFor({ timeout: 120_000 }).catch(() => undefined);
       await sectionOf(page, 'How to answer').waitFor({ timeout: 60_000 }).catch(() => undefined);
+      await freshList.catch(() => undefined);
       await addSection(page).click({ timeout: 10_000 }).catch(() => undefined);
       const search = page.getByPlaceholder(/^Search/);
       const options = page.getByRole('listbox').getByRole('option');
       const firstLines = async (loc) => (await loc.allInnerTexts().catch(() => [])).map((t) => t.trim().split('\n')[0].trim());
       const menuDrawn = await tried(search.waitFor({ timeout: 10_000 }));
+      await menuItem(page, 'Tone').waitFor({ timeout: 30_000 }).catch(() => undefined);
       const grouped = {};
       for (const name of Object.keys(GROUPS)) grouped[name] = await firstLines(page.getByRole('listbox').getByRole('group', { name, exact: true }).getByRole('option'));
       const toneText = await menuItem(page, 'Tone').innerText({ timeout: 5_000 }).catch(() => '');
