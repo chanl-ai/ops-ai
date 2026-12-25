@@ -417,3 +417,24 @@ async def test_approving_the_hosts_of_a_waiting_source_keeps_a_mark_saved_after_
     after = await stored(service, tenant, src["id"])
     assert after.config is not None and after.config["waitingHosts"] == [], after.config
     assert after.config["tableRowsMoved"] == MARK["tableRowsMoved"], after.config
+
+
+async def test_a_start_address_changed_to_an_unapproved_host_shows_the_wait(
+    kb: httpx.AsyncClient, web: WebPlugin
+) -> None:
+    """A site on an approved host is moved to a host no admin has approved. The source says which host it waits on,
+    as a new source would, and a sync is refused until then."""
+    body = {
+        "type": "tool",
+        "name": "Lending help",
+        "schedule": {"kind": "manual"},
+        "config": {"plugin": "opsai.web", "source": "site", "values": {"start": [f"{SITE}/"]}},
+    }
+    signed_in = {"X-Dev-User": "james@harborpine.example"}
+    src = data(await kb.post("/v1/sources", json=body, headers=signed_in), 201)
+    assert src["waitingHosts"] == [], src
+    moved = {"values": {"start": ["https://docs.otherbank.test/"]}}
+    saved = data(await kb.patch(f"/v1/sources/{src['id']}", json=moved, headers=signed_in))
+    assert [h["host"] for h in saved["waitingHosts"]] == ["docs.otherbank.test"], saved["waitingHosts"]
+    refused = await kb.post(f"/v1/sources/{src['id']}/sync")
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "host_waiting", refused.text
