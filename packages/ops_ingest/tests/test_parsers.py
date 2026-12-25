@@ -2,6 +2,7 @@
 # Copyright 2026 chanl-ai
 from __future__ import annotations
 
+import re
 import sys
 
 import pytest
@@ -122,3 +123,49 @@ def test_html_table_inside_a_layout_table_is_read_once_with_only_its_own_rows() 
     text = doc.plain_text()
     for once in ("leave the warehouse the same day", "free of charge within 30 days", "3 working days"):
         assert text.count(once) == 1, (once, text)
+
+
+RETURNS_STEPS = b"""<html><body><main><h1>Returning an item</h1>
+<ol>
+<li>Request a returns label from your account page.</li>
+<li>Pack the item with:
+  <ul><li>the original box</li><li>the printed returns label</li></ul>
+</li>
+<li>Hand the parcel to the courier within 14 days.</li>
+</ol></main></body></html>"""
+
+LIST_WITH_TABLE = b"""<html><body><main><h1>Delivery charges</h1>
+<ul>
+<li>Standard delivery is charged by zone:
+  <table>
+  <tr><th>Zone</th><th>Charge</th></tr>
+  <tr><td>City</td><td>4 euros</td></tr>
+  <tr><td>Islands</td><td>11 euros</td></tr>
+  </table>
+</li>
+<li>Orders over 80 euros are delivered free.</li>
+</ul></main></body></html>"""
+
+
+def test_html_numbered_steps_keep_their_numbers_and_sub_items_stay_on_their_own_lines() -> None:
+    """A numbered procedure came back as plain paragraphs: the step numbers were gone and a step's sub-items were
+    joined into its sentence, so "step 2" could not be found and the list read as one run of words."""
+    doc = parse(RETURNS_STEPS, filename="returns.html", clean=False)
+    lines = [line.strip() for line in doc.plain_text().splitlines() if line.strip()]
+    steps = [line for line in lines if re.match(r"\d+\.\s", line)]
+    assert [line.split(".")[0] for line in steps] == ["1", "2", "3"], lines
+    assert "Request a returns label" in steps[0] and "Hand the parcel to the courier" in steps[2], lines
+    assert "Pack the item with" in steps[1] and "original box" not in steps[1], lines
+    bullets = [re.sub(r"^[-*\u2022]\s+", "", line) for line in lines if re.match(r"[-*\u2022]\s", line)]
+    assert bullets == ["the original box", "the printed returns label"], lines
+
+
+def test_html_table_inside_a_list_item_is_read_as_a_table() -> None:
+    """A table placed in a list item was flattened into the item's sentence, so its cells could not be looked up by
+    column and the charges ran together."""
+    doc = parse(LIST_WITH_TABLE, filename="charges.html", clean=False)
+    assert [t.headers for t in doc.tables] == [["Zone", "Charge"]], doc.plain_text()
+    assert doc.tables[0].rows == [["City", "4 euros"], ["Islands", "11 euros"]]
+    text = doc.plain_text()
+    assert "Standard delivery is charged by zone" in text and "Orders over 80 euros are delivered free." in text, text
+    assert text.count("11 euros") == 1, text
