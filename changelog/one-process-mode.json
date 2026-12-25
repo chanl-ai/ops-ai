@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "Run every service as one process", "description": "A small install can start all services and the workflow worker as one process, which needs much less memory.", "tag": "new"}

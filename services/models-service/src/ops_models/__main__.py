@@ -17,6 +17,7 @@ from ops_store.schema_version import require_current_schema
 
 from .app import create_models_app
 from .connection_settings import ModelConnectionSettings
+from .providers import litellm_module
 from .seed import seed
 from .shared_default import write_shared_default
 from .store import ProviderKeyStore
@@ -54,6 +55,9 @@ def check(settings: Settings) -> None:
     # The install's model connection: a value that cannot work stops models-service here, naming the variable.
     ModelConnectionSettings()
     dev_provider_keys(settings)
+    # Loaded here, before any event loop runs: its import takes seconds, and in a process that runs several services
+    # the loop it would hold is every service's.
+    litellm_module()
 
 
 @asynccontextmanager

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import cache
@@ -172,15 +172,9 @@ class _Environment(EnvSettingsSource):
         return parse_env_vars(held[1], self.case_sensitive, self.env_ignore_empty, self.env_parse_none_str)
 
 
-class Settings(BaseSettings):
-    # An empty value is unset, so a compose file can name every setting and leave the ones a site does not use blank.
-    model_config = SettingsConfigDict(
-        env_prefix="OPS_",
-        env_nested_delimiter="__",
-        extra="ignore",
-        secrets_dir=_secrets_dir(),
-        env_ignore_empty=True,
-    )
+class ScopedSettings(BaseSettings):
+    """Settings read from the environment of the service they are built in: the scope's where several services share
+    a process, else the process's. Every settings class a service reads its environment with extends this."""
 
     @classmethod
     def settings_customise_sources(
@@ -192,6 +186,17 @@ class Settings(BaseSettings):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         return init_settings, _Environment(settings_cls), dotenv_settings, file_secret_settings
+
+
+class Settings(ScopedSettings):
+    # An empty value is unset, so a compose file can name every setting and leave the ones a site does not use blank.
+    model_config = SettingsConfigDict(
+        env_prefix="OPS_",
+        env_nested_delimiter="__",
+        extra="ignore",
+        secrets_dir=_secrets_dir(),
+        env_ignore_empty=True,
+    )
 
     environment: Literal["dev", "test", "production"] = "dev"
     # dev: a fixed user, no sign-in, and only when a development stack or a test names it. platform: every caller is
@@ -1044,12 +1049,38 @@ def scope() -> str | None:
     return held[0] if held is not None else None
 
 
+class _PerScope[T]:
+    def __init__(self, read: Callable[[], T]) -> None:
+        self._read = read
+        self._held: dict[str | None, T] = {}
+
+    def __call__(self) -> T:
+        key = scope()
+        if key not in self._held:
+            self._held[key] = self._read()
+        return self._held[key]
+
+    def cache_clear(self) -> None:
+        self._held.clear()
+
+
+def per_scope[T](read: Callable[[], T]) -> _PerScope[T]:
+    """`read`, answered once per service: what `functools.cache` is to a process of one service, for a value read
+    from settings, which a process that runs several services holds one of each."""
+    return _PerScope(read)
+
+
+def environment() -> Mapping[str, str]:
+    """The environment the current context's Settings are read from: the scope's inside one, else the process's. For
+    an entry point that hands each of several services its own (ops_mono); this module alone reads the process's."""
+    held = _SCOPE.get()
+    return held[1] if held is not None else os.environ
+
+
 def named_env_value(name: str | None) -> str | None:
     """The trimmed value of the environment variable another setting names (a secret whose name varies by deploy, as
     OPS_PROVIDER_KEY_ENV names OPENAI_API_KEY); None when no name is given or the variable is unset or blank."""
-    held = _SCOPE.get()
-    values = held[1] if held is not None else os.environ
-    return values.get(name, "").strip() or None if name else None
+    return environment().get(name, "").strip() or None if name else None
 
 
 SESSION_TOKEN_KEY_MIN = 32

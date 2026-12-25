@@ -33,14 +33,13 @@ from collections import deque
 from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from dataclasses import asdict, dataclass, field, replace
-from functools import cache
 from typing import Any, Literal, Protocol, TypedDict
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ops_service_kit.logging import get_logger
-from ops_service_kit.settings import Settings, scope
+from ops_service_kit.settings import Settings, per_scope, scope
 
 from . import isolation
 from .schema import system
@@ -79,9 +78,9 @@ class Process:
     per_instance: bool = False
 
 
-@cache
+@per_scope
 def plugins_on() -> bool:
-    """Whether the install has any plugin (Settings.plugins), read once per process."""
+    """Whether the install has any plugin (Settings.plugins), read once per service."""
     return Settings().plugins
 
 

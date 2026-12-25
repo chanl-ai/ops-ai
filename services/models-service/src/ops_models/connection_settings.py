@@ -18,9 +18,9 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import SettingsConfigDict
 
-from ops_service_kit.settings import named_env_value
+from ops_service_kit.settings import ScopedSettings, named_env_value
 
 # Azure's v1 API: no dated version, the deployment sent as `model`. A dated version builds the deployment path;
 # 2024-10-21 is the first GA whose streams carry usage under stream_options.include_usage, and an older one streams
@@ -63,7 +63,7 @@ def azure_openai_problem(endpoint: str | None, api_version: str | None) -> tuple
 _NAMES = {"endpoint": "OPENAI_API_BASE", "api_version": "OPENAI_API_VERSION"}
 
 
-class ModelConnectionSettings(BaseSettings):
+class ModelConnectionSettings(ScopedSettings):
     # An empty value is unset, as in the shared settings, so a compose file can name a variable and leave it blank.
     model_config = SettingsConfigDict(extra="ignore", env_ignore_empty=True)
 

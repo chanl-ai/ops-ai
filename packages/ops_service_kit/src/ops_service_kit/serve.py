@@ -359,8 +359,9 @@ async def _until_signalled(work: Callable[[asyncio.Event], Awaitable[None]]) -> 
 
 
 def _run(work: Callable[[asyncio.Event], Awaitable[None]]) -> None:
-    # The loop uvicorn picks for its own `run` (uvloop where it is installed).
-    loop_factory = uvicorn.Config(app="").get_loop_factory()
+    # The loop uvicorn picks for its own `run` (uvloop where it is installed). log_config=None: a Config sets up
+    # uvicorn's own log handlers when it is made, and their lines are not JSON and name no service.
+    loop_factory = uvicorn.Config(app="", log_config=None).get_loop_factory()
     with contextlib.suppress(KeyboardInterrupt):
         asyncio.run(_until_signalled(work), loop_factory=loop_factory)
 
