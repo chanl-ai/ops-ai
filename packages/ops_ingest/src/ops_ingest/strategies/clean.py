@@ -35,21 +35,37 @@ _BOILERPLATE = re.compile(
 )
 
 
+# The marker a list line starts with: "- ", "* ", "3. ". The rule reads the line after it.
+_MARKER = re.compile(r"^\s*(?:[-*\u2022]|\d{1,3}[.)])\s+")
+
+
 def is_boilerplate(line: str) -> bool:
-    """Whether a line of text is a short boilerplate line (a share link, a copyright notice, a cookie prompt)."""
+    """Whether a line of text is a short boilerplate line (a share link, a copyright notice, a cookie prompt). A
+    list item is judged without its marker."""
+    line = _MARKER.sub("", line, count=1)
     return len(line.split()) <= _BOILERPLATE_WORDS and _BOILERPLATE.match(line) is not None
 
 
 def without_tags(text: str) -> str:
     """`text` with leftover markup removed and its spaces joined; a list's lines stay lines."""
-    lines = (" ".join(line.split()) for line in _TAG.sub(" ", text).split("\n"))
-    return "\n".join(line for line in lines if line)
+    return "\n".join(line for line in map(_joined, _TAG.sub(" ", text).split("\n")) if line)
+
+
+def _joined(line: str) -> str:
+    """A line with its spaces joined; a sub-item of a list keeps the indent that puts it under its parent."""
+    words = " ".join(line.split())
+    indent = line[: len(line) - len(line.lstrip(" "))] if _MARKER.match(line) else ""
+    return f"{indent}{words}" if words else ""
+
+
+def cleaned_text(text: str) -> str:
+    """What the clean step leaves of a paragraph: its markup gone, and each line that is boilerplate gone with it."""
+    return "\n".join(line for line in without_tags(text).split("\n") if line and not is_boilerplate(line))
 
 
 def dropped_line(text: str) -> bool:
-    """Whether the clean step drops a paragraph of this text: nothing but markup, or a short boilerplate line."""
-    stripped = without_tags(text)
-    return not stripped or is_boilerplate(stripped)
+    """Whether the clean step drops a paragraph of this text: nothing but markup and short boilerplate lines."""
+    return not cleaned_text(text)
 
 
 def clean_document(document: ParsedDocument) -> tuple[ParsedDocument, int]:
@@ -60,12 +76,10 @@ def clean_document(document: ParsedDocument) -> tuple[ParsedDocument, int]:
         blocks: list[Block] = []
         for block in section.blocks:
             if isinstance(block, Paragraph):
-                if dropped_line(block.text):
-                    removed += len(block.text)
-                    continue
-                stripped = without_tags(block.text)
+                stripped = cleaned_text(block.text)
                 removed += len(block.text) - len(stripped)
-                blocks.append(block.model_copy(update={"text": stripped}))
+                if stripped:
+                    blocks.append(block.model_copy(update={"text": stripped}))
             else:
                 blocks.append(block)
         sections.append(section.model_copy(update={"blocks": blocks}))
