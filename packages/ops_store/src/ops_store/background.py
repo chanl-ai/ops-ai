@@ -404,6 +404,7 @@ EXEMPT: dict[str, str] = {
     "ops_tools.transform.*": "waits on one call's child process",
     "ops_runner.wasm.*": "waits inside one code run, for its guest's pipes and lines, bounded by the run's time limit",
     "ops_tools.opa.*": "retries loading the policy at start-up",
+    "ops_kb.service.KnowledgeService.waited": "one sync request waiting, up to kb_sync_wait_s, for its runs to end",
     "ops_kb.__main__.wait_for_files": "start-up probe of files-service, bounded by ready_wait_s, then ends",
     "ops_identity.client.*": "pages through one list call",
     "ops_email.inbound.*": "reads one mailbox for the mail listener",
