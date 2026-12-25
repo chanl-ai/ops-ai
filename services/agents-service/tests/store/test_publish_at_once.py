@@ -7,14 +7,15 @@ so the test names no step of the publish: wherever the other commit lands, the s
 get, and different content is the next version.
 
 A publish of a new version beside an approval, an archive or a delete of the same workflow: each side holding one
-version's row and waiting for the other's, so the database ends one of them as a deadlock. Both are queued behind one
-held row in the order that makes them cross, by asking the database who waits, and both must finish."""
+version's row and waiting for the other's, so the database ends one of them as a deadlock. The publish is started
+first and the other write is started only once the publish holds its place: waiting on a row the test holds, or held
+open before its commit with whatever lock it took. The database is asked who waits, the test fails when the two never
+meet, and both must finish."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from contextlib import suppress
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -31,15 +32,16 @@ from ops_engine.store.tables import engine_definitions
 from ops_store import isolation
 from ops_store.dialect import locked
 
-from .test_stale_saves import url  # noqa: F401  # pyright: ignore[reportUnusedImport]  (a fixture, used by name)
+from .test_stale_saves import (
+    Held,
+    url,  # noqa: F401  # pyright: ignore[reportUnusedImport]  (a fixture, used by name)
+)
 
 TEAM = "team_cards"
 # More statements than a publish runs: the gaps are tried until one is past its last statement.
 MOST_GAPS = 20
-# How long the other publish may wait on the first one's lock before it is taken to be shut out of that gap.
-LOCKED_OUT_S = 3
-# How long a writer is given to start waiting on a held row, and both writers to finish once it is let go. A writer
-# that never waits (a publish that takes no row lock) is carried on with, so the test ends either way.
+# How long a started writer is given to finish or to start waiting on a lock, and both writers to finish once the
+# held row is let go. A writer that does neither in time is carried on with, so the test ends either way.
 QUEUED_S = 5
 DONE_S = 30
 # A row rewritten this many times has left every freed slot of its page behind it.
@@ -87,13 +89,15 @@ async def _raced(engine: AsyncEngine, gap: int, *, same: bool) -> tuple[bool, li
     """One first publish of a new workflow id, with another request's publish (the same content, or different)
     committed right after the first one's `gap`th statement on the versions table. Returns whether the first publish
     ran that many statements, the version each caller got, and the versions stored. When the first publish holds a
-    lock the other waits on, the other cannot commit in that gap, so it runs once the first is done."""
+    lock the other waits on, the other cannot commit in that gap: it is left waiting, never cancelled (a cancelled call
+    runs on in its thread on SQL Server), and finishes once the first is done."""
     store = DefinitionStore(EngineTransactions(engine))
     wid = f"card_disputes_{uuid4().hex[:8]}"
     mine = _definition(wid, "Card disputes")
     theirs = mine if same else _definition(wid, "Card disputes, reworded")
     seen = {"statements": 0, "watching": True, "reached": False}
     got: list[int] = []
+    started: list[asyncio.Task[None]] = []
 
     async def other() -> None:
         version, _ = await store.publish(
@@ -107,8 +111,8 @@ async def _raced(engine: AsyncEngine, gap: int, *, same: bool) -> tuple[bool, li
         seen["statements"] += 1
         if seen["statements"] == gap:
             seen["watching"], seen["reached"] = False, True
-            with suppress(TimeoutError):
-                await_only(asyncio.wait_for(other(), LOCKED_OUT_S))
+            started.append(asyncio.get_running_loop().create_task(other()))
+            await_only(_settled(engine, *started))
 
     event.listen(engine.sync_engine, "after_cursor_execute", between)
     try:
@@ -117,8 +121,7 @@ async def _raced(engine: AsyncEngine, gap: int, *, same: bool) -> tuple[bool, li
                 wid, name=mine["name"], definition=mine, digest=digest_of(mine), now="n", by="maya", team=TEAM
             )
             seen["watching"] = False
-            if not got:
-                await other()
+            await asyncio.wait_for(started[0] if started else other(), DONE_S)
             stored = sorted(v.version for v in await store.versions(wid))
     finally:
         event.remove(engine.sync_engine, "after_cursor_execute", between)
@@ -141,14 +144,28 @@ async def test_a_first_publish_another_request_commits_into_stores_the_same_cont
     assert same == dict.fromkeys(same, ([1, 1], [1]))
 
 
-async def _waiting(engine: AsyncEngine, at_least: int) -> None:
-    """Returns once the database reports that many sessions waiting on a lock, or after QUEUED_S."""
+async def _settled(engine: AsyncEngine, *writers: asyncio.Task[Any]) -> None:
+    """Returns once each writer is done or waiting on a lock, by the database's own count of waiting sessions, or
+    after QUEUED_S."""
     query = sa.text(WAITING[engine.dialect.name])
     async with engine.connect() as c:
         for _ in range(QUEUED_S * 50):
-            if int((await c.execute(query)).scalar() or 0) >= at_least:
+            unfinished = sum(not w.done() for w in writers)
+            if int((await c.execute(query)).scalar() or 0) >= unfinished:
                 return
             await asyncio.sleep(0.02)
+
+
+async def _queued(engine: AsyncEngine, at_least: int, *, or_set: asyncio.Event | None = None) -> bool:
+    """Whether, within QUEUED_S, the database reports that many sessions waiting on a lock (a row's or a workflow's),
+    or `or_set` is set."""
+    query = sa.text(WAITING[engine.dialect.name])
+    async with engine.connect() as c:
+        for _ in range(QUEUED_S * 50):
+            if (or_set is not None and or_set.is_set()) or int((await c.execute(query)).scalar() or 0) >= at_least:
+                return True
+            await asyncio.sleep(0.02)
+    return False
 
 
 Writer = Literal["approve", "archive", "delete"]
@@ -163,9 +180,11 @@ async def test_a_publish_beside_another_write_to_the_same_versions_ends_neither_
     t = engine_definitions
     wid = f"loan_intake_{uuid4().hex[:8]}"
 
-    async def publish(name: str) -> int:
+    at_commit, commit = asyncio.Event(), asyncio.Event()
+
+    async def publish(name: str, through: DefinitionStore = store) -> int:
         d = _definition(wid, name)
-        version, _ = await store.publish(
+        version, _ = await through.publish(
             wid, name=name, definition=d, digest=digest_of(d), now="n", by="maya", team=TEAM
         )
         return version
@@ -198,11 +217,16 @@ async def test_a_publish_beside_another_write_to_the_same_versions_ends_neither_
             await connection.close()
         async with store.tx.tenant_tx() as c:
             await c.execute(locked(sa.select(t.c.version).where(t.c.workflow_id == wid, t.c.version == 1), t))
-            # The publish queues on version 1 first, then the other write behind it, holding what it took on the way.
-            publishing = asyncio.create_task(publish("Loan intake, third wording"))
-            await _waiting(engine, 1)
+            # A publish that locks the versions' rows waits here on version 1. One that locks the workflow instead
+            # runs to its end and is held there, before its commit, still holding that lock.
+            held_open = DefinitionStore(Held(engine, at_commit, commit))
+            publishing = asyncio.create_task(publish("Loan intake, third wording", held_open))
+            assert await _queued(engine, 1, or_set=at_commit), "the publish neither waited nor reached its commit"
+            waiting = 0 if at_commit.is_set() else 1
+            # The other write then waits too: on version 1 holding what it took on the way, or on the publish's lock.
             writing = asyncio.create_task(other())
-            await _waiting(engine, 2)
+            assert await _queued(engine, waiting + 1), "the other write waited on nothing, so the two never met"
+        commit.set()
         done = await asyncio.wait_for(asyncio.gather(publishing, writing, return_exceptions=True), DONE_S)
         failed = [f"{type(r).__name__}: {str(r).splitlines()[0][:160]}" for r in done if isinstance(r, BaseException)]
         assert failed == [], failed
