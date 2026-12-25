@@ -6,11 +6,13 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import sys
 from pathlib import Path
 from typing import Any
 
 from ops_ai import OpsAI
 from ops_ai._transport import every_page
+from ops_ai.folder import OUTSIDE_FOLDER, Skipped, files_in
 
 from .common import client, emit, marked, parser, refuse, short, table, values, verb_options
 
@@ -48,6 +50,8 @@ SET_SOURCE = (
     "again and reads no file. Both run in the background. --split replaces the whole list of steps, so name every step "
     "to keep. Rules are applied at the next sync."
 )
+# Why a path of an added folder was not sent, in words, by its code.
+SKIPPED_WORDS = {OUTSIDE_FOLDER: "it is a link that leads out of the folder"}
 # What a plugin source's input takes, in words, by the type its plugin declares.
 INPUT_WORDS = {"boolean": "true or false", "integer": "a whole number", "number": "a number"}
 # What a base's search and its rewrite step can be set to, as the service keeps them.
@@ -445,7 +449,11 @@ def add_files(
     kept under its path from the folder; hidden files are left out."""
     ids = list(file_ids or [])
     names: dict[str, str] = {}
-    for path, kept in _named(paths):
+    found, skipped = _named(paths)
+    for left_out in skipped:
+        # On the error stream, so what is printed for --json stays the service's reply.
+        sys.stderr.write(f"{left_out.inside} was not sent: {SKIPPED_WORDS[left_out.code]} ({left_out.code})\n")
+    for path, kept in found:
         mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         name = marked(ns, path.name) if ns is not None else path.name
         made = ops.upload(name, path.read_bytes(), mime=mime, purpose=PURPOSE)
@@ -464,28 +472,28 @@ def add_files(
     return {**answers[-1], "files": [f for a in answers for f in a["files"]]}
 
 
-def _named(paths: list[Path]) -> list[tuple[Path, str]]:
-    """Each file on disk with the name to keep its document under: the path from an added folder, the folder's name
-    first as the console sends it; a file named by itself keeps its base name, with as many parent folders as it takes
-    to tell it from another of that name."""
+def _named(paths: list[Path]) -> tuple[list[tuple[Path, str]], list[Skipped]]:
+    """Each file on disk with the name to keep its document under, and what was left out of an added folder: a file
+    of a folder keeps its path from the folder, the folder's name first as the console sends it; a file named by
+    itself keeps its base name, with as many parent folders as it takes to tell it from another of that name."""
     found: list[tuple[Path, str]] = []
+    skipped: list[Skipped] = []
     alone: list[Path] = []
     for path in paths:
         if not path.is_dir():
             alone.append(path)
             continue
         root = path.resolve()
-        for file in sorted(root.rglob("*")):
-            inside = file.relative_to(root)
-            if file.is_file() and not any(part.startswith(".") for part in inside.parts):
-                found.append((file, (Path(root.name) / inside).as_posix()))
+        inside, left_out = files_in(root)
+        found += [(file.path, f"{root.name}/{file.inside}") for file in inside]
+        skipped += [Skipped(f"{root.name}/{s.inside}", s.code) for s in left_out]
     full = [p.resolve() for p in alone]
     for path, at in zip(alone, full, strict=True):
         depth = 1
         while depth < len(at.parts) - 1 and any(o != at and o.parts[-depth:] == at.parts[-depth:] for o in full):
             depth += 1
         found.append((path, "/".join(at.parts[-depth:])))
-    return found
+    return found, skipped
 
 
 def _answer(answer: Any) -> str:

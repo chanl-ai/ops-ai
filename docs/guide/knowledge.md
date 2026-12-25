@@ -325,6 +325,25 @@ command line, run `opsai kb delete-document <id>` with the id `opsai kb document
 | Push | Items another system sends one at a time with `opsai kb push`, each with an optional link that search cites | built |
 | Website, SharePoint, Confluence | Pages read through an installed plugin, picked in **Add source** | built, not yet run against a customer's own tenant |
 
+### Add files and folders
+
+`opsai kb add-file` uploads files from disk into a base and syncs them. A folder stands for every file in it:
+
+```bash
+opsai kb add-file <kb-id> lease-unit-4.pdf shift-rota.md
+opsai kb add-file <kb-id> ./handbook
+```
+
+| What you add | What the base keeps |
+|---|---|
+| A file named by itself | A document under the file's name |
+| A folder | One document for each file in it, named by its path from the folder, such as `handbook/leases/unit-4.md`, so two files of one name in different subfolders stay two documents |
+| A hidden file or folder, whose name starts with a dot | Nothing. It is left out |
+| A link that leads out of the folder | Nothing. The command never reads or sends anything outside the folder you named, and prints one line for each link it left out, with the code `outside_folder` |
+| A link to a file or folder inside the same folder | Nothing more. The file it points at is sent once, under its own path |
+
+The lines about what was left out go to the error stream, so `--json` still prints the service's reply alone.
+
 ### Push an item with its link
 
 A push source takes one item at a time from another system. `--url` stores the address of the page the item came
