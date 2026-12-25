@@ -115,11 +115,6 @@ def end_late(rt: Runtime) -> Callable[[Work, str], Awaitable[None]]:
             run_id = new_id("run")
             generation = await leases.acquire(thread_id, run_id)
             try:
-                if lease is not None:
-                    await store.mark_crashed(
-                        lease.run_id, now_iso(), owner=lease.owner, running=[], generation=lease.generation,
-                        by_generation=generation,
-                    )  # fmt: skip
                 await store.start_run(
                     run_id, thread_id, "timeout", now_iso(), {"ends": lease.run_id if lease else None}
                 )
