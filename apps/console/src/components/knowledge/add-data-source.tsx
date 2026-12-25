@@ -115,7 +115,7 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
           toastAdded({ what: 'source', name: s.name, pushed: s.kind === 'push', syncing, approval }, { label: 'View source', onClick: () => router.push(`/data/sources/${s.id}`) });
         }}
       />
-      <AttachSourcesDialog open={open === 'attach'} onOpenChange={close} kb={kb} />
+      <AttachSourcesDialog open={open === 'attach'} onOpenChange={close} kb={kb} title={LABEL.attach} />
     </>
   );
 
