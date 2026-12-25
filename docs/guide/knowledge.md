@@ -60,6 +60,26 @@ In the **Answers with sources** and **Fewer, safer answers** starting points, an
 default. An agent searches only the bases it has been given, unless its **All team knowledge bases** option is turned on. Each base belongs to a team, so
 people and agents outside that team cannot search it.
 
+### Keep documents trusted
+
+| Task | What happens |
+|---|---|
+| Verify a document | It is marked **Verified** and gets a review date: the day you choose, or the base's review period from today |
+| Set or clear a review date | Past the date the document reads **Review overdue** and its owner is told once. It still answers |
+| Flag a document | Anyone who can read the base can say it looks outdated or needs a check. Its owner is told, and answers do not change until a builder or admin acts |
+| Mark a document outdated | Search and answers leave it out until the mark is cleared. A base can turn that off in **Settings** |
+| Retire a document | It leaves search, answers and the default list, with its attachments, until you restore it. A sync keeps it retired |
+| Find unused documents | The **Unused** filter lists documents no search has returned in 90 days. It stays empty until the team has been counted that long |
+
+The document list also runs these on several documents at once.
+
+### Questions to fix
+
+A base lists the questions it could not answer and the answers marked wrong, on its **Changes** tab under **Questions to
+fix**. Personal data is removed, no asker is kept, and a question nobody asks again for 90 days is dropped. A builder or
+admin of the base's team assigns a question, marks it solved or discards it; viewers do not see the list. Turn **Keep
+unanswered questions** off in a base's **Settings** to stop listing them.
+
 ## Read an answer and its passages
 
 Bases started from **Answers with sources** or **Fewer, safer answers** write an answer from the passages they find and
@@ -377,7 +397,7 @@ default for every source on the install, which starts the move below.
 
 - Per-item visibility, which sets who may see a single document, is stored but not enforced. Until it is, anyone who
   may search a base sees every item in it. Enforcement is planned.
-- Drafting and then publishing knowledge content, a query log and a list of unanswered questions are all planned.
+- Drafting and then publishing knowledge content and a query log are both planned.
 - Search runs on PostgreSQL only. It is not built for SQL Server yet, so a search there returns no passages and reports
   that both kinds of search were skipped.
 - Pages that need a browser to render, such as pages built with heavy JavaScript, are not read yet. Support is planned.
