@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { failedFiles, syncProgress, tryAgain } from './sync-progress.ts';
+
+const run = (status: string, counts: Record<string, number> = {}, more: Record<string, unknown> = {}) => ({ status, counts, errors: [], ...more });
+
+test('a source that never ran says so, and one whose last run ended clean says nothing is running', () => {
+  assert.deepEqual(syncProgress(null, 0), { kind: 'never' });
+  assert.deepEqual(syncProgress(run('success', { listed: 4, upserted: 4 }), 0), { kind: 'idle' });
+  assert.deepEqual(syncProgress(run('skipped'), 0), { kind: 'idle' });
+});
+
+test('a queued run is waiting, never drawn as running', () => {
+  assert.deepEqual(syncProgress(run('queued', {}, { waiting: 'worker' }), 0), { kind: 'waiting' });
+  assert.deepEqual(syncProgress(run('queued', {}, { nextTryAt: '2026-12-25T10:00:00Z', retryReason: 'The site answered 503.' }), 3), { kind: 'waiting' });
+});
+
+test('a running run with a known total says how far it is', () => {
+  assert.deepEqual(syncProgress(run('running', { total: 40, checked: 10, failed: 1 }), 0), { kind: 'running', line: '10 of 40 items checked, 1 failed', percent: 25 });
+  assert.deepEqual(syncProgress(run('running', { total: 1, checked: 1 }), 0), { kind: 'running', line: '1 of 1 item checked, 0 failed', percent: 100 });
+});
+
+test('a running run that is still listing has no percentage: not 0, not a division by nothing', () => {
+  assert.deepEqual(syncProgress(run('running', { listed: 12 }), 0), { kind: 'running', line: '12 items listed so far, 0 failed', percent: null });
+  assert.deepEqual(syncProgress(run('running', { total: 0, checked: 0 }), 0), { kind: 'running', line: '0 items listed so far, 0 failed', percent: null });
+  assert.deepEqual(syncProgress(run('running', { total: 5, checked: 9 }), 0), { kind: 'running', line: '9 of 5 items checked, 0 failed', percent: 100 });
+});
+
+test('a run that failed outright says why, from the error that names no item, else the first one', () => {
+  const listing = { phase: 'list', errorClass: 'auth', message: 'The site answered 401.' };
+  assert.deepEqual(syncProgress(run('failed', {}, { errors: [{ itemTitle: 'a.pdf', phase: 'parse', errorClass: 'parse', message: 'No text.' }, listing] }), 0), { kind: 'failed', reason: 'The site answered 401.' });
+  assert.deepEqual(syncProgress(run('failed', {}, { errors: [{ itemTitle: 'a.pdf', phase: 'parse', errorClass: 'parse', message: 'No text.' }] }), 1), { kind: 'failed', reason: 'No text.' });
+  assert.deepEqual(syncProgress(run('failed', {}, { retryReason: 'The worker stopped.' }), 0), { kind: 'failed', reason: 'The worker stopped.' });
+  assert.deepEqual(syncProgress(run('failed'), 0), { kind: 'failed', reason: null });
+});
+
+test('files that failed are said whatever the last run was, since a later clean run does not read them again', () => {
+  assert.deepEqual(syncProgress(run('partial', { listed: 3, failed: 1 }), 1), { kind: 'failures' });
+  assert.deepEqual(syncProgress(run('success', { listed: 3 }), 2), { kind: 'failures' });
+  assert.deepEqual(syncProgress(run('cancelled'), 2), { kind: 'failures' });
+  assert.deepEqual(syncProgress(run('cancelled'), 0), { kind: 'idle' });
+});
+
+test('Try again is offered for failures to a person who may change the source, and to nobody else', () => {
+  assert.equal(tryAgain({ kind: 'failures' }, { canEdit: true, revoked: false }), 'offer');
+  assert.equal(tryAgain({ kind: 'failed', reason: null }, { canEdit: true, revoked: false }), 'offer');
+  assert.equal(tryAgain({ kind: 'failures' }, { canEdit: false, revoked: false }), 'hidden');
+  assert.equal(tryAgain({ kind: 'failed', reason: 'x' }, { canEdit: false, revoked: false }), 'hidden');
+});
+
+test('Try again is not offered while a run is going or waiting, when nothing failed, or when the connection is revoked', () => {
+  for (const p of [{ kind: 'running', line: '', percent: null }, { kind: 'waiting' }, { kind: 'idle' }, { kind: 'never' }] as const) assert.equal(tryAgain(p, { canEdit: true, revoked: false }), 'hidden');
+  assert.equal(tryAgain({ kind: 'failures' }, { canEdit: true, revoked: true }), 'blocked');
+});
+
+test('the files a run failed on are named once each with the reason, and an error that names no file is not a file', () => {
+  const errors = [
+    { itemId: 'i1', itemTitle: 'broken.pdf', phase: 'parse', errorClass: 'parse', message: 'The PDF asks for a password.' },
+    { phase: 'list', errorClass: 'fetch', message: 'The folder could not be listed.' },
+    { itemId: 'i1', itemTitle: 'broken.pdf', phase: 'store', errorClass: 'parse', message: 'Nothing to store.' },
+    { itemId: 'i2', itemTitle: null, phase: 'get', errorClass: 'fetch', message: null },
+  ];
+  assert.deepEqual(failedFiles(run('partial', { failed: 2 }, { errors })), [
+    { key: 'i1', id: 'i1', name: 'broken.pdf', reason: 'The PDF asks for a password.', errorClass: 'parse' },
+    { key: 'i2', id: 'i2', name: 'i2', reason: null, errorClass: 'fetch' },
+  ]);
+  assert.deepEqual(failedFiles(null), []);
+  assert.deepEqual(failedFiles(run('failed', {}, { errors: [errors[1]] })), []);
+});

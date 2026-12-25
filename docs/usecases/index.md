@@ -382,6 +382,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | `platform-service/a-risk-admin-keeps-a-risk.md` |
 | uc-1012 | agents-service | Fair run turns | api | `agents-service/fair-run-turns.md` |
 | uc-1306 | kb-service | Add data in four ways without leaving the page | api, ui | `knowledge/add-data-in-four-ways.md` |
+| uc-1400 | kb-service | See how far a sync is, what failed and try it again | api | `knowledge/sync-progress-and-failures.md` |
 | uc-kb-1 | kb-service | A knowledge sync survives a stopped server | api, ui | `(no doc)` |
 | uc-kb-2 | kb-service | Keep a document's trust current | api, cli, ui | `(no doc)` |
 | uc-kb-3 | kb-service | Clean up a knowledge base's documents | api, cli, ui | `(no doc)` |
