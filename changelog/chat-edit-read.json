@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "A chat opened during an edit shows its messages", "description": "Opening a conversation in the instant a message is edited or asked again no longer shows it empty.", "tag": "fix"}
