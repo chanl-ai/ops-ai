@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 // The Test panel lets a person try a search with other options for one run before saving them. The request, the
-// summary line and the saved settings are made from the same options by one module, so the three cannot disagree.
+// words under a run, the changed line, the save confirmation and the saved settings are made from the same options by
+// one module, so they cannot disagree.
 
 interface Saved {
   threshold: number;
@@ -31,7 +32,14 @@ interface Api {
     saved: Saved,
   ): { agent: boolean; collection: boolean; threshold: boolean; meaningThreshold: boolean; any: boolean };
   body(question: string, options: Options, saved: Saved): Body;
-  summary(options: Options, saved: Saved, agentName?: string): string;
+  ranWith(options: Options, saved: Saved, search: { ran: string[]; rerank: boolean; answer: boolean }): string;
+  summary(passages: number, tookMs: number, ranWith: string): string;
+  meaningDown(lanes: { ran: string[]; skipped: { lane: string }[] }): boolean;
+  changedLine(options: Options, saved: Saved): string | null;
+  moreHint(options: Options, saved: Saved, agentName?: string): string;
+  saveDetails(options: Options, saved: Saved): { label: string; value: string }[];
+  notSaved(options: Options): string | null;
+  reset(options: Options, saved: Saved): Options;
   settingsPatch(options: Options, saved: Saved): { retrieval: { threshold?: number; meaningThreshold?: number } } | null;
   outcome(
     run: { failed?: boolean; passages?: number },
@@ -101,21 +109,31 @@ test('the request carries only what was changed: the trimmed question, never an 
   assert.deepEqual(Object.keys(t.body('q', UNCHANGED, SAVED)), ['question']);
 });
 
-test('the summary line names what the run used, with both floors to two decimals', async () => {
+test('the line under a run counts the passages, the seconds to one decimal, and says in words what ran', async () => {
   const t = await load();
-  assert.equal(t.summary(t.start(SAVED), SAVED), 'Search only · All collections · Keyword floor 0.50 · Meaning floor 0.38');
+  const both = { ran: ['keyword', 'meaning'], rerank: false, answer: true };
+  assert.equal(t.ranWith(UNCHANGED, SAVED, both), 'keywords and meaning, rerank off, written answer on');
   assert.equal(
-    t.summary({ ...UNCHANGED, collection: 'Limits', threshold: 1 }, SAVED),
-    'Search only · Collection Limits · Keyword floor 1.00 (saved 0.50) · Meaning floor 0.38',
+    t.ranWith(UNCHANGED, SAVED, { ran: ['keyword'], rerank: true, answer: false }),
+    'keywords only, rerank on, written answer off',
   );
   assert.equal(
-    t.summary({ ...UNCHANGED, agentId: 'agent-1' }, SAVED, 'Lending desk'),
-    'Search and answer by Lending desk · All collections · Keyword floor 0.50 · Meaning floor 0.38',
+    t.ranWith(UNCHANGED, SAVED, { ran: ['meaning'], rerank: false, answer: false }),
+    'meaning only, rerank off, written answer off',
   );
+  const narrowed = t.ranWith({ ...UNCHANGED, collection: 'Limits', threshold: 0.8 }, SAVED, both);
+  assert.equal(
+    narrowed,
+    'keywords and meaning, rerank off, written answer on, floors 80% keywords and 38% meaning, narrowed to collection Limits',
+  );
+  assert.equal(t.summary(4, 1900, narrowed), `4 passages · 1.9 seconds · ran with ${narrowed}.`);
+  assert.equal(t.summary(1, 1234, 'x'), '1 passage · 1.2 seconds · ran with x.');
+  assert.equal(t.summary(0, 400, 'x'), 'No passages · 0.4 seconds · ran with x.');
 });
 
-test('the summary says a floor or a collection was changed exactly when the request carries it', async () => {
+test('a run says its floors or its collection exactly when the request carries them', async () => {
   const t = await load();
+  const search = { ran: ['keyword', 'meaning'], rerank: false, answer: false };
   for (const agentId of [null, 'agent-1']) {
     for (const collection of [null, 'X']) {
       for (const threshold of [0.2, 0.5, 0.8, 1]) {
@@ -123,16 +141,87 @@ test('the summary says a floor or a collection was changed exactly when the requ
           const options: Options = { agentId, collection, threshold, meaningThreshold };
           const where = JSON.stringify(options);
           const body = t.body('q', options, SAVED);
-          const parts = t.summary(options, SAVED, 'Lending desk').split(' · ');
-          const keyword = parts.find((part) => part.startsWith('Keyword floor')) ?? '';
-          const meaning = parts.find((part) => part.startsWith('Meaning floor')) ?? '';
-          assert.ok(keyword && meaning, `both floors are named: ${where}`);
-          assert.equal(keyword.includes('(saved '), 'threshold' in body, `keyword floor: ${where}`);
-          assert.equal(meaning.includes('(saved '), 'meaningThreshold' in body, `meaning floor: ${where}`);
-          assert.equal(parts.includes('Collection X'), 'collection' in body, `collection: ${where}`);
-          assert.equal(parts.includes('All collections'), !('collection' in body), `every collection: ${where}`);
+          const parts = t.ranWith(options, SAVED, search).split(', ');
+          const floors = parts.filter((part) => part.startsWith('floors '));
+          const carried = 'threshold' in body || 'meaningThreshold' in body;
+          assert.equal(floors.length, carried ? 1 : 0, `floors: ${where}`);
+          if (carried) {
+            const keyword = Math.round((body.threshold ?? SAVED.threshold) * 100);
+            const meaning = Math.round((body.meaningThreshold ?? SAVED.meaningThreshold) * 100);
+            assert.equal(floors[0], `floors ${keyword}% keywords and ${meaning}% meaning`, `both floors: ${where}`);
+          }
+          assert.equal(parts.includes('narrowed to collection X'), 'collection' in body, `collection: ${where}`);
+          assert.equal(parts.some((part) => part.startsWith('narrowed')), 'collection' in body, `narrowed: ${where}`);
         }
       }
+    }
+  }
+});
+
+test('meaning search counts as down only when it was skipped and keywords still ran', async () => {
+  const t = await load();
+  assert.equal(t.meaningDown({ ran: ['keyword'], skipped: [{ lane: 'meaning' }] }), true);
+  assert.equal(t.meaningDown({ ran: ['keyword', 'meaning'], skipped: [] }), false, 'both ran');
+  assert.equal(t.meaningDown({ ran: ['keyword'], skipped: [] }), false, 'a keywords-only base skips nothing');
+  assert.equal(t.meaningDown({ ran: ['meaning'], skipped: [{ lane: 'keyword' }] }), false, 'the keyword lane was skipped');
+  assert.equal(t.meaningDown({ ran: [], skipped: [{ lane: 'meaning' }] }), false, 'nothing ran');
+});
+
+test('the changed line counts raised floors and narrowing, never an agent or a lowered floor, and reset clears it', async () => {
+  const t = await load();
+  assert.equal(t.changedLine(UNCHANGED, SAVED), null);
+  assert.equal(t.changedLine({ ...UNCHANGED, agentId: 'agent-1' }, SAVED), null, 'an agent alone');
+  assert.equal(t.changedLine({ ...UNCHANGED, threshold: 0.2, meaningThreshold: 0.1 }, SAVED), null, 'lowered floors');
+  assert.equal(
+    t.changedLine({ ...UNCHANGED, threshold: 0.8 }, SAVED),
+    '1 option changed for this test. Nothing is saved.',
+  );
+  assert.equal(
+    t.changedLine({ ...UNCHANGED, threshold: 0.2, meaningThreshold: 0.6 }, SAVED),
+    '1 option changed for this test. Nothing is saved.',
+    'one raised, one lowered',
+  );
+  assert.equal(
+    t.changedLine({ ...UNCHANGED, collection: 'Limits', threshold: 0.8, meaningThreshold: 0.6 }, SAVED),
+    '2 options changed and narrowed for this test. Nothing is saved.',
+  );
+  assert.equal(t.changedLine({ ...UNCHANGED, collection: 'Limits' }, SAVED), 'Narrowed for this test. Nothing is saved.');
+  const all: Options = { agentId: 'agent-1', collection: 'Limits', threshold: 0.8, meaningThreshold: 0.6 };
+  assert.deepEqual(t.reset(all, SAVED), { ...UNCHANGED, agentId: 'agent-1' });
+  assert.equal(t.changedLine(t.reset(all, SAVED), SAVED), null);
+});
+
+test('the closed options name what is changed inside: floors, the collection, and an agent only by its name', async () => {
+  const t = await load();
+  const nothing = 'Floors, narrowing, and an agent’s answer';
+  assert.equal(t.moreHint(UNCHANGED, SAVED), nothing);
+  assert.equal(t.moreHint({ ...UNCHANGED, threshold: 0.2, meaningThreshold: 0.1 }, SAVED), nothing, 'lowered floors');
+  assert.equal(t.moreHint({ ...UNCHANGED, agentId: 'agent-1' }, SAVED), nothing, 'an agent with no name to show');
+  assert.equal(t.moreHint(UNCHANGED, SAVED, 'Lending desk'), nothing, 'a name with no agent chosen');
+  assert.equal(t.moreHint({ ...UNCHANGED, agentId: 'agent-1' }, SAVED, 'Lending desk'), 'answer from Lending desk');
+  assert.equal(t.moreHint({ ...UNCHANGED, meaningThreshold: 0.6 }, SAVED), '1 floor changed');
+  assert.equal(
+    t.moreHint({ agentId: 'agent-1', collection: 'Limits', threshold: 0.8, meaningThreshold: 0.6 }, SAVED, 'Lending desk'),
+    '2 floors changed · narrowed to collection Limits · answer from Lending desk',
+  );
+});
+
+test('the save confirmation lists exactly the floors the save writes, saved to new, and says narrowing is not saved', async () => {
+  const t = await load();
+  const all: Options = { agentId: 'agent-1', collection: 'Limits', threshold: 0.8, meaningThreshold: 0.6 };
+  assert.deepEqual(t.saveDetails(all, SAVED), [
+    { label: 'Keyword floor', value: '50% → 80%' },
+    { label: 'Meaning floor', value: '38% → 60%' },
+  ]);
+  assert.equal(t.notSaved(all), 'Narrowing used in this test (collection Limits) is not saved.');
+  assert.equal(t.notSaved(UNCHANGED), null);
+  const key: Record<string, string> = { 'Keyword floor': 'threshold', 'Meaning floor': 'meaningThreshold' };
+  for (const threshold of [0.2, 0.5, 0.8, 1]) {
+    for (const meaningThreshold of [0.1, 0.38, 0.6, 1]) {
+      const options: Options = { ...all, threshold, meaningThreshold };
+      const written = Object.keys(t.settingsPatch(options, SAVED)?.retrieval ?? {});
+      const listed = t.saveDetails(options, SAVED).map((row) => key[row.label]);
+      assert.deepEqual(listed, written, JSON.stringify(options));
     }
   }
 });

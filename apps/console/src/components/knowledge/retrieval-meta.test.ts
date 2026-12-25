@@ -7,8 +7,9 @@ const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.met
 
 // The keyword search drops a passage on either of two rules: it holds too small a share of the question's words, or it
 // shares fewer than two words with a question of two or more. A hint that states only the first leaves a person
-// lowering the floor to zero and still seeing a passage that shares one word dropped.
-test('the keyword floor hint states both rules: the share of the question’s words and the two shared words', async () => {
+// lowering the floor to zero and still seeing a passage that shares one word dropped. The share is taken over at most
+// six of the question's words, so a long question's share is not what a person would count by hand.
+test('the keyword floor hint states its rules: the share of the question’s words, two shared words, six counted', async () => {
   // A variable path, so the type check does not need the export to compile this file.
   const path = './retrieval-meta.ts';
   const mod = (await import(path)) as { KEYWORD_FLOOR_HINT?: string };
@@ -17,6 +18,7 @@ test('the keyword floor hint states both rules: the share of the question’s wo
   assert.match(hint!, /share of the question.s words/i);
   assert.match(hint!, /\btwo\b/i);
   assert.match(hint!.replace(/share of the question.s words/i, ''), /\bwords\b/i, 'the two-word rule names words of its own');
+  assert.match(hint!, /\bsix\b/i, 'at most six of the question’s words are counted');
   assert.ok(hint!.length <= 160, `the hint fits under the field: ${hint!.length} characters`);
   assert.match(hint!, /\.$/);
 });
