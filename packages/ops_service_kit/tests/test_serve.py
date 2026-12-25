@@ -1233,5 +1233,83 @@ def test_a_service_in_which_a_part_ends_without_a_stop_exits_non_zero_and_is_nam
         check=False,
     )
     assert done.returncode != 0, f"a stopped {how} exited 0\n{done.stdout}{done.stderr}"
-    # The exit names it, in words: a traceback names nothing a person looks for.
+    # The exit names it, in words and once: a traceback names nothing a person looks for.
     assert "ending-service: " in done.stderr and "Traceback" not in done.stderr, done.stderr
+    assert "ending-service: ending-service: " not in done.stderr, done.stderr
+
+
+# One service's own process with every part still busy at the stop signal for longer than the stop time: a request, the
+# app's shutdown, the service's own work and a background job. Each says when it got to its end.
+UNHURRIED = """
+import asyncio, sys
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from ops_service_kit.serve import Listener, Parts, Service, main
+
+def say(what):
+    print(what, file=sys.stderr, flush=True)
+
+def after_stop(seconds, what):
+    async def run(stop):
+        await stop.wait()
+        await asyncio.sleep(seconds)
+        say(what)
+    return run
+
+@asynccontextmanager
+async def lifespan(app):
+    yield
+    await asyncio.sleep(1.5)
+    say("unhurried: app shut down")
+
+app = FastAPI(lifespan=lifespan)
+
+@app.get("/slow")
+async def slow():
+    await asyncio.sleep(3)
+    return "done"
+
+@asynccontextmanager
+async def build(_):
+    yield Parts(
+        listeners=(Listener(app, int(sys.argv[1])),),
+        jobs=(after_stop(3, "unhurried: job done"),),
+        run=after_stop(3.5, "unhurried: work done"),
+    )
+
+main(Service(name="unhurried-service", build=build))
+"""
+
+
+def test_a_service_in_its_own_process_stops_without_a_limit_of_its_own(tmp_path: Path) -> None:
+    """The platform's kill is the only limit, as uvicorn's own run has it: a request was answered 500 at the stop
+    time, and the app's shutdown, the work and the jobs were cut."""
+    port = free_port()
+    script = tmp_path / "unhurried_service.py"
+    script.write_text(UNHURRIED)
+    process = subprocess.Popen(
+        [sys.executable, str(script), str(port)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "OPS_BIND_HOST": HOST, "OPS_STOP_WAIT_S": "1"},
+    )
+    deadline = time.monotonic() + WAIT_S
+    while True:
+        try:
+            client = socket.create_connection((HOST, port), timeout=WAIT_S)
+            break
+        except OSError:
+            if process.poll() is not None or time.monotonic() > deadline:
+                process.kill()
+                pytest.fail(f"the process never listened\n{process.communicate()[1]}")
+            time.sleep(POLL_S)
+    with closing(client):
+        client.sendall(f"GET /slow HTTP/1.1\r\nHost: {HOST}\r\n\r\n".encode())
+        time.sleep(0.5)
+        process.send_signal(signal.SIGTERM)
+        answered = client.recv(4096).decode()
+    _, said = process.communicate(timeout=WAIT_S)
+    assert answered.startswith("HTTP/1.1 200"), answered + said
+    ends = ("unhurried: app shut down", "unhurried: work done", "unhurried: job done")
+    assert process.returncode == 0 and [end for end in ends if end not in said] == [], said
