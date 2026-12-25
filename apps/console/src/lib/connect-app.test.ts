@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { advanceTo, appListRequest, appRows, appsReachable, connectSummary, listState } from './connect-app.ts';
+import { readFileSync } from 'node:fs';
+
+import { advanceTo, appListRequest, appRows, connectSummary, listState } from './connect-app.ts';
 
 const offer = (plugin: string, title: string, source = 'pages', sourceTitle = 'Pages and spaces') => ({ source: `plugin:${plugin}`, id: source, title: sourceTitle, plugin: { id: plugin, title }, body: { site: source === 'site' } });
 const card = (plugin: string, name: string, appState: string, appGroup: string, mayManage = true) => ({ id: `plugin:${plugin}`, name, appState, appGroup, mayManage });
@@ -83,22 +85,77 @@ test('with no app that offers knowledge the list says so, though Pushed by API i
   assert.equal(listState({ pending: false, failed: true, offering: 0, rows: 0, pushShown: false, search: '' }), 'error');
 });
 
-// Red until one served list of apps that offer knowledge replaces the three requests joined here. Each is marked todo
-// so the suite stays green while the fault stays written down; the served list turns them green and the mark goes.
-const SERVED = 'waits for the served list of apps that offer knowledge';
-const fiftyOne = Array.from({ length: 51 }, (_, n) => `plugin:app${n}`);
+// The three faults of a list joined in the browser, written against the served list as its shape is agreed:
+// GET /v1/apps?offers=knowledge&search=&page=&pageSize=&sortBy=connected (tools-service), each row an app card with
+// `knowledgeSources`, `nextStep` and `accountName`, `pagination.total` counted after the filter and the search.
+// Each test calls what the screen calls (`appListRequest` for its one request, `appRows` for its rows) the way the
+// served list lets it be called, so it is red while the screen still sends ids and joins three requests.
+// REMOVE THE TODO MARKS when tools-service serves `offers=knowledge` and connect-app-list.tsx asks for it: the screen
+// then sends `appListRequest(search, page)` and builds its rows with `appRows(servedPage)`, and these go green.
+const SERVED = 'red until GET /v1/apps?offers=knowledge is served and the list calls it; then remove this mark';
+/** The request and the rows as the served list lets the screen ask for and build them. */
+const request = appListRequest as unknown as (search: string, page: number) => Record<string, unknown>;
+const rowsOf = appRows as unknown as (served: readonly Record<string, unknown>[]) => { key: string; title: string; offers: string; action: string; account?: string | null }[];
+const PAGE_SIZE = 20;
+/** A row of the served list: an app card with what it offers as knowledge, its next step and its account. */
+const served = (n: number, over: Record<string, unknown> = {}) => ({
+  id: `plugin:app${n}`,
+  name: `App ${String(n).padStart(2, '0')}`,
+  pluginId: `app${n}`,
+  knowledgeSources: [{ source: 'pages', title: 'Pages and spaces' }],
+  appState: 'connected',
+  appStateReason: null,
+  appGroup: 'on',
+  mayManage: true,
+  nextStep: 'add_source',
+  accountName: 'Operations wiki',
+  connectionId: `con_${n}`,
+  ...over,
+});
+const fiftyOne = Array.from({ length: 51 }, (_, n) => served(n + 1));
+/** The served list's answer for one page of `rows`, as the shared list contract pages it. */
+const pageOf = (rows: readonly Record<string, unknown>[], page: number) => ({
+  data: rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+  pagination: { page, pageSize: PAGE_SIZE, total: rows.length, totalPages: Math.ceil(rows.length / PAGE_SIZE), hasNext: page * PAGE_SIZE < rows.length, hasPrev: page > 1 },
+});
+const list = readFileSync(new URL('../components/sources/connect-app-list.tsx', import.meta.url), 'utf8');
 
-test('a search narrows the list: it is never sent with ids, which make the service drop it', { todo: SERVED }, () => {
-  assert.equal(appListRequest(fiftyOne, 'wiki').search, 'wiki');
-  assert.equal(appListRequest(fiftyOne, 'wiki').filters.ids, undefined);
+test('a search narrows the list: one request asks for the apps that offer knowledge with the search, and sends no ids', { todo: SERVED }, () => {
+  const asked = request('wiki', 1);
+  assert.deepEqual({ offers: asked.offers, search: asked.search, page: asked.page, sortBy: asked.sortBy }, { offers: 'knowledge', search: 'wiki', page: 1, sortBy: 'connected' });
+  assert.equal(JSON.stringify(asked).includes('ids'), false);
+  assert.equal(request('', 1).search, undefined);
+  // The screen makes that one request and joins nothing to it.
+  assert.match(list, /useSystems\(\{ \.\.\.appListRequest\(asked, page\)/);
+  assert.doesNotMatch(list, /useKnowledgeOffers\(/);
 });
 
-test('with 51 apps that offer knowledge every one can be reached', { todo: SERVED }, () => {
-  assert.equal(appsReachable(51), 51);
+test('with 51 apps that offer knowledge every one can be reached: each page is asked for and its rows are shown', { todo: SERVED }, () => {
+  const reached = new Set<string>();
+  let page = 1;
+  for (;;) {
+    assert.equal(request('', page).page, page);
+    const answer = pageOf(fiftyOne, page);
+    for (const row of rowsOf(answer.data)) reached.add(row.key);
+    if (!answer.pagination.hasNext) break;
+    page += 1;
+  }
+  assert.equal(page, 3);
+  assert.equal(reached.size, 51);
+  // The screen offers the next page while the service says there is one.
+  assert.match(list, /pagination\?\.hasNext/);
 });
 
-test('the count under the list is the number of apps that can be reached', { todo: SERVED }, () => {
-  // The count is the route's total for the ids sent: 51. The rows come from one page of 50.
-  const counted = fiftyOne.length;
-  assert.equal(appsReachable(counted), counted);
+test('the count under the list is the served total, and the rows of every page add up to it, after a search too', { todo: SERVED }, () => {
+  const found = fiftyOne.filter((app) => String(app.name).includes('App 0'));
+  for (const rows of [fiftyOne, found]) {
+    const pages = Array.from({ length: Math.ceil(rows.length / PAGE_SIZE) }, (_, n) => pageOf(rows, n + 1));
+    assert.equal(pages.flatMap((p) => rowsOf(p.data)).length, pages[0].pagination.total);
+  }
+  // A row is built from the served row alone: its step from `nextStep`, its account from `accountName`.
+  const [ready, asks] = rowsOf([served(1), served(2, { appState: 'off', appGroup: 'needs_admin', mayManage: false, nextStep: 'ask_admin', accountName: null })]);
+  assert.deepEqual([ready.action, ready.account, ready.offers], ['choose', 'Operations wiki', 'Pages and spaces']);
+  assert.deepEqual([asks.action, asks.account], ['ask_admin', null]);
+  // The count shown is the service's total, never a length worked out here.
+  assert.match(list, /const apps = cards\.data\?\.pagination\?\.total \?\? 0;/);
 });

@@ -118,13 +118,10 @@ export function listState(s: { pending: boolean; failed: boolean; offering: numb
 export const APPS_PAGE = 50;
 
 /**
- * What the list asks the apps route for today: the apps that offer knowledge by id, one page, with the search. Kept
- * here so the tests can say what is wrong with it until one served list of apps that offer knowledge replaces it:
- * the service drops `search` when `ids` are sent, and a second page is never asked for.
+ * What the list asks the apps route for today: the apps that offer knowledge by id, one page, with the search. The
+ * service drops `search` when `ids` are sent and a second page is never asked for; the todo tests in
+ * connect-app.test.ts say what this becomes once the apps route serves `offers=knowledge`: `(search, page)`.
  */
 export function appListRequest(ids: readonly string[], search: string): { page: number; pageSize: number; search?: string; filters: { ids?: string[] } } {
   return { page: 1, pageSize: Math.min(Math.max(ids.length, 1), APPS_PAGE), search: search || undefined, filters: { ids: [...ids] } };
 }
-
-/** How many of the apps that offer knowledge the list can show, through every request it makes. */
-export const appsReachable = (offering: number): number => Math.min(offering, APPS_PAGE);
