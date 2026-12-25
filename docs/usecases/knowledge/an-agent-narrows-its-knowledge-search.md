@@ -1,6 +1,6 @@
 # An agent narrows its knowledge search to one collection
 
-Status: current. Id: `uc-1241`. Service: `kb-service`. Layers: api.
+Status: current. Id: `uc-1242`. Service: `kb-service`. Layers: api.
 
 Short title: An agent narrows its knowledge search to one collection
 
@@ -53,7 +53,7 @@ The tool's `collections` input names knowledge bases; `collection` is the label 
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-1241-api.py` | passing |
+| api | `kb-service/scripts/test-uc-1242-api.py` | passing |
 
 ## Non-vacuous check
 

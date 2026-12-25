@@ -1,9 +1,9 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1241 an agent narrows its knowledge search to one collection, api layer:
-docs/usecases/knowledge/an-agent-narrows-its-knowledge-search.md. Runs on the stack `make up` started, as the seeded
-builder, on the stack's scripted model: a message `call search_knowledge {...}` makes the model call the tool with those
-arguments, so each check reads what the tool gave the agent. What the run makes carries its own prefix and is deleted."""
+"""uc-1241 an agent set to search all of its team's knowledge bases declines an uncited answer, api layer:
+docs/usecases/knowledge/an-agent-on-all-team-knowledge.md. Runs on the stack `make up` started, as the seeded builder,
+on the stack's scripted model: a message `call search_knowledge {...}` makes the model call the tool, and with no rule
+for the result it answers in words that cite no passage. What the run makes carries its own prefix and is deleted."""
 
 from __future__ import annotations
 
@@ -12,35 +12,31 @@ from typing import Any
 
 from usecase_harness import check, client, data, finish, new_agent, person, scratch, sse
 
-QUESTION = "What does a replacement cost?"
-# What the tool says of a limit outside 1 to 20.
-REFUSAL = "limit is a whole number from 1 to 20."
-# One page per collection, both matching the question; each fee names its page.
-PAGES = {
-    "cards": ("Card fees", "A replacement debit card costs 12 dollars."),
-    "wires": ("Wire fees", "A replacement wire confirmation costs 7 dollars."),
-}
+NO_ANSWER = "The records desk has nothing written on that; ask the desk on extension 4410."
+FACT = "The records room closes at 3 pm on Fridays."
+QUESTION = "When does the records room close on Fridays?"
+# What the scripted model says of a tool result it has no rule for: its own words, with no [n] marker.
+UNCITED = "read the tool result"
 
 
-def search(ag: Any, agent: str, kb: str, **narrowing: Any) -> dict[str, Any]:
-    """One search the agent makes on a new test conversation, in the knowledge base named `kb` (the tool's
-    `collections`): the tool call's status and what it gave the agent."""
+def ask(ag: Any, agent: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    """One question on a new test conversation with the agent: the search the turn made and the reply the person reads."""
     thread = data(ag.post("/chat/threads", json={"agentId": agent, "kbIds": [], "test": True})) or {}
     res = ag.post(
         f"/chat/threads/{thread.get('id')}/messages",
-        json={"content": f"call search_knowledge {json.dumps({'query': QUESTION, 'collections': [kb], **narrowing})}"},
+        json={"content": f"call search_knowledge {json.dumps(arguments)}"},
         timeout=120,
     )
     events = sse(res.text) if res.status_code == 200 else []
-    calls = [e["call"] for e in events if e.get("type") == "tool_end" and e["call"].get("name") == "search_knowledge"]
-    call = calls[0] if calls else {}
-    output = call.get("output")
+    searches = [e["call"] for e in events if e.get("type") == "tool_end" and e["call"].get("name") == "search_knowledge"]
+    stored = (data(ag.get(f"/chat/threads/{thread.get('id')}")) or {}).get("messages") or [{}]
+    output = (searches[0].get("output") if searches else None) or {}
     return {
-        "http": res.status_code,
-        "status": call.get("status"),
-        "texts": sorted(str(p.get("text")) for p in (output.get("passages") or [])) if isinstance(output, dict) else [],
-        "said": json.dumps(output if output is not None else call.get("error")),
-        "events": [e.get("type") for e in events][-6:],
+        "status": res.status_code,
+        "reply": str(stored[-1].get("content") or ""),
+        "citations": stored[-1].get("citations") or [],
+        "output": output if isinstance(output, dict) else {"raw": output},
+        "events": [e.get("type") for e in events],
     }
 
 
@@ -59,39 +55,61 @@ def left_behind(prefix: str) -> list[str]:
 
 def main() -> None:
     with scratch() as run, client("kb", "builder", run) as k, client("agents", "builder", run) as ag:
-        # 1 One base, two sources, each in its own collection with one page.
-        base = data(k.post("/v1/knowledge-bases", json={"name": run.name("fees"), "owner": person("builder")}))
-        kept: dict[str, str] = {}
-        for collection, (title, text) in PAGES.items():
-            src = data(k.post("/v1/sources", json={"type": "text", "name": run.name(f"{collection}-pages"), "collection": collection, "kbIds": [base["id"]]}))
-            data(k.post(f"/v1/sources/{src['id']}/items", json={"name": collection, "title": title, "text": f"## {title}\n\n{text}"}))
-            kept[collection] = str((data(k.get(f"/v1/sources/{src['id']}")) or {}).get("collection"))
-        check("1 each source carries its collection", kept == {"cards": "cards", "wires": "wires"}, kept)
-
-        # 2 An agent that searches its team's bases. Its call names the base in the tool's `collections`, which are
-        # knowledge bases; `collection` is the label a source carries inside one. An agent given the base by name would
-        # be handed its passages before the model speaks, and the stack's scripted model then answers without a call.
-        model = data(ag.get("/v1/model-aliases"))[0]["name"]
-        spec = new_agent(run.name("fees-helper"), "Answers staff questions about fees", model=model, allTeamKnowledgeBases=True)
-        agent = data(ag.post("/v1/agents", json=spec)) or {}
-        both = search(ag, agent.get("id", ""), base["name"])
-        everything = sorted(text for _, text in PAGES.values())
-        check("2 a search that names no collection returns both pages", both["texts"] == everything, both)
-
-        # 3 The same question narrowed to one collection returns that collection's page alone.
-        wires = search(ag, agent.get("id", ""), base["name"], collection="wires")
-        check("3 narrowed to the wires collection, only the wire page returns", wires["texts"] == [PAGES["wires"][1]], wires)
-        cards = search(ag, agent.get("id", ""), base["name"], collection="cards")
-        check("4 narrowed to the cards collection, only the card page returns", cards["texts"] == [PAGES["cards"][1]], cards)
-
-        # 5 A limit of 1 returns one passage; 0 and 21 are refused in words that name the field.
-        one = search(ag, agent.get("id", ""), base["name"], limit=1)
-        check("5 a limit of 1 returns one passage", len(one["texts"]) == 1, one)
-        refused = {n: search(ag, agent.get("id", ""), base["name"], limit=n) for n in (0, 21)}
+        # 1 The base, its one page, and its answer settings: an uncited answer is withheld and this message said.
+        base = data(k.post("/v1/knowledge-bases", json={"name": run.name("records-desk"), "owner": person("builder")}))
+        src = data(k.post("/v1/sources", json={"type": "text", "name": run.name("records-pages"), "kbIds": [base["id"]]}))
+        data(k.post(f"/v1/sources/{src['id']}/items", json={"name": "opening-hours", "title": "Opening hours", "text": f"## Records room\n\n{FACT}"}))
+        k.patch(f"/v1/knowledge-bases/{base['id']}", json={"answer": {"withholdUncited": True, "noAnswerMessage": NO_ANSWER}})
+        rule = (data(k.get(f"/v1/knowledge-bases/{base['id']}")) or {}).get("answer") or {}
         check(
-            "6 a limit of 0 or 21 is refused, naming limit, and returns no passage",
-            all(not r["texts"] and REFUSAL in r["said"] and r["status"] == "failed" for r in refused.values()),
-            refused,
+            "1 the base withholds an uncited answer and has its own no-answer message",
+            rule.get("withholdUncited") is True and rule.get("noAnswerMessage") == NO_ANSWER,
+            rule,
+        )
+
+        # 2 An agent that names no knowledge base and searches every base of its team.
+        model = data(ag.get("/v1/model-aliases"))[0]["name"]
+        spec = new_agent(run.name("records-helper"), "Answers staff questions from the team's knowledge", model=model, allTeamKnowledgeBases=True)
+        agent = data(ag.post("/v1/agents", json=spec)) or {}
+        saved = (data(ag.get(f"/v1/agents/{agent.get('id')}/spec")) or {}).get("spec") or {}
+        check(
+            "2 the agent names no knowledge base and searches all of its team's",
+            saved.get("allTeamKnowledgeBases") is True and not saved.get("collections"),
+            {key: saved.get(key) for key in ("allTeamKnowledgeBases", "collections")},
+        )
+
+        # 3 and 4 The search the agent makes in the new base finds the page; the model's answer cites nothing, so the
+        # person reads the base's own message.
+        held = ask(ag, agent["id"], {"query": QUESTION, "collections": [base["name"]]})
+        check(
+            "3 the agent's search finds the page and brings the base's answer settings with it",
+            any(FACT in str(p.get("text")) for p in held["output"].get("passages") or [])
+            and ((held["output"].get("answers") or {}).get(base["id"]) or {}).get("noAnswerMessage") == NO_ANSWER,
+            {"output": held["output"], "events": held["events"][-6:], "status": held["status"]},
+        )
+        check(
+            "4 the uncited answer is withheld and the person reads the base's no-answer message",
+            held["reply"] == NO_ANSWER and UNCITED not in held["reply"],
+            held["reply"],
+        )
+
+        # 5 With no base named the search covers every base of the team, each with a message of its own: still no
+        # uncited answer reaches the person.
+        wide = ask(ag, agent["id"], {"query": QUESTION})
+        messages = {str(a.get("noAnswerMessage")) for a in (wide["output"].get("answers") or {}).values()}
+        check(
+            "5 searching every base of the team, the reply is a searched base's no-answer message, never the uncited text",
+            base["id"] in (wide["output"].get("answers") or {}) and wide["reply"] in messages and UNCITED not in wide["reply"],
+            {"reply": wide["reply"], "bases": sorted(wide["output"].get("answers") or {})},
+        )
+
+        # 6 Non-vacuous: the same base no longer withholding, the same question gets the model's uncited words.
+        k.patch(f"/v1/knowledge-bases/{base['id']}", json={"answer": {"withholdUncited": False}})
+        said = ask(ag, agent["id"], {"query": QUESTION, "collections": [base["name"]]})
+        check(
+            "6 with withholding off the same question is answered in the model's uncited words",
+            UNCITED in said["reply"] and NO_ANSWER not in said["reply"] and not said["citations"],
+            said["reply"],
         )
     # The sweep runs when the scratch block ends, so what is left is read after it, from fresh clients.
     check("7 everything the run made is gone from the team", not left_behind(run.prefix), left_behind(run.prefix))

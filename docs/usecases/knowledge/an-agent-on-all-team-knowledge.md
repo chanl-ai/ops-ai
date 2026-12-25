@@ -1,6 +1,6 @@
 # An agent on all team knowledge bases declines an uncited answer
 
-Status: current. Id: `uc-1240`. Service: `kb-service`. Layers: api.
+Status: current. Id: `uc-1241`. Service: `kb-service`. Layers: api.
 
 Short title: An agent on all team knowledge bases declines an uncited answer
 
@@ -53,7 +53,7 @@ base's message instead.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-1240-api.py` | passing |
+| api | `kb-service/scripts/test-uc-1241-api.py` | passing |
 
 ## Non-vacuous check
 
