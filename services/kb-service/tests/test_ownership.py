@@ -128,3 +128,22 @@ async def test_limiting_a_base_to_named_people_is_refused_on_create_and_on_chang
         teammate = await lee.get(f"/v1/knowledge-bases/{kb['id']}")
     assert (made.status_code, changed.status_code) == (400, 400), (made.text, changed.text)
     assert ("Payroll review" in names, teammate.status_code) == (False, 200), (names, teammate.text)
+
+
+async def test_a_base_made_with_no_people_list_is_searched_read_and_changed_by_a_teammate(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    roles = {"team_lending": "builder"}
+    async with _signed_in(engine, tenant, "maya@harborpine.example", "team_lending", roles) as maya:
+        kb = data(await maya.post("/v1/knowledge-bases", json=OWNED_BY_MAYA), 201)
+        page = {"title": "Hours", "text": "Open nine to five."}
+        data(await maya.post(f"/v1/knowledge-bases/{kb['id']}/pages", json=page), 201)
+    async with _signed_in(engine, tenant, "lee@harborpine.example", "team_lending", roles) as lee:
+        base = f"/v1/knowledge-bases/{kb['id']}"
+        ask = {"kbIds": [kb["id"]], "question": "opening hours"}
+        uses = {
+            "search": (await lee.post("/v1/knowledge-bases/search", json=ask)).status_code,
+            "documents": (await lee.get(f"{base}/documents")).status_code,
+            "edit": (await lee.patch(base, json={"description": "Changed"})).status_code,
+        }
+    assert uses == {"search": 200, "documents": 200, "edit": 200}
