@@ -113,7 +113,7 @@ def unprepared(events: list[str]) -> Service:
 async def serving(*services: Service, settings: Settings, ports: tuple[int, ...]) -> AsyncGenerator[asyncio.Event]:
     """Serves each service in this loop on one stop event, yields once every port answers, then stops them all."""
     stop = asyncio.Event()
-    tasks = [asyncio.create_task(serve(each, settings, stop)) for each in services]
+    tasks = [asyncio.create_task(serve(each, settings, stop, limited=True)) for each in services]
     try:
         async with asyncio.timeout(WAIT_S):
             while not all([await answers(port) for port in ports]):
@@ -506,7 +506,7 @@ async def test_a_job_that_swallows_its_cancellation_does_not_keep_the_service_fr
 
     stop = asyncio.Event()
     busy = service("busy", Parts(listeners=(Listener(app("/busy", events), free_port()),), jobs=(stubborn,)), events)
-    serving_it = asyncio.create_task(serve(busy, Settings(bind_host=HOST, stop_wait_s=0.2), stop))
+    serving_it = asyncio.create_task(serve(busy, Settings(bind_host=HOST, stop_wait_s=0.2), stop, limited=True))
     try:
         await asyncio.wait_for(started.wait(), WAIT_S)
         stop.set()
@@ -527,7 +527,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from ops_service_kit.serve import Listener, Parts, Service, main
+from ops_service_kit.serve import Listener, Member, Parts, Service, main_all
+from ops_service_kit.settings import environment
 
 
 async def job(stop):
@@ -543,7 +544,7 @@ async def build(_):
     yield Parts(listeners=(Listener(FastAPI(), int(sys.argv[1])),), jobs=(job,))
 
 
-main(Service(name="ledger-service", build=build))
+main_all("shared", [Member(Service(name="ledger-service", build=build), dict(environment()))])
 """
 
 
@@ -630,6 +631,8 @@ async def build_other(_):
 STREAMS = Service(name="streams-service", build=build)
 if sys.argv[2] == "one":
     main(STREAMS)
+elif sys.argv[2] == "shared":
+    main_all("shared", [Member(STREAMS, dict(environment()))])
 else:
     main_all(
         "both",
@@ -666,7 +669,7 @@ def stop_with_an_open_stream(tmp_path: Path, path: str, *, mode: str, stop_wait_
         client.sendall(f"GET {path} HTTP/1.1\r\nHost: {HOST}\r\n\r\n".encode())
         assert b"tick" in client.recv(4096) + client.recv(4096), "the stream never opened"
         began = time.monotonic()
-        if mode == "one":
+        if mode in ("one", "shared"):
             process.send_signal(signal.SIGTERM)
         else:
             (tmp_path / "break").touch()
@@ -688,7 +691,7 @@ def test_a_stop_signal_ends_an_open_event_stream_at_once_and_the_job_and_build_a
 
 
 def test_a_stream_that_cannot_be_told_to_end_is_dropped_after_the_stop_wait(tmp_path: Path) -> None:
-    status, said, _ = stop_with_an_open_stream(tmp_path, "/body", mode="one", stop_wait_s=0.5)
+    status, said, _ = stop_with_an_open_stream(tmp_path, "/body", mode="shared", stop_wait_s=0.5)
     assert status == 0, said
     assert "streams: job told to stop" in said and "streams: closed" in said, said
 
@@ -824,7 +827,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from ops_service_kit.serve import Listener, Parts, Service, main
+from ops_service_kit.serve import Listener, Member, Parts, Service, main_all
+from ops_service_kit.settings import environment
 
 
 @asynccontextmanager
@@ -847,7 +851,7 @@ async def build(_):
         print("hanging: closed", file=sys.stderr, flush=True)
 
 
-main(Service(name="hanging-service", build=build))
+main_all("shared", [Member(Service(name="hanging-service", build=build), dict(environment()))])
 """
 STOP_WAIT_S = 2.0
 
@@ -975,7 +979,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from ops_service_kit.serve import Listener, Parts, Service, main
+from ops_service_kit.serve import Listener, Member, Parts, Service, main_all
+from ops_service_kit.settings import environment
 
 
 @asynccontextmanager
@@ -1000,7 +1005,7 @@ async def build(_):
         print("hanging: closed", file=sys.stderr, flush=True)
 
 
-main(Service(name="hanging-service", build=build))
+main_all("shared", [Member(Service(name="hanging-service", build=build), dict(environment()))])
 """
 # What the closing loop gives a task that swallowed its cancellation, after the stop deadline.
 EXIT_WAIT_S = 0.5
@@ -1120,7 +1125,8 @@ SLOW = """
 import asyncio, sys
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
-from ops_service_kit.serve import Listener, Parts, Service, main
+from ops_service_kit.serve import Listener, Member, Parts, Service, main_all
+from ops_service_kit.settings import environment
 
 REQUEST_S, SHUTDOWN_S = 6, 4
 
@@ -1141,13 +1147,13 @@ async def slow():
 async def build(_):
     yield Parts(listeners=(Listener(app, int(sys.argv[1])),))
 
-main(Service(name="slow-service", build=build))
+main_all("shared", [Member(Service(name="slow-service", build=build), dict(environment()))])
 """
 
 
 def test_a_request_in_flight_at_the_stop_signal_finishes_and_the_apps_own_shutdown_after_it(tmp_path: Path) -> None:
-    """With the default stop time: a request longer than a third of it was answered 500, where uvicorn's own run let
-    it finish, and the app's shutdown was cut with it."""
+    """In a shared process with the default stop time: a request longer than a third of it was answered 500, and the
+    app's shutdown was cut with it."""
     port = free_port()
     script = tmp_path / "slow_service.py"
     script.write_text(SLOW)

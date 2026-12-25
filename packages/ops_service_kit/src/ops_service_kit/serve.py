@@ -1,7 +1,8 @@
 """How every Python service starts and stops, in one order: read settings, require the services and keys it needs,
-check its schema, seed, build, listen, and on a stop signal tell the open event streams to end, drain the servers for
-at most `stop_wait_s`, end the background jobs and close what the build opened. A service's `__main__` describes
-itself as a `Service` and calls `main`.
+check its schema, seed, build, listen, and on a stop signal tell the open event streams to end, drain the servers,
+end the background jobs and close what the build opened. A service's `__main__` describes itself as a `Service` and
+calls `main`. A service alone in its process takes as long as it needs to stop, up to the platform's kill; the
+services of one process share a stop limit of `stop_wait_s`, so one that hangs does not hold the others.
 
 `prepare` is the synchronous part and `serve` the part that runs in an event loop. `serve` installs no signal handler
 and ends when `stop` is set, so one caller can run several services in one loop.
@@ -38,29 +39,34 @@ log = get_logger(__name__)
 Job = Callable[[asyncio.Event], Awaitable[None]]
 
 
-# A stop has one deadline, `stop_wait_s` after it was asked, which is already short of the time a platform gives before
-# it kills (Settings.stop_wait_s). Requests in flight have all of it but the last `stop_exit_wait_s`, left for the app's
-# own shutdown; a server still shutting down is cancelled at the deadline, the service's own work still running at
-# SERVED of it and a job still in its pass at JOBS of it. What swallowed its cancellation is left behind at the
-# deadline. The steps overlap, never add up.
+# In a process of several services a stop has one deadline, `stop_wait_s` after it was asked, which is already short of
+# the time a platform gives before it kills (Settings.stop_wait_s). Requests in flight have all of it but the last
+# `stop_exit_wait_s`, left for the app's own shutdown; a server still shutting down is cancelled at the deadline, a
+# service's own work still running at SERVED of it and a job still in its pass at JOBS of it. What swallowed its
+# cancellation is left behind at the deadline. The steps overlap, never add up.
 SERVED, JOBS = 0.6, 0.8
 
 
 class _Deadline:
-    """The one deadline of a stop: `wait_s` after the first `begin`."""
+    """The one deadline of a stop: `wait_s` after the first `begin`, or none when the stop is not `limited`."""
 
-    def __init__(self, wait_s: float, closing_s: float) -> None:
+    def __init__(self, wait_s: float, closing_s: float, *, limited: bool) -> None:
         self.wait_s = wait_s
-        # How long requests in flight have before they are dropped. uvicorn counts whole seconds, and reads 0 as none.
-        self.drain_s = max(1, int(wait_s - closing_s))
+        self.limited = limited
+        # How long requests in flight have before they are dropped. uvicorn counts whole seconds, and reads 0 and None
+        # as no limit.
+        self.drain_s = max(1, int(wait_s - closing_s)) if limited else None
         self._began: float | None = None
 
     def begin(self) -> None:
         if self._began is None:
             self._began = asyncio.get_running_loop().time()
 
-    def left(self, share: float = 1.0) -> float:
-        """Seconds until `share` of the deadline has passed; the stop begins now when nothing began it."""
+    def left(self, share: float = 1.0) -> float | None:
+        """Seconds until `share` of the deadline has passed, None without a limit; the stop begins now when nothing
+        began it."""
+        if not self.limited:
+            return None
         self.begin()
         assert self._began is not None
         return max(0.0, self._began + self.wait_s * share - asyncio.get_running_loop().time())
@@ -201,23 +207,24 @@ def _own_task[T](work: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
     return asyncio.create_task(work)
 
 
-async def serve(service: Service, settings: Settings, stop: asyncio.Event) -> None:
+async def serve(service: Service, settings: Settings, stop: asyncio.Event, *, limited: bool = False) -> None:
     """Seeds, builds and serves `service` until `stop` is set; raises StartFailed when a server cannot start and
-    EndedByItself when a server or the service's work ends without that stop."""
+    EndedByItself when a server or the service's work ends without that stop. A `limited` stop ends by the stop's
+    deadline; without it every part is waited for."""
     try:
-        await _serve(service, settings, stop)
+        await _serve(service, settings, stop, limited)
     except asyncio.CancelledError:
         if stop.is_set() or _cancelled_by_us():
             raise
         raise EndedByItself(f"{service.name}: a cancel nobody asked for ended it") from None
 
 
-async def _serve(service: Service, settings: Settings, stop: asyncio.Event) -> None:
+async def _serve(service: Service, settings: Settings, stop: asyncio.Event, limited: bool) -> None:
     if service.seed is not None and not await _unless_stopped(service.seed(settings), stop):
         return
     async with service.build(settings) as parts:
         jobs_stop = asyncio.Event()
-        deadline = _Deadline(settings.stop_wait_s, settings.stop_exit_wait_s)
+        deadline = _Deadline(settings.stop_wait_s, settings.stop_exit_wait_s, limited=limited)
         jobs = [_own_task(_kept(service.name, job, jobs_stop)) for job in parts.jobs]
         try:
             started, failed = await _work(service.name, parts, settings.bind_host, stop, deadline)
@@ -321,7 +328,7 @@ async def serve_all(ready: Sequence[Ready], stop: asyncio.Event) -> None:
         try:
             if each.hold is not None and not await _unless_stopped(each.hold(), ending):
                 return
-            await serve(each.service, each.settings, ending)
+            await serve(each.service, each.settings, ending, limited=True)
             if not ending.is_set():
                 failed.append(StartFailed(f"{name}: ended by itself"))
         except StartFailed as e:
@@ -372,11 +379,10 @@ def _end_streams(ending: bool = True) -> None:
 async def _listen(
     name: str, listeners: Sequence[Listener], host: str, stop: asyncio.Event, deadline: _Deadline
 ) -> tuple[bool, Exception | None]:
-    """One server per listener until `stop` is set, then the stop's deadline: event streams are told to end, requests
-    still in flight after `deadline.drain_s` are dropped, and a server whose app is still shutting down at the
-    deadline is cancelled
-    (uvicorn itself waits for an app's shutdown without a limit). A server that ends by itself takes the others with
-    it. Answers whether every server started, and the error of one that ended by itself after it had."""
+    """One server per listener until `stop` is set, then event streams are told to end and the servers drain. Under a
+    limited deadline requests still in flight after `deadline.drain_s` are dropped, and a server whose app is still
+    shutting down at the deadline is cancelled. A server that ends by itself takes the others with it. Answers whether
+    every server started, and the error of one that ended by itself after it had."""
     if not stop.is_set():
         _end_streams(False)  # a flag left by an earlier stop in this process (one test after another)
     servers = [
@@ -388,7 +394,6 @@ async def _listen(
                 log_config=None,
                 access_log=False,
                 proxy_headers=each.proxy_headers,
-                # Without a limit it waits for an open stream for ever.
                 timeout_graceful_shutdown=deadline.drain_s,
             )
         )
@@ -446,7 +451,8 @@ async def _work(
     name: str, parts: Parts, host: str, stop: asyncio.Event, deadline: _Deadline
 ) -> tuple[bool, Exception | None]:
     """The servers, and beside them the work that is the service itself: when either ends the other is told to, and
-    work still running at SERVED of the stop's deadline is cancelled. Answers whether every server started, and the
+    under a limited deadline work still running at SERVED of it is cancelled. Answers whether every server started,
+    and the
     error the work ended with."""
     work = parts.run
     if work is None:
@@ -558,7 +564,7 @@ def main(service: Service) -> None:
         # A seed or a build failed: a refused value named by its variable, any other error by its type, and `from
         # None` as in `prepare`, so nothing prints the error's own text.
         _log_failed(e)
-        raise SystemExit(f"{service.name}: {_said(e)}") from None
+        raise SystemExit(_named(service.name, _said(e))) from None
 
 
 def main_all(

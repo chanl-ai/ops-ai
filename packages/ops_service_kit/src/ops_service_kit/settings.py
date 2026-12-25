@@ -229,11 +229,13 @@ class Settings(ScopedSettings):
     auth_mode: Literal["dev", "platform"] = "platform"
     # The database pool (OPS_DB__SIZE, OPS_DB__OVERFLOW, OPS_DB__WAIT_S).
     db: PoolSettings = PoolSettings()
-    # The one deadline of a whole stop, counted from the stop signal: requests in flight are dropped
-    # `stop_exit_wait_s` before it, a worker still running is cancelled at 0.6 of it, a background loop still in its
-    # pass at 0.8 of it, and the service stops at it whatever is left (ops_service_kit.serve). The steps share
-    # it, never add up. The process then exits within 4 s more, so this stays 5 s under the smallest grace a platform
-    # gives a stopping process (deploy/fly kill_timeout and processes.toml grace_seconds, both 20 s or more).
+    # The one deadline of a whole stop of a process that runs several services (MONO=1), counted from the stop signal:
+    # requests in flight are dropped `stop_exit_wait_s` before it, a worker still running is cancelled at 0.6 of it, a
+    # background loop still in its pass at 0.8 of it, and the services stop at it whatever is left
+    # (ops_service_kit.serve). The steps share it, never add up. The process then exits within 4 s more, so this stays
+    # 5 s under the smallest grace a platform gives a stopping process (deploy/fly kill_timeout and processes.toml
+    # grace_seconds, both 20 s or more). A thread still busy is not cut: the interpreter waits for it, and the process
+    # can outlast those 4 s by as long as the thread runs. A service alone in its process has no limit of its own.
     stop_wait_s: float = Field(default=15.0, gt=0)
     # After the stop: how long the tasks still running get to end once cancelled, and then the loop's threads, each.
     # Twice this is the 4 s above.
