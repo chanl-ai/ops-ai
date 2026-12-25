@@ -1247,7 +1247,8 @@ BASIC_TYPES: tuple[NodeType, ...] = (
         ui=_form(
             ("operation", _f("Operation", "source", "What this step does in the app", source="tools")),
             ("accounts", _f("Account", "account", "Which of the app's team logins this step uses")),
-            ("input", _f("Input", "mappings", "The operation's arguments")),
+            # The editor lists the inputs of the tool picked in `operation`.
+            ("input", _f("Input", "mappings", "The operation's arguments", schemaOf="operation")),
             (
                 "approvedBy",
                 _f(
