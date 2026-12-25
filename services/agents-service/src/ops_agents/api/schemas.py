@@ -10,15 +10,16 @@ fails a test.
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, StringConstraints, model_validator
 from pydantic.alias_generators import to_camel
 
 from ops_agent_kernel.prompt_writer import titled
 from ops_agent_kernel.steps import IfNot, Jump, Ref, ReturnField, StepCheck
 from ops_agents.activities.agent_limits import AgentLimits
 from ops_contracts.chat import StepUsage
+from ops_contracts.data_class import DataClass
 
 # The envelope models live in ops_service_kit.http; the routers keep importing them from here.
 from ops_service_kit.http import (
@@ -26,6 +27,7 @@ from ops_service_kit.http import (
     ErrorBody,  # noqa: F401  # pyright: ignore[reportUnusedImport]
     ErrorEnvelope,  # noqa: F401  # pyright: ignore[reportUnusedImport]
     ExternalOut,
+    In,
     Json,
     JsonValue,
     ListResult,
@@ -243,6 +245,57 @@ class AgentUses(Out):
     workflows: int = 0
 
 
+class GovernancePerson(Out):
+    """The agent's owner or sponsor. `email` and `name` are null for a caller who may not read the team's people."""
+
+    email: str | None
+    name: str | None
+    # Their role id in the agent's team (builder, admin, a custom role's id); null when unread or no longer in it.
+    role: str | None
+    # Whether they are one of the team's admins.
+    admin: bool
+    # False once they are no longer an active member of the agent's team; null when it was not read, as on a list row.
+    in_team: bool | None
+
+
+class GovernanceDataClass(Out):
+    """The class of data the agent works with: the higher of the declared one and the tools' highest."""
+
+    # Null when it is unknown or not set; an unknown class is never reported as public.
+    value: DataClass | None
+    status: Literal["declared", "from_tools", "unknown", "not_set"]
+    # What a builder set, whatever the tools say.
+    declared: DataClass | None
+    # The highest class among the granted tools that declare one.
+    from_tools: DataClass | None
+    # The tools service could not answer, so the class is unknown.
+    tools_unread: bool
+    # Grants that declare no class: workflows, agents, tools no longer offered and tools of no module.
+    not_counted: list[str]
+
+
+class Governance(Out):
+    """Who answers for the agent and the class of data it works with; kept on the agent, not in a version."""
+
+    owner: GovernancePerson | None
+    sponsor: GovernancePerson | None
+    data_class: GovernanceDataClass
+
+
+# Compared and kept in lower case, as platform-service matches an email.
+PersonEmail = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=200)]
+
+
+class GovernanceIn(In):
+    """What to change: a field left out stays as it is, and null clears it."""
+
+    # The email of an active member of the agent's team.
+    owner: PersonEmail | None = None
+    sponsor: PersonEmail | None = None
+    # Never below the highest class the agent's tools declare.
+    data_class: DataClass | None = None
+
+
 class Agent(Out):
     id: str
     # The owning team's display name (api/team_names.py), on the detail response only; None when unread.
@@ -301,6 +354,8 @@ class Agent(Out):
     uses: AgentUses = Field(default_factory=AgentUses)
     controls: AgentControls
     used_in: list[UsedIn]
+    # On a list row the people are not looked up: their name and role are null and `inTeam` is null.
+    governance: Governance
 
 
 class AgentVersion(Out):

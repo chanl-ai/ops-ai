@@ -403,6 +403,9 @@
             ],
             "title": "Digest"
           },
+          "governance": {
+            "$ref": "#/components/schemas/Governance"
+          },
           "guardrailPins": {
             "items": {
               "$ref": "#/components/schemas/GuardrailPin"
@@ -643,7 +646,8 @@
           "guardrailPins",
           "limits",
           "controls",
-          "usedIn"
+          "usedIn",
+          "governance"
         ],
         "title": "Agent",
         "type": "object"
@@ -16025,6 +16029,244 @@
           "detail"
         ],
         "title": "GateStep",
+        "type": "object"
+      },
+      "Governance": {
+        "additionalProperties": false,
+        "description": "Who answers for the agent and the class of data it works with; kept on the agent, not in a version.",
+        "properties": {
+          "dataClass": {
+            "$ref": "#/components/schemas/GovernanceDataClass"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GovernancePerson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sponsor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GovernancePerson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "owner",
+          "sponsor",
+          "dataClass"
+        ],
+        "title": "Governance",
+        "type": "object"
+      },
+      "GovernanceDataClass": {
+        "additionalProperties": false,
+        "description": "The class of data the agent works with: the higher of the declared one and the tools' highest.",
+        "properties": {
+          "declared": {
+            "anyOf": [
+              {
+                "enum": [
+                  "public",
+                  "internal",
+                  "confidential",
+                  "restricted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Declared"
+          },
+          "fromTools": {
+            "anyOf": [
+              {
+                "enum": [
+                  "public",
+                  "internal",
+                  "confidential",
+                  "restricted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fromtools"
+          },
+          "notCounted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notcounted",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "declared",
+              "from_tools",
+              "unknown",
+              "not_set"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "toolsUnread": {
+            "title": "Toolsunread",
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "enum": [
+                  "public",
+                  "internal",
+                  "confidential",
+                  "restricted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "status",
+          "declared",
+          "fromTools",
+          "toolsUnread",
+          "notCounted"
+        ],
+        "title": "GovernanceDataClass",
+        "type": "object"
+      },
+      "GovernanceIn": {
+        "additionalProperties": false,
+        "description": "What to change: a field left out stays as it is, and null clears it.",
+        "properties": {
+          "dataClass": {
+            "anyOf": [
+              {
+                "enum": [
+                  "public",
+                  "internal",
+                  "confidential",
+                  "restricted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataclass"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "sponsor": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sponsor"
+          }
+        },
+        "title": "GovernanceIn",
+        "type": "object"
+      },
+      "GovernancePerson": {
+        "additionalProperties": false,
+        "description": "The agent's owner or sponsor. `email` and `name` are null for a caller who may not read the team's people.",
+        "properties": {
+          "admin": {
+            "title": "Admin",
+            "type": "boolean"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "inTeam": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inteam"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "required": [
+          "email",
+          "name",
+          "role",
+          "admin",
+          "inTeam"
+        ],
+        "title": "GovernancePerson",
         "type": "object"
       },
       "GraphBody": {
@@ -43033,7 +43275,7 @@
         "x-ops-public": "sdk"
       },
       "post": {
-        "description": "Creates a draft at version 1. With `spec`, the document is checked as a spec save checks it: 422 `spec_invalid`\nnaming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created.",
+        "description": "Creates a draft at version 1. With `spec`, the document is checked as a spec save checks it: 422 `spec_invalid`\nnaming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created. The\nperson creating it is its owner, and the team's admin its sponsor when the team has exactly one.",
         "operationId": "agents_create",
         "parameters": [
           {
@@ -45783,6 +46025,204 @@
           }
         },
         "summary": "Create Eval Run",
+        "tags": [
+          "agents"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/agents/{agent_id}/governance": {
+      "put": {
+        "description": "Sets the agent's owner, sponsor or declared data class. A field left out stays as it is and null clears it.\nThey belong to the agent, not to a version: no draft is saved, what is live does not change, and each field that\nchanged is one entry in the audit log.\n\nNeeds agents.edit in the agent's team. 422 `not_in_team` when the owner or sponsor is not an active member of that\nteam, 422 `class_below_tools` when the class is lower than the highest its tools declare (`details.minimum`), and\n503 `dependency_unavailable` when the team's people or the tools' classes cannot be read; nothing is saved in any\nof them.",
+        "operationId": "agents_set_governance",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GovernanceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Agent_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Degraded: no model, or the graph runtime did not start"
+          }
+        },
+        "summary": "Set Governance",
         "tags": [
           "agents"
         ],

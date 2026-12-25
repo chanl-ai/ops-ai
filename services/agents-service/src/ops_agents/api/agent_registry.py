@@ -685,6 +685,8 @@ class AgentView(TypedDict):
     digest: NotRequired[str]
     templateId: NotRequired[JsonValue]
     protection: NotRequired[JsonValue]
+    # Who answers for it and its data class (api/agent_governance.py).
+    governance: NotRequired[Json]
 
 
 def agent_view(row: Mapping[str, JsonValue], spec: Json, tasks: int) -> AgentView:

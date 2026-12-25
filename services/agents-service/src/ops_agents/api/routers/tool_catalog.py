@@ -126,6 +126,14 @@ async def directory_tools(rt: Runtime, *, fresh: bool = False) -> ToolRows:
     return rows
 
 
+async def directory_if_read(rt: Runtime) -> ToolRows | None:
+    """What tools-service offers now, asked with nothing open; None when it cannot answer."""
+    try:
+        return await directory_tools(rt)
+    except ToolsUnavailable:
+        return None
+
+
 async def known_tools(rt: Runtime, *, fresh: bool = False, listed: ToolRows | None = None) -> ToolRows:
     """Registry operations, then the tenant's published workflows (from this service's own workflow registry) under
     `workflow:<id>`: what an agent may be granted, and what search_tools finds among an agent's grants. `listed` is

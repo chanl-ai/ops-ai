@@ -3,11 +3,11 @@
 Rows are the console's `Agent`; versions its `AgentVersion`; a publish request answers with its `Review`. Bulk routes
 are not served.
 
-A route that only reads and writes this service's database answers in one request transaction (`Tx`): the versions,
-the recent runs and the delete. The others take none, so no connection is held while another party answers: an
-agent's reply names its stale grants from tools-service's directory (list, create, read, change, restore, pause), the
-read names its team from platform-service, the publish preview and publish read the team's publish policy there and
-ask models-service for the aliases, and the test, eval and job routes run the model.
+A route that only reads and writes this service's database answers in one request transaction (`Tx`): the versions, the
+recent runs and the delete. The others take none, so no connection is held while another party answers: an agent's
+reply names its stale grants from tools-service's directory (list, create, read, change, restore, pause) and its owner
+and sponsor from platform-service, the read names its team there, the publish preview and publish read the team's
+publish policy there and ask models-service for the aliases, and the test, eval and job routes run the model.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from pydantic import Field, model_validator
 
 from ops_access import can, require_provisioner
 from ops_agents.activities.agent_limits import limits_of
-from ops_agents.activities.tool_directory import ToolsUnavailable
 from ops_agents.app import agent_brief
 from ops_agents.app.evals import parse_cases, run_eval
 from ops_agents.domain.evals import TRIGGER_CLI, TRIGGER_MANUAL
@@ -41,6 +40,7 @@ from ...store.template_copies import TemplateCopies
 from ...store.widget_deployments import WidgetDeployments
 from .. import eval_gate, publish_reviews
 from ..account_names import require_team_accounts
+from ..agent_governance import checked_changes, governance_of, governance_view, starting_people
 from ..agent_registry import (
     GUARDRAILS,
     AgentView,
@@ -78,6 +78,7 @@ from ..schemas import (
     AgentTestTurn,
     AgentVersion,
     EvalRunRecord,
+    GovernanceIn,
     PublishDecisionFields,
     PublishReview,
 )
@@ -85,7 +86,8 @@ from ..skills import pin_problems as skill_pin_problems
 from ..team_names import team_name
 from ..timers import arm_job
 from ..workflow_registry import registry as workflow_registry
-from .tool_catalog import ToolRows, directory_tools, known_tools
+from .tool_catalog import ToolRows, known_tools
+from .tool_catalog import directory_if_read as _directory
 
 # The provisioning service reaches list, read, create, change and delete with a team-scoped token; every other
 # route takes a person or an API key (`Me`).
@@ -258,14 +260,6 @@ class JobArmed(Out):
     run_id: str | None = None
 
 
-async def _directory(rt: Runtime) -> ToolRows | None:
-    """What tools-service offers now, asked with nothing open; None when it cannot answer."""
-    try:
-        return await directory_tools(rt)
-    except ToolsUnavailable:
-        return None
-
-
 async def _offered(rt: Runtime, directory: ToolRows | None) -> set[str] | None:
     """The tool ids offered: the directory's rows and the tenant's published workflows and agents (local reads);
     None when `directory` is None (tools-service could not answer)."""
@@ -351,11 +345,17 @@ async def used_in_all(rt: Runtime) -> dict[str, list[WorkflowUse]]:
     return out
 
 
-async def _view(rt: Runtime, agent_id: str, *, directory: ToolRows | Literal["ask"] | None = "ask") -> AgentView:
-    """The agent's reply. A read that holds one transaction passes the `directory` it asked tools-service for first;
-    otherwise it is asked here."""
-    if directory == "ask":
-        directory = await _directory(rt)
+async def _view(rt: Runtime, me: Principal, agent_id: str) -> AgentView:
+    """The agent's reply; tools-service and platform-service are asked here, with nothing open."""
+    directory = await _directory(rt)
+    view, row = await _read(rt, agent_id, directory)
+    view["governance"] = await governance_of(rt, me, row, view["toolIds"], directory)
+    return view
+
+
+async def _read(rt: Runtime, agent_id: str, directory: ToolRows | None) -> tuple[AgentView, AgentRow]:
+    """The agent's reply from this service's rows, without its `governance`, and its row: a read that holds one
+    transaction asks tools-service for `directory` before it and platform-service for the people after."""
     reg = registry(rt)
     row = await reg.row(agent_id)
     spec = (await reg.version(agent_id, row.version)).spec
@@ -367,7 +367,7 @@ async def _view(rt: Runtime, agent_id: str, *, directory: ToolRows | Literal["as
     view["tools"]["discoveryCapDefault"] = rt.catalog.max_builtin_calls
     # What a save names with `version` as the copy it was made on; computed as the registry compares it.
     view["digest"] = digest_of(spec)
-    return view
+    return view, row
 
 
 def _decorated(row: Json, offered: set[str] | None, uses: list[WorkflowUse]) -> AgentView:
@@ -397,7 +397,7 @@ async def require_known_alias(rt: Runtime, alias: str) -> None:
 async def list_agents(
     *,
     rt: Rt,
-    _: Reader,
+    me: Reader,
     q: ListQuery,
     availability: Annotated[list[str] | None, Query()] = None,
     team_id: Annotated[list[str] | None, Query(alias="teamId")] = None,
@@ -412,7 +412,12 @@ async def list_agents(
         listed = await registry(rt).page(q, since=a_day_ago())
         offered = await _offered(rt, directory) if listed["data"] else None
         used = await used_in_all(rt) if listed["data"] else {}
-    views = [_decorated(r, offered, used.get(str(r["id"]), [])) for r in listed["data"]]
+    views: list[AgentView] = []
+    for r in listed["data"]:
+        view = _decorated(r, offered, used.get(str(r["id"]), []))
+        # The people as the row holds them: platform-service is not asked per row.
+        view["governance"] = governance_view(me, r, view["toolIds"], directory, None)
+        views.append(view)
     return ok({**listed, "data": views})
 
 
@@ -434,7 +439,8 @@ async def changeable(rt: Runtime, me: Principal, agent_id: str, action: str) -> 
 @router.post("", name="create", tags=["agents"], response_model=Envelope[Agent], status_code=201)
 async def create_agent(rt: Rt, me: Mk, body: AgentInput) -> JSONResponse:
     """Creates a draft at version 1. With `spec`, the document is checked as a spec save checks it: 422 `spec_invalid`
-    naming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created."""
+    naming each broken rule, 503 `dependency_unavailable` when a lookup cannot answer, and nothing is created. The
+    person creating it is its owner, and the team's admin its sponsor when the team has exactly one."""
     if not me.team_id:
         # A dev session naming no team acts across teams; an agent belongs to exactly one.
         raise ValidationFailed(
@@ -447,10 +453,17 @@ async def create_agent(rt: Rt, me: Mk, body: AgentInput) -> JSONResponse:
         from .agent_spec import stored_for_new  # noqa: PLC0415 - agent_spec imports this module's changeable
 
         stored = await stored_for_new(rt, me, me.team_id, body.spec)
+        owner, sponsor = await starting_people(rt, me, me.team_id)
         aid = await registry(rt).create(
-            stored, by=me.email, team_id=me.team_id, template_id=body.template_id, protection=body.protection
+            stored,
+            by=me.email,
+            team_id=me.team_id,
+            template_id=body.template_id,
+            protection=body.protection,
+            owner=owner,
+            sponsor=sponsor,
         )
-        return ok(await _view(rt, aid), status=201)
+        return ok(await _view(rt, me, aid), status=201)
     spec: Json = {
         "name": body.name,
         "role": body.role,
@@ -462,19 +475,27 @@ async def create_agent(rt: Rt, me: Mk, body: AgentInput) -> JSONResponse:
         "suggestions": [],
         "guardrails": GUARDRAILS,
     }
+    owner, sponsor = await starting_people(rt, me, me.team_id)
     aid = await registry(rt).create(
-        spec, by=me.email, team_id=me.team_id, template_id=body.template_id, protection=body.protection
+        spec,
+        by=me.email,
+        team_id=me.team_id,
+        template_id=body.template_id,
+        protection=body.protection,
+        owner=owner,
+        sponsor=sponsor,
     )
-    return ok(await _view(rt, aid), status=201)
+    return ok(await _view(rt, me, aid), status=201)
 
 
 @router.get("/{agent_id}", name="get", tags=["agents"], response_model=Envelope[Agent])
 async def get_agent(rt: Rt, me: Reader, agent_id: str) -> JSONResponse:
     directory = await _directory(rt)
     async with isolation.request_transaction():
-        view = await _view(rt, agent_id, directory=directory)
+        view, row = await _read(rt, agent_id, directory)
         rights_of = await rights(lambda action: changeable(rt, me, agent_id, action))
-    # platform-service names the team with nothing open.
+    # platform-service names the people and the team with nothing open.
+    view["governance"] = await governance_of(rt, me, row, view["toolIds"], directory)
     return ok({**view, **await team_name(rt, cast(str | None, view.get("teamId"))), **rights_of})
 
 
@@ -506,7 +527,23 @@ async def update_agent(rt: Rt, me: Cl, agent_id: str, body: AgentPatch) -> JSONR
         # The spec read next gives this name: export takes a stored key that changed since the document was written.
         await reg.save(agent_id, {**spec, "name": body.name}, by=me.email, note=body.note or "", base=read)
     await reg.set_template(agent_id, template_id=body.template_id, protection=body.protection)
-    return ok(await _view(rt, agent_id))
+    return ok(await _view(rt, me, agent_id))
+
+
+@router.put("/{agent_id}/governance", name="set_governance", tags=["agents"], response_model=Envelope[Agent])
+async def set_governance(rt: Rt, me: Me, agent_id: str, body: GovernanceIn) -> JSONResponse:
+    """Sets the agent's owner, sponsor or declared data class. A field left out stays as it is and null clears it.
+    They belong to the agent, not to a version: no draft is saved, what is live does not change, and each field that
+    changed is one entry in the audit log.
+
+    Needs agents.edit in the agent's team. 422 `not_in_team` when the owner or sponsor is not an active member of that
+    team, 422 `class_below_tools` when the class is lower than the highest its tools declare (`details.minimum`), and
+    503 `dependency_unavailable` when the team's people or the tools' classes cannot be read; nothing is saved in any
+    of them."""
+    row = await changeable(rt, me, agent_id, "edit")
+    changes = await checked_changes(rt, me, row, body)
+    await registry(rt).set_governance(agent_id, changes, by=me.email)
+    return ok(await _view(rt, me, agent_id))
 
 
 async def checked_tools(rt: Runtime, tool_ids: list[str], granted: list[str]) -> list[str]:
@@ -704,7 +741,7 @@ async def discard_draft(rt: Rt, me: Me, agent_id: str) -> JSONResponse:
     a publish request for the draft is pending."""
     await changeable(rt, me, agent_id, "discard the draft of")
     await registry(rt).discard_draft(agent_id, by=me.email)
-    return ok(await _view(rt, agent_id))
+    return ok(await _view(rt, me, agent_id))
 
 
 @router.post("/{agent_id}/versions/{version}/restore", response_model=Envelope[Agent])
@@ -714,7 +751,7 @@ async def restore_version(rt: Rt, me: Me, agent_id: str, version: int) -> JSONRe
     await changeable(rt, me, agent_id, "restore a version of")
     old = await reg.version(agent_id, version)
     await reg.save(agent_id, dict(old.spec), by=me.email, note=f"Restored from v{version}")
-    return ok(await _view(rt, agent_id))
+    return ok(await _view(rt, me, agent_id))
 
 
 async def _publish_decision(
@@ -863,7 +900,7 @@ async def set_paused(rt: Rt, me: Me, agent_id: str, body: PausedInput) -> JSONRe
         take_down(rt, agent_id)
     elif published is not None:
         go_live(rt, agent_id, int(published), (await reg.version(agent_id, int(published))).spec)
-    return ok(await _view(rt, agent_id))
+    return ok(await _view(rt, me, agent_id))
 
 
 @router.post("/{agent_id}/test", name="test", tags=["agents"], response_model=Envelope[AgentTestTurn])
