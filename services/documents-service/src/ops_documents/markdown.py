@@ -26,7 +26,9 @@ from pathlib import Path
 from typing import Any, Protocol, cast
 
 from ops_extract.page_images import PageImage
+from ops_ingest.models import Paragraph
 from ops_ingest.parsers.docx import page_furniture
+from ops_ingest.parsers.pptx import NOTES_HEADING, parse_pptx
 from ops_ingest.parsers.spreadsheet import workbook_sheets
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.logging import get_logger
@@ -36,7 +38,7 @@ log = get_logger("ops_documents.markdown")
 
 STEP = "read:markdown"
 # Part of a stored Markdown reading's key: a change to the prompt or the converters reads files again.
-VERSION = "md3"
+VERSION = "md4"
 VISION_TRIES = 3
 # A failure worth another try; any other refusal (images not cleared, budget spent) keeps the text layer at once.
 PASSING = {"provider_error", "provider_timeout", "models_timeout", "rate_limited", "unreachable", "reply_empty"}
@@ -248,27 +250,42 @@ def sheets(data: bytes) -> dict[int, str]:
         rows = [r for r in read if any(c.strip() for c in r)]
         if not rows:
             continue
-        width = max(len(r) for r in rows)
-        rows = [r + [""] * (width - len(r)) for r in rows]
-        md = [f"<!-- region: sheet {title} -->", "| " + " | ".join(rows[0]) + " |", "|" + "---|" * width]
-        md += ["| " + " | ".join(r) + " |" for r in rows[1:]]
-        units[n] = "\n".join(md)
+        units[n] = "\n".join([f"<!-- region: sheet {title} -->", *table_lines(rows)])
     return units or {1: ""}
 
 
-def deck(data: bytes) -> str:
-    import pptx  # noqa: PLC0415
+def table_lines(rows: list[list[str]]) -> list[str]:
+    """Rows as the lines of a Markdown table, the first row its headings and every row as wide as the widest."""
+    width = max(len(r) for r in rows)
+    rows = [r + [""] * (width - len(r)) for r in rows]
+    return ["| " + " | ".join(rows[0]) + " |", "|" + "---|" * width, *("| " + " | ".join(r) + " |" for r in rows[1:])]
 
+
+def deck(data: bytes) -> str:
+    """A deck as the deck reader gives it, slide by slide: its title, text, tables and charts (a chart as a table of
+    its series), then its speaker notes. A slide that is only a picture keeps its place, so later slides keep their
+    numbers."""
+    doc = parse_pptx(data, filename="deck.pptx")
+    slides: dict[int, list[str]] = {}
+    notes: dict[int, list[str]] = {}
+    for section in doc.sections:
+        n = section.page or 1
+        heading = section.heading_path[-1] if section.heading_path else ""
+        spoken = section.level == 2 and heading == NOTES_HEADING
+        lines = (notes if spoken else slides).setdefault(n, [])
+        # The reader names a slide without a title "Slide n"; the region comment already says that.
+        if heading and not spoken and heading != f"Slide {n}":
+            lines.append(heading)
+        for block in section.blocks:
+            if isinstance(block, Paragraph):
+                lines.append(block.text)
+            else:
+                lines.extend(table_lines([block.headers, *block.rows]))
     out: list[str] = []
-    slides: list[Any] = list(pptx.Presentation(io.BytesIO(data)).slides)
-    for i, slide in enumerate(slides, 1):
-        shapes: list[Any] = [s for s in slide.shapes if s.has_text_frame]
-        texts = [str(s.text_frame.text) for s in shapes if str(s.text_frame.text).strip()]
-        out.append(f"<!-- region: slide {i} -->\n" + "\n".join(texts))
-        if slide.has_notes_slide and slide.notes_slide.notes_text_frame is not None:
-            notes = slide.notes_slide.notes_text_frame.text.strip()
-            if notes:
-                out.append(f"<!-- region: notes slide {i} -->\n{notes}")
+    for n in range(1, (doc.source.page_count or 0) + 1):
+        out.append(f"<!-- region: slide {n} -->\n" + "\n".join(slides.get(n, [])))
+        if notes.get(n):
+            out.append(f"<!-- region: notes slide {n} -->\n" + "\n".join(notes[n]))
     return "\n\n".join(out)
 
 
