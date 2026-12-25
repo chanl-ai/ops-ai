@@ -33,3 +33,33 @@ def test_a_pdf_table_continued_on_the_next_page_keeps_its_headings() -> None:
     # Page two starts with a fee row, not the heading row: read on its own, "Hull to Hamburg" names the lane column.
     assert continued and all(t.headers == TARIFF_HEADINGS for t in continued)
     assert [row for t in continued for row in t.rows] == TARIFF_PAGE_TWO
+
+
+# Columns of prose and running headers.
+
+# The fixture's two columns as drawn: the left one ends with LEFT_ENDS, the right one starts with RIGHT_STARTS, and
+# their first lines sit side by side on one baseline.
+LEFT_FIRST_LINE = "Review every adult with asthma at least once a year,"
+RIGHT_FIRST_LINE = "Step treatment down only after three months of"
+LEFT_ENDS = "Step treatment up when a reliever is needed on three or more days a week."
+RIGHT_STARTS = "Step treatment down only after three months of stable control, one change at a time."
+RUNNING_HEADER = "Northgate Freight tariff 2026"
+
+
+def test_a_two_column_pdf_page_reads_down_each_column() -> None:
+    reading = read(fixture_bytes("two_column.pdf"), filename="two_column.pdf", settings=OFF)
+    lines = reading.pages[0].text.splitlines()
+    # Guards the fixture: the first lines of both columns were read, whichever order they come in.
+    assert LEFT_FIRST_LINE in lines and RIGHT_FIRST_LINE in lines
+    assert lines[lines.index(LEFT_FIRST_LINE) + 1] != RIGHT_FIRST_LINE
+    assert f"{LEFT_ENDS} {RIGHT_STARTS}" in " ".join(lines)
+
+
+def test_a_line_repeated_at_the_top_of_every_pdf_page_is_marked_furniture() -> None:
+    reading = read(fixture_bytes("running_header.pdf"), filename="running_header.pdf", settings=OFF)
+    assert len(reading.pages) == 4
+    for page in reading.pages:
+        headers = [b for b in page.blocks if b.text == RUNNING_HEADER]
+        assert headers and all(b.furniture for b in headers), f"page {page.number}"
+        body = [b for b in page.blocks if b.kind == "paragraph" and not b.furniture]
+        assert not any(RUNNING_HEADER in b.text for b in body), f"page {page.number}"
