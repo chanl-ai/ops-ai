@@ -1,6 +1,7 @@
 """Publish requests left behind, by failure mode: an approve whose publish fails still reads approved, and can then be
-neither approved again nor rejected; deleting a workflow that was never live, a skill or a guardrail leaves its request
-open; that open request later ships a different workflow saved under the same id, also when it was left open by a
+neither approved again nor rejected; a publish that needs no review and fails leaves the new version live; deleting
+a workflow that was never live, a skill or a guardrail leaves its request open; that open request later ships a
+different workflow saved under the same id, also when it was left open by a
 delete made before requests were withdrawn; another team's admin opens and decides the request of a deleted workflow,
 skill or guardrail; and an approve beside a delete of the same workflow ends as a deadlock or leaves the request open
 or approved with nothing live. Every case drives the real routes on PostgreSQL and SQL Server; only the agent graph
@@ -110,8 +111,8 @@ async def serving(c: AsyncClient, agent_id: str) -> tuple[int | None, int | None
     return named, chat.get(agent_id)
 
 
-async def v2_waiting(c: AsyncClient) -> tuple[str, str]:
-    """An agent of team A with v1 live and v2 waiting for review: (agent id, v2's request id)."""
+async def v2_saved(c: AsyncClient) -> tuple[str, str]:
+    """An agent of team A with v1 live and v2 saved as a draft: (agent id, the path that asks to publish it)."""
     made = _data(await c.post("/v1/agents", json={"name": "Checker", "role": "Checks"}, headers=BUILDER_A), 201)
     agent_id = str(made["id"])
     ask = f"/v1/agents/{agent_id}/publish-requests"
@@ -119,6 +120,12 @@ async def v2_waiting(c: AsyncClient) -> tuple[str, str]:
     assert _data(await decide(c, first["id"], "approved"))["status"] == "approved"
     saved = _data(await save_agent(c, agent_id, {"instructions": "Answer in one line."}, headers=BUILDER_A))
     assert (saved["version"], saved["publishedVersion"]) == (2, 1), saved
+    return agent_id, ask
+
+
+async def v2_waiting(c: AsyncClient) -> tuple[str, str]:
+    """An agent of team A with v1 live and v2 waiting for review: (agent id, v2's request id)."""
+    agent_id, ask = await v2_saved(c)
     second = _data(await c.post(ask, json={"version": 2, "note": "shorter"}, headers=BUILDER_A), 201)
     assert second["status"] == "pending", second
     assert await serving(c, agent_id) == (1, 1)
@@ -172,6 +179,27 @@ async def test_a_request_whose_publish_failed_is_rejected_and_v1_keeps_serving(
     assert rejected.json()["data"]["status"] == "rejected", rejected.text
     assert _data(await request_of(c, request_id))["decisionReason"] == "Not this week"
     assert await serving(c, agent_id) == (1, 1)
+
+
+async def test_a_publish_that_needs_no_review_and_fails_leaves_v1_serving_and_v2_a_draft_to_publish_again(
+    reviewed: tuple[AsyncClient, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c, rt = reviewed
+    agent_id, ask = await v2_saved(c)
+    # The team's publishes need no review from here on: v2 goes live on the publish request itself.
+    monkeypatch.setattr(rt, "settings", rt.settings.model_copy(update={"registry_auto_approve": True}))
+    with monkeypatch.context() as broken:
+        broken.setattr(rt, "agent_graph", no_graph)
+        failed = await c.post(ask, json={"version": 2, "note": "shorter"}, headers=BUILDER_A)
+    assert failed.status_code >= 400, failed.text
+    named, chat = await serving(c, agent_id)
+    versions = _data(await c.get(f"/v1/agents/{agent_id}/versions", headers=ADMIN_A))
+    states = [(v["version"], v["state"]) for v in versions]
+    left = f"the failed publish left v{named} named published, chat on v{chat} and the versions {states}"
+    assert (named, chat, states) == (1, 1, [(2, "draft"), (1, "published")]), left
+    again = await c.post(ask, json={"version": 2, "note": "shorter"}, headers=BUILDER_A)
+    assert (again.status_code, again.json().get("data", {}).get("status")) == (201, "approved"), again.text
+    assert await serving(c, agent_id) == (2, 2)
 
 
 async def workflow_waiting(c: AsyncClient, outcome: str = "small") -> tuple[str, str]:
@@ -264,8 +292,11 @@ async def test_an_old_request_does_not_publish_a_different_workflow_saved_under_
     late = await decide(c, request_id, "approved")
     now = _data(await c.get(path, headers=BUILDER_A))
     went = f"approving the old request answered {late.status_code} and left the workflow nobody reviewed {now['stage']}"
-    assert late.status_code == 409, went
+    # Refused as decided or stale, or not found when the request names no team and nobody may read it.
+    assert late.status_code in (404, 409), went
     assert (now["liveVersion"], now["stage"]) == (None, "draft"), went
+    kept = await request_of(c, request_id)
+    assert kept.status_code == 404 or kept.json()["data"]["status"] != "approved", kept.text
 
 
 @pytest.mark.parametrize("kind", list(WAITING))
