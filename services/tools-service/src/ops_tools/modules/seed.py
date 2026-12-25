@@ -212,6 +212,38 @@ KNOWLEDGE_TOOLS: list[ToolDeclaration] = [
                     "type": "boolean",
                     "description": "Search every knowledge base of the team instead of naming them",
                 },
+                "collection": {
+                    "type": "string",
+                    "description": "Only passages of this collection of the knowledge bases' sources",
+                },
+                "filters": {
+                    "type": "object",
+                    "description": "Only passages whose metadata passes these conditions",
+                    "properties": {
+                        "match": {"type": "string", "enum": ["all", "any"]},
+                        "conditions": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["key", "op"],
+                                "properties": {
+                                    "key": {"type": "string"},
+                                    "op": {
+                                        "type": "string",
+                                        "enum": ["is", "is_not", "one_of", "before", "after", "exists"],
+                                    },
+                                    "value": {"type": "string"},
+                                },
+                            },
+                        },
+                    },
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20,
+                    "description": "At most this many passages; left out, the knowledge bases' own limit",
+                },
             },
         },
     },
