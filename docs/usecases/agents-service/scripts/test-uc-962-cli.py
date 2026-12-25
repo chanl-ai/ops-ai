@@ -48,9 +48,11 @@ with (
     code, made = ops_cli("builder", "agents", "apply", "-f", str(out))
     agent = str((made or {}).get("agentId"))
     code_export, exported = ops_cli("builder", "agents", "export", agent, "--format", "json")
+    # Export adds the agent's id and who answers for it, to read; the rest is the drafted file.
+    document = {k: v for k, v in (exported or {}).items() if k not in ("id", "governance")}
     check(
         "13 apply creates the agent and export prints the drafted file back",
-        code == 0 and code_export == 0 and {k: v for k, v in (exported or {}).items() if k != "id"} == written,
+        code == 0 and code_export == 0 and document == written,
         {"made": made, "exported": exported, "written": written},
     )
 

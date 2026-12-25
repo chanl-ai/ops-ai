@@ -20,6 +20,9 @@ interface VersionMeta {
   returnedReason?: string;
 }
 
+const cannotPublish = (problems: PublishBlocker[]) =>
+  new ApiError(`This version cannot be published yet: ${problems.map((p) => p.message).join(' ')}`, 422, undefined, 'cannot_publish', { problems });
+
 /**
  * Which agent version is published, and what happened to each version. Created before the agent rows and
  * graph pins are built so both can read it; the publish flow below writes to it.
@@ -51,6 +54,8 @@ export interface AgentPublishDeps {
   /** Highest access class among the agent's granted tools. */
   toolAccess: (agentId: string) => 'read' | 'write' | undefined;
   me: string;
+  /** What the owner rule stops this agent's publish with. */
+  ownerProblems: (a: MockAgent) => PublishBlocker[];
   /** Runs after a version is published, so the agent's wrapper workflow can follow it. */
   onPublished?: (agentId: string, version: number) => void;
 }
@@ -204,6 +209,8 @@ export function createAgentPublishMock(deps: AgentPublishDeps) {
     if (r.approvals.includes(deps.me)) throw new ApiError('You already approved this. A second publisher from the second line must approve it.', 409);
     if (body.blockers.length) throw new ApiError(`Publishing is blocked. ${body.blockers.join(' ')}`, 422);
     if (body.failing > 0 && !input.reason?.trim()) throw new ApiError('Explain the failing eval cases before approving. The reason is kept with the version.', 400);
+    const unowned = deps.ownerProblems(a);
+    if (unowned.length) throw cannotPublish(unowned);
     if (body.approvalsNeeded === 2 && !r.approvals.length) {
       Object.assign(r, { approvals: [deps.me], assignee: deps.me, status: 'in_review', agentPublish: body });
       return r;
@@ -257,8 +264,8 @@ export function createAgentPublishMock(deps: AgentPublishDeps) {
 
   const requestPublish = (aid: string, version: number, note: string, _follows?: string): Review => {
     const a = agentOr404(aid);
-    const stop = evalProblems(aid, version);
-    if (stop.length) throw new ApiError(`This version cannot be published yet: ${stop.map((p) => p.message).join(' ')}`, 422, undefined, 'cannot_publish', { problems: stop });
+    const stop = [...evalProblems(aid, version), ...deps.ownerProblems(a)];
+    if (stop.length) throw cannotPublish(stop);
     if (openReviewOf(aid)) throw new ApiError(`${a.name} already has a publish request waiting (${openReviewOf(aid)!.id}). Decide or return it first.`, 409);
     if (version !== a.version) throw new ApiError(`Only the newest version, v${a.version}, can be sent for publish.`, 422);
     if (store.publishedOf(aid) === version) throw new ApiError(`v${version} is already published.`, 422);

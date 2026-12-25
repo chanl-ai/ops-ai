@@ -92,10 +92,11 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const overview = useOverview().data;
   const waiting = readOverview(overview).counts.waitingForMe;
   const [groupOpen, setGroupOpen] = useGroupFolds();
-  const { isMobile, open } = useSidebar();
+  const { isMobile, setOpenMobile, open } = useSidebar();
   React.useEffect(() => {
     if (!isMobile && !sidebarFoldHeld()) writeSidebarOpen(open);
   }, [open, isMobile]);
+  const closeOnPhone = () => isMobile && setOpenMobile(false);
   const { data: lookups, isError: lookupsFailed, refetch: retryLookups } = useLookups();
   const identity = useWorkspaceIdentity();
   const { team, switchTeam, create, canCreate, isError: teamsFailed, retry: retryTeams } = useTeam();
@@ -109,8 +110,9 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const jobCounts = useJobCounts(JOBS_NEEDS.some((need) => allows(need) === true)).data;
   const badges = sidebarBadges({ waiting, jobs: jobCounts });
 
-  // One console page as a sidebar row, with its child pages as sub-rows under a fold.
-  const navRow = (item: NavItem) => {
+  // One console page as a sidebar row, with its child pages as sub-rows under a fold. `elsewhere`: another row lights
+  // for this address.
+  const pageRow = (item: NavItem, elsewhere: boolean) => {
     const hit = navMatch(pathname);
     const inSection = hit?.item.url === item.url;
     // On a child page the child's own row is the active one; the parent only shows which section it is in.
@@ -121,11 +123,12 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
     if (!itemOffered(allows, item)) return null;
     const parentSubRow = children?.length === 1;
     const subRows = parentSubRow && children ? [{ title: item.tabTitle ?? item.title, url: item.url, icon: item.tabIcon }, ...children] : (children ?? []);
-    const active = onParentPage && !parentSubRow;
+    // A row drawn without its child pages (Chat) lights for them too, since no sub-row can.
+    const active = (onParentPage || (inSection && !item.children?.length)) && !parentSubRow && !elsewhere;
     const badge = badges[item.url];
     const row = (
       <SidebarMenuButton asChild tooltip={item.title} isActive={active}>
-        <Link href={item.url} data-testid={item.url === '/' ? 'sidebar-overview' : undefined}>
+        <Link href={item.url} onClick={closeOnPhone} data-testid={item.url === '/' ? 'sidebar-overview' : undefined}>
           <item.icon />
           <span className="flex-1">{item.title}</span>
           {isPreview(item.url) && <PreviewBadge className="ml-auto h-5 px-1.5 py-0 text-[10px] group-data-[collapsible=icon]:hidden" />}
@@ -147,7 +150,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
             <SidebarMenuSubItem key={child.url}>
               {/* A long name ("Model inventory") wraps to a second line rather than being cut at the sidebar's width. */}
               <SidebarMenuSubButton asChild isActive={child.url === item.url ? onParentPage : hit?.child?.url === child.url} className="h-auto min-h-7 py-1 [&>span:last-child]:whitespace-normal! [&>span:last-child]:leading-snug">
-                <Link href={child.url}>
+                <Link href={child.url} onClick={closeOnPhone}>
                   {child.icon && <child.icon />}
                   <span>{child.title}</span>
                 </Link>
@@ -159,23 +162,25 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
     );
   };
 
+  const navRow = (item: NavItem) => pageRow(item, false);
+
   const chatsGroup = (
     <div className="group-data-[collapsible=icon]:hidden">
       <FoldingGroup label="Chats" open={groupOpen('Chats')} onOpenChange={(o) => setGroupOpen('Chats', o)}>
-        <SidebarChats />
+        <SidebarChats onNavigate={closeOnPhone} />
       </FoldingGroup>
     </div>
   );
 
   // Chat as one link (its child page, All chats, is reached from the chat pages' column).
   const chatItem = navMatch('/chat')?.item;
-  const chatRow = chatItem ? navRow({ ...chatItem, children: undefined }) : null;
+  const chatRow = (besideNewChat: boolean) => (chatItem ? pageRow({ ...chatItem, children: undefined }, besideNewChat && pathname === '/chat') : null);
 
   // New chat is a row of Work, right after Overview (or first, for a person with no Overview): see lib/nav.ts.
   const newChatRow = (
     <SidebarMenuItem key="new-chat">
       <SidebarMenuButton asChild tooltip="New chat" isActive={pathname === '/chat'}>
-        <Link href="/chat" data-testid="sidebar-new-chat">
+        <Link href="/chat" onClick={closeOnPhone} data-testid="sidebar-new-chat">
           <SquarePen />
           <span>New chat</span>
         </Link>
@@ -190,109 +195,109 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   return (
     <Sidebar collapsible="icon" {...props}>
       <ClosesOnLink>
-        <SidebarHeader>
-          <TeamSwitcher
-            error={teamsFailed}
-            onRetry={() => void retryTeams()}
-            activeTeam={team}
-            subtitle={[brand.name ?? identity?.workspace, 'Ops AI'].filter(Boolean).join(' · ')}
-            onSelect={switchTeam}
-            ownerGroups={lookups?.owners ?? []}
-            onCreate={canCreate ? (input) => create.mutateAsync(input) : undefined}
-            isCreating={create.isPending}
-          />
-        </SidebarHeader>
-        <SidebarContent className="gap-0 [&>[data-sidebar=group]:not(:first-child)]:pt-1">
-          {!cellsReady ? (
-            cellsFailed ? (
-              <SidebarMenu className="px-2 pt-2">
-                <SidebarMenuItem>
-                  <SidebarMenuButton onClick={retryCells} className="text-muted-foreground" aria-label="Pages unavailable. Try again">
-                    <RotateCw />
-                    <span className="flex flex-col leading-tight">
-                      <span>Pages unavailable</span>
-                      <span className="text-xs">Try again</span>
-                    </span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-            ) : (
-              <SidebarMenu className="px-2 pt-2" data-testid="sidebar-cells-loading">
-                {Array.from({ length: 5 }, (_, i) => (
-                  <SidebarMenuItem key={i}>
-                    <SidebarMenuSkeleton showIcon />
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            )
-          ) : (
-            areaTabs ? (
-              <>
-                <SidebarGroup className="pb-0">
-                  <SidebarGroupContent>
-                    {area === 'Work' && chats ? (
-                      <>
-                        <SidebarMenu>
-                          {splitAtChat(rowsOfArea(area, allows)).before.map(navRow)}
-                          {newChatRow}
-                        </SidebarMenu>
-                        {chatsGroup}
-                        <SidebarMenu>{splitAtChat(rowsOfArea(area, allows)).after.map(navRow)}</SidebarMenu>
-                      </>
-                    ) : (
-                      <SidebarMenu>{rowsOfArea(area, allows).map(navRow)}</SidebarMenu>
-                    )}
-                  </SidebarGroupContent>
-                </SidebarGroup>
-              </>
-            ) : (
-              // Each area as its own section, one link per page. Chat is a link in Work: its list of chats is a column on
-              // the chat pages. A person with no Work page (chat only) still gets a Work section holding Chat.
-              <>
-                {chats && !sections.some((s) => s.label === 'Work') && (
-                  <FoldingGroup label="Work">
-                    <SidebarMenu>{chatRow}</SidebarMenu>
-                  </FoldingGroup>
-                )}
-                {sections.map((section) => (
-                  <FoldingGroup key={section.label} label={section.label}>
-                    <SidebarMenu>
-                      {section.label === 'Work' && chats ? (
-                        <>
-                          {splitAtChat(section.items).before.map(navRow)}
-                          {newChatRow}
-                          {chatRow}
-                          {splitAtChat(section.items).after.map(navRow)}
-                        </>
-                      ) : (
-                        section.items.map(navRow)
-                      )}
-                    </SidebarMenu>
-                  </FoldingGroup>
-                ))}
-              </>
-            )
-          )}
-        </SidebarContent>
-        <SidebarFooter>
-          {identity ? (
-            <NavUser user={{ ...identity.user, avatar: '' }} />
-          ) : lookupsFailed ? (
-            <SidebarMenu>
+      <SidebarHeader>
+        <TeamSwitcher
+          error={teamsFailed}
+          onRetry={() => void retryTeams()}
+          activeTeam={team}
+          subtitle={[brand.name ?? identity?.workspace, 'Ops AI'].filter(Boolean).join(' · ')}
+          onSelect={switchTeam}
+          ownerGroups={lookups?.owners ?? []}
+          onCreate={canCreate ? (input) => create.mutateAsync(input) : undefined}
+          isCreating={create.isPending}
+        />
+      </SidebarHeader>
+      <SidebarContent className="gap-0 [&>[data-sidebar=group]:not(:first-child)]:pt-1">
+        {!cellsReady ? (
+          cellsFailed ? (
+            <SidebarMenu className="px-2 pt-2">
               <SidebarMenuItem>
-                <SidebarMenuButton size="lg" onClick={() => void retryLookups()} aria-label="Account unavailable. Try again">
-                  <AlertCircle className="size-4 text-destructive-text" />
-                  <div className="grid flex-1 text-left leading-tight">
-                    <span className="truncate text-sm font-medium">Account unavailable</span>
-                    <span className="truncate text-xs text-muted-foreground">Try again</span>
-                  </div>
-                  <RotateCw className="ml-auto size-4 text-muted-foreground" />
+                <SidebarMenuButton onClick={retryCells} className="text-muted-foreground" aria-label="Pages unavailable. Try again">
+                  <RotateCw />
+                  <span className="flex flex-col leading-tight">
+                    <span>Pages unavailable</span>
+                    <span className="text-xs">Try again</span>
+                  </span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
-          ) : null}
-        </SidebarFooter>
-        <SidebarRail />
+          ) : (
+            <SidebarMenu className="px-2 pt-2" data-testid="sidebar-cells-loading">
+              {Array.from({ length: 5 }, (_, i) => (
+                <SidebarMenuItem key={i}>
+                  <SidebarMenuSkeleton showIcon />
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          )
+        ) : (
+          areaTabs ? (
+            <>
+              <SidebarGroup className="pb-0">
+                <SidebarGroupContent>
+                  {area === 'Work' && chats ? (
+                    <>
+                      <SidebarMenu>
+                        {splitAtChat(rowsOfArea(area, allows)).before.map(navRow)}
+                        {newChatRow}
+                      </SidebarMenu>
+                      {chatsGroup}
+                      <SidebarMenu>{splitAtChat(rowsOfArea(area, allows)).after.map(navRow)}</SidebarMenu>
+                    </>
+                  ) : (
+                    <SidebarMenu>{rowsOfArea(area, allows).map(navRow)}</SidebarMenu>
+                  )}
+                </SidebarGroupContent>
+              </SidebarGroup>
+            </>
+          ) : (
+            // Each area as its own section, one link per page. Chat is a link in Work: its list of chats is a column on
+            // the chat pages. A person with no Work page (chat only) still gets a Work section holding Chat.
+            <>
+              {chats && !sections.some((s) => s.label === 'Work') && (
+                <FoldingGroup label="Work">
+                  <SidebarMenu>{chatRow(false)}</SidebarMenu>
+                </FoldingGroup>
+              )}
+              {sections.map((section) => (
+                <FoldingGroup key={section.label} label={section.label}>
+                  <SidebarMenu>
+                    {section.label === 'Work' && chats ? (
+                      <>
+                        {splitAtChat(section.items).before.map(navRow)}
+                        {newChatRow}
+                        {chatRow(true)}
+                        {splitAtChat(section.items).after.map(navRow)}
+                      </>
+                    ) : (
+                      section.items.map(navRow)
+                    )}
+                  </SidebarMenu>
+                </FoldingGroup>
+              ))}
+            </>
+          )
+        )}
+      </SidebarContent>
+      <SidebarFooter>
+        {identity ? (
+          <NavUser user={{ ...identity.user, avatar: '' }} />
+        ) : lookupsFailed ? (
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton size="lg" onClick={() => void retryLookups()} aria-label="Account unavailable. Try again">
+                <AlertCircle className="size-4 text-destructive-text" />
+                <div className="grid flex-1 text-left leading-tight">
+                  <span className="truncate text-sm font-medium">Account unavailable</span>
+                  <span className="truncate text-xs text-muted-foreground">Try again</span>
+                </div>
+                <RotateCw className="ml-auto size-4 text-muted-foreground" />
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        ) : null}
+      </SidebarFooter>
+      <SidebarRail />
       </ClosesOnLink>
     </Sidebar>
   );

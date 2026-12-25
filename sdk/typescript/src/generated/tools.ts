@@ -3999,6 +3999,8 @@ export interface components {
             answer: string;
             /** Approvers */
             approvers: number;
+            /** Dataclassification */
+            dataClassification?: ("public" | "internal" | "confidential" | "restricted") | null;
             /** Description */
             description: string;
             /** Inputschema */
@@ -6494,6 +6496,8 @@ export interface components {
             canEdit?: boolean | null;
             /** Canpublish */
             canPublish?: boolean | null;
+            /** Canrevoke */
+            canRevoke?: boolean | null;
             connection: components["schemas"]["ConnectionRef"] | null;
             /** Connectionid */
             connectionId?: string | null;

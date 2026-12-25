@@ -43,7 +43,7 @@ def main() -> None:
         data(gw.post("/v1/egress/hosts", json={"value": "help.northbank.test", "note": "uc-675"}, headers=SECURITY))
         data(gw.put("/v1/apps/plugin:opsai.web/team", json={"enabled": True}, headers=OPS))
 
-        config = Path(tmp) / "ops-config.json"
+        config = Path(tempfile.mkdtemp(dir=tmp)) / "ops-config.json"
         kb_url = str(k.base_url).rstrip("/")
         profile = {"baseUrl": "http://127.0.0.1", "team": "team_ops", "anonymous": True, "services": {"kb": kb_url}}
         config.write_text(json.dumps({"profiles": {"local": profile}, "current": "local"}))

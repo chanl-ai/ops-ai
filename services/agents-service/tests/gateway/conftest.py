@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Generator
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Generator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,6 +28,7 @@ from ops_service_kit.ids import input_hash, new_id
 from ops_service_kit.settings import Settings
 from ops_tools.app import create_gateway_app
 from ops_tools.approvals import RecordedReview
+from ops_tools.modules import review_events
 from ops_tools.modules.policy import OwnRequests, WriteApprovals
 from ops_tools.opa import OpaClient
 from ops_tools.registry import ToolRegistry
@@ -224,6 +225,12 @@ async def build_gateway(
             ) as client,
         ):
             yield Gateway(client, log, new_id("gth"), clock, mail, decisions, reviews)
+
+
+@pytest.fixture
+def access_event() -> Callable[..., Any]:
+    """tools-service's own builder of an access request's event, so a test sends what that service sends."""
+    return review_events.access_event
 
 
 @pytest.fixture

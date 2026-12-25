@@ -50,9 +50,11 @@ from ops_service_kit.errors import (
 from ops_service_kit.http import Envelope, Json, JsonList, JsonValue
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.narrow import json_list
+from ops_store import isolation
 
 from ...store.agent_registry import AgentRow, digest_of, refuse_stale
 from ...store.instruction_sections import InstructionSections
+from ..agent_governance import exported_governance
 from ..agent_registry import AgentSpec as StoredSpec
 from ..agent_registry import definition_of, registry
 from ..agent_spec_schemas import (
@@ -69,7 +71,7 @@ from ..agent_spec_schemas import (
     SpecView,
 )
 from ..agent_test import defined_turn
-from ..auth import Principal, caller, caller_in, caller_of, reader_of, require_builder
+from ..auth import Principal, caller, caller_in, caller_of, person_email, reader_of, require_builder
 from ..budgets import spending_from
 from ..chat_threads import may_open_helper
 from ..child_runs import refusal
@@ -78,11 +80,12 @@ from ..envelope import ok
 from ..guardrails import guardrails, resolve_pins
 from ..model_aliases import ModelsUnavailable, chat_aliases, check_temperature_range, model_setting_problem
 from ..rights import rights
+from ..run_person import asked_by
 from ..skills import check_pins_hold, skills
 from ..skills import pin as pin_skill
 from ..widgets import published as published_widget
 from .agents import changeable
-from .tool_catalog import known_tools
+from .tool_catalog import directory_if_read, known_tools
 
 router = APIRouter(prefix="/v1/agents", dependencies=[Depends(caller_in("agents"))])
 Rt: TypeAlias = Annotated[Runtime, Depends(runtime)]  # noqa: UP040 - FastAPI reads Annotated aliases
@@ -191,17 +194,23 @@ async def spec_problems(rt: Runtime, row: AgentRow, stored: Json) -> list[doc.Pr
 
 
 async def _view(rt: Runtime, me: Principal, agent_id: str, version: int | None = None) -> SpecView:
-    reg = registry(rt)
-    row = await reg.row(agent_id)
-    n = version if version is not None else row.version
-    v = await reg.version(agent_id, n)
-    flags = await rights(lambda action: changeable(rt, me, agent_id, action))
+    """The version as its document. The read-only `governance` block joins it here and nowhere else, so what a check,
+    a comparison and a save read never holds it. The tools' classes are asked for before the one transaction."""
+    directory = await directory_if_read(rt)
+    async with isolation.request_transaction():
+        reg = registry(rt)
+        row = await reg.row(agent_id)
+        n = version if version is not None else row.version
+        v = await reg.version(agent_id, n)
+        flags = await rights(lambda action: changeable(rt, me, agent_id, action))
+        document = doc.exported(v.spec, agent_id, await _labels(rt))
+    held = [str(t) for t in json_list(v.spec.get("toolIds"))]
     return SpecView(
         agent_id=agent_id,
         version=n,
         digest=digest_of(v.spec),
         status="published" if v.published_at is not None else "draft",
-        spec=doc.exported(v.spec, agent_id, await _labels(rt)),
+        spec={**document, "governance": exported_governance(me, row, held, directory)},
         can_edit=flags["canEdit"],
     )
 
@@ -228,10 +237,10 @@ async def list_loops(_me: Reader) -> JSONResponse:
 
 @router.get("/{agent_id}/spec", response_model=Envelope[SpecView])
 async def read_spec(
-    rt: Rt, me: Reader, _: Tx, agent_id: str, version: Annotated[int | None, Query(ge=1)] = None
+    rt: Rt, me: Reader, agent_id: str, version: Annotated[int | None, Query(ge=1)] = None
 ) -> JSONResponse:
-    """The agent as a spec document: the newest version, or `version`, read in one request transaction. The CLI
-    writes it as YAML."""
+    """The agent as a spec document: the newest version, or `version`. Its `governance` block (owner, sponsor and data
+    class) is there to read: a save ignores it. The CLI writes the document as YAML."""
     return ok((await _view(rt, me, agent_id, version)).model_dump(by_alias=True))
 
 
@@ -807,7 +816,7 @@ async def try_spec(rt: Rt, me: Cl, body: SpecTryIn) -> JSONResponse:
         budget_id, "draft", team, Budget(None, None, Decimal(str(rt.settings.agents_builder_budget_usd)))
     )
     try:
-        with step_calls(f"{budget_id}:try"), spending_from(budget_id):
+        with step_calls(f"{budget_id}:try"), spending_from(budget_id), asked_by(person_email(me)):
             turn = await defined_turn(rt, defn, body.say, targets=targets, tools=_TryTools(rt.ports.tools, writes))
     except ApiError as exc:
         if exc.status in (403, 404) or exc.status >= 500:

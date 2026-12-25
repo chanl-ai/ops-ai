@@ -220,7 +220,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_unanswered TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_changes TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_jobs TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_outbox TO ops_kb_runtime;
-GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_heartbeats TO ops_kb_runtime;
+REVOKE SELECT, INSERT, UPDATE, DELETE ON dbo.kb_heartbeats FROM ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_base_sources TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_items TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_runs TO ops_kb_runtime;
@@ -234,6 +234,8 @@ IF USER_ID(N'ops_kb_system') IS NULL CREATE USER ops_kb_system WITHOUT LOGIN;
 GO
 GRANT SELECT ON dbo.kb_sources TO ops_kb_system;
 GRANT SELECT, UPDATE, DELETE ON dbo.kb_outbox TO ops_kb_system;
+GRANT SELECT, UPDATE ON dbo.kb_jobs TO ops_kb_system;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_heartbeats TO ops_kb_system;
 GRANT IMPERSONATE ON USER::ops_kb_system TO ops_kb_runtime;
 GO
 -- platform-service

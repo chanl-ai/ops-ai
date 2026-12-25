@@ -268,9 +268,10 @@ export interface paths {
         };
         /**
          * List
-         * @description The acting team's sync runs and rebuilds as jobs, newest first, then by id. Running ones are always listed;
-         *     `since` (30 days ago when left out) narrows the finished ones. `team=all` lists every team's and needs
-         *     activity.view in every team. The total counts under every filter; `counts` leave `state` and `kind` out.
+         * @description The acting team's sync runs and rebuilds as jobs, newest first, then by id. Unfinished ones are
+         *     always listed; `since` (30 days ago when left out) narrows the finished ones. `team=all` lists every team's and
+         *     needs activity.view in every team. The total counts under every filter; `counts` leave `state` and `kind`
+         *     out.
          */
         get: operations["jobs_list"];
         put?: never;
@@ -312,8 +313,8 @@ export interface paths {
         put?: never;
         /**
          * Cancel
-         * @description Asks a running rebuild to stop between two documents, so the job may still read as running; 409
-         *     `run_not_running` when it is not running or was asked already.
+         * @description Ends a waiting job, or asks a running one to stop between two documents, so it may still read as running;
+         *     409 `run_not_running` when it is neither or was asked already.
          */
         post: operations["jobs_cancel"];
         delete?: never;

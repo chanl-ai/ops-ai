@@ -1808,6 +1808,7 @@ class GrantableOperation(TypedDict, closed=True):
     added: NotRequired[bool]
     answer: NotRequired[str]
     approvers: int
+    dataClassification: NotRequired[Literal["public", "internal", "confidential", "restricted"] | None]
     description: str
     inputSchema: dict[str, JsonValue]
     moduleId: str | None
@@ -2151,6 +2152,7 @@ class ToolModuleDetail(TypedDict, closed=True):
     canDelete: NotRequired[bool | None]
     canEdit: NotRequired[bool | None]
     canPublish: NotRequired[bool | None]
+    canRevoke: NotRequired[bool | None]
     connection: ConnectionRef | None
     connectionId: NotRequired[str | None]
     dataClassification: Literal["public", "internal", "confidential", "restricted"]

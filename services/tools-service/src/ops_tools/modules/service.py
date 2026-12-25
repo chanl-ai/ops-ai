@@ -120,7 +120,7 @@ from .policy import (
     stricter_answer,
     tool_mode,
 )
-from .review_events import ACCESS_REQUESTED, access_event, policy_changed_event
+from .review_events import ACCESS_REQUESTED, access_event, access_revoked_event, policy_changed_event
 from .reviews import ReviewOpener
 from .schemas import (
     ApprovalRequestIn,
@@ -411,6 +411,7 @@ class Rights(TypedDict):
     canEdit: bool
     canDelete: bool
     canPublish: bool
+    canRevoke: bool
 
 
 class ModuleDetail(ModuleRow):
@@ -428,6 +429,7 @@ class ModuleDetail(ModuleRow):
     runContexts: list[RunContext]
     canDelete: NotRequired[bool]
     canPublish: NotRequired[bool]
+    canRevoke: NotRequired[bool]
     # Set only on a save during a review that applied its stricter approval and refused the rest.
     notSaved: NotRequired[NotSavedView]
 
@@ -1338,6 +1340,8 @@ class ModuleService:
             "canEdit": self._may(who, m, "edit"),
             "canDelete": self._may(who, m, "delete"),
             "canPublish": self._may(who, m, "publish"),
+            # Revoking a tool approval, open or granted (`revoke_approvals`).
+            "canRevoke": self._may(who, m, "decide"),
         }
 
     def _may(self, who: Caller, m: Aggregate, action: str) -> bool:
@@ -1393,11 +1397,8 @@ class ModuleService:
         }
         if who is not None:
             rights = self._rights(who, m)
-            detail["canEdit"], detail["canDelete"], detail["canPublish"] = (
-                rights["canEdit"],
-                rights["canDelete"],
-                rights["canPublish"],
-            )
+            detail["canEdit"], detail["canDelete"] = rights["canEdit"], rights["canDelete"]
+            detail["canPublish"], detail["canRevoke"] = rights["canPublish"], rights["canRevoke"]
         return detail
 
     async def _with_answers(
@@ -3351,6 +3352,7 @@ class ModuleService:
         if not reason.strip():
             raise ValidationFailed("Give a reason.")
         out: BulkOutcome = {"updated": [], "skipped": []}
+        closed: list[ServiceEvent] = []
         for approval_id in ids:
             a = next((x for x in m["approvals"] if x["id"] == approval_id), None)
             if a is None:
@@ -3362,10 +3364,13 @@ class ModuleService:
                     {"id": approval_id, "reason": "Already expired" if s == "expired" else f"Already {s}"}
                 )
                 continue
+            # Only an open request run as a workflow has a task waiting; an older one names its review (TAR-).
+            if s == "requested" and str(a["review_id"]).startswith(f"{ACCESS_REQUESTED}:"):
+                closed.append(access_revoked_event(m, a))
             a.update(status="revoked", reason=reason.strip(), decided_by=who.name, decided_at=self.clock())
             out["updated"].append(approval_id)
         if out["updated"]:
-            await self._save(m, touch=False)
+            await self._save(m, touch=False, events=closed)
         return out
 
     # ── Test console ──────────────────────────────────────────────────────

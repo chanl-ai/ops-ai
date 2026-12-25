@@ -58,7 +58,12 @@
       "tests/test_retire_and_clean_up.py",
       "tests/test_unused_documents.py",
       "tests/test_fix_list.py",
-      "tests/test_fix_list_expiry.py"
+      "tests/test_fix_list_expiry.py",
+      "tests/test_source_settings.py",
+      "tests/test_changed_document_keeps_answering.py",
+      "tests/test_copy_on_a_base_page.py",
+      "tests/test_what_answers.py",
+      "tests/test_cleaning.py"
     ],
     "platform-service": [
       "tests/test_store_both_databases.py",

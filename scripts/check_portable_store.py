@@ -3,8 +3,9 @@
 
   sql   database-specific code outside ops_store, in source and migrations: RETURNING, ON CONFLICT, SKIP LOCKED,
         advisory locks, JSONB operators and the JSONB type in SQL text; a boolean tested with IS (`.is_(True)`,
-        `.isnot(False)`, `IS TRUE` in SQL text), which SQL Server refuses; in source, also `= ANY(` (an array
-        parameter), an aggregate's FILTER (WHERE ...) and `::` casts, which a migration may hold in its PostgreSQL
+        `.isnot(False)`, `IS TRUE` in SQL text), which SQL Server refuses, as it does a column alone as a CASE
+        condition (`case((t.c.on, x))`); in source, also `= ANY(` (an array
+        parameter),an aggregate's FILTER (WHERE ...) and `::` casts, which a migration may hold in its PostgreSQL
         branch (deploy/database/mssql.py refuses them in the SQL a revision renders for SQL Server); the same built
         with SQLAlchemy Core
         (on_conflict_*, a dialect's own insert, an aggregate's `.filter(...)`); a row lock (with_for_update, which
@@ -101,6 +102,7 @@ def sql_findings(source: str, *, migration: bool = False) -> list[tuple[int, str
     """(line, construct) for each Postgres-only construct in one file's code; docstrings and comments are not code."""
     tree = ast.parse(source)
     docs = docstrings(tree)
+    columns = _column_sets(tree)
     text = TEXT if migration else [*TEXT, *SOURCE_TEXT]
     out: list[tuple[int, str]] = []
     for node in ast.walk(tree):
@@ -121,6 +123,13 @@ def sql_findings(source: str, *, migration: bool = False) -> list[tuple[int, str
             and isinstance(node.args[0].value, bool)
         ):
             out.append((node.lineno, "boolean IS"))
+        # `case((col, x))` renders `WHEN col THEN`, which SQL Server refuses; where, and_ and or_ add `= 1`.
+        if not migration and isinstance(node, ast.Call) and _named(node.func) == "case":
+            out += [
+                (when.lineno, "boolean column in CASE")
+                for when in node.args
+                if isinstance(when, ast.Tuple) and when.elts and _column(when.elts[0], columns)
+            ]
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in CALLS:
             out.append((node.lineno, CALLS[node.func.attr]))
         # An aggregate built with SQLAlchemy's filter (`func.count().filter(...)`, `funcfilter`) renders
@@ -159,6 +168,29 @@ def sql_findings(source: str, *, migration: bool = False) -> list[tuple[int, str
         ):
             out.append((node.lineno, "SKIP LOCKED"))
     return sorted(set(out))
+
+
+def _column_sets(tree: ast.AST) -> set[str]:
+    """The names bound to a table's columns: `i = kb_items.c`, also `i, s = kb_items.c, kb_sources.c`."""
+    out: set[str] = set()
+    for n in ast.walk(tree):
+        if not isinstance(n, ast.Assign) or len(n.targets) != 1:
+            continue
+        target, value = n.targets[0], n.value
+        pairs = (
+            zip(target.elts, value.elts, strict=False)
+            if isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple)
+            else [(target, value)]
+        )
+        out |= {t.id for t, v in pairs if isinstance(t, ast.Name) and isinstance(v, ast.Attribute) and v.attr == "c"}
+    return out
+
+
+def _column(node: ast.expr, columns: set[str]) -> bool:
+    """A table's column and nothing else: `t.c.on`, or `i.on` where `i` is `t.c`."""
+    return isinstance(node, ast.Attribute) and (
+        _named(node.value) in columns or (isinstance(node.value, ast.Attribute) and node.value.attr == "c")
+    )
 
 
 def _aggregate_filter(node: ast.Call) -> bool:
@@ -435,6 +467,8 @@ def warnings(now: Counter[str], base: Counter[str], where: dict[str, list[str]])
                 else "compare with sa.true() / sa.false() (col == sa.true()); IS NOT TRUE also matches NULL,"
                 " so a nullable column needs sa.or_(col == sa.false(), col.is_(None))"
                 if construct == "boolean IS"
+                else "compare the column: case((col == sa.true(), ...))"
+                if construct == "boolean column in CASE"
                 else "write the portable form: IN :ids (expanding bindparam), CAST(x AS t), CASE in the aggregate"
                 if construct in {name for name, _ in SOURCE_TEXT}
                 else "use ops_store.dialect (locked, claim, upsert, insert_ignore, lock_key, db_now, db_after)"

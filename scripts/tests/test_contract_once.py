@@ -1,19 +1,26 @@
 """The response contract is built once per app shape for a test session, by failure mode: a cached contract
 checks a response against another app's document and lets a broken body through; a cache that never hits leaves every
-test paying for a fresh document again; a test file builds its own contract per test, putting the cost back."""
+test paying for a fresh document again; a key that holds each app's handlers never hits for handlers defined inside
+the app's factory, and keeps every such app alive to the end of the session; a test file builds its own contract per
+test, putting the cost back."""
 
 from __future__ import annotations
 
 import asyncio
+import gc
 import re
+import weakref
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from pydantic import BaseModel, ConfigDict
 
-from ops_service_kit.contract import contract_for, response_checker
+from ops_service_kit.contract import Contract, contract_for, response_checker
+from ops_service_kit.testapps import release_app_caches
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -60,6 +67,77 @@ def test_a_second_app_of_the_same_shape_still_fails_a_broken_body() -> None:
     asyncio.run(response_checker(app_with(Named))(answered({"name": "n"})))
     with pytest.raises(AssertionError, match="does not match its schema"):
         asyncio.run(response_checker(app_with(Named))(answered({"name": "n", "extra": 1})))
+
+
+class Store:
+    """What an app factory hands its handlers. It refers to the app, as a store or a sign-in rig does."""
+
+    def __init__(self, app: FastAPI) -> None:
+        self.app = app
+        self.row: dict[str, object] = {"name": "n"}
+
+
+def built(
+    model: type[BaseModel] = Named,
+    status_code: int = 200,
+    responses: dict[int | str, dict[str, Any]] | None = None,
+) -> FastAPI:
+    """An app whose handler is defined here, so every app has its own function object, closed over its own store."""
+    app = FastAPI()
+    store = Store(app)
+
+    async def thing() -> dict[str, object]:
+        return dict(store.row)
+
+    app.add_api_route(
+        "/thing", thing, methods=["GET"], response_model=model, status_code=status_code, responses=responses
+    )
+    return app
+
+
+def test_apps_whose_handlers_are_defined_in_their_factory_share_one_contract_and_are_freed() -> None:
+    contracts: set[Contract] = set()
+    apps: list[weakref.ref[FastAPI]] = []
+    for _ in range(20):
+        app = built()
+        contracts.add(contract_for(app))
+        apps.append(weakref.ref(app))
+        del app
+    # FastAPI's own per-handler caches hold each closure too; with those let go, only the contract cache can.
+    release_app_caches()
+    gc.collect()
+    alive = sum(1 for ref in apps if ref() is not None)
+    assert (len(contracts), alive) == (1, 0), (
+        f"20 apps of one factory got {len(contracts)} contracts and {alive} of them are still alive: "
+        "the contract's key must not hold an app's handler, whose closure holds the app"
+    )
+
+
+@pytest.mark.parametrize(
+    ("accepting", "refusing", "status", "refusal"),
+    [
+        pytest.param(built, lambda: built(model=Counted), 200, "does not match its schema", id="response model"),
+        pytest.param(built, lambda: built(status_code=201), 200, "which it does not document", id="status code"),
+        pytest.param(
+            lambda: built(responses={404: {"model": Named}}),
+            built,
+            404,
+            "which it does not document",
+            id="extra documented responses",
+        ),
+    ],
+)
+def test_apps_of_one_factory_that_document_different_replies_keep_their_own_contracts(
+    accepting: Callable[[], FastAPI], refusing: Callable[[], FastAPI], status: int, refusal: str
+) -> None:
+    # The handlers share module and name, so only what the route documents tells the two apps apart: a reply the
+    # first app documents must still be refused by the second after the first was checked.
+    first, second = accepting(), refusing()
+    assert contract_for(first) is not contract_for(second)
+    reply = httpx.Response(status, json={"name": "n"}, request=httpx.Request("GET", "http://t/thing"))
+    asyncio.run(response_checker(first)(reply))
+    with pytest.raises(AssertionError, match=refusal):
+        asyncio.run(response_checker(second)(reply))
 
 
 BUILDS_OWN = re.compile(r"\bContract\(")

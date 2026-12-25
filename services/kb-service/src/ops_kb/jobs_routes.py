@@ -31,7 +31,8 @@ from ops_service_kit.jobs import (
 
 from .people import is_person_key
 from .service import KnowledgeService, Who
-from .store.jobs import FAILED, PARTIAL, REBUILD, RUNNING, SKIPPED, STATE_OF, SYNC, JobRun, job_page, job_run
+from .store.jobs import FAILED, PARTIAL, REBUILD, SKIPPED, STATE_OF, SYNC, JobRun, job_page, job_run
+from .store.knowledge import WAITING
 
 # This service's name in a job's id.
 SERVICE = "kb"
@@ -59,9 +60,10 @@ def jobs_router(service: KnowledgeService, *, person: Caller, who: Caller, knowl
     async def list_jobs(  # pyright: ignore[reportUnusedFunction]
         q: JobsQuery, p: CurrentPrincipal, me: Annotated[Who, Depends(person)]
     ) -> JSONResponse:
-        """The acting team's sync runs and rebuilds as jobs, newest first, then by id. Running ones are always listed;
-        `since` (30 days ago when left out) narrows the finished ones. `team=all` lists every team's and needs
-        activity.view in every team. The total counts under every filter; `counts` leave `state` and `kind` out."""
+        """The acting team's sync runs and rebuilds as jobs, newest first, then by id. Unfinished ones are
+        always listed; `since` (30 days ago when left out) narrows the finished ones. `team=all` lists every team's and
+        needs activity.view in every team. The total counts under every filter; `counts` leave `state` and `kind`
+        out."""
         every_team = q.team == ALL_TEAMS
         if every_team:
             can(p, "activity", "view", team=ANY_TEAM, from_any_team=True, what="every team's jobs")
@@ -97,8 +99,8 @@ def jobs_router(service: KnowledgeService, *, person: Caller, who: Caller, knowl
 
     @router.post("/{job_id}/cancel", name="cancel", response_model=Envelope[JobOut])
     async def cancel_job(job_id: str, me: Annotated[Who, Depends(who)]) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """Asks a running rebuild to stop between two documents, so the job may still read as running; 409
-        `run_not_running` when it is not running or was asked already."""
+        """Ends a waiting job, or asks a running one to stop between two documents, so it may still read as running;
+        409 `run_not_running` when it is neither or was asked already."""
         run_id = _run_id(job_id)
         await service.cancel_run(me, run_id)
         return await _answer(service, me, run_id)
@@ -143,7 +145,7 @@ def _job(service: KnowledgeService, me: Who, run: JobRun, people: dict[str, str]
         id=job_id(SERVICE, run.id),
         kind=run.kind,
         state=state,
-        state_reason=None,
+        state_reason=("next_try" if run.next_try_at else "worker") if state == "waiting" else None,
         subject=JobSubject(kind="source", id=run.source_id, name=run.source_name),
         team_id=run.team_id,
         team_name=team_name,
@@ -154,12 +156,12 @@ def _job(service: KnowledgeService, me: Who, run: JobRun, people: dict[str, str]
         progress=_progress(run),
         error=_error(run),
         queued_at=iso_time(run.started_at),
-        started_at=iso_time(run.started_at),
+        started_at=None if state == "waiting" else iso_time(run.started_at),
         finished_at=iso_time(ended) if ended else None,
-        next_try_at=None,
+        next_try_at=iso_time(run.next_try_at) if run.next_try_at else None,
         attempt=1,
         can_retry=run.status == FAILED and rights["canEdit"],
-        can_cancel=run.status == RUNNING and run.cancelled_by is None and rights["canEdit"],
+        can_cancel=run.status in WAITING and run.cancelled_by is None and rights["canEdit"],
     )
 
 

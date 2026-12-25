@@ -3919,6 +3919,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[TeamPeople] */
+        Envelope_TeamPeople_: {
+            data: components["schemas"]["TeamPeople"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[Union[RiskAssessment, NoneType]] */
         Envelope_Union_RiskAssessment__NoneType__: {
             data: components["schemas"]["RiskAssessment"] | null;
@@ -5070,6 +5079,8 @@ export interface components {
             kind: "bool" | "floor" | "days" | "hours" | "publish_modes" | "names" | "choice" | "app_changes" | "app_changes_by_app" | "by_area" | "floor_rules" | "record_id";
             /** Note */
             note?: string | null;
+            /** Onnote */
+            onNote?: string | null;
             /**
              * Shownon
              * @enum {string}
@@ -6266,6 +6277,16 @@ export interface components {
             nextCursor: string | null;
         };
         /**
+         * TeamAdminName
+         * @description An admin of the team.
+         */
+        TeamAdminName: {
+            /** Email */
+            email: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * TeamDeleteCheckOut
          * @description Whether a team may be deleted now and why not: the Delete card reads it in one call.
          */
@@ -6316,6 +6337,16 @@ export interface components {
             /** Scope */
             scope: string;
         };
+        /**
+         * TeamPeople
+         * @description Who may be named on a team's record, and the team's admins.
+         */
+        TeamPeople: {
+            /** Admins */
+            admins: components["schemas"]["TeamAdminName"][];
+            /** People */
+            people: components["schemas"]["TeamPerson"][];
+        };
         /** TeamPermissions */
         TeamPermissions: {
             /** Heldinteam */
@@ -6326,6 +6357,20 @@ export interface components {
             teamId: string;
             /** Teamname */
             teamName: string;
+        };
+        /**
+         * TeamPerson
+         * @description An active member of the team.
+         */
+        TeamPerson: {
+            /** Admin */
+            admin: boolean;
+            /** Email */
+            email: string;
+            /** Name */
+            name: string;
+            /** Role */
+            role: string;
         };
         /** TeamRenameIn */
         TeamRenameIn: {

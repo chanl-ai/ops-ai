@@ -157,6 +157,10 @@ class AgentRequest:
     # Writes an earlier pass of the turn sent before it paused, each {key, tool, inputHash, output}: the rerun answers
     # them from these records and never sends them again.
     ran_calls: tuple[Json, ...] = ()
+    # When the step's first attempt began (ISO, UTC), the same on a retry, a Redrive and the pass after a review. The
+    # date the agent is told is read from it, so a write sent again or approved on a later day comes from the same
+    # prompt: it is not run twice and not held for approval again. None is now.
+    started_at: str | None = None
 
 
 @dataclass(frozen=True)

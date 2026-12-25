@@ -813,3 +813,5 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/knowledge/workbook-percent-and-hidden-sheet.md` | uc-1261: A percent in a workbook answers as a percent |
 | `usecases/knowledge/form-field-as-a-search-condition.md` | uc-1262: A filled PDF form is found by a condition on one of its fields |
 | `usecases/knowledge/email-with-an-attached-price-list.md` | uc-1263: An email with an attached price list answers from the attachment and cites the email |
+| `usecases/agents-service/chat-gives-the-conversation-the-screen.md` | uc-1014: Chat gives the conversation the screen, on a laptop and on a phone |
+| `usecases/agents-service/an-agent-names-its-owner.md` | uc-agents-8: An agent names its owner, sponsor and data class, and a team can require an owner to publish |

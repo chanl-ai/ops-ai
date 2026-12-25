@@ -61,6 +61,10 @@ BOTH_DATABASES = frozenset(
         "test_unused_documents.py",
         "test_fix_list.py",
         "test_fix_list_expiry.py",
+        "test_changed_document_keeps_answering.py",
+        "test_copy_on_a_base_page.py",
+        "test_what_answers.py",
+        "test_cleaning.py",
     }
 )
 
@@ -89,6 +93,12 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         for nodeid, why in dropped:
             if terminal is not None and why != "not in BOTH_DATABASES":
                 terminal.write_line(f"postgresql only: {nodeid}: {why}")
+
+
+@pytest.fixture
+def searches(engine: AsyncEngine) -> bool:
+    """Whether this database has the keyword lane to ask; a test asserts the rest of its rule either way."""
+    return engine.dialect.name == "postgresql"
 
 
 @pytest.fixture(autouse=True)

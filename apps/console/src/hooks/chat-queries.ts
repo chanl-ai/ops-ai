@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api/contract';
 import { IdleTimeout, withIdleTimeout } from '@/lib/api/idle';
 import { withPart } from '@/lib/chat-parts';
+import { localTimeZone } from '@/lib/format';
 import { applyTurnFrame } from '@/lib/turn-blocks';
 import type { BudgetAnswer, ChatFilters, ChatMessage, ChatThreadListParams, ChatThreadInput, ChatThreadPatch, MessageFeedback, SendInput, WidgetAction } from '@/lib/types/chat';
 import type { ListParams } from '@/lib/types/query';
@@ -45,7 +46,19 @@ function useWrite<A, R>(fn: (a: A) => Promise<R>, alsoRoots: string[] = []) {
 
 export const useCreateThread = () => useWrite((i: ChatThreadInput) => api.chat.threads.create(i));
 export const useUpdateThread = () => useWrite(({ id, patch }: { id: string; patch: ChatThreadPatch }) => api.chat.threads.update(id, patch));
-export const useDeleteThread = () => useWrite((id: string) => api.chat.threads.remove(id));
+/** The open page still shows the deleted chat until it moves on, so that chat's own reads are not asked again: they would
+ * answer 404. They are marked stale, so going back to its address asks and says it is gone. */
+export function useDeleteThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.chat.threads.remove(id),
+    onSuccess: (_answer, id) =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['chat'], predicate: (q) => !q.queryKey.includes(id) }),
+        qc.invalidateQueries({ queryKey: ['chat'], predicate: (q) => q.queryKey.includes(id), refetchType: 'none' }),
+      ]),
+  });
+}
 export const useBulkUpdateThreads = () => useWrite(({ ids, patch }: { ids: string[]; patch: Pick<ChatThreadPatch, 'pinned' | 'archived'> }) => api.chat.threads.bulkUpdate(ids, patch));
 export const useBulkDeleteThreads = () => useWrite((ids: string[]) => api.chat.threads.bulkRemove(ids));
 export const useMessageFeedback = () =>
@@ -139,7 +152,7 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
   let ended = false;
   let messageId: string | undefined;
   try {
-    for await (const ev of withIdleTimeout(api.chat.send(threadId, input, ctrl.signal), REPLY_IDLE_MS)) {
+    for await (const ev of withIdleTimeout(api.chat.send(threadId, { ...input, timeZone: localTimeZone() }, ctrl.signal), REPLY_IDLE_MS)) {
       if (ev.type === 'done' || ev.type === 'error') ended = true;
       if (ev.type === 'start') {
         messageId = ev.messageId;

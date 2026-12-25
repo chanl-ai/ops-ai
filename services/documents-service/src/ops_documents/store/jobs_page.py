@@ -11,15 +11,15 @@ from collections.abc import Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, get_args
 
 import sqlalchemy as sa
 
-from ops_documents.store.extractions import IN_CHUNK, extractions
+from ops_documents.store.extractions import IN_CHUNK, Status, extractions
 from ops_documents.store.jobs import EXTRACTION, READING, documents_jobs
 from ops_documents.store.metadata import ROLE
-from ops_documents.store.readings import documents_readings
-from ops_documents.store.splits import file_splits
+from ops_documents.store.readings import ReadingStatus, documents_readings
+from ops_documents.store.splits import SplitStatus, file_splits
 from ops_service_kit.http import Out, page_window
 from ops_service_kit.ids import now_iso
 from ops_service_kit.jobs import JobKind, JobsParams, JobState
@@ -48,6 +48,8 @@ STATE_OF: dict[str, JobState] = {
     "failed": "failed",
     "unreadable": "failed",
 }
+if missing := {s for of in (ReadingStatus, Status, SplitStatus) for s in get_args(of)} - set(STATE_OF):
+    raise RuntimeError(f"no job state for the status {sorted(missing)}")
 UNFINISHED = [status for status, state in STATE_OF.items() if state in ("waiting", "running")]
 # A file's Markdown is kept as a reading of its own, under a settings key that names its version third
 # (ops_documents.readings.markdown_key). Nobody asked for it, so it is no job.

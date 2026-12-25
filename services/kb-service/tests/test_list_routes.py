@@ -11,10 +11,11 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
+import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_kb.store import KnowledgeStore
+from ops_kb.store import KnowledgeStore, knowledge
 from ops_kb.store.document_list import document_page
 from ops_kb.store.knowledge import NewBase, NewSource, kb_chunks, kb_items, kb_runs
 from ops_service_kit.listing import ListParams
@@ -521,3 +522,27 @@ async def test_sources_not_in_a_base_leave_out_the_attached_ones_and_count_the_r
     unknown = await kb.get("/v1/sources", params={"notInKb": "kb_nothing"})
     theirs = await kb.get("/v1/sources", params={"notInKb": base}, headers=outsider(tenant))
     assert (unknown.status_code, theirs.status_code) == (404, 404), (unknown.text, theirs.text)
+
+
+async def test_copies_are_the_same_when_the_sources_are_too_many_to_name_in_a_statement(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Past that limit every document of the account is read, those of sources no base of this one reads among them."""
+    asked, beside, elsewhere, unread = await _seed_sources(engine, tenant, "team_ops", "A", "B", "C", "D")
+    store = KnowledgeStore(engine)
+    with isolation.scope(tenant, "team_ops"):
+        await store.create_base(base_row(tenant, "team_ops", "Claims"), [asked, beside])
+        await store.create_base(base_row(tenant, "team_ops", "Quotes"), [elsewhere])
+    texts = {asked: ["both", "far", "stray", "alone"], beside: ["both"], elsewhere: ["far"], unread: ["stray"]}
+    rows = [
+        item_row(source, f"{source} {text}") | {"content_digest": text, "chunk_count": 1}
+        for source, held in texts.items()
+        for text in held
+    ]
+    await insert_rows(engine, tenant, "team_ops", kb_items, *rows)
+
+    for limit in (knowledge.IDS_PER_STATEMENT, 1):
+        monkeypatch.setattr(knowledge, "IDS_PER_STATEMENT", limit)
+        with isolation.scope(tenant, "team_ops"):
+            found = await store.text_copies(tenant, source_id=asked)
+        assert sorted((c.content_digest, c.source_id) for c in found) == sorted([("both", asked), ("both", beside)])

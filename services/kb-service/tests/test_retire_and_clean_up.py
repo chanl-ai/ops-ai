@@ -8,6 +8,7 @@ import csv
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.store import KnowledgeStore
@@ -36,6 +37,7 @@ async def exported(client: httpx.AsyncClient, kb_id: str, **params: Any) -> str:
     return r.text
 
 
+@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_retired_document_is_not_cited_until_it_is_restored(engine: AsyncEngine, tenant: str) -> None:
     async with builder(engine, tenant) as james:
         kb_id, ids = await base_with(james, ("Wire fees", FEES))

@@ -196,7 +196,8 @@ jobs:
 
   golden-ddl:
     # The SQL Server DDL the store models compile to equals the reviewed golden files under deploy/database/golden/mssql.
-    # It needs no server and takes about 75 seconds, so it runs on every plan whose `store` key is true (scripts/ci-plan.sh:
+    # The golden test needs no server and takes about 75 seconds; the grant test takes a PostgreSQL, where the same
+    # migrations say what each role holds. Both run on every plan whose `store` key is true (scripts/ci-plan.sh:
     # a service's store/ or migrations/, packages/ops_store, deploy/database, the engine's store and the checkpointer's
     # tables that a chain hosts, deploy/images/chains): on a pull request, so the change that
     # drifts the golden is the one that goes red, and in the merge queue and on a develop push. Not behind `full` or
@@ -206,12 +207,21 @@ jobs:
     if: needs.plan.outputs.store == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env: { POSTGRES_USER: ops, POSTGRES_PASSWORD: ops, POSTGRES_DB: ops_runtime }
+        ports: ["5477:5432"]
+        options: --health-cmd "pg_isready -U ops -d ops_runtime" --health-interval 2s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
       - name: The golden SQL Server DDL is what the models compile to
         # A red run names the chain's file; review the new DDL and run `make db-ddl-golden`.
         run: uv run pytest -q deploy/database/tests/test_mssql_ddl.py
+      - name: SQL Server's grants are PostgreSQL's
+        # A red run names the table and role; declare them in deploy/database/mssql.py and run `make db-ddl-golden`.
+        run: uv run pytest -q deploy/database/tests/test_model_parity.py
 
   service:
     # One job per service; the long suites as test shards beside one job for their lint, types and gates. The services
@@ -246,14 +256,8 @@ jobs:
           # Only the checks run the chat loader in a browser; installing one took most of a test shard's time.
           browser: ${{ matrix.service == 'agents-service' && !startsWith(matrix.part, 'test') }}
           infra: "true"
-      # documents-service converts Word, HTML and RTF through pandoc and turns scans upright with Tesseract's
-      # orientation data; its tests fail rather than skip when CI lacks them (tests/test_vision_reader.py). It is a
-      # short suite (scripts/ci-plan.sh SHORT), so its tests run in the shared verify job alone.
-      - name: Install pandoc and Tesseract for documents-service
-        if: contains(matrix.service, 'documents-service') && matrix.part == 'verify'
-        run: |
-          scripts/retry-network.sh -l "apt update" -- sudo apt-get update -qq
-          scripts/retry-network.sh -t 180 -l "apt install" -- sudo apt-get install -y -qq --no-install-recommends pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd
+          # documents-service has one `verify` job of its own (scripts/ci-plan.sh), which runs its tests.
+          document_tools: ${{ contains(matrix.service, 'documents-service') && matrix.part == 'verify' }}
       - name: S3 test store
         # The S3 plugin's tests run against it and skip without it. A service container takes no command, and
         # SeaweedFS needs one, so make starts it.

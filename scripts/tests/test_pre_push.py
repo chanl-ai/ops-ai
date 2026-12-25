@@ -464,6 +464,16 @@ def test_a_tree_with_no_environment_pushes_and_says_what_it_skipped(tmp_path: Pa
     assert "SKIPPED lint, format and the quick checks" in done.stdout and ".venv" in done.stdout, done.stdout
 
 
+def test_a_reader_page_push_from_a_tree_without_the_docs_app_says_the_page_check_was_skipped(tmp_path: Path) -> None:
+    repo, _ = checks_repo(tmp_path)
+    base = committed(repo, "config/docs-public-paths.txt", "page ^docs/guide/\n", "the page list")
+    git(repo, "update-ref", "refs/remotes/origin/develop", base)
+    head = committed(repo, "docs/guide/start.md", "fine\n", "a page")
+    done = push(repo, base, head, tools(repo))
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "SKIPPED the reader-page check" in done.stdout and "apps/docs" in done.stdout, done.stdout
+
+
 def test_the_type_checker_in_the_export_resolves_first_party_code_to_the_export(tmp_path: Path) -> None:
     """The shared venv's installs read the working tree, so without this a type check of the pushed commit reads other
     code and reports names as not exported."""

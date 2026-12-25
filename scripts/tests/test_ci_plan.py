@@ -963,3 +963,18 @@ def test_a_cache_list_that_fails_leaves_every_job_running_and_the_warning_names_
     assert not json.loads(failing["reused"]), failing["reused"]
     assert json.loads(failing["cache_keys"]) == json.loads(without["cache_keys"]), "the jobs still store their result"
     assert "::warning" in failing.stderr and "API rate limit exceeded" in failing.stderr, failing.stderr
+
+
+def test_the_sql_server_list_and_each_services_both_databases_list_name_the_same_files() -> None:
+    """A file only in the conftest never runs on SQL Server in CI; one only in the JSON is deselected there (TS6)."""
+    listed = json.loads((ROOT / "scripts/mssql-store-tests.json").read_text())["services"]
+    seen = []
+    for conftest in sorted(ROOT.glob("services/*/tests/conftest.py")):
+        for node in ast.parse(conftest.read_text()).body:
+            if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "BOTH_DATABASES":
+                assert isinstance(node.value, ast.Call)
+                service = conftest.parts[-3]
+                both, in_ci = ast.literal_eval(node.value.args[0]), {Path(f).name for f in listed[service]}
+                assert both == in_ci, (service, sorted(both ^ in_ci))
+                seen.append(service)
+    assert seen, "no conftest names BOTH_DATABASES; this test reads nothing"

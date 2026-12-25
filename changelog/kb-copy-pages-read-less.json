@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Faster document pages, matching filters",
+  "description": "Document pages of large sources open faster. In search filters, one-of with no values finds nothing, and before/after sorts capitals first.",
+  "tag": "fix"
+}
