@@ -71,30 +71,27 @@ def dependants(member: str, root: Path = ROOT) -> set[str]:
     return found
 
 
+class UnknownBaseError(Exception):
+    """The base ref is not in the repository, so no side of the history can be called the base's."""
+
+
 def changed_files(base: str, root: Path = ROOT) -> list[str]:
-    """Files the branch changed against `base`'s side, working tree included, plus untracked files. On a merge commit
-    that side is the parent `base` holds (develop merged into the branch, or a pull request's merge checkout, whose
-    first parent is the base's tip), so what the merge brought in from the base is never counted; when `base` is not
-    in the repository, the first parent. Otherwise it is the merge base with `base`."""
-    parents = _git("rev-list", "--parents", "-n", "1", "HEAD", root=root)[0].split()[1:]
-    side: str | None = None
-    if len(parents) > 1:
-        known = subprocess.run(
-            ["git", "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"],
-            cwd=root,
-            capture_output=True,
-            check=False,
-        )
-        held = [p for p in parents if known.returncode == 0 and _is_ancestor(p, base, root)]
-        side = held[0] if held else (parents[0] if known.returncode else None)
-    if side is None:
-        side = _git("merge-base", base, "HEAD", root=root)[0]
+    """Files the branch changed since its merge base with `base`, working tree included, plus untracked files, so what
+    a merge of `base` into the branch brought in is never counted. On a merge commit `base` already holds (the base
+    branch's own merge) that is what the merge brought in against its first parent. A base the repository does not
+    have is an error, never a guess: the first parent is the base only in a pull request's merge checkout, which
+    passes `HEAD^1`."""
+    known = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"], cwd=root, capture_output=True, check=False
+    )
+    if known.returncode:
+        raise UnknownBaseError(base)
+    head, *parents = _git("rev-list", "--parents", "-n", "1", "HEAD", root=root)[0].split()
+    side = _git("merge-base", base, "HEAD", root=root)[0]
+    if side == head and len(parents) > 1:
+        side = parents[0]
     tracked = _git("diff", "--name-only", side, root=root)
     return sorted({*tracked, *_git("ls-files", "--others", "--exclude-standard", root=root)})
-
-
-def _is_ancestor(commit: str, of: str, root: Path) -> bool:
-    return subprocess.run(["git", "merge-base", "--is-ancestor", commit, of], cwd=root, check=False).returncode == 0
 
 
 def _git(*args: str, root: Path = ROOT) -> list[str]:
@@ -289,7 +286,15 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--list", action="store_true", help="print the picks and stop")
     ap.add_argument("--files", nargs="*", help="use these changed files instead of git (for checks)")
     args = ap.parse_args(argv)
-    changed = args.files if args.files is not None else changed_files(args.base)
+    try:
+        changed = args.files if args.files is not None else changed_files(args.base)
+    except UnknownBaseError:
+        print(
+            f"impacted_tests: base {args.base!r} is not in this repository, so nothing is picked. Fetch it or name "
+            "another (make test-impacted BASE=<ref>; BASE=HEAD^1 in a pull request's merge checkout).",
+            file=sys.stderr,
+        )
+        return 2
     py, node, notes = pick(changed)
     print(f"test-impacted: {len(changed)} changed file(s) since {args.base}")
     # Tests picked for one identical reason print as one line, so a whole-package pick stays readable.

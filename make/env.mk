@@ -196,13 +196,16 @@ endif
 # PAR_AUTO=<n> is for a caller of many suites (make test-impacted): n workers for a suite on the list, one worker and
 # no refusal for any other; a PAR typed beside it wins.
 # PAR_MAX is the most workers one suite gets: every worker is a test process and a database copy, and 8 on an 8-core
-# machine with 8 GB stopped it. A larger PAR is lowered to it, and one line says so.
+# machine with 8 GB stopped it. A larger PAR is lowered to it, and one line says so; a PAR_MAX that is not a number
+# stops the run. One line also says when PAR_AUTO leaves a suite on one worker, so a slower run has a stated cause.
 PAR_SUITES := agents-service tools-service platform-service documents-service files-service models-service
 PAR_MAX ?= 4
 PAR_ASKED = $(or $(PAR),$(if $(filter $(notdir $(CURDIR)),$(PAR_SUITES)),$(PAR_AUTO)))
-PAR_WORKERS = $(if $(PAR_ASKED),$(shell [ "$(PAR_ASKED)" -gt "$(PAR_MAX)" ] 2>/dev/null && echo $(PAR_MAX) || echo $(PAR_ASKED)))
+PAR_MAX_CHECKED = $(if $(shell [ "$(PAR_MAX)" -ge 1 ] 2>/dev/null && echo ok),,$(error PAR_MAX=$(PAR_MAX): the most workers one suite gets is a whole number from 1))
+PAR_WORKERS = $(if $(PAR_ASKED),$(PAR_MAX_CHECKED)$(shell [ "$(PAR_ASKED)" -gt "$(PAR_MAX)" ] 2>/dev/null && echo $(PAR_MAX) || echo $(PAR_ASKED)))
+PAR_ONE = $(if $(PAR),,$(if $(PAR_AUTO),$(if $(filter $(notdir $(CURDIR)),$(PAR_SUITES)),,$(info $(notdir $(CURDIR)) runs on one worker: it is not in PAR_SUITES, the suites proven safe in parallel))))
 PAR_LOWERED = $(if $(filter-out $(PAR_ASKED),$(PAR_WORKERS)),$(info $(if $(PAR),PAR,PAR_AUTO)=$(PAR_ASKED) lowered to $(PAR_WORKERS) workers: PAR_MAX=$(PAR_MAX) is the most one suite gets))
-PAR_RUN = $(if $(PAR),$(if $(filter $(notdir $(CURDIR)),$(PAR_SUITES)),,$(error PAR=: $(notdir $(CURDIR)) has not been proven safe in parallel; run it without PAR)))$(if $(PAR_WORKERS),$(PAR_LOWERED)--workers $(PAR_WORKERS))
+PAR_RUN = $(if $(PAR),$(if $(filter $(notdir $(CURDIR)),$(PAR_SUITES)),,$(error PAR=: $(notdir $(CURDIR)) has not been proven safe in parallel; run it without PAR)))$(PAR_ONE)$(if $(PAR_WORKERS),$(PAR_LOWERED)--workers $(PAR_WORKERS))
 # The pytest arguments, which a suite's test recipe puts after `pytest` (not PYTEST_ADDOPTS: a test that starts pytest
 # itself would inherit them). CI's PYTEST_ADDOPTS sets only the report (ci.yml), which a nested pytest may inherit.
 PYTEST_PAR = $(if $(PAR_WORKERS),-n $(PAR_WORKERS) --dist loadfile)
