@@ -304,7 +304,9 @@ FILE_TOOL_ANSWERS: dict[str, dict[str, str]] = {
         "code": "role_required",
     },
     "a missing file": {
-        "error": "No file named payee.pdf that the person asking may read is among the newest matches. Give its id."
+        "error": "No file named payee.pdf that the person asking may open is among the newest files of that name, "
+        "because none has that name, or it belongs to a knowledge base and the person asking may not read knowledge, "
+        "or it is an older file, so give the file's id."
     },
 }
 
