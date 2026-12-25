@@ -211,3 +211,39 @@ def test_markdown_list_items_underlined_headings_and_code_blocks_keep_their_shap
     assert len(code) == 1, paragraphs
     code_lines = [line.strip() for line in code[0].splitlines()]
     assert {"# restart the queue", "make restart SVC=worker", "make health"} <= set(code_lines), code[0]
+
+
+FOLDED_HELP = b"""<html><body><main><h1>Claims</h1>
+<details><summary>How to make a claim</summary>
+<h2>Before you start</h2>
+<p>Have your policy number ready.</p>
+</details>
+<fieldset><legend>Steps to send your documents</legend>
+<ol><li>Scan the receipt.</li><li>Upload it in the app.</li></ol>
+</fieldset>
+<help-panel>
+<table>
+<tr><th>Claim type</th><th>Answer within</th></tr>
+<tr><td>Theft</td><td>5 working days</td></tr>
+<tr><td>Water damage</td><td>10 working days</td></tr>
+</table>
+</help-panel>
+</main></body></html>"""
+
+
+def test_html_headings_lists_and_tables_inside_folding_grouping_and_custom_elements_keep_their_shape() -> None:
+    """A folding section, a group with a caption and a site's own element were each read as one run of words: the
+    heading inside opened no section, the numbered steps lost their lines and the table was not a table."""
+    doc = parse(FOLDED_HELP, filename="claims.html", clean=False)
+    paths = [s.heading_path for s in doc.sections]
+    assert ["Claims", "Before you start"] in paths, paths
+
+    text = doc.plain_text()
+    lines = [line.strip() for line in text.splitlines()]
+    assert "1. Scan the receipt." in lines and "2. Upload it in the app." in lines, lines
+
+    assert [t.headers for t in doc.tables] == [["Claim type", "Answer within"]], text
+    assert doc.tables[0].rows == [["Theft", "5 working days"], ["Water damage", "10 working days"]]
+
+    assert "How to make a claim" in text and "Steps to send your documents" in text, text
+    assert text.count("Have your policy number ready.") == 1, text
