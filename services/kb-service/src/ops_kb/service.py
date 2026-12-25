@@ -1979,18 +1979,27 @@ class KnowledgeService:
         """Counts the lines repeated across a website source's pages, after a sync or a save that turns the setting
         on (a sync made while it was off counted none); when the set changed, the pages built under the old set are
         rebuilt in the background from their snapshots, with nothing fetched. With `rebuild` False the caller starts
-        that rebuild from the source this returns, which holds the lines as now counted."""
+        that rebuild from the source this returns, which holds the lines as now counted. The count saves the config
+        whole, so it is made under the source's lease, from the row read under it; while another run holds the source
+        nothing is counted, and the sync that ends next counts them."""
         s = await self._source_row(who, source_id)
         if not self.settings_of(s).cleaning.site_repeats:
             return s
-        items = [i for i in await self.store.items(who.tenant_id, source_ids=[source_id]) if i.status == "indexed"]
-        found = repeated([str(x) for x in i.lines] if i.lines is not None else None for i in items)
-        cfg: Json = dict(s.config or {})
-        if found == list(json_list(cfg.get("repeats"))):
+        lease = await self.take_lease(who.tenant_id, source_id)
+        if lease is None:
             return s
-        cfg["repeats"] = [*found]
-        await self.store.update_source(who.tenant_id, source_id, {"config": cfg})
-        s = s.model_copy(update={"config": cfg})
+        try:
+            s = await self._source_row(who, source_id)
+            items = [i for i in await self.store.items(who.tenant_id, source_ids=[source_id]) if i.status == "indexed"]
+            found = repeated([str(x) for x in i.lines] if i.lines is not None else None for i in items)
+            cfg: Json = dict(s.config or {})
+            if found == list(json_list(cfg.get("repeats"))):
+                return s
+            cfg["repeats"] = [*found]
+            await self.store.update_source(who.tenant_id, source_id, {"config": cfg})
+            s = s.model_copy(update={"config": cfg})
+        finally:
+            await lease.release()
         if rebuild:
             await self.start_rebuild(who, s)
         return s

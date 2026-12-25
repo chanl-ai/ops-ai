@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "Repeated-line removal waits for a running sync", "description": "Turning on repeated-line removal while a source syncs no longer risks losing what that sync saves; the lines are counted when it ends.", "tag": "fix"}
