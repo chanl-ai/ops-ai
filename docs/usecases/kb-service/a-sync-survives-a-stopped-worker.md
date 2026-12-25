@@ -23,8 +23,8 @@ As a builder, I want a sync to finish after the server running it stops, so that
 | 2 | The kb-service process is killed, then started again | The same source's run ends `success`; nobody asks again |
 | 3 | Maya opens the base's documents | 20 documents, each `indexed`, none twice |
 | 4 | Read `/health/background` on kb-service and documents-service | `knowledge_jobs` and `document_jobs` listed once each |
-| 5 | Walk (ui): Maya opens the source's Runs while one run waits behind a running one | It reads as queued, in words, not as the raw status |
-| 6 | Walk (ui): the files service is down and the run is between tries | The run shows which try it is on and when the next one is |
+| 5 | Walk (ui): Maya opens the source's Runs while a run waits | "Waiting for a worker" after a minute; behind a running one, "Queued: starts when the current run ends" |
+| 6 | Walk (ui): the files service is down and the run is between tries | "Try 2 of 3 at 14:32: the file store did not answer", with the next try's time |
 | 7 | Walk (ui): a run has failed for good | It shows the failed label and the reason |
 | 8 | Walk (ui): Ravi opens the same Runs at 1440 and 390 wide | The same lines, nothing clipped, no control that starts or cancels a run |
 
@@ -34,7 +34,7 @@ As a builder, I want a sync to finish after the server running it stops, so that
 |---|---|---|
 | test | `services/kb-service/tests/test_durable_jobs.py` | a clean stop (`test_a_clean_stop_gives_the_job_back_and_the_next_server_finishes_it`) and a worker that goes quiet until its lease expires (`test_a_rebuild_whose_server_went_quiet_is_taken_over_and_finished_at_once`); a use case on the target cannot stop its server |
 | api | `kb-service/scripts/test-uc-kb-1-api.py` | a sync run by the job runner, steps 3 and 4; not the restart, which only the test layer drives; passes on a local stack |
-| ui | `kb-service/scripts/test-uc-kb-1-ui.mjs` | step 8; steps 5 to 7 are TODO in the script; passes on a local stack |
+| ui | `kb-service/scripts/test-uc-kb-1-ui.mjs` | steps 5, 6 and 8 (5 and 6 with the run list answered in the browser); step 7 is TODO; steps 5 and 6 not yet run |
 
 ## Non-vacuous check
 

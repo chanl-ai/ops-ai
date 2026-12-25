@@ -36,7 +36,7 @@ from ops_store import isolation
 from ops_store.job_runner import JobRunner
 
 from .conftest import intakes
-from .pdfs import HARDSHIP, RATES
+from .pdfs import HARDSHIP, RATES, policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_schedule_health import WebPlugin
@@ -226,6 +226,7 @@ async def test_a_clean_stop_gives_the_job_back_and_the_next_server_finishes_it(
     engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
 ) -> None:
     monkeypatch.setenv("OPS_STOP_WAIT_S", "1")
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
     files = _files(tmp_path)
     gate = Gate(files)
     async with server(engine, tenant, files, gate) as a:
@@ -242,6 +243,18 @@ async def test_a_clean_stop_gives_the_job_back_and_the_next_server_finishes_it(
     async with server(engine, tenant, files, Gate(files)) as b:
         run = await ended(b, run_id)
         assert (run["status"], run["counts"]["rebuilt"]) == ("success", 2), run
+    # A file sync stopped part way: the try that finishes it counts what the earlier one indexed.
+    held = Gate(files)
+    async with server(engine, tenant, files, held) as c:
+        for name, text in (("fees.pdf", "A wire costs 25 dollars."), ("cards.pdf", "A card withdraws 500 a day.")):
+            await upload(c, src, name, policy_pdf(name, [("Terms", text)]))
+        held.shut(after=1)
+        asked = await c.post(f"/v1/sources/{src}/sync")
+        run_id = asked.json()["data"]["id"]
+        await asyncio.wait_for(held.held.wait(), WAIT_S)
+    async with server(engine, tenant, files, Gate(files)) as b:
+        counts = (await ended(b, run_id))["counts"]
+        assert (counts["upserted"], counts["unchanged"]) == (2, 2), counts
 
 
 async def test_sync_now_asked_twice_during_a_run_queues_one_run_that_picks_up_the_change(

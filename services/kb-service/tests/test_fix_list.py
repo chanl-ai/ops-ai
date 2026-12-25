@@ -74,14 +74,17 @@ async def test_another_team_cannot_read_a_bases_questions(engine: AsyncEngine, t
         assert r.status_code == 404 and r.json()["error"]["code"] != "route_not_found", r.text
 
 
-async def test_a_viewer_reads_the_list_and_cannot_dismiss_from_it(engine: AsyncEngine, tenant: str) -> None:
+async def test_a_viewer_can_neither_read_the_list_nor_dismiss_from_it(engine: AsyncEngine, tenant: str) -> None:
     async with builder(engine, tenant) as james:
         kb_id, _ = await base_with(james, ("Wire fees", FEES))
         await ask(james, kb_id, MISS)
+        [row] = await listed(james, kb_id)
     async with as_role(engine, tenant, "viewer") as ravi:
-        [row] = await listed(ravi, kb_id)
-        r = await ravi.patch(f"/v1/knowledge-unanswered/{row['id']}", json={"status": "discarded"})
-        assert r.status_code == 403, r.text
+        refused = [
+            await ravi.get(f"/v1/knowledge-bases/{kb_id}/unanswered"),
+            await ravi.patch(f"/v1/knowledge-unanswered/{row['id']}", json={"status": "discarded"}),
+        ]
+        assert [r.status_code for r in refused] == [403, 403], [r.text for r in refused]
 
 
 async def test_a_solved_question_leaves_the_open_list_and_is_kept_under_solved(
@@ -132,5 +135,9 @@ async def test_a_service_of_another_team_cannot_write_to_a_bases_list(engine: As
         forged = await event(
             james, tenant, "knowledge.answer.withheld", {"kbIds": [kb_id], "question": MISS}, team="team_risk"
         )
-        assert forged.status_code in (403, 404), forged.text
+        gone, _ = await base_with(james, ("Card limits", "A debit card withdraws 500 a day."), name="Cards")
+        assert (await james.delete(f"/v1/knowledge-bases/{gone}")).status_code == 204
+        late = await event(james, tenant, "knowledge.answer.withheld", {"kbIds": [gone], "question": MISS})
+        # Accepted and ignored: a refusal would have the sender deliver it again for ever.
+        assert [forged.status_code, late.status_code] == [202, 202], (forged.text, late.text)
         assert await listed(james, kb_id) == []

@@ -195,7 +195,7 @@ async def test_a_chat_user_and_another_team_cannot_flag_a_document(engine: Async
         _, ids = await base_with(james, ("Wire fees", FEES))
     async with as_role(engine, tenant, "chat_user") as chat:
         r = await chat.post(f"/v1/items/{ids['Wire fees']}/flags", json={"kind": "check"})
-        assert r.status_code == 403 and "knowledge_flags.create" in r.text, r.text
+        assert r.status_code == 403 and r.json()["error"]["code"] == "role_required", r.text
     async with _signed_in(engine, tenant, "ana@harborpine.example", "team_risk", {"team_risk": "builder"}) as ana:
         r = await ana.post(f"/v1/items/{ids['Wire fees']}/flags", json={"kind": "check"})
         assert r.status_code == 404 and r.json()["error"]["code"] != "route_not_found", r.text

@@ -1,7 +1,6 @@
 // uc-kb-1 a sync survives a stopped server, ui layer: docs/usecases/kb-service/a-sync-survives-a-stopped-worker.md,
-// step 8, a Viewer reads the same Runs as the builder and has no control that starts or cancels one.
-// TODO manual: step 5, a run waiting behind another reads as queued (which run waits cannot be held from the console).
-// TODO manual: step 6, a run between tries shows its try and the next one (needs the files service stopped).
+// steps 5 and 6, the words Runs puts on a waiting and a retrying run; step 8, a Viewer reads the same Runs as the
+// builder and has no control that starts or cancels one.
 // TODO manual: step 7, a run that failed for good shows the failed label and reason (no deterministic way to fail one).
 import { check, chromium, consoleSignIn, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { PASSWORD, PEOPLE, addKnowledgeBase, madeThings, signInAs } from '@ops-ai/usecase-runner/steps';
@@ -50,6 +49,30 @@ await withUiStack(
         check(`8 at ${width} the viewer reads the run as Done with nothing clipped`, theirs.includes('Done') && /trigger/i.test(theirs) && lines.includes('Done') && fits, { theirs: theirs.slice(0, 300), fits });
         check(`8 at ${width} the viewer is offered no control that starts or cancels a run`, offered.length === 0, offered);
       });
+      // Steps 5 and 6. A wait, a run ahead and a failed try cannot be held still on a live stack, so the run list the
+      // browser reads is answered with each state; what is checked is the words Runs puts on it.
+      const runsRead = (url) => url.pathname.endsWith(`/sources/${sourceId}/runs`);
+      const ago = (seconds) => new Date(Date.now() - seconds * 1000).toISOString();
+      const queued = { status: 'queued', startedAt: ago(300), finishedAt: null, log: [], errors: [], attempt: null, nextTryAt: null };
+      const states = [
+        ['5 a run no worker has taken for a minute reads as waiting for one', [queued], /Waiting for a worker/],
+        ['5 a run behind another says it starts when that one ends', [queued, { status: 'running', startedAt: ago(400), id: 'run_ahead' }], /Queued: starts when the current run ends/],
+        ['6 a run between tries names the next try, its time and why', [{ ...queued, attempt: 1, attempts: 3, nextTryAt: ago(-120), log: ['Try 1 of 3: the file store did not answer'] }], /Try 2 of 3 at \d{1,2}:\d{2}.*the file store did not answer/],
+      ];
+      for (const [name, rows, words] of states) {
+        await builder.route(runsRead, async (route) => {
+          const answer = await route.fetch();
+          const body = await answer.json();
+          const page = Array.isArray(body.data) ? body : body.data;
+          page.data = rows.map((over) => ({ ...page.data[0], ...over }));
+          await route.fulfill({ response: answer, json: body });
+        });
+        await builder.goto(`${consoleUrl}/data/sources/${sourceId}?tab=history`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await builder.getByText(words).first().waitFor({ timeout: 30_000 }).catch(() => {});
+        const shown = await builder.locator('main').innerText();
+        check(name, words.test(shown), shown.slice(0, 400));
+        await builder.unroute(runsRead);
+      }
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();

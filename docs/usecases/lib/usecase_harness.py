@@ -627,10 +627,10 @@ def documents(
 
 
 def sync_now(kb: httpx.Client, source_id: str, *, timeout: float = 600, **request: Any) -> dict[str, Any]:
-    """Sync now, then the run once it has ended. kb-service answers with the run queued; a try that may pass is queued
-    again after a wait, so the timeout covers the retries."""
+    """Sync now, then the run once it has ended. kb-service answers 200 when it ended within its wait and 202 with the
+    run still queued otherwise; a try that may pass is queued again after a wait, so the timeout covers the retries."""
     asked = kb.post(f"/v1/sources/{source_id}/sync", **request)
-    if asked.status_code != 202:
+    if asked.status_code not in (200, 202):
         raise RuntimeError(f"sync of {source_id} answered {asked.status_code} {asked.text[:300]}")
     run_id, headers = data(asked)["id"], request.get("headers")
 

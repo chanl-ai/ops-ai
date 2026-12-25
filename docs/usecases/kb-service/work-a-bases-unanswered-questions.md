@@ -17,7 +17,7 @@ I know what to add or correct.
 | 2 | Admin gives a cited answer a thumbs down with a reason | It is listed on the cited base as reported, with the reason |
 | 3 | Admin opens a question in the Test sheet, assigns it and marks it solved | It leaves Open and is listed under Solved |
 | 4 | Admin asks a question holding an email address | The list shows `[email]` in its place |
-| 5 | Viewer opens the same list | The questions are listed with no Dismiss or Accept control |
+| 5 | Viewer asks for the same list | It is refused, and so is dismissing a question |
 | 6 | Steps 1 and 3 at 1440 and 390 wide, with the list loading, empty and failing | Each state has its wording; empty reads that every question found an answer |
 | 7 | SDK: read the base's open questions | The same questions and counts as the screen |
 | 8 | CLI: list the base's open questions, assign one and solve it | The same question and count; assigned and solved from the CLI, it moves as on the screen |

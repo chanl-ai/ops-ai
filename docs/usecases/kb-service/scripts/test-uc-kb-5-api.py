@@ -29,8 +29,8 @@ def main() -> None:
             body = {"kbIds": [base["id"]], "question": question}
             return (data(k.post("/v1/knowledge-bases/search", json=body)) or {}).get("passages", [])
 
-        def questions(api: Any = None, **params: str) -> list[dict[str, Any]]:
-            return data((api or k).get(listed, params=params))["data"]
+        def questions(**params: str) -> list[dict[str, Any]]:
+            return data(k.get(listed, params=params))["data"]
 
         answers = [ask(MISS), ask(MISS)]
         opened = questions(status="open")
@@ -43,11 +43,11 @@ def main() -> None:
         )
         first = opened[0]["id"] if opened else ""
         refused = viewer.patch(f"/v1/knowledge-unanswered/{first}", json={"status": "discarded"}).status_code
-        theirs = [q["id"] for q in questions(viewer, status="open")]
+        read = viewer.get(listed, params={"status": "open"}).status_code
         check(
-            "5 a viewer lists the question and cannot dismiss it",
-            theirs == [first] and refused == 403 and [q["id"] for q in questions(status="open")] == [first],
-            {"viewer": theirs, "refused": refused},
+            "5 a viewer is refused the list and cannot dismiss from it",
+            (read, refused) == (403, 403) and [q["id"] for q in questions(status="open")] == [first],
+            {"read": read, "dismiss": refused},
         )
         data(k.patch(f"/v1/knowledge-unanswered/{first}", json={"assignee": person("admin")}))
         data(k.patch(f"/v1/knowledge-unanswered/{first}", json={"status": "solved"}))
