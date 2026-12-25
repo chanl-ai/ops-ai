@@ -45,6 +45,7 @@ jobs:
           node: "true"
           browser: "true"
           infra: "true"
+          document_tools: "true"
       # `make verify` runs the check list, whose gateway-route check needs the image's Caddy (ci.yml installs it the same way).
       - name: Install the image's Caddy for the gateway route check
         run: |

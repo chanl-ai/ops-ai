@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 
 from ops_identity import ServiceCallError
 from ops_policy import input_hash
+from ops_service_kit.errors import Forbidden
 from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
 
@@ -47,7 +48,7 @@ class ApprovalRenewal:
         ask = ApprovalAsk(thread, key, tool, arguments, digest, tuple(sorted({a for a, _ in rows})), asker=asker)
         try:
             token = await self.gateway.approval(ask)
-        except ServiceCallError as e:
+        except (ServiceCallError, Forbidden) as e:  # Forbidden: the asker has left the team since the decision
             log.info("approval_renewal_refused", thread=thread, step=key, reason=e.code)
             return None
         log.info("approval_renewed", thread=thread, step=key)

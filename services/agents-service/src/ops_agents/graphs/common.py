@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Any, NotRequired, Protocol, TypedDict, cast
 
 from langgraph.config import get_config, get_stream_writer
@@ -44,10 +47,66 @@ from ops_agents.activities.tools import ReplySender
 from ops_contracts.skill_run import AGENT_TOOL_PREFIX, WORKFLOW_TOOL_PREFIX, SkillRunState
 from ops_metering import Usage
 from ops_service_kit.http import Json, JsonValue
+from ops_store.schedule import InvalidSchedule
+from ops_store.schedule.wall_time import zone
 
 from .metering import Meter, metered
 from .models import GraphModels
 from .usage import report_usage
+
+
+def now_utc() -> datetime:
+    return datetime.now(UTC)
+
+
+def known_zone(name: object) -> str | None:
+    """`name` when it is a time zone, else None: a client's text reaches the agent's instructions only as the name of
+    a zone this install knows."""
+    try:
+        return zone(name).key if isinstance(name, str) and name else None
+    except InvalidSchedule:
+        return None
+
+
+def today(time_zone: str | None = None, at: datetime | None = None) -> str:
+    """The line that tells an agent the date: the day it is in `time_zone`, or in UTC when none is known, now or at
+    `at`."""
+    name = known_zone(time_zone) or "UTC"
+    day = (at or now_utc()).astimezone(zone(name))
+    return f"Today is {day:%A}, {day.day} {day:%B} {day.year} ({name})."
+
+
+def sent_now() -> str:
+    """The time a message is sent, as `moment` reads it back when its turn runs."""
+    return now_utc().isoformat()
+
+
+def moment(value: object) -> datetime | None:
+    """The time `value` names, else None: a run's raw input may carry any text here, and only a time is read."""
+    try:
+        at = datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    # The first and last years are refused: moving them to a time zone can leave the calendar.
+    return at if at is not None and at.tzinfo is not None and 1 < at.year < 9999 else None
+
+
+def turn_time(sent_at: object = None) -> datetime:
+    """The time a turn runs on: when its message was sent, or now when that is not known."""
+    return moment(sent_at) or now_utc()
+
+
+# The `time_zone` and `sent_at` of the turn that is running, for the helper agents it asks.
+TURN_TIME: ContextVar[Json | None] = ContextVar("ops_turn_time", default=None)
+
+
+@contextmanager
+def in_turn_time(time_zone: object, at: datetime) -> Generator[None]:
+    token = TURN_TIME.set({"time_zone": known_zone(time_zone), "sent_at": at.isoformat()})
+    try:
+        yield
+    finally:
+        TURN_TIME.reset(token)
 
 
 class HeldAgents(Protocol):
@@ -341,7 +400,10 @@ def emit(event: str, node: str, data: Any = None) -> None:
 async def kernel_turn(
     node: str, req: TurnRequest, ports: KernelPorts, meter: Meter | None = None, alias: str = "-"
 ) -> TurnResult:
-    """Runs one kernel turn, streaming its text and tool events from this node, once its budget is not spent (E12)."""
+    """Runs one kernel turn, streaming its text and tool events from this node, once its budget is not spent (E12).
+    A turn that was not told the date is told it in UTC."""
+    if req.today is None:
+        req = replace(req, today=today())
     return await metered(meter, lambda: _kernel_turn(node, req, ports))
 
 

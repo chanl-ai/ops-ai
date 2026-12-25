@@ -66,6 +66,9 @@ class CallRequest:
     acting_for: ActingForPerson | None = None
     # The knowledge bases the caller was given, from its service or its MCP link; never from `input`.
     grant: KnowledgeGrant | None = None
+    # Whose rights the call opens knowledge files with, from a code run's signed token; None for any other call,
+    # which is the person it acts for or its own caller.
+    reader: Principal | None = None
     # The person's own yes to a test run that asks them first, from the console's approval card. Honoured only on the
     # console channel, only for the answer "ask the person", and only for the person the call acts for.
     confirmed: bool = False
@@ -727,7 +730,7 @@ class GatewayCalls:
                 args,
                 own,
                 key=req.key,
-                caller=ToolCaller.of(caller, acting_for=req.acting_for, grant=req.grant),
+                caller=ToolCaller.of(caller, acting_for=req.acting_for, grant=req.grant, reader=req.reader),
                 environment=ctx.get("environment"),
                 **shown,
             )
@@ -775,7 +778,9 @@ class GatewayCalls:
             req.input,
             own,
             key=req.key,
-            caller=ToolCaller.of(caller, approvers=approvers, acting_for=req.acting_for, grant=req.grant),
+            caller=ToolCaller.of(
+                caller, approvers=approvers, acting_for=req.acting_for, grant=req.grant, reader=req.reader
+            ),
             environment=ctx.get("environment"),
             **shown,
         )

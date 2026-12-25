@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Documents can be rebuilt and deleted at once",
+  "description": "Rebuilding documents at the same time, or deleting one during its rebuild, no longer fails with a database deadlock.",
+  "tag": "fix"
+}
