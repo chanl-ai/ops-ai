@@ -2263,7 +2263,7 @@ class KnowledgeService:
             "page_readers": readers,
             "lines": lines,
             "indexed_with": self.key_of(s),
-            "content_digest": None if error else _text_digest(doc, split_settings(settings), existing.digest),
+            "content_digest": None if error else _text_digest(doc, split_settings(settings), found.digest),
             "processed_at": datetime.now(UTC),
         }
         if existing.duplicate_of == SKIPPED_COPY:
