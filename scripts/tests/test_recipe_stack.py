@@ -3,7 +3,7 @@ signs in with, and a run of the folder's own tests that a skipped test cannot pa
 
 from __future__ import annotations
 
-import stat
+import os
 import sys
 from pathlib import Path
 
@@ -16,23 +16,20 @@ from recipe_stack import example_tests, recipe_env  # noqa: E402
 READY = {"ports": {"platform": 20001, "agents": 20002, "kb": 20003}, "password": "the people's password"}
 
 
-def test_a_recipe_gets_the_runs_ports_and_a_password_file_only_its_owner_reads(tmp_path: Path) -> None:
-    admin_env = tmp_path / "admin.env"
-    env = recipe_env(READY, admin_env)
-    assert env == {
+def test_a_recipe_gets_the_runs_ports_and_the_peoples_password() -> None:
+    assert recipe_env(READY) == {
         "OPS_PLATFORM_PORT": "20001",
         "OPS_AGENTS_PORT": "20002",
         "OPS_KB_PORT": "20003",
         "OPS_BASE_URL": "http://127.0.0.1",
-        "OPS_ADMIN_ENV": str(admin_env),
+        "OPS_DEMO_PASSWORD": "the people's password",
+        "OPS_ADMIN_ENV": os.devnull,
     }
-    assert admin_env.read_text() == "OPS_DEMO_PASSWORD=the people's password\n"
-    assert stat.S_IMODE(admin_env.stat().st_mode) == 0o600
 
 
-def test_a_stack_that_names_no_password_stops_the_run(tmp_path: Path) -> None:
+def test_a_stack_that_names_no_password_stops_the_run() -> None:
     with pytest.raises(SystemExit, match="no ports or no password"):
-        recipe_env({"ports": READY["ports"]}, tmp_path / "admin.env")
+        recipe_env({"ports": READY["ports"]})
 
 
 PASSING = "def test_it():\n    assert True\n"
