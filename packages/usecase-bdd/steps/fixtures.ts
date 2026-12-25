@@ -6,6 +6,7 @@ import { test as base, createBdd } from 'playwright-bdd';
 import { Api } from '../abilities/api.ts';
 import { Sdk } from '../abilities/sdk.ts';
 import { Ui } from '../abilities/ui.ts';
+import { Versions, VersionsUi } from '../abilities/versions.ts';
 import { type Facts, type Layer, type Run, type Target, target } from '../abilities/target.ts';
 
 export type World = {
@@ -20,7 +21,7 @@ export type LayerName = 'api' | 'sdk' | 'ui';
 
 export class NotAvailable extends Error {}
 
-export const test = base.extend<{ world: World; layer: Layer; layerName: LayerName; api: Api; ui: Ui | undefined }>({
+export const test = base.extend<{ world: World; layer: Layer; layerName: LayerName; api: Api; ui: Ui | undefined; versions: Versions | undefined }>({
   world: async ({}, use, info) => {
     const world: World = { t: target(), runIds: [], workflowIds: [], fileIds: [], seen: {}, cleanups: [] };
     const tags = info.tags;
@@ -44,6 +45,10 @@ export const test = base.extend<{ world: World; layer: Layer; layerName: LayerNa
   layerName: async ({ world: _ }, use, info) => use(info.project.name as LayerName),
   api: async ({ world }, use) => use(new Api(world.t)),
   ui: async ({ world, page, layerName }, use, info) => use(layerName === 'ui' ? new Ui(world.t, page, info) : undefined),
+  // The Versions tab has an api and a ui adapter; the sdk layer answers "not available" through `by`.
+  versions: async ({ world, ui, layerName }, use, info) => {
+    await use(layerName === 'ui' ? new VersionsUi(world.t, ui!.browser, info) : layerName === 'api' ? new Versions(world.t) : undefined);
+  },
   layer: async ({ world, api, ui, layerName }, use) => {
     await use(layerName === 'ui' ? ui! : layerName === 'sdk' ? new Sdk(world.t) : api);
   },

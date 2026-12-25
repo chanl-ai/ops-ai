@@ -28,7 +28,7 @@ from .agent_registry import digest_of, publish_requests
 from .base import metadata
 from .graphs import mine
 from .tenancy import OWNER, UNIQUE_KEY, current_tenant
-from .versioned import VersionedRegistry
+from .versioned import VersionedRegistry, change_list, changed_fields
 
 registry_widgets = sa.Table(
     "registry_widgets",
@@ -139,7 +139,7 @@ LABELS = {"name": "name", "useWhen": "use-when line", "tree": "layout", "dataSch
 
 
 def changes_between(old: Json, new: Json) -> list[str]:
-    return [f"Changed {label}" for k, label in LABELS.items() if old.get(k) != new.get(k)]
+    return changed_fields(old, new, LABELS)
 
 
 class WidgetRegistry(VersionedRegistry[WidgetRow, WidgetVersion]):
@@ -247,7 +247,7 @@ class WidgetRegistry(VersionedRegistry[WidgetRow, WidgetVersion]):
                     version=1,
                     content=content,
                     digest=digest_of(cast(Json, content)),
-                    changes=["Created"],
+                    changes=change_list(None),
                     saved_at=at,
                     saved_by=by,
                 )
@@ -261,6 +261,9 @@ class WidgetRegistry(VersionedRegistry[WidgetRow, WidgetVersion]):
             n = (await self.row(widget_id, c)).version
             newest = await self.newest(c, widget_id, n)
             values = {"content": content, "digest": digest_of(cast(Json, content)), "saved_at": at, "saved_by": by}
+            if newest.published_at is not None:
+                n += 1
+            changes = await self.changed_in(c, widget_id, n, lambda v: changes_between(v.content, cast(Json, content)))
             if newest.published_at is None:
                 await c.execute(
                     registry_widget_versions.update()
@@ -269,15 +272,14 @@ class WidgetRegistry(VersionedRegistry[WidgetRow, WidgetVersion]):
                         registry_widget_versions.c.widget_id == widget_id,
                         registry_widget_versions.c.version == n,
                     )
-                    .values(**values, changes=changes_between(newest.content, cast(Json, content)) or ["No change"])
+                    .values(**values, changes=changes)
                 )
             else:
-                n += 1
                 await c.execute(
                     registry_widget_versions.insert().values(
                         widget_id=widget_id,
                         version=n,
-                        changes=changes_between(newest.content, cast(Json, content)),
+                        changes=changes,
                         **values,
                     )
                 )
