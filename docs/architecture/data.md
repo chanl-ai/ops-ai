@@ -89,7 +89,7 @@ Every repository module, generated from the code; `make python-verify` fails whe
 | models-service | `ops_models.store.calls` | `KeySpend` | CAS, TRANSACTION | none |
 | models-service | `ops_models.store.keys` | `ModelKeys` | CAS, TRANSACTION | none |
 | models-service | `ops_models.store.provider_keys` | `ProviderKeyStore` | CAS, TRANSACTION | none |
-| models-service | `ops_models.store.providers` | `Providers` | CAS | none |
+| models-service | `ops_models.store.providers` | `Providers` | CAS, TRANSACTION | none |
 | models-service | `ops_models.store.replays` | `Replays` | TRANSACTION | none |
 | models-service | `ops_models.store.tables` | none: no repository class | | `model_aliases`, `model_budget_reservations`, `model_budgets`, `model_call_log`, `model_calls_untenanted`, `model_key_spend`, `model_key_tenants`, `model_keys`, `model_replays`, `models_outbox`, `provider_connections`, `provider_keys` |
 | platform-service | `ops_platform.store.audit` | `AuditLog` | RLS | none |

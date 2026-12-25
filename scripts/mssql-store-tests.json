@@ -26,6 +26,7 @@
       "tests/test_alias_current_index.py",
       "tests/test_spend_caps.py",
       "tests/test_key_spend_race.py",
+      "tests/test_connection_delete.py",
       "tests/test_spend_retention.py",
       "tests/test_budgets_and_replays.py"
     ],
@@ -106,6 +107,7 @@
       "tests/test_registry_store.py",
       "tests/test_background_two_tenants.py",
       "tests/test_gateway_fences.py",
+      "tests/test_seed_agent_approvals.py",
       "tests/test_statement_budget.py"
     ]
   }

@@ -54,7 +54,7 @@ await withUiStack(async (consoleUrl) => {
 
     // A temperature default above its highest is refused by the server, naming the limit, and nothing is saved.
     const limits = page.getByTestId('agent-limits');
-    // Edits save themselves into the one draft a second after the last change; each wait is armed first.
+    // Edits save themselves into the one draft when a field is left, or after 3 seconds with no change; each wait is armed first.
     const nextPatch = () => armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${created.id}/spec`, { timeout: 60_000 }));
     const before = (await api(`/v1/agents/${created.id}`)).data.version;
     // The switch saves its starting range on its own; the refusal is the save that carries the 0.9 default.
@@ -72,7 +72,10 @@ await withUiStack(async (consoleUrl) => {
     const failed = await saveState.waitFor({ timeout: 30_000 }).then(() => true, () => false);
     const reason = failed ? (await saveState.getAttribute('title')) ?? '' : '';
     const shownError = failed && reason.startsWith('limits.temperature');
-    check('the refused save changed nothing and the page says why', (await api(`/v1/agents/${created.id}`)).data.version === before && shownError, { shownError, reason });
+    // Leaving a field saves the valid range first, so the version may have moved; what the refusal guarantees is that the
+    // 0.9 default it refused is not what the agent holds.
+    const heldNow = JSON.stringify((await api(`/v1/agents/${created.id}`)).data);
+    check('the refused save changed nothing and the page says why', !/"temperature":0\.9\b/.test(heldNow) && shownError, { shownError, reason, holds09: /"temperature":0\.9\b/.test(heldNow) });
     // A refused draft is not sent again by itself: only a change or Retry sends it.
     let resent = 0;
     const countPatch = (r) => { if (r.method() === 'PUT' && r.url() === `${agents}/v1/agents/${created.id}/spec`) resent += 1; };
