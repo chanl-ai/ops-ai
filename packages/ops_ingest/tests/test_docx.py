@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 chanl-ai
 """Word files through `parse`, by failure mode: a list loses its numbers and bullets; the text of a header, a footer
-or a text box is never read. Every file is built here with python-docx, so each test shows the Word structure it
-reads."""
+or a text box is never read; a merged cell moves the values after it under the wrong column; a table inside a cell is
+lost or read twice. Every file is built here with python-docx, so each test shows the Word structure it reads."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from docx import Document
 from docx.document import Document as DocxDocument
 from docx.oxml import parse_xml
 
-from ops_ingest.models import Paragraph, ParsedDocument
+from ops_ingest.models import Paragraph, ParsedDocument, Table
 from ops_ingest.parsers import parse
 
 # ---------------------------------------------------------------------------------------------------------
@@ -120,3 +120,71 @@ def test_word_header_footer_and_text_box_text_is_read_and_marked_furniture() -> 
     }, doc.sections
     assert marks["The night allowance is paid at one fifth of base pay for each hour worked."] == [False]
     assert marks["Claims are made on the monthly timesheet and paid with the next salary."] == [False]
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Tables: merged cells and a table inside a cell
+# ---------------------------------------------------------------------------------------------------------
+
+
+def _ward_rota() -> bytes:
+    """A rota by ward and shift: each ward's cell is merged down over its shifts, and one row's shift and hours are
+    merged across into a single note."""
+    d = Document()
+    grid = [
+        ["Ward", "Shift", "Hours", "Bleep"],
+        ["Cardiology", "Early", "07:00 to 15:00", "4410"],
+        ["", "Late", "15:00 to 23:00", "4411"],
+        ["", "Night", "23:00 to 07:00", "4412"],
+        ["Maternity", "Early", "07:00 to 15:00", "5520"],
+        ["", "Closed for deep clean", "", "5500"],
+    ]
+    table = d.add_table(rows=len(grid), cols=4)
+    for r, values in enumerate(grid):
+        for c, value in enumerate(values):
+            table.cell(r, c).text = value
+    table.cell(1, 0).merge(table.cell(3, 0))
+    table.cell(4, 0).merge(table.cell(5, 0))
+    table.cell(5, 1).merge(table.cell(5, 2))
+    return _saved(d)
+
+
+def _cover_with_limits() -> bytes:
+    """A cover summary whose second cell holds a table of its own: the limit for each kind of item."""
+    d = Document()
+    outer = d.add_table(rows=2, cols=2)
+    outer.cell(0, 0).text = "Policy section"
+    outer.cell(0, 1).text = "What is covered"
+    outer.cell(1, 0).text = "Contents"
+    covered = outer.cell(1, 1)
+    covered.text = "Belongings kept at the insured address"
+    inner = covered.add_table(rows=3, cols=2)
+    for r, values in enumerate([["Item", "Limit"], ["Jewellery", "2,500 dollars"], ["Bicycles", "1,000 dollars"]]):
+        for c, value in enumerate(values):
+            inner.cell(r, c).text = value
+    return _saved(d)
+
+
+def test_a_word_table_with_cells_merged_down_keeps_each_value_under_its_column() -> None:
+    """A merged cell is one cell in the file, so a row with one has fewer: read as they come, the values after it
+    move left and a bleep number is indexed as the hours of a shift."""
+    [table] = parse(_ward_rota(), filename="ward-rota.docx").tables
+
+    assert table.headers == ["Ward", "Shift", "Hours", "Bleep"]
+    assert [len(r) for r in table.rows] == [4, 4, 4, 4, 4], table.rows
+    assert [r[3] for r in table.rows] == ["4410", "4411", "4412", "5520", "5500"], table.rows
+
+
+def test_a_word_table_inside_a_cell_is_read_once() -> None:
+    """A table inside a cell is not in the document's own list of tables: its limits are lost, or, once the cell's
+    whole text is read, they sit both in the outer cell and in their own table and are found twice."""
+    tables = parse(_cover_with_limits(), filename="home-cover.docx").tables
+
+    assert [t.headers for t in tables if t.headers == ["Item", "Limit"]] == [["Item", "Limit"]], tables
+    assert len(tables) == 2, tables
+    [inner] = [t for t in tables if t.headers == ["Item", "Limit"]]
+    [outer] = [t for t in tables if t is not inner]
+    assert isinstance(inner, Table) and inner.rows == [["Jewellery", "2,500 dollars"], ["Bicycles", "1,000 dollars"]]
+    outer_text = " ".join([*outer.headers, *(cell for row in outer.rows for cell in row)])
+    for value in ("Item", "Limit", "Jewellery", "2,500 dollars", "Bicycles", "1,000 dollars"):
+        assert value not in outer_text, outer.rows
