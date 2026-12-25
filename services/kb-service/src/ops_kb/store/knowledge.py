@@ -1450,6 +1450,13 @@ def next_run_id() -> str:
     return held[1].key if held is not None else new_id("run")
 
 
+def job_lease(job: Job) -> tuple[str, str]:
+    """A job's own lease on its run's source: the prefix every try of the job shares, which a later try takes over,
+    and this try's owner."""
+    takes = f"job:{job.id}:"
+    return takes, f"{takes}{job.generation}"
+
+
 async def _ends_job(c: AsyncConnection, run_id: str, status: str, errors: list[RunError]) -> bool:
     """Ends the held job in the transaction that ends its run, so a run seen ended has an ended job."""
     held = HELD.get()
@@ -2550,6 +2557,10 @@ class KnowledgeStore(Store):
             earlier = (await c.execute(sa.select(r.c.log).where(*here))).scalar_one()
             values = {k: v for k, v in row.items() if k not in ("tenant_id", "id", "source_id", "started_by")}
             values["log"] = [*(earlier or []), *row["log"]]
+            # The source is freed with the run's end, so a run seen ended never holds its source after. Source row
+            # first, then the run, as every writer of a run takes them.
+            if row["status"] not in WAITING:
+                await c.execute(_released(tenant, source_id, job_lease(held[1])[1]))
             await c.execute(sa.update(r).where(*here).values(**values, finished_at=db_now(), next_try_at=None))
             ended = await _ends_job(c, str(row["id"]), row["status"], row["errors"])
         if ended:
@@ -2707,11 +2718,18 @@ class KnowledgeStore(Store):
             return await rows(c, q, CopyName)
 
     async def update_run(
-        self, tenant: str, run_id: str, values: RunChanges, *, release: tuple[str, str] | None = None
+        self,
+        tenant: str,
+        run_id: str,
+        values: RunChanges,
+        *,
+        release: tuple[str, str] | None = None,
+        again: tuple[float, str] | None = None,
     ) -> None:
         """`release` (source id, lease owner) frees the source in the same transaction, so a run seen finished never
-        holds its source after. Counts with readings still open are written with those that ended while the run ran
-        counted by how they ended."""
+        holds its source after. `again` (seconds, error) puts the held job back for another try in the same
+        transaction, so a run that says it waits for a try, and why, has a job that says the same. Counts with
+        readings still open are written with those that ended while the run ran counted by how they ended."""
         r = kb_runs
         async with self.tx() as c:
             # Row locks are taken source first, then run, by every writer of a run's counts, so none deadlock.
@@ -2746,7 +2764,12 @@ class KnowledgeStore(Store):
                     values["errors"] = await _with_failed_readings(c, tenant, run_id, values["errors"])
             await c.execute(sa.update(r).where(r.c.tenant_id == tenant, r.c.id == run_id).values(**values))
             ended = "status" in values and await _ends_job(c, run_id, values["status"], values.get("errors", []))
+            held = HELD.get()
+            if again is not None and held is not None and held[1].key == run_id:
+                await held[0].retry(held[1], again[0], error=again[1], conn=c)
+                ended = True
         if ended:
+            # The job is over, or put back: what this task writes after it is not the job's.
             HELD.set(None)
 
     async def sync_waiting(self, tenant: str, source_id: str) -> bool:

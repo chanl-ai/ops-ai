@@ -157,8 +157,12 @@ async def _again(  # noqa: PLR0917 - the job, its run and why it failed
             "log": [*run.log, f"Try {job.attempts} of {TRIES}: {e.message}"],
             "errors": e.errors,
         },
+        # The job is put back in the same transaction: a run that names its error has a job that names it too.
+        again=(wait, e.name),
     )
-    await jobs.retry(job, wait, error=e.name)
+    if HELD.get() is not None:
+        # The write was not this job's own (no run of its key): put it back by itself.
+        await jobs.retry(job, wait, error=e.name)
 
 
 async def _failed(  # noqa: PLR0917 - the job, its run and why it failed
