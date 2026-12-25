@@ -73,14 +73,23 @@ await withUiStack(
       check('8 the card says success once the run ends, without a reload', ended === 'success', { state: ended });
       await worker.stop();
 
+      // The summary is the run's own: the call recorded none, and its input does not hold it.
+      const summary = (await (await fetch(`${agents}/v1/runs/${runId}`, { headers: J })).json()).data?.output?.summary;
+      const header = cardOf(page).getByRole('button').first();
+      if ((await header.getAttribute('aria-expanded', { timeout: 15_000 }).catch(() => null)) === 'false') await header.click();
+      const drawn = summary ? await cardOf(page).filter({ hasText: JSON.stringify(summary).slice(1, -1) }).waitFor({ timeout: 15_000 }).then(() => true, () => false) : false;
+      check('9 the opened card shows the result the run ended with', drawn, { summary, card: (await cardOf(page).innerText().catch(() => '')).slice(0, 400) });
+      // TODO: the link from a run that waits for a person to its task, once a seeded workflow of ag_advisor holds a
+      // review step (apps/console/src/lib/chat-run-card.test.ts proves the address until then).
+
       await ask();
       const second = await stateOf(page, 'running');
       const secondId = await runIdOnCard();
-      check('9 a second conversation has its own run, shown as running', second === 'running' && secondId !== '' && secondId !== runId, { state: second, secondId, runId });
+      check('10 a second conversation has its own run, shown as running', second === 'running' && secondId !== '' && secondId !== runId, { state: second, secondId, runId });
 
       const cancelled = await fetch(`${agents}/v1/runs/${secondId}/cancel`, { method: 'POST', headers: J });
       const failed = await stateOf(page, 'failed');
-      check('10 the card of a cancelled run says failed, without a reload', cancelled.ok && failed === 'failed', { cancel: cancelled.status, state: failed });
+      check('11 the card of a cancelled run says failed, without a reload', cancelled.ok && failed === 'failed', { cancel: cancelled.status, state: failed });
 
       check('no page errors', errors.length === 0, errors);
     } finally {

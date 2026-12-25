@@ -12,7 +12,8 @@ run still going, and the chat shows the run's own state from then on: running, t
 | S1 | The reply ends soon, and the call shows a run still going, not a failure or a result | api | 1-3 | 2 |
 | S2 | The run the chat named goes on and ends, and only one run was made | api | 4-5 | 4 |
 | S3 | The chat card says running, also after a reload, then success once the run ends | ui | 6-8 | 8 |
-| S4 | The card of a run that ends without succeeding says failed | ui | 9-10 | 10 |
+| S4 | The card of a run that ended after the reply shows the run's own result | ui | 9 | 9 |
+| S5 | The card of a run that ends without succeeding says failed | ui | 10-11 | 11 |
 
 ## Preconditions
 
@@ -37,17 +38,19 @@ long as the case needs.
 | 6 | In the console, ask the same question | The workflow's card says running and links the run |
 | 7 | Reload the conversation | The card still says running |
 | 8 | Start a worker and stay on the page | The card says success |
-| 9 | Stop the worker and ask in a new conversation | The card says running |
-| 10 | Cancel that run and stay on the page | The card says failed |
+| 9 | Open the card | The customer's summary, as the run read returns it |
+| 10 | Stop the worker and ask in a new conversation | The card says running |
+| 11 | Cancel that run and stay on the page | The card says failed |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
 | api | `agents-service/scripts/test-uc-workflows-3-api.py` | failing until the chat call carries the run's own status |
-| ui | `agents-service/scripts/test-uc-workflows-3-ui.mjs` | failing until the card reads the run |
+| ui | `agents-service/scripts/test-uc-workflows-3-ui.mjs` | failing until the card shows the result of a run that ended after the reply |
 
 ## Non-vacuous check
 
 `2 the call carries the run id and the run's own status` and `8 the card says success once the run ends` fail when the
-call records a run still going as failed, or when the card draws only what the call recorded.
+call records a run still going as failed, or when the card draws only what the call recorded. `9 the opened card shows
+the result the run ended with` fails when the card has the run's state but not its output.
