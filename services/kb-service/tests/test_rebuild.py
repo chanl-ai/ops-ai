@@ -135,7 +135,10 @@ async def test_a_rebuild_longer_than_its_lease_never_overlaps_a_sync_and_is_not_
     """The lease was taken once for 15 minutes and never renewed: a 20-minute rebuild lost it, a sync ran beside it,
     the stale sweep ended it as stopped, and its release then cleared the lease the sync held. A rebuild seen finished
     must also have freed its source: the work after it (embedding the new pieces) is slowed here to show any gap."""
-    monkeypatch.setattr("ops_kb.service.LEASE", timedelta(seconds=0.3))
+    # The lease is renewed every third of it, so a renewal may come two thirds of it late before the lease lapses:
+    # a second here. At 0.3 s that was 0.2 s, less than a busy machine holds one database write back.
+    lease = timedelta(seconds=1.5)
+    monkeypatch.setattr("ops_kb.service.LEASE", lease)
     embed_now = KnowledgeService.embed_now
 
     async def slow_embed(self: KnowledgeService, tenant: str) -> int:
@@ -149,14 +152,18 @@ async def test_a_rebuild_longer_than_its_lease_never_overlaps_a_sync_and_is_not_
         src = await two_files(client)
         readings.release.clear()
         rebuild = data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"size": 300}}))["rebuild"]
-        for _ in range(4):
-            # Several leases' worth of time: the running rebuild keeps renewing its own.
-            await asyncio.sleep(0.3)
-            busy = await client.post(f"/v1/sources/{src['id']}/sync")
-            assert busy.status_code == 409 and busy.json()["error"]["code"] == "sync_running", busy.text
-            with isolation.tenant_wide("test: the stale-run sweep", tenant_id=tenant):
-                assert await store.end_stale_runs(tenant, reason="stopped") == 0
-        readings.release.set()
+        try:
+            for _ in range(3):
+                # Longer in all than one lease, so a lease never renewed has lapsed by the last round, and each round
+                # longer than the time between two renewals: the running rebuild keeps renewing its own.
+                await asyncio.sleep(lease.total_seconds() * 0.4)
+                # A sync let in beside the rebuild waits on the held readings: it fails here, it does not hang.
+                busy = await asyncio.wait_for(client.post(f"/v1/sources/{src['id']}/sync"), timeout=10)
+                assert busy.status_code == 409 and busy.json()["error"]["code"] == "sync_running", busy.text
+                with isolation.tenant_wide("test: the stale-run sweep", tenant_id=tenant):
+                    assert await store.end_stale_runs(tenant, reason="stopped") == 0
+        finally:
+            readings.release.set()
         run = await finished(client, rebuild["id"])
         assert run["status"] == "success", run
         assert (await client.post(f"/v1/sources/{src['id']}/sync")).status_code == 200
