@@ -49,29 +49,42 @@ export interface KbOption {
  */
 export function KbChips({ kbs, within, value, onChange, disabled, agentName, oneLine = false, picker = true }: { kbs: KbOption[]; within?: string[]; value: string[]; onChange: (ids: string[]) => void; disabled?: boolean; agentName?: string; oneLine?: boolean; /** False where the search list is already open beside the chips. */ picker?: boolean }) {
   const selected = value.map((id) => kbs.find((k) => k.id === id) ?? { id, name: id, color: 'slate' });
+  // A header too narrow for a chip and its remove button folds the chips into the Knowledge list, which then holds them.
+  const folds = oneLine && !disabled && picker && selected.length > 0;
+  const strip = React.useRef<HTMLDivElement>(null);
+  const [folded, setFolded] = React.useState(false);
+  const chips = selected.map((k) => (
+    <Badge key={k.id} variant="outline" className={cn('h-7 gap-1.5 rounded-full bg-background pr-0 pl-2 font-normal', oneLine && 'min-w-14 shrink')}>
+      <KbDot color={k.color} className="size-2 shrink-0" />
+      <span className="max-w-40 min-w-0 truncate">{k.name}</span>
+      {!disabled && (
+        <Button type="button" variant="ghost" size="icon" className="size-6 shrink-0 rounded-full" onClick={() => onChange(value.filter((v) => v !== k.id))} aria-label={`Remove ${k.name}`}>
+          <X className="size-3" />
+        </Button>
+      )}
+    </Badge>
+  ));
+  // The least room the bar leaves this control: one chip down to its dot and remove button, beside the Knowledge button.
+  const room = disabled ? 'min-w-0' : folds ? 'min-w-12 @xl/chat-bar:min-w-24 @min-[1000px]/chat-bar:min-w-41' : 'min-w-8 @min-[1000px]/chat-bar:min-w-30';
   return (
-    <div className={cn('flex items-center gap-1.5', oneLine ? cn('[&>button]:shrink-0', disabled ? 'min-w-0' : 'min-w-8 @min-[1000px]/chat-bar:min-w-30') : 'flex-wrap')}>
-      <div className={oneLine ? cn('flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&>*]:shrink-0', !selected.length && 'hidden') : 'contents'}>
-        {selected.map((k) => (
-          <Badge key={k.id} variant="outline" className="h-7 gap-1.5 rounded-full bg-background pr-0 pl-2 font-normal">
-            <KbDot color={k.color} className="size-2" />
-            <span className="max-w-40 truncate">{k.name}</span>
-            {!disabled && (
-              <Button type="button" variant="ghost" size="icon" className="size-6 rounded-full" onClick={() => onChange(value.filter((v) => v !== k.id))} aria-label={`Remove ${k.name}`}>
-                <X className="size-3" />
-              </Button>
-            )}
-          </Badge>
-        ))}
+    <div className={cn('flex items-center gap-1.5', oneLine ? cn('[&>button]:shrink-0', room) : 'flex-wrap')}>
+      <div ref={strip} className={oneLine ? cn('flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]', !selected.length && 'hidden', folds && '@max-xl/chat-bar:hidden') : 'contents'}>
+        {chips}
       </div>
       {!disabled && picker && (
-        <Popover>
+        <Popover onOpenChange={(open) => open && setFolded(folds && !strip.current?.offsetParent)}>
           <Tooltip>
             {/* The popover's trigger is the outer one, so the button's open state is the list's and not the tooltip's. */}
             <PopoverTrigger asChild>
               <TooltipTrigger asChild>
                 <Button variant="outline" size="sm" className="h-6 gap-1 rounded-full px-2 text-xs" aria-label={value.length ? 'Knowledge' : 'Add knowledge'}>
-                  {value.length ? <Plus className="size-3" /> : <Database className="size-3" />}
+                  {value.length ? <Plus className={cn('size-3', folds && '@max-xl/chat-bar:hidden')} /> : <Database className="size-3" />}
+                  {folds && (
+                    <span className="flex items-center gap-1 tabular-nums @xl/chat-bar:hidden">
+                      <Database className="size-3" />
+                      {selected.length}
+                    </span>
+                  )}
                   <span className={cn(oneLine && 'sr-only @min-[1000px]/chat-bar:not-sr-only')}>{value.length ? 'Knowledge' : 'Add knowledge'}</span>
                 </Button>
               </TooltipTrigger>
@@ -80,6 +93,7 @@ export function KbChips({ kbs, within, value, onChange, disabled, agentName, one
           </Tooltip>
           <PopoverContent align="start" className="w-72 p-0">
             <div className="border-b px-3 py-2 text-xs font-medium">{within && agentName ? `${agentName} can answer from` : 'Answer from these knowledge bases'}</div>
+            {folded && selected.length > 0 && <div className="flex flex-wrap gap-1.5 border-b p-2">{chips}</div>}
             <KbMenu within={within} agentName={agentName} value={value} onChange={onChange} />
           </PopoverContent>
         </Popover>

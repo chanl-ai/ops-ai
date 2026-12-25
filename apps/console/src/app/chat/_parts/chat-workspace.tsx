@@ -26,6 +26,7 @@ import { DetailSheet } from '@/components/shared/detail-sheet';
 import { DeleteDialog } from '@/components/shared/delete-dialog';
 import { DialogShell } from '@/components/shared/dialog-shell';
 import { EmptyState } from '@/components/shared/empty-state';
+import { FullTitle } from '@/components/shared/full-title';
 import { QueryError } from '@/components/shared/query-states';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -420,18 +421,22 @@ function ThreadView({
             aria-label="Chat title"
           />
         ) : t ? (
-          <button
-            type="button"
-            disabled={!owner}
-            title={owner ? `${t.title} (select to rename)` : t.title}
-            className="min-h-7 max-w-md min-w-12 truncate rounded px-1 text-left text-sm font-semibold enabled:hover:bg-accent"
-            onClick={() => {
-              setTitleDraft(t.title);
-              setEditingTitle(true);
-            }}
-          >
-            {t.title}
-          </button>
+          // The title takes only the room the rest of the bar leaves, so it is cut before a knowledge base's name is.
+          <div className="flex max-w-max min-w-12 flex-1">
+            <FullTitle
+              text={t.title}
+              className="max-w-md"
+              textClass="min-h-7 px-1 text-sm font-semibold"
+              onSelect={
+                owner
+                  ? () => {
+                      setTitleDraft(t.title);
+                      setEditingTitle(true);
+                    }
+                  : undefined
+              }
+            />
+          </div>
         ) : query.isError ? (
           <span className="truncate px-1 text-sm font-semibold">Chat</span>
         ) : (
