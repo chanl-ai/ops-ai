@@ -46,7 +46,7 @@ class RevisionRow(Out):
     run_id: str | None
     thread_id: str | None
     author: str
-    author_kind: Literal["person", "api_key"]
+    author_kind: Literal["person"]
     title: str
     section_key: str | None
     type_id: str | None
@@ -85,6 +85,17 @@ class WrittenStore(Store):
         )
         async with self.tx() as c:
             return await rows(c, q, Writer)
+
+    async def holds(self, file_id: str, key: str) -> bool:
+        """Whether a version of the file is stored under `key`. The file's row is taken first, so an append whose
+        commit is still in flight is waited for."""
+        tenant = isolation.tenant()
+        f, v = files, file_versions
+        held = sa.select(f.c.id).where(f.c.tenant_id == tenant, f.c.id == file_id, team_visible(f))
+        q = sa.select(v.c.version).where(v.c.tenant_id == tenant, v.c.file_id == file_id, v.c.storage_key == key)
+        async with self.tx() as c:
+            await c.execute(locked(held, f))
+            return (await c.execute(q)).first() is not None
 
     async def create(
         self, new: NewUpload, version: NewVersion, revision: RevisionRow, *, claim: UploadClaim | None = None

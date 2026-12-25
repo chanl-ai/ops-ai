@@ -3,9 +3,8 @@
 """Written documents: a document made of sections, stored as one Markdown file that gets a new version on every
 section write. Sections are ranges of that text, so holds, deletes and downloads cover them as they do any file.
 
-A signed-in person or an API key writes one with their own grants, and reading one needs files.view.
-Text is made safe where it is stored, so every
-reader of the bytes (the pane, a download, a PDF) gets the same inert text."""
+Only a signed-in person writes one; an API key and a service token are refused. Reading one needs files.view. Text is
+made safe where it is stored, so every reader of the bytes (the pane, a download, a PDF) gets the same inert text."""
 
 from __future__ import annotations
 
@@ -14,7 +13,7 @@ import hashlib
 import re
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
-from typing import Literal, cast
+from typing import cast
 
 from pydantic import JsonValue
 
@@ -42,8 +41,11 @@ from ops_files.service import (
 from ops_files.store import FileRow, NewUpload, NewVersion, RevisionRow, UploadClaim, WrittenStore
 from ops_files.tenant_files import LEVELS, WRITTEN_PURPOSE, IdempotencyConflictError, TenantFiles, Who
 from ops_service_kit.errors import Conflict, Forbidden
+from ops_service_kit.logging import get_logger
 from ops_storage.base import ObjectNotFoundError, StreamingObjectStore
 from ops_store import isolation
+
+log = get_logger(__name__)
 
 MIME = "text/markdown"
 # Writers that keep committing between a compose and its commit; a turn's own writes arrive one after another.
@@ -125,7 +127,7 @@ class WrittenDocuments:
         self._rows = WrittenStore(files.engine)
 
     async def start(self, who: Who, body: WrittenIn, *, idempotency_key: str | None = None) -> WrittenDocument:
-        kind = self._may_write(who)
+        self._may_write(who)
         claim: UploadClaim | None = None
         if idempotency_key is not None:
             claim = self._files.claim_for(who, idempotency_key, body)
@@ -162,7 +164,7 @@ class WrittenDocuments:
             run_id=body.run_id,
             thread_id=body.thread_id,
             author=who.actor,
-            author_kind=kind,
+            author_kind="person",
             title=title,
             section_key=None,
             type_id=body.type_id,
@@ -174,7 +176,7 @@ class WrittenDocuments:
         try:
             winner = await self._rows.create(new, self._version(1, data, key, who), revision, claim=claim)
         except BaseException:
-            await asyncio.to_thread(store.delete, key)
+            await self._discard(store, file_id, key)
             raise
         if winner is not None and claim is not None:
             # A concurrent start with the same key committed first; nothing of this one was written.
@@ -206,18 +208,7 @@ class WrittenDocuments:
     async def write_section(self, who: Who, file_id: str, key: str, body: WrittenSectionWrite) -> WrittenDocument:
         """One section's new text as the next revision. The same text and sources again store nothing."""
         for _ in range(_ATTEMPTS):
-            # The newest revision is read before the file's row, so the sensitivity raised from the row is never
-            # older than the revision this write follows.
-            newest = await self._rows.revision(file_id)
-            row = await self._written(who, file_id)
-            kind = self._may_write(who)
-            if newest is None:
-                raise FileMissingError(file_id)
-            store, _proxy = await self._files.placement(row)
-            sections = await self._sections(store, row, newest)
-            target = next((s for s in sections if s.key == key), None)
-            if target is None:
-                raise FileMissingError(f"{file_id} section {key}")
+            newest, row, store, sections, target = await self._latest(who, file_id, key)
             text = safe_text(body.text)
             sources = [s.model_dump(mode="json", by_alias=True, exclude_none=True) for s in body.sources]
             if (text, sources) == (target.text, target.sources):
@@ -246,7 +237,7 @@ class WrittenDocuments:
                     "turn_id": body.turn_id,
                     "run_id": body.run_id,
                     "author": who.actor,
-                    "author_kind": kind,
+                    "author_kind": "person",
                     "section_key": key,
                     "sections": ranges,
                     "sources": {s.key: s.sources for s in sections if s.sources},
@@ -257,14 +248,49 @@ class WrittenDocuments:
                 version = self._version(number, data, stored, who)
                 committed = await self._rows.append(version, revision, sensitivity=sensitivity)
             except BaseException:
-                await asyncio.to_thread(store.delete, stored)
+                await self._discard(store, file_id, stored)
                 raise
             if committed:
                 await self._keep(who, store, file_id, stored)
                 return self._document(revision, sections)
             # Another writer committed first: these bytes are no version's. Compose again from theirs.
             await asyncio.to_thread(store.delete, stored)
-        raise Conflict("This document is being written by others. Read it again.", code="stale_revision")
+        newest, _, _, sections, target = await self._latest(who, file_id, key)
+        raise self._stale(newest, sections, target)
+
+    async def _latest(
+        self, who: Who, file_id: str, key: str
+    ) -> tuple[RevisionRow, FileRow, StreamingObjectStore, list[_Section], _Section]:
+        """The document as a write of section `key` finds it, refused when this caller may not write it."""
+        # The newest revision is read before the file's row, so the sensitivity raised from the row is never older
+        # than the revision a write follows.
+        newest = await self._rows.revision(file_id)
+        row = await self._written(who, file_id)
+        self._may_write(who)
+        if newest is None:
+            raise FileMissingError(file_id)
+        store, _proxy = await self._files.placement(row)
+        sections = await self._sections(store, row, newest)
+        target = next((s for s in sections if s.key == key), None)
+        if target is None:
+            raise FileMissingError(f"{file_id} section {key}")
+        return newest, row, store, sections, target
+
+    async def _discard(self, store: StreamingObjectStore, file_id: str, key: str) -> None:
+        """Deletes the text of a revision whose commit raised. It is kept when a version row holds `key` (the commit
+        went through and its reply was lost) or when that cannot be looked up: a stray object is the lesser harm
+        than a revision with no text. Shielded, so a cancelled request follows the same rule."""
+
+        async def unless_held() -> None:
+            try:
+                held = await self._rows.holds(file_id, key)
+            except Exception:
+                log.exception("files.written_object_kept", file_id=file_id)
+                return
+            if not held:
+                await asyncio.to_thread(store.delete, key)
+
+        await asyncio.shield(unless_held())
 
     async def _written(self, who: Who, file_id: str) -> FileRow:
         row = await self._files.owned(who, file_id)
@@ -273,14 +299,13 @@ class WrittenDocuments:
         return row
 
     @staticmethod
-    def _may_write(who: Who) -> Literal["person", "api_key"]:
-        """A person or an API key that may read and create the team's files, and which of the two it is. A service
+    def _may_write(who: Who) -> None:
+        """A signed-in person who may read and create the team's files. An API key holds neither cell, and a service
         with nobody behind it writes none."""
         if who.person is None:
-            raise InvalidUploadError("A written document is written by a signed-in person or an API key.")
+            raise InvalidUploadError("A written document is written by a signed-in person.")
         can(who.person, "files", "view", team=who.team, what="files")
         can(who.person, "files", "create", team=who.team, what="files")
-        return "api_key" if who.person.kind == "api_key" else "person"
 
     async def _sensitivity(self, who: Who, row: FileRow, sources: Sequence[WrittenSourceIn]) -> str:
         """The file's level raised to its sources': every file a source names, whatever its kind, looked up here as

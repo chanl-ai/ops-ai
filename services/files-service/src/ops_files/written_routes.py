@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 chanl-ai
 """/v1/files/written: a document written section by section. None of these routes takes a service token, so a call
-with no person or API key behind it is refused (`who`)."""
+with no signed-in person behind it is refused (`who`)."""
 
 from __future__ import annotations
 

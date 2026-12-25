@@ -78,7 +78,7 @@ sources and the turn and run that wrote it. It is made only through these routes
 | Rule | Detail |
 |---|---|
 | Two numbers | `revision` moves on every stored write; `version` is the one people see, one for all the writes of a turn. A write with no `turnId` is a person typing and is a version of its own |
-| Who | Reading asks `files.view`, by every by-id route too. Writing needs `files.view` and `files.create`, held by a signed-in person or granted to an API key; each revision records which (`author_kind`). Service tokens are refused |
+| Who | Reading asks `files.view`, by every by-id route too. Writing needs a signed-in person with `files.view` and `files.create`; an API key and a service token are refused |
 | Safe text | Raw HTML is escaped where it is stored (`<` and `>` become entities; a quote's `>` markers stay, and escaped text shows literally inside code). A link whose destination does not start with `http:`, `https:` or `mailto:`, and any image, is refused (400) with the refused text in the message, not rewritten. `[word]: text` at the start of a line is a link definition and is refused, so write `\[word]:`. Footnotes are refused for the same reason |
 | Sensitivity | Starts `confidential` and only rises: the level of every file a source names (`fileId`, whatever the source's kind; one the writer may not read is 404), and `restricted` for a knowledge source |
 | Two writers | The revision is inserted only when the one before is still the newest, in the transaction that holds the file's row; the other writer composes again or gets 409 |
