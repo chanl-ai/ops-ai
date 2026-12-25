@@ -1,0 +1,1 @@
+{"date":"2026-12-25","title":"Folding sections on web pages keep their structure","description":"Headings, lists and tables inside folding sections, captioned groups and custom elements are read as such. Sync HTML documents once to read them again.","tag":"fix"}

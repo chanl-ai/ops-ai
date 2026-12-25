@@ -56,6 +56,8 @@ _TOKEN_SPLIT = re.compile(r"[\s\-_]+")
 _HEADINGS = {"h1": 1, "h2": 2, "h3": 3, "h4": 4, "h5": 5, "h6": 6}
 _BLOCK_TEXT = {"p", "li", "pre", "blockquote", "dt", "dd", "figcaption", "address"}
 _LISTS = ("ul", "ol")
+# What gives an element a shape of its own, so it is walked and not read as one run of words.
+_STRUCTURE = [*_HEADINGS, *_LISTS, "p", "table", "dl", "pre", "blockquote"]
 # What a sub-item's line starts with for each list it is inside.
 _INDENT = "  "
 _SECTION_TEXT = ["p", "li", "dd", "td", "pre", "blockquote"]
@@ -339,6 +341,11 @@ def _walk(node: Tag, builder: DocumentBuilder, keep_tables: bool, *, mark: bool 
             "dl", "div", "section", "article", "main", "header", "body", "figure",
             *_FURNITURE_TAGS,
         ):  # fmt: skip
+            flush()
+            _walk(child, builder, keep_tables, mark=mark)
+        elif child.find(_STRUCTURE) is not None:
+            # Any other element that holds headings, paragraphs, lists or tables (a folding section, a captioned
+            # group, a site's own element) is walked, so they keep their shape; its caption stays a line of text.
             flush()
             _walk(child, builder, keep_tables, mark=mark)
         else:
