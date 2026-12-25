@@ -57,7 +57,7 @@ earlier step, or you can write it under **All settings**.
 
 A value of the wrong kind, such as words where a number goes, is reported under its input. A saved value the action has
 no input for says so: remove it, or the step is refused. If the inputs cannot be listed, a line says why and you name
-the values yourself.
+the values yourself; if the action takes no inputs, the line says so and there is nothing to fill.
 
 ## Choose a step from a list
 
