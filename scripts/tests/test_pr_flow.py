@@ -1246,6 +1246,14 @@ def test_a_failed_job_whose_log_gh_cannot_read_is_named_from_its_annotation(monk
     assert pr_flow.failures("77") == [("checks", INFRA_LINE)]
 
 
+def test_a_job_that_only_sums_up_the_others_is_not_named_as_a_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    jobs = [
+        {"name": name, "conclusion": "failure", "databaseId": n} for n, name in enumerate(["checks", "verify", "ci-ok"])
+    ]
+    monkeypatch.setattr(pr_flow, "gh", lambda *a, **k: json.dumps({"jobs": jobs}))
+    assert pr_flow.red_jobs("77") == [("checks", 0)]
+
+
 @pytest.mark.parametrize(
     ("earlier", "paused"),
     [({"70": ["checks"]}, True), ({"70": ["console"]}, False), ({"70": []}, False)],
