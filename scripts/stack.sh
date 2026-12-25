@@ -89,6 +89,9 @@ RUN_ABS=$(cd "$RUN_DIR" && pwd)
 # the one process its sandbox would share memory with every other service's. It stays a process of its own.
 MONO_SERVICES=(models platform agents tools files documents kb worker)
 MONO=${OPS_STACK_MONO:-$([[ -f "$RUN_DIR/mono.pid" ]] && echo 1 || echo 0)}
+# The one process starts at its first service, models, and its tools-service trusts the certificate that is there then:
+# the fake bank goes first, and `up` waits for it as it does before tools-service of its own.
+if [[ "$MONO" == 1 && "${OPS_INFRA:-}" != external ]]; then UP_SERVICES=(fakeai fakebank models "${SERVICES[@]}" worker); fi
 MONO_DIR=$RUN_ABS/mono
 # The worker inside the one process starts once this file exists (`start worker`), as its own process starts last.
 MONO_GO=$MONO_DIR/worker.go
