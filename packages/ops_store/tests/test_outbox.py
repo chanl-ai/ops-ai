@@ -1,7 +1,8 @@
 """The service event outbox, by failure mode: an event written in a transaction that rolls back is sent
 anyway; one the receiver refuses while it is down is dropped instead of retried; a failing event holds back the ones
 behind it; an event is sent again after it was delivered; two relays deliver the same event at once; an event that
-always fails is retried forever; a send holds the event's row lock while it waits on the receiver."""
+always fails is retried forever; a send holds the event's row lock while it waits on the receiver; a test that hands
+off its own event leaves it unsent behind the events other tests wrote into the same outbox."""
 
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_service_kit.settings import Settings
+from ops_store import testing as store_testing
 from ops_store.outbox import MAX_ATTEMPTS, Relay, add, outbox_table, relay
 
 
@@ -50,10 +52,12 @@ async def setup() -> AsyncIterator[tuple[AsyncEngine, sa.Table]]:
     await engine.dispose()
 
 
-async def emit(engine: AsyncEngine, table: sa.Table, key: str, *, now: float = 0.0, commit: bool = True) -> None:
+async def emit(
+    engine: AsyncEngine, table: sa.Table, key: str, *, now: float = 0.0, commit: bool = True, tenant: str = "acme"
+) -> None:
     async with engine.connect() as c:
         tx = await c.begin()
-        await add(c, table, tenant_id="acme", team_id="team_ops", name="file.deleted", key=key, payload={}, now=now)
+        await add(c, table, tenant_id=tenant, team_id="team_ops", name="file.deleted", key=key, payload={}, now=now)
         await (tx.commit() if commit else tx.rollback())
 
 
@@ -291,3 +295,65 @@ async def test_a_send_holds_no_lock_on_its_event_while_the_receiver_answers(
 
     assert await Relay(engine, table, slow).once() == 1
     assert locked == [False], "the send ran while its row was locked"
+
+
+async def test_send_all_delivers_an_event_written_behind_more_older_events_than_one_pass_takes(
+    setup: tuple[AsyncEngine, sa.Table],
+) -> None:
+    """One outbox holds every tenant's events, and a pass takes only the oldest batch of them: an event behind more
+    unsent events than that is not in the pass, whoever wrote the older ones."""
+    engine, table = setup
+    receiver = Receiver()
+    receiver.up = True
+    relay = Relay(engine, table, receiver, clock=lambda: 100.0)
+    for n in range(45):
+        await emit(engine, table, f"theirs{n}", now=1.0 + n / 100, tenant="globex")
+    await emit(engine, table, "ours", now=50.0)
+    assert await relay.once() == relay.batch == 20
+    assert "ours" not in [e["body"]["key"] for e in receiver.got], "one pass reached past the oldest batch"
+    assert len(await unsent(engine, table)) == 26, "ours waits behind 25 older events of another tenant"
+
+    assert await store_testing.send_all(relay) == 26
+    keys = [e["body"]["key"] for e in receiver.got]
+    assert "ours" in keys and len(keys) == len(set(keys)) == 46, keys
+    assert await unsent(engine, table) == []
+
+
+async def test_send_all_delivers_the_event_behind_a_whole_batch_that_fails_and_tries_each_failure_once(
+    setup: tuple[AsyncEngine, sa.Table],
+) -> None:
+    """A pass that delivered nothing says nothing about the events behind it: the oldest batch can all belong to a
+    tenant whose receiver refuses them."""
+    engine, table = setup
+    got: list[str] = []
+
+    async def send(event: dict[str, Any]) -> None:
+        if event["tenantId"] == "globex":
+            raise ConnectionError("globex's receiver is down")
+        got.append(event["body"]["key"])
+
+    relay = Relay(engine, table, send, clock=lambda: 100.0)
+    for n in range(relay.batch):
+        await emit(engine, table, f"theirs{n}", now=1.0 + n / 100, tenant="globex")
+    await emit(engine, table, "ours", now=50.0)
+
+    assert await store_testing.send_all(relay) == 1
+    assert got == ["ours"], got
+    async with engine.connect() as c:
+        failed = (await c.execute(sa.select(table).where(table.c.tenant_id == "globex"))).mappings().all()
+    assert len(failed) == relay.batch
+    assert {(r["attempts"], r["sent_at"]) for r in failed} == {(1, None)}, "a failed event was tried again at once"
+
+
+async def test_send_all_leaves_a_later_pass_taking_one_batch(setup: tuple[AsyncEngine, sa.Table]) -> None:
+    engine, table = setup
+    receiver = Receiver()
+    receiver.up = True
+    relay = Relay(engine, table, receiver, batch=10, clock=lambda: 100.0)
+    for n in range(30):
+        await emit(engine, table, f"first{n}")
+    assert await store_testing.send_all(relay) == 30
+    for n in range(15):
+        await emit(engine, table, f"later{n}")
+    assert await relay.once() == 10, "a pass after send_all took more than the relay's batch"
+    assert len(await unsent(engine, table)) == 5

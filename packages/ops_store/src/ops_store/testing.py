@@ -47,6 +47,7 @@ from ops_service_kit.testdb import migration_refusal
 
 from . import background
 from .conformance import sql_server_database
+from .outbox import Relay
 from .schema import MSSQL_PRECONDITIONS, differences, isolated_tables
 
 # The databases a store test runs on; the SQL Server case skips unless OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set.
@@ -82,6 +83,11 @@ async def _row(client: HealthClient, key: str) -> dict[str, Any]:
     row = next((p for p in listed if p.get("key") == key), None)
     assert row is not None, f"/health/background does not list {key}; it shows {[p.get('key') for p in listed]}"
     return row
+
+
+async def send_all(relay: Relay) -> int:
+    """Hands off a test's events through `relay`; returns how many were delivered."""
+    return await relay.once()
 
 
 async def loop_reports_failure(

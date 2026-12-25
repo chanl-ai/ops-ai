@@ -58,6 +58,11 @@ def files_relay(engine: AsyncEngine, agents: Agents) -> Relay:
     )
 
 
+async def hand_off(engine: AsyncEngine, agents: Agents) -> None:
+    """The relay's delivery of the outbox to agents-service, as a test waits for it."""
+    await files_relay(engine, agents).once()
+
+
 class Agents:
     """agents-service's POST /v1/events, answering the run a read request's event started."""
 
@@ -82,7 +87,7 @@ async def test_a_read_request_is_one_request_per_key_and_names_its_run_once_deli
         first = _data(posted)
         again = _data(await c.post(f"/v1/files/{fid}/read-requests", json=ask, headers=key))
         agents = Agents()
-        await files_relay(engine, agents).once()
+        await hand_off(engine, agents)
         followed = _data(await c.get(f"/v1/files/{fid}/read-requests/{first['key']}", headers=OPS))
     async with client(role="chat_user") as chatter:
         refused = await chatter.post(f"/v1/files/{fid}/read-requests", json=ask, headers=OPS)
@@ -105,7 +110,7 @@ async def test_a_read_request_with_no_type_asks_for_detect_and_a_read_with_no_ty
         fid = _data(await c.post(f"/v1/files/uploads/{ticket['fileId']}/complete", headers=OPS))["file"]["id"]
         posted = await c.post(f"/v1/files/{fid}/read-requests", json={}, headers={**OPS, "Idempotency-Key": "d1"})
         agents = Agents()
-        await files_relay(engine, agents).once()
+        await hand_off(engine, agents)
         unread = {"path": "model", "fieldsToCheck": 0, "extractionId": "ext_9", "readAt": "2026-10-19T12:00:00Z"}
         saved = await c.put(f"/v1/files/{fid}/data", json=unread, headers=OPS)
     assert posted.status_code == 202 and _data(posted)["documentTypeId"] is None, posted.text
