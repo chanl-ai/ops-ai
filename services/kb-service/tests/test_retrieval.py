@@ -78,6 +78,22 @@ async def test_a_knowledge_base_that_never_indexed_says_so(client: httpx.AsyncCl
     assert r.status_code == 409 and r.json()["error"]["code"] == "not_indexed", r.text
 
 
+async def test_a_base_given_an_indexed_source_is_indexed_and_answers_at_once(client: httpx.AsyncClient) -> None:
+    first = await indexed_kb(client)
+    src = data(await client.get(f"/v1/knowledge-bases/{first['id']}"))["attached"][0]["sourceId"]
+    body = {"name": "Rates desk", "owner": "maya@harborpine.example"}
+    desk = data(await client.post("/v1/knowledge-bases", json=body), 201)
+    data(await client.post(f"/v1/knowledge-bases/{desk['id']}/sources", json={"sourceIds": [src]}))
+    question = "five-year fixed mortgage rate for insured borrowers"
+    search = {"kbIds": [desk["id"]], "question": question}
+    found = data(await client.post("/v1/knowledge-bases/search", json=search))["passages"]
+    asked = await client.post(f"/v1/knowledge-bases/{desk['id']}/query", json={"question": question})
+    detail = data(await client.get(f"/v1/knowledge-bases/{desk['id']}"))
+    row = next(r for r in data(await client.get("/v1/knowledge-bases"))["data"] if r["id"] == desk["id"])
+    seen = ([p["title"] for p in found][:1], asked.status_code, detail["health"], row["health"])
+    assert seen == (["Rate Sheet"], 200, "healthy", "healthy"), (seen, asked.text)
+
+
 async def test_agents_search_stays_in_the_tokens_tenant(client: httpx.AsyncClient, tenant: str) -> None:
     kb = await indexed_kb(client)
     question = {"kbIds": [kb["id"]], "question": "five-year fixed mortgage rate for insured borrowers"}
