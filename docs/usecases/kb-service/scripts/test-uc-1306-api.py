@@ -7,6 +7,9 @@ what its message and the Documents tab then read. The website and app steps need
 from __future__ import annotations
 
 import io
+import json
+import os
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -40,6 +43,15 @@ def settled(k: Any, base: str, count: int) -> list[dict[str, Any]]:
 
 def by_status(rows: list[dict[str, Any]], status: str) -> list[str]:
     return sorted(d["path"] for d in rows if d["status"] == status)
+
+
+def displayed_sample(root: str, source: str) -> dict[str, str]:
+    """The address and request a push source's page shows, from the console's code (lib/push-request.ts), for a
+    console given the knowledge service's root address."""
+    lib = Path(__file__).resolve().parents[4] / "apps" / "console" / "src" / "lib" / "push-request.ts"
+    code = f"import {{ knowledgeAddress, pushSample }} from {json.dumps(str(lib))}; console.log(JSON.stringify(pushSample(knowledgeAddress({json.dumps(root)}, undefined), {json.dumps(source)})));"
+    out = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, timeout=60, check=True)
+    return json.loads(out.stdout)
 
 
 def saved(doc: Any) -> bytes:
@@ -168,10 +180,16 @@ def main() -> None:
         push = data(k.post("/v1/sources", json={"type": "push", "name": f"Rates feed {RUN}", "kbIds": [base]}))
         runs = data(k.get(f"/v1/sources/{push['id']}/runs"))["data"]
         check("11a a new push source waits for items: no run, no items", (runs, push.get("itemsIndexed", 0)) == ([], 0), {"runs": runs, "items": push.get("itemsIndexed")})
-        item = {"name": "rates-2027", "title": "Rates 2027", "text": "The savings rate is 3.1 percent."}
-        sent = k.post(f"/v1/sources/{push['id']}/items", json=item)
+        # The request the source page displays, built by the console's own code from the service's root address as
+        # the console is given it, then run as a person would paste it.
+        shown = displayed_sample(str(k.base_url).rstrip("/"), push["id"])
+        # This layer's services sign people in by the development header and hold no API keys, so the one line that
+        # carries the key is left out; the address, the team header and the body are sent as displayed.
+        key_line = '  -H "Authorization: Bearer $OPS_API_KEY" \\\n'
+        pasted = shown["curl"].replace(key_line, "")
+        ran = subprocess.run(["bash", "-c", pasted + " -s -o /dev/null -w '%{http_code}'"], env={**os.environ, "OPS_TEAM": "team_ops"}, capture_output=True, text=True, timeout=120, check=False)
         rows = settled(k, base, 6)
-        check("11b the sample request makes one document", sent.status_code in (200, 202) and [d["title"] for d in rows].count("Rates 2027") == 1, sent.text[:200])
+        check("11b the sample request as displayed, pasted and run, makes one document", key_line in shown["curl"] and ran.stdout.strip() in ("200", "201", "202") and [d["title"] for d in rows].count("Rates 2027") == 1, {"address": shown["address"], "status": ran.stdout, "stderr": ran.stderr[:200]})
 
         # 7 Connect an app's last row: Pushed by API is a kind this person may create, and no built-in kind asks for a
         # sign-in. The apps above it come from tools-service, which this layer does not start.
