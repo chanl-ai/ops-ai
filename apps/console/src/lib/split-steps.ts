@@ -5,6 +5,9 @@ type BaseSteps = BaseSourceDefaults['strategies'];
 /** The steps a base starts a new source with when it holds none of its own: kb-service's default for a file source. */
 export const DEFAULT_SOURCE_STEPS: BaseSteps = ['structure', 'context_headers', 'table_rows'];
 
+/** The passage sizes a base holds until someone changes them (kb-service's `sourceDefaults`). */
+export const DEFAULT_SPLIT_SIZES = { size: 400, overlap: 40, childSize: 120 };
+
 /** The step controls of a base's Passages settings: the Split select and the switches under it. */
 export interface SplitFields {
   split: 'structure' | 'fixed';

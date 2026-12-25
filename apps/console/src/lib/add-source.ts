@@ -1,5 +1,6 @@
+import { DEFAULT_SOURCE_STEPS, DEFAULT_SPLIT_SIZES } from './split-steps.ts';
 import type { IngestStrategy } from './types/knowledge-ingest';
-import type { Schedule, SourceInput, SourceKindOption } from './types/knowledge';
+import type { BaseSourceDefaults, Schedule, SourceInput, SourceKindOption } from './types/knowledge';
 
 /** The two steps that call a model at each sync: likely questions (`faq`) and FAQ drafts (`faq_pairs`). */
 export interface AiSwitches {
@@ -33,15 +34,26 @@ export function firstSyncCalls(units: number, ai: AiSwitches): { low: number; hi
   return { low: units * PIECES_LOW * steps, high: units * PIECES_HIGH * steps };
 }
 
+/**
+ * How a new source of the base splits: what the base sets apart from the defaults, else the kind's own. It is
+ * kb-service's rule for the sizes of a new source of a base; the steps are sent with the create, so they follow it here.
+ */
+export function splitFor(kind: SourceKindOption, base?: BaseSourceDefaults) {
+  const own = kind.defaults.ingest;
+  const chosen = !!base && base.strategies.join() !== DEFAULT_SOURCE_STEPS.join();
+  const sized = (k: keyof typeof DEFAULT_SPLIT_SIZES) => (base && base[k] !== DEFAULT_SPLIT_SIZES[k] ? base[k] : own[k]);
+  return { strategies: chosen ? (base.strategies as IngestStrategy[]) : own.strategies, size: sized('size'), overlap: sized('overlap') };
+}
+
 /** What Add source sends to `POST /v1/sources` (the caller adds `kbIds` and `sync`): the kind, its values, schedule and steps. */
-export function createInput(p: { kind: SourceKindOption; name: string; values: Record<string, unknown>; schedule: Schedule; ai: AiSwitches; fileIds: string[] }): SourceInput {
+export function createInput(p: { kind: SourceKindOption; name: string; values: Record<string, unknown>; schedule: Schedule; ai: AiSwitches; fileIds: string[]; base?: BaseSourceDefaults }): SourceInput {
   const tool = p.kind.type === 'tool';
   return {
     type: p.kind.type,
     name: p.name.trim(),
     config: tool ? { plugin: p.kind.plugin, source: p.kind.source, values: p.values } : {},
     schedule: p.schedule,
-    ingest: { strategies: strategiesWith(p.kind.defaults.ingest.strategies, p.ai) },
+    ingest: { strategies: strategiesWith(splitFor(p.kind, p.base).strategies, p.ai) },
     ...(tool ? {} : { fileIds: p.fileIds }),
   };
 }

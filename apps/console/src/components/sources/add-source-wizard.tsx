@@ -28,10 +28,11 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useApproveAiSteps, useCreateSource, usePutSourceItem, useSourceKinds } from '@/hooks/knowledge-queries';
 import { useSetTeamApp } from '@/hooks/systems-queries';
-import { type AiSwitches, aiDefaults, appKinds, appNotReady, createInput, firstSyncCalls, kindsToConnect, kindUnavailable, PIECES_HIGH, PIECES_LOW, sitePreset } from '@/lib/add-source';
+import { type AiSwitches, aiDefaults, appKinds, appNotReady, createInput, firstSyncCalls, kindsToConnect, kindUnavailable, PIECES_HIGH, PIECES_LOW, sitePreset, splitFor } from '@/lib/add-source';
 import { appPageHref } from '@/lib/app-links';
 import { count, plural } from '@/lib/format';
-import type { Schedule, Source, SourceKindOption } from '@/lib/types/knowledge';
+import { splitFieldsOf } from '@/lib/split-steps';
+import type { BaseSourceDefaults, Schedule, Source, SourceKindOption } from '@/lib/types/knowledge';
 import { cn } from '@/lib/utils';
 import { slugify } from '@/lib/validation/names';
 
@@ -67,7 +68,7 @@ export function AddSourceWizard({
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  kb: { id: string; name: string };
+  kb: { id: string; name: string; sourceDefaults?: BaseSourceDefaults };
   onCreated: (source: Source, approval: AiApproval) => void;
   /** `site` (the website kind) and `push` open on step 2 with the kind chosen; `apps` lists only the apps' kinds. */
   initialKind?: 'site' | 'push' | 'apps';
@@ -172,7 +173,7 @@ export function AddSourceWizard({
     if (!kind) return;
     setError(undefined);
     try {
-      const s = await create.mutateAsync({ input: createInput({ kind, name, values, schedule, ai, fileIds }), sync: !written, kbIds: [kb.id] });
+      const s = await create.mutateAsync({ input: createInput({ kind, name, values, schedule, ai, fileIds, base: kb.sourceDefaults }), sync: !written, kbIds: [kb.id] });
       if (kind.type === 'text') await putItem.mutateAsync({ id: s.id, input: { name: `${slug(page.title)}.md`, title: page.title.trim(), text: page.text } });
       let approval: AiApproval = { state: 'none' };
       if (ai.questions || ai.drafts) {
@@ -415,7 +416,7 @@ export function AddSourceWizard({
                     'Cleaning',
                     [kind.defaults.cleaning.furniture && 'page furniture', kind.defaults.cleaning.mainContent && 'main content only', kind.defaults.cleaning.siteRepeats && 'lines repeated across the site'].filter(Boolean).join(', ') || 'Nothing removed',
                   ],
-                  ['Splitting', `${PRESET_LABEL[kind.defaults.ingest.preset] ?? kind.defaults.ingest.preset} · ${count(kind.defaults.ingest.size)}-token passages, overlap ${count(kind.defaults.ingest.overlap)}`],
+                  ['Splitting', splitLine(kind, kb.sourceDefaults)],
                   ['Rules', kind.defaults.rules.length ? plural(kind.defaults.rules.length, 'rule') : 'None'],
                   ['Metadata', kind.defaults.metadataMapping.length ? kind.defaults.metadataMapping.map((m) => m.key).join(', ') : 'None mapped'],
                 ]}
@@ -441,6 +442,15 @@ export function AddSourceWizard({
       </AlertDialog>
     </>
   );
+}
+
+/** The Review's Splitting line: how this source will split, with the base's own choices applied. */
+function splitLine(kind: SourceKindOption, base?: BaseSourceDefaults) {
+  const split = splitFor(kind, base);
+  const f = splitFieldsOf(split.strategies);
+  const by = f.split === 'fixed' ? 'Fixed size' : (PRESET_LABEL[kind.defaults.ingest.preset] ?? kind.defaults.ingest.preset);
+  const extras = [f.tableRows && 'table rows', f.parentChild && 'parent and child', f.clean && 'cleaned'].filter(Boolean);
+  return [`${by} · ${count(split.size)}-token passages, overlap ${count(split.overlap)}`, ...extras].join(', ');
 }
 
 function EditLink({ onClick }: { onClick: () => void }) {

@@ -25,7 +25,7 @@ import { heldPersonOptions } from '@/hooks/options-queries';
 import { embeddingRefusal } from '@/lib/embedding-refusal';
 import { count } from '@/lib/format';
 import { GIVES_BACK, TABLE_ROWS } from '@/lib/knowledge-words';
-import { DEFAULT_SOURCE_STEPS, splitFieldsOf, stepsOfSplitFields } from '@/lib/split-steps';
+import { DEFAULT_SOURCE_STEPS, DEFAULT_SPLIT_SIZES, splitFieldsOf, stepsOfSplitFields } from '@/lib/split-steps';
 import type { KnowledgeBaseDetail, KnowledgeBasePatch, BaseSourceDefaults } from '@/lib/types/knowledge';
 
 const MODES = [
@@ -100,7 +100,7 @@ type Values = z.infer<typeof schema>;
 /** The stored sections as the form's values. */
 function valuesOf(kb: KnowledgeBaseDetail): Values {
   const r = kb.retrieval;
-  const sd: BaseSourceDefaults = kb.sourceDefaults ?? { strategies: [...DEFAULT_SOURCE_STEPS], size: 400, overlap: 40, childSize: 120 };
+  const sd: BaseSourceDefaults = kb.sourceDefaults ?? { strategies: [...DEFAULT_SOURCE_STEPS], ...DEFAULT_SPLIT_SIZES };
   const first = r.filters?.conditions?.[0];
   return {
     chunking: { ...splitFieldsOf(sd.strategies), size: sd.size, overlap: sd.overlap, childSize: sd.childSize },
