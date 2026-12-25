@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -119,3 +120,39 @@ def test_tools_service_is_started_with_the_fake_banks_certificate_on_a_new_stack
     assert "OPS_EGRESS_CA_FILE=" in given, f"tools-service got no certificate; started in the order {starts}"
     if mono == "0":
         assert starts[:4] == ["fakeai", "models", "fakebank", "platform"]
+
+
+def test_health_says_the_worker_is_held_and_fails_until_it_has_its_go_ahead(tmp_path: Path) -> None:
+    """The process is up while the worker waits inside it, so the process alone says nothing about the worker."""
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/stack.sh").write_text((ROOT / "scripts/stack.sh").read_text())
+    process = subprocess.Popen(
+        ["bash", "-c", 'exec -a "python -m ops_mono" sleep 60'], cwd=tmp_path, start_new_session=True
+    )
+    try:
+        time.sleep(0.3)
+        run = tmp_path / "run"
+        (run / "mono").mkdir(parents=True)
+        (run / "mono.pid").write_text(f"{process.pid}\n")
+        (run / "mono.rev").write_text(f"{tmp_path} abc123\n")
+        env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "OPS_STACK_MONO": "1"}
+        env |= {"OPS_RUN_DIR": str(run), "OPS_LOG_DIR": str(tmp_path / "logs")}
+
+        def health() -> tuple[int, str]:
+            said = subprocess.run(
+                ["bash", "scripts/stack.sh", "health", "worker"],
+                cwd=tmp_path,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            row = next(line for line in said.stdout.splitlines() if line.strip().startswith("worker"))
+            return said.returncode, row.split()[3]
+
+        assert health() == (1, "held")
+        (run / "mono" / "worker.go").touch()
+        assert health() == (0, "running")
+    finally:
+        process.kill()
+        process.wait()

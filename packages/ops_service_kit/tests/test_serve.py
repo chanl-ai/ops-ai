@@ -1177,3 +1177,61 @@ def test_a_request_in_flight_at_the_stop_signal_finishes_and_the_apps_own_shutdo
     _, said = process.communicate(timeout=30)
     assert answered.startswith("HTTP/1.1 200"), answered + said
     assert process.returncode == 0 and "slow: shut down" in said, said
+
+
+# A service in which one part ends though no stop was asked: a server that breaks once it serves, its own work
+# cancelled, or a cancel nobody asked for in the seed or the build.
+ENDS = """
+import asyncio, sys
+from contextlib import asynccontextmanager
+import uvicorn
+from fastapi import FastAPI
+from ops_service_kit.serve import Listener, Member, Parts, Service, main, main_all
+from ops_service_kit.settings import environment
+
+PORT, HOW, MODE = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+
+async def broken(self):
+    await asyncio.sleep(0.3)
+    raise RuntimeError("broke")
+
+if HOW == "server":
+    uvicorn.Server.main_loop = broken
+
+async def cancelled(_=None):
+    await asyncio.sleep(0.3)
+    raise asyncio.CancelledError
+
+@asynccontextmanager
+async def build(_):
+    if HOW == "build":
+        await cancelled()
+    listeners = () if HOW == "work" else (Listener(FastAPI(), PORT),)
+    yield Parts(listeners=listeners, run=cancelled if HOW == "work" else None)
+
+service = Service(name="ending-service", build=build, seed=cancelled if HOW == "seed" else None)
+if MODE == "one":
+    main(service)
+else:
+    main_all("both", [Member(service, dict(environment()))])
+"""
+
+
+@pytest.mark.parametrize("mode", ["one", "all"])
+@pytest.mark.parametrize("how", ["server", "work", "seed", "build"])
+def test_a_service_in_which_a_part_ends_without_a_stop_exits_non_zero_and_is_named(
+    tmp_path: Path, how: str, mode: str
+) -> None:
+    script = tmp_path / "ending_service.py"
+    script.write_text(ENDS)
+    done = subprocess.run(
+        [sys.executable, str(script), str(free_port()), how, mode],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "OPS_BIND_HOST": HOST},
+        timeout=WAIT_S,
+        check=False,
+    )
+    assert done.returncode != 0, f"a stopped {how} exited 0\n{done.stdout}{done.stderr}"
+    # The exit names it, in words: a traceback names nothing a person looks for.
+    assert "ending-service: " in done.stderr and "Traceback" not in done.stderr, done.stderr
