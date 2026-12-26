@@ -33,6 +33,7 @@ needed. Publish requests are approved as they are made because `registry_auto_ap
 | 10 | Request publish of the draft | The review's `agentPublish.limits` equals the saved limits; the draft is published |
 | 11 | In the Test panel, ask to hold wire W-88213 | Why names the review the write paused on, and says it needs a step-up exactly when the API's test turn does |
 | 12 | Empty "Tool calls per turn", set "Model calls per turn" to 40, save | the saved caps are `maxToolCallsPerTurn: null` (no cap) and `maxModelCallsPerTurn: 40` |
+| 13 | With no tools-service on the stack, open Secrets and Egress | Each page says it shows sample data, and neither calls a `/v1` route on the console's own address |
 
 ## Acceptance layers
 
@@ -44,4 +45,5 @@ needed. Publish requests are approved as they are made because `registry_auto_ap
 
 Step 8 is the refusal: without the server's limit check (`check_limits` in `routers/agents.py`) the save would make
 v3 with a default outside its range. The API tests in `tests/api/test_agent_limits.py` were each watched failing with
-the check, the review copy and the per-model publish check removed.
+the check, the review copy and the per-model publish check removed. Step 13 fails when a service's address is read
+without `address()`: the Egress page then calls `/v1/egress` on the console.
