@@ -33,6 +33,7 @@ for (const n of [1, 2]) {
       await keeping(async (defer) => {
         defer(async () => mark('page closed'));
         console.log('PASS body ' + n);
+        if (process.env.BODY_FAILS) throw new Error('the body failed in stack ' + n);
       }, { ...keepFrom(process.env), signals: process, say: console.log });
     } finally {
       await new Promise((r) => setTimeout(r, 4000));
@@ -133,7 +134,7 @@ function killAll(file: string, wrapper: { pid?: number }): void {
 
 test('a kept run that reaches its limit cleans up and ends without starting its next stack', { timeout: 90_000 }, async () => {
   const { file, root, env } = fixture();
-  const wrapper = start(root, { ...env, OPS_USECASE_KEEP_LIMIT_S: '1' });
+  const wrapper = start(root, { ...env, OPS_USECASE_KEEP_LIMIT_S: '1', BODY_FAILS: '1' });
   let printed = '';
   wrapper.stdout.on('data', (c: Buffer) => (printed += c.toString()));
   wrapper.stderr.on('data', (c: Buffer) => (printed += c.toString()));
@@ -146,6 +147,7 @@ test('a kept run that reaches its limit cleans up and ends without starting its 
     assert.match(printed, /^the time limit ended this kept run/m, 'nothing said that the time limit ended the run');
     assert.match(printed, /^FAIL\s+uc-002 ui\s+script exited 124/m, 'a run the limit ended read as a pass although its later stacks never ran');
     assert.doesNotMatch(printed, /^PASS\s+uc-002 ui/m);
+    assert.match(printed, /Error: the body failed in stack 1/, 'the script failed and the log names only the limit');
     assert.equal(existsSync(env.OPS_USECASE_WATCH_LOCK), false, 'the lock was left behind');
   } finally {
     killAll(file, wrapper);

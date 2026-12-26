@@ -304,6 +304,8 @@ export async function keeping<T>(body: (defer: (close: () => Promise<void>) => v
   };
   if (how.keep) {
     outliveLostOutput();
+    // A stop or the limit ends the process before Node would print what the script threw.
+    if ('error' in result) say(result.error instanceof Error ? (result.error.stack ?? String(result.error)) : String(result.error));
     for (const line of how.links?.() ?? []) say(line);
     say(`kept: the stack, its database and the page stay for ${Math.round(how.limitMs / 60_000)} minutes at most; Ctrl-C ends it sooner`);
     holding = true;
