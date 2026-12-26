@@ -59,7 +59,8 @@ with platform(), agents(env=AUTH):
     )
 
     # An exported file, kept and edited by the developer.
-    file = Path(written("kept", json.loads(shown)))
+    file = Path(tempfile.mkdtemp(prefix="uc761-cli-")) / "kept.json"
+    file.write_text(json.dumps(json.loads(shown)))
 
     def edited(claim: str) -> dict[str, Any]:
         """The kept file with the Claim step's claimant changed, its base left as the last command wrote it."""

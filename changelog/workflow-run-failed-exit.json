@@ -1,1 +1,1 @@
-{"date": "2026-12-26", "title": "A failed workflow run fails the command", "description": "Waiting for a workflow run from the command line now exits with an error and says why when the run failed. Before, it exited as if the run had succeeded.", "tag": "fix"}
+{"date": "2026-12-26", "title": "A failed workflow run fails the command", "description": "Waiting for a workflow run from the command line now exits with an error and says why when the run failed.", "tag": "fix"}
