@@ -365,7 +365,7 @@ def test_stories_run_one_at_a_time_and_the_nightly_runs_each(
 def test_a_flaky_story_can_be_parked_and_a_change_to_it_gates_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    entry = {**_entry("story-uc-224", str(dt.date.today())), "issue": 1}
+    entry = {**_entry("story-uc-224", str(dt.date.today() + dt.timedelta(days=1))), "issue": 1}
     assert quarantine.problems({"entries": [entry]}, dt.date.today()) == []
     _story_tree(tmp_path, monkeypatch, [], one="@uc-224 @model")
     monkeypatch.setattr(ci_usecases, "quarantine_data", lambda ref: {"entries": [entry]})
@@ -415,7 +415,7 @@ def test_each_scenario_and_examples_block_needs_its_own_way_to_run(
 def test_a_story_taken_off_the_skip_list_is_run_to_show_it_passes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    entry = {**_entry("story-uc-224", str(dt.date.today())), "issue": 1}
+    entry = {**_entry("story-uc-224", str(dt.date.today() + dt.timedelta(days=1))), "issue": 1}
     _story_tree(tmp_path, monkeypatch, [], one="@uc-224 @model")
     monkeypatch.setattr(ci_usecases, "quarantine_data", lambda ref: {"entries": [entry] if ref == "b" else []})
     monkeypatch.setattr(ci_usecases.affected_usecases, "registry_text", lambda ref: "")
