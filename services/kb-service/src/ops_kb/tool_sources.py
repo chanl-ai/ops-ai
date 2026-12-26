@@ -422,6 +422,8 @@ class _KnowledgeState:
         self.service, self.tenant, self.source_id, self.cfg, self.known = service, tenant, source_id, cfg, known
         # The removed addresses as the run found them, to tell which it adds or drops itself.
         self.found = dict(an_object(cfg.get("tombstones") or {}, "tombstones"))
+        # The items the app says are at the version listed, which another version was approved over since.
+        self.approved_over: set[str] = set()
 
     def held(self, item_id: str) -> Held | None:
         i = self.known.get(item_id)
@@ -449,7 +451,9 @@ class _KnowledgeState:
         self.found = removed
 
     async def mark(self, item_id: str, marker: str) -> None:
-        await self.service.store.update_item(self.tenant, self.known[item_id].id, {"marker": marker})
+        i = self.known[item_id]
+        if not await self.service.store.update_item(self.tenant, i.id, {"marker": marker}, version=i.version):
+            self.approved_over.add(item_id)
 
     async def gone(self, item_id: str, count: int) -> None:
         await self.service.store.update_item(self.tenant, self.known[item_id].id, {"gone_count": count})
@@ -503,6 +507,8 @@ async def sync_tool_source(
     gone = [i.path for i in known.values() if not i.parent_id] if full and listing.whole else []
     # The app's rate limit stopped the listing or a fetch, and the longest wait it named.
     slowed, wait = listing.rate_limited, listing.retry_after_s
+    # Asked for by a person: `full` here is also set by a listing that names every item.
+    reread = trigger in ("full", "retry")
     if status == "success" or listing.resumes:
 
         async def cancelled() -> bool:
@@ -536,6 +542,7 @@ async def sync_tool_source(
                 run_id=run_id,
                 log=log,
                 tries=tries,
+                reread=reread,
             )
 
         async def fetched(r: Json, item: Json) -> None:
@@ -554,6 +561,7 @@ async def sync_tool_source(
                 run_id=run_id,
                 log=log,
                 tries=tries,
+                reread=reread,
             )
             parents.add(str(item["id"]))
             if not kept:
@@ -602,6 +610,7 @@ async def sync_tool_source(
                     run_id=run_id,
                     log=log,
                     tries=tries,
+                    reread=reread,
                 )
                 return False
             counts["failed"] += 1
@@ -627,6 +636,26 @@ async def sync_tool_source(
             return False
 
         done = await fetcher.fetch_changed(place, counts, listing.errors, log, on_listed=listed, on_fetched=fetched)
+        for r in [r for r in listing.changed if str(r["id"]) in state.approved_over]:
+            item_id = str(r["id"])
+            known.update({i.path: i for i in await service.store.items(tenant, item_id=known[item_id].id)})
+            # Sent the tag of the version that answers now, so the app sends the text it holds.
+            got = await fetcher.fetch(item_id)
+            if got.ok:
+                item = an_object(got.output, "fetched item")
+                if item.get("unchanged") is not True:
+                    counts["unchanged"] -= 1
+                    await fetched(r, item)
+            elif not got.stopped:
+                # Kept with no try used, for the next sync to fetch.
+                place.failed_fetches[item_id] = {
+                    "marker": str(r["marker"]),
+                    "tries": 0,
+                    "at": started.isoformat(),
+                    "reason": (got.message or got.code)[:300],
+                    "row": {k: v for k, v in r.items() if k not in ("content", "marker")},
+                }
+                done.unsettled.append(item_id)
         # An attachment whose fetch failed on an earlier run and whose page this run did not fetch is tried here.
         for kid_id, kept in [(k, json_object(v)) for k, v in place.failed_fetches.items()]:
             parent = kept.get("parent")
@@ -698,6 +727,8 @@ async def sync_tool_source(
                     f"{known[p].title}: no longer listed by the system, {'kept and flagged' if keep else 'removed'}"
                 )
         listing.settle(place, "cancelled" if stopped_by else status)
+    if trigger == "retry":
+        await _retry_failed(service, who, s, counts, errors, run_id=run_id, seen=seen, tries=tries)
     # Items held from earlier runs are judged too: an unchanged one is never fetched again, so a new rule would
     # otherwise not reach it.
     removed_by_rule = 0
@@ -773,12 +804,14 @@ async def _put(
     run_id: str,
     log: list[str],
     tries: Tries,
+    reread: bool,
 ) -> bool:
     """One fetched item, kept as a knowledge snapshot in files-service before it is read, so a rebuild never fetches
     it again and a citation opens the copy used. Unchanged when files-service's digest of its bytes is the stored one
     (its marker updated); else read through the shared reading step and indexed as a new document or the next version
     of the one stored under the system's id. The snapshot an older version used is let go. False when a rule of the
-    source leaves the item out: nothing of it is stored, and a version held before is removed."""
+    source leaves the item out: nothing of it is stored, and a version held before is removed. Only with `reread` (a
+    full sync or a retry) is a file whose reading failed read again when its bytes are the ones that failed."""
     data = _content(item)
     item_id = str(item["id"])
     ex = known.get(item_id)
@@ -817,9 +850,10 @@ async def _put(
         kept: ItemChanges = {"marker": marker}
         if (fields := _fields_of(item)) != ex.fields:
             kept["fields"] = fields
-        await service.store.update_item(tenant, ex.id, kept)
-        counts["unchanged"] += 1
-        return True
+        if await service.store.update_item(tenant, ex.id, kept, version=ex.version):
+            counts["unchanged"] += 1
+            return True
+        # Another version was approved since the run listed the page: the bytes just fetched are newer than it.
     extra: ItemFetched = {
         "marker": marker,
         "parent_id": None,
@@ -836,9 +870,11 @@ async def _put(
         extra["parent_id"] = parent_row.id if parent_row else None
     found = Stored(stored.file_id, name, stored.mime, stored.size, stored.digest, stored.deduplicated)
     origin = Origin(item_id, str(item.get("title") or item_id), extra, allowed=access_list(item) or None)
+    failed_before = ex is not None and ex.status == "failed" and ex.digest == stored.digest
     done = await service._read_file(  # pyright: ignore[reportPrivateUsage]
-        who, s, ex, name=name, found=found, rebuild=False, origin=origin, run=run_id
-    )
+        who, s, ex, name=name, found=found, rebuild=False, origin=origin, run=run_id,
+        settle=failed_before and not reread,
+    )  # fmt: skip
     # The row as written, so a later look at this item in the run (its attachments, gone or removed) reads it.
     known[item_id] = (await service.store.items(tenant, item_id=done.id))[0]
     if ex is not None and ex.file_id and ex.file_id != stored.file_id:
@@ -862,6 +898,43 @@ async def _put(
     else:
         counts["upserted"] += 1
     return True
+
+
+async def _retry_failed(
+    service: KnowledgeService,
+    who: Who,
+    s: SourceRow,
+    counts: dict[str, int],
+    errors: list[RunError],
+    *,
+    run_id: str,
+    seen: set[str],
+    tries: Tries,
+) -> None:
+    """Reads the failed items this run did not fetch again from their kept snapshots: their system says they did not
+    change, so it sends or lists them no more."""
+    for i in await service.store.items(who.tenant_id, source_ids=[str(s.id)]):
+        if i.status != "failed" or not i.file_id or i.path in tries.read:
+            continue
+        if await service.cancelled_by(who.tenant_id, run_id):
+            return
+        found = Stored(i.file_id, i.path, i.mime, i.size, i.digest, False)
+        done = await service._read_file(  # pyright: ignore[reportPrivateUsage]
+            who, s, i, name=i.path, found=found, rebuild=True, origin=Origin(i.path, i.title), run=run_id
+        )
+        tries.read.add(i.path)
+        if i.path in seen:
+            # The listing counted it as found unchanged.
+            counts["unchanged"] = max(0, counts["unchanged"] - 1)
+        if done.status == "failed":
+            counts["failed"] += 1
+            errors.append(parse_error(done))
+        elif done.status == "reading":
+            counts["reading"] = counts.get("reading", 0) + 1
+        else:
+            tries.new.add(i.path)
+            tries.took(done.id, i.title, new=False)
+            counts["upserted"] += 1
 
 
 async def release_snapshots(service: KnowledgeService, who: Who, s: SourceRow, gone: list[ItemRow]) -> None:

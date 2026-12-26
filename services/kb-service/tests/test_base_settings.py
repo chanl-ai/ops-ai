@@ -7,8 +7,11 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .test_bases_and_sources import data
+from .test_ownership import _signed_in  # pyright: ignore[reportPrivateUsage]
 
 SECTIONS = ("retrieval", "answer", "sync", "access", "sourceDefaults")
 
@@ -90,3 +93,43 @@ async def test_a_base_lists_the_details_its_sources_map_sorted_and_once(client: 
     data(await client.post("/v1/sources", json={"type": "push", "name": "Notices feed", "kbIds": [plain["id"]]}), 201)
     assert data(await client.get(f"/v1/knowledge-bases/{mapped['id']}"))["metadataKeys"] == ["product_line", "region"]
     assert data(await client.get(f"/v1/knowledge-bases/{plain['id']}"))["metadataKeys"] == []
+
+
+async def test_a_source_names_the_base_whose_sync_rule_is_in_force(
+    client: httpx.AsyncClient, engine: AsyncEngine, tenant: str
+) -> None:
+    """Bases that share a source share one rule per document, the strictest. The source names the bases that set each
+    rule in force."""
+    src = data(await client.post("/v1/sources", json={"type": "push", "name": "Fees"}), 201)["id"]
+    loose = await base(client, name="Branch help", sourceIds=[src])
+    strict = await base(client, name="Policies", sourceIds=[src])
+    rules = {"changes": "review", "removedAtSource": "keep", "staleAfterDays": 30}
+    data(await client.patch(f"/v1/knowledge-bases/{strict['id']}", json={"sync": rules}))
+    data(await client.patch(f"/v1/knowledge-bases/{loose['id']}", json={"sync": {"changes": "apply"}}))
+    got = data(await client.get(f"/v1/sources/{src}"))["syncRules"]
+    named = {"bases": [{"id": strict["id"], "name": "Policies"}], "setInAnotherBase": False}
+    assert {k: got[k] for k in rules} == {k: {"value": v, **named} for k, v in rules.items()}, got
+    assert [b["name"] for b in got["notifyOnFailure"]["bases"]] == ["Branch help", "Policies"], got
+
+
+async def test_a_sources_rules_say_nothing_of_a_base_the_person_may_not_read(
+    client: httpx.AsyncClient, engine: AsyncEngine, tenant: str
+) -> None:
+    """The person's own team's base sets the rules in force. A base of another team linked to the source has stricter
+    ones: neither its name nor its id is told, in the source or in the bases a rule names. A person of the same team
+    who may not read knowledge is refused the source itself (test_content_reads)."""
+    src = data(await client.post("/v1/sources", json={"type": "push", "name": "Fees"}), 201)["id"]
+    mine = await base(client, name="Policies", sourceIds=[src])
+    body = {"name": "Fraud rules", "owner": "maya@harborpine.example"}
+    fraud = {"X-Team-Id": "team_fraud"}
+    theirs = data(await client.post("/v1/knowledge-bases", json=body, headers=fraud), 201)["id"]
+    stricter = {"sync": {"changes": "review", "staleAfterDays": 7}}
+    data(await client.patch(f"/v1/knowledge-bases/{theirs}", json=stricter, headers=fraud))
+    # Written as from before such a link was refused.
+    link = "INSERT INTO kb_base_sources (tenant_id, team_id, kb_id, source_id) VALUES (:t, 'team_fraud', :k, :s)"
+    async with engine.begin() as c:
+        await c.execute(sa.text(link), {"t": tenant, "k": theirs, "s": src})
+    async with _signed_in(engine, tenant, "ravi@harborpine.example", "team_ops", {"team_ops": "builder"}) as ravi:
+        seen = data(await ravi.get(f"/v1/sources/{src}"))
+    assert seen["syncRules"]["changes"]["bases"] == [{"id": mine["id"], "name": "Policies"}], seen["syncRules"]
+    assert "Fraud rules" not in str(seen) and theirs not in str(seen), seen

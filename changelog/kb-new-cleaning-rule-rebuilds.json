@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Pages are cleaned again when a cleaning rule changes",
+  "description": "Pages of a site that drops its repeated lines are rebuilt when that rule changes, so the text shown and search agree.",
+  "tag": "fix"
+}

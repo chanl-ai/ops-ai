@@ -281,7 +281,7 @@ async def test_a_draft_decided_as_a_sync_replaces_it_keeps_its_decision(
         return await plain(self, tenant_id, change_id, values)
 
     monkeypatch.setattr(KnowledgeStore, "update_change", update_change)
-    await client.post(f"/v1/sources/{src['id']}/sync")
+    await sync_run(client, src["id"])
     monkeypatch.undo()
     status = data(await client.get(f"/v1/knowledge-changes/{recall['id']}"))["status"]
     kept = {"approved", "source_changed"} if decision == "approve" else {"rejected"}

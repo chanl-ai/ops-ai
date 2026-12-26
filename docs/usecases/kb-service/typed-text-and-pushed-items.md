@@ -13,6 +13,7 @@ Status: passing. Id: `uc-676`. Service: `kb-service`. Layers: api, sdk, cli, ui.
 | S8 | A pushed web page keeps its address, so its citation links to the page | api | 17 | 17 |
 | S5 | A developer pushes an item through the Python and TypeScript SDKs | sdk | 8-10 | 10 |
 | S7 | A developer makes a base and a push source and pushes an item with `opsai kb` | cli | 14-16 | 16 |
+| S9 | A source two bases share names the base whose sync rule is in force | api | 21 | 21 |
 | S6 | A builder adds a typed text source in the console's Add source and an agent's search cites it | ui | 11-13 | 13 |
 
 ## Preconditions
@@ -49,6 +50,7 @@ Run: `make usecase-test UC=uc-676 LAYER=api` (or `sdk`, `cli`, `ui`).
 | 18 | Console, as Lena (a chat-only member, no knowledge.view): ask `ag_fraud`, which searches its own `kb_people` (a chat user may not choose bases), open citation 1, at 1440 (streamed) and 390 (read back) | The passage shows; no Open document in the popover, the Sources chip is not a button, and no request answers 403 |
 | 19 | The same thread's header | No Add knowledge or Knowledge picker, so no empty menu opens |
 | 20 | The same as Ravi, a viewer of the team, the control | The popover offers the cited document once, and no request answers 403; `uc-676-cited-member-*.png` and `uc-676-cited-chat-only-*.png` show both |
+| 21 | A second base reads the push source and holds its changes for review; read the source | `syncRules.changes` is `review`, set by the second base |
 
 ## Acceptance layers
 
@@ -67,6 +69,9 @@ with the unchanged check removed, then green with it restored.
 
 Step 17 fails when the pushed `url` is not stored: seen red before the change (`item: None`, the passage's `url` None),
 then green with it.
+
+Step 21 fails when a source does not say which base set the rule in force: seen red before `syncRules` was answered
+(`KeyError: 'syncRules'`).
 
 Steps 18 and 19 fail on the console before citations carried `mayOpenDocument`: Lena got Open document, the chat
 asked the base list and lookups (403) and offered an Add knowledge picker that searches a list she is refused.

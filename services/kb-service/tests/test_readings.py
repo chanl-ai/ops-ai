@@ -255,7 +255,7 @@ async def test_a_reading_two_workers_settle_at_once_is_indexed_once(
     [
         ("file_unavailable", ["could not be fetched from storage"]),
         # A reading the converter turned away three times: the item is all a person sees, and nothing asks again.
-        ("converter_busy", ["busy", "sync"]),
+        ("converter_busy", ["busy", "retry failed"]),
     ],
 )
 async def test_a_failed_reading_shows_fixed_words_never_the_readers_path(

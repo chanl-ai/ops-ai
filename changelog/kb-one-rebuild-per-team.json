@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Syncs no longer wait behind many rebuilds",
+  "description": "After an upgrade a team's sources are rebuilt one at a time, so a sync asked for meanwhile waits behind one rebuild.",
+  "tag": "fix"
+}

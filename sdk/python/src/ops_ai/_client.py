@@ -32,6 +32,7 @@ from ._generated.documents.operations import AsyncOperations as AsyncDocumentsOp
 from ._generated.documents.operations import Operations as DocumentsOps
 from ._generated.files.operations import AsyncOperations as AsyncFilesOps
 from ._generated.files.operations import Operations as FilesOps
+from ._generated.kb.operations import OPERATIONS as KB_OPERATIONS
 from ._generated.kb.operations import AsyncOperations as AsyncKbOps
 from ._generated.kb.operations import Operations as KbOps
 from ._generated.platform.operations import AsyncOperations as AsyncPlatformOps
@@ -133,12 +134,14 @@ class Raw:
     """Every public operation, by service and operationId: `ops.raw.agents.agents_list(page=2)`."""
 
     def __init__(self, t: Transport) -> None:
+        self._t = t
         self.platform, self.agents, self.tools = PlatformOps(t), AgentsOps(t), ToolsOps(t)
         self.kb, self.files, self.documents = KbOps(t), FilesOps(t), DocumentsOps(t)
 
 
 class AsyncRaw:
     def __init__(self, t: AsyncTransport) -> None:
+        self._t = t
         self.platform, self.agents, self.tools = AsyncPlatformOps(t), AsyncAgentsOps(t), AsyncToolsOps(t)
         self.kb, self.files, self.documents = AsyncKbOps(t), AsyncFilesOps(t), AsyncDocumentsOps(t)
 
@@ -525,6 +528,13 @@ class Knowledge(Resource):
         """Puts one item into a push source. The same name and text again answers `unchanged`."""
         return self._raw.kb.sources_put_item(source_id, {"name": name, "title": title, "text": text, **fields})
 
+    def refresh(self, kb_id: str, *, failed_only: bool = False) -> dict[str, Any]:
+        """Syncs every source of the base (`failed_only`: reads only its failed documents again). `runs` holds the run
+        of each source it synced; `skipped`, each it could not sync now, with the `reason`."""
+        op = KB_OPERATIONS["knowledge_bases_retry_failed" if failed_only else "knowledge_bases_refresh"]
+        answer = self._raw._t.call("kb", op, {"kb_id": kb_id}, {}, {}, None, whole=True)
+        return {"runs": answer["data"], "skipped": answer.get("skipped", [])}
+
     def text(self, item_id: str, *, page: int | None = None) -> Any:
         """What was read from one page of a document's file (the first unless `page` is given), by section, each
         paragraph with its places on the page, and every page's summary."""
@@ -551,6 +561,11 @@ class AsyncKnowledge(AsyncResource):
 
     async def push(self, source_id: str, name: str, *, title: str, text: str, **fields: Any) -> Any:
         return await self._raw.kb.sources_put_item(source_id, {"name": name, "title": title, "text": text, **fields})
+
+    async def refresh(self, kb_id: str, *, failed_only: bool = False) -> dict[str, Any]:
+        op = KB_OPERATIONS["knowledge_bases_retry_failed" if failed_only else "knowledge_bases_refresh"]
+        answer = await self._raw._t.call("kb", op, {"kb_id": kb_id}, {}, {}, None, whole=True)
+        return {"runs": answer["data"], "skipped": answer.get("skipped", [])}
 
     async def text(self, item_id: str, *, page: int | None = None) -> Any:
         return await self._raw.kb.items_get_text(item_id, page=page)

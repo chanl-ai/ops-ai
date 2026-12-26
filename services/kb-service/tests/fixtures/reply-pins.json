@@ -1464,6 +1464,64 @@
         "sensitivity": "internal",
         "staleAfterDays": 365,
         "status": "active",
+        "syncRules": {
+          "changes": {
+            "bases": [
+              {
+                "id": "<kb>",
+                "name": "Lending"
+              },
+              {
+                "id": "<kb>",
+                "name": "Snake"
+              }
+            ],
+            "setInAnotherBase": false,
+            "value": "apply"
+          },
+          "notifyOnFailure": {
+            "bases": [
+              {
+                "id": "<kb>",
+                "name": "Lending"
+              },
+              {
+                "id": "<kb>",
+                "name": "Snake"
+              }
+            ],
+            "setInAnotherBase": false,
+            "value": true
+          },
+          "removedAtSource": {
+            "bases": [
+              {
+                "id": "<kb>",
+                "name": "Lending"
+              },
+              {
+                "id": "<kb>",
+                "name": "Snake"
+              }
+            ],
+            "setInAnotherBase": false,
+            "value": "remove"
+          },
+          "staleAfterDays": {
+            "bases": [
+              {
+                "id": "<kb>",
+                "name": "Lending"
+              },
+              {
+                "id": "<kb>",
+                "name": "Snake"
+              }
+            ],
+            "setInAnotherBase": false,
+            "value": 365
+          }
+        },
         "tags": [],
         "titleFrom": "heading",
         "type": "file",

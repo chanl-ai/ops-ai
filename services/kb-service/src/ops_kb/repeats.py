@@ -17,6 +17,9 @@ from ops_ingest.strategies.clean import unmarked
 # Lines shorter than this are headings or labels, and longer ones are content; neither is site furniture.
 MIN_CHARS, MAX_CHARS = 20, 300
 MIN_PAGES = 3
+# The rule by which a page's lines are read and dropped (`lines_of`, `without`). Name a new one when it changes: the
+# pages of sources that drop repeated lines are then split again from their kept readings (`source_settings.index_key`).
+RULE = "line in a list"
 
 
 def line_digest(text: str) -> str | None:

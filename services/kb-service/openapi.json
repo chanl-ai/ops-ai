@@ -2515,29 +2515,6 @@
         "title": "Envelope[list[SourceKind]]",
         "type": "object"
       },
-      "Envelope_list_SyncRun__": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/SyncRun"
-            },
-            "title": "Data",
-            "type": "array"
-          },
-          "success": {
-            "const": true,
-            "title": "Success",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "success",
-          "data"
-        ],
-        "title": "Envelope[list[SyncRun]]",
-        "type": "object"
-      },
       "Envelope_list_Tombstone__": {
         "additionalProperties": false,
         "properties": {
@@ -7645,6 +7622,38 @@
         "title": "ReadingPage",
         "type": "object"
       },
+      "RefreshRuns": {
+        "additionalProperties": false,
+        "description": "A refresh's reply: the run of each source it synced and, beside them, the sources it skipped.",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/SyncRun"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedSource"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data",
+          "skipped"
+        ],
+        "title": "RefreshRuns",
+        "type": "object"
+      },
       "RerankOut": {
         "additionalProperties": false,
         "description": "Present when a base reranks: whether it ran, on which alias, how many pieces it scored, or why it was skipped.",
@@ -7919,6 +7928,44 @@
           "asked"
         ],
         "title": "RewriteOut",
+        "type": "object"
+      },
+      "RuleInForce": {
+        "additionalProperties": false,
+        "description": "A sync rule as syncs of the source apply it. Bases that share a source share one rule per document, the\nstrictest: `bases` are the ones that set it, of those the caller may read; `setInAnotherBase` when it is set only\nin a base the caller may not read.",
+        "properties": {
+          "bases": {
+            "items": {
+              "$ref": "#/components/schemas/NamedRef"
+            },
+            "title": "Bases",
+            "type": "array"
+          },
+          "setInAnotherBase": {
+            "title": "Setinanotherbase",
+            "type": "boolean"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "bases",
+          "setInAnotherBase"
+        ],
+        "title": "RuleInForce",
         "type": "object"
       },
       "RunDocument": {
@@ -8496,6 +8543,38 @@
           "reason"
         ],
         "title": "SkippedLane",
+        "type": "object"
+      },
+      "SkippedSource": {
+        "additionalProperties": false,
+        "description": "A source of the base that a refresh did not sync, and why. A source the caller may not see has no `name`.",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "sourceId": {
+            "title": "Sourceid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sourceId",
+          "name",
+          "reason"
+        ],
+        "title": "SkippedSource",
         "type": "object"
       },
       "Source": {
@@ -9116,6 +9195,9 @@
             "title": "Status",
             "type": "string"
           },
+          "syncRules": {
+            "$ref": "#/components/schemas/SyncRulesInForce"
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -9179,6 +9261,7 @@
           "usedByKbIds",
           "createdAt",
           "health",
+          "syncRules",
           "readers",
           "recentRuns",
           "errorGroups",
@@ -10374,6 +10457,31 @@
           }
         },
         "title": "SyncIn",
+        "type": "object"
+      },
+      "SyncRulesInForce": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "$ref": "#/components/schemas/RuleInForce"
+          },
+          "notifyOnFailure": {
+            "$ref": "#/components/schemas/RuleInForce"
+          },
+          "removedAtSource": {
+            "$ref": "#/components/schemas/RuleInForce"
+          },
+          "staleAfterDays": {
+            "$ref": "#/components/schemas/RuleInForce"
+          }
+        },
+        "required": [
+          "changes",
+          "removedAtSource",
+          "staleAfterDays",
+          "notifyOnFailure"
+        ],
+        "title": "SyncRulesInForce",
         "type": "object"
       },
       "SyncRun": {
@@ -18264,7 +18372,7 @@
     },
     "/v1/knowledge-bases/{kb_id}/refresh": {
       "post": {
-        "description": "Syncs every source of the base. Answers once all have ended, with their counts; one still going after 25 s\nmakes the answer 202, its run `queued`.",
+        "description": "Syncs every source of the base. Answers once all have ended, with their counts; one still going after 25 s\nmakes the answer 202, its run `queued`. `skipped` lists each source that could not sync now, with the reason.",
         "operationId": "knowledge_bases_refresh",
         "parameters": [
           {
@@ -18346,7 +18454,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_list_SyncRun__"
+                  "$ref": "#/components/schemas/RefreshRuns"
                 }
               }
             },
@@ -18356,7 +18464,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_list_SyncRun__"
+                  "$ref": "#/components/schemas/RefreshRuns"
                 }
               }
             },
@@ -18544,7 +18652,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_list_SyncRun__"
+                  "$ref": "#/components/schemas/RefreshRuns"
                 }
               }
             },
@@ -18554,7 +18662,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_list_SyncRun__"
+                  "$ref": "#/components/schemas/RefreshRuns"
                 }
               }
             },

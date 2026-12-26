@@ -603,6 +603,12 @@ class RewriteOut(TypedDict, closed=True):
     skipped: NotRequired[str | None]
 
 
+class RuleInForce(TypedDict, closed=True):
+    bases: list[NamedRef]
+    setInAnotherBase: bool
+    value: bool | int | str
+
+
 class RunDocument(TypedDict, closed=True):
     change: Literal["added", "updated", "removed"]
     itemId: str
@@ -693,6 +699,12 @@ class SearchIn(TypedDict, closed=True):
 class SkippedLane(TypedDict, closed=True):
     lane: str
     reason: str
+
+
+class SkippedSource(TypedDict, closed=True):
+    name: str | None
+    reason: str
+    sourceId: str
 
 
 class SourceCleaning(TypedDict, closed=True):
@@ -816,6 +828,13 @@ class SourceRule(TypedDict, closed=True):
 class SyncIn(TypedDict, closed=True):
     full: NotRequired[bool]
     retry: NotRequired[bool]
+
+
+class SyncRulesInForce(TypedDict, closed=True):
+    changes: RuleInForce
+    notifyOnFailure: RuleInForce
+    removedAtSource: RuleInForce
+    staleAfterDays: RuleInForce
 
 
 class SyncRun(TypedDict, closed=True):
@@ -1112,11 +1131,6 @@ class EnvelopeListNamedRef(TypedDict, closed=True):
 
 class EnvelopeListPluginSource(TypedDict, closed=True):
     data: list[PluginSource]
-    success: Literal[True]
-
-
-class EnvelopeListSyncRun(TypedDict, closed=True):
-    data: list[SyncRun]
     success: Literal[True]
 
 
@@ -1428,6 +1442,12 @@ class QueryIn(TypedDict, closed=True):
     verifiedOnly: NotRequired[bool]
 
 
+class RefreshRuns(TypedDict, closed=True):
+    data: list[SyncRun]
+    skipped: list[SkippedSource]
+    success: Literal[True]
+
+
 class SearchOut(TypedDict, closed=True):
     answers: NotRequired[dict[str, AnswerSettings]]
     averageRelevance: NotRequired[float | None]
@@ -1524,6 +1544,7 @@ class SourceDetail(TypedDict, closed=True):
     sensitivity: str
     staleAfterDays: int
     status: str
+    syncRules: SyncRulesInForce
     tags: list[str]
     titleFrom: str
     type: str

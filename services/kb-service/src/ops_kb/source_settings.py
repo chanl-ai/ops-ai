@@ -24,6 +24,8 @@ from ops_ingest.split import DOCUMENTS_SPLIT, LEGACY_DOCUMENTS_SPLIT, ai_step_al
 from ops_service_kit.http import JsonValue
 from ops_store.schedule import InvalidSchedule, checked
 
+from .repeats import RULE as REPEATS_RULE
+
 OcrMode = Literal["off", "auto", "always"]
 
 
@@ -133,7 +135,7 @@ def legacy_key(kind: str, *, ocr: str = "auto") -> str:
     """The `index_key` of a source of `kind` with the defaults it had before table rows, which an item that recorded no
     `indexed_with` was built under. It stays this key whatever the defaults become, so the item reads as built under
     other settings once they change, and is rebuilt."""
-    return index_key(defaults(kind, ocr=ocr, table_rows=False))
+    return index_key(defaults(kind, ocr=ocr, table_rows=False), rule="")
 
 
 def stored(
@@ -218,10 +220,11 @@ def _digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:16]
 
 
-def index_key(s: SourceSettings, repeats: list[str] | None = None) -> str:
+def index_key(s: SourceSettings, repeats: list[str] | None = None, *, rule: str | None = None) -> str:
     """What an item's pieces depend on beyond its reading: cleaning, splitting, the AI steps approved (not the card,
-    which changes no piece), metadata, and (with lines repeated across the site dropped) which lines those are. Rules
-    decide which items are in, not how one is split, so they are not part of it."""
+    which changes no piece), metadata, and (with lines repeated across the site dropped) which lines those are and the
+    rule they are dropped by (`rule`, today's when left out). A source's own rules decide which items are in, not how
+    one is split, so they are not part of it."""
     ingest = s.ingest.model_dump(mode="json", exclude={"approval"})
     ingest["strategies"] = [x for x in s.ingest.strategies if x != "card"]
     on = [x for x in AI_STEPS if x in s.ingest.approval.approved_steps and ai_step_allowed(s.ingest, x, preview=False)]
@@ -233,6 +236,7 @@ def index_key(s: SourceSettings, repeats: list[str] | None = None) -> str:
             "approved": approved,
             "metadata": [m.model_dump(mode="json", by_alias=True) for m in s.metadata_mapping],
             **({"repeats": repeats} if s.cleaning.site_repeats and repeats else {}),
+            **({"repeatsRule": REPEATS_RULE if rule is None else rule} if s.cleaning.site_repeats else {}),
         }
     )
 

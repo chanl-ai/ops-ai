@@ -20,6 +20,7 @@ from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
 from ops_kb.service import KnowledgeService
 from ops_kb.store import KnowledgeStore
+from ops_service_kit.errors import NotFound
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
@@ -213,3 +214,22 @@ async def test_turning_on_repeated_line_removal_drops_them_without_another_sync(
         after = await passages(client, src["id"])
         assert any("opens at" in text for text in after), after
         assert not any(line in text for text in after), after
+
+
+async def test_an_error_after_the_last_document_names_no_document(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rebuild that split every document and then could not mark the base refreshed: the run fails in its finish
+    phase, and blames none of the documents."""
+
+    async def refuses(self: KnowledgeStore, tenant_id: str, kb_ids: list[str]) -> None:
+        raise NotFound("The knowledge base is gone.")
+
+    client, _ = held(engine, tenant)
+    async with client:
+        src = await two_files(client)
+        monkeypatch.setattr(KnowledgeStore, "refreshed", refuses)
+        saved = data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"size": 300}}))
+        run = await finished(client, saved["rebuild"]["id"])
+    seen = (run["status"], run["counts"]["rebuilt"], [(e["phase"], e.get("itemId")) for e in run["errors"]])
+    assert seen == ("failed", 2, [("finish", None)]), run

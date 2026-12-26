@@ -117,6 +117,20 @@ def main() -> None:
             and found[0].get("url") == address,
             {"item": (web or {}).get("item", {}).get("url"), "found": [(p["title"], p.get("url")) for p in found[:2]]},
         )
+        strict = {"name": "Reviewed fees", "owner": "maya@harborpine.example", "sourceIds": [push["id"]]}
+        other = data(k.post("/v1/knowledge-bases", json=strict))
+        data(k.patch(f"/v1/knowledge-bases/{other['id']}", json={"sync": {"changes": "review"}}))
+        rule = data(k.get(f"/v1/sources/{push['id']}"))["syncRules"]["changes"]
+        check(
+            "21 two bases share the source: it says the review rule in force is set by the other base",
+            rule
+            == {
+                "value": "review",
+                "bases": [{"id": other["id"], "name": "Reviewed fees"}],
+                "setInAnotherBase": False,
+            },
+            rule,
+        )
     finish()
 
 

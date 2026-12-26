@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import UTC, date, datetime, timedelta
@@ -36,7 +36,7 @@ from ops_store.audit import AUDIT_EVENT, AUDIT_ROUTE
 from ops_store.audit import record as record_audit
 from ops_store.background import DbHeartbeats, heartbeats_table
 from ops_store.database import open_database, reachable
-from ops_store.dialect import Vector, db_after, db_epoch, db_now, in_one_trip, insert_ignore, locked
+from ops_store.dialect import Vector, db_after, db_epoch, db_now, in_one_trip, insert_ignore, lock_key, locked
 from ops_store.jobs import CLAIMED, DONE, FAILED, QUEUED, Job, Jobs, jobs_table
 from ops_store.listing import LISTED, ListPage, list_page
 from ops_store.outbox import Event, KbChanged, Poster, Relay, outbox_table, relay
@@ -635,6 +635,10 @@ def outbox_relay(engine: AsyncEngine, targets: Mapping[str, Poster]) -> Relay:
 
 class ItemSettled(Exception):
     """The item left the status a write was guarded on: another worker settled it first."""
+
+
+class TeamBusy(Exception):
+    """A rebuild the schedule started for the team still waits or runs, so another is not queued beside it."""
 
 
 class UnitWrite(TypedDict):
@@ -2097,10 +2101,11 @@ class KnowledgeStore(Store):
     ) -> int | None:
         """Writes one version of an item with its chunks, and withdraws the previous version's chunks, in one
         transaction: a reader sees the old version or the new one, never both, and the change row lands with the
-        version it records. Returns the version it replaced. With `only_if`, an existing item is written only while it
-        still has that status; otherwise ItemSettled is raised and nothing is written. `late` moves the counts of the
-        run that left it reading, as `update_item` does. What the passages take from their source is read here, not
-        taken from `chunks`: the source may have been saved since the caller read it."""
+        version it records. Returns the version it replaced. An existing item is written only while it is at the
+        version this one follows, and with `only_if` while it still has that status; otherwise ItemSettled is raised
+        and nothing is written, so of two writers that read one version the second learns it. `late` moves the counts
+        of the run that left it reading, as `update_item` does. What the passages take from their source is read here,
+        not taken from `chunks`: the source may have been saved since the caller read it."""
         async with self.tx() as c:
             # The document, its version, chunks and change take its source's team.
             team = await self._team_of(c, kb_sources, tenant, str(item["source_id"]))
@@ -2114,7 +2119,9 @@ class KnowledgeStore(Store):
                 replaced = (
                     await c.execute(sa.select(kb_items.c.version).where(*key, team_visible(kb_items)))
                 ).scalar_one()
-                guard = () if only_if is None else (kb_items.c.status == only_if,)
+                guard = [kb_items.c.version == version["version"] - 1]
+                if only_if is not None:
+                    guard.append(kb_items.c.status == only_if)
                 # Its key columns never change. Named even so, `source_id` makes SQL Server read the source's row to
                 # check the foreign key after the document's row is taken.
                 kept = {k: v for k, v in item.items() if k not in ("tenant_id", "id", "source_id")}
@@ -2752,9 +2759,12 @@ class KnowledgeStore(Store):
             HELD.set(None)
         return cast(RunWrite, {**row, "log": values["log"]})
 
-    async def queue_run(self, run: RunWrite, *, kind: str, options: dict[str, JsonValue], jobs: Jobs) -> str:
+    async def queue_run(
+        self, run: RunWrite, *, kind: str, options: dict[str, JsonValue], jobs: Jobs, alone: bool = False
+    ) -> str:
         """Writes the run `queued` with its job in one transaction and returns its id; while the source has a queued run
-        of this kind, that run's id, with what this ask adds to it (a full sync, the cards)."""
+        of this kind, that run's id, with what this ask adds to it (a full sync, the cards). With `alone`, TeamBusy
+        while another run of this kind by the same starter (the schedule) waits or runs in the source's team."""
         tenant, source_id = str(run["tenant_id"]), str(run["source_id"])
         r = kb_runs
         waiting = sa.select(r.c.id, r.c.trigger, r.c.job_options).where(
@@ -2781,6 +2791,11 @@ class KnowledgeStore(Store):
                         )
                         return str(found.id)
                     team = await self._team_of(c, kb_sources, tenant, source_id)
+                    if alone:
+                        # Two servers' passes take turns here, so the second sees the run the first queued.
+                        await lock_key(c, f"kb-{kind}:{tenant}:{team}")
+                        if (await c.execute(self._others(tenant, kind, str(run["started_by"])).limit(1))).first():
+                            raise TeamBusy(str(team))
                     await c.execute(
                         sa.insert(r).values(**run, team_id=team, job_kind=kind, job_options=options, queued_at=db_now())
                     )
@@ -2791,6 +2806,19 @@ class KnowledgeStore(Store):
                 if last:
                     raise
         raise AssertionError("unreachable")
+
+    def _others(self, tenant: str, kind: str, by: str) -> sa.Select[str]:
+        """The teams with a `kind` run started `by` that waits or runs."""
+        r = kb_runs
+        return (
+            sa.select(r.c.team_id)
+            .where(r.c.tenant_id == tenant, r.c.job_kind == kind, r.c.started_by == by, r.c.status.in_(WAITING))
+            .where(team_visible(r))
+        )
+
+    async def teams_running(self, tenant: str, *, kind: str, by: str) -> set[str]:
+        async with self.tx() as c:
+            return {str(t) for t in (await c.execute(self._others(tenant, kind, by).distinct())).scalars()}
 
     async def queue_daily(self, tenant: str, team: str, *, kind: str, since: float, jobs: Jobs) -> bool:
         """Queues the team's `kind` job unless it already ran since `since` (the start of the day, in epoch seconds):
@@ -3279,6 +3307,51 @@ class KnowledgeStore(Store):
         async with self.tx() as conn:
             team = await self._team_of(conn, kb_items, tenant, str(rows[0]["item_id"]))
             await conn.execute(sa.insert(kb_changes), [{**r, "tenant_id": tenant, "team_id": team} for r in rows])
+
+    async def hold_change(self, tenant: str, draft: DraftWrite) -> bool:
+        """Adds a sync's change that waits for a decision, in place of the ones still waiting on its item; False, with
+        nothing written, when the item left the version the change starts from. The waiting changes are taken before
+        the item, as an approval takes them, so of the two at once the second waits and sees what the first wrote."""
+        c, i = kb_changes, kb_items
+        item = (i.c.tenant_id == tenant, i.c.id == draft["item_id"], team_visible(i))
+        async with self.tx() as conn:
+            waiting = (c.c.tenant_id == tenant, c.c.item_id == draft["item_id"], c.c.origin == "sync", team_visible(c))
+            await conn.execute(sa.update(c).where(*waiting, c.c.status == "pending").values(status="superseded"))
+            row = (await conn.execute(locked(sa.select(i.c.version, i.c.team_id).where(*item), i))).one()
+            if row.version != draft["from_version"]:
+                # What was superseded above started from the version that went too.
+                return False
+            await conn.execute(sa.insert(c), [{**draft, "tenant_id": tenant, "team_id": row.team_id}])
+            return True
+
+    async def holds_file(self, tenant: str, item_id: str, file_id: str) -> bool:
+        """Whether a sync's change that waits for a decision on the item holds the version built from `file_id`."""
+        c = kb_changes
+        q = sa.select(c.c.id).where(
+            c.c.tenant_id == tenant,
+            c.c.item_id == item_id,
+            c.c.origin == "sync",
+            c.c.status == "pending",
+            c.c.detail["held", "item", "file_id"].as_string() == file_id,
+            team_visible(c),
+        )
+        async with self.tx() as conn:
+            return (await conn.execute(q.limit(1))).first() is not None
+
+    async def sync_change_of(self, tenant: str, item_id: str, digest: str, statuses: Sequence[str]) -> bool:
+        """Whether a sync's change to this content (`digest`) of the item is in one of `statuses`. The version a change
+        holds, with its chunks, is not read."""
+        c = kb_changes
+        q = sa.select(c.c.id).where(
+            c.c.tenant_id == tenant,
+            c.c.item_id == item_id,
+            c.c.origin == "sync",
+            c.c.status.in_(statuses),
+            c.c.detail["digest"].as_string() == digest,
+            team_visible(c),
+        )
+        async with self.tx() as conn:
+            return (await conn.execute(q.limit(1))).first() is not None
 
     async def update_change(self, tenant: str, change_id: str, values: ChangeChanges) -> bool:
         """Whether a row was written. A person's decision or edit (`decided_by` or `detail`), and a sync's mark that

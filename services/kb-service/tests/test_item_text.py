@@ -339,7 +339,7 @@ async def test_a_pdf_s_page_number_footer_never_merges_into_another_block(
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
         src, _ = await base_with(client, ("footer.pdf", FOOTED.read_bytes()))
         data(await client.patch(f"/v1/sources/{src['id']}", json={"cleaning": {"furniture": cleaned}}))
-        await client.post(f"/v1/sources/{src['id']}/sync")
+        await sync_run(client, src["id"])
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
         stored = data(await client.get(f"/v1/items/{item['id']}"))["detail"]
         shown = [data(await client.get(f"/v1/items/{item['id']}/text", params={"page": page})) for page in (1, 2, 3)]

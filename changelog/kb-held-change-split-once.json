@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "A change waiting for review is prepared once",
+  "description": "Later syncs leave a document's change alone while it waits or after it was rejected, so its AI steps are paid for once.",
+  "tag": "fix"
+}
