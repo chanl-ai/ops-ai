@@ -154,7 +154,7 @@ class KnowledgeSearch:
         lanes = {"skippedLanes": skipped} if skipped else {}
         out = {"passages": passages, "searched": [names[i] for i in ids], **lanes, **rerank, **answers}
         # Told when none of the passages answers the question, or that a part of the search is missing.
-        weak = search_note(found.get("noAnswer") is True, skipped)
+        weak = search_note(found.get("noAnswer") is True, skipped, listed=bool(passages))
         said = [*([missing] if unknown else []), *([weak] if weak else [])]
         note = {"note": " ".join(said)} if said else {}
         return ToolOutcome(True, {**out, **note, **({"refused": refused} if refused else {})})
