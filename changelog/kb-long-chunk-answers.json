@@ -1,0 +1,1 @@
+{"date": "2026-12-26", "title": "Long chunks are judged on their whole text", "description": "A search no longer says nothing answers when the answer sits late in a long chunk the reranker could only read in part.", "tag": "fix"}

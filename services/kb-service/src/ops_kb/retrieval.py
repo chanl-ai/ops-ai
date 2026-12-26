@@ -378,14 +378,15 @@ def kept(passages: Sequence[Passage], how: Search) -> list[Passage]:
 
 
 def none_answers(found: Found, how: Search) -> bool:
-    """Whether none of the passages found answers the question. After a rerank: none was scored its base's lowest rank
-    score or more. Without one: none reaches an answer floor of its own base (`Search.answers`)."""
+    """Whether none of the passages found answers the question. A passage answers when the reranker scored it its base's
+    lowest rank score or more. The lanes decide (`Search.answers`) without a rerank, for a passage its reply left out,
+    and for one scored lower: that one is returned only when it is longer than the reranker was shown, so its score
+    says nothing of the rest."""
     judged = found.rerank is not None and found.rerank["ran"]
 
     def answers(p: Passage) -> bool:
-        # A piece the reranker's reply left out has no score: its lanes speak for it.
-        if judged and p.reranked is not None:
-            return p.reranked >= how.rule(p.kb_id).rerank_threshold
+        if judged and p.reranked is not None and p.reranked >= how.rule(p.kb_id).rerank_threshold:
+            return True
         return how.answers(p)
 
     return not any(answers(p) for p in found.passages)
