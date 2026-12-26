@@ -41,16 +41,19 @@ class Link:
         self.port = 0
         self.server: asyncio.Server | None = None
         self.open: set[asyncio.StreamWriter] = set()
+        self.away = False
 
     @property
     def url(self) -> str:
         return self.to.set(host="127.0.0.1", port=self.port).render_as_string(hide_password=False)
 
     async def mend(self) -> None:
+        self.away = False
         self.server = await asyncio.start_server(self._join, "127.0.0.1", self.port)
         self.port = self.server.sockets[0].getsockname()[1]
 
     def cut(self) -> None:
+        self.away = True
         if self.server is not None:
             self.server.close()
         for w in self.open:
@@ -58,6 +61,11 @@ class Link:
 
     async def _join(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         up_reader, up_writer = await asyncio.open_connection(self.to.host, self.to.port)
+        if self.away:
+            # Still being made when `cut` ran, so `cut` could not end it.
+            writer.transport.abort()
+            up_writer.transport.abort()
+            return
         self.open |= {writer, up_writer}
 
         async def copy(source: asyncio.StreamReader, sink: asyncio.StreamWriter) -> None:
@@ -187,8 +195,9 @@ async def test_an_event_sent_just_before_an_outage_comes_again_as_the_same_event
         return [e["body"]["key"] for e in got]
 
     relay = Relay(db, table, send, clock=lambda: time.time() + ahead[0])
+    beats, failed_at = MemoryHeartbeats(), set[float]()
     await emit("before")
-    loop = asyncio.create_task(relay.run(stop, key="agents_relay", store=MemoryHeartbeats(), every_s=0.1))
+    loop = asyncio.create_task(relay.run(stop, key="agents_relay", store=beats, every_s=0.1))
     try:
 
         async def sent() -> bool:
@@ -196,7 +205,13 @@ async def test_an_event_sent_just_before_an_outage_comes_again_as_the_same_event
 
         await until("the first event is sent", sent, within=10)
         await emit("during")
-        await asyncio.sleep(0.5)
+
+        async def tried_again() -> bool:
+            # The first failed pass is the one the cut ended; the next one began with no database.
+            failed_at.update(b.last_error_at for b in await beats.read() if b.last_error_at is not None)
+            return len(failed_at) >= 2
+
+        await until("the relay tries again during the outage", tried_again, within=10)
         assert keys() == ["before"], "the relay still has a database, so nothing was tested"
         await link.mend()
         ahead[0] = SEND_LEASE_S + 1
