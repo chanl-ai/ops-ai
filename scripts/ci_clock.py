@@ -42,7 +42,7 @@ RED = ("failure", "cancelled", "timed_out")
 UNREAD = (OSError, ValueError, KeyError, subprocess.TimeoutExpired)
 # The lines of a use case job's log: what its shard picked, and how each one ended (scripts/ci_usecases.py).
 PICKED = re.compile(r"use cases: ((?:uc|story)-[\w:-]+(?:[ \t]+(?:uc|story)-[\w:-]+)*)[ \t]*$", re.MULTILINE)
-ENDED = re.compile(r"\b(PASSED|QUARANTINED|FAILED) +((?:uc|story)-[\w-]+)(?::[a-z]+)? +\d+s ")
+ENDED = re.compile(r"\b(PASSED|QUARANTINED|FAILED) +((?:uc|story)-[\w-]+(?::[a-z]+)?) +\d+s ")
 
 Read = Callable[[str], dict[str, Any]]
 Issues = Callable[[list[str]], str]  # `gh <args>`, its output
@@ -124,18 +124,27 @@ def due(read: Read, current: int, attempt: int, now: datetime) -> tuple[bool, st
     return False, f"a full run of {run['head_sha'][:8]} started {now - started(run)} ago ({verdict})"
 
 
-def owed_by(read: Read, log: Callable[[int], str], run: int) -> set[str]:
-    """The use cases a run's red shards picked and did not see pass: one that failed, and one cut off before it
-    ended."""
+def owed_by(read: Read, log: Callable[[int], str], run: int) -> tuple[set[str], list[str]]:
+    """The use cases a run's red shards picked and did not see pass (one that failed, and one cut off before it
+    ended), and why each shard whose log could not be read was left out."""
     owed: set[str] = set()
+    unread: list[str] = []
     for job in read(f"repos/{REPO}/actions/runs/{run}/jobs?per_page=100")["jobs"]:
         if job["name"].startswith("usecases (") and job.get("conclusion") not in ("success", "skipped"):
-            text = log(job["id"])
+            try:
+                text = log(job["id"])
+            except UNREAD as error:
+                unread.append(f"{job['name']}: {error}")
+                continue
             ends = ENDED.findall(text)
-            picked = {uc.partition(":")[0] for line in PICKED.findall(text) for uc in line.split()}
-            owed |= picked - {uc for end, uc in ends if end != "FAILED"}
-            owed |= {uc for end, uc in ends if end == "FAILED"}
-    return owed
+            picked = {item for line in PICKED.findall(text) for item in line.split()}
+            passed = {item for end, item in ends if end != "FAILED"}
+            # A case run by layer owes each of them; its bare id in the pick says nothing more.
+            split = {item.partition(":")[0] for item in picked if ":" in item}
+            left = {item for item in picked - passed if ":" in item or item not in split}
+            left |= {item for end, item in ends if end == "FAILED"}
+            owed |= {item.partition(":")[0] for item in left}
+    return owed, unread
 
 
 def since(read: Read, log: Callable[[int], str], current: int) -> tuple[str, list[str], str]:
@@ -152,10 +161,13 @@ def since(read: Read, log: Callable[[int], str], current: int) -> tuple[str, lis
             if verdict == "success":
                 return run["head_sha"], sorted(owed), "; ".join(notes)
             if verdict == "red":
+                what = f"the use cases of the red run of {run['head_sha'][:8]} could not be read"
                 try:
-                    owed |= owed_by(read, log, run["id"])
+                    found, unread = owed_by(read, log, run["id"])
+                    owed |= found
+                    notes += [f"{what} ({why})" for why in unread]
                 except UNREAD as error:
-                    notes.append(f"the use cases of the red run of {run['head_sha'][:8]} could not be read ({error})")
+                    notes.append(f"{what} ({error})")
         notes.append("no green full run among the last 100 runs of develop")
     except UNREAD as error:
         notes.append(f"the full runs could not be read ({error})")

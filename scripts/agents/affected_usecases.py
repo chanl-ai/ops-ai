@@ -77,7 +77,7 @@ def registry_layers(text: str) -> dict[str, list[str]]:
 def registry_text(ref: str) -> str:
     """The registry as <ref> holds it, empty when that ref has none."""
     try:
-        return git("show", f"{ref}:{REGISTRY}")
+        return git("-C", str(ROOT), "show", f"{ref}:{REGISTRY}")
     except subprocess.CalledProcessError:
         return ""
 
