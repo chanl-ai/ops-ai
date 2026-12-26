@@ -1,10 +1,11 @@
 // uc-959 a test chat streams typed events and a turn can be stopped, ui layer:
-// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9 and 11 to 13. Headless Chromium against the console
+// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9 and 11 to 15. Headless Chromium against the console
 // with platform sign-in, on the scripted model. Maya's chat draws the turn's plan with its steps' states, a helper the
 // agent asked with a link to that helper's own steps, and a divider where the conversation was handed to another agent.
 // Stop on a running turn calls the run's cancel route once, however often it is pressed, and the reply ends stopped
 // with no tool step after it. A page reloaded during a slow reply, or left and opened again, says the reply is still
-// working and finishes it in place, and Stop still works there.
+// working and finishes it in place, and Stop still works there: a Stop the server refuses because the reply changed
+// hands is asked again, and a person who leaves chat between two connections of that reply leaves none behind.
 import { approvePublishRequest, asRole, check, chromium, consoleSignIn, evidenceDir, finish, replyDone, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,6 +24,8 @@ const waitFor = async (ready, ms) => {
 };
 const MESSAGES = /\/v1\/threads\/[^/]+\/runs\/stream$/;
 const CANCEL = /\/v1\/threads\/[^/]+\/runs\/[^/]+\/cancel$/;
+const FOLLOW = /\/v1\/threads\/[^/]+\/runs\/[^/]+\/events\?.*follow=true/;
+const READ = /\/v1\/(chat\/)?threads\/[^/?]+$/;
 
 await withUiStack(
   async (consoleUrl) => {
@@ -199,6 +202,114 @@ await withUiStack(
       const workingBack = await seen(working, 20_000);
       const afterReturn = await ended(left.tid);
       check('13 a person who leaves chat during a reply and comes back sees it still working, then the whole reply once', left.running && workingBack && whole(afterReturn) && sends.length === 1, { running: left.running, workingBack, ...afterReturn, sends: sends.length });
+      // 14 and 15 leave their replies held: each is stopped at the end, so none runs on behind the steps after it.
+      const endReply = async (tid) => {
+        const m = await last(tid);
+        if (m?.running && m.runId) await call(`/v1/threads/${tid}/runs/${m.runId}/cancel`, { method: 'POST' });
+      };
+
+      // 14 A refused Stop: the first cancel is answered as the service answers when the run it names is no longer the
+      // one writing the reply. The press is kept, and the run the conversation names as running is asked to stop.
+      cancels.length = 0;
+      const refused = await begin(60);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      // The line beside Stop says the page is on the reply again.
+      const rejoined = await seen(page.getByTestId('running-line'), 45_000);
+      let refusals = 0;
+      let keptStopping = false;
+      await page.route(CANCEL, async (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        if (refusals++ === 0) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'run_finished', message: 'The run has already ended.', status: 409 } }) });
+        // Read while the second cancel is held here, so the reply cannot have ended stopped yet.
+        keptStopping = await stopping.isVisible().catch(() => false);
+        await route.continue().catch(() => undefined);
+      });
+      await stop.click({ timeout: 10_000 }).catch(() => undefined);
+      if (!(await waitFor(() => cancels.length > 1, 15_000))) keptStopping = await stopping.isVisible().catch(() => false);
+      const refusedNotice = await seen(page.getByText(/Stopped\. The answer above is what arrived before you stopped it\./), 30_000);
+      const refusedReply = await last(refused.tid);
+      await page.screenshot({ path: join(SHOTS, 'stop-refused.png') });
+      await page.unroute(CANCEL);
+      check('14 a Stop refused with 409 on a rejoined reply is kept: the button still reads Stopping, a second cancel is sent, and the reply ends stopped', refused.running && rejoined && cancels.length === 2 && keptStopping && refusedNotice && refusedReply?.stopped === true && !refusedReply.running, {
+        running: refused.running,
+        rejoined,
+        cancels: cancels.length,
+        keptStopping,
+        refusedNotice,
+        stopped: refusedReply?.stopped,
+        stillRunning: refusedReply?.running === true,
+      });
+      await endReply(refused.tid);
+
+      // 15 Leaving between two connections. The follow is answered with a stream that closes with no last frame, so the
+      // page reads the conversation and, finding the reply still running, pauses a second before it follows again.
+      const follows = [];
+      const heldFollows = [];
+      const heldReads = [];
+      const open = new Set();
+      const closed = (r) => open.delete(r);
+      let emptyFollows = Infinity;
+      let holdReads = false;
+      page.on('requestfailed', closed);
+      await page.route(FOLLOW, (route) => {
+        if (route.request().method() !== 'GET') return route.continue();
+        follows.push(route.request());
+        if (follows.length <= emptyFollows) return route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' });
+        // Left unanswered: the page closes a connection it still owns when the person leaves, and it is counted then.
+        open.add(route.request());
+        heldFollows.push(route);
+      });
+      await page.route(READ, (route) => (holdReads && follows.length > 0 && route.request().method() === 'GET' ? void heldReads.push(route) : route.continue()));
+      const leaveChat = async () => {
+        await page.locator('a[href="/work/connections"]').first().click();
+        await page.waitForURL((u) => u.pathname === '/work/connections', { timeout: 20_000 });
+        await box.waitFor({ state: 'detached', timeout: 20_000 });
+        // The chat page closes its replies from a timer it sets as it goes; these are queued behind that one.
+        await page.evaluate(() => new Promise((r) => setTimeout(() => setTimeout(r, 0), 0)));
+      };
+
+      // During the read: the conversation read is held, she leaves, and the read is answered afterwards.
+      const reading = await begin(60);
+      holdReads = true;
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const readHeld = await waitFor(() => heldReads.length > 0, 45_000);
+      await leaveChat();
+      const before = follows.length;
+      holdReads = false;
+      for (const route of heldReads.splice(0)) await route.continue().catch(() => undefined);
+      const afterRead = (await waitFor(() => follows.length > before, 5_000)) ? follows.length - before : 0;
+      const readingStill = (await last(reading.tid))?.running === true;
+
+      // During the pause: the read is answered at once and she leaves within the second after it. A connection the page
+      // opened before she left is closed by her leaving; one opened after it is closed by nothing.
+      const pausing = await begin(60);
+      follows.length = 0;
+      emptyFollows = 1;
+      const reread = armed(page.waitForResponse((r) => r.request().method() === 'GET' && READ.test(r.url()) && follows.length > 0, { timeout: 45_000 }));
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const paused = await reread.then((r) => r.finished().then(() => true), () => false);
+      await leaveChat();
+      // One trip through the network, so a request the page made as she left has been seen here.
+      await page.evaluate(() => fetch(window.location.href).then(() => undefined, () => undefined));
+      await waitFor(() => open.size === 0, 5_000);
+      const leftOpen = open.size;
+      const pausingStill = (await last(pausing.tid))?.running === true;
+
+      for (const route of heldFollows.splice(0)) await route.abort().catch(() => undefined);
+      await page.unroute(FOLLOW);
+      await page.unroute(READ);
+      page.off('requestfailed', closed);
+      check('15 a person who leaves chat while a rejoined reply is between two connections leaves no follow behind: none after the conversation read, none open after the pause', reading.running && readHeld && readingStill && afterRead === 0 && pausing.running && paused && pausingStill && leftOpen === 0, {
+        running: reading.running && pausing.running,
+        readHeld,
+        followsAfterRead: afterRead,
+        paused,
+        followsInPause: follows.length - 1,
+        leftOpen,
+        stillRunning: readingStill && pausingStill,
+      });
+      await endReply(reading.tid);
+      await endReply(pausing.tid);
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();
