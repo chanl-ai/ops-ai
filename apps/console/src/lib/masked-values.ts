@@ -10,8 +10,9 @@ export const MASK_WORDS: Record<string, string> = {
   '[phone]': 'phone',
   '[account]': 'account number',
   '[tax ID]': 'tax ID',
-  // The digits after "card ending" or "last 4": inside a sentence they already read as a hidden number and stay.
-  '••••': 'digits',
+  // A value with nothing left to show: the digits after "card ending" or "last 4", which inside a sentence already
+  // read as a hidden number and stay, or a whole text (a quote, an anchor), which alone reads "Hidden".
+  '••••': 'value',
 };
 /**
  * A pattern for any of `tokens` written as they are. A token followed by "(" is the text of a markdown link
