@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { FILES_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, chromium, finish, ownPage, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { until } from '../../lib/workflow_ui.mjs';
 
 const JAMES = 'j.richardson@harborpine.example';
 const RAVI = 'r.menon@harborpine.example';
@@ -221,6 +222,39 @@ try {
         );
         await shoot(page, 'uc-779-knowledge-step-2', async () => kbLibs.waitFor(), wide);
 
+        // A refused request logs a console error by design; it is not counted while the list's GET is refused.
+        const refuse = (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'files-service failed' } } }) : route.continue());
+        // A later visit draws the copy of the list the console saved (IndexedDB 'ops-console', a second after the read).
+        const visited = Date.now();
+        await page.goto(watches, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await row.waitFor({ timeout: 60_000 });
+        const saved = () => page.evaluate(([id, since]) => new Promise((done) => {
+          const open = indexedDB.open('ops-console');
+          open.onerror = () => done(false);
+          open.onsuccess = () => {
+            if (!open.result.objectStoreNames.contains('queries')) {
+              open.result.close();
+              return done(false);
+            }
+            const all = open.result.transaction('queries').objectStore('queries').getAll();
+            all.onerror = () => done(false);
+            all.onsuccess = () => {
+              open.result.close();
+              const queries = all.result.flatMap((copy) => copy.clientState.queries);
+              done(queries.some((q) => q.queryKey[1] === 'watches' && q.state.dataUpdatedAt >= since && JSON.stringify(q.state.data).includes(id)));
+            };
+          };
+        }), [watch.id, visited]);
+        if (!(await until(saved, 30))) throw new Error('the console saved no copy of the list within 30 s');
+        watching.on = false;
+        await page.route((u) => isList(u.href), refuse);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        const told = await page.getByText('Couldn’t refresh this list').waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        const rowsKept = await row.isVisible();
+        check('18 with a saved copy, a refresh that fails keeps the rows and a message says so', told && rowsKept, { told, rowsKept, page: (await page.locator('main').innerText()).slice(0, 400) });
+        await page.unroute((u) => isList(u.href));
+        watching.on = true;
+
         // The list's loading, empty and error states, by intercepting its one GET.
         // They are what a first visit shows. The console saves a list it read (IndexedDB 'ops-console') and a reload shows
         // that copy: a failed read then keeps the rows and says so in a toast. So each load from here starts without it.
@@ -249,9 +283,8 @@ try {
         await shoot(page, 'uc-779-empty', async () => empty.waitFor(), wide);
         await page.unroute((u) => isList(u.href));
 
-        // A refused request logs a console error by design; it is not counted for this state.
         watching.on = false;
-        await page.route((u) => isList(u.href), (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'files-service failed' } } }) : route.continue()));
+        await page.route((u) => isList(u.href), refuse);
         await page.goto(watches, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         const failed = page.getByText('Couldn’t load watched folders');
         await failed.waitFor({ timeout: 90_000 });

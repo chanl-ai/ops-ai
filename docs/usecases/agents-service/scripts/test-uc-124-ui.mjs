@@ -82,7 +82,7 @@ await withUiStack(
     await stack.startWorker();
     const J = await as(JAMES);
     const made = await saveAndPublish(J, DEFINITION);
-    if (!made.live) throw new Error(`setup: the invoice workflow did not go live: ${made.saved.status} ${JSON.stringify(made.saved.data).slice(0, 300)}`);
+    if (!made.live) throw new Error(`setup: the invoice workflow did not go live: ${made.answer}`);
     const pdfs = invoices();
     const ids = {};
     for (const [name, bytes] of Object.entries(pdfs)) ids[name] = await upload(J, `${name}.pdf`, bytes);

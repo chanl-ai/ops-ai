@@ -34,7 +34,7 @@ await withUiStack(
     const J = await as(JAMES);
     const P = await as(PRIYA);
     const made = await saveAndPublish(J, FLOW);
-    if (!made.live) throw new Error(`setup: the workflow did not go live: ${made.saved.status} ${JSON.stringify(made.saved.data).slice(0, 300)}`);
+    if (!made.live) throw new Error(`setup: the workflow did not go live: ${made.answer}`);
     const policy = await fetch(`http://127.0.0.1:${TOOLS_PORT}/v1/send-policy`, { method: 'PUT', headers: P, body: JSON.stringify({ text: POLICY }) });
     if (policy.status !== 200) throw new Error(`setup: saving the sending policy answered ${policy.status}: ${(await policy.text()).slice(0, 300)}`);
     const runOf = async (subject) => {
