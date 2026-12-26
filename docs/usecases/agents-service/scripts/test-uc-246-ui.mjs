@@ -11,7 +11,7 @@ import { decideOpenTask } from '../../lib/workflow_ui.mjs';
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const MAILPIT = `http://127.0.0.1:${sidePort('mailpit-http')}`;
-const GREENMAIL_SMTP = process.env.OPS_GREENMAIL_SMTP_PORT ?? '3025';
+const GREENMAIL_SMTP = String(sidePort('greenmail-smtp'));
 const PASSWORD = 'northfield-demo';
 const JAMES = 'j.richardson@harborpine.example';
 const MAYA = 'm.okafor@harborpine.example';
