@@ -7,7 +7,8 @@ from typing import Any, cast
 
 from httpx import AsyncClient
 
-from ops_agents.activities.catalog import SpecLoop
+from ops_agents.activities.catalog import SpecLoop, load_catalog
+from ops_agents.api.chat_threads import AssistantBuilder, MessageDraft
 from ops_agents.api.deps import Runtime
 from tests.api.test_action_roles import VIEWER
 from tests.api.test_ask_first_chat import (
@@ -16,7 +17,7 @@ from tests.api.test_ask_first_chat import (
 from tests.api.test_chat_owner_only import chat_with_a_run
 from tests.api.test_team_default_agent import Stack, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.api.test_write_approval_policy import WRITE, person
-from tests.conftest import sse_events
+from tests.conftest import SEED, sse_events
 
 
 async def test_the_traces_mode_steps_equal_the_mode_events_of_the_same_run(stack: Stack) -> None:  # noqa: F811
@@ -113,3 +114,17 @@ async def test_a_plan_for_review_waits_until_someone_other_than_the_asker_approv
     calls = [str(c["name"]) for m in messages for c in cast(list[dict[str, Any]], m.get("toolCalls") or [])]
     assert "request_document" in calls, calls
     assert any(cast(dict[str, Any], m.get("turn") or {}).get("plan") for m in messages), "the plan was not kept"
+
+
+def test_a_plan_step_names_the_runs_it_started_on_the_frame_and_on_the_stored_turn() -> None:
+    """The kernel's plan step lists the workflow runs it started; the plan a reply streams and keeps dropped them, so
+    a reader could not tell which runs a step waits on. A step that started none lists none."""
+    builder = AssistantBuilder(load_catalog(SEED), MessageDraft(id="m1", role="assistant", content="", at="t"))
+    steps = [{"title": "Start the review", "status": "doing", "runs": ["wfrun_a"]}, {"title": "Tell the customer"}]
+    [frame] = builder.apply("plan", {"title": "Plan", "steps": steps, "revision": 1})
+    turn = builder.message.turn
+    assert turn is not None and turn.plan is not None, turn
+    for where, plan in (("frame", frame), ("stored turn", turn.plan)):
+        waits, free = plan.model_dump(mode="json", by_alias=True)["steps"]
+        assert waits.get("runs") == ["wfrun_a"], f"the {where}'s step lost the run it started: {waits}"
+        assert not free.get("runs"), f"the {where}'s step names a run it never started: {free}"
