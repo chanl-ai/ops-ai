@@ -198,9 +198,12 @@ class Workflows:
             current = self.get_definition(str(parsed["id"]))
         return {"check": check, "current": current, "changes": _diff(parsed, current)}
 
-    def apply(self, definition: Definition) -> Any:
-        """Stores the next draft, or returns the existing digest when the definition is unchanged."""
-        return self._raw.agents.workflows_create_definition(definition_body(definition))
+    def apply(self, definition: Definition, *, base: dict[str, Any] | None = None) -> Any:
+        """Stores the next draft, or returns the existing digest when the definition is unchanged. `base` is the
+        `version` and `digest` of the workflow as the definition was read; with it, a version saved since is refused
+        with `stale_base`."""
+        body = definition_body(definition)
+        return self._raw.agents.workflows_create_definition(based(body, base) if base else body)
 
     def get_definition(self, id: str, version: int | None = None) -> Any:
         return self._raw.agents.workflows_get_definition(id, version=version)
@@ -372,8 +375,10 @@ class AsyncWorkflows:
             current = await self.get_definition(str(parsed["id"]))
         return {"check": check, "current": current, "changes": _diff(parsed, current)}
 
-    async def apply(self, definition: Definition) -> Any:
-        return await self._raw.agents.workflows_create_definition(definition_body(definition))
+    async def apply(self, definition: Definition, *, base: dict[str, Any] | None = None) -> Any:
+        """As Workflows.apply."""
+        body = definition_body(definition)
+        return await self._raw.agents.workflows_create_definition(based(body, base) if base else body)
 
     async def get_definition(self, id: str, version: int | None = None) -> Any:
         return await self._raw.agents.workflows_get_definition(id, version=version)
