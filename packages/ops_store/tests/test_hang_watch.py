@@ -2,7 +2,7 @@
 test holds the whole run until an outer limit kills it with no word on which test it was; the report names the test
 but not the lock it waited on, or holds a statement's text; under pytest-xdist only one worker is named, the hung test
 starts again on a new worker, or the path of the report is lost above the crash output; a healthy run is ended, also
-when its tests move the clock, or leaves a report behind.
+when its tests move the clock or a person is at a debugger prompt, or leaves a report behind.
 Each case starts a real pytest in a folder of its own, whose test holds a lock on a table of the test database and
 waits on it for ever."""
 
@@ -69,20 +69,9 @@ def test_sleeps_past_the_limit():
     time.sleep(600)
 """
 
-# Three tests of 1.2 s: the run takes longer than the limit and no single test does.
+# Three tests of 1.2 s: the run takes longer than the limit and no single test does. Each reading of the clock is 20
+# days after the one before, from the first test's set-up to the last one's teardown.
 HEALTHY = """\
-import time
-
-import pytest
-
-
-@pytest.mark.parametrize("k", [1, 2, 3])
-def test_ends_in_time(k):
-    time.sleep(1.2)
-"""
-
-# Each reading of the clock is 20 days after the one before, from the first test's set-up to the last one's teardown.
-MOVES_THE_CLOCK = """\
 import itertools
 import time
 
@@ -97,9 +86,24 @@ def moved_clock():
         yield
 
 
-@pytest.mark.parametrize("k", [1, 2])
-def test_ends_in_time_on_a_moved_clock(k):
-    time.sleep(0.5)
+@pytest.mark.parametrize("k", [1, 2, 3])
+def test_ends_in_time(k):
+    time.sleep(1.2)
+"""
+
+# A debugger whose prompt stays open past the limit, as with a person reading at it.
+PROMPT = """\
+import pdb
+import time
+
+
+class Prompt(pdb.Pdb):
+    def set_trace(self, *args, **kwargs):
+        time.sleep(LIMIT + 1.5)
+"""
+STOPS_AT_A_PROMPT = """\
+def test_stops_at_a_prompt():
+    breakpoint()
 """
 
 
@@ -164,8 +168,8 @@ async def _drop(url: str, table: str) -> None:
 def start(folder: Path, files: dict[str, str], *args: str, combined: bool = False) -> Run:
     """A pytest of its own in `folder`, with the hang watch registered and a limit of LIMIT seconds for one test.
     `combined` reads stdout and stderr as one stream, in the order the run wrote them."""
-    folder.mkdir(parents=True, exist_ok=True)
-    hang_dir = folder / "hangs"
+    hang_dir = folder / "tmp"  # the run's temporary folder, where the watch writes
+    hang_dir.mkdir(parents=True, exist_ok=True)
     pids_file = folder / "pids"
     for name, text in {"conftest.py": CONFTEST, "pytest.ini": "[pytest]\n", **files}.items():
         (folder / name).write_text(text)
@@ -176,7 +180,7 @@ def start(folder: Path, files: dict[str, str], *args: str, combined: bool = Fals
         env={
             **inherited,
             "OPS_TEST_HANG_SECONDS": str(LIMIT),
-            "OPS_TEST_HANG_DIR": str(hang_dir),
+            "TMPDIR": str(hang_dir),
         },
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT if combined else subprocess.PIPE,
@@ -300,7 +304,7 @@ def test_under_workers_every_worker_and_its_test_is_named_and_the_report_path_is
     assert last_line(run.out) == PATH_LINE + str(run.reports()[0].resolve()), run.shown
 
 
-def test_a_run_whose_tests_each_end_in_time_is_left_alone_and_leaves_no_report(tmp_path: Path) -> None:
+def test_a_run_whose_tests_each_end_in_time_is_left_alone_also_when_they_move_the_clock(tmp_path: Path) -> None:
     run = start(tmp_path, {"test_healthy.py": HEALTHY})
     assert run.code == 0, run.shown
     assert "3 passed" in run.out, run.shown
@@ -308,8 +312,9 @@ def test_a_run_whose_tests_each_end_in_time_is_left_alone_and_leaves_no_report(t
     assert run.reports() == []
 
 
-def test_a_healthy_run_whose_tests_move_the_clock_is_not_taken_for_a_hang(tmp_path: Path) -> None:
-    run = start(tmp_path, {"test_clock.py": MOVES_THE_CLOCK})
+def test_a_test_stopped_at_a_debugger_prompt_is_not_taken_for_a_hang(tmp_path: Path) -> None:
+    files = {"prompt.py": PROMPT.replace("LIMIT", str(LIMIT)), "test_prompt.py": STOPS_AT_A_PROMPT}
+    run = start(tmp_path, files, "--pdbcls=prompt:Prompt")
     assert run.code == 0, run.shown
+    assert "1 passed" in run.out, run.shown
     assert "hang:" not in run.out + run.err, run.shown
-    assert run.reports() == []

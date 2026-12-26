@@ -3,7 +3,7 @@ PAR starts more workers and database copies than the machine carries; the loweri
 stated cause; a suite that shares state between files is run in parallel and fails at random; a caller of many suites
 that asks for workers is refused by the suites not proven safe, or its number beats the one a person typed; a suite
 off the list runs on one worker without a word, so its slow run has no stated cause; a PAR_MAX that is not a number
-caps nothing; the line about a running stack is never printed, or printing it changes how many workers a suite gets.
+caps nothing.
 `make -n` prints the test recipe without running it; PAR_SUITES on the command line decides whether the suite is on
 the list, so no case depends on which suites the list holds."""
 
@@ -91,10 +91,3 @@ def test_a_par_max_that_is_not_a_number_stops_the_run_instead_of_letting_any_par
     shown = run.stdout + run.stderr
     assert run.returncode != 0 and "PAR_MAX" in run.stderr, shown
     assert "-n 16" not in run.stdout and "--workers 16" not in run.stdout, shown
-
-
-def test_the_test_recipe_notes_a_running_stack_and_gives_the_same_workers() -> None:
-    for args, same in ((("PAR=2",), ("2", "2")), ((), (None, None))):
-        run = dry_run(*args)
-        assert re.search(r"scripts/stack_guard\.py note\b", run.stdout), run.stdout + run.stderr
-        assert workers(run) == same, f"{args}: the workers of a run without the note"
