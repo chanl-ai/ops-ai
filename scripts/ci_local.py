@@ -13,8 +13,9 @@ step with ci.yml). A job with no twin (SQL Server, release proof, the maintainer
 
 `--out` writes the result as JSON (per job: status, seconds, failing test ids, log, the last lines of a red one, led by
 the message of a Node process that ran out of heap), so a caller reads that file and never the logs. `--job` takes job
-names or table labels, `--rerun` takes the red jobs of an earlier report (the others are carried over into the new
-one), `--shard I --shards N` runs every Nth planned job, and `--uc` adds `make usecase-test` runs as jobs of their own,
+names or table labels, `--rerun` takes the red jobs of an earlier report, the pick and the SQL Server job among them
+(the others are carried over into the new one; a red label no job of the plan has fails the run),
+`--shard I --shards N` runs every Nth planned job, and `--uc` adds `make usecase-test` runs as jobs of their own,
 so the branch tester, the epic driver and the release script share this one runner.
 
 A run that is not `--full` ends with `N of M test files not run`: M is every test file of the tree, N the ones no
@@ -186,6 +187,10 @@ def build_jobs(
     return sorted(jobs, key=lambda j: (not any(h in j.label for h in HEAVY), j.skipped != ""))
 
 
+def impacted_job(base: str) -> Job:
+    return Job("impacted", "impacted tests", commands=[f"make -s test-impacted BASE={base}"])
+
+
 def apply_impacted(jobs: list[Job], changed: list[str], base: str) -> tuple[list[Job], str]:
     """Swap the whole-service and whole-package test jobs for the tests the change touches (`make test-impacted`).
 
@@ -204,7 +209,7 @@ def apply_impacted(jobs: list[Job], changed: list[str], base: str) -> tuple[list
     if not (py or node):
         return kept, "ci-local: no test is affected by this change; policy checks only" + tail
     members = sorted({impacted_tests.member_of(t) or "scripts/tests" for t in py} | {cwd for cwd, _ in node})
-    kept.append(Job("impacted", "impacted tests", commands=[f"make -s test-impacted BASE={base}"]))
+    kept.append(impacted_job(base))
     return kept, f"ci-local: impacted tests only, in {', '.join(members)}" + tail
 
 
@@ -520,15 +525,29 @@ def main(argv: list[str]) -> int:
         ucs = [label.removeprefix("usecase: ") for label in only if label.startswith("usecase: ")]
         if not only:
             print(f"ci-local: nothing failed in {args.rerun}")
-    jobs = [] if args.rerun and not only else build_jobs(workflow, listed, plan, only)
+    jobs = build_jobs(workflow, listed, plan, None if args.rerun else only)
     if not (args.full or args.rerun or only):
         jobs, note = apply_impacted(jobs, changed, args.base)
         print(note)
     store = mssql_job(changed)
-    if store and not args.rerun and (not only or store.name in only or store.label in only):
+    if store and (args.rerun or not only or store.name in only or store.label in only):
         jobs.append(store)
     jobs += [j for j in usecase_jobs(ucs) if not only or j.name in only or j.label in only]
+    counted = jobs
+    if args.rerun:
+        # Every job a run of this change can hold, the pick among them: the red ones run again, and the count is
+        # of those and the ones the report holds as passed.
+        red, passed = only or set(), {e["label"] for e in earlier if e["status"] == "passed"}
+        jobs.append(impacted_job(args.base))
+        counted = [j for j in jobs if j.label in red | passed]
+        jobs = [j for j in jobs if j.label in red]
+        lost = sorted(red - {j.label for j in jobs})
+        if lost:
+            print(f"ci-local: {', '.join(lost)} failed in {args.rerun} and no job of this plan has that label")
+            return 1
     jobs = shard_of(jobs, args.shard, args.shards)
+    if not args.rerun:
+        counted = jobs
     print(f"ci-local: plan from {args.base} ({base[:9]}): full={plan['full']} services={plan['services']}")
     if args.plan:
         for j in jobs:
@@ -542,8 +561,8 @@ def main(argv: list[str]) -> int:
     wall = time.monotonic() - started
     print(table(results, wall))
     every = impacted_tests.every_test()
-    left = len(every) - len(tests_run(jobs, changed) & set(every))
-    if left and not (args.full or args.rerun):
+    left = len(every) - len(tests_run(counted, changed) & set(every))
+    if left and not args.full:
         # The last word of the table: a green run has not run the test files its jobs left out.
         print(f"ci-local: {left} of {len(every)} test files not run: not proof that the change is safe")
     if args.out:

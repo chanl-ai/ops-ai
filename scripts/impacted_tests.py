@@ -382,10 +382,11 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
         if f in text:
             add(f, "changed itself")
             # A test file other tests import (shared cases, helpers) breaks them with it.
-            used = re.compile(rf"^\s*(?:from|import)\s+(?:[\w.]*\.)?{re.escape(Path(f).stem)}\b", re.MULTILINE)
-            for t, body in text.items():
-                if t != f and Path(f).stem in body and used.search(body):
-                    add(t, f"imports {f}")
+            # By any path that ends in it (`test_x`, `tests.api.test_x`) or from beside it (`.test_x`, `..test_x`).
+            parts = Path(f).with_suffix("").parts
+            names = [".".join(parts[i:]) for i in range(len(parts))] + [f".{parts[-1]}", f"..{parts[-1]}"]
+            for t in {t for name in names for t in importers(name, text)} - {f}:
+                add(t, f"imports {f}")
             continue
         if f.startswith("scripts/") and f.endswith(".py"):
             # Its own test, the tests that import it, the tests of every script that imports it (a test of the
