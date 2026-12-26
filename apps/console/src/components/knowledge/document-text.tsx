@@ -31,6 +31,32 @@ export function blockById(text: ItemText, id: string): ItemTextBlock | undefined
  * selects it and the viewer highlights where it sits. A model's description of a picture is marked so it is not taken
  * for the author's words, and pages left unread say why at the end.
  */
+/**
+ * A table as it was read: one line per row, cells parted by " | ", the first row its headings. Drawn with spans in a
+ * grid, not a table element, because a block is a button and a button holds no table.
+ */
+function ReadTable({ text }: { text: string }) {
+  const rows = text.split('\n').map((row) => row.split(' | '));
+  const columns = rows[0]?.length ?? 1;
+  return (
+    <span role="table" className="grid gap-x-4 text-sm" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, auto))` }}>
+      {rows.map((cells, r) => (
+        <span key={r} role="row" className="contents">
+          {cells.map((cell, c) => (
+            <span
+              key={c}
+              role={r === 0 ? 'columnheader' : 'cell'}
+              className={cn('border-b py-1.5 tabular-nums', r === 0 && 'font-medium text-muted-foreground', r === rows.length - 1 && 'border-b-0')}
+            >
+              {cell}
+            </span>
+          ))}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export function DocumentText({ text, selected, onSelect, drawn = true }: { text: ItemText; selected: string | null; onSelect: (block: ItemTextBlock) => void; drawn?: boolean }) {
   const holder = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -68,10 +94,10 @@ export function DocumentText({ text, selected, onSelect, drawn = true }: { text:
                     <Sparkles className="size-3" /> Read by a model{b.page != null ? ` · page ${b.page}` : ''}
                   </Badge>
                 )}
-                <span className="block">{b.text}</span>
+                {b.kind === 'table' ? <ReadTable text={b.text} /> : <span className="block">{b.text}</span>}
               </>
             );
-            const shape = cn('rounded-md px-2 py-1 text-left text-sm whitespace-pre-line', b.kind === 'table' && 'font-mono text-xs');
+            const shape = cn('rounded-md px-2 py-1 text-left text-sm whitespace-pre-line', b.kind === 'table' && 'w-full');
             // A paragraph with no place on a page has nothing to highlight, so it is plain text and not a button.
             if (b.boxes.length === 0)
               return (
