@@ -93,7 +93,17 @@ from .readings import (
     todays,
 )
 from .repeats import lines_of, repeated, without
-from .retrieval import BaseRule, Found, Lane, Passage, Retriever, Scope, Search, kept
+from .retrieval import (
+    PER_ITEM,
+    BaseRule,
+    Found,
+    Lane,
+    Passage,
+    Retriever,
+    Scope,
+    Search,
+    kept,
+)
 from .schemas import (
     AccessSettings,
     AnswerSettings,
@@ -193,10 +203,11 @@ from .tool_sources import (
     waiting_in,
 )
 
-# A new knowledge base's retrieval settings. searchMode, hybridWeight, chunkLimit and the thresholds decide every search
-# of it (retrieval.py); rerank, rewrite and rewriteInstructions turn on the steps around it (query_steps.py), on the
-# chat-model alias queryModel (empty: the environment's kb_query_alias); the scope and filter fields narrow which of
-# its pieces a search may return. Keys a base stored before they were dropped (model, answerShape, ...) are ignored.
+# A new knowledge base's retrieval settings. searchMode, hybridWeight, chunkLimit, chunksPerDocument and the thresholds
+# decide every search of it (retrieval.py); rerank, rewrite and rewriteInstructions turn on the steps around it
+# (query_steps.py), on the chat-model alias queryModel (empty: the environment's kb_query_alias); the scope and filter
+# fields narrow which of its pieces a search may return. Keys a base stored before they were dropped (model,
+# answerShape, ...) are ignored.
 #
 # The settings sections below are read from what a base stored, which a patch merged in unchecked before the sections
 # were validated: a number may be stored as 8.0, "8" or true, so numbers are read with int()/float() where they are
@@ -212,6 +223,7 @@ class Retrieval(TypedDict):
     hybridWeight: Number
     rerank: JsonValue
     chunkLimit: Number
+    chunksPerDocument: Number
     threshold: Number
     meaningThreshold: Number
     rewrite: JsonValue
@@ -295,6 +307,7 @@ DEFAULT_RETRIEVAL: Retrieval = {
     "hybridWeight": 0.6,
     "rerank": True,
     "chunkLimit": 8,
+    "chunksPerDocument": PER_ITEM,
     "threshold": 0.5,
     "meaningThreshold": 0.38,
     "rewrite": "off",
@@ -3557,16 +3570,16 @@ class KnowledgeService:
     async def _reranked(
         self, tenant: str, found: Found, question: str, alias: str, how: Search, *, by: float | None = None
     ) -> Found:
-        """The fused pieces in the order the reranker scores them, cut to the call's limit with at most two of one
-        document and each base's own limit of its pieces. A piece scored under RERANK_FLOOR is dropped and counted in
-        the trace, so it never fills a place, unless its text was longer than the model was shown; a
-        piece the reranker's reply left out has no score and follows the scored ones. When the reranker cannot answer
-        the fused order stands, cut the same way, and nothing is dropped. `by` is the time on the event loop's clock a
+        """The fused pieces in the order the reranker scores them, cut by `how`: the call's limit, and each base's own
+        limits of its pieces and of one document's. A piece scored under RERANK_FLOOR is dropped and
+        counted in the trace, so it never fills a place, unless its text was longer than the model was shown; a piece
+        the reranker's reply left out has no score and follows the scored ones. When the reranker cannot answer the
+        fused order stands, cut the same way, and nothing is dropped. `by` is the time on the event loop's clock a
         waiting caller's rerank ends; with none left, no call is made."""
         started = time.monotonic()
         pool = found.passages
         rerank: RerankTrace = {"ran": False, "model": alias, "scored": 0}
-        passages = kept(pool, limit=how.limit, per_base=how.base_limit)
+        passages = kept(pool, how)
         if pool:
             try:
                 if self.query_model is None:
@@ -3591,7 +3604,7 @@ class KnowledgeService:
                     if s >= RERANK_FLOOR or len(_judged_text(p)) > RERANK_CHARS
                 ]
                 unscored = [p for p, s in judged if s is None]
-                passages = kept([*answering, *unscored], limit=how.limit, per_base=how.base_limit)
+                passages = kept([*answering, *unscored], how)
                 rerank["ran"], rerank["scored"] = True, len(pool)
                 rerank["dropped"] = len(ranked) - len(answering)
             except QueryStepFailed as e:
@@ -5595,7 +5608,7 @@ def base_scope(retrieval: Mapping[str, JsonValue]) -> Scope:
 
 
 def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search:
-    """One search over several bases: each base's own lanes, floors, weight and piece limit (`rules`), ranked in one
+    """One search over several bases: each base's own lanes, floors, weight and piece limits (`rules`), ranked in one
     list of at most `limit` pieces, else the largest base's limit. Scopes do not merge either."""
     if not bases:
         return Search(limit=limit or int(DEFAULT_RETRIEVAL["chunkLimit"]))
@@ -5609,6 +5622,7 @@ def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search
             float(r["meaningThreshold"]),
             float(r["hybridWeight"]),
             int(r["chunkLimit"]),
+            int(r["chunksPerDocument"]),
         )
         for b, r in zip(bases, settings, strict=True)
     }
@@ -5632,6 +5646,7 @@ def tried(b: BaseRow, trial: Trial) -> BaseRow:
         "searchMode": trial.search_mode,
         "rerank": trial.rerank,
         "chunkLimit": trial.limit,
+        "chunksPerDocument": trial.chunks_per_document,
         "threshold": trial.threshold,
         "meaningThreshold": trial.meaning_threshold,
     }

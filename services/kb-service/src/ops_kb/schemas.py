@@ -12,6 +12,8 @@ from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import In, Json, JsonValue, ListResult, Out
 from ops_service_kit.names import Name
 
+from .retrieval import POOL_PER_ITEM
+
 # `Json` types a body's section, patch or stage settings: keys checked as a whole by the service (settings sections,
 # source stages), so any JSON object.
 
@@ -34,6 +36,12 @@ class FilterGroup(_Section):
     conditions: list[FilterCondition] = Field(default_factory=list[FilterCondition], max_length=20)
 
 
+CHUNKS_PER_DOCUMENT = (
+    f"At most this many of the passages returned come from one document, from 1 to {POOL_PER_ITEM}: a rerank scores at "
+    f"most {POOL_PER_ITEM} passages of a document, so no search has more of one to return."
+)
+
+
 class RetrievalSettings(_Section):
     """How a search of the base runs (retrieval.py) and which of its pieces it may return."""
 
@@ -41,6 +49,7 @@ class RetrievalSettings(_Section):
     hybrid_weight: float = Field(ge=0, le=1)
     rerank: bool
     chunk_limit: int = Field(ge=1, le=50)
+    chunks_per_document: int = Field(ge=1, le=POOL_PER_ITEM, description=CHUNKS_PER_DOCUMENT)
     threshold: float = Field(ge=0, le=1)
     meaning_threshold: float = Field(ge=0, le=1)
     rewrite: str
@@ -949,6 +958,7 @@ class Trial(In):
     # Whether an answer is written from the chunks.
     answer: bool | None = None
     limit: int | None = Field(default=None, ge=1, le=20)
+    chunks_per_document: int | None = Field(default=None, ge=1, le=POOL_PER_ITEM, description=CHUNKS_PER_DOCUMENT)
     threshold: float | None = Field(default=None, ge=0, le=1)
     meaning_threshold: float | None = Field(default=None, ge=0, le=1)
 

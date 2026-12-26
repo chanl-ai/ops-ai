@@ -6,15 +6,15 @@ it holds; the meaning lane (store/vectors.py) by the cosine similarity of the qu
 lane drops what falls below the bases' threshold, so a question nothing answers gets no passage rather than a weak
 one. The rest are fused by reciprocal rank (k = 60), weighted toward meaning by the bases' hybrid weight; a piece found
 by one lane only keeps that lane's part. A child, question or FAQ unit returns the piece it points at, each piece once
-by its best unit, at most two from one item: counted in the final order, so a search that reranks is fused with a
-wider cap (POOL_PER_ITEM) and its caller applies the two to the ranked list (`kept`). Every result says which lanes
-were asked, which ran and why one did not (no vectors yet, the embedding model down, no embedding model in this
-stack)."""
+by its best unit, at most the base's `chunksPerDocument` from one item: counted in the final order, so a search that
+reranks is fused with a wider cap (POOL_PER_ITEM) and its caller applies the base's own to the ranked list (`kept`).
+Every result says which lanes were asked, which ran and why one did not (no vectors yet, the embedding model down, no
+embedding model in this stack)."""
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal, Protocol, TypedDict
 
@@ -31,10 +31,14 @@ LANES: tuple[Lane, ...] = ("keyword", "meaning")
 RRF_K = 60
 # The reciprocal-rank score one rank at the top is worth.
 RANK_STEP = 1 / ((RRF_K + 1) * (RRF_K + 2))
-# At most this many pieces from one document in what a search returns, so one long document never fills every passage.
-PER_ITEM = 2
+# The pieces one document may have in what a search returns unless its base's `chunksPerDocument` says otherwise. Chosen
+# from 83 questions over 72 documents, 16 of them long, keyword lane, 8 passages returned: the answer was among them for
+# 69 at 2, 71 at 3, 72 at 4 and at 5, while a reply over the long ones fell from 5.4 documents at 2 to 4.6 at 3 and 4.3
+# at 4.
+PER_ITEM = 3
 # At most this many pieces of one document in a pool fused for a reranker: enough that a long document's later match is
-# scored, few enough that other documents' pieces are scored beside it and the list is not two pieces of one document.
+# scored, few enough that other documents' pieces are scored beside it and the list is not all one document's. It is
+# also the most `chunksPerDocument` may be: a reranked search has no more pieces of a document to return.
 POOL_PER_ITEM = 5
 
 
@@ -143,13 +147,15 @@ def _holds(value: JsonValue, op: str, wanted: str) -> bool:
 
 @dataclass(frozen=True)
 class BaseRule:
-    """What one base asks of a search: its lanes, each lane's floor, its weight toward meaning and its piece limit."""
+    """What one base asks of a search: its lanes, each lane's floor, its weight toward meaning, its piece limit, the
+    most pieces of one document."""
 
     lanes: tuple[Lane, ...]
     threshold: float
     meaning_threshold: float
     weight: float
     limit: int
+    per_item: int = PER_ITEM
 
 
 @dataclass(frozen=True)
@@ -173,9 +179,9 @@ class Search:
     # The request's own metadata conditions for every base, all or any of them by `match`.
     match: str = "all"
     conditions: tuple[tuple[str, str, str], ...] = ()
-    # The most pieces of one document `fuse` returns; None is no cap. A pool fused for a reranker takes POOL_PER_ITEM,
-    # and the caller cuts the ranked list to PER_ITEM with `kept`.
-    per_item: int | None = PER_ITEM
+    # The most pieces of one document from every base, in place of each base's own: a pool fused for a reranker takes
+    # POOL_PER_ITEM, and the caller cuts the ranked list to each base's with `kept`.
+    per_item: int | None = None
     # Only pieces of documents whose verification has not expired.
     verified_only: bool = False
     # Each base's own rules by its id; a base not named takes the values above.
@@ -192,6 +198,10 @@ class Search:
     def base_limit(self, kb_id: str) -> int:
         """The most pieces base `kb_id` gives to one search."""
         return self.rule(kb_id).limit
+
+    def base_per_item(self, kb_id: str) -> int:
+        """The most pieces of one of base `kb_id`'s documents in one search."""
+        return self.rule(kb_id).per_item if self.per_item is None else self.per_item
 
     def pool(self, size: int) -> Search:
         """These settings fused for a reranker: `size` pieces, at most POOL_PER_ITEM of one document, with the bases'
@@ -324,27 +334,21 @@ def fuse(
                 review_overdue=bool(r["review_overdue"]),
             )
         )
-    return kept(out, limit=how.limit, per_item=how.per_item, per_base=how.base_limit if how.capped else None)
+    return kept(out, how)
 
 
-def kept(
-    passages: Sequence[Passage],
-    *,
-    limit: int,
-    per_item: int | None = PER_ITEM,
-    per_base: Callable[[str], int] | None = None,
-) -> list[Passage]:
-    """The first `limit` of `passages` in their order, passing over a document's pieces after its first `per_item` and
-    a base's pieces after its own limit (`per_base`, by base id)."""
+def kept(passages: Sequence[Passage], how: Search) -> list[Passage]:
+    """The first of `passages` in their order up to the search's limit, passing over a document's pieces past its base's
+    `per_item` and, unless a rerank still has to choose (`capped`), a base's pieces past its own limit."""
     held: dict[str, int] = {}
     given: dict[str, int] = {}
     out: list[Passage] = []
     for p in passages:
-        if len(out) == limit:
+        if len(out) == how.limit:
             break
-        if per_base is not None and given.get(p.kb_id, 0) >= per_base(p.kb_id):
+        if how.capped and given.get(p.kb_id, 0) >= how.base_limit(p.kb_id):
             continue
-        if per_item is not None and held.get(p.item_id, 0) >= per_item:
+        if held.get(p.item_id, 0) >= how.base_per_item(p.kb_id):
             continue
         held[p.item_id] = held.get(p.item_id, 0) + 1
         given[p.kb_id] = given.get(p.kb_id, 0) + 1

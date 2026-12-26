@@ -164,6 +164,17 @@
         "score": 0.00923,
         "section": "Early repayment",
         "version": "v1"
+      },
+      {
+        "document": "Customer help",
+        "kb": "Help",
+        "lanes": {
+          "meaning": 0.38
+        },
+        "page": 1,
+        "score": 0.00909,
+        "section": "Reporting a claim late",
+        "version": "v1"
       }
     ]
   },

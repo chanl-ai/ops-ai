@@ -243,6 +243,7 @@
         "protection": null,
         "retrieval": {
           "chunkLimit": 8,
+          "chunksPerDocument": 3,
           "filters": {
             "conditions": [],
             "match": "all"
@@ -364,6 +365,7 @@
         "protection": null,
         "retrieval": {
           "chunkLimit": 8,
+          "chunksPerDocument": 3,
           "filters": {
             "conditions": [],
             "match": "all"
@@ -783,6 +785,7 @@
         "protection": null,
         "retrieval": {
           "chunkLimit": 8,
+          "chunksPerDocument": 3,
           "filters": {
             "conditions": [],
             "match": "all"
@@ -899,6 +902,7 @@
         "protection": null,
         "retrieval": {
           "chunkLimit": 8,
+          "chunksPerDocument": 3,
           "filters": {
             "conditions": [],
             "match": "all"
