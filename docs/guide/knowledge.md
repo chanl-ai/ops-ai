@@ -13,9 +13,9 @@ A model only knows what it learned when it was trained, so an agent that answers
 1. **Create a base** for one body of content, such as your branch policy or your claims wording.
 2. **Add sources.** You can upload files, write pages, push items from another system, or read a website, SharePoint
    or Confluence.
-3. **Search it** with **Test**, using a few real questions, and keep going until the passages it returns are the
+3. **Search it** with **Test**, using a few real questions, and keep going until the chunks it returns are the
    ones you expect.
-4. **Give it to an agent.** The agent then answers from the base and cites the page each passage came from.
+4. **Give it to an agent.** The agent then answers from the base and cites the page each chunk came from.
 
 ## Try it from the command line
 
@@ -29,7 +29,7 @@ opsai kb search <kb-id> "What is the daily cash withdrawal limit?"
 ```
 
 `kb create` prints the id of the new base, which the other two commands take. The search prints the answer the base
-writes from what it found, then the passages it used, each with its score. You can run the same search in the
+writes from what it found, then the chunks it used, each with its score. You can run the same search in the
 console from the base's **Test** button under **Knowledge bases**.
 
 To let an agent use the base, open the agent, add the base under **Knowledge** and publish the agent. From then on, its
@@ -47,15 +47,15 @@ opsai kb search <kb-id> "What does a missed visit cost?" --keyword-floor 0.7 --m
 
 | Option | What it does |
 |---|---|
-| `--collection <name>` | Returns only passages from sources in that collection |
-| `--filter <key>=<value>` | Returns only passages whose document detail `key` is exactly `value`. Repeat it for several conditions |
-| `--match all` or `--match any` | With several filters, a passage must pass all of them (the default) or any one |
+| `--collection <name>` | Returns only chunks from sources in that collection |
+| `--filter <key>=<value>` | Returns only chunks whose document detail `key` is exactly `value`. Repeat it for several conditions |
+| `--match all` or `--match any` | With several filters, a chunk must pass all of them (the default) or any one |
 | `--keyword-floor <0 to 1>` | Raises the keyword floor for this question |
 | `--meaning-floor <0 to 1>` | Raises the meaning floor for this question |
 
 These options only narrow. They apply on top of the base's own scope and filters, and a floor under the base's own
 changes nothing. A filter written without `=` is refused before anything is searched. The command has no option for
-the number of passages: the base's **Search** setting decides it.
+the number of chunks: the base's **Search** setting decides it.
 
 ## Keep answers current
 
@@ -69,7 +69,7 @@ flowchart TD
 ```
 
 Each source syncs on a schedule or whenever you ask it to, and an item that has not changed since the last sync is
-skipped. Passages are indexed by meaning and by keywords together, and every search result shows which kind of search
+skipped. Chunks are indexed by meaning and by keywords together, and every search result shows which kind of search
 found it.
 
 Search by meaning needs an embedding model. A new install creates the alias for it when it starts, using the model
@@ -102,28 +102,28 @@ fix**. Personal data is removed, no asker is kept, and a question nobody asks ag
 admin of the base's team assigns a question, marks it solved or discards it; viewers do not see the list. Turn **Keep
 unanswered questions** off in a base's **Settings** to stop listing them.
 
-## Read an answer and its passages
+## Read an answer and its chunks
 
-Bases started from **Answers with sources** or **Fewer, safer answers** write an answer from the passages they find and
-cite those passages by number. In the **Test** sheet the answer appears under **Answer · written by this base**, and `opsai kb search` prints
-it too. From code, the query route `POST /v1/knowledge-bases/{id}/query` returns it in `answer`, with the passages in
+Bases started from **Answers with sources** or **Fewer, safer answers** write an answer from the chunks they find and
+cite those chunks by number. In the **Test** sheet the answer appears under **Answer · written by this base**, and `opsai kb search` prints
+it too. From code, the query route `POST /v1/knowledge-bases/{id}/query` returns it in `answer`, with the chunks in
 `chunks` and `citations`. If an answer cites nothing, the base shows its no-answer message instead.
 
-When no model can write the answer, you get the passages on their own, and `answerSkipped` gives the reason. The
+When no model can write the answer, you get the chunks on their own, and `answerSkipped` gives the reason. The
 knowledge service may have no model service, the model may have taken too long, the model provider may not have been
 reachable (`model_unavailable: provider_unreachable`, where a slow provider reads `provider_timeout`), its answer may
-have been unreadable, or it may not have answered at all. The **Test** sheet shows the same reason above the passages. A base that gives back
-**Passages only** never writes an answer and returns passages alone.
+have been unreadable, or it may not have answered at all. The **Test** sheet shows the same reason above the chunks. A base that gives back
+**Chunks only** never writes an answer and returns chunks alone.
 
 Three behaviours shape what a search returns and what the base says.
 
 | Behaviour | What the base does | Where you change it |
 |---|---|---|
-| Rerank | A model scores the best 20 passages from 0 to 10 for how well they answer the question, and the passages follow its order. A new base starts with it on | **Settings › Search › Rerank** |
-| Subject check | A question that names a subject by two or more words before a word such as service, platform, portal, redesign, project, system or team (such as "the clinic scheduling service") gets the base's no-answer message when none of the cited passages mention it, however sure the answer reads | **Settings › Answer › Decline a question about a subject no passage names** |
+| Rerank | A model scores the best 20 chunks from 0 to 10 for how well they answer the question, and the chunks follow its order. A new base starts with it on | **Settings › Search › Rerank** |
+| Subject check | A question that names a subject by two or more words before a word such as service, platform, portal, redesign, project, system or team (such as "the clinic scheduling service") gets the base's no-answer message when none of the cited chunks mention it, however sure the answer reads | **Settings › Answer › Decline a question about a subject no chunk names** |
 | A reply that cannot answer | On a base that gives back an answer, a reply that says the base does not hold the answer, such as "The provided documents do not say", is replaced by the base's no-answer message and cites nothing. In a chat such a reply cites nothing whatever the base's settings. A reply that answers and also names a gap keeps its citations | **Settings › Answer › Gives back** |
 
-Rerank waits 6 seconds for the model. If the model is slower or cannot answer, the passages keep the order the search
+Rerank waits 6 seconds for the model. If the model is slower or cannot answer, the chunks keep the order the search
 gave them, and the **Test** sheet's trace says why.
 
 Rerank applies to the **Test** sheet, `opsai kb search`, the query route, and an agent or a workflow that searches a
@@ -131,32 +131,32 @@ base. Those two wait only about 5 seconds for the whole search, so their rerank 
 
 The subject check matches English words, so turn it off for a base written in another language.
 
-Each passage in a search result names where it sits. `location` holds the page and section, such as `p. 3, Fees`, and
-`chunkIndex` is the passage's place in the document's reading order, counted from 0. `pieceNumber` is the same
-place counted from 1, which is the number the **Passages** tab shows, so a passage with `chunkIndex` 4 has `pieceNumber` 5
-and is passage #5 there. Citations in a query answer, in chat and in an agent's **Test** panel carry `pieceNumber` too,
-so a reader can find the cited passage without adding 1. A passage with no position has no `pieceNumber`, and neither
+Each chunk in a search result names where it sits. `location` holds the page and section, such as `p. 3, Fees`, and
+`chunkIndex` is the chunk's place in the document's reading order, counted from 0. `pieceNumber` is the same
+place counted from 1, which is the number the **Chunks** tab shows, so a chunk with `chunkIndex` 4 has `pieceNumber` 5
+and is chunk #5 there. Citations in a query answer, in chat and in an agent's **Test** panel carry `pieceNumber` too,
+so a reader can find the cited chunk without adding 1. A chunk with no position has no `pieceNumber`, and neither
 does a citation of a file attached in a chat or a message sent before this field existed. Your own app can use these fields to
 open the document at the cited paragraph.
 
-## Open a cited passage
+## Open a cited chunk
 
 If you want to check an answer against its source, press the citation in the chat. The popover names the section, page,
-passage and version, and its button opens the document where the passage sits.
+chunk and version, and its button opens the document where the chunk sits.
 
 <!-- site: steps -->
 1. **Press a citation marker** in the answer, or a document's name in the list of sources under the answer.
-2. **Press the button in the popover.** It reads **Open at passage 5** when the citation names a passage, **Open at p.3**
+2. **Press the button in the popover.** It reads **Open at chunk 5** when the citation names a chunk, **Open at p.3**
    when it names only a page, and **Open document** otherwise.
-3. **Read the marked passage.** The document opens on its **Passages** tab at the cited passage, marked **Cited passage**. If
-   the passage is far down the list, press **Show earlier** to load the passages above it.
+3. **Read the marked chunk.** The document opens on its **Chunks** tab at the cited chunk, marked **Cited chunk**. If
+   the chunk is far down the list, press **Show earlier** to load the chunks above it.
 
-A passage number belongs to one version of a document. If the document has changed since the answer cited it, the
-passage number may now point to a different passage. In that case the document opens at the cited page instead, marked
+A chunk number belongs to one version of a document. If the document has changed since the answer cited it, the
+chunk number may now point to a different chunk. In that case the document opens at the cited page instead, marked
 **Cited page**. A citation of a file attached in the chat shows **Open in Files** instead of these buttons.
 
 The popover shows the open button only to a reader whose role holds **knowledge.view**. A Chat user does not hold it, so
-the popover still names the title, section, page and version and quotes the passage, but it has no button. That role
+the popover still names the title, section, page and version and quotes the chunk, but it has no button. That role
 also cannot choose which knowledge bases a chat searches, and it is not told which ones the chat uses, because the chat
 uses the agent's own bases without naming them ([Choose the knowledge a chat
 searches](ops-assistant.md#choose-the-knowledge-a-chat-searches)).
@@ -223,7 +223,7 @@ A file that cannot be read stops processing and shows the reason on the document
 | Cleaning removed all of this document's text, with the number of characters removed | Turn off Remove page furniture, Main content only or Lines repeated across the site in the source's settings |
 
 A file made only of pictures (a floor plan, a photograph) is not a failure. Every page was looked at and none holds
-words, so the document is indexed with no passages and a note that no text was found in its pictures. Nothing needs
+words, so the document is indexed with no chunks and a note that no text was found in its pictures. Nothing needs
 fixing; agents cannot cite it.
 
 ### Read a document card
@@ -288,8 +288,8 @@ and any builder or admin of the team that owns the source can give it. If that i
 
 | Step | What the model writes | Review |
 |---|---|---|
-| Likely questions | One to five questions each passage answers. Search matches them, and the passage is returned and cited | None |
-| FAQ drafts | Question and answer pairs, each citing its passage | A person approves each under **Changes** |
+| Likely questions | One to five questions each chunk answers. Search matches them, and the chunk is returned and cited | None |
+| FAQ drafts | Question and answer pairs, each citing its chunk | A person approves each under **Changes** |
 | Document cards | One card for each document, shown above it ([Read a document card](#read-a-document-card)) | None |
 
 <!-- site: steps -->
@@ -302,7 +302,7 @@ and any builder or admin of the team that owns the source can give it. If that i
 
 A new source starts with **Document cards** chosen. It writes none until someone approves the steps. A card costs one
 model call for each document, and one more each time the document's text changes. Turning cards on or off changes no
-passage.
+chunk.
 
 One sync or rebuild stops asking the model once it has spent the source's ceiling, and the rest of the run goes on
 without the steps. The ceiling is 5 by default in the install's currency, and the source's `aiCeiling` setting changes
@@ -369,7 +369,7 @@ The lines about what was left out go to the error stream, so `--json` still prin
 ### Push an item with its link
 
 A push source takes one item at a time from another system. `--url` stores the address of the page the item came
-from, and a passage of the item carries it, so an answer that cites the passage links back to that page:
+from, and a chunk of the item carries it, so an answer that cites the chunk links back to that page:
 
 ```bash
 opsai kb add-source "Depot notices" --kb <kb-id>
@@ -435,25 +435,25 @@ A base's **Settings** tab has six sections:
 
 | Section | What it controls |
 |---|---|
-| **Passages** | Defaults for each new source of the base: how it is split into passages. A source keeps its own copy |
+| **Chunks** | Defaults for each new source of the base: how it is split into chunks. A source keeps its own copy |
 | **Embedding** | The one embedding model for the whole installation, so every base can be searched together |
-| **Search** | How every search of the base works: the mix of keywords and meaning, the **Keyword floor** and **Meaning floor**, how many passages come back, filters, **Rerank** and rewriting the question |
+| **Search** | How every search of the base works: the mix of keywords and meaning, the **Keyword floor** and **Meaning floor**, how many chunks come back, filters, **Rerank** and rewriting the question |
 | **Answer** | What a search gives back |
 | **Sync** | How the base takes changes from its sources |
 | **Access** | Everyone in the team may search the base, and its builders and admins change it |
 
-A floor is the least a passage must match to be returned: the **Keyword floor** is the share of the question's words it
+A floor is the least a chunk must match to be returned: the **Keyword floor** is the share of the question's words it
 must hold, and the **Meaning floor** is how close in meaning it must be.
 
-The starting point you pick when you create the base fills in how many passages come back, the floors and what the base
+The starting point you pick when you create the base fills in how many chunks come back, the floors and what the base
 gives back. The base does not remember which one it started from, and every value stays editable on **Settings**. Every
-base also starts with **Rerank** and **Decline a question about a subject no passage names** on.
+base also starts with **Rerank** and **Decline a question about a subject no chunk names** on.
 
 | Starting point | What it does |
 |---|---|
-| Answers with sources (default) | Up to 8 passages, an answer with citations, an uncited answer withheld |
-| Fewer, safer answers | Up to 5 passages with higher floors, an answer with citations, an uncited answer withheld |
-| Passages only | Up to 10 passages with lower floors, returned as passages; nothing withheld |
+| Answers with sources (default) | Up to 8 chunks, an answer with citations, an uncited answer withheld |
+| Fewer, safer answers | Up to 5 chunks with higher floors, an answer with citations, an uncited answer withheld |
+| Chunks only | Up to 10 chunks with lower floors, returned as chunks; nothing withheld |
 
 `opsai kb set <kb-id>` changes the **Search** settings from the command line. It saves only the options you name and
 leaves the rest as they are:
@@ -470,7 +470,7 @@ opsai kb set <kb-id> --rewrite rewrite --rewrite-instructions "Use the terms of 
 | `--meaning-weight` | The mix of keywords and meaning in a hybrid search | 0 (all keywords) to 1 (all meaning) |
 | `--keyword-floor` | **Keyword floor** | 0 to 1 |
 | `--meaning-floor` | **Meaning floor** | 0 to 1 |
-| `--passages` | How many passages come back | 1 to 50 |
+| `--passages` | How many chunks come back | 1 to 50 |
 | `--rerank` | **Rerank** | `on` or `off` |
 | `--query-model` | The model alias rerank and rewrite call | An alias name |
 | `--rewrite` | Rewriting the question before it is searched | `rewrite` or `off` |
@@ -483,10 +483,10 @@ The **Answer** section holds four settings:
 
 | Answer setting | What it does |
 |---|---|
-| Gives back | **An answer with citations**, or **Passages only** |
-| Withhold an answer with no cited passage | An answer that cites nothing from this base is replaced by the no-answer message. Shown only when the base gives back an answer |
-| Decline a question about a subject no passage names | A question naming a service, platform, portal, redesign, project, system or team that no cited passage mentions gets the no-answer message. The check reads English words, so turn it off for a base in another language. Shown only when the base gives back an answer |
-| When nothing is found | The no-answer message, said when no passage passes the floors or an answer is withheld |
+| Gives back | **An answer with citations**, or **Chunks only** |
+| Withhold an answer with no cited chunk | An answer that cites nothing from this base is replaced by the no-answer message. Shown only when the base gives back an answer |
+| Decline a question about a subject no chunk names | A question naming a service, platform, portal, redesign, project, system or team that no cited chunk mentions gets the no-answer message. The check reads English words, so turn it off for a base in another language. Shown only when the base gives back an answer |
+| When nothing is found | The no-answer message, said when no chunk passes the floors or an answer is withheld |
 
 The **Sync** section holds three settings:
 
@@ -503,22 +503,22 @@ prints one change in full.
 
 ## Tables in a file
 
-A file source splits each lookup table into one passage per row, so an answer that cites a fee or a rate cites its
+A file source splits each lookup table into one chunk per row, so an answer that cites a fee or a rate cites its
 whole row, down to the last cell. A lookup table has at least two columns, at least two rows with a cell filled and at
-most 500 rows. Any other table stays in the text of its section. The **Table rows** switch under **Passages**, on a base
+most 500 rows. Any other table stays in the text of its section. The **Table rows** switch under **Chunks**, on a base
 or on one source, turns this off.
 
 The knowledge schedule moves a source that was saved with the old default (headings and context headers only) to table
 rows, once. It rebuilds the source's items in the background from their stored readings and fetches nothing from where
-they came from. The new row passages are searched by keyword at once and by meaning once they are embedded. A source
+they came from. The new row chunks are searched by keyword at once and by meaning once they are embedded. A source
 on any other steps, and a website's pages, are not moved, and a person who turns **Table rows** off on a moved source is
-not moved again. A document card keeps a claim only while one passage holds its quote whole, so a claim whose quote
+not moved again. A document card keeps a claim only while one chunk holds its quote whole, so a claim whose quote
 spans cells, in one row or in two, is dropped from its card, and the run's log counts the cards that lost one.
 
 Table rows are off for the whole install: `OPS_KB_TABLE_ROWS_DEFAULT` is `false` in kb-service's code and in the deploy
 files, so a fresh install, a local stack included, keeps the old split and moves nothing. There is no per-team switch.
-After the table eval shows row passages score no lower, **Table rows** is turned on for one source at a time, in that
-source's own **Passages** settings. Setting the variable to `true` and restarting kb-service turns rows on as the
+After the table eval shows row chunks score no lower, **Table rows** is turned on for one source at a time, in that
+source's own **Chunks** settings. Setting the variable to `true` and restarting kb-service turns rows on as the
 default for every source on the install, which starts the move below.
 
 | The switch is | What happens |
@@ -533,13 +533,13 @@ default for every source on the install, which starts the move below.
 - Per-item visibility, which sets who may see a single document, is stored but not enforced. Until it is, anyone who
   may search a base sees every item in it. Enforcement is planned.
 - Drafting and then publishing knowledge content and a query log are both planned.
-- Search runs on PostgreSQL only. It is not built for SQL Server yet, so a search there returns no passages and reports
+- Search runs on PostgreSQL only. It is not built for SQL Server yet, so a search there returns no chunks and reports
   that both kinds of search were skipped.
 - Pages that need a browser to render, such as pages built with heavy JavaScript, are not read yet. Support is planned.
 
 ## Expected result
 
-When you search a base, you get passages with their scores and the page each one came from. An agent given the base
+When you search a base, you get chunks with their scores and the page each one came from. An agent given the base
 cites those pages in its answers. When it finds nothing to cite, the base can withhold the answer and send its
 no-answer message instead. Because a page that changes at the source is read again on the next sync, the agent's
 answers keep up with the handbook.

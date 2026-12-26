@@ -16,7 +16,7 @@ whoever happens to remember, and two people can give two different answers.
 <!-- site: steps -->
 1. **Make a knowledge base** for one subject, such as branch procedures.
 2. **Add the manual**, and write a page for any rule that isn't written down anywhere yet.
-3. **Ask it** with **Test** and read the passage it returns.
+3. **Ask it** with **Test** and read the chunk it returns.
 4. **Check it against the manual**, which opens beside the text read from the file.
 5. **Give it to an agent**, so your staff get the same cited answer in chat.
 
@@ -36,9 +36,9 @@ whoever happens to remember, and two people can give two different answers.
    question, use one that states the daily ATM limit). Once it is read, the **Documents** tab shows it as **Indexed**. If a file can't be read, the tab shows the reason instead, such as that a file is locked with a password or that some pages have no text.
 3. **Write a page.** If a rule isn't written down in any document, press **Add data source**, pick **Typed text** and type the rule in, then press **Add page**. The page is indexed straight away.
 4. **Ask it.** Press **Test** on the base's page and ask "What is the daily ATM withdrawal limit?". You get back an answer the base writes
-   from the manual, citing the passages by number, and below it the passages with their section, version and page. If no
-   model can write the answer, the passages come back with the reason. If you name a service the manual never mentions,
-   such as "the clinic scheduling service", the sheet says the passages did not support an answer. It then shows the
+   from the manual, citing the chunks by number, and below it the chunks with their section, version and page. If no
+   model can write the answer, the chunks come back with the reason. If you name a service the manual never mentions,
+   such as "the clinic scheduling service", the sheet says the chunks did not support an answer. It then shows the
    base's no-answer message.
 5. **Check the manual.** On the base's **Documents** tab, open the manual. The original sits beside the text read from
    the file. Turn the pages, and choose a paragraph to highlight its lines on the page
@@ -47,10 +47,10 @@ whoever happens to remember, and two people can give two different answers.
    above the original says why ([Read a document card](../knowledge.md#read-a-document-card)).
 6. **Give it to an agent.** On an agent's page, add the base under **Knowledge** and publish. When your staff ask the agent
    in chat, it answers from the base and cites the section each answer came from. To check a citation, press it, then
-   press the button in the popover. The button reads **Open at passage** followed by the passage number, or **Open at p.3**
-   when the citation names only a page. [Open a cited passage](../knowledge.md#open-a-cited-passage) has the details.
+   press the button in the popover. The button reads **Open at chunk** followed by the chunk number, or **Open at p.3**
+   when the citation names only a page. [Open a cited chunk](../knowledge.md#open-a-cited-chunk) has the details.
 
-![The test sheet answering from the branch manual, with the passage, its section and its page](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-096-playground-1440.png)
+![The test sheet answering from the branch manual, with the chunk, its section and its page](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-096-playground-1440.png)
 
 ## From the CLI or SDK
 
@@ -82,13 +82,13 @@ const found = await ops.knowledge.search({ kbIds: [kb.id], question: 'Who opens 
 console.log(found.passages[0].text);
 ```
 
-Expected: the first passage that comes back quotes the page you wrote, "A night deposit bag is opened by two tellers before 9 am."
+Expected: the first chunk that comes back quotes the page you wrote, "A night deposit bag is opened by two tellers before 9 am."
 
 ## Expected result
 
 You'll know it worked when three things are true. The manual shows as **Indexed** on the **Documents** tab. The test
-sheet returns an answer with the passages it cites, each with its section, version and page. And an agent you gave the base to answers the same
-question in chat, cites the same section, and opens the manual at that passage when you press the citation and then the
+sheet returns an answer with the chunks it cites, each with its section, version and page. And an agent you gave the base to answers the same
+question in chat, cites the same section, and opens the manual at that chunk when you press the citation and then the
 button in its popover. If the manual has no title of its own, the citation names it by its file name. When someone asks a question the base has no answer for, the agent
 replies with the base's no-answer message instead of guessing.
 
@@ -118,14 +118,14 @@ always see where an answer came from.
 1. **Staff member → Agent**: Who opens a night deposit bag?
 2. **Agent → Knowledge base**: Searches the bases the agent was given
    - A base the agent was not given is never searched.
-3. **Knowledge base → Agent**: Returns the passage, its document, section and version
+3. **Knowledge base → Agent**: Returns the chunk, its document, section and version
 4. **Agent → Staff member**: Two tellers open it before 9 am, citing the manual's section
    - A question nothing answers gets the base's own no-answer message, set on its **Settings** tab.
 
 ## Limits
 
 - On a base that gives back an answer, a reply that says the base does not hold the answer carries no citation, even
-  when passages were found. A reply that answers and also names a gap keeps its citations.
+  when chunks were found. A reply that answers and also names a gap keeps its citations.
 - A file locked with a password is refused, and the document says so. Upload a copy saved without a password.
 - When pages of a scan have no text that could be read, the document says how many and asks for a PDF with selectable text or the original document.
 - A file whose pages are all pictures with no words (a floor plan) is indexed with a note that no text was found in its pictures. It is not a failure, and agents cannot cite it.

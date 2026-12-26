@@ -194,7 +194,7 @@ What `ops.agents.chat` returns in Python:
 | `reply` | The agent's full reply as text |
 | `threadId` | The conversation. Pass it back to continue |
 | `toolCalls` | The tools the agent called in this reply |
-| `citations` | The knowledge passages the reply used |
+| `citations` | The knowledge chunks the reply used |
 | `events` | Every event of the reply, in order |
 
 In TypeScript, read the reply from `ops.chat.say` as shown. `ops.agents.chat` also exists there, and its `reply` field
