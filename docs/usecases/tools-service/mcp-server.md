@@ -34,7 +34,7 @@ executor and call log all apply. Writes, other teams' tools, other teams' URLs, 
 
 | Layer | Script | State |
 |---|---|---|
-| api | `tools-service/scripts/test-uc-410-api.py` | passing, `make usecase-test UC=uc-410 LAYER=api` (2026-11-14, 35 checks) |
+| api | `tools-service/scripts/test-uc-410-api.py` | passing, `make usecase-test UC=uc-410 LAYER=api` (2026-12-26, 36 checks) |
 | ui | `tools-service/scripts/test-uc-410-ui.mjs` | passing, `make usecase-test UC=uc-410 LAYER=ui` (2026-11-14, 7 checks) |
 
 In the console: a link's Calls tab (step 6); the calls themselves come from assistants over MCP.
