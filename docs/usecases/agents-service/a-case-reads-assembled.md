@@ -8,7 +8,7 @@ Status: current. Id: `uc-251`. Service: `agents-service`. Layers: api, ui.
 |---|---|---|---|---|
 | S1 | James opens the case and reads its fields in the complaint type's order, the amount as money | ui | 1 | 1 |
 | S2 | The case says what it waits on, links the task, and lists the drafted action as pending | ui | 2 | 2 |
-| S3 | Maya follows that link and approves on the task page; the case then reads nothing left and the action decided | ui | 4 | 4 |
+| S3 | Maya follows that link and approves on the task page; the fee is waived, and the case then reads nothing left and the action approved | ui | 4 | 4 |
 | S4 | The same through the API, with the case's run, workflow and file, and its decision in Activity | api | 0-5 | 5 |
 | S5 | An admin, who may approve her own requests, still has to click before her own run's write is sent | api | 6-7 | 6 |
 
@@ -16,7 +16,7 @@ A fee dispute workflow, configuration in the script and nothing in code, opens a
 type and waits on a person to approve waiving the fee. One call, `GET /v1/cases/{id}`, returns the case assembled for
 its page: its typed fields in the case type's order, what it waits on and the drafted action, the run and workflow
 that opened it, and the dispute letter the run was given. Approved on its own task page, the fee is waived,
-and the case then reads the action decided and the decision in its activity. A real worker runs it; no model call is
+and the case then reads the action approved and the decision in its activity. A real worker runs it; no model call is
 made. James, a Builder, starts the run and may not decide its write; Priya, the team's Admin, may.
 
 ## Preconditions
