@@ -1,6 +1,6 @@
 # Set how a search chooses chunks and says nothing answers
 
-Status: draft. Id: `uc-1401`. Service: `kb-service`. Layers: api, sdk, cli.
+Status: current. Id: `uc-1401`. Service: `kb-service`. Layers: api, sdk, cli.
 
 Short title: Choose chunks, and say when nothing answers
 

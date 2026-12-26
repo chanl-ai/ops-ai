@@ -510,4 +510,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1310 | knowledge | See a failed job and try it again from one page | api, sdk, cli, ui | draft |
 | uc-1014 | agents-service | Chat gives the conversation the screen, on a laptop and on a phone | ui | draft |
 | uc-agents-8 | agents-service | An agent names its owner, sponsor and data class, and a team can require an owner to publish | api, ui | draft |
-| uc-1401 | kb-service | Set how a search chooses chunks and says nothing answers | api, sdk, cli | draft |
+| uc-1401 | kb-service | Set how a search chooses chunks and says nothing answers | api, sdk, cli | current |
