@@ -96,13 +96,17 @@ async def send_all(relay: Relay, *, batch: int = SEND_BATCH) -> int:
     that ran earlier in the same database leave theirs in it, so the test would pass alone and fail behind them.
 
     It works in passes of `batch` events until none is due, counting the events still due and not the delivered
-    ones, so a pass whose events all fail does not end it. A failed event waits its backoff and is not due again; a
-    pass that delivers nothing and leaves as many due as before would never end, and raises instead.
+    ones, so a pass whose events all fail does not end it. The relay's clock is read once and held for the whole
+    hand-off, so a failed event, whose wait is drawn from zero up, is not due again while it lasts, and events that
+    keep arriving do not keep it going. A pass that delivers nothing and leaves as many due as before (a wait of
+    exactly zero) would never end, and raises instead.
 
     It takes every event of the outbox, whoever wrote it, so it needs a database no other test process uses at the
     same time: each worker of a parallel run has its own, and a test on a database another process shares would send
     that process's events too."""
     kept, relay.batch = relay.batch, batch
+    clock, now = relay.clock, relay.clock()
+    relay.clock = lambda: now
     delivered = 0
     try:
         due = await relay.due()
@@ -118,7 +122,7 @@ async def send_all(relay: Relay, *, batch: int = SEND_BATCH) -> int:
             due = left
         return delivered
     finally:
-        relay.batch = kept
+        relay.batch, relay.clock = kept, clock
 
 
 async def loop_reports_failure(

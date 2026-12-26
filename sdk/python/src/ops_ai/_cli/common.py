@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import time
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
@@ -20,16 +21,39 @@ from ops_ai._tools import ToolRefused
 from ops_ai.errors import EXIT_CODES, NotFound, OpsError, PublishBlocked, RunFailed
 
 
+class _VerbOptions(argparse.ArgumentParser):
+    """The shared options as a parent of a verb's parser (`verb_options`)."""
+
+
+class _Area(argparse.ArgumentParser):
+    """An area's parser: every verb added below it, at any depth, is a `_Verb`."""
+
+    def add_subparsers(self, **kwargs: Any) -> Any:
+        kwargs.setdefault("parser_class", _Verb)
+        return super().add_subparsers(**kwargs)
+
+
+class _Verb(_Area):
+    """A verb's parser. It takes the shared options whether or not the area asked for them, so they may follow the
+    verb in every area; given in both places, the value after the verb wins."""
+
+    def __init__(self, *args: Any, parents: Sequence[argparse.ArgumentParser] = (), **kwargs: Any) -> None:
+        shared = [] if any(isinstance(p, _VerbOptions) for p in parents) else [verb_options()]
+        super().__init__(*args, parents=[*parents, *shared], **kwargs)
+
+
 def parser(prog: str, description: str) -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog=prog, description=description)
+    """An area's parser. The shared options are read before the verb here and after it by every verb's own parser."""
+    ap = _Area(prog=prog, description=description)
     _options(ap)
     return ap
 
 
 def verb_options() -> argparse.ArgumentParser:
     """The same options for a verb's own parser, so they may follow its arguments (`opsai resources list x --json`).
-    Unset there, they keep what was given before the verb."""
-    parent = argparse.ArgumentParser(add_help=False, argument_default=argparse.SUPPRESS)
+    Unset there, they keep what was given before the verb. Every verb of `parser()` has them already; an area that
+    still names them as a parent gets them once."""
+    parent = _VerbOptions(add_help=False, argument_default=argparse.SUPPRESS)
     _options(parent)
     return parent
 
