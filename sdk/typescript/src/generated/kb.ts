@@ -1326,9 +1326,11 @@ export interface components {
         };
         /**
          * BasesCitation
-         * @description A passage the answer cites, numbered as the answer cites it, with the base it came from.
+         * @description A passage the answer was written from, numbered as the answer cites it, with the base it came from.
          */
         BasesCitation: {
+            /** Cited */
+            cited: boolean;
             /** Documentid */
             documentId: string;
             /** Kbid */
@@ -3473,6 +3475,8 @@ export interface components {
         PlaygroundChunk: {
             /** Chunkid */
             chunkId: string;
+            /** Cited */
+            cited: boolean;
             /** Documentid */
             documentId: string;
             /** Documenttitle */
@@ -3498,9 +3502,11 @@ export interface components {
         };
         /**
          * PlaygroundCitation
-         * @description A passage the answer cites, numbered as the answer cites it.
+         * @description A passage the answer was written from, numbered as the answer cites it.
          */
         PlaygroundCitation: {
+            /** Cited */
+            cited: boolean;
             /** Documentid */
             documentId: string;
             /** N */
@@ -3738,8 +3744,17 @@ export interface components {
          * @description How a search of the base runs (retrieval.py) and which of its pieces it may return.
          */
         RetrievalSettings: {
+            /** Answermeaningthreshold */
+            answerMeaningThreshold: number;
+            /** Answerthreshold */
+            answerThreshold: number;
             /** Chunklimit */
             chunkLimit: number;
+            /**
+             * Chunksperdocument
+             * @description At most this many of the passages returned come from one document, from 1 to 5: a rerank scores at most 5 passages of a document, so no search has more of one to return.
+             */
+            chunksPerDocument: number;
             filters: components["schemas"]["FilterGroup"];
             /** Hybridweight */
             hybridWeight: number;
@@ -3751,6 +3766,8 @@ export interface components {
             queryModel: string;
             /** Rerank */
             rerank: boolean;
+            /** Rerankthreshold */
+            rerankThreshold: number;
             /** Rewrite */
             rewrite: string;
             /** Rewriteinstructions */
@@ -3970,6 +3987,8 @@ export interface components {
             averageRelevance?: number | null;
             cost: components["schemas"]["SearchCost"];
             lanes: components["schemas"]["Lanes"];
+            /** Noanswer */
+            noAnswer: boolean;
             /** Passages */
             passages: components["schemas"]["PassageOut"][];
             rerank?: components["schemas"]["RerankOut"] | null;
@@ -4758,6 +4777,11 @@ export interface components {
         Trial: {
             /** Answer */
             answer?: boolean | null;
+            /**
+             * Chunksperdocument
+             * @description At most this many of the passages returned come from one document, from 1 to 5: a rerank scores at most 5 passages of a document, so no search has more of one to return.
+             */
+            chunksPerDocument?: number | null;
             /** Limit */
             limit?: number | null;
             /** Meaningthreshold */

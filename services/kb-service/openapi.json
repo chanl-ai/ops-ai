@@ -486,8 +486,12 @@
       },
       "BasesCitation": {
         "additionalProperties": false,
-        "description": "A passage the answer cites, numbered as the answer cites it, with the base it came from.",
+        "description": "A passage the answer was written from, numbered as the answer cites it, with the base it came from.",
         "properties": {
+          "cited": {
+            "title": "Cited",
+            "type": "boolean"
+          },
           "documentId": {
             "title": "Documentid",
             "type": "string"
@@ -563,6 +567,7 @@
         },
         "required": [
           "n",
+          "cited",
           "kbId",
           "documentId",
           "title",
@@ -6872,6 +6877,10 @@
             "title": "Chunkid",
             "type": "string"
           },
+          "cited": {
+            "title": "Cited",
+            "type": "boolean"
+          },
           "documentId": {
             "title": "Documentid",
             "type": "string"
@@ -6933,6 +6942,7 @@
           "location",
           "text",
           "rejected",
+          "cited",
           "version"
         ],
         "title": "PlaygroundChunk",
@@ -6940,8 +6950,12 @@
       },
       "PlaygroundCitation": {
         "additionalProperties": false,
-        "description": "A passage the answer cites, numbered as the answer cites it.",
+        "description": "A passage the answer was written from, numbered as the answer cites it.",
         "properties": {
+          "cited": {
+            "title": "Cited",
+            "type": "boolean"
+          },
           "documentId": {
             "title": "Documentid",
             "type": "string"
@@ -7024,6 +7038,7 @@
         },
         "required": [
           "n",
+          "cited",
           "documentId",
           "title",
           "section",
@@ -7622,10 +7637,29 @@
         "additionalProperties": false,
         "description": "How a search of the base runs (retrieval.py) and which of its pieces it may return.",
         "properties": {
+          "answerMeaningThreshold": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Answermeaningthreshold",
+            "type": "number"
+          },
+          "answerThreshold": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Answerthreshold",
+            "type": "number"
+          },
           "chunkLimit": {
             "maximum": 50.0,
             "minimum": 1.0,
             "title": "Chunklimit",
+            "type": "integer"
+          },
+          "chunksPerDocument": {
+            "description": "At most this many of the passages returned come from one document, from 1 to 5: a rerank scores at most 5 passages of a document, so no search has more of one to return.",
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Chunksperdocument",
             "type": "integer"
           },
           "filters": {
@@ -7654,6 +7688,12 @@
           "rerank": {
             "title": "Rerank",
             "type": "boolean"
+          },
+          "rerankThreshold": {
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Rerankthreshold",
+            "type": "number"
           },
           "rewrite": {
             "title": "Rewrite",
@@ -7712,8 +7752,12 @@
           "hybridWeight",
           "rerank",
           "chunkLimit",
+          "chunksPerDocument",
           "threshold",
           "meaningThreshold",
+          "answerThreshold",
+          "answerMeaningThreshold",
+          "rerankThreshold",
           "rewrite",
           "rewriteInstructions",
           "queryModel",
@@ -8281,6 +8325,10 @@
           "lanes": {
             "$ref": "#/components/schemas/Lanes"
           },
+          "noAnswer": {
+            "title": "Noanswer",
+            "type": "boolean"
+          },
           "passages": {
             "items": {
               "$ref": "#/components/schemas/PassageOut"
@@ -8311,6 +8359,7 @@
         },
         "required": [
           "passages",
+          "noAnswer",
           "lanes",
           "cost"
         ],
@@ -10835,6 +10884,20 @@
               }
             ],
             "title": "Answer"
+          },
+          "chunksPerDocument": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "At most this many of the passages returned come from one document, from 1 to 5: a rerank scores at most 5 passages of a document, so no search has more of one to return.",
+            "title": "Chunksperdocument"
           },
           "limit": {
             "anyOf": [

@@ -62,6 +62,7 @@ class BackgroundProcessOut(TypedDict, closed=True):
 
 
 class BasesCitation(TypedDict, closed=True):
+    cited: bool
     documentId: str
     kbId: str
     n: int
@@ -450,6 +451,7 @@ class PassageOut(TypedDict, closed=True):
 
 class PlaygroundChunk(TypedDict, closed=True):
     chunkId: str
+    cited: bool
     documentId: str
     documentTitle: str
     lanes: dict[str, float]
@@ -463,6 +465,7 @@ class PlaygroundChunk(TypedDict, closed=True):
 
 
 class PlaygroundCitation(TypedDict, closed=True):
+    cited: bool
     documentId: str
     n: int
     page: NotRequired[int | None]
@@ -564,13 +567,17 @@ class RetireIn(TypedDict, closed=True):
 
 
 class RetrievalSettings(TypedDict, closed=True):
+    answerMeaningThreshold: float
+    answerThreshold: float
     chunkLimit: int
+    chunksPerDocument: int
     filters: FilterGroup
     hybridWeight: float
     includeUntagged: bool
     meaningThreshold: float
     queryModel: str
     rerank: bool
+    rerankThreshold: float
     rewrite: str
     rewriteInstructions: str
     scopeCollections: list[str]
@@ -878,6 +885,7 @@ class ToolSourceConfig(TypedDict, closed=True):
 
 class Trial(TypedDict, closed=True):
     answer: NotRequired[bool | None]
+    chunksPerDocument: NotRequired[int | None]
     limit: NotRequired[int | None]
     meaningThreshold: NotRequired[float | None]
     rerank: NotRequired[bool | None]
@@ -1432,6 +1440,7 @@ class SearchOut(TypedDict, closed=True):
     averageRelevance: NotRequired[float | None]
     cost: SearchCost
     lanes: Lanes
+    noAnswer: bool
     passages: list[PassageOut]
     rerank: NotRequired[RerankOut | None]
     rewrite: NotRequired[RewriteOut | None]
