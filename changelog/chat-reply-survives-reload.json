@@ -1,1 +1,1 @@
-{"date": "2026-12-26", "title": "A chat reply outlasts a reload or a lost connection", "description": "Chat replies go on after reloads, lost connections or long quiet, and Retry never sends twice. Website and agent test chats do not rejoin yet.", "tag": "improved"}
+{"date": "2026-12-26", "title": "A chat reply outlasts a reload or a lost connection", "description": "In Chat, replies go on after a reload or lost connection, and Retry never sends twice. Website and agent test chats do not rejoin yet.", "tag": "improved"}

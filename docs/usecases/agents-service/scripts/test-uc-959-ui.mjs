@@ -1013,11 +1013,12 @@ await withUiStack(
       });
 
       // 30 Two minutes with no word of the reply on the page that sent the message, while the server's keep-alives go on
-      // arriving, in a window whose clock the script moves on: 70 seconds, a wait for a keep-alive, 70 seconds more.
+      // arriving, in a window whose clock the script moves on: three jumps of 70 seconds, with a wait for a
+      // keep-alive between them.
       const window3 = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);
       await window3.clock.install();
       const mute = await thread('ag_fraud');
-      const MUTE = `${HELP} (hold 45 seconds)`;
+      const MUTE = `${HELP} (hold 75 seconds)`;
       let mutePosts = 0;
       window3.on('request', (r) => (mutePosts += r.method() === 'POST' && MESSAGES.test(r.url()) ? 1 : 0));
       await window3.goto(`${consoleUrl}/chat/${mute}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -1029,8 +1030,10 @@ await withUiStack(
       await window3.waitForTimeout(2_000);
       await window3.clock.fastForward(70_000);
       // The service sends a keep-alive every 15 seconds.
-      await window3.waitForTimeout(17_000);
-      await window3.clock.fastForward(70_000);
+      for (let jump = 0; jump < 2; jump += 1) {
+        await window3.waitForTimeout(17_000);
+        await window3.clock.fastForward(70_000);
+      }
       await window3.waitForTimeout(2_000);
       const muteOffered = (await window3.getByTestId('send-failed').count()) + (await window3.getByRole('button', { name: 'Retry', exact: true }).count());
       const muteStop = await window3.getByRole('button', { name: 'Stop', exact: true }).count();

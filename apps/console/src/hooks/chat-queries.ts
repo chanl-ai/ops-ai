@@ -489,7 +489,7 @@ export function useStreamingThreadIds() {
 /**
  * Asks the server to cancel the reply's run. When the run already ended (409) the stream is closed; a reply this page
  * joined keeps its stop and reads the thread again, since another run may have taken it over. Any other failure is told
- * to the person.
+ * to the person. The page says Stopping until the run ends: until then the service takes no new message in the chat.
  */
 function cancelRun(threadId: string, runId: string) {
   api.chat.stop(threadId, runId).catch((e: unknown) => {

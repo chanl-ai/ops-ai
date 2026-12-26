@@ -12,6 +12,8 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from ops_store.testing import lock_awaited
+
 from .test_drop_publish_policies import ROOT
 
 BEFORE = "0124_run_failure_record"
@@ -32,9 +34,11 @@ def test_adding_the_columns_never_holds_claims_behind_an_open_one(emptied_databa
             await open_claim.begin()
             await open_claim.execute(CLAIM)
             migrating = asyncio.create_task(asyncio.to_thread(command.upgrade, cfg, "head"))
-            await asyncio.sleep(0.5)
-            began = time.monotonic()
             try:
+                # The second claim is made only once the migration waits for the table's lock, however long it
+                # took to get there.
+                await lock_awaited(engine, "engine_work", by=migrating)
+                began = time.monotonic()
                 async with engine.begin() as c:
                     await asyncio.wait_for(c.execute(CLAIM), CLAIM_WAITS_AT_MOST_S)
                 waited = time.monotonic() - began
