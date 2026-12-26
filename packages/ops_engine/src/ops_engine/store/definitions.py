@@ -216,8 +216,9 @@ class DefinitionStore:
 
         `base` is the version and digest the definition was made on; a save naming none is not compared. It is
         compared with the newest version under the workflow's lock, so no save can land between the compare and the
-        write. A workflow with no version has nothing to write over. Raises WorkflowOwnedError before
-        StaleWorkingCopy, so another team learns nothing about who saved."""
+        write; a definition the newest version already holds writes over nothing and is unchanged. A workflow with no
+        version has nothing to write over. Raises WorkflowOwnedError before StaleWorkingCopy, so another team learns
+        nothing about who saved."""
         t = engine_definitions
         listed = self.describe(definition)
         async with self._writing(workflow_id) as c:
@@ -232,6 +233,11 @@ class DefinitionStore:
             if stored and {r.team_id for r in stored} != {team}:
                 raise WorkflowOwnedError(f"workflow id {workflow_id} belongs to another team")
             newest = stored[0] if stored else None
+            # The newest version already holds this definition: the same save sent again, or one whose answer was lost.
+            # An older version holding it is no such answer, so that save is compared like any other.
+            restored = reopen and newest is not None and newest.stage == "superseded"
+            if newest is not None and newest.digest == digest and not restored:
+                return Published(int(newest.version), False)
             if base is not None and newest is not None and base != (int(newest.version), str(newest.digest)):
                 raise StaleWorkingCopy(
                     int(newest.version), str(newest.digest), str(newest.created_by), str(newest.created_at)
@@ -313,7 +319,8 @@ class DefinitionStore:
                 )
             else:
                 token = (int(newest.version), str(newest.digest), str(newest.created_by), str(newest.created_at))
-            if base != token[:2]:
+            # The newest copy already holding this definition is the same save sent again: there is nothing to lose.
+            if base != token[:2] and digest != token[1]:
                 raise StaleWorkingCopy(*token)
             outdated = held if held is not None and current is None else None
             # Another person's outdated copy holds their unpublished change: it is replaced only by a save naming it
