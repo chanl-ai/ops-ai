@@ -51,8 +51,9 @@ await withUiStack(
     const wf = { name: WORKFLOW, ...(await saveAndPublish(J, DEFINITION)) };
     if (!wf.live) throw new Error(`setup: the workflow did not go live: ${wf.answer}`);
     const asked = await fetch(`${tools}/v1/tool-modules/${id}/approvals`, { method: 'POST', headers: J, body: JSON.stringify({ workflowId: wf.id, environment: 'test', operations: [op], expiresInDays: 30, justification: 'Statements for disputes' }) });
-    const approval = (await asked.json()).data;
-    if (asked.status !== 201) throw new Error(`setup: the approval request answered ${asked.status}: ${JSON.stringify(approval).slice(0, 300)}`);
+    const answer = await asked.text();
+    if (asked.status !== 201) throw new Error(`setup: the approval request answered ${asked.status}: ${answer.slice(0, 400)}`);
+    const approval = JSON.parse(answer).data;
 
     const browser = await chromium.launch();
     try {

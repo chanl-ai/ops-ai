@@ -27,10 +27,10 @@ decides nothing itself; the module's team decides it in Human Tasks, and the dec
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-053-ui.mjs` | passing, `make usecase-test UC=uc-053 LAYER=ui` (2026-10-18) |
+| ui | `console/scripts/test-uc-053-ui.mjs` | passing, `make usecase-test UC=uc-053 LAYER=ui` (2026-12-26) |
 
 ## Non-vacuous check
 
 With the Access tab's Approve buttons back on a request that has a Human Task, step 2 fails; with the workflow's
-grant step not applied to the module, step 4's grant stays `requested`. That the person who asked cannot decide is
-tested in `services/agents-service/tests/gateway/test_tool_access_workflow.py`.
+grant step not applied to the module, step 4's grant stays `requested`. That the person who asked cannot decide,
+unless a role they hold has Approvals · decide, is tested in `services/agents-service/tests/gateway/test_tool_access_workflow.py`.
