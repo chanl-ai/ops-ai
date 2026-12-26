@@ -17,7 +17,10 @@ MINTS = {"mint"}
 # life is TEST_TOKEN_TTL_S: a token minted inside a test is still in use many awaited steps later.
 PRODUCT_MINT = "mint_service_token"
 TEST_MINT = "service_token"
-PRODUCT = "the product's mint_service_token (60 s)"
+# Every finding names its cure.
+PRODUCT = "the product's mint_service_token (60 s): use service_token from ops_identity.testing"
+SERVICE_LIFE = "leave ttl_s out, service_token lasts TEST_TOKEN_TTL_S"
+PERSON_LIFE = "pass ttl_s=TEST_TOKEN_TTL_S from ops_identity.testing, or fix the clock with now="
 # Review approval tokens (tools-service) are minted inside the test that sends them, and their lifetime is the
 # behaviour under test.
 APPROVAL_KEYS = {"REVIEW_KEY"}
@@ -94,7 +97,7 @@ def test_the_scan_finds_a_short_lived_token_on_the_wall_clock(tmp_path: Path) ->
         "LONG = mint(claims, PLATFORM, ttl_s=TEST_TOKEN_TTL_S)\n"
         "def test_forged():\n    mint(claims, OTHER, ttl_s=60)\n"
     )
-    assert offences(tmp_path) == [f"{tmp_path.name}/test_x.py:1: ttl_s=300"]
+    assert offences(tmp_path) == [f"{tmp_path.name}/test_x.py:1: ttl_s=300: {PERSON_LIFE}"]
 
 
 def test_the_scan_finds_the_products_mint_in_a_helper_and_inside_a_test(tmp_path: Path) -> None:
@@ -125,8 +128,10 @@ def test_the_scan_finds_a_short_life_wrapped_in_partial(tmp_path: Path) -> None:
         "brief = functools.partial(token, KEY, service='agents', ttl_s=LIFE)\n"
         "fine = partial(token, KEY, service='agents')\n"
     )
-    found = offences(tmp_path)
-    assert found == [f"{tmp_path.name}/test_partial.py:4: ttl_s=60", f"{tmp_path.name}/test_partial.py:5: ttl_s=LIFE"]
+    assert offences(tmp_path) == [
+        f"{tmp_path.name}/test_partial.py:4: ttl_s=60: {SERVICE_LIFE}",
+        f"{tmp_path.name}/test_partial.py:5: ttl_s=LIFE: {SERVICE_LIFE}",
+    ]
 
 
 def test_the_scan_finds_a_service_token_life_that_is_not_the_test_life(tmp_path: Path) -> None:
@@ -139,8 +144,50 @@ def test_the_scan_finds_a_service_token_life_that_is_not_the_test_life(tmp_path:
         "    mint(claims, KEY, ttl_s=1, now=1000)\n"
     )
     assert offences(tmp_path) == [
-        f"{tmp_path.name}/test_life.py:2: ttl_s=600",
-        f"{tmp_path.name}/test_life.py:3: ttl_s=LIFE",
+        f"{tmp_path.name}/test_life.py:2: ttl_s=600: {SERVICE_LIFE}",
+        f"{tmp_path.name}/test_life.py:3: ttl_s=LIFE: {SERVICE_LIFE}",
+    ]
+
+
+def test_the_scan_finds_a_persons_short_token_minted_under_another_name(tmp_path: Path) -> None:
+    (tmp_path / "test_renamed.py").write_text(
+        "from ops_policy import mint as issue\n"
+        "import ops_policy as policy\n"
+        "A = issue(claims, PLATFORM, ttl_s=300)\n"
+        "B = policy.mint(claims, PLATFORM, ttl_s=300)\n"
+        "C = issue(claims, PLATFORM, ttl_s=TEST_TOKEN_TTL_S)\n"
+    )
+    assert offences(tmp_path) == [f"{tmp_path.name}/test_renamed.py:{n}: ttl_s=300: {PERSON_LIFE}" for n in (3, 4)]
+
+
+def test_the_scan_finds_a_persons_token_with_a_named_life(tmp_path: Path) -> None:
+    (tmp_path / "test_named.py").write_text(
+        "LIFE = 300\n"
+        "A = mint(claims, PLATFORM, ttl_s=LIFE)\n"
+        "def headers(ttl_s=300):\n    return mint(claims, PLATFORM, ttl_s=ttl_s)\n"
+        "def at(ttl_s, now):\n    return mint(claims, PLATFORM, ttl_s=ttl_s, now=now)\n"
+        "B = mint(claims, PLATFORM, ttl_s=identity.testing.TEST_TOKEN_TTL_S)\n"
+        "C = mint(claims, PLATFORM, ttl_s=86400)\n"
+        "def test_expiry():\n    mint(claims, PLATFORM, ttl_s=LIFE)\n"
+    )
+    assert offences(tmp_path) == [
+        f"{tmp_path.name}/test_named.py:2: ttl_s=LIFE: {PERSON_LIFE}",
+        f"{tmp_path.name}/test_named.py:4: ttl_s=ttl_s: {PERSON_LIFE}",
+    ]
+
+
+def test_the_scan_finds_a_persons_short_token_wrapped_in_partial(tmp_path: Path) -> None:
+    (tmp_path / "test_wrapped.py").write_text(
+        "from functools import partial\n"
+        "import functools\n"
+        "short = partial(mint, claims, PLATFORM, ttl_s=300)\n"
+        "brief = functools.partial(mint, claims, PLATFORM, ttl_s=LIFE)\n"
+        "fine = partial(mint, claims, PLATFORM, ttl_s=TEST_TOKEN_TTL_S)\n"
+        "review = partial(mint, REVIEW_KEY, ttl_s=60)\n"
+    )
+    assert offences(tmp_path) == [
+        f"{tmp_path.name}/test_wrapped.py:3: ttl_s=300: {PERSON_LIFE}",
+        f"{tmp_path.name}/test_wrapped.py:4: ttl_s=LIFE: {PERSON_LIFE}",
     ]
 
 
