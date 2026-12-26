@@ -162,6 +162,9 @@ class Connection(Strict):
     from_token: dict[str, str] = Field(default_factory=dict[str, str])
     token_hosts: list[str] = Field(default_factory=list[str])
     health_check: HealthCheck | None = None
+    # The system's own words for a sign-in kind or one of its fields, by the kind's id or the field's name
+    # ({password: API token}), shown on the Connect form in place of ours.
+    labels: dict[str, str] = Field(default_factory=dict[str, str])
     # Required when `kinds` lists api_key (validate.py).
     api_key: ApiKey | None = None
     # Added to the sign-in address (Atlassian's audience and prompt); fixed text or {setting}, never a platform one.

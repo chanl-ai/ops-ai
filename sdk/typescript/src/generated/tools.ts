@@ -6068,6 +6068,10 @@ export interface components {
             fixed: string[];
             /** Kinds */
             kinds: string[];
+            /** Labels */
+            labels?: {
+                [key: string]: string;
+            };
             /** Platformapp */
             platformApp: boolean;
             /** Scopes */

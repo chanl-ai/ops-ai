@@ -2118,6 +2118,7 @@ class SecretMeta(TypedDict, closed=True):
 class SystemPlugin(TypedDict, closed=True):
     fixed: list[str]
     kinds: list[str]
+    labels: NotRequired[dict[str, str]]
     platformApp: bool
     scopes: list[Permission]
     settings: list[PluginSetting]

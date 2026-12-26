@@ -111,8 +111,10 @@ test('a plugin that fixes how its key is sent never asks for it, so the key goes
   const plugin: PluginSpec = {
     settings: [{ name: 'base_url', label: 'System address', default: 'https://api.multi.test', secret: false, perAccount: false, locked: false }],
     fixed: ['name', 'placement'],
+    labels: { key: 'Desk key' },
   };
   const groups = pluginGroups(apiKey, KINDS, plugin);
+  assert.equal(groups.main[0].label, 'Desk key');
   assert.deepEqual(
     [...groups.main, ...groups.more].map((f) => f.name),
     ['key', 'clientCertificate'],

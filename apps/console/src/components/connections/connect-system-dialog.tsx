@@ -64,7 +64,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : 'Something wen
  * is set ends with someone signing in, in a window of its own.
  */
 export function ConnectSystemDialog({
-  target,
+  target: current,
   mode,
   open,
   onOpenChange,
@@ -77,6 +77,9 @@ export function ConnectSystemDialog({
   onConnected?: (c: AccountDetail) => void;
 }) {
   const kinds = useConnectionKinds();
+  // What it opened on, for as long as it is open: the first save gives the app an account, and following that would
+  // replace the form in the middle of its test.
+  const [target] = React.useState(current);
   // A plugin's default account is read too, so its Edit starts from the settings saved on it; a new sandbox has none.
   const existing: AccountRef | null =
     target.kind === 'account'

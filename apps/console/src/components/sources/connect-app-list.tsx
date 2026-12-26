@@ -72,11 +72,12 @@ export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (k
     if (doing) void refetchKinds();
   }, [doing, cards.dataUpdatedAt, refetchKinds]);
   React.useEffect(() => {
-    const next = doing ? advanceTo(rows, doing) : null;
+    // Not under an open form: moving on would close it before its keys are tested.
+    const next = doing && !connecting ? advanceTo(rows, doing) : null;
     if (!next) return;
     setDoing(null);
     onChoose(next);
-  }, [doing, rows, onChoose]);
+  }, [doing, connecting, rows, onChoose]);
 
   const pending = offers.isPending || kinds.isPending || (ids.length > 0 && cards.isPending);
   const failed = offers.isError ? offers : kinds.isError ? kinds : cards.isError ? cards : null;
@@ -124,9 +125,8 @@ export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (k
 
   const closeConnect = (o: boolean) => {
     if (o) return;
-    setConnecting(null);
-    void cards.refetch();
-    void kinds.refetch();
+    // Read again first, so a cancelled set-up is not taken for a finished one.
+    void Promise.all([cards.refetch(), kinds.refetch()]).then(() => setConnecting(null));
   };
   const all = connectionKinds.data as Kinds | undefined;
 

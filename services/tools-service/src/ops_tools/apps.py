@@ -216,6 +216,8 @@ class SystemPlugin(Out):
     values: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     # The sign-in kinds' fields the plugin fixes itself (how its key is sent), so a team is never asked for them.
     fixed: list[str]
+    # The plugin's own names for its sign-in kinds and their fields, by kind id or field name.
+    labels: dict[str, str] = Field(default_factory=dict[str, str])
     # The plugin's tools the team's version has, by operation name.
     tools: list[str] = Field(default_factory=list[str])
     # The version this team runs (with plugin_updates on), and whether the installed one differs from it.
@@ -874,6 +876,7 @@ class Apps:
                             if self.plugin_accounts
                             else {},
                             "fixed": fixed_fields(m),
+                            "labels": dict(m.connection.labels),
                             "tools": [m.operation(t) for t in tools_of(decl)]
                             if decl
                             else [m.operation(t.name) for t in m.tools],

@@ -12963,6 +12963,13 @@
             "title": "Kinds",
             "type": "array"
           },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "object"
+          },
           "platformApp": {
             "title": "Platformapp",
             "type": "boolean"

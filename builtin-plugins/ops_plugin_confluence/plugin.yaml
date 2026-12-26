@@ -16,6 +16,11 @@ display:
 connection:
   # Cloud: an Atlassian account's email and an API token, sent as basic. Data Center: a personal access token, as bearer.
   kinds: [basic, bearer]
+  labels:
+    basic: "Cloud: email and API token"
+    username: Atlassian account email
+    password: API token
+    bearer: "Data Center: personal access token"
   sign_in: [team]
   health_check: { path: "/rest/api/space?limit=1" }
 
