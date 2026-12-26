@@ -844,7 +844,8 @@ async def test_the_address_of_a_change_held_for_review_follows_the_decision(
     engine: AsyncEngine, tenant: str, tmp_path: Path, decision: str
 ) -> None:
     """A change held for review leaves the document at the address of the text that answers. Approving it brings its
-    address with it; after a rejection the document keeps its own, at every later sync."""
+    address with it; after a rejection the document keeps its own, at later syncs and when text with no address of its
+    own follows."""
     files = _files(tmp_path)
     async with server(engine, tenant, files, Gate(files)) as c:
         src = data(await c.post("/v1/sources", json={"type": "push", "name": "Pushed"}), 201)["id"]
@@ -861,8 +862,14 @@ async def test_the_address_of_a_change_held_for_review_follows_the_decision(
         seen.append((await addresses(c, src))["wire.md"][1])
         assert (await c.post(f"/v1/sources/{src}/sync")).is_success
         seen.append((await addresses(c, src))["wire.md"][1])
+        # Text sent later with no address of its own.
+        item = {"name": "wire.md", "text": "The wire fee is 35 dollars."}
+        assert (await c.post(f"/v1/sources/{src}/items", json=item)).is_success
+        [held] = data(await c.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+        data(await c.post("/v1/knowledge-changes/decide", json={"ids": [held["id"]], "decision": "approve"}))
+        seen.append((await addresses(c, src))["wire.md"][1])
     after = "https://bank.example/new-fees" if decision == "approve" else "https://bank.example/fees"
-    assert seen == ["https://bank.example/fees"] * 2 + [after] * 2, seen
+    assert seen == ["https://bank.example/fees"] * 2 + [after] * 3, seen
 
 
 async def test_a_reading_that_ends_after_its_run_brings_the_documents_new_address(
