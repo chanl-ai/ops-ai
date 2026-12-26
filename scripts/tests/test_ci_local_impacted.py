@@ -1,8 +1,8 @@
 """ci-local runs only what the change touches: a one-service change selects that service's tests and no other's; a
 change that selects nothing says so and keeps only the policy checks; an unsure pick says so in the note; ci-local
 keeps its own list of changed files, so a moved store file is seen only where it went and uncommitted work is missed;
-a base the repository does not have ends in a traceback; a run on an unsure pick ends on its table of green jobs and
-not on a line saying the pick is not proof."""
+a base the repository does not have ends in a traceback; a run whose pick left test files out ends on its table of
+green jobs and not on a line saying how many test files were not run."""
 
 from __future__ import annotations
 
@@ -122,7 +122,7 @@ def test_a_base_the_repository_does_not_have_stops_ci_local_with_one_line_naming
     assert len(said) == 1 and "no-such-ref" in said[0], said
 
 
-def test_a_run_on_an_unsure_pick_says_after_its_table_that_the_pick_is_not_proof_and_a_sure_one_does_not(
+def test_a_run_whose_pick_left_test_files_out_says_how_many_after_its_table_and_a_full_run_does_not(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def run(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
@@ -132,22 +132,22 @@ def test_a_run_on_an_unsure_pick_says_after_its_table_that_the_pick_is_not_proof
     def every_job_passes(jobs: list[Job], *_: Any, **__: Any) -> list[Result]:
         return [Result(j, "passed") for j in jobs]
 
-    def lines_after_the_table(changed: str) -> list[str]:
-        def changed_files(*_: Any, **__: Any) -> list[str]:
-            return [changed]
+    def changed_files(*_: Any, **__: Any) -> list[str]:
+        return ["docs/guide/readme-only.md"]
 
-        monkeypatch.setattr(ci_local.impacted_tests, "changed_files", changed_files)
+    def not_run_after_the_table(*args: str) -> list[str]:
         capsys.readouterr()
-        assert ci_local.main([]) == 0
+        assert ci_local.main(list(args)) == 0
         lines = capsys.readouterr().out.splitlines()
         summary = max(i for i, line in enumerate(lines) if line.startswith("ci-local:") and " jobs run, " in line)
-        return lines[summary + 1 :]
+        return [line for line in lines[summary + 1 :] if "not run" in line]
 
     monkeypatch.setattr(ci_local.subprocess, "run", run)
     monkeypatch.setattr(ci_local, "run_all", every_job_passes)
-    # A page no test names picks nothing and is sure of it; a file the pick cannot place is an unsure pick.
-    assert not [line for line in lines_after_the_table("docs/guide/readme-only.md") if "not proof" in line]
-    after = lines_after_the_table("builtin-plugins/ops_plugin_confluence/pages.py")
-    assert [line for line in after if "not proof" in line], (
-        f"the last word of an unsure run is that it is not proof: {after}"
-    )
+    monkeypatch.setattr(ci_local.impacted_tests, "changed_files", changed_files)
+    # A page no test names picks nothing, so every test file of the tree was left out.
+    every = len(ci_local.impacted_tests.every_test())
+    assert not_run_after_the_table() == [
+        f"ci-local: {every} of {every} test files not run: not proof that the change is safe"
+    ]
+    assert not not_run_after_the_table("--full"), "a full run leaves no test file out"
