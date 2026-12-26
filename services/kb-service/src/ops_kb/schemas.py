@@ -772,6 +772,8 @@ class ItemChunk(Out):
     tokens: int
     location: str
     page: int | None = None
+    # The last page the text reaches, only when it is a later one than `page`.
+    page_end: int | None = None
     kind: str
     text: str
     units: list[ItemUnit]
@@ -1029,6 +1031,8 @@ class PassageOut(Out):
     title: str
     section: str
     page: int | None = None
+    # The last page the text reaches, only when it is a later one than `page`.
+    page_end: int | None = None
     # Where the piece sits, as the document's pieces tab shows it: the page and section ("p. 3, Fees"), and its index in
     # reading order, which opens the document at that paragraph. The index counts from 0, as the piece's `index` in the
     # item detail does; the pieces tab counts from 1, so index 2 is piece #3.
@@ -1121,6 +1125,8 @@ class PlaygroundCitation(Out):
     title: str
     section: str
     page: int | None = None
+    # The last page the text reaches, only when it is a later one than `page`.
+    page_end: int | None = None
     # The piece's number as the document's pieces tab shows it, when the passage has a position.
     piece_number: int | None = None
     # How the page was read: text (its own text layer), ocr (text read from the page picture) or model (a model
@@ -1189,6 +1195,8 @@ class BasesCitation(Out):
     title: str
     section: str
     page: int | None = None
+    # The last page the text reaches, only when it is a later one than `page`.
+    page_end: int | None = None
     piece_number: int | None = None
     verified: bool | None = None
     review_overdue: bool | None = None

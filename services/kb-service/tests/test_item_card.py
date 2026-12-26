@@ -310,6 +310,7 @@ def _piece(n: int, text: str | None = None) -> PieceWrite:
         title="Fees",
         section=f"S{n}",
         page=1,
+        page_end=None,
         tokens=8,
         text=text or f"piece {['zero', 'one'][n]} says wires cost 45",
         metadata=None,

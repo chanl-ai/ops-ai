@@ -78,6 +78,8 @@ class Passage:
     reranked: float | None = None
     # The piece's place in the document's reading order (its pieces tab's index); None for a passage made elsewhere.
     position: int | None = None
+    # The last page the text reaches, where the split kept it; `page` is the one it starts on.
+    page_end: int | None = None
 
 
 @dataclass(frozen=True)
@@ -337,6 +339,7 @@ def fuse(
                 title=r["title"],
                 section=r["section"],
                 page=r["page"],
+                page_end=r["page_end"],
                 position=r["position"],
                 text=r["text"],
                 snippet=snippet(r["text"]),

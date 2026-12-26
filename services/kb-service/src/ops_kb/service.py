@@ -3690,7 +3690,7 @@ class KnowledgeService:
                     "documentId": p.item_id,
                     "title": p.title,
                     "section": p.section,
-                    **cast(CitationParts, {"page": p.page} if p.page else {}),
+                    **page_parts(p.page, p.page_end),
                     **piece_parts(p.position),
                     **cast(CitationParts, {"readBy": r} if (r := read_by.get((p.item_id, p.page or 1))) else {}),
                     **trust_parts(p),
@@ -3707,7 +3707,7 @@ class KnowledgeService:
                     "sourceName": source_name(p),
                     "score": p.score,
                     "lanes": p.lanes,
-                    "location": _location(p.section, p.page),
+                    "location": _location(p.section, p.page, p.page_end),
                     "text": p.text,
                     "rejected": declined,
                     "cited": n + 1 in cites,
@@ -3789,8 +3789,7 @@ class KnowledgeService:
                 "title": p.title,
                 "section": p.section,
             }
-            if p.page:
-                cited["page"] = p.page
+            cited.update(cast(Json, page_parts(p.page, p.page_end)))
             if (piece := piece_parts(p.position).get("pieceNumber")) is not None:
                 cited["pieceNumber"] = piece
             trusted = cast(Json, trust_parts(p))
@@ -5235,6 +5234,7 @@ def pieces(  # noqa: PLR0917 - each argument a different part of the piece rows
                 title=title,
                 section=" > ".join(c.section_path),
                 page=c.page,
+                page_end=c.page_end,
                 tokens=c.tokens,
                 text=c.text,
                 metadata={**metadata, **c.metadata} or None,
@@ -5495,8 +5495,10 @@ class UnknownFile(ApiError):
     code = "file_not_found"
 
 
-def _location(section: str, page: int | None) -> str:
-    return ", ".join(p for p in (f"p. {page}" if page else "", section) if p)
+def _location(section: str, page: int | None, page_end: int | None) -> str:
+    shown = page_parts(page, page_end)
+    pages = f"pp. {page}-{shown['pageEnd']}" if "pageEnd" in shown else f"p. {page}" if page else ""
+    return ", ".join(p for p in (pages, section) if p)
 
 
 # Items an AI estimate splits, and the output tokens a questions call writes (a few short questions, up to its cap).
@@ -6258,6 +6260,7 @@ class ChangeListView(TypedDict):
 
 class CitationParts(TypedDict, total=False):
     page: int
+    pageEnd: int
     pieceNumber: int
     readBy: str
     verified: bool
@@ -6272,6 +6275,14 @@ def trust_parts(p: Passage) -> CitationParts:
     if p.review_overdue:
         held["reviewOverdue"] = True
     return held
+
+
+def page_parts(page: int | None, page_end: int | None) -> CitationParts:
+    """The page a piece starts on, with the last one it reaches when that is a later page. The end is left out when it
+    is the same page or was never kept, so a chunk of one page reads as it did."""
+    if not page:
+        return {}
+    return {"page": page, "pageEnd": page_end} if page_end and page_end > page else {"page": page}
 
 
 def piece_parts(position: int | None) -> CitationParts:
@@ -6422,8 +6433,8 @@ def _chunk_detail(c: ChunkRow, searched: Mapping[str, list[SearchedAs]]) -> Chun
     return {
         "index": c.position,
         "tokens": c.tokens,
-        "location": _location(c.section, c.page),
-        **cast(CitationParts, {"page": c.page} if c.page else {}),
+        "location": _location(c.section, c.page, c.page_end),
+        **page_parts(c.page, c.page_end),
         **piece_parts(c.position),
         "kind": "content",
         "text": c.text,
@@ -6625,8 +6636,8 @@ def passage_out(p: Passage) -> PassageOut:
             "version": f"v{p.version}",
             "title": p.title,
             "section": p.section,
-            **({"page": p.page} if p.page else {}),
-            "location": _location(p.section, p.page),
+            **page_parts(p.page, p.page_end),
+            "location": _location(p.section, p.page, p.page_end),
             **({"chunkIndex": p.position} if p.position is not None else {}),
             **piece_parts(p.position),
             "snippet": p.snippet,
