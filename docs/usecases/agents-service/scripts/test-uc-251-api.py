@@ -2,12 +2,12 @@
 
 A real worker runs a fee dispute workflow (configuration below, nothing in code knows it): it opens a case of the
 seeded `complaint` type and waits on a person to approve waiving the fee. The case page's one call says what the case
-waits on, the drafted action, its typed fields and its links; once the task is approved on its own page, the case
-reads the action decided and the decision in its activity. No model call is made."""
+waits on, the drafted action, its typed fields and its links; once the task is approved on its own page, the fee is
+waived and the case reads the action decided and the decision in its activity. An admin's own run waits for her click
+all the same. No model call is made."""
 
 from __future__ import annotations
 
-import os
 from contextlib import ExitStack
 from typing import Any
 
@@ -107,11 +107,21 @@ def case_of(api: httpx.Client, run_id: str) -> dict[str, Any]:
     return data(api.get(f"/v1/cases/{case_id}", headers=TEAM)) if case_id else {}
 
 
+def settled(api: httpx.Client, run_id: str, *statuses: str) -> dict[str, Any]:
+    """The run once it reads one of `statuses`; empty when it never does."""
+    return until(lambda: (r := data(api.get(f"/v1/runs/{run_id}", headers=TEAM)) or {}).get("status") in statuses and r) or {}
+
+
+def waives(run: dict[str, Any]) -> list[dict[str, Any]]:
+    return [s for s in run.get("steps") or [] if s.get("nodeId") == "waive"]
+
+
 with ExitStack() as stack:
     people, _internal = stack.enter_context(platform())
     TEAM.update(bearer(signed_in(people, JAMES), "team_ops"))
     priya = bearer(signed_in(people, PRIYA), "team_ops")
-    stack.enter_context(tools({"OPS_AGENTS_URL": f"http://127.0.0.1:{AGENTS_PORT}", "OPS_PLATFORM_URL": AUTH["OPS_PLATFORM_URL"]}))
+    # tools-service on platform sign-in too, so it takes the acting-for tokens platform-service mints for the worker.
+    stack.enter_context(tools({"OPS_AGENTS_URL": f"http://127.0.0.1:{AGENTS_PORT}"} | AUTH))
     api = stack.enter_context(agents(gateway_url=f"http://127.0.0.1:{TOOLS_PORT}", env=AUTH))
     created = api.post("/v1/workflows/definitions", json={"yaml": DEFINITION}, headers=TEAM)
     live = api.post("/v1/workflows/definitions/uc251_fee_dispute/publish-requests", json={}, headers=TEAM)
@@ -126,9 +136,7 @@ with ExitStack() as stack:
         "/v1/runs", json={"workflowId": "uc251_fee_dispute", "input": DISPUTE, "runKey": "uc251-a"}, headers=TEAM
     )
     run_id = str(data(started)["runId"])
-    waiting = until(
-        lambda: (r := data(api.get(f"/v1/runs/{run_id}", headers=TEAM)) or {}).get("status") == "waiting" and r
-    )
+    waiting = settled(api, run_id, "waiting")
     case = case_of(api, run_id)
     fields = [(f["key"], f["display"]) for f in case.get("typedFields") or []]
     check(
@@ -161,6 +169,17 @@ with ExitStack() as stack:
     own = api.post(f"/reviews/{review_id}/decision", json={"decision": "approved", "reason": "uc-251"}, headers=TEAM)
     check("3a the person who started the run cannot approve its write (403)", own.status_code == 403, own.text[:200])
     decided = api.post(f"/reviews/{review_id}/decision", json={"decision": "approved", "reason": "uc-251"}, headers=priya)
+    ended = settled(api, run_id, "succeeded", "failed")
+    check(
+        "4a Priya's approval waives the fee: the run ends waived",
+        ended.get("status") == "succeeded" and ended.get("outcome") == "waived",
+        {
+            "status": ended.get("status"),
+            "outcome": ended.get("outcome"),
+            "waive": [s.get("output") for s in waives(ended)],
+        },
+    )
+    # Read once the run has ended, so the action shows how the write ended and not the moment before it was sent.
     after = until(lambda: (c := case_of(api, run_id)) and not c.get("waiting") and c) or {}
     done = [a for a in after.get("actions") or [] if a["taskId"] == review_id]
     # The case tells its story as a feed of lines; the full list of one kind is the activity route below.
@@ -178,6 +197,26 @@ with ExitStack() as stack:
         "5 the decision is a line of the case's activity",
         (listed.get("pagination") or {}).get("total") == 1 and bool(lines),
         {"feed": lines[:5], "decisions": listed.get("pagination")},
+    )
+
+    # 6-7. Priya may approve her own requests, and a run she starts still waits for her click: nothing is approved for
+    # her while nobody looks.
+    started = api.post(
+        "/v1/runs", json={"workflowId": "uc251_fee_dispute", "input": DISPUTE, "runKey": "uc251-b"}, headers=priya
+    )
+    her_run = str((data(started) or {}).get("runId"))
+    held = settled(api, her_run, "waiting", "succeeded", "failed")
+    check(
+        "6 Priya's own run holds at its review and waives nothing before a click",
+        held.get("status") == "waiting" and (held.get("waiting") or {}).get("node") == "review" and waives(held) == [],
+        {"status": held.get("status"), "waiting": held.get("waiting"), "waive": waives(held)},
+    )
+    mine = api.post(f"/reviews/{her_run}/decision", json={"decision": "approved", "reason": "uc-251"}, headers=priya)
+    hers = settled(api, her_run, "succeeded", "failed")
+    check(
+        "7 Priya approves it herself (200), and only then the fee is waived",
+        mine.status_code == 200 and len(waives(hers)) == 1 and hers.get("outcome") == "waived",
+        {"decision": mine.status_code, "outcome": hers.get("outcome"), "waive": [s.get("output") for s in waives(hers)]},
     )
 
 finish()
