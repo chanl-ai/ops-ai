@@ -153,7 +153,7 @@ async def models_gateway(engine: AsyncEngine, script: Script = scripted) -> Asyn
         if r.status_code == 409:
             r = await models.post(f"/v1/models/aliases/{ALIAS}/versions", json=priced, headers=ADMIN)
         assert r.status_code in (200, 201), r.text
-        key = {"id": f"agents:test_{uuid4().hex[:8]}", "kind": "purpose", "budget": "50"}
+        key = {"id": f"agents:test_{uuid4().hex[:8]}", "kind": "purpose", "budget": "5000"}
         r = await models.post("/v1/models/keys", json=key, headers=_service())
         assert r.status_code == 201, r.text
         completions = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=models_app))
