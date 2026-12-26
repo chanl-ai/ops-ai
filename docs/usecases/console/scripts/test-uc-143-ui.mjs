@@ -47,7 +47,7 @@ await withUiStack(
     // is refused for one of those.
     const name = `Statement disputes ${TAG}`;
     const wf = { name, ...(await saveAndPublish(J, workflow(`uc143_${TAG}`, name))) };
-    if (!wf.live) throw new Error(`setup: the workflow did not go live: ${wf.saved.status} ${JSON.stringify(wf.saved.data).slice(0, 400)}`);
+    if (!wf.live) throw new Error(`setup: the workflow did not go live: ${wf.answer}`);
     const asked = await fetch(`${tools}/v1/tool-modules/${id}/approvals`, { method: 'POST', headers: J, body: JSON.stringify({ workflowId: wf.id, environment: 'test', operations: [op], expiresInDays: 30, justification: 'Statements for disputes' }) });
     const answer = await asked.text();
     if (asked.status !== 201) throw new Error(`setup: the approval request answered ${asked.status}: ${answer.slice(0, 400)}`);
