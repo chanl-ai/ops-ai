@@ -9,6 +9,7 @@ import { z } from 'zod';
 
 import { AlertTriangle } from 'lucide-react';
 
+import { ConditionEditor, conditionsComplete } from '@/components/knowledge/condition-editor';
 import { KEYWORD_FLOOR_HINT } from '@/components/knowledge/retrieval-meta';
 import { EntityPicker } from '@/components/shared/entity-picker';
 import { FormField } from '@/components/shared/form-field';
@@ -23,7 +24,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { useUpdateKb } from '@/hooks/knowledge-queries';
+import { useReadKb, useUpdateKb } from '@/hooks/knowledge-queries';
 import { heldPersonOptions } from '@/hooks/options-queries';
 import { embeddingRefusal } from '@/lib/embedding-refusal';
 import { count } from '@/lib/format';
@@ -70,8 +71,10 @@ const schema = z
       tagsInclude: z.array(z.string()),
       tagsExclude: z.array(z.string()),
       includeUntagged: z.boolean(),
-      conditionKey: z.string(),
-      conditionValue: z.string().max(500, 'At most 500 characters.'),
+      filters: z.object({
+        match: z.enum(['all', 'any']),
+        conditions: z.array(z.object({ id: z.string(), key: z.string(), op: z.enum(['is', 'is_not', 'one_of', 'before', 'after', 'exists']), value: z.string().max(500, 'At most 500 characters.') })),
+      }),
       rerank: z.boolean(),
       rewrite: z.boolean(),
       rewriteInstructions: z.string().max(1000, 'At most 1,000 characters.'),
@@ -99,14 +102,13 @@ const schema = z
   })
   .refine((v) => v.chunking.overlap < v.chunking.size, { message: 'Smaller than the chunk size.', path: ['chunking', 'overlap'] })
   .refine((v) => !v.chunking.parentChild || v.chunking.childSize < v.chunking.size, { message: 'Child chunks are smaller than the chunk size.', path: ['chunking', 'childSize'] })
-  .refine((v) => !v.search.conditionKey || v.search.conditionValue.trim().length > 0, { message: 'Enter the value the field must equal.', path: ['search', 'conditionValue'] });
+  .refine((v) => conditionsComplete(v.search.filters.conditions), { message: 'Enter a value for each condition, or remove it.', path: ['search', 'filters'] });
 type Values = z.infer<typeof schema>;
 
 /** The stored sections as the form's values. */
 function valuesOf(kb: KnowledgeBaseDetail): Values {
   const r = kb.retrieval;
   const sd: BaseSourceDefaults = kb.sourceDefaults ?? { strategies: [...DEFAULT_SOURCE_STEPS], ...DEFAULT_SPLIT_SIZES };
-  const first = r.filters?.conditions?.[0];
   return {
     chunking: { ...splitFieldsOf(sd.strategies), size: sd.size, overlap: sd.overlap, childSize: sd.childSize },
     search: {
@@ -120,8 +122,7 @@ function valuesOf(kb: KnowledgeBaseDetail): Values {
       tagsInclude: r.tagsInclude ?? [],
       tagsExclude: r.tagsExclude ?? [],
       includeUntagged: r.includeUntagged ?? true,
-      conditionKey: first && first.op === 'is' ? first.key : '',
-      conditionValue: first && first.op === 'is' ? first.value : '',
+      filters: { match: r.filters?.match ?? 'all', conditions: (r.filters?.conditions ?? []).map((c) => ({ id: c.id, key: c.key, op: c.op, value: c.value })) },
       rerank: !!r.rerank,
       rewrite: r.rewrite === 'rewrite',
       rewriteInstructions: r.rewriteInstructions ?? '',
@@ -133,59 +134,68 @@ function valuesOf(kb: KnowledgeBaseDetail): Values {
   };
 }
 
-/** The sections that changed, as kb-service merges them: each section sent whole, the rest left out. */
-function patchOf(kb: KnowledgeBaseDetail, before: Values, v: Values): KnowledgeBasePatch {
-  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  const patch: KnowledgeBasePatch = {};
-  if (!same(before.chunking, v.chunking)) {
-    const c = v.chunking;
-    patch.sourceDefaults = { strategies: stepsOfSplitFields(c), size: c.size, overlap: c.overlap, childSize: c.childSize };
+type Sections = Required<Pick<KnowledgeBasePatch, 'sourceDefaults' | 'retrieval' | 'answer' | 'sync' | 'access' | 'owner'>>;
+
+/** The form's values as kb-service stores them, section by section. */
+function sectionsOf(v: Values): Sections {
+  const { chunking: c, search: s } = v;
+  const conditions = s.filters.conditions.map((x) => ({ ...x, value: x.op === 'exists' ? '' : x.value.trim() }));
+  return {
+    sourceDefaults: { strategies: stepsOfSplitFields(c), size: c.size, overlap: c.overlap, childSize: c.childSize },
+    retrieval: { ...s, filters: { ...s.filters, conditions }, rewrite: s.rewrite ? 'rewrite' : 'off', queryModel: s.queryModel.trim() },
+    answer: { ...v.answer, noAnswerMessage: v.answer.noAnswerMessage.trim() },
+    sync: v.sync,
+    access: { mcp: { enabled: v.access.mcpEnabled, toolName: v.access.toolName } },
+    owner: v.access.owner,
+  };
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The settings that differ, each on its own: kb-service keeps every key a save leaves out, so nobody else's change goes with it. */
+function changesOf(before: Values, after: Values): KnowledgeBasePatch {
+  const was = sectionsOf(before);
+  const patch: Record<string, unknown> = {};
+  for (const [name, now] of Object.entries(sectionsOf(after))) {
+    const held = was[name as keyof Sections];
+    if (same(held, now)) continue;
+    patch[name] = typeof now === 'string' ? now : Object.fromEntries(Object.entries(now).filter(([k, x]) => !same((held as Record<string, unknown>)[k], x)));
   }
-  if (!same(before.search, v.search)) {
-    const s = v.search;
-    // Only the first "is" condition is edited here; any others the API holds are kept as they are.
-    const held = kb.retrieval.filters?.conditions ?? [];
-    const others = held.filter((c, i) => !(i === 0 && c.op === 'is'));
-    const conditions = s.conditionKey ? [{ id: held[0]?.id ?? '', key: s.conditionKey, op: 'is' as const, value: s.conditionValue.trim() }, ...others] : others;
-    patch.retrieval = {
-      searchMode: s.searchMode,
-      hybridWeight: s.hybridWeight,
-      threshold: s.threshold,
-      meaningThreshold: s.meaningThreshold,
-      chunkLimit: s.chunkLimit,
-      scopeCollections: s.scopeCollections,
-      scopeSourceIds: s.scopeSourceIds,
-      tagsInclude: s.tagsInclude,
-      tagsExclude: s.tagsExclude,
-      includeUntagged: s.includeUntagged,
-      filters: { match: kb.retrieval.filters?.match ?? 'all', conditions },
-      rerank: s.rerank,
-      rewrite: s.rewrite ? 'rewrite' : 'off',
-      rewriteInstructions: s.rewriteInstructions,
-      queryModel: s.queryModel.trim(),
-    };
-  }
-  if (!same(before.answer, v.answer)) patch.answer = { ...v.answer, noAnswerMessage: v.answer.noAnswerMessage.trim() };
-  if (!same(before.sync, v.sync)) patch.sync = v.sync;
-  if (before.access.owner !== v.access.owner) patch.owner = v.access.owner;
-  if (before.access.mcpEnabled !== v.access.mcpEnabled || before.access.toolName !== v.access.toolName) patch.access = { mcp: { enabled: v.access.mcpEnabled, toolName: v.access.toolName } };
-  return patch;
+  return patch as KnowledgeBasePatch;
+}
+
+/** Whether both patches set one setting to two different values. */
+function clash(mine: KnowledgeBasePatch, theirs: KnowledgeBasePatch): boolean {
+  return Object.entries(mine).some(([name, now]) => {
+    const other = (theirs as Record<string, unknown>)[name];
+    if (other === undefined) return false;
+    if (typeof now === 'string') return !same(now, other);
+    return Object.entries(now as object).some(([k, x]) => k in (other as object) && !same((other as Record<string, unknown>)[k], x));
+  });
 }
 
 /**
  * Settings: every setting of a knowledge base in six sections. Passages holds the defaults a new source copies;
  * Embedding is the installation's; Search, Answer and Sync apply to every search and sync of the base; Access names its
  * owner and whether it is offered as an MCP tool. A member sees it read-only (the page's BuilderFieldset). Saving sends
- * only the sections that changed, and kb-service merges each over what it holds.
+ * only the settings that changed, and is refused when someone else changed one of them since this form was filled.
  */
 export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
   const update = useUpdateKb(kb.id);
+  const read = useReadKb(kb.id);
   const saved = React.useMemo(() => valuesOf(kb), [kb]);
   const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: saved, mode: 'onChange' });
-  const { control, formState, watch, handleSubmit, reset } = form;
+  const { control, formState, watch, handleSubmit } = form;
+  // What the form was last filled from. The base is read again while it syncs, so `saved` can hold a newer change
+  // than the values a person started from; a save compares with these.
+  const filled = React.useRef({ id: kb.id, values: saved });
+  const fill = (values: Values) => {
+    filled.current = { id: kb.id, values };
+    form.reset(values);
+  };
   React.useEffect(() => {
-    reset(valuesOf(kb));
-  }, [kb.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (filled.current.id !== kb.id || !form.formState.isDirty) fill(saved);
+  }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps
   const v = watch();
   const err = (path: string) => path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], formState.errors) as { message?: string } | undefined;
   const ownerSource = React.useMemo(() => heldPersonOptions({ value: kb.owner, name: kb.ownerName }), [kb.owner, kb.ownerName]);
@@ -194,10 +204,18 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
   const collections = Array.from(new Set([...kb.collections, ...kb.attached.map((a) => a.source.collection).filter((c): c is string => !!c)]));
 
   const save = handleSubmit(async (values) => {
-    const patch = patchOf(kb, saved, values);
+    const mine = changesOf(filled.current.values, values);
     try {
-      await update.mutateAsync(patch);
-      reset(values);
+      const latest = valuesOf(await read.mutateAsync());
+      if (clash(mine, changesOf(filled.current.values, latest))) {
+        toast.error('Someone else changed the same setting', {
+          description: 'Nothing was saved. Load their settings, then make your change again.',
+          action: { label: 'Load theirs', onClick: () => fill(latest) },
+        });
+        return;
+      }
+      await update.mutateAsync(mine);
+      fill(valuesOf(await read.mutateAsync()));
       toast.success('Settings saved', { description: 'They apply to the next search and sync of this knowledge base.' });
     } catch (e) {
       toast.error('Couldn’t save the settings', { description: (e as Error).message });
@@ -236,7 +254,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
           {kb.embedding?.refusal && (
             <Alert className="mb-4" data-testid="kb-settings-embedding-refusal">
               <AlertTriangle className="size-4" />
-              <AlertTitle>Search uses keywords only</AlertTitle>
+              <AlertTitle>{kb.retrieval.searchMode === 'meaning' ? 'Search finds nothing: this base searches by meaning only' : 'Search uses keywords only'}</AlertTitle>
               <AlertDescription>{embeddingRefusal(kb.embedding.refusal)}</AlertDescription>
             </Alert>
           )}
@@ -252,10 +270,10 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
               </div>
             </dl>
           ) : (
-            <p className="text-sm text-muted-foreground">No embedding model is set up, so this base is searched by keyword only.</p>
+            <p className="text-sm text-muted-foreground">{kb.retrieval.searchMode === 'meaning' ? 'No embedding model is set up and this base searches by meaning only, so a search finds nothing. Choose another mode under Search.' : 'No embedding model is set up, so this base is searched by keyword only.'}</p>
           )}
           <p className="mt-4 text-xs text-muted-foreground">
-            Changed by a workspace admin under <Link className="text-primary underline" href="/settings/workspace/model-aliases">Settings › Model aliases</Link>, as a new version of the embedding alias; a new model embeds every chunk again in the background and reads no file again. Until then search uses keywords.
+            Changed by a workspace admin under <Link className="text-primary underline" href="/settings/workspace/model-aliases">Settings › Model aliases</Link>, as a new version of the embedding alias; a new model embeds every chunk again in the background and reads no file again. Until then {kb.retrieval.searchMode === 'meaning' ? 'a search by meaning only finds nothing' : 'search uses keywords'}.
           </p>
         </SettingsSection>
 
@@ -283,7 +301,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
                   <TagInput id="set-collections" value={field.value} onChange={field.onChange} suggestions={collections} placeholder="All collections" validate={(c) => (collections.includes(c) ? undefined : 'Not a collection of this base.')} />
                 )} />
               </FormField>
-              <FormField id="set-sources" label="Sources searched" hint={`Empty searches all ${count(sources.length)} attached sources.`}>
+              <FormField id="set-sources" label="Sources searched" hint={`Empty searches every attached source (${count(sources.length)}).`}>
                 <Controller control={control} name="search.scopeSourceIds" render={({ field }) => (
                   <TagInput
                     id="set-sources"
@@ -291,7 +309,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
                     onChange={(next) => field.onChange(next.map((n) => sources.find((s) => s.name === n || s.id === n)?.id ?? n))}
                     suggestions={sources.map((s) => s.name)}
                     format={sourceName}
-                    placeholder={`All ${count(sources.length)} attached sources`}
+                    placeholder="All attached sources"
                     validate={(n) => (sources.some((s) => s.name === n || s.id === n) ? undefined : 'Not a source of this base.')}
                   />
                 )} />
@@ -306,24 +324,9 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
               </FormField>
             </div>
             <SwitchField control={control} name="search.includeUntagged" id="set-untagged" label="Include untagged documents" description="Documents with no tag are searched along with the tagged ones." />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField id="set-cond-key" label="Metadata condition" hint={kb.metadataKeys.length ? undefined : 'No metadata field is mapped on this base’s sources yet.'}>
-                <Controller control={control} name="search.conditionKey" render={({ field }) => (
-                  <Select value={field.value || 'none'} onValueChange={(k) => field.onChange(k === 'none' ? '' : k)} disabled={!kb.metadataKeys.length && !field.value}>
-                    <SelectTrigger id="set-cond-key" className="w-60 bg-background"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">No condition</SelectItem>
-                      {Array.from(new Set([...kb.metadataKeys, ...(field.value ? [field.value] : [])])).map((k) => <SelectItem key={k} value={k}>{k}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                )} />
-              </FormField>
-              {!!v.search.conditionKey && (
-                <FormField id="set-cond-value" label="equals" hint="Exact match on a metadata field this base’s sources map. All conditions must hold." error={err('search.conditionValue')?.message}>
-                  <Controller control={control} name="search.conditionValue" render={({ field }) => <Input id="set-cond-value" className="bg-background" {...field} aria-invalid={!!err('search.conditionValue')} />} />
-                </FormField>
-              )}
-            </div>
+            <FormField id="set-conditions" label="Metadata conditions" hint={kb.metadataKeys.length ? 'Only documents whose metadata fits are searched. Dates compare as written: 2026-01-31.' : 'No metadata field is mapped on this base’s sources yet.'} error={err('search.filters')?.message}>
+              <Controller control={control} name="search.filters" render={({ field }) => <ConditionEditor value={field.value} onChange={field.onChange} keys={kb.metadataKeys} error={err('search.filters')?.message} />} />
+            </FormField>
             <SwitchField control={control} name="search.rerank" id="set-rerank" label="Rerank" description="A model scores the best 20 chunks from 0 to 10 for how well they answer the question, and the chunks returned follow its order." />
             <SwitchField control={control} name="search.rewrite" id="set-rewrite" label="Rewrite the question" description="A model rewrites the question with your instruction before it is searched. Test shows the question as asked and as searched." />
             {v.search.rewrite && (
@@ -418,7 +421,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
       </div>
 
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <PageSaveActions dirty={formState.isDirty} saving={update.isPending} invalid={!formState.isValid} onSave={() => void save()} onDiscard={() => reset(saved)} testId="kb-settings-save" />
+        <PageSaveActions dirty={formState.isDirty} saving={formState.isSubmitting} invalid={!formState.isValid} onSave={() => void save()} onDiscard={() => fill(saved)} testId="kb-settings-save" />
       </div>
     </form>
   );
