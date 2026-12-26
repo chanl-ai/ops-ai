@@ -74,7 +74,9 @@ Several programs can use one saved sign-in at once, in TypeScript, Python or `op
 `config.json.lock` beside the saved file and reads the pair another program saved before it spends the refresh token.
 After someone else signs in to the profile, a running program's next renewal throws `Unauthorized` with the code
 `sign_in_changed`. A profile saved by an earlier `opsai` does not say who signed in, so any new sign-in to it stops a
-running program the same way. Sharing a saved sign-in was not tried on Windows.
+running program the same way. The exception is an earlier `opsai` that signs someone else in to a profile a newer one
+saved: it leaves the old name there, so a running program can go on as the new person. Update `opsai` everywhere the
+profile is used. Sharing a saved sign-in was not tried on Windows.
 
 To act as a person instead of a key, `await OpsAI.signIn(email, password, { team })` returns a client that renews its
 session, and `ops.withTeam('team_lending')` returns a client for the same credential in another team.
