@@ -126,8 +126,8 @@ Three behaviours shape what a search returns and what the base says.
 Rerank waits 6 seconds for the model. If the model is slower or cannot answer, the passages keep the order the search
 gave them, and the **Test** sheet's trace says why.
 
-Rerank applies to the **Test** sheet, `opsai kb search` and the query route. An agent or a workflow that searches a
-base reads the search order, because those callers wait only about 5 seconds for passages.
+Rerank applies to the **Test** sheet, `opsai kb search`, the query route, and an agent or a workflow that searches a
+base. Those two wait only about 5 seconds for the whole search, so their rerank gets what is left of that time; when none is left, they read the search order.
 
 The subject check matches English words, so turn it off for a base written in another language.
 
