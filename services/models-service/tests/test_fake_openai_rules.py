@@ -295,6 +295,17 @@ async def test_a_wrong_key_is_refused_and_the_right_key_or_none_is_answered() ->
     assert right.status_code == 200 and none.status_code == 200
 
 
+async def test_a_wrong_x_api_key_is_refused_as_a_wrong_bearer_token_is() -> None:
+    """Anthropic's key test signs in with `x-api-key` (key_check.py), so a wrong key sent there must not pass."""
+    mod = fake()
+    app = mod.create_app(script(mod), "sk-stub")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://fake") as c:
+        wrong = await c.get("/v1/models", headers={"x-api-key": "sk-other"})
+        right = await c.get("/v1/models", headers={"x-api-key": "sk-stub"})
+    assert wrong.status_code == 401 and wrong.json()["error"]["code"] == "invalid_api_key"
+    assert right.status_code == 200
+
+
 async def test_a_follow_up_acts_on_what_an_earlier_message_asked() -> None:
     """A chat that stopped for a sign-in goes on with "I connected X. Please go ahead.", which names no record: without
     `before` the rule could only name a fixed one, so a demo on another record read the wrong one."""
