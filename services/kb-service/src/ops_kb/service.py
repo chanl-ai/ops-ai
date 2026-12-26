@@ -2053,6 +2053,16 @@ class KnowledgeService:
         if done:
             await self.store.change_addresses(who.tenant_id, source_id, done=done)
 
+    async def _drop_replaced_address(self, who: Who, s: SourceRow, item: ItemRow, file_id: str) -> None:
+        """Lets go of the web address that came with a change still held for review, once `file_id` takes its place
+        with no address: approving the newer text does not approve that address. `s` is the source before the write."""
+        held = newest_files(s).get(item.path)
+        url = json_object(dict(s.config or {}).get("addresses") or {}).get(item.path)
+        if not url or held is None or held == file_id:
+            return
+        if await self.store.holds_file(who.tenant_id, item.id, held):
+            await self.store.change_addresses(who.tenant_id, s.id, done={item.path: str(url)})
+
     async def _drop_address(self, who: Who, rejected: ChangeRow) -> None:
         """Lets go of the web address that waited for a change now rejected; one sent since with another file stays."""
         item = HELD_VERSION.validate_python(_from_json_safe(detail_of(rejected)["held"]))["item"]
@@ -4855,6 +4865,8 @@ class KnowledgeService:
         # Kept before the read, so a write that waits, fails or is cancelled still gives its document the address.
         if url := str(i.get("url") or "").strip():
             await self.store.change_addresses(who.tenant_id, source_id, keep={name: url})
+        elif before is not None:
+            await self._drop_replaced_address(who, s, before, stored_file["fileId"])
         same = before is not None and before.digest == stored_file["digest"] and before.status == "indexed"
         log: list[str] = []
         # The indexed content sent again after a refused newer version is the newest again: the sync takes the note
@@ -4890,7 +4902,8 @@ class KnowledgeService:
         if url:
             # A run saves it itself; content sent again starts none.
             await self.save_addresses(who, source_id)
-            item = item.model_copy(update={"url": url})
+            # As stored: the address of text held for review waits with it.
+            [item] = await self.store.items(who.tenant_id, item_id=item.id)
         outcome = "unchanged" if same else "created" if before is None else "updated"
         copies, flags = await self._copies(who, [item]), await self._open_flags(who, [item])
         named = await self._item_people(who, [item], flags, {found.id: found})
