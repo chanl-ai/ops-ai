@@ -177,7 +177,9 @@ def pg_url(db: str = DB, driver: str = "postgresql+asyncpg") -> str:
     `postgres:5432`), or this machine's compose PostgreSQL on OPS_PG_PORT."""
     if os.environ.get("OPS_INFRA") == "external":
         return f"{driver}://ops:ops@{_external_host()}/{db}"
-    return f"{driver}://ops:ops@localhost:{os.environ.get('OPS_PG_PORT', '5477')}/{db}"
+    # `infra_port`: 5477 plus OPS_PORT_OFFSET, and the base on OPS_INFRA=shared (an offset stack reuses that database).
+    offset = 0 if os.environ.get("OPS_INFRA") == "shared" else int(os.environ.get("OPS_PORT_OFFSET") or 0)
+    return f"{driver}://ops:ops@localhost:{os.environ.get('OPS_PG_PORT') or 5477 + offset}/{db}"
 
 
 # Counts of this run's checks, read by finish().

@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ensureConsoleBuild, materializeConsoleBuild, processAlive } from './console-build.ts';
+import { sidePort } from './addresses.ts';
 import { caseDir } from './evidence.ts';
 import { BASE_URL_VAR, pgUrl } from './isolation.ts';
 import { commandFor } from './run.ts';
@@ -1128,8 +1129,8 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       if (options.tools.mail) {
         const here = privateAddress();
         const resolve = JSON.parse(bankSettings.OPS_EGRESS_RESOLVE ?? '{}') as Record<string, string>;
-        resolve['mail.harborpine.test'] = `${here}:${process.env.OPS_GREENMAIL_IMAP_PORT ?? 3143}`;
-        resolve['smtp.harborpine.test'] = `${here}:${process.env.OPS_MAILPIT_SMTP_PORT ?? 1025}`;
+        resolve['mail.harborpine.test'] = `${here}:${sidePort('greenmail-imap')}`;
+        resolve['smtp.harborpine.test'] = `${here}:${sidePort('mailpit-smtp')}`;
         bankSettings.OPS_EGRESS_RESOLVE = JSON.stringify(resolve);
         stack.mail = { imapHost: 'mail.harborpine.test', smtpHost: 'smtp.harborpine.test', range: `${here}/32` };
       }

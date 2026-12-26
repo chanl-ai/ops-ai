@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { specWithFields } from '../../../apps/console/src/lib/agent-spec-fields.ts';
-import { AGENTS_PORT, check, consoleSignIn, videoToGif } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, check, consoleSignIn, videoToGif, PLATFORM_PORT } from '@ops-ai/usecase-runner/harness';
 
 export const PRIYA = 'p.shah@harborpine.example';
 export const PASSWORD = 'northfield-demo';
@@ -30,7 +30,7 @@ const UPDATE = {
 };
 
 export async function adminCalls() {
-  const signed = await (await fetch(`http://127.0.0.1:${process.env.OPS_USECASE_PLATFORM_PORT ?? 8810}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: PRIYA, password: PASSWORD }) })).json();
+  const signed = await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: PRIYA, password: PASSWORD }) })).json();
   const headers = { Authorization: `Bearer ${signed.data.token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' };
   return async (method, path, body) => {
     const r = await fetch(`${agents}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
