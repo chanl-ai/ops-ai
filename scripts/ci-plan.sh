@@ -149,8 +149,9 @@ if grep -qE '.' <<<"$changed" || [ "$full" = true ]; then echo "checklist=true";
 # which holds the staging deploy. golden-ddl (the store key below) and the service tests stay on the queue.
 light=false
 case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_FULL:-}" = true ] || light=true ;; esac
-# A pull request's own cases take one runner for every 12 (three at a time, under a minute each to boot), four at most,
-# so they hold few of the jobs the merge queue waits for; every other run keeps four.
+# A pull request's own cases take one runner for every 12 (three at a time, under a minute each to boot) and one for
+# each case that drives the console (its build, stack and browser use a runner's CPUs), four at most, so they hold few
+# of the jobs the merge queue waits for; every other run keeps four.
 usecases=$code
 own=false
 of=4
@@ -164,6 +165,9 @@ if [ "$light" = true ]; then
   if [ -n "$picked" ]; then
     own=true
     of=$((($(wc -l <<<"$picked") + 11) / 12))
+    # shellcheck disable=SC2086
+    alone=$(python3 scripts/ci_usecases.py console $picked | wc -l)
+    if [ "$alone" -gt "$of" ]; then of=$alone; fi
     if [ "$of" -gt 4 ]; then of=4; fi
   fi
   usecases=$own

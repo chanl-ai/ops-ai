@@ -10,6 +10,7 @@
                                                          scripts/ci-own-base.sh prints in CI; `git merge-base` locally)
     ci_usecases.py all [--shard I/N]                     every runnable use case, or the Ith of N slices of them
     ci_usecases.py run [--shard I/N] [--slots N] [--out FILE] [--no-gate] [--quarantine-ref REF] [--base SHA] ID...
+    ci_usecases.py console ID...                         those of them that drive the console, one per line
     ci_usecases.py needs-stack ID...                     exit 0 when one of them has a scratch() script, else 1
     ci_usecases.py --self-test
 
@@ -323,6 +324,21 @@ def shard(items: list[str], spec: str) -> list[str]:
     if not (i.isdigit() and n.isdigit() and 1 <= int(i) <= int(n)):
         raise SystemExit(f"ci_usecases: shard '{spec}' is not I/N with 1 <= I <= N")
     return items[int(i) - 1 :: int(n)]
+
+
+def drives_console(items: list[str]) -> list[str]:
+    """The picked items that build and serve the console and open a browser on it: a ui layer, or a whole use case whose
+    row has one. A story runs on the stack that is up already."""
+    rows = layers_of(REGISTRY.read_text(encoding="utf-8"))
+    return [i for i in items if i.endswith(":ui") or (":" not in i and "ui" in rows.get(quarantine.norm(i), []))]
+
+
+def shard_own(items: list[str], spec: str) -> list[str]:
+    """A slice of a change's own pick. The console cases are dealt first, so each has a runner's CPUs to itself while
+    there are enough runners; a slice keeps the pick's order."""
+    console = drives_console(items)
+    mine = shard([*console, *(i for i in items if i not in console)], spec)
+    return [i for i in items if i in mine]
 
 
 def without_own(
@@ -726,6 +742,8 @@ def main(argv: list[str]) -> int:
     )
     r.add_argument("ids", nargs="*")
     sub.add_parser("stories", help="red when a feature file has no tag a job can select it by")
+    dc = sub.add_parser("console")
+    dc.add_argument("ids", nargs="*")
     ns = sub.add_parser("needs-stack")
     ns.add_argument("ids", nargs="*")
     n = sub.add_parser("report")
@@ -733,6 +751,10 @@ def main(argv: list[str]) -> int:
     n.add_argument("--expected", type=int, default=8)
     n.add_argument("--run-url", default="")
     args = ap.parse_args(argv)
+    if args.cmd == "console":
+        for item in drives_console(args.ids):
+            print(item)
+        return 0
     if args.cmd == "needs-stack":
         return 0 if needs_stack(args.ids) else 1
     if args.cmd == "stories":
@@ -753,7 +775,7 @@ def main(argv: list[str]) -> int:
                 f"out: {' '.join(cases)}",
                 file=sys.stderr,
             )
-        for item in shard(items, args.shard):
+        for item in shard_own(items, args.shard):
             print(item)
         return 0
     if args.cmd == "pick":
