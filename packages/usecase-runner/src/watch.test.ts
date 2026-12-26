@@ -4,8 +4,11 @@
 // its page or its stack behind.
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { keeping, passSignalsTo, watch, watchRefusal, type WatchDeps } from './watch.ts';
+import { keeping, passSignalsTo, releaseLock, takeLock, watch, watchRefusal, type WatchDeps } from './watch.ts';
 
 const ENV = {
   OPS_PORT_OFFSET: '2700',
@@ -28,13 +31,13 @@ test('a stack that holds the ports is named with the one command that stops it, 
   assert.deepEqual(started, [], 'the run started over a held port');
   const text = said.join('\n');
   assert.match(text, /port 5716 \(OPS_USECASE_CONSOLE_PORT\) is held by next-server \(pid 4242\)/);
-  assert.match(text, /^ {2}make down OPS_PORT_OFFSET=2700$/m);
+  assert.match(text, /^ {2}make down KEEP_DB=1 OPS_PORT_OFFSET=2700$/m);
   assert.doesNotMatch(text, /11400/, 'a free port was named as held');
 });
 
-test('the default stack is stopped by plain make down', async () => {
+test('the default stack is stopped with its database left running', async () => {
   const refusal = await watchRefusal({ ...ENV, OPS_PORT_OFFSET: '0' }, deps({ busy: async () => true }));
-  assert.match(refusal ?? '', /^ {2}make down$/m);
+  assert.match(refusal ?? '', /^ {2}make down KEEP_DB=1$/m);
 });
 
 test('a second watched run is refused while one goes, with the command that ends the first', async () => {
@@ -58,7 +61,7 @@ test('free ports and a live Chrome start the run and pass its exit code on', asy
 });
 
 /** A kept body with what ran, in order: the body, the page's deferred close, then the caller's own clean-up. */
-async function kept(end: (signals: EventEmitter) => void, body: () => Promise<string> = async () => 'done'): Promise<{ order: string[]; result: string }> {
+async function kept(end: (signals: EventEmitter) => void, body: () => Promise<string> = async () => 'done', limitMs = 40): Promise<{ order: string[]; result: string }> {
   const order: string[] = [];
   const signals = new EventEmitter();
   let result = '';
@@ -67,7 +70,7 @@ async function kept(end: (signals: EventEmitter) => void, body: () => Promise<st
       defer(async () => void order.push('page closed'));
       order.push('body');
       return body();
-    }, { keep: true, limitMs: 40, signals, say: (line) => order.push(line.startsWith('kept') ? 'said' : 'link') });
+    }, { keep: true, limitMs, signals, say: (line) => order.push(line.startsWith('kept') ? 'said' : 'link') });
     end(signals);
     result = await work;
   } catch (e) {
@@ -88,8 +91,8 @@ test('a kept run that reaches its limit closes its page, then the stack is stopp
 
 test('a kept run that is interrupted closes its page, then the stack is stopped', async () => {
   const t0 = Date.now();
-  const { order } = await kept((signals) => setTimeout(() => signals.emit('SIGINT'), 5));
-  assert.ok(Date.now() - t0 < 35, 'the interrupt did not end the hold');
+  const { order } = await kept((signals) => setTimeout(() => signals.emit('SIGINT'), 5), undefined, 20_000);
+  assert.ok(Date.now() - t0 < 5_000, 'the interrupt did not end the hold');
   assert.deepEqual(order, ['body', 'said', 'page closed', 'stack stopped']);
 });
 
@@ -116,4 +119,21 @@ test('a stop sent to the runner reaches the kept script, and no longer once the 
   forget();
   signals.emit('SIGTERM');
   assert.deepEqual(got, ['SIGINT', 'SIGHUP']);
+});
+
+test('of two watched runs starting at the same moment only one takes the lock', () => {
+  const lock = join(mkdtempSync(join(tmpdir(), 'uc-watch-lock-')), 'run', 'usecase-watch.pid');
+  assert.equal(takeLock(lock, process.pid), undefined);
+  assert.equal(takeLock(lock, process.ppid), process.pid, 'a second run took a lock that names a live run');
+  assert.equal(readFileSync(lock, 'utf8').trim(), String(process.pid));
+});
+
+test('a lock a dead run left is taken, and a lock is removed only by the run it names', () => {
+  const lock = join(mkdtempSync(join(tmpdir(), 'uc-watch-lock-')), 'usecase-watch.pid');
+  writeFileSync(lock, '2147483646\n');
+  assert.equal(takeLock(lock, process.pid), undefined, 'a dead run still held the lock');
+  releaseLock(lock, process.ppid);
+  assert.equal(existsSync(lock), true, "a run removed another run's lock");
+  releaseLock(lock, process.pid);
+  assert.equal(existsSync(lock), false);
 });
