@@ -1,6 +1,6 @@
 # A watched folder brings files in
 
-Status: current on the branch. Id: `uc-779`. Service: `files-service` with tools-service. Layers: api, ui.
+Status: passing. Id: `uc-779`. Service: `files-service` with tools-service. Layers: api, ui.
 
 Short title: A watched folder brings files in
 
@@ -79,7 +79,7 @@ Steps 1-7 are the api script (`test-uc-779-api.py`); steps 11-20 the ui script (
 | Layer | Script | State |
 |---|---|---|
 | api | `files-service/scripts/test-uc-779-api.py` | passing |
-| ui | `files-service/scripts/test-uc-779-ui.mjs` | see the latest run |
+| ui | `files-service/scripts/test-uc-779-ui.mjs` | passing |
 
 ## Non-vacuous check
 
