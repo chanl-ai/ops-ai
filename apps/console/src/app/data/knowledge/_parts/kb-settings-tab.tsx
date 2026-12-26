@@ -344,7 +344,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
             <FormField id="set-conditions" label="Metadata conditions" hint={kb.metadataKeys.length ? 'Only documents whose metadata fits are searched. Dates compare as written: 2026-01-31.' : 'No metadata field is mapped on this base’s sources yet.'} error={err('search.filters')?.message}>
               <Controller control={control} name="search.filters" render={({ field }) => <ConditionEditor value={field.value} onChange={field.onChange} keys={kb.metadataKeys} error={err('search.filters')?.message} />} />
             </FormField>
-            <SwitchField control={control} name="search.rerank" id="set-rerank" label="Rerank" description="A model scores the best 20 chunks from 0 to 10 for how well they answer the question, and the chunks returned follow its order." />
+            <SwitchField control={control} name="search.rerank" id="set-rerank" label="Rerank" description="A model scores the best chunks from 0 to 10 for how well they answer, and they come back in its order. Test scores 20; an agent’s search scores twice the chunks returned." />
             {v.search.rerank && (
               <NumberInput control={control} name="search.rerankThreshold" id="set-rank-floor" label="Lowest rerank score" hint={`0 to ${RANK_MAX}. A chunk scored lower is left out.`} error={err('search.rerankThreshold')?.message} />
             )}

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Settings says how many chunks rerank scores",
+  "description": "The rerank setting now says that Test scores 20 chunks and that an agent's search scores twice the chunks returned.",
+  "tag": "fix"
+}
