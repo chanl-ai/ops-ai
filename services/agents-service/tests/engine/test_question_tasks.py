@@ -273,6 +273,29 @@ async def test_a_question_is_due_at_its_steps_time_limit_whatever_the_workspace_
     assert (policy["sla"], policy["onTimeout"]) == ("2h", engine_reviews.ON_TIMEOUT["expire"]), policy
 
 
+async def test_a_question_whose_time_limit_ends_past_any_calendar_date_is_listed_without_a_deadline(
+    stack: Stack,
+) -> None:
+    """Failure mode: a time limit that ends after the last date a calendar holds cannot be turned into a date, so the
+    list of tasks fails for the whole team instead of showing that question with no deadline."""
+    c, _, _, _ = stack
+    team = _team()
+    who = _reviewer(team)
+    endless = await _waiting(stack, team, _asks(("ask", ACCOUNT, 1e12)), "ask")
+    timed = await _waiting(stack, team, _asks(("ask", AMOUNT, TWO_HOURS)), "ask")
+
+    listed = await c.get("/reviews", params={"view": "open", "pageSize": 500}, headers=who)
+
+    assert listed.status_code == 200, listed.text
+    rows: dict[str, dict[str, Any]] = {r["runId"]: r for r in listed.json()["data"]["data"]}
+    assert set(rows) == {endless, timed}, sorted(rows)
+    shown = rows[endless]
+    assert (shown["kind"], shown["title"]) == ("question", ACCOUNT), shown
+    assert (shown["dueAt"], shown["slaMinutes"]) == (None, None), shown
+    assert isinstance(rows[timed]["dueAt"], str), rows[timed]
+    assert rows[timed]["slaMinutes"] in (118, 119, 120), rows[timed]
+
+
 class _TimeLimits(Protocol):
     """The store's read of stored time limits, by `<run id>:<node id>:<iteration>`."""
 
