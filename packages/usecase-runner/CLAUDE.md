@@ -45,8 +45,8 @@ build pointed at them. Package rules: [../CLAUDE.md](../CLAUDE.md); repo-wide ru
   Ctrl-C, a lost session or after 30 minutes: the script cleans up and exits without starting a next stack, the
   database drop starts at the stop, and the slot wrapper waits `USECASE_KEEP_GRACE_S` (40 s) for it. A run stopped
   through make reads `script exited 143` (a signal sent to the runner itself: 130 for Ctrl-C, 129 for a lost
-  session); a run that reaches the limit reads as its checks did. A use case's identity provider has no standing port
-  and takes a free one.
+  session); a run the limit ended says so and reads `script exited 124`, never a pass. A use case's identity
+  provider has no standing port and takes a free one.
 
 Called by `scripts/usecase.mjs` and every `docs/usecases/*/scripts/*.mjs` script.
 

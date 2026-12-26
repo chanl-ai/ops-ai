@@ -229,6 +229,8 @@ let heldUntil = 0;
 let stoppedBy: NodeJS.Signals | undefined;
 let limitReached = false;
 const SIGNAL_EXIT: Record<string, number> = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
+/** What a script exits with when its kept run reached the limit (as `timeout` does). */
+const LIMIT_EXIT = 124;
 
 /** The signal that ended a kept run's hold, when one did. */
 export function stopped(): NodeJS.Signals | undefined {
@@ -238,20 +240,17 @@ export function stopped(): NodeJS.Signals | undefined {
 /**
  * Runs a stack with its own clean-up (`run` ends only when that is done), then exits when a stop or the limit ended
  * its hold: a script with several stacks must not start the next one after a person stopped the run, nor hold each
- * of them for the limit in turn. At the limit the run ends as its stack did: 0, or 1 with the failure printed.
+ * of them for the limit in turn. A run the limit ended is not a pass, whatever its checks said so far: what the
+ * script had still to do never ran.
  */
 export async function endingOnStop<T>(run: () => Promise<T>): Promise<T> {
-  let failure: { error: unknown } | undefined;
   try {
     return await run();
-  } catch (error) {
-    failure = { error };
-    throw error;
   } finally {
     if (stoppedBy) process.exit(SIGNAL_EXIT[stoppedBy] ?? 143);
     if (limitReached) {
-      if (failure) console.error(failure.error);
-      process.exit(failure ? 1 : 0);
+      console.log('the time limit ended this kept run: what the script had still to do did not run, so it does not count as a pass');
+      process.exit(LIMIT_EXIT);
     }
   }
 }
