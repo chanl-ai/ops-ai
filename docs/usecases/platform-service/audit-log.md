@@ -50,7 +50,7 @@ password `northfield-demo`), the public app and the internal one. No model is ca
 | api | `platform-service/scripts/test-uc-025-api.py` | passing |
 | sdk | `platform-service/scripts/test-uc-025-sdk.py` | passing |
 | cli | `platform-service/scripts/test-uc-025-cli.py` | passing |
-| ui | `platform-service/scripts/test-uc-025-ui.mjs` | failing at step 1: the console's session refresh is refused after the invite changes permissions, before Export is reached |
+| ui | `platform-service/scripts/test-uc-025-ui.mjs` | passing |
 
 ## Non-vacuous check
 
