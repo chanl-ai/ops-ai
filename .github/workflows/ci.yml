@@ -203,13 +203,17 @@ jobs:
         if: matrix.half == 1
         run: |
           base=$(scripts/ci-own-base.sh "$BASE_SHA")
-          mapfile -t files < <(git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.py')
+          # Listed first: a failed diff inside `< <(...)` or an `if` is dropped, and nothing is then checked.
+          changed=$(git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.py')
+          files=()
+          if [ -n "$changed" ]; then mapfile -t files <<<"$changed"; fi
           if [ "${#files[@]}" -gt 0 ]; then uv run ruff format --check "${files[@]}" && uv run ruff check "${files[@]}"; fi
       - name: Types of the packages
         if: matrix.half == 1
         run: |
           base=$(scripts/ci-own-base.sh "$BASE_SHA")
-          if git diff --name-only "$base" HEAD | grep -q '^packages/'; then uv run python scripts/check_tests_typecheck.py packages; fi
+          changed=$(git diff --name-only "$base" HEAD)
+          if grep -q '^packages/' <<<"$changed"; then uv run python scripts/check_tests_typecheck.py packages; fi
       # The gateway-route check (make/checks.mk) runs the Caddyfile under a real Caddy and fails, never skips, without
       # one. The binary is the one the staging image copies, taken out of its pinned image so the test runs what ships.
       - name: Install the image's Caddy for the gateway route check

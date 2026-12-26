@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,9 +41,13 @@ def test_a_step_that_writes_an_output_and_pipes_fails_with_its_pipe() -> None:
     assert found == [], "name `shell: bash` on these steps, or a failed command reads as an empty output"
 
 
-def test_a_diff_that_fails_does_not_read_as_no_route_changed(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("job", "key"),
+    [("generated", "touched"), ("checks", "Lint and format the changed Python"), ("checks", "Types of the packages")],
+)
+def test_a_diff_that_fails_fails_the_step(tmp_path: Path, job: str, key: str) -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
-    step = next(s for s in jobs["generated"]["steps"] if s.get("id") == "touched")
+    step = next(s for s in jobs[job]["steps"] if key in (s.get("id"), s.get("name")))
     (tmp_path / "scripts").mkdir()
     base = tmp_path / "scripts/ci-own-base.sh"
     base.write_text("#!/bin/sh\necho a-commit-git-does-not-have\n")
