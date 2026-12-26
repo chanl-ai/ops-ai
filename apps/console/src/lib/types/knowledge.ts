@@ -604,6 +604,10 @@ export interface QueryInput {
   question: string;
   /** Only pieces of this collection (the Test sheet's filter). */
   collection?: string;
+  /** Only pieces of these sources, of these documents, and of sources with any of these tags. */
+  sourceIds?: string[];
+  itemIds?: string[];
+  tags?: string[];
   /** A keyword floor for this call, used only when it is above the saved one. */
   threshold?: number;
   /** A meaning floor for this call, used only when it is above the saved one. */

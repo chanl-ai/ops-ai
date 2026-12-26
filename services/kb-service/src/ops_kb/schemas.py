@@ -920,6 +920,10 @@ class Narrowed(In):
     question: str
     # Only pieces of this collection, on top of the base's own scope (the Test sheet's filter).
     collection: str | None = Field(default=None, min_length=1, max_length=120)
+    # Only pieces of these sources, of these documents, and of sources with any of these tags; empty narrows nothing.
+    source_ids: list[str] = Field(default=[], max_length=50)
+    item_ids: list[str] = Field(default=[], max_length=50)
+    tags: list[str] = Field(default=[], max_length=50)
     # Only pieces whose metadata passes these, on top of the base's own filters.
     filters: FilterGroup | None = None
     # The least score a piece needs in the keyword and in the meaning lane; below the base's own it changes nothing.

@@ -170,6 +170,10 @@ class Search:
     scopes: dict[str, Scope] = field(default_factory=dict[str, Scope])
     # One collection for every base, on top of their own scopes (the Test sheet's filter).
     collection: str | None = None
+    # The request's own sources, documents and source tags (any of them), for every base; empty allows everything.
+    source_ids: tuple[str, ...] = ()
+    item_ids: tuple[str, ...] = ()
+    tags: tuple[str, ...] = ()
     # The request's own metadata conditions for every base, all or any of them by `match`.
     match: str = "all"
     conditions: tuple[tuple[str, str, str], ...] = ()

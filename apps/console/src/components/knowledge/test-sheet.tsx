@@ -13,6 +13,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { NumberSlider } from '@/components/shared/number-slider';
+import { SearchSelect } from '@/components/shared/search-select';
 import { Row, Rows, Section } from '@/components/shared/surface';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -35,9 +36,10 @@ import { noAnswerReason } from '@/components/knowledge/no-answer-reason';
 import { plainFailure } from '@/components/knowledge/plain-failure';
 import { KEYWORD_FLOOR_HINT } from '@/components/knowledge/retrieval-meta';
 import { sameAnswer } from '@/components/knowledge/same-answer';
-import { MAX_CHUNKS, MODE_WORDS, testOptions, type SavedFloors, type TestMode, type TestOptions } from '@/components/knowledge/test-options';
+import { MAX_CHUNKS, MODE_WORDS, testOptions, type Narrowing, type SavedFloors, type TestMode, type TestOptions } from '@/components/knowledge/test-options';
 import { useAgentsCiting, useAgentTurn, useKbQuery, useUpdateKb } from '@/hooks/knowledge-queries';
 import { useCanBuild } from '@/hooks/me-queries';
+import { kbDocumentOptions } from '@/hooks/options-queries';
 import { ms, pct, plural } from '@/lib/format';
 import { TRACE_WORDS } from '@/lib/knowledge-words';
 import type { AgentTestTurn } from '@/lib/types/domain';
@@ -65,14 +67,16 @@ const ALL = 'all';
 /** How a cited page was read, for the line under an answer: the model's pictures are marked so they are checked. */
 const readByWords = (r: string) => (r === 'model' ? 'Read by a model' : r === 'ocr' ? 'Text read from the page' : 'Text');
 const SKELETON_ROWS = 3;
+/** What a test starts narrowed to: the filters of the list it was opened over. */
+export type StartNarrowing = Narrowing & { collection?: string | null };
 
 /**
  * Test a knowledge base from any of its tabs: ask a question and see what the search finds. The options start at the
- * base's saved search; a person may narrow one run to a collection, raise a floor, or add an agent's answer, and the
+ * base's saved search; a person may narrow one run to part of the base, raise a floor, or add an agent's answer, and the
  * line under the run says what it ran with. The search comes from kb-service's query route; the answer from one test
  * turn of an agent citing this base. Nothing is saved unless a person who may edit the base saves the raised floors.
  */
-export function TestSheet({ kb, open, onOpenChange, initial, canSave = false, collection }: { kb: KnowledgeBaseDetail; open: boolean; onOpenChange: (o: boolean) => void; initial?: string; canSave?: boolean; /** The one collection the documents list is filtered to: the test starts narrowed to it. */ collection?: string }) {
+export function TestSheet({ kb, open, onOpenChange, initial, canSave = false, narrowing }: { kb: KnowledgeBaseDetail; open: boolean; onOpenChange: (o: boolean) => void; initial?: string; canSave?: boolean; /** What the documents list is filtered to: the test starts narrowed to it. */ narrowing?: StartNarrowing }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full gap-0 sm:max-w-2xl" data-testid="kb-test-sheet">
@@ -82,13 +86,13 @@ export function TestSheet({ kb, open, onOpenChange, initial, canSave = false, co
           </SheetTitle>
           <SheetDescription>Ask a question and see what the search finds. Nothing is saved.</SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">{open && <TestPanel kb={kb} initial={initial} canSave={canSave} collection={collection} />}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">{open && <TestPanel kb={kb} initial={initial} canSave={canSave} narrowing={narrowing} />}</div>
       </SheetContent>
     </Sheet>
   );
 }
 
-function TestPanel({ kb, initial = '', canSave, collection }: { kb: KnowledgeBaseDetail; initial?: string; canSave: boolean; collection?: string }) {
+function TestPanel({ kb, initial = '', canSave, narrowing }: { kb: KnowledgeBaseDetail; initial?: string; canSave: boolean; narrowing?: StartNarrowing }) {
   const query = useKbQuery(kb.id);
   const turn = useAgentTurn();
   const update = useUpdateKb(kb.id);
@@ -105,11 +109,13 @@ function TestPanel({ kb, initial = '', canSave, collection }: { kb: KnowledgeBas
     // Trying other settings than the saved ones is for a person who may edit the base; the query route checks it.
     free: canSave,
   };
-  const form = useForm<TestOptions>({ defaultValues: { ...testOptions.start(saved), collection: collection ?? null } });
+  const form = useForm<TestOptions>({ defaultValues: { ...testOptions.start(saved), ...narrowing, collection: narrowing?.collection ?? null } });
   // The fields hold what is typed; what a run uses is settled, so a floor is never below the saved one.
   const options = testOptions.settled(form.watch(), saved);
   // The base's scope, or with none, the collections its sources write, both on its detail.
   const collections = kb.collections.length ? kb.collections : [...new Set(kb.attached.map((a) => a.source.collection).filter(Boolean))].sort();
+  const tags = [...new Set(kb.attached.flatMap((a) => a.source.tags))].sort();
+  const documents = React.useMemo(() => kbDocumentOptions(kb.id), [kb.id]);
   const [turns, setTurns, key] = useKeptTurns<Turn>(`kb-test-turns:${kb.id}`);
   const [input, setInput] = React.useState(initial);
   const [more, setMore] = React.useState(false);
@@ -330,10 +336,11 @@ function TestPanel({ kb, initial = '', canSave, collection }: { kb: KnowledgeBas
         <CollapsibleContent className="mt-3 flex flex-col gap-4 rounded-md border p-3">
           <FloorFields form={form} saved={saved} />
           <div className="flex flex-col gap-3">
-            <p className="text-xs text-muted-foreground">Narrowing only reduces the search to part of what you may read. It is for this test and is never saved with the settings.</p>
+            <p className="text-xs text-muted-foreground">Narrowing only reduces the search to part of what you may read. It is for this test and is never saved with the settings.{agent ? ' The agent’s answer searches everything the agent may read.' : ''}</p>
+            <div className="grid gap-3 sm:grid-cols-2">
             <FormField id="pg-collection" label="Collection">
               <Select value={options.collection ?? ALL} onValueChange={(v) => form.setValue('collection', v === ALL ? null : v)}>
-                <SelectTrigger id="pg-collection" className="w-56" data-testid="pg-collection">
+                <SelectTrigger id="pg-collection" className="w-full" data-testid="pg-collection">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -346,6 +353,53 @@ function TestPanel({ kb, initial = '', canSave, collection }: { kb: KnowledgeBas
                 </SelectContent>
               </Select>
             </FormField>
+            <FormField id="pg-source" label="Source">
+              <Select value={options.source?.id ?? ALL} onValueChange={(v) => form.setValue('source', v === ALL ? null : { id: v, label: kb.attached.find((a) => a.source.id === v)?.source.name ?? v })}>
+                <SelectTrigger id="pg-source" className="w-full" data-testid="pg-source">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>All sources</SelectItem>
+                  {kb.attached.map((a) => (
+                    <SelectItem key={a.source.id} value={a.source.id}>
+                      {a.source.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FormField>
+            <FormField id="pg-document" label="Document">
+              <SearchSelect
+                id="pg-document"
+                source={documents}
+                value={options.document ?? null}
+                onChange={(id, o) => form.setValue('document', o ? { id, label: o.label } : null)}
+                placeholder="All documents"
+                noneLabel="All documents"
+                searchPlaceholder="Search documents…"
+                emptyText="No document matches."
+                className="w-full"
+                testId="pg-document"
+              />
+            </FormField>
+            {tags.length > 0 && (
+              <FormField id="pg-tag" label="Tag">
+                <Select value={options.tag ?? ALL} onValueChange={(v) => form.setValue('tag', v === ALL ? null : v)}>
+                  <SelectTrigger id="pg-tag" className="w-full" data-testid="pg-tag">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL}>All tags</SelectItem>
+                    {tags.map((t) => (
+                      <SelectItem key={t} value={t}>
+                        {t}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FormField>
+            )}
+            </div>
           </div>
           {canTest ? (
             <FormField

@@ -7231,6 +7231,15 @@
               }
             ]
           },
+          "itemIds": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Itemids",
+            "type": "array"
+          },
           "meaningThreshold": {
             "anyOf": [
               {
@@ -7247,6 +7256,24 @@
           "question": {
             "title": "Question",
             "type": "string"
+          },
+          "sourceIds": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Sourceids",
+            "type": "array"
+          },
+          "tags": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Tags",
+            "type": "array"
           },
           "threshold": {
             "anyOf": [
@@ -8202,6 +8229,15 @@
               }
             ]
           },
+          "itemIds": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Itemids",
+            "type": "array"
+          },
           "kbIds": {
             "items": {
               "type": "string"
@@ -8238,6 +8274,24 @@
           "question": {
             "title": "Question",
             "type": "string"
+          },
+          "sourceIds": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Sourceids",
+            "type": "array"
+          },
+          "tags": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Tags",
+            "type": "array"
           },
           "threshold": {
             "anyOf": [

@@ -33,7 +33,7 @@ import { KbSettingsTab } from '../_parts/kb-settings-tab';
 import { KbSourcesTab } from '@/components/knowledge/kb-sources-tab';
 import { KnowledgeChangesQueue } from '@/components/knowledge/knowledge-changes-queue';
 import { useReopenOnBack } from '@/components/knowledge/ask-memory';
-import { REOPEN_TEST, TestSheet } from '@/components/knowledge/test-sheet';
+import { REOPEN_TEST, type StartNarrowing, TestSheet } from '@/components/knowledge/test-sheet';
 
 // Documents first, Overview last. `?tab=playground` (older links) opens the Test sheet over Documents.
 const TABS = ['documents', 'sources', 'changes', 'settings', 'overview', 'playground'] as const;
@@ -56,7 +56,7 @@ export default function KnowledgeBasePage() {
   // history entry (test-sheet.tsx), so only a return to that entry finds the mark; a visit by address is a new entry
   // and starts with the sheet closed.
   const [testing, setTesting] = React.useState(false);
-  const [listCollection, setListCollection] = React.useState<string>();
+  const [narrowing, setNarrowing] = React.useState<StartNarrowing>();
   useReopenOnBack(REOPEN_TEST, () => setTesting(true), id);
   React.useEffect(() => {
     if (tab !== 'playground') return;
@@ -167,8 +167,8 @@ export default function KnowledgeBasePage() {
           {tab === 'sources' && <KbSourcesTab kb={kb} canBuild={canBuild} />}
           {tab === 'settings' && <KbSettingsTab kb={kb} />}
           </BuilderFieldset>
-          {(tab === 'documents' || tab === 'playground') && <KbDocumentsTab kb={kb} canBuild={canBuild} onCollection={setListCollection} />}
-          <TestSheet kb={kb} open={testing} onOpenChange={setTesting} canSave={canBuild} collection={listCollection} />
+          {(tab === 'documents' || tab === 'playground') && <KbDocumentsTab kb={kb} canBuild={canBuild} onNarrowed={setNarrowing} />}
+          <TestSheet kb={kb} open={testing} onOpenChange={setTesting} canSave={canBuild} narrowing={narrowing} />
           {tab === 'changes' && <KnowledgeChangesQueue kb={kb} />}
 
           <DeleteDialog

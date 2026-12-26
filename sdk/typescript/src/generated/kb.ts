@@ -3594,10 +3594,25 @@ export interface components {
             /** Collection */
             collection?: string | null;
             filters?: components["schemas"]["FilterGroup"] | null;
+            /**
+             * Itemids
+             * @default []
+             */
+            itemIds: string[];
             /** Meaningthreshold */
             meaningThreshold?: number | null;
             /** Question */
             question: string;
+            /**
+             * Sourceids
+             * @default []
+             */
+            sourceIds: string[];
+            /**
+             * Tags
+             * @default []
+             */
+            tags: string[];
             /** Threshold */
             threshold?: number | null;
             trial?: components["schemas"]["Trial"] | null;
@@ -3946,6 +3961,11 @@ export interface components {
             /** Deadlinems */
             deadlineMs?: number | null;
             filters?: components["schemas"]["FilterGroup"] | null;
+            /**
+             * Itemids
+             * @default []
+             */
+            itemIds: string[];
             /** Kbids */
             kbIds: string[];
             /** Limit */
@@ -3954,6 +3974,16 @@ export interface components {
             meaningThreshold?: number | null;
             /** Question */
             question: string;
+            /**
+             * Sourceids
+             * @default []
+             */
+            sourceIds: string[];
+            /**
+             * Tags
+             * @default []
+             */
+            tags: string[];
             /** Threshold */
             threshold?: number | null;
             /**

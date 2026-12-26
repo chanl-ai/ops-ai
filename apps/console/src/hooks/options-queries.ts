@@ -22,6 +22,15 @@ export interface OptionSource<P extends OptionsPage = OptionsPage> {
 }
 
 export const knowledgeBaseOptions: OptionSource = { key: 'kb-options', fetch: (p) => api.knowledge.kbs.options(p) };
+/** A knowledge base's documents that search may answer from, searched and paged by its documents route; a page number is the cursor. */
+export const kbDocumentOptions = (kbId: string): OptionSource => ({
+  key: `kb-document-options:${kbId}`,
+  fetch: async ({ search, cursor, limit = 25 }) => {
+    const page = Number(cursor ?? 1);
+    const res = await api.knowledge.kbs.documents(kbId, { page, pageSize: limit, search: search || undefined });
+    return { data: res.data.map((d) => ({ id: d.id, label: d.title, hint: d.sourceName })), nextCursor: res.pagination.hasNext ? String(page + 1) : null };
+  },
+});
 export const toolOptions: OptionSource<ToolOptionsPage> = { key: 'tool-options', fetch: (p) => api.agents.toolOptions(p) };
 /** An MCP link's picker: the team's tools and published workflows, no agents. */
 export const linkToolOptions: OptionSource<ToolOptionsPage> = { key: 'link-tool-options', fetch: (p) => api.agents.toolOptions({ ...p, agents: false }) };

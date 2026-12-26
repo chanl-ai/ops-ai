@@ -669,10 +669,13 @@ class SearchIn(TypedDict, closed=True):
     collection: NotRequired[str | None]
     deadlineMs: NotRequired[int | None]
     filters: NotRequired[FilterGroup | None]
+    itemIds: NotRequired[list[str]]
     kbIds: list[str]
     limit: NotRequired[int | None]
     meaningThreshold: NotRequired[float | None]
     question: str
+    sourceIds: NotRequired[list[str]]
+    tags: NotRequired[list[str]]
     threshold: NotRequired[float | None]
     verifiedOnly: NotRequired[bool]
 
@@ -1421,8 +1424,11 @@ class QueryIn(TypedDict, closed=True):
     alsoKbIds: NotRequired[list[str] | None]
     collection: NotRequired[str | None]
     filters: NotRequired[FilterGroup | None]
+    itemIds: NotRequired[list[str]]
     meaningThreshold: NotRequired[float | None]
     question: str
+    sourceIds: NotRequired[list[str]]
+    tags: NotRequired[list[str]]
     threshold: NotRequired[float | None]
     trial: NotRequired[Trial | None]
     verifiedOnly: NotRequired[bool]

@@ -45,14 +45,23 @@ class NarrowedScope(Protocol):
 
 
 class Narrowing(Protocol):
-    """What the lanes read of a search (retrieval.Search): each base's scope and the request's collection and
-    conditions. A protocol, so the store never imports the retrieval layer above it."""
+    """What the lanes read of a search (retrieval.Search): each base's scope and what the request narrows to. A
+    protocol, so the store never imports the retrieval layer above it."""
 
     @property
     def scopes(self) -> Mapping[str, NarrowedScope]: ...
 
     @property
     def collection(self) -> str | None: ...
+
+    @property
+    def source_ids(self) -> Sequence[str]: ...
+
+    @property
+    def item_ids(self) -> Sequence[str]: ...
+
+    @property
+    def tags(self) -> Sequence[str]: ...
 
     @property
     def verified_only(self) -> bool: ...
@@ -107,10 +116,10 @@ def last_copy_sql(kb_ids: list[str], how: Narrowing | None) -> str:
 
 
 def scope_sql(kb_ids: list[str], how: Narrowing | None, n: str = "") -> tuple[str, dict[str, str]]:
-    """The SQL each lane adds to keep a base's pieces within its own scope (`Search.scopes`) and the request's
-    collection, with its parameters. It reads the aliases both lanes use: `l` the base's link to a source, `s` the
-    source, `i` the item and `c` the piece, each with the suffix `n`. Tags are the source's; metadata is the piece's,
-    compared as text."""
+    """The SQL each lane adds to keep a base's pieces within its own scope (`Search.scopes`) and to what the
+    request narrows to, with its parameters. It reads the aliases both lanes use: `l` the base's link to a source, `s`
+    the source, `i` the item and `c` the piece, each with the suffix `n`. Tags are the source's; metadata is the
+    piece's, compared as text."""
     params: dict[str, str] = {}
 
     def bind(value: str) -> str:
@@ -152,6 +161,12 @@ def scope_sql(kb_ids: list[str], how: Narrowing | None, n: str = "") -> tuple[st
     clause = "(" + " OR ".join(parts) + ")" if parts else "TRUE"
     if how is not None and how.collection:
         clause += f" AND s{n}.collection = {bind(how.collection)}"
+    if how is not None and how.source_ids:
+        clause += f" AND i{n}.source_id IN ({listed(how.source_ids)})"
+    if how is not None and how.item_ids:
+        clause += f" AND i{n}.id IN ({listed(how.item_ids)})"
+    if how is not None and how.tags:
+        clause += f" AND jsonb_exists_any({tags}, CAST(ARRAY[{listed(how.tags)}] AS text[]))"
     if how is not None and how.conditions:
         clause += f" AND {held(how.match, how.conditions)}"
     if how is not None and how.verified_only:

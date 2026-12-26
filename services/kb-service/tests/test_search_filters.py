@@ -42,11 +42,12 @@ async def base(client: httpx.AsyncClient, name: str, retrieval: dict[str, Any]) 
     return str(data(await client.post("/v1/knowledge-bases", json=body), 201)["id"])
 
 
-async def pushed(client: httpx.AsyncClient, kb_ids: list[str], title: str, text: str, **source: Any) -> None:
+async def pushed(client: httpx.AsyncClient, kb_ids: list[str], title: str, text: str, **source: Any) -> dict[str, Any]:
     body = {"type": "push", "name": f"{title} feed", "kbIds": kb_ids, **source}
     src = data(await client.post("/v1/sources", json=body), 201)
     put = data(await client.post(f"/v1/sources/{src['id']}/items", json={"name": title, "title": title, "text": text}))
     assert put["item"]["status"] == "indexed", put
+    return dict(put["item"])
 
 
 async def titles(client: httpx.AsyncClient, kb_ids: list[str], question: str, **extra: Any) -> set[str]:
@@ -98,3 +99,25 @@ async def test_several_bases_keep_each_bases_own_filter(client: httpx.AsyncClien
     assert await titles(client, [cards, wide], question) == {"Card charges", "Loan charges"}
     # The Test sheet's collection narrows every base searched, on top of each base's own filter.
     assert await titles(client, [cards, wide], question, collection="Lending") == {"Loan charges"}
+
+
+@pytest.mark.parametrize("mode", ["keyword", "meaning"])
+async def test_a_request_narrows_to_a_source_a_document_or_a_tag_and_never_past_the_base(
+    client: httpx.AsyncClient, mode: str
+) -> None:
+    kb = await base(client, "Repayments", {"searchMode": mode, "tagsExclude": ["draft"]})
+    loan = await pushed(client, [kb], "Loan repayment", REPAY, tags=["lending"])
+    card = await pushed(client, [kb], "Card repayment", f"{REPAY} Cards too.", tags=["cards", "lending"])
+    draft = await pushed(client, [kb], "Draft repayment", f"{REPAY} A draft.", tags=["draft"])
+    question = "early repayment charge loan"
+    both = {"Loan repayment", "Card repayment"}
+    assert await titles(client, [kb], question) == both
+    assert await titles(client, [kb], question, sourceIds=[loan["sourceId"]]) == {"Loan repayment"}
+    assert await titles(client, [kb], question, itemIds=[card["id"]]) == {"Card repayment"}
+    assert await titles(client, [kb], question, tags=["cards", "nothing"]) == {"Card repayment"}
+    assert await titles(client, [kb], question, sourceIds=[loan["sourceId"]], itemIds=[card["id"]]) == set()
+    # A document the base leaves out stays out when the request names it.
+    assert await titles(client, [kb], question, itemIds=[draft["id"]]) == set()
+    asked = {"question": question, "itemIds": [card["id"]]}
+    tested = data(await client.post(f"/v1/knowledge-bases/{kb}/query", json=asked))
+    assert {c["documentTitle"] for c in tested["chunks"]} == {"Card repayment"}

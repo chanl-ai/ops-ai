@@ -24,6 +24,7 @@ import { selectColumn } from '@/components/shared/select-column';
 import { ListEmpty, QueryError } from '@/components/shared/query-states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import type { StartNarrowing } from '@/components/knowledge/test-sheet';
 import { useExportDocuments, useKbDocuments, useSyncSource } from '@/hooks/knowledge-queries';
 import { useUploadLimits } from '@/hooks/file-queries';
 import { useCan } from '@/hooks/me-queries';
@@ -70,7 +71,7 @@ const VIEWS: { id: string; label: string; filters: DocumentFilters; empty?: [str
  * last refresh, filtered by kb-service. Builders add data from the Add data source menu or by dropping files or folders
  * anywhere on the tab. `?status=` and `?freshness=` preset the filters; `?doc=` opens one.
  */
-export function KbDocumentsTab({ kb, canBuild, onCollection }: { kb: KnowledgeBaseDetail; canBuild: boolean; /** Told the one collection the list is filtered to, or none. */ onCollection?: (collection: string | undefined) => void }) {
+export function KbDocumentsTab({ kb, canBuild, onNarrowed }: { kb: KnowledgeBaseDetail; canBuild: boolean; /** Told the one collection, source and tag the list is filtered to, for a test opened over it. */ onNarrowed?: (narrowing: StartNarrowing) => void }) {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -87,11 +88,15 @@ export function KbDocumentsTab({ kb, canBuild, onCollection }: { kb: KnowledgeBa
   );
   const list = useListParams<DocumentFilters>('title', 20, undefined, SORT_COLUMNS);
   const canEdit = useCan('knowledge', 'edit') === true;
-  const chosen = list.params.filters?.collection;
-  const oneCollection = chosen?.length === 1 ? chosen[0] : undefined;
+  // A test narrows to one of each, so a filter holding several is left out of it.
+  const only = (values?: string[]) => (values?.length === 1 ? values[0] : undefined);
+  const oneCollection = only(list.params.filters?.collection);
+  const oneSource = only(list.params.filters?.sourceId);
+  const oneTag = only(list.params.filters?.tags);
+  const sourceName = kb.attached.find((a) => a.source.id === oneSource)?.source.name;
   React.useEffect(() => {
-    onCollection?.(oneCollection);
-  }, [onCollection, oneCollection]);
+    onNarrowed?.({ collection: oneCollection, source: oneSource ? { id: oneSource, label: sourceName ?? oneSource } : null, tag: oneTag ?? null });
+  }, [onNarrowed, oneCollection, oneSource, sourceName, oneTag]);
   const [viewId, setViewId] = React.useState('all');
   const view = VIEWS.find((v) => v.id === viewId) ?? VIEWS[0];
   const views = canEdit ? VIEWS : VIEWS.filter((v) => v.id !== 'needs_check');

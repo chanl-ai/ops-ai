@@ -21,8 +21,21 @@ export interface SavedFloors {
   free?: boolean;
 }
 
+/** One source or document a test is narrowed to, with the name its field shows. */
+export interface Named {
+  id: string;
+  label: string;
+}
+
+/** What a test is narrowed to beside its collection; a field left out or null narrows nothing. */
+export interface Narrowing {
+  source?: Named | null;
+  document?: Named | null;
+  tag?: string | null;
+}
+
 /** What a person chose for a test: no agent is Search only, no collection is every collection. */
-export interface TestOptions {
+export interface TestOptions extends Narrowing {
   agentId: string | null;
   collection: string | null;
   threshold: number;
@@ -111,7 +124,16 @@ function trial(options: TestOptions, saved: SavedFloors): Trial {
 }
 
 const settingsChanged = (options: TestOptions, saved: SavedFloors) => Object.keys(trial(options, saved)).length;
-const narrowedTo = (options: TestOptions) => (options.collection === null ? null : `collection ${options.collection}`);
+/** What the test is narrowed to, in words; null when it searches the whole base. */
+function narrowedTo(options: TestOptions): string | null {
+  const parts = [
+    options.collection === null ? '' : `collection ${options.collection}`,
+    options.source ? `source ${options.source.label}` : '',
+    options.document ? `document ${options.document.label}` : '',
+    options.tag ? `tag ${options.tag}` : '',
+  ].filter(Boolean);
+  return parts.length ? parts.join(' and ') : null;
+}
 
 function lanesWords(ran: string[]): string {
   const keyword = ran.includes(KEYWORD_LANE);
@@ -151,13 +173,18 @@ export const testOptions = {
 
   /** The query's body: the question and only what was changed. The agent has its own request. */
   body(question: string, options: TestOptions, saved: SavedFloors) {
-    const narrowed = options.collection === null ? {} : { collection: options.collection };
+    const narrowed = {
+      ...(options.collection === null ? {} : { collection: options.collection }),
+      ...(options.source ? { sourceIds: [options.source.id] } : {}),
+      ...(options.document ? { itemIds: [options.document.id] } : {}),
+      ...(options.tag ? { tags: [options.tag] } : {}),
+    };
     if (!saved.free) return { question: question.trim(), ...narrowed, ...raisedFloors(options, saved) };
     const tried = trial(options, saved);
     return { question: question.trim(), ...narrowed, ...(Object.keys(tried).length ? { trial: tried } : {}) };
   },
 
-  /** What a run used, in words: the floors when the request carried one, the collection when it carried that. */
+  /** What a run used, in words: the floors when the request carried one, what it was narrowed to when it carried that. */
   ranWith(options: TestOptions, saved: SavedFloors, search: RanSearch): string {
     const floors = raisedFloors(options, saved);
     const narrowed = narrowedTo(options);
@@ -181,7 +208,7 @@ export const testOptions = {
   /** The line that appears once the test differs from the saved search; an agent is not a difference of the search. */
   changedLine(options: TestOptions, saved: SavedFloors): string | null {
     const settings = settingsChanged(options, saved);
-    const narrowed = options.collection !== null;
+    const narrowed = narrowedTo(options) !== null;
     if (!settings && !narrowed) return null;
     const what = [settings ? `${count(settings, 'option', 'options')} changed` : '', narrowed ? 'narrowed' : ''].filter(Boolean).join(' and ');
     return `${what.charAt(0).toUpperCase()}${what.slice(1)} for this test. Nothing is saved.`;
@@ -199,7 +226,7 @@ export const testOptions = {
     return parts.length ? parts.join(' · ') : 'Floors, narrowing, and an agent’s answer';
   },
 
-  /** What Save writes to the base: the search settings that were changed, never the collection, the agent or the answer. */
+  /** What Save writes to the base: the search settings that were changed, never the narrowing, the agent or the answer. */
   settingsPatch(options: TestOptions, saved: SavedFloors): { retrieval: { threshold?: number; meaningThreshold?: number; searchMode?: TestMode; rerank?: boolean; chunkLimit?: number } } | null {
     const c = changed(options, saved);
     const retrieval = {
