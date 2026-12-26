@@ -50,20 +50,16 @@ Run: `make usecase-test UC=uc-1306 LAYER=api`.
 
 ## Steps and expected results
 
-Connect an app is hidden until the knowledge service serves the list of apps its first step shows: one switch in the
-console (`CONNECT_APP_SHOWN`, off) decides the menu item, the dialog and the empty tabs' words. Steps 7, 8 and 11 describe
-it with the switch on; with it off the menu does not offer it.
-
 | # | Step | Expected |
 |---|---|---|
-| 1 | Open Add data source | Upload files, Write a page, Website or sitemap and Use an existing source; Connect an app too only while its switch is on (see below); nothing else |
+| 1 | Open Add data source | Upload files, Write a page, Website or sitemap, Connect an app and Use an existing source; nothing else |
 | 2 | Upload `fees.md`, `limits.pdf` and `broken.pdf` | The title is Upload files; the message counts the files that are ready or being read and one failed, by name; the counts equal the Documents tab after it settles. One file of each other kind, added to a second base, is ready and a search for the word only that file holds returns its passage |
 | 3 | Write a page, press Add page without a title | The error is under Title; the text is kept; nothing is saved |
 | 4 | Type text, close | Asked to discard; with no text, it closes without asking |
 | 5 | Write a page under the title of a page the base has | Warned before anything is saved; Replace says "replaced", and the base has one document of that title |
 | 6 | Use an existing source | The 25 sources the service lists, the two the base reads marked Attached and not to be picked, the total, and search finds the 25th |
-| 7 | Connect an app | Two steps; the apps that offer knowledge, each with its state and one next step, Pushed by API last, no files or typed text; a word no app has says so and Clear search brings the list back; a builder is not offered Turn on; an admin turns an app on and its next step shows in the same dialog |
-| 8 | Choose Website | Website is the first row; Set it up opens with Create and sync; closing with nothing entered does not ask. Adding the small site's start address and reading the message is not scripted yet |
+| 7 | Connect an app | Two steps; the apps that offer knowledge, each with its state and one next step, Pushed by API last, no files or typed text; a word no app has says so and Clear search brings the list back; a builder is not offered Turn on and an admin is; turning one on is uc-1312 and uc-1313 |
+| 8 | Website or sitemap | Its own form opens at once with Create and sync and no list of apps; closing with nothing entered does not ask. Adding the small site's start address and reading the message is not scripted yet |
 | 9 | Open that source, Settings, change the page limit, save, reload | The new limit; a cleared pattern row is gone |
 | 10 | On the files source, Add files | The file is in the base |
 | 11 | Pushed by API: name it, Create source, open the source | A name only and one line that says what is made; then "ready to receive items"; the source's page has its id, address and a sample request, and the sample request makes one document |
