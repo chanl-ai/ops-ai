@@ -44,7 +44,8 @@ export interface Decision {
 }
 
 export type StepState = 'pending' | 'running' | 'done' | 'failed';
-export type Steps = { title: string; state: StepState }[];
+/** `runIds`: the workflow runs the step started; while they go on, the step's state is theirs (lib/chat-run.ts). */
+export type Steps = { title: string; state: StepState; runIds?: string[] }[];
 
 export interface ShapeData {
   rows: Rows;
@@ -130,7 +131,7 @@ export type ChartNode = { type: 'chart'; rows: Rows; x: string; y: string[]; kin
 
 export type KindNode =
   | { type: 'timeline'; title?: string; events: { at: string; title: string; detail?: string; tone?: Tone }[] }
-  | { type: 'tracker'; title?: string; reference?: string; steps: { label: string; state: StepStateKind; detail?: string; at?: string }[] }
+  | { type: 'tracker'; title?: string; reference?: string; steps: { label: string; state: StepStateKind; detail?: string; at?: string; runIds?: string[] }[] }
   | ({ type: 'entity'; title: string; subtitle?: string; category?: string; status?: KindStatus; fields: Pair[]; actions?: KindAction[] } & KindApp)
   | ({
       type: 'brief';

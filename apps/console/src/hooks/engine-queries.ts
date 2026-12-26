@@ -230,13 +230,17 @@ export const useEngineRun = (runId: string) =>
  * A run a chat call started, as its card draws it. A conversation can stay open for days with many such cards, so unlike
  * the run page this reads only while the tab is in view, less often over time, and stops after `FOLLOW_MS`; coming back
  * to the tab still reads it once. `stopped` says the state on screen is no longer followed.
+ *
+ * The run's card follows it. A plan step that names the run (`follow: false`) is drawn from the same read: it asks only
+ * when nothing has read the run yet, and then shows each state the card's reads bring.
  */
-export function useChatRun({ runId, recorded }: StartedRun): ChatRunView & { stopped: boolean } {
+export function useChatRun({ runId, recorded }: StartedRun, { follow = true }: { follow?: boolean } = {}): ChatRunView & { stopped: boolean } {
   const [openedAt] = React.useState(() => Date.now());
   const q = useTeamQuery({
     queryKey: ek.run(runId),
     queryFn: () => api.engine.run(runId),
-    refetchInterval: ({ state }) => readAgainIn(chatRunView(recorded, state).pollMs, Date.now() - openedAt),
+    refetchInterval: ({ state }) => follow && readAgainIn(chatRunView(recorded, state).pollMs, Date.now() - openedAt),
+    ...(follow ? {} : { staleTime: Infinity, refetchOnWindowFocus: false, refetchOnReconnect: false }),
   });
   const view = chatRunView(recorded, q);
   // Each read, failed or not, draws the card again, so the last one finds the time is up.

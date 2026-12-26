@@ -170,3 +170,30 @@ export function repeats(call: { output?: unknown }): string | null {
   const of = typeof call.output === 'object' && call.output !== null ? (call.output as { repeatOf?: unknown }).repeatOf : null;
   return typeof of === 'string' ? of : null;
 }
+
+/** A step of a steps card as it is drawn. */
+export interface RunStep {
+  state: 'pending' | 'active' | 'done' | 'failed';
+  runIds?: string[];
+}
+
+/** What a plan step knows of a run it names: only that the run was going when the reply ended. */
+export const stepRun = (runId: string): StartedRun => ({ runId, recorded: { state: 'success', runStatus: 'running' } });
+
+/**
+ * A step still being worked when its reply ended, as the runs it started say it is now: done once all of them have
+ * finished, failed once all have ended and one did not finish, and still being worked while one goes on or cannot
+ * be read. `runs` are the views of every run the card's steps name, in the steps' order. A step that had already ended
+ * when the reply did is drawn as it was stored.
+ */
+export function stepsByRuns<S extends RunStep>(steps: S[], runs: Pick<ChatRunView, 'tone' | 'openRun'>[]): S[] {
+  let at = 0;
+  return steps.map((step) => {
+    const own = runs.slice(at, (at += followed(step).length));
+    if (!own.length || own.some((r) => !r.openRun || !ENDED.includes(r.tone))) return step;
+    return { ...step, state: own.every((r) => r.tone === 'succeeded') ? 'done' : 'failed' };
+  });
+}
+
+/** The runs a step is drawn from: those of a step still being worked. */
+export const followed = (step: RunStep): string[] => (step.state === 'active' ? (step.runIds ?? []) : []);
