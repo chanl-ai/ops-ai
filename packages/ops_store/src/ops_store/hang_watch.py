@@ -35,7 +35,7 @@ from ops_service_kit.settings import hang_watch_env
 
 REPORT = "hang.txt"
 PLUGIN = "ops-hang-watch"
-# How long the report waits for the database's answer: a database that cannot answer is itself the finding.
+# The longest the report waits for the database's answer: a database that cannot answer is itself the finding.
 DATABASE_ANSWER_S = 15.0
 # Past the limit by this much, the interpreter's own timer ends a process whose threads cannot run.
 LAST_RESORT_S = 60.0
@@ -82,12 +82,13 @@ async def _connections(url: str) -> list[str]:
     return lines
 
 
-def database_lines(url: str | None) -> list[str]:
-    """What each connection to the test databases waits for, or one line saying why that could not be read."""
+def database_lines(url: str | None, within_s: float) -> list[str]:
+    """What each connection to the test databases waits for, or one line saying why that could not be read within
+    `within_s`."""
     if not url or not url.startswith("postgresql"):
         return ["database: not read (the test database is not PostgreSQL)"]
     try:
-        return asyncio.run(asyncio.wait_for(_connections(url), DATABASE_ANSWER_S))
+        return asyncio.run(asyncio.wait_for(_connections(url), within_s))
     except Exception as e:  # the report goes on without the database: its silence is part of the finding
         return [f"database: not read: {type(e).__name__}: {str(e)[:200]}"]
 
@@ -110,6 +111,8 @@ class HangWatch:
     def __init__(self, seconds: float, run: Path, url: str | None, worker: str, err: TextIO, *, runs_tests: bool):
         self.seconds, self.run, self.url, self.worker, self.err = seconds, run, url, worker, err
         self.runs_tests = runs_tests
+        # A database that has not answered in the time one test may take is not going to.
+        self.answer_s = min(seconds, DATABASE_ANSWER_S)
         self.current: tuple[str, float] | None = None
         self.changed = threading.Condition()
         self.first = worker == "main" or not runs_tests
@@ -142,7 +145,7 @@ class HangWatch:
             return
         report = self.run / REPORT
         if report.is_file():
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(OSError, ValueError):
                 sys.stdout.flush()
             self._say(f"hang: what the tests and the database waited for: {report}")
         else:
@@ -182,12 +185,12 @@ class HangWatch:
                 faulthandler.dump_traceback(file=self.err, all_threads=True)
                 for line in tests:
                     self._say(line)
-                part.write("\n".join([*tests, *database_lines(self.url), *machine_lines()]) + "\n")
+                part.write("\n".join([*tests, *database_lines(self.url, self.answer_s), *machine_lines()]) + "\n")
             claim.replace(report)
             # Said here too: a run whose first process never closes still shows where the report is.
             self._say(f"hang: what the tests and the database waited for: {report}")
         except FileExistsError:
-            until = time.time() + DATABASE_ANSWER_S + REPORT_WRITE_S
+            until = time.time() + self.answer_s + REPORT_WRITE_S
             while not report.is_file() and time.time() < until:
                 time.sleep(0.05)
         finally:
@@ -199,7 +202,7 @@ def register(config: Any) -> None:
     conftest's `pytest_configure`, while the run's stderr is still its own."""
     if config.pluginmanager.has_plugin(PLUGIN):
         return
-    worker_input: dict[str, Any] | None = getattr(config, "workerinput", None)
+    worker_input: Any = getattr(config, "workerinput", None)
     hands_out = worker_input is None and getattr(config.option, "dist", "no") != "no"
     seconds, run, url = hang_watch_env(worker=worker_input is not None)
     worker = "main" if worker_input is None else str(worker_input["workerid"])
