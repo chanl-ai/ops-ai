@@ -1276,6 +1276,14 @@ async def _item_counts(c: AsyncConnection, tenant: str, ids: list[str] | None) -
     return counts
 
 
+# The console's word for an item being read.
+SHOWN_STATUS = {"reading": "processing"}
+# An item's status as the lists filter and count it.
+SHOWN_ITEM_STATUS = sa.case(
+    *((kb_items.c.status == stored, name) for stored, name in SHOWN_STATUS.items()), else_=kb_items.c.status
+)
+
+
 def _word(word: str) -> sa.ColumnClause[str]:
     """A fixed word written into the statement, not bound: a GROUP BY must name the same expression the select does,
     and two bound copies of one value are two parameters to the database."""
@@ -1725,9 +1733,10 @@ class KnowledgeStore(Store):
 
     async def base_page(self, tenant: str, params: ListParams) -> BasePage:
         """One page of the team's knowledge bases, newest first, searched by name, description or owner, filtered by
-        `templateId` and counted by health in SQL; then the page's links and the sources they read, so the statements
-        are the same number whatever the page size. Health is the row's (`service._base`), in `base_health`'s order:
-        degraded while a document of a source it reads failed, else never refreshed, else healthy."""
+        `templateId` and `health` and counted by health in SQL; then the page's links and the sources they read, so
+        the statements are the same number whatever the page size. Health is the row's (`service._base`), in
+        `base_health`'s order: degraded while a document of a source it reads failed, else never refreshed, else
+        healthy."""
         b, link, item = kb_bases.c, kb_base_sources.c, kb_items.c
         failed = (
             sa.select(link.kb_id)
@@ -1760,7 +1769,7 @@ class KnowledgeStore(Store):
                 search=[b.name, b.description, b.owner],
                 sortable={"name": b.name},
                 default_sort=b.created_at.desc(),
-                filters={"templateId": b.template_id},
+                filters={"templateId": b.template_id, "health": health},
                 facets={"health": health},
             )
             found = [BaseRow.model_validate(r) for r in page["data"]]
@@ -3227,7 +3236,8 @@ class KnowledgeStore(Store):
                 await c.execute(insert_ignore(c, kb_usage_since, row, keys=("tenant_id", "team_id")))
 
     async def item_page(self, tenant: str, source_id: str, params: ListParams) -> tuple[ListPage, list[ItemRow]]:
-        """One page of a source's documents, oldest first, searched by title or path and counted by status in SQL."""
+        """One page of a source's documents, oldest first, searched by title or path, filtered and counted by the status
+        shown (one being read is `processing`) in SQL."""
         i = kb_items.c
         q = sa.select(*ITEM_COLUMNS, _has_flags(tenant)).where(
             i.tenant_id == tenant, i.source_id == source_id, team_visible(kb_items)
@@ -3240,7 +3250,8 @@ class KnowledgeStore(Store):
                 search=[i.title, i.path],
                 sortable=ITEM_SORTS,
                 default_sort=i.created_at.asc(),
-                facets={"status": i.status},
+                filters={"status": SHOWN_ITEM_STATUS},
+                facets={"status": SHOWN_ITEM_STATUS},
             )
         return page, [ItemRow.model_validate(row) for row in page["data"]]
 

@@ -132,10 +132,11 @@ from .source_settings import (
     wire,
 )
 from .store import DECIDABLE, KnowledgeStore
-from .store.document_list import SHOWN_STATUS, doc_type, document_page
+from .store.document_list import doc_type, document_page
 from .store.knowledge import (
     HELD,
     NEWEST_NOT_INDEXED,
+    SHOWN_STATUS,
     SKIPPED_COPY,
     WAITING,
     AuditEntry,
@@ -4622,12 +4623,6 @@ class KnowledgeService:
             flags = await self._open_flags(who, items)
         named = await self._item_people(who, items, flags, {s.id: s})
         page["data"] = [{**self._item(i, s, copies, named, flags)} for i in items]
-        # Counted as stored; shown under the console's names, so an item being read counts as processing.
-        shown: dict[str, int] = {}
-        for status, n in page["facets"].get("status", {}).items():
-            name = SHOWN_STATUS.get(status, status)
-            shown[name] = shown.get(name, 0) + n
-        page["facets"]["status"] = shown
         return page
 
     async def add_page(self, who: Who, kb_id: str, title: str, text: str) -> Json:

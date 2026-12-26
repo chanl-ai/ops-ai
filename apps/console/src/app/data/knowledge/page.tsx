@@ -249,7 +249,7 @@ export default function KnowledgeBasesPage() {
           searchPlaceholder="Search knowledge bases…"
           initialColumnVisibility={{ chunks: false }}
           filters={[
-            { column: 'health', title: 'Health', options: (Object.keys(HEALTH_LABEL) as KbHealth[]).map((h) => ({ label: HEALTH_LABEL[h], value: h, count: facets.health?.[h] ?? 0 })) },
+            { column: 'health', title: 'Health', options: (['healthy', 'degraded', 'never'] as KbHealth[]).map((h) => ({ label: HEALTH_LABEL[h], value: h, count: facets.health?.[h] ?? 0 })) },
           ]}
           onColumnFiltersChange={list.onColumnFiltersChange}
           renderGridItem={(k) => (

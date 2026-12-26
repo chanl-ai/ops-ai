@@ -21,6 +21,7 @@ from ops_store.team_scope import team_visible
 from .knowledge import (
     ITEM_COLUMNS,
     ITEM_SORTS,
+    SHOWN_ITEM_STATUS,
     ItemRow,
     KnowledgeStore,
     kb_base_sources,
@@ -30,8 +31,6 @@ from .knowledge import (
     kb_usage_since,
 )
 
-# The console's word for an item being read.
-SHOWN_STATUS = {"reading": "processing"}
 WORD_MIMES = {
     "application/msword",
     "application/vnd.ms-word.document.macroEnabled.12",
@@ -187,7 +186,7 @@ async def document_page(
         .where(i.tenant_id == tenant, i.source_id.in_(linked), team_visible(kb_items), team_visible(kb_sources))
     )
     source = sa.select(s.id, s.collection).where(s.tenant_id == tenant, team_visible(kb_sources))
-    shown = sa.case(*((i.status == stored, name) for stored, name in SHOWN_STATUS.items()), else_=i.status)
+    shown = SHOWN_ITEM_STATUS
     kind = doc_type_sql()
     own = owner_columns(tenant, today or datetime.now(UTC).date(), me, freshness, gone)
     if "state" not in params.filters:

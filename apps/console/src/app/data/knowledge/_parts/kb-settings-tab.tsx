@@ -334,7 +334,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
                 <Controller control={control} name="search.rewriteInstructions" render={({ field }) => <Textarea id="set-instruction" rows={3} {...field} />} />
               </FormField>
             )}
-            {(v.search.rerank || v.search.rewrite) && (
+            {(v.search.rerank || v.search.rewrite || v.answer.shape !== 'chunks') && (
               <FormField id="set-query-model" label="Model alias" hint="The models-service chat alias the rewrite, the rerank and the query route’s written answer call. Empty uses the installation’s default.">
                 <Controller control={control} name="search.queryModel" render={({ field }) => <Input id="set-query-model" className="w-60 bg-background font-mono text-sm" placeholder="Installation default" {...field} />} />
               </FormField>

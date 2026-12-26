@@ -187,6 +187,9 @@ async def test_items_list_only_the_sources_team_rows_oldest_first_with_ties_by_i
         assert shown == sorted(seen["mine"])
         # Stored as reading, shown and counted as processing.
         assert seen["first"]["facets"]["status"] == {"processing": 1, "indexed": 2}
+        [source] = {r["sourceId"] for r in seen["first"]["data"]}
+        reading = await _page(kb, f"/v1/sources/{source}/items", status="processing")
+        assert ([r["title"] for r in reading["data"]], reading["pagination"]["total"]) == (["Policy a"], 1)
     finally:
         # A reading item's file is in no store, and the schedule picks up every tenant's waiting items.
         with isolation.scope(tenant, "team_ops"):
@@ -262,6 +265,10 @@ async def test_bases_list_only_the_teams_rows_with_health_counted_and_ids_answer
     assert [r["name"] for r in (await _page(kb, "/v1/knowledge-bases", search="hards"))["data"]] == ["Hardship"]
     templated = await _page(kb, "/v1/knowledge-bases", templateId="banking/policies")
     assert [r["name"] for r in templated["data"]] == ["Disputes"]
+    # A health chosen narrows the rows and the total, and leaves its own counts whole.
+    chosen = await _page(kb, "/v1/knowledge-bases", health=["degraded", "never"])
+    assert ({r["name"] for r in chosen["data"]}, chosen["pagination"]["total"]) == ({"Hardship", "Rates"}, 2)
+    assert chosen["facets"]["health"] == {"healthy": 1, "never": 1, "degraded": 1}
 
     theirs = (await kb.get("/v1/knowledge-bases", headers=outsider(tenant))).json()["data"]
     assert ([r["id"] for r in theirs["data"]], theirs["pagination"]["total"]) == ([lending["id"]], 1)

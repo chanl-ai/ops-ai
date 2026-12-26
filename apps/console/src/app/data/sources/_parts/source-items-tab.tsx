@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useSourceItems } from '@/hooks/knowledge-queries';
 import { facetFilterFn, useListParams } from '@/hooks/use-list-params';
 import { bytes, count, mimeLabel, relativeTime, shortDate } from '@/lib/format';
-import type { ErrorClass, Item, ItemFilters, ItemStatus, SourceDetail } from '@/lib/types/knowledge';
+import type { Item, ItemFilters, ItemStatus, SourceDetail } from '@/lib/types/knowledge';
 
 import { DocumentPanel } from '@/components/knowledge/document-panel';
 import { serverPagination } from '@/components/shared/server-pagination';
@@ -110,9 +110,6 @@ export function SourceItemsTab({ source, onSync }: { source: SourceDetail; onSyn
   if (query.isPending) return <PageSkeleton statCards={0} tableRows={8} />;
   if (query.isError && !query.data) return <QueryError what="items" onRetry={() => query.refetch()} error={query.error} retrying={query.isFetching} />;
 
-  const mimes = Object.keys(facets.mime ?? {}).sort();
-  const classes = Object.keys(facets.errorClass ?? {}).filter((c) => c !== 'none') as ErrorClass[];
-
   return (
     <>
       <DataTableWithViews
@@ -126,8 +123,6 @@ export function SourceItemsTab({ source, onSync }: { source: SourceDetail; onSyn
         initialColumnVisibility={{ processedAt: false, sizeBytes: false }}
         filters={[
           { column: 'status', title: 'Status', options: (Object.keys(ITEM_STATUS_LABEL) as ItemStatus[]).map((st) => ({ label: ITEM_STATUS_LABEL[st], value: st, count: facets.status?.[st] ?? 0 })) },
-          { column: 'mime', title: 'File type', options: mimes.map((m) => ({ label: mimeLabel(m), value: m, count: facets.mime?.[m] ?? 0 })) },
-          { column: 'errorClass', title: 'Error', options: [...classes.map((c) => ({ label: ERROR_CLASS_LABEL[c], value: c, count: facets.errorClass?.[c] ?? 0 })), { label: 'No error', value: 'none', count: facets.errorClass?.none ?? 0 }] },
         ]}
         onColumnFiltersChange={list.onColumnFiltersChange}
         serverPagination={serverPagination(list, query)}
