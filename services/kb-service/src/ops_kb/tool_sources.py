@@ -33,6 +33,7 @@ from ops_sources import (
     FULL_EVERY,
     MAX_PAGES,
     PASSING,
+    TOO_LARGE,
     Answer,
     Declared,
     Fetcher,
@@ -181,6 +182,7 @@ class SourceConfig(TypedDict, total=False):
 
 # Read with the source row's `config`; a key holding another type fails the read (`StoredShapeError`).
 SOURCE_CONFIG = documents.stored(SourceConfig)
+MB = 1024 * 1024
 
 
 def waiting_in(cfg: dict[str, JsonValue]) -> list[str]:
@@ -387,6 +389,28 @@ def _excluded_by(
     )
     decision = evaluate_rules(rules, facts)
     return None if decision.included else decision.excluded_by
+
+
+def _too_large(rules: list[Rule], cfg: SourceConfig, skipped: list[Json]) -> list[RunError]:
+    """One error for each item the listing refused for its size and no rule leaves out, saying the size when the source
+    gave it. The refusal's own words carry the limit."""
+    out: list[RunError] = []
+    for r in skipped:
+        if r.get("skipped_code") not in TOO_LARGE:
+            continue
+        size, title = r.get("size"), str(r.get("title") or r["id"])
+        known = int(size) if isinstance(size, int | float) else 0
+        excluded = _excluded_by(
+            rules, cfg, ref=str(r["id"]), title=title, url=_as_given(r.get("url")),
+            folder=_as_given(r.get("folder")), mime=str(r.get("mime") or ""), size=known,
+            updated=str(r.get("updated_at") or ""),
+        )  # fmt: skip
+        if excluded is not None:
+            continue
+        why = f"{r['skipped']}: the file is {known / MB:.1f} MB" if known else str(r["skipped"])
+        message = f"{why}. Make it smaller or split it."
+        out.append({"itemTitle": title, "phase": "get", "errorClass": "TOO_LARGE", "message": message})
+    return out
 
 
 async def _exclude(
@@ -715,7 +739,11 @@ async def sync_tool_source(
                     f"{known[p].title}: no longer listed by the system, {'kept and flagged' if keep else 'removed'}"
                 )
         listing.settle(place, "cancelled" if stopped_by else status)
-        if status == "success" and (done.left or left):
+        too_large = _too_large(rules, cfg, listing.skipped)
+        errors += too_large
+        counts["failed"] += len(too_large)
+        counts["skipped"] -= len(too_large)
+        if status == "success" and (too_large or done.left or left):
             # The run says what it left out; its place has moved on, so the next sync does not list it all again.
             status = "partial"
             stopped = stopped or "Some items could not be taken in; each is named with why."

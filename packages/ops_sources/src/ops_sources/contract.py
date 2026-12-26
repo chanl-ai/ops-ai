@@ -33,6 +33,8 @@ AT_ONCE = 4
 # A passing fault (a lock held for an edit, a timeout) clears within a few runs; one that outlasts three is the
 # system refusing that version, and trying it every run would keep each run partial and its place from moving on.
 FETCH_TRIES = 3
+# An item refused for its size, by a listing (`skipped_code`) or at its fetch.
+TOO_LARGE = {"TOO_LARGE", "RESPONSE_TOO_LARGE", "PAYLOAD_TOO_LARGE"}
 # A fetch that failed for one of these says nothing about the item: it is not counted as a try.
 PASSING = {"RATE_LIMITED", "UPSTREAM_UNREACHABLE"}
 

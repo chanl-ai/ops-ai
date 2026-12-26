@@ -21,7 +21,7 @@ from ops_service_kit.errors import Conflict
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import json_object
 
-from .contract import FETCH_TRIES, RECONNECT, SourceError, SourceTools, listing_of
+from .contract import FETCH_TRIES, RECONNECT, TOO_LARGE, SourceError, SourceTools, listing_of
 from .state import Place, Reader, SourceState
 
 # Pages one run reads before it stops partial and saves its place, so a listing that never ends cannot hold a run.
@@ -257,9 +257,13 @@ async def read_changes(
                 counts["skipped"] += 1
                 continue
             if r.get("skipped"):
-                # Listed but not to be taken in (refused by robots.txt, excluded by a rule): not seen, so an indexed
-                # copy leaves search.
-                seen.discard(item_id)
+                if r.get("skipped_code") in TOO_LARGE:
+                    # Still at the source, so the copy held from when it was smaller stays.
+                    place.failed_fetches.pop(item_id, None)
+                else:
+                    # Listed but not to be taken in (refused by robots.txt, excluded by a rule): not seen, so an
+                    # indexed copy leaves search.
+                    seen.discard(item_id)
                 counts["skipped"] += 1
                 found.skipped.append(r)
                 log.append(f"{r.get('title') or item_id}: {r['skipped']}")

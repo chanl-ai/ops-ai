@@ -657,6 +657,32 @@ async def test_a_complete_listing_tries_what_failed_three_times_once_more(
     assert await tried(fails=False, full=True) == ("success", [], 0, after), "nothing is left to try"
 
 
+async def test_a_file_over_the_size_limit_is_named_and_leaves_the_copy_held(
+    kb: httpx.AsyncClient, tools: FakeTools
+) -> None:
+    """A file the app lists as too large was only a line of the log: the sync ended as a success, nothing gave its
+    size, and the copy held from when it was smaller was removed."""
+    src = await source(kb)
+    assert (await sync(kb, src["id"]))["status"] == "success"
+    too_large = {"skipped": "Larger than 25 MB", "skipped_code": "TOO_LARGE"}
+    tools.articles["ka2"] |= {"updated_at": "2026-10-08T09:00:00Z", "listed": {**too_large, "size": 31_981_568}}
+    tools.articles["ka4"] = {
+        "title": "Branch plans", "updated_at": "2026-10-09T09:00:00Z", "body": "", "listed": too_large,
+    }  # fmt: skip
+    tools.articles["ka5"] = {"title": "Card limits", "updated_at": "2026-10-10T09:00:00Z", "body": "<p>Two a day.</p>"}
+    run = await sync(kb, src["id"], full=True)
+    named = [(e["itemTitle"], e["errorClass"], e["message"]) for e in run["errors"]]
+    assert named == [
+        ("Report a lost card", "TOO_LARGE", "Larger than 25 MB: the file is 30.5 MB. Make it smaller or split it."),
+        ("Branch plans", "TOO_LARGE", "Larger than 25 MB. Make it smaller or split it."),
+    ], run
+    assert (run["status"], run["counts"]["failed"], run["counts"]["deleted"]) == ("partial", 2, 0), run
+    held = {"Reset a card PIN", "pin-steps.txt", "Report a lost card", "Travel notices", "Card limits"}
+    assert set(await items(kb, src["id"])) == held
+    after = await sync(kb, src["id"])
+    assert (after["status"], after["counts"]["listed"]) == ("success", 0), "the listing that named them has settled"
+
+
 async def test_what_a_listing_named_before_it_failed_is_taken_in_by_the_next_sync(
     kb: httpx.AsyncClient, tools: FakeTools
 ) -> None:
