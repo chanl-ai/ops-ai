@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Rules judge items without a date",
+  "description": "A Modified after rule on an app source no longer lets in every item without a date; the source's other rules decide.",
+  "tag": "fix"
+}

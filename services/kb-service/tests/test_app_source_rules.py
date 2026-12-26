@@ -1,5 +1,5 @@
 """A rule saved after an app's source has synced: unchanged articles are never fetched again, so the sync judges the
-ones it holds."""
+ones it holds, and judges an article with no date by the rules that need none."""
 
 from __future__ import annotations
 
@@ -22,3 +22,19 @@ async def test_a_rule_saved_later_removes_an_article_already_indexed_at_the_next
     run = await sync(kb, src["id"])
     held = sorted(await items(kb, src["id"]))
     assert (run["counts"]["excluded"], "Travel notices" in held, len(held), tools.got()) == (1, False, 3, []), held
+
+
+async def test_an_article_with_no_date_is_judged_by_the_rules_that_need_none(
+    kb: httpx.AsyncClient, tools: FakeTools
+) -> None:
+    for undated in ("ka1", "ka2"):
+        tools.articles[undated]["updated_at"] = ""
+    src = await source(kb)
+    rules = [
+        {"id": "r1", "kind": "include", "field": "title", "value": "Lost card"},
+        {"id": "r2", "kind": "include", "field": "modifiedAfter", "value": "2026-10-02"},
+    ]
+    data(await kb.patch(f"/v1/sources/{src['id']}", json={"rules": rules}))
+    await sync(kb, src["id"])
+    held = sorted(await items(kb, src["id"]))
+    assert held == ["Report a lost card", "Travel notices"], f"the title rule or the date rule lets in: {held}"

@@ -361,16 +361,14 @@ def _excluded_by(
     updated: str | None,
 ) -> str | None:
     """The rule that keeps an app's item out, or None. A website's path rule reads the address's path, any other app's
-    the folder and name. An item whose system gives no date is not judged by a date rule."""
+    the folder and name. An item whose system gives no date is judged by the other rules."""
     name = _filename({"id": ref, "title": title, "mime": mime})
     path = urlsplit(url).path if cfg.get("site") and url else "/".join(p for p in (folder, name) if p)
     try:
         modified = datetime.fromisoformat(updated or "")
     except ValueError:
         modified = None
-        # An include rule that cannot be judged might have let the item in, so then no include rule is judged.
-        unknown = any(r.kind == "include" and r.field == "modified_after" for r in rules)
-        rules = [r for r in rules if r.field != "modified_after" and not (unknown and r.kind == "include")]
+        rules = [r for r in rules if r.field != "modified_after"]
     facts = ItemFacts(
         path=path, title=title, mime=mime, modified=modified or datetime.min.replace(tzinfo=UTC), size=size
     )
