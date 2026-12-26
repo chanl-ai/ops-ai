@@ -2923,6 +2923,22 @@ class KnowledgeService:
             await self._keep_rendition(who, s, existing, settled.id, answer.renditionId)
         return settled
 
+    async def _reading_shown(self, who: Who, s: SourceRow, file_id: str) -> dict[str, JsonValue]:
+        """The file's reading for a look at a document, never asked for. documents-service keeps a reading under the
+        sensitivity its pictures were sent at, so once the source's changed there is none under the new one until the
+        file is next read: the document still answers from the earlier one, which is the one to show. Raises as
+        `Readings.reading_now` does."""
+        assert self.readings is not None
+        ocr = self.settings_of(s).parsing.ocr
+        first: dict[str, JsonValue] | None = None
+        for level in (s.sensitivity, *(x for x in SENSITIVITIES if x != s.sensitivity)):
+            answer = await self.readings.reading_now(who.tenant_id, source_team(s), file_id, ocr=ocr, pictures=level)
+            if answer.get("status") == "done":
+                return answer
+            first = first or answer
+        assert first is not None
+        return first
+
     async def _keep_rendition(
         self, who: Who, s: SourceRow, existing: ItemRow | None, item_id: str, rendition_id: str | None
     ) -> None:
@@ -3409,11 +3425,8 @@ class KnowledgeService:
         """The PDF an approved version's file was drawn into, from its stored reading; None with no reading now."""
         if self.readings is None:
             return None
-        ocr = self.settings_of(s).parsing.ocr
         try:
-            answer = await self.readings.reading_now(
-                who.tenant_id, source_team(s), file_id, ocr=ocr, pictures=s.sensitivity
-            )
+            answer = await self._reading_shown(who, s, file_id)
         except (DocumentsRefused, ServiceUnreachable):
             return None
         return ReadingAnswer.model_validate(answer).renditionId if answer.get("status") == "done" else None
@@ -3840,8 +3853,7 @@ class KnowledgeService:
                 continue
             for number, reader in kept.items():
                 out[(item_id, int(number))] = reader
-        readings = self.readings
-        if readings is None or not asked:
+        if self.readings is None or not asked:
             return out
 
         async def read(item_id: str) -> tuple[str, dict[str, JsonValue] | None]:
@@ -3850,13 +3862,7 @@ class KnowledgeService:
             if i is None or s is None or not i.answering_file_id:
                 return item_id, None
             try:
-                answer = await readings.reading_now(
-                    who.tenant_id,
-                    source_team(s),
-                    i.answering_file_id,
-                    ocr=self.settings_of(s).parsing.ocr,
-                    pictures=s.sensitivity,
-                )
+                answer = await self._reading_shown(who, s, i.answering_file_id)
             except (DocumentsRefused, ServiceUnreachable):
                 return item_id, None
             return item_id, answer
@@ -4119,12 +4125,7 @@ class KnowledgeService:
         if self.readings is None or not item.file_id:
             return None
         try:
-            ocr = self.settings_of(s).parsing.ocr
-            answer = ReadingAnswer.model_validate(
-                await self.readings.reading_now(
-                    who.tenant_id, source_team(s), item.file_id, ocr=ocr, pictures=s.sensitivity
-                )
-            )
+            answer = ReadingAnswer.model_validate(await self._reading_shown(who, s, item.file_id))
         except (DocumentsRefused, ServiceUnreachable):
             return None
         if answer.status != "done":
@@ -4906,9 +4907,7 @@ class KnowledgeService:
         settings = self.settings_of(s)
         ocr = settings.parsing.ocr
         try:
-            answer = await self.readings.reading_now(
-                who.tenant_id, source_team(s), i.answering_file_id, ocr=ocr, pictures=s.sensitivity
-            )
+            answer = await self._reading_shown(who, s, i.answering_file_id)
         except (DocumentsRefused, ServiceUnreachable):
             return None
         if answer.get("status") != "done":
@@ -4955,13 +4954,7 @@ class KnowledgeService:
         answer: Json | None = None
         if i.answering_file_id and self.readings is not None:
             try:
-                answer = await self.readings.reading_now(
-                    who.tenant_id,
-                    source_team(s),
-                    i.answering_file_id,
-                    ocr=settings.parsing.ocr,
-                    pictures=s.sensitivity,
-                )
+                answer = await self._reading_shown(who, s, i.answering_file_id)
             except (DocumentsRefused, ServiceUnreachable):
                 answer = None
         return item_text(
@@ -5028,13 +5021,7 @@ class KnowledgeService:
             return None
         settings = self.settings_of(s)
         try:
-            answer = await self.readings.reading_now(
-                who.tenant_id,
-                source_team(s),
-                i.answering_file_id,
-                ocr=settings.parsing.ocr,
-                pictures=s.sensitivity,
-            )
+            answer = await self._reading_shown(who, s, i.answering_file_id)
         except (DocumentsRefused, ServiceUnreachable):
             return None
         if answer.get("status") != "done":

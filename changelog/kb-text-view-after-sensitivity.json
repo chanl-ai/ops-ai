@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "A document keeps its text after a sensitivity change",
+  "description": "After a source's sensitivity changes, its documents show the text they were indexed from, not a note that they are being read.",
+  "tag": "fix"
+}

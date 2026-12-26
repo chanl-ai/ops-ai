@@ -27,7 +27,7 @@ from ops_kb import jobs as kb_job_module
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
-from ops_kb.schedule import end_stale_runs, run_due
+from ops_kb.schedule import end_stale_runs, finish_readings, run_due
 from ops_kb.search import HybridRetriever
 from ops_kb.service import KnowledgeService
 from ops_kb.store import KnowledgeStore, knowledge
@@ -60,6 +60,8 @@ class Gate(LocalReadings):
         self.after = 0
         self.seen = 0
         self.crash: Exception | None = None
+        # Every reading asked for takes longer than the run that asked.
+        self.slow = False
 
     def shut(self, *, after: int = 0) -> None:
         self.after, self.seen = after, 0
@@ -70,6 +72,8 @@ class Gate(LocalReadings):
     ) -> dict[str, Any]:
         if self.crash is not None:
             raise self.crash
+        if self.slow:
+            self.pending[file_id] = 1
         self.seen += 1
         if not self.opened.is_set() and self.seen > self.after:
             self.held.set()
@@ -859,3 +863,29 @@ async def test_the_address_of_a_change_held_for_review_follows_the_decision(
         seen.append((await addresses(c, src))["wire.md"][1])
     after = "https://bank.example/new-fees" if decision == "approve" else "https://bank.example/fees"
     assert seen == ["https://bank.example/fees"] * 2 + [after] * 2, seen
+
+
+async def test_a_reading_that_ends_after_its_run_brings_the_documents_new_address(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """New text and a new address are written while the file's reading takes long: the document keeps the address of
+    the text that answers, and the reading that ends later brings both, with no sync in between."""
+    files = _files(tmp_path)
+    gate = Gate(files)
+    async with server(engine, tenant, files, gate) as c:
+        src = data(await c.post("/v1/sources", json={"type": "push", "name": "Pushed"}), 201)["id"]
+        seen: list[tuple[str, str | None]] = []
+        for fee, address in ((25, "fees"), (30, "new-fees")):
+            url = f"https://bank.example/{address}"
+            item = {"name": "wire.md", "text": f"The wire fee is {fee} dollars.", "url": url}
+            assert (await c.post(f"/v1/sources/{src}/items", json=item)).is_success
+            seen.append((await addresses(c, src))["wire.md"])
+            gate.slow = True
+        gate.slow = False
+        service = KnowledgeService(
+            KnowledgeStore(engine), files, HybridRetriever(engine), StaticAgents(), readings=gate
+        )
+        await finish_readings(service)
+        seen.append((await addresses(c, src))["wire.md"])
+    fees, new = "https://bank.example/fees", "https://bank.example/new-fees"
+    assert seen == [("indexed", fees), ("processing", fees), ("indexed", new)], seen
