@@ -76,3 +76,10 @@ def test_a_check_put_back_after_the_merge_is_not_reported(tmp_path: Path) -> Non
     commit(tmp_path, ["1 opens", "2 saves", "3 kept"], [])
 
     assert "drops check" not in said(tmp_path, base)
+
+
+def test_a_renumbered_check_is_not_reported(tmp_path: Path) -> None:
+    base = merged(tmp_path, (["1 opens", "3 saves"], []), (["1 opens", "2 saves", "4 more"], []))
+    commit(tmp_path, ["1 opens", "2 saves", "4 more"], [])
+
+    assert " drops " not in said(tmp_path, base)

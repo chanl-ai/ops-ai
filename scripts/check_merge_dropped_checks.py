@@ -4,7 +4,8 @@ checks, and the script that lost them still passes.
 
 For each merge commit of the change, a check (the literal name of a `check(...)` call in a script under docs/usecases,
 keyed by the script's file name) is reported when a parent has it, the merge does not, and no other parent removed it
-since their common ancestor. A name the change's tip has again is not reported. It warns only and always exits 0.
+since their common ancestor. A check whose words, without its number, are in the merge and were not in that parent is
+a renumbered one and is not reported, nor is a name the change's tip has again. It warns only and always exits 0.
 
   python3 scripts/check_merge_dropped_checks.py [--base REF] [--root DIR]
 
@@ -26,6 +27,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = "docs/usecases"
 PY_CHECKS = ("check", "house_check")
 JS_CHECK = re.compile(r"""\bcheck\(\s*(['"`])((?:\\.|(?!\1)[^\\])*)\1""")
+# A check's number, which a merge often changes.
+NUMBER = re.compile(r"""^(f?['"])?\d+[a-z]?\s+""")
 
 # (script file name, check name)
 Checks = set[tuple[str, str]]
@@ -95,8 +98,11 @@ def dropped(root: Path, merge: str, parents: list[str]) -> list[tuple[str, str, 
     lost: dict[tuple[str, str], str] = {}
     for parent, had in held.items():
         removed = set[tuple[str, str]]().union(*(base - other for p, other in held.items() if p != parent))
+        # The same words under another number, or in a script this parent did not have, are still there.
+        moved = {NUMBER.sub("", name) for _, name in after - had}
         for check in had - after - removed:
-            lost.setdefault(check, parent)
+            if NUMBER.sub("", check[1]) not in moved:
+                lost.setdefault(check, parent)
     return sorted((file, name, parent) for (file, name), parent in lost.items())
 
 
