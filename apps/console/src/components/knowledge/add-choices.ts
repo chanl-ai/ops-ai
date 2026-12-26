@@ -1,9 +1,8 @@
 /**
- * Whether Add data source offers Connect an app. Off until the knowledge service serves the list of apps the dialog
- * shows; the dialog and its list stay in the code behind this one switch, which every way into them reads. A website
- * needs no such list, so it is its own item and is always offered.
+ * Whether Add data source offers Connect an app: the one switch every way into the dialog reads. A website is its
+ * own item and is always offered.
  */
-export const CONNECT_APP_SHOWN = false;
+export const CONNECT_APP_SHOWN = true;
 
 export type Choice = 'files' | 'text' | 'website' | 'apps' | 'attach';
 
@@ -12,7 +11,7 @@ const CHOICES: readonly { value: Choice; label: string; description: string }[] 
   { value: 'files', label: 'Upload files', description: 'PDF, Word, Excel, PowerPoint, CSV, text; a folder too' },
   { value: 'text', label: 'Write a page', description: 'Type or paste its text' },
   { value: 'website', label: 'Website or sitemap', description: 'The pages of a site, by its address or sitemap' },
-  { value: 'apps', label: 'Connect an app', description: 'A website, one of your apps, or items your systems push' },
+  { value: 'apps', label: 'Connect an app', description: 'Zendesk, SharePoint, Confluence and other apps' },
   { value: 'attach', label: 'Use an existing source', description: 'One the team already has' },
 ];
 

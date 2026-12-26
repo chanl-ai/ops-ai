@@ -14,6 +14,7 @@ export interface Offered {
 interface Card {
   id: string;
   name: string;
+  description?: string | null;
   appState: string;
   appGroup: string;
   mayManage?: boolean | null;
@@ -71,9 +72,10 @@ export function appRows<C extends Card, K extends Kind>(offered: readonly Offere
     if (!card) return [];
     const kind = kinds.find((k) => k.type === 'tool' && k.plugin === o.plugin.id && k.source === o.id);
     const manages = Boolean(card.mayManage);
-    const base = { key: `${o.plugin.id}/${o.id}`, title: card.name || o.plugin.title, offers: o.title, site: Boolean(o.body?.site ?? kind?.site), card, kind };
+    const base = { key: `${o.plugin.id}/${o.id}`, title: card.name || o.plugin.title, offers: o.title === (card.name || o.plugin.title) ? (card.description ?? '') : o.title, site: Boolean(o.body?.site ?? kind?.site), card, kind };
     if (kind && kind.canCreate !== false && (!kind.needsConnection || kind.connected)) return [{ ...base, action: 'choose', why: '' }];
-    if (kind && kind.canCreate === false && (!kind.needsConnection || kind.connected)) return [{ ...base, action: 'none', why: kind.cannotCreateBecause || NO_STEP }];
+    // An app that is off has a step of its own (turn it on), whatever the service says of its sources.
+    if (kind && kind.canCreate === false && card.appState !== 'off' && (!kind.needsConnection || kind.connected)) return [{ ...base, action: 'none', why: kind.cannotCreateBecause || NO_STEP }];
     const next = appStateFor(card.appState as AppStateId, card.appGroup as AppGroupId, manages).action;
     const action: AppRowAction =
       next === 'turn_on' || next === 'add_auth_config' || next === 'fix_auth_config' || next === 'ask_admin' ? next : next === 'sign_in' || next === 'reconnect' ? (manages ? 'sign_in' : 'ask_admin') : 'none';
@@ -117,11 +119,7 @@ export function listState(s: { pending: boolean; failed: boolean; offering: numb
 /** How many apps one request of the list asks for. */
 export const APPS_PAGE = 50;
 
-/**
- * What the list asks the apps route for today: the apps that offer knowledge by id, one page, with the search. The
- * service drops `search` when `ids` are sent and a second page is never asked for; the todo tests in
- * connect-app.test.ts say what this becomes once the apps route serves `offers=knowledge`: `(search, page)`.
- */
-export function appListRequest(ids: readonly string[], search: string): { page: number; pageSize: number; search?: string; filters: { ids?: string[] } } {
-  return { page: 1, pageSize: Math.min(Math.max(ids.length, 1), APPS_PAGE), search: search || undefined, filters: { ids: [...ids] } };
+/** What the list asks the apps route for: one page of the apps that offer knowledge, narrowed by the search. */
+export function appListRequest(search: string, page = 1): { page: number; pageSize: number; search?: string; offers: 'knowledge' } {
+  return { page, pageSize: APPS_PAGE, search: search || undefined, offers: 'knowledge' };
 }

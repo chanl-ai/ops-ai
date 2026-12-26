@@ -42,6 +42,12 @@ test('a connected app whose source cannot be made says why and offers nothing', 
   assert.deepEqual([rows[0].action, rows[0].why], ['none', 'Each person signs in to Team wiki; a source needs a team account.']);
 });
 
+test('an app that is off offers Turn on though its source cannot be made yet', () => {
+  const off = kind('web', { source: 'site', site: true, needsConnection: false, connected: null, canCreate: false, cannotCreateBecause: 'Website is off for this team.' });
+  const [row] = appRows([OFFERS[3]], [cards()[3]], [off]);
+  assert.equal(row.action, 'turn_on');
+});
+
 test('an app that offers two sources has a row for each, named for what it offers', () => {
   const rows = appRows([offer('wiki', 'Team wiki'), offer('wiki', 'Team wiki', 'blogs', 'Blog posts')], [cards()[0]], [kind('wiki'), kind('wiki', { source: 'blogs' })]);
   assert.deepEqual(rows.map((r) => [r.key, r.offers]), [['wiki/blogs', 'Blog posts'], ['wiki/pages', 'Pages and spaces']]);

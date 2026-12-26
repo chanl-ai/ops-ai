@@ -43,7 +43,7 @@ const initials = (name: string) =>
 
 /**
  * Step 1 of Connect an app: every app that offers knowledge, with its state and its one next step, then Pushed by
- * API. The apps are searched on the server (GET /v1/apps over the apps that offer a source). A step that is the
+ * API. The apps are searched on the server (GET /v1/apps?offers=knowledge). A step that is the
  * person's own (Turn on, Set up sign-in, Sign in) is done in place through the dialogs of Connected apps; once the
  * app can be chosen, `onChoose` is called with it and the dialog moves on. Anyone who may not take a step is told
  * whom to ask.
@@ -55,7 +55,7 @@ export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (k
   const kinds = useSourceKinds(open);
   const connectionKinds = useConnectionKinds();
   const ids = React.useMemo(() => [...new Set((offers.data ?? []).map((o) => o.source))], [offers.data]);
-  const cards = useSystems({ ...appListRequest(ids, asked), enabled: open && ids.length > 0 });
+  const cards = useSystems({ ...appListRequest(asked), enabled: open && ids.length > 0 });
   // The app whose next step was started here: when its state lets it be chosen, the dialog moves on with it.
   const [doing, setDoing] = React.useState<string | null>(null);
   const [connecting, setConnecting] = React.useState<SystemCard | null>(null);
@@ -159,7 +159,7 @@ export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (k
                     {r.title}
                     <AppStateBadge card={r.card} manages={Boolean(r.card.mayManage)} testId={`connect-app-state-${r.key}`} />
                   </ItemTitle>
-                  <ItemDescription>{[r.offers, r.why].filter(Boolean).join('. ')}.</ItemDescription>
+                  <ItemDescription>{[r.offers, r.why].filter(Boolean).map((t) => `${t.replace(/\.$/, '')}.`).join(' ')}</ItemDescription>
                 </ItemContent>
                 <ItemActions>{action(r)}</ItemActions>
               </Item>

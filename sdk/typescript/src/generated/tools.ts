@@ -139,7 +139,8 @@ export interface paths {
          *     `view` picks a tab (connected: appState connected, test_failed or removed; available: the rest), `appState`,
          *     `category` and `kind` filter, each repeatable; `facets` counts each, and `viewCounts` each tab, over the
          *     searched and filtered cards; `accountId` (repeatable) keeps the cards those accounts belong to; `hasAccount`
-         *     keeps the cards with (true) or without (false) a default account.
+         *     keeps the cards with (true) or without (false) a default account; `offers=knowledge` keeps the apps a
+         *     knowledge base can read, on or off.
          *     `sortBy=connected` puts the connected cards first, then by name. The view and filters are read from the shared
          *     list query; they are named here for the document.
          *     `include=builtin` adds the built-in apps, for the approval policy's app picker. A service asking for a person
@@ -7740,6 +7741,8 @@ export interface operations {
                 accountId?: string[] | null;
                 /** @description true keeps the cards with a default account, false those without */
                 hasAccount?: ("true" | "false")[] | null;
+                /** @description knowledge keeps the apps a knowledge base can read */
+                offers?: "knowledge" | null;
                 page?: number;
                 pageSize?: number | null;
                 search?: string | null;

@@ -255,6 +255,7 @@ export const toolsOperations = {
       "kind",
       "accountId",
       "hasAccount",
+      "offers",
       "page",
       "pageSize",
       "search",

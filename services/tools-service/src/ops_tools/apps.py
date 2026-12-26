@@ -988,6 +988,11 @@ class Apps:
         stated = await self._app_states(who, cards, by_id, person, facts)
         return sorted(stated, key=lambda c: str(c["name"]).lower())
 
+    def _offering_knowledge(self) -> list[str]:
+        """The card ids of the installed apps a knowledge base can read."""
+        installed = self.plugins.plugins.values() if self.plugins is not None else ()
+        return [plugin_app(p.manifest.id) for p in installed if p.manifest.knowledge_sources]
+
     def cards_stamp(self) -> str:
         """What the team's card rows depend on beyond its own writes: the installed plugins' names and categories, the
         built-in apps, the defaults version, Ops AI's OAuth clients and the rows' shape. A new install or release with
@@ -1023,6 +1028,7 @@ class Apps:
         if self.plugins is not None:
             await self.plugins.ensure(who.tenant_id, self.connections.clock())
         stamp = self.cards_stamp()
+        among = self._offering_knowledge() if q.filters.get("offers") else None
         tenant, team = who.tenant_id, who.team.id
         now = self.connections.clock()
         # The page reads each card's state for the caller: their own sign-in where each person signs in (_app_states).
@@ -1054,7 +1060,7 @@ class Apps:
                 ]  # fmt: skip
                 await self.app_cards.rebuild(tenant, team, rows, stamp=stamp)
             page, counts = await self.app_cards.page(
-                tenant, team, q, builtins=builtins, person=mine, is_person=is_person
+                tenant, team, q, builtins=builtins, person=mine, is_person=is_person, among=among
             )
             ids = [str(r["id"]) for r in page["data"]]
             if not stale:
@@ -2501,18 +2507,22 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
             list[Literal["true", "false"]] | None,
             Query(alias="hasAccount", description="true keeps the cards with a default account, false those without"),
         ] = None,
+        offers: Annotated[
+            Literal["knowledge"] | None, Query(description="knowledge keeps the apps a knowledge base can read")
+        ] = None,
     ) -> JSONResponse:
         """One page of the team's apps for the Apps grid on the shared list contract, by name ignoring case, then id:
         its plugins and the apps a person added. `search` matches the name and category, `ids` names cards exactly.
         `view` picks a tab (connected: appState connected, test_failed or removed; available: the rest), `appState`,
         `category` and `kind` filter, each repeatable; `facets` counts each, and `viewCounts` each tab, over the
         searched and filtered cards; `accountId` (repeatable) keeps the cards those accounts belong to; `hasAccount`
-        keeps the cards with (true) or without (false) a default account.
+        keeps the cards with (true) or without (false) a default account; `offers=knowledge` keeps the apps a
+        knowledge base can read, on or off.
         `sortBy=connected` puts the connected cards first, then by name. The view and filters are read from the shared
         list query; they are named here for the document.
         `include=builtin` adds the built-in apps, for the approval policy's app picker. A service asking for a person
         (X-Acting-For) reads each card's state as that person's. The page and its count are queried, not sliced."""
-        del view, app_state, category, kind, account_id, has_account
+        del view, app_state, category, kind, account_id, has_account, offers
         person = acting.sub if acting else None
         page, counts = await apps.page(who, q, builtins=include == "builtin", person=person)
         return ok({**page, "viewCounts": counts})

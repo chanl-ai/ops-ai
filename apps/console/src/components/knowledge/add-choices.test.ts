@@ -17,8 +17,8 @@ test('Connect an app is present, after Website, when its switch is on', () => {
   assert.equal(offers('apps', true), true);
 });
 
-test('the switch is off unless someone turns it on, and the menu follows it when nothing is passed', () => {
-  assert.equal(CONNECT_APP_SHOWN, false);
+test('Connect an app is offered, and the menu follows the switch when nothing is passed', () => {
+  assert.equal(CONNECT_APP_SHOWN, true);
   assert.deepEqual(values(), values(CONNECT_APP_SHOWN));
 });
 
