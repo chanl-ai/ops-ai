@@ -2,9 +2,9 @@
 // Chrome that is already running, so a person on another machine watches it through the port mapping they already
 // have. This file holds what the run checks before it starts anything, and how a kept run (KEEP=1) waits and ends.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
-import { dirname } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { PORT_VARS } from './isolation.ts';
 import { EXIT } from './report.ts';
 
@@ -22,6 +22,8 @@ export interface WatchDeps {
   busy: (port: number) => Promise<boolean>;
   /** What listens on a port, in words (`next-server (pid 4242)`), when this user can see it. */
   holder: (port: number) => string | undefined;
+  /** Whether a stack that `make up` started is running: only that one is stopped with `make down`. */
+  stack: (env: NodeJS.ProcessEnv) => boolean;
   chrome: (url: string) => Promise<boolean>;
   /** The process id of a watched run that is still going on these ports. */
   watching: (env: NodeJS.ProcessEnv) => number | undefined;
@@ -75,7 +77,34 @@ function goingWatch(env: NodeJS.ProcessEnv): number | undefined {
   }
 }
 
-export const WATCH_DEPS: WatchDeps = { busy: portBusy, holder: holderOf, chrome: chromeAnswers, watching: goingWatch };
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a service `make up` started still runs: the stack records each one's process id in `<run folder>/<service>.pid`. */
+export function stackStarted(run: string, lock = 'usecase-watch.pid'): boolean {
+  try {
+    return readdirSync(run).some((name) => {
+      if (!name.endsWith('.pid') || name === lock) return false;
+      const pid = Number(readFileSync(join(run, name), 'utf8').trim());
+      return Number.isInteger(pid) && pid > 0 && alive(pid);
+    });
+  } catch {
+    return false;
+  }
+}
+
+function stackUp(env: NodeJS.ProcessEnv): boolean {
+  const lock = env[LOCK_VAR];
+  return lock ? stackStarted(dirname(lock), basename(lock)) : false;
+}
+
+export const WATCH_DEPS: WatchDeps = { busy: portBusy, holder: holderOf, stack: stackUp, chrome: chromeAnswers, watching: goingWatch };
 
 /** Why a watched run may not start, or undefined when its ports are free and its Chrome answers. */
 export async function watchRefusal(env: NodeJS.ProcessEnv, deps: WatchDeps = WATCH_DEPS): Promise<string | undefined> {
@@ -89,7 +118,9 @@ export async function watchRefusal(env: NodeJS.ProcessEnv, deps: WatchDeps = WAT
   }
   if (held.length) {
     const offset = env.OPS_PORT_OFFSET && env.OPS_PORT_OFFSET !== '0' ? ` OPS_PORT_OFFSET=${env.OPS_PORT_OFFSET}` : '';
-    return ['refused: the ports a watched run listens on are in use, so nothing was started:', ...held, 'This command stops the stack that holds them and leaves its database running (the run never stops it itself):', `  make down KEEP_DB=1${offset}`].join('\n');
+    const first = ['refused: the ports a watched run listens on are in use, so nothing was started:', ...held];
+    if (!deps.stack(env)) return [...first, 'No stack that make up started is running here: stop the process named above yourself (the run never stops it).'].join('\n');
+    return [...first, 'This command stops the stack that holds them and leaves its database running (the run never stops it itself):', `  make down KEEP_DB=1${offset}`].join('\n');
   }
   const chrome = env[CHROME_URL_VAR];
   if (!chrome) return `refused: ${CHROME_URL_VAR} is not set; make usecase-watch sets it`;
@@ -163,7 +194,13 @@ export async function watch(env: NodeJS.ProcessEnv, deps: WatchDeps, run: () => 
     if (lock) releaseLock(lock, process.pid);
   };
   if (lock) {
-    const holder = takeLock(lock, process.pid);
+    let holder: number | undefined;
+    try {
+      holder = takeLock(lock, process.pid);
+    } catch (e) {
+      say(`refused: the run folder ${dirname(lock)} cannot be written (${(e as NodeJS.ErrnoException).code ?? 'error'}), so a watched run cannot mark itself as going; nothing was started`);
+      return EXIT.usage;
+    }
     if (holder !== undefined) {
       say([`refused: a watched run is going (pid ${holder}) on these ports. This command stops it:`, `  kill -INT ${holder}`].join('\n'));
       return EXIT.usage;
@@ -190,6 +227,7 @@ export interface Keeping {
 let holding = false;
 let heldUntil = 0;
 let stoppedBy: NodeJS.Signals | undefined;
+let limitReached = false;
 const SIGNAL_EXIT: Record<string, number> = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
 
 /** The signal that ended a kept run's hold, when one did. */
@@ -198,14 +236,23 @@ export function stopped(): NodeJS.Signals | undefined {
 }
 
 /**
- * Runs a stack with its own clean-up (`run` ends only when that is done), then exits when a stop ended its hold: a
- * script with several stacks must not start the next one after a person stopped the run.
+ * Runs a stack with its own clean-up (`run` ends only when that is done), then exits when a stop or the limit ended
+ * its hold: a script with several stacks must not start the next one after a person stopped the run, nor hold each
+ * of them for the limit in turn. At the limit the run ends as its stack did: 0, or 1 with the failure printed.
  */
 export async function endingOnStop<T>(run: () => Promise<T>): Promise<T> {
+  let failure: { error: unknown } | undefined;
   try {
     return await run();
+  } catch (error) {
+    failure = { error };
+    throw error;
   } finally {
     if (stoppedBy) process.exit(SIGNAL_EXIT[stoppedBy] ?? 143);
+    if (limitReached) {
+      if (failure) console.error(failure.error);
+      process.exit(failure ? 1 : 0);
+    }
   }
 }
 /** A Ctrl-C reaches a kept script twice, from the terminal and passed on by the runner; the second is the same one. */
@@ -276,7 +323,8 @@ export async function keeping<T>(body: (defer: (close: () => Promise<void>) => v
       for (const [signal, handler] of handlers) how.signals.on(signal, handler);
     });
     holding = false;
-    if (ended !== 'the limit') {
+    if (ended === 'the limit') limitReached = true;
+    else {
       heldUntil = Date.now();
       stoppedBy = ended as NodeJS.Signals;
     }

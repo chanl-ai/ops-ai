@@ -38,9 +38,9 @@ usecase-test: ## Run use cases: make usecase-test UC=<id> LAYER=api|sdk|cli|ui (
 # port mapping a person already has carries it. Every stack port make/env.mk defines is handed to the runner under its
 # own name (OPS_AGENTS_PORT as OPS_USECASE_AGENTS_PORT); there is no list of ports here. The runner refuses while
 # anything holds one of them (packages/usecase-runner/src/watch.ts) and never stops a stack itself.
-# A stopped kept run closes its page, stops its stack (up to 10 s for a wrapper that ignores the stop) and drops its
-# database before the slot wrapper may kill it (scripts/at-most.py).
-USECASE_KEEP_GRACE_S ?= 30
+# A stopped kept run closes its page, stops its stack and drops its database before the slot wrapper may kill it
+# (scripts/at-most.py). The stack's stop takes about 31 s at worst (each wait in the harness's clean-up at its limit).
+USECASE_KEEP_GRACE_S ?= 40
 usecase-watch-ports = $(foreach v,$(filter-out OPS_USECASE_%,$(filter OPS_%_PORT,$(.VARIABLES))),$(patsubst OPS_%,OPS_USECASE_%,$(v))='$($(v))')
 usecase-watch: ## Watch one ui use case from another machine: its own stack on the standing stack's ports, in the Chrome already running at OPS_USECASE_CHROME_URL (default http://127.0.0.1:<3022 + offset>): make usecase-watch UC=<id> LAYER=ui [KEEP=1 holds stack, database and page until Ctrl-C, 30 minutes at most]
 	@$(call files_only_refuse,box-uc)

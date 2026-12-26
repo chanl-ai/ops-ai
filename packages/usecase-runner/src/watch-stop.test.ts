@@ -143,7 +143,7 @@ test('a kept run that reaches its limit cleans up and ends without starting its 
     assert.ok(names.includes('stack 1 stopped'), `the first stack was not stopped: ${names.join(', ')}`);
     assert.ok(!names.includes('stack 2 started'), `the script went on to its next stack after the limit: ${names.join(', ')}`);
     assert.ok(names.includes('dropped') && names.includes('runner ended'), `the runner did not finish: ${names.join(', ')}`);
-    assert.match(printed, /^PASS uc-002 ui/m, 'a run whose checks passed did not read PASS at its limit');
+    assert.match(printed, /^PASS\s+uc-002 ui/m, 'a run whose checks passed did not read PASS at its limit');
     assert.equal(existsSync(env.OPS_USECASE_WATCH_LOCK), false, 'the lock was left behind');
   } finally {
     killAll(file, wrapper);

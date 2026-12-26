@@ -38,13 +38,15 @@ build pointed at them. Package rules: [../CLAUDE.md](../CLAUDE.md); repo-wide ru
 - `make usecase-watch UC=<id> LAYER=ui` runs one ui use case for a person watching from another machine: its own
   fresh stack listens on the standing stack's ports at this `OPS_PORT_OFFSET` (read from `make/env.mk`), in the
   Chrome at `OPS_USECASE_CHROME_URL` (default `http://127.0.0.1:<3022 + offset>`). It refuses before starting
-  anything while those ports are held, a watched run is going or the Chrome does not answer, and prints the command
-  that frees them (`make down KEEP_DB=1` for a stack); it never stops a stack itself (`src/watch.ts`). `KEEP=1`
-  holds the stack, its database and the page after a pass or a failure, and prints the app link, the Chrome link and
-  an `opsai` command line for that stack whose password is read from a file. It ends on Ctrl-C, a lost session or
-  after 30 minutes: the script cleans up and exits (a stopped run reads `script exited 130`), the database drop
-  starts at the stop, and the slot wrapper waits `USECASE_KEEP_GRACE_S` for it. A use case's identity provider has
-  no standing port and takes a free one.
+  anything while those ports are held, a watched run is going or the Chrome does not answer. It names the process on
+  each held port and prints `make down KEEP_DB=1` only for a stack `make up` started; it never stops anything itself
+  (`src/watch.ts`). `KEEP=1` holds the stack, its database and the page after a pass or a failure, and prints the app
+  link, the Chrome link and an `opsai` command line for that stack whose password is read from a file. It ends on
+  Ctrl-C, a lost session or after 30 minutes: the script cleans up and exits without starting a next stack, the
+  database drop starts at the stop, and the slot wrapper waits `USECASE_KEEP_GRACE_S` (40 s) for it. A run stopped
+  through make reads `script exited 143` (a signal sent to the runner itself: 130 for Ctrl-C, 129 for a lost
+  session); a run that reaches the limit reads as its checks did. A use case's identity provider has no standing port
+  and takes a free one.
 
 Called by `scripts/usecase.mjs` and every `docs/usecases/*/scripts/*.mjs` script.
 
