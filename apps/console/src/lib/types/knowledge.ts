@@ -616,6 +616,8 @@ export interface QueryInput {
   runtime?: RuntimeValues;
   /** Answer as this staff member or role (see run-as.ts); omitted answers with the caller's own access. */
   runAsId?: string;
+  /** Settings this one call runs with in place of the saved ones; only a person who may edit the base may send it. */
+  trial?: { searchMode?: 'hybrid' | 'keyword' | 'meaning'; rerank?: boolean; answer?: boolean; limit?: number; threshold?: number; meaningThreshold?: number };
   /** Further knowledge bases to search with this one; their precedence rules apply after this one's. */
   alsoKbIds?: string[];
 }

@@ -8,6 +8,11 @@ import { test } from 'node:test';
 interface Saved {
   threshold: number;
   meaningThreshold: number;
+  searchMode?: string;
+  rerank?: boolean;
+  answer?: boolean;
+  limit?: number;
+  free?: boolean;
 }
 
 interface Options {
@@ -15,6 +20,10 @@ interface Options {
   collection: string | null;
   threshold: number;
   meaningThreshold: number;
+  searchMode: string;
+  rerank: boolean;
+  answer: boolean;
+  limit: number;
 }
 
 interface Body {
@@ -22,6 +31,7 @@ interface Body {
   collection?: string;
   threshold?: number;
   meaningThreshold?: number;
+  trial?: Record<string, unknown>;
 }
 
 interface Api {
@@ -56,17 +66,23 @@ async function load(): Promise<Api> {
 }
 
 const SAVED: Saved = { threshold: 0.5, meaningThreshold: 0.38 };
-const UNCHANGED: Options = { agentId: null, collection: null, threshold: 0.5, meaningThreshold: 0.38 };
-const NOTHING = { agent: false, collection: false, threshold: false, meaningThreshold: false, any: false };
+// A base that says nothing of its mode, rerank, answer or limit is read as hybrid, no rerank, an answer, 8 chunks.
+const REST = { searchMode: 'hybrid', rerank: false, answer: true, limit: 8 };
+const UNCHANGED: Options = { agentId: null, collection: null, threshold: 0.5, meaningThreshold: 0.38, ...REST };
+const NOTHING = { agent: false, collection: false, threshold: false, meaningThreshold: false, searchMode: false, rerank: false, answer: false, limit: false, any: false };
 
-test('a test search starts as search only, over every collection, on the saved floors', async () => {
+test('a test search starts as search only, over every collection, on the saved search', async () => {
   const t = await load();
   assert.deepEqual(t.start(SAVED), UNCHANGED);
-  assert.deepEqual(t.start({ threshold: 0.1, meaningThreshold: 0.9 }), {
+  assert.deepEqual(t.start({ threshold: 0.1, meaningThreshold: 0.9, searchMode: 'keyword', rerank: true, answer: false, limit: 3 }), {
     agentId: null,
     collection: null,
     threshold: 0.1,
     meaningThreshold: 0.9,
+    searchMode: 'keyword',
+    rerank: true,
+    answer: false,
+    limit: 3,
   });
 });
 
@@ -81,9 +97,9 @@ test('a floor may only be raised for a run: below the saved value, above 1 and n
 test('settling lifts a floor typed below the saved one to the saved one and changes nothing else', async () => {
   const t = await load();
   assert.equal(typeof t.settled, 'function', 'the floors settle in one place, when typing is over');
-  const typed: Options = { agentId: 'agent-1', collection: 'Limits', threshold: 0.2, meaningThreshold: 0.6 };
+  const typed: Options = { ...UNCHANGED, agentId: 'agent-1', collection: 'Limits', threshold: 0.2, meaningThreshold: 0.6 };
   assert.deepEqual(t.settled(typed, SAVED), { ...typed, threshold: 0.5 }, 'the lower floor settles, the higher is kept');
-  assert.deepEqual(typed, { agentId: 'agent-1', collection: 'Limits', threshold: 0.2, meaningThreshold: 0.6 }, 'what was typed is not written over');
+  assert.deepEqual(typed, { ...UNCHANGED, agentId: 'agent-1', collection: 'Limits', threshold: 0.2, meaningThreshold: 0.6 }, 'what was typed is not written over');
   // On the way to 0.7 over a saved 0.5 the box holds 0: only settling lifts it, and the request sends no floor for it.
   const onTheWay: Options = { ...UNCHANGED, threshold: 0 };
   assert.deepEqual(t.body('q', onTheWay, SAVED), { question: 'q' });
@@ -118,13 +134,13 @@ test('the request carries only what was changed: the trimmed question, never an 
   assert.deepEqual(t.body('q', { ...UNCHANGED, collection: 'Limits' }, SAVED), { question: 'q', collection: 'Limits' });
   assert.deepEqual(t.body('q', { ...UNCHANGED, threshold: 0.8 }, SAVED), { question: 'q', threshold: 0.8 });
   assert.deepEqual(t.body('q', { ...UNCHANGED, meaningThreshold: 0.6 }, SAVED), { question: 'q', meaningThreshold: 0.6 });
-  const all = t.body('q', { agentId: 'agent-1', collection: 'Limits', threshold: 0.8, meaningThreshold: 0.6 }, SAVED);
+  const all = t.body('q', { ...UNCHANGED, agentId: 'agent-1', collection: 'Limits', threshold: 0.8, meaningThreshold: 0.6 }, SAVED);
   assert.deepEqual(all, { question: 'q', collection: 'Limits', threshold: 0.8, meaningThreshold: 0.6 });
   // deepEqual reads an undefined value as a missing key in loose mode only; the key list holds it either way.
   assert.deepEqual(Object.keys(t.body('q', UNCHANGED, SAVED)), ['question']);
 });
 
-test('the line under a run counts the passages, the seconds to one decimal, and says in words what ran', async () => {
+test('the line under a run counts the chunks, the seconds to one decimal, and says in words what ran', async () => {
   const t = await load();
   const both = { ran: ['keyword', 'meaning'], rerank: false, answer: true };
   assert.equal(t.ranWith(UNCHANGED, SAVED, both), 'keywords and meaning, rerank off, written answer on');
@@ -141,9 +157,9 @@ test('the line under a run counts the passages, the seconds to one decimal, and 
     narrowed,
     'keywords and meaning, rerank off, written answer on, floors 80% keywords and 38% meaning, narrowed to collection Limits',
   );
-  assert.equal(t.summary(4, 1900, narrowed), `4 passages · 1.9 seconds · ran with ${narrowed}.`);
-  assert.equal(t.summary(1, 1234, 'x'), '1 passage · 1.2 seconds · ran with x.');
-  assert.equal(t.summary(0, 400, 'x'), 'No passages · 0.4 seconds · ran with x.');
+  assert.equal(t.summary(4, 1900, narrowed), `4 chunks · 1.9 seconds · ran with ${narrowed}.`);
+  assert.equal(t.summary(1, 1234, 'x'), '1 chunk · 1.2 seconds · ran with x.');
+  assert.equal(t.summary(0, 400, 'x'), 'No chunks · 0.4 seconds · ran with x.');
 });
 
 test('a run says its floors or its collection exactly when the request carries them', async () => {
@@ -153,7 +169,7 @@ test('a run says its floors or its collection exactly when the request carries t
     for (const collection of [null, 'X']) {
       for (const threshold of [0.2, 0.5, 0.8, 1]) {
         for (const meaningThreshold of [0.1, 0.38, 0.6, 1]) {
-          const options: Options = { agentId, collection, threshold, meaningThreshold };
+          const options: Options = { ...UNCHANGED, agentId, collection, threshold, meaningThreshold };
           const where = JSON.stringify(options);
           const body = t.body('q', options, SAVED);
           const parts = t.ranWith(options, SAVED, search).split(', ');
@@ -201,7 +217,7 @@ test('the changed line counts raised floors and narrowing, never an agent or a l
     '2 options changed and narrowed for this test. Nothing is saved.',
   );
   assert.equal(t.changedLine({ ...UNCHANGED, collection: 'Limits' }, SAVED), 'Narrowed for this test. Nothing is saved.');
-  const all: Options = { agentId: 'agent-1', collection: 'Limits', threshold: 0.8, meaningThreshold: 0.6 };
+  const all: Options = { ...UNCHANGED, agentId: 'agent-1', collection: 'Limits', threshold: 0.8, meaningThreshold: 0.6 };
   assert.deepEqual(t.reset(all, SAVED), { ...UNCHANGED, agentId: 'agent-1' });
   assert.equal(t.changedLine(t.reset(all, SAVED), SAVED), null);
 });
@@ -216,14 +232,14 @@ test('the closed options name what is changed inside: floors, the collection, an
   assert.equal(t.moreHint({ ...UNCHANGED, agentId: 'agent-1' }, SAVED, 'Lending desk'), 'answer from Lending desk');
   assert.equal(t.moreHint({ ...UNCHANGED, meaningThreshold: 0.6 }, SAVED), '1 floor changed');
   assert.equal(
-    t.moreHint({ agentId: 'agent-1', collection: 'Limits', threshold: 0.8, meaningThreshold: 0.6 }, SAVED, 'Lending desk'),
+    t.moreHint({ ...UNCHANGED, agentId: 'agent-1', collection: 'Limits', threshold: 0.8, meaningThreshold: 0.6 }, SAVED, 'Lending desk'),
     '2 floors changed · narrowed to collection Limits · answer from Lending desk',
   );
 });
 
 test('the save confirmation lists exactly the floors the save writes, saved to new, and says narrowing is not saved', async () => {
   const t = await load();
-  const all: Options = { agentId: 'agent-1', collection: 'Limits', threshold: 0.8, meaningThreshold: 0.6 };
+  const all: Options = { ...UNCHANGED, agentId: 'agent-1', collection: 'Limits', threshold: 0.8, meaningThreshold: 0.6 };
   assert.deepEqual(t.saveDetails(all, SAVED), [
     { label: 'Keyword floor', value: '50% → 80%' },
     { label: 'Meaning floor', value: '38% → 60%' },
@@ -243,7 +259,7 @@ test('the save confirmation lists exactly the floors the save writes, saved to n
 
 test('saving a test search as the settings keeps only the raised floors, never the collection or the agent', async () => {
   const t = await load();
-  const options: Options = { agentId: 'agent-1', collection: 'Limits', threshold: 0.5, meaningThreshold: 0.6 };
+  const options: Options = { ...UNCHANGED, agentId: 'agent-1', collection: 'Limits', threshold: 0.5, meaningThreshold: 0.6 };
   const patch = t.settingsPatch(options, SAVED);
   assert.deepEqual(patch, { retrieval: { meaningThreshold: 0.6 } });
   assert.deepEqual(Object.keys(patch!.retrieval), ['meaningThreshold']);

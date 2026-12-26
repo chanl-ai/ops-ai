@@ -112,6 +112,7 @@ from .schemas import (
     SourcePreview,
     SyncSettings,
     Tombstone,
+    Trial,
 )
 from .search import lanes_for
 from .settled import Settled, parse_error, settled_new, settled_row
@@ -3564,6 +3565,7 @@ class KnowledgeService:
         asked: Narrowed | None = None,
         agent_limits: bool = False,
         also: Sequence[str] = (),
+        trial: Trial | None = None,
     ) -> QueryView:
         """The query route and the console's Playground: the passages one knowledge base returns for a question, with
         each lane's score, which lanes ran, and the embedding tokens the question cost. A base whose answer shape is
@@ -3577,6 +3579,9 @@ class KnowledgeService:
             raise NotFound("No knowledge base with that id.")
         if b.last_refreshed_at is None:
             raise Conflict("This knowledge base has not indexed anything yet; sync a source first.", code="not_indexed")
+        if trial is not None:
+            self._may_change(who, b.team_id, b.name, "edit", protection=b.protection)
+            b = tried(b, trial)
         started = datetime.now(UTC)
         within_s = self.search_wait_s if agent_limits else None
         readable = {r.id: r for r in await self.readable_bases(who)} if also else {}
@@ -5573,6 +5578,23 @@ def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search
             for b, r in zip(bases, settings, strict=True)
         },
     )
+
+
+def tried(b: BaseRow, trial: Trial) -> BaseRow:
+    """`b` as one test query reads it: the trial's settings over the saved ones. The row is not stored."""
+    sent: dict[str, JsonValue] = {
+        "searchMode": trial.search_mode,
+        "rerank": trial.rerank,
+        "chunkLimit": trial.limit,
+        "threshold": trial.threshold,
+        "meaningThreshold": trial.meaning_threshold,
+    }
+    retrieval = {**b.retrieval, **{k: v for k, v in sent.items() if v is not None}}
+    settings = b.settings
+    if trial.answer is not None:
+        shape = "answer_with_citations" if trial.answer else "chunks"
+        settings = {**(b.settings or {}), "answer": {**settings_of(b)["answer"], "shape": shape}}
+    return b.model_copy(update={"retrieval": retrieval, "settings": settings})
 
 
 def narrowed(how: Search, asked: Narrowed) -> Search:

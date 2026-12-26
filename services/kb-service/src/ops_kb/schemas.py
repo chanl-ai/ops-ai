@@ -925,7 +925,21 @@ class Narrowed(In):
         return body
 
 
+class Trial(In):
+    """Settings one test query runs with in place of the base's saved ones. Nothing is saved, and only a person who may
+    edit the base may send it: a trial can widen the search, which `Narrowed` never does."""
+
+    search_mode: Literal["hybrid", "keyword", "meaning"] | None = None
+    rerank: bool | None = None
+    # Whether an answer is written from the chunks.
+    answer: bool | None = None
+    limit: int | None = Field(default=None, ge=1, le=20)
+    threshold: float | None = Field(default=None, ge=0, le=1)
+    meaning_threshold: float | None = Field(default=None, ge=0, le=1)
+
+
 class QueryIn(Narrowed):
+    trial: Trial | None = None
     also_kb_ids: list[str] | None = None
     # Rerank as an agent's search does (twice the passage limit, inside the search's whole wait), so the result can be
     # compared with what an agent gets; the reply's rerank says which limits ran.

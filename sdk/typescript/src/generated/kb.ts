@@ -3596,6 +3596,7 @@ export interface components {
             question: string;
             /** Threshold */
             threshold?: number | null;
+            trial?: components["schemas"]["Trial"] | null;
             /**
              * Verifiedonly
              * @default false
@@ -4721,6 +4722,25 @@ export interface components {
             values: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
+        };
+        /**
+         * Trial
+         * @description Settings one test query runs with in place of the base's saved ones. Nothing is saved, and only a person who may
+         *     edit the base may send it: a trial can widen the search, which `Narrowed` never does.
+         */
+        Trial: {
+            /** Answer */
+            answer?: boolean | null;
+            /** Limit */
+            limit?: number | null;
+            /** Meaningthreshold */
+            meaningThreshold?: number | null;
+            /** Rerank */
+            rerank?: boolean | null;
+            /** Searchmode */
+            searchMode?: ("hybrid" | "keyword" | "meaning") | null;
+            /** Threshold */
+            threshold?: number | null;
         };
         /** VerifyIn */
         VerifyIn: {

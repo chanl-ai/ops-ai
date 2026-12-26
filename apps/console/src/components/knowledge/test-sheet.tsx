@@ -17,7 +17,9 @@ import { Row, Rows, Section } from '@/components/shared/surface';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -28,12 +30,12 @@ import { follow, isLive, keepOpen as markOpen, useKeptTurns } from '@/components
 import { citedPassage } from '@/components/knowledge/cited-passage';
 import { DocumentPanel, useOpenDocument } from '@/components/knowledge/document-panel';
 import { documentHref } from '@/components/knowledge/document-sheet';
-import { type PassageScore, passageScore } from '@/components/knowledge/passage-score';
+import { passageScore, relevance, relevanceTone } from '@/components/knowledge/passage-score';
 import { noAnswerReason } from '@/components/knowledge/no-answer-reason';
 import { plainFailure } from '@/components/knowledge/plain-failure';
 import { KEYWORD_FLOOR_HINT } from '@/components/knowledge/retrieval-meta';
 import { sameAnswer } from '@/components/knowledge/same-answer';
-import { testOptions, type SavedFloors, type TestOptions } from '@/components/knowledge/test-options';
+import { MAX_CHUNKS, MODE_WORDS, testOptions, type SavedFloors, type TestMode, type TestOptions } from '@/components/knowledge/test-options';
 import { useAgentsCiting, useAgentTurn, useKbQuery, useUpdateKb } from '@/hooks/knowledge-queries';
 import { useCanBuild } from '@/hooks/me-queries';
 import { ms, pct, plural } from '@/lib/format';
@@ -93,7 +95,16 @@ function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; ini
   // A test turn is an agent edit at agents-service (Builder or Admin); anyone else sees the search only.
   const canTest = useCanBuild('agents');
   const agents = useAgentsCiting(kb.id, canTest);
-  const saved: SavedFloors = { threshold: kb.retrieval.threshold, meaningThreshold: kb.retrieval.meaningThreshold ?? 0 };
+  const saved: SavedFloors = {
+    threshold: kb.retrieval.threshold,
+    meaningThreshold: kb.retrieval.meaningThreshold ?? 0,
+    searchMode: kb.retrieval.searchMode as TestMode,
+    rerank: kb.retrieval.rerank,
+    answer: kb.answer.shape === 'answer_with_citations',
+    limit: kb.retrieval.chunkLimit,
+    // Trying other settings than the saved ones is for a person who may edit the base; the query route checks it.
+    free: canSave,
+  };
   const form = useForm<TestOptions>({ defaultValues: testOptions.start(saved) });
   // The fields hold what is typed; what a run uses is settled, so a floor is never below the saved one.
   const options = testOptions.settled(form.watch(), saved);
@@ -201,6 +212,7 @@ function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; ini
     const ranWith = testOptions.ranWith(sent, t.saved ?? saved, { ran: lanes.ran, rerank: !!r.rerank?.ran, answer: answered });
     return (
       <>
+        <PiecesUsed result={r} sent={sent} tookMs={r.retrievalMs} />
         {r.noAnswer && (
           <Section title="Answer" description={noAnswerReason(r.chunks?.length ?? 0)}>
             <p className="text-sm" data-testid="pg-no-answer">
@@ -215,21 +227,25 @@ function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; ini
             <AlertDescription>No answer was written, so the passages are shown: {stepReason(r.answerSkipped)}.</AlertDescription>
           </Alert>
         )}
-        <PiecesUsed result={r} sent={sent} />
-        <p role="status" className="text-xs text-muted-foreground" data-testid="pg-summary">
-          {testOptions.summary(r.chunks?.length ?? 0, r.retrievalMs + (answered ? r.synthesisMs : 0), ranWith)}
-          {testOptions.meaningDown(lanes) && (
-            <span className="text-warning-text" data-testid="pg-meaning-down">
-              {' '}
-              <AlertTriangle className="inline size-3.5" aria-hidden /> Meaning search was down, so only keywords ran.
-            </span>
-          )}
-        </p>
-        <Section title="Search trace" description="What the search did, before any agent reads it" flush>
-          <div className="p-3">
-            <SearchTrace result={r} settings={kb.retrieval} />
-          </div>
-        </Section>
+        {testOptions.meaningDown(lanes) && (
+          <p className="text-xs text-warning-text" data-testid="pg-meaning-down">
+            <AlertTriangle className="inline size-3.5" aria-hidden /> Meaning search was down, so only keywords ran.
+          </p>
+        )}
+        <Collapsible>
+          <CollapsibleTrigger className="group flex items-center gap-1 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" data-testid="pg-how">
+            <ChevronRight className="size-4 transition-transform group-data-[state=open]:rotate-90" aria-hidden />
+            How this ran
+          </CollapsibleTrigger>
+          <CollapsibleContent className="mt-2 flex flex-col gap-2">
+            <p role="status" className="text-xs text-muted-foreground" data-testid="pg-summary">
+              {testOptions.summary(r.chunks?.length ?? 0, r.retrievalMs + (answered ? r.synthesisMs : 0), ranWith)}
+            </p>
+            <div className="rounded-md border p-3">
+              <SearchTrace result={r} settings={kb.retrieval} />
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
       </>
     );
   };
@@ -243,12 +259,48 @@ function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; ini
           ask(input);
         }}
       >
-        <FormField id="pg-question" label="Question">
-          <Input id="pg-question" value={input} onChange={(e) => setInput(e.target.value)} placeholder="e.g. how long does a refund take?" />
-        </FormField>
-        <LoadingButton type="submit" className="self-start" disabled={!input.trim()} isLoading={busy} loadingText="Running…" data-testid="pg-ask">
-          <Play className="size-4" /> Run
-        </LoadingButton>
+        <div className="flex flex-wrap items-center gap-2">
+          {canSave && (
+            <Select value={options.searchMode} onValueChange={(v) => form.setValue('searchMode', v as TestMode)}>
+              <SelectTrigger className="w-32 shrink-0" aria-label="Search mode" data-testid="pg-mode">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(MODE_WORDS) as TestMode[]).map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {MODE_WORDS[m]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <Input id="pg-question" aria-label="Question" className="min-w-48 flex-1" value={input} onChange={(e) => setInput(e.target.value)} placeholder="e.g. how long does a refund take?" />
+          <LoadingButton type="submit" disabled={!input.trim()} isLoading={busy} loadingText="Running…" data-testid="pg-ask">
+            <Play className="size-4" /> Run
+          </LoadingButton>
+        </div>
+        {canSave && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm" data-testid="pg-options">
+            <Label className="flex items-center gap-2 font-normal">
+              <Checkbox checked={options.rerank} onCheckedChange={(v) => form.setValue('rerank', v === true)} data-testid="pg-rerank" /> Re-rank results
+            </Label>
+            <Label className="flex items-center gap-2 font-normal">
+              <Checkbox checked={options.answer} onCheckedChange={(v) => form.setValue('answer', v === true)} data-testid="pg-answer-on" /> Write an answer
+            </Label>
+            <Label className="flex items-center gap-2 font-normal">
+              Chunks
+              <Input
+                type="number"
+                min={1}
+                max={MAX_CHUNKS}
+                className="w-16 tabular-nums"
+                value={Number.isNaN(form.watch('limit')) ? '' : form.watch('limit')}
+                onChange={(e) => form.setValue('limit', e.target.valueAsNumber)}
+                data-testid="pg-limit"
+              />
+            </Label>
+          </div>
+        )}
       </form>
 
       {changedLine && (
@@ -426,8 +478,8 @@ export function FloorFields({ form, saved }: { form: UseFormReturn<TestOptions>;
           name="threshold"
           id="pg-keyword-floor"
           label="Keyword floor"
-          hint={`${KEYWORD_FLOOR_HINT} A test can only raise it from the saved ${pct(saved.threshold)}.`}
-          error={typed.threshold < saved.threshold ? belowSaved(saved.threshold) : undefined}
+          hint={`${KEYWORD_FLOOR_HINT} ${saved.free ? `Saved: ${pct(saved.threshold)}.` : `A test can only raise it from the saved ${pct(saved.threshold)}.`}`}
+          error={!saved.free && typed.threshold < saved.threshold ? belowSaved(saved.threshold) : undefined}
         />
       </div>
       <div className="flex flex-col gap-1">
@@ -437,8 +489,8 @@ export function FloorFields({ form, saved }: { form: UseFormReturn<TestOptions>;
           name="meaningThreshold"
           id="pg-meaning-floor"
           label="Meaning floor"
-          hint={`How close in meaning a passage must be. A test can only raise it from the saved ${pct(saved.meaningThreshold)}.`}
-          error={typed.meaningThreshold < saved.meaningThreshold ? belowSaved(saved.meaningThreshold) : undefined}
+          hint={`How close in meaning a chunk must be. ${saved.free ? `Saved: ${pct(saved.meaningThreshold)}.` : `A test can only raise it from the saved ${pct(saved.meaningThreshold)}.`}`}
+          error={!saved.free && typed.meaningThreshold < saved.meaningThreshold ? belowSaved(saved.meaningThreshold) : undefined}
         />
       </div>
     </div>
@@ -594,12 +646,19 @@ export function AgentAnswer({ answer: a, onOpen }: { answer: AgentTestTurn; onOp
   );
 }
 
-/** The score that set a passage's place, with what it is: a rerank score of 10, or the passage's rank. */
-function Decided({ shown }: { shown: PassageScore }) {
+const TONE = {
+  strong: 'border-success/40 bg-success/10 text-success-text',
+  middling: 'border-warning/40 bg-warning/10 text-warning-text',
+  weak: 'border-destructive/40 bg-destructive/10 text-destructive-text',
+};
+
+/** How strong a match is, as a coloured share; what decided its place (rerank score or rank, and each lane's score) is its title. */
+function Relevance({ share, detail, testId = 'pg-piece-score' }: { share: number | null; detail?: string; testId?: string }) {
+  if (share === null) return null;
   return (
-    <span className="text-xs whitespace-nowrap text-muted-foreground" title={shown.detail || undefined} data-testid="pg-piece-score">
-      {shown.label} <span className="font-mono text-foreground tabular-nums">{shown.value}</span>
-    </span>
+    <Badge variant="outline" className={`font-mono tabular-nums ${TONE[relevanceTone(share)]}`} title={detail || undefined} data-testid={testId}>
+      {pct(share)}
+    </Badge>
   );
 }
 
@@ -608,15 +667,14 @@ function Decided({ shown }: { shown: PassageScore }) {
  * set the piece's place (`passageScore`), since the fused rank score is only for ordering; the link opens the document
  * at the passage.
  */
-function PiecesUsed({ result, sent }: { result: PlaygroundAnswer; sent: TestOptions }) {
+function PiecesUsed({ result, sent, tookMs }: { result: PlaygroundAnswer; sent: TestOptions; tookMs: number }) {
   const pieces = result.chunks ?? [];
   // The reply lists the same passages twice, in the same order: `passages` holds each one's page, number and scores.
   const found = (n: number) => result.passages?.[n];
-  const lanes = result.lanes?.ran.length ? ` · ${result.lanes.ran.join(' and ')}` : '';
   return (
     <Section
-      title={TRACE_WORDS.passagesHeading}
-      description={pieces.length ? `Best first${lanes}` : undefined}
+      title={pieces.length ? `${plural(pieces.length, 'chunk')} found` : TRACE_WORDS.passagesHeading}
+      description={pieces.length ? `Best first · ${ms(tookMs)}` : undefined}
       flush
     >
       {pieces.length === 0 ? (
@@ -635,7 +693,7 @@ function PiecesUsed({ result, sent }: { result: PlaygroundAnswer; sent: TestOpti
                 </Link>
               }
               description={<Quote text={c.text} source={c.sourceName} />}
-              trailing={<Decided shown={passageScore(found(n) ?? c, n + 1)} />}
+              trailing={<Relevance share={relevance(found(n) ?? c)} detail={[`${passageScore(found(n) ?? c, n + 1).label} ${passageScore(found(n) ?? c, n + 1).value}`, passageScore(found(n) ?? c, n + 1).detail].filter(Boolean).join(' · ')} />}
             />
           ))}
         </Rows>

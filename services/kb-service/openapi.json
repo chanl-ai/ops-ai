@@ -7239,6 +7239,16 @@
             ],
             "title": "Threshold"
           },
+          "trial": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Trial"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "verifiedOnly": {
             "default": false,
             "title": "Verifiedonly",
@@ -10725,6 +10735,91 @@
           "values"
         ],
         "title": "ToolSourceConfig",
+        "type": "object"
+      },
+      "Trial": {
+        "additionalProperties": false,
+        "description": "Settings one test query runs with in place of the base's saved ones. Nothing is saved, and only a person who may\nedit the base may send it: a trial can widen the search, which `Narrowed` never does.",
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "meaningThreshold": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meaningthreshold"
+          },
+          "rerank": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rerank"
+          },
+          "searchMode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "hybrid",
+                  "keyword",
+                  "meaning"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Searchmode"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold"
+          }
+        },
+        "title": "Trial",
         "type": "object"
       },
       "VerifyIn": {

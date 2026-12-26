@@ -654,7 +654,13 @@ def create_kb_app(
     async def query_knowledge_base(kb_id: str, body: QueryIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return ok(
             await service.query(
-                who, kb_id, body.question, asked=body, agent_limits=body.agent_limits, also=body.also_kb_ids or []
+                who,
+                kb_id,
+                body.question,
+                asked=body,
+                agent_limits=body.agent_limits,
+                also=body.also_kb_ids or [],
+                trial=body.trial,
             )
         )
 

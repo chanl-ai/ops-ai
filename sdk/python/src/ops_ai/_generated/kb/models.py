@@ -509,17 +509,6 @@ class PublicLink(TypedDict, closed=True):
     slug: str
 
 
-class QueryIn(TypedDict, closed=True):
-    agentLimits: NotRequired[bool]
-    alsoKbIds: NotRequired[list[str] | None]
-    collection: NotRequired[str | None]
-    filters: NotRequired[FilterGroup | None]
-    meaningThreshold: NotRequired[float | None]
-    question: str
-    threshold: NotRequired[float | None]
-    verifiedOnly: NotRequired[bool]
-
-
 class Question(TypedDict, closed=True):
     assignee: str | None
     cited: list[CitedDocument]
@@ -873,6 +862,15 @@ class ToolSourceConfig(TypedDict, closed=True):
     source: str | None
     title: str | None
     values: dict[str, JsonValue] | None
+
+
+class Trial(TypedDict, closed=True):
+    answer: NotRequired[bool | None]
+    limit: NotRequired[int | None]
+    meaningThreshold: NotRequired[float | None]
+    rerank: NotRequired[bool | None]
+    searchMode: NotRequired[Literal["hybrid", "keyword", "meaning"] | None]
+    threshold: NotRequired[float | None]
 
 
 class VerifyIn(TypedDict, closed=True):
@@ -1402,6 +1400,18 @@ class PlaygroundAnswer(TypedDict, closed=True):
     rewrite: NotRequired[RewriteOut | None]
     shape: str
     synthesisMs: int
+
+
+class QueryIn(TypedDict, closed=True):
+    agentLimits: NotRequired[bool]
+    alsoKbIds: NotRequired[list[str] | None]
+    collection: NotRequired[str | None]
+    filters: NotRequired[FilterGroup | None]
+    meaningThreshold: NotRequired[float | None]
+    question: str
+    threshold: NotRequired[float | None]
+    trial: NotRequired[Trial | None]
+    verifiedOnly: NotRequired[bool]
 
 
 class SearchOut(TypedDict, closed=True):
