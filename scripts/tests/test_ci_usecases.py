@@ -31,7 +31,7 @@ def test_over_the_cap_the_diffs_own_use_cases_still_run(tmp_path: Path) -> None:
     assert own == ["uc-950", "uc-951"]
     assert len(chosen) == ci_usecases.MAX_PICK
     assert {"uc-950", "uc-951"} <= set(chosen)
-    assert "left to the nightly" in why and "uc-9" in why
+    assert "20 left to the nightly" in why and "uc-9" in why
     assert ci_usecases.cap(known, own)[0] == chosen  # the same sample every run
 
 
