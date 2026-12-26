@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -226,11 +227,11 @@ SCANS_SOURCE = re.compile(
 TEST_FILES = ("packages/*/tests/**/test_*.py", "services/*/tests/**/test_*.py", "deploy/**/test_*.py")
 
 
-def staged_checks() -> list[tuple[re.Pattern[str], str]]:
-    """(paths that select it, command) of every check, read from the recipe `make checks STAGED=1` would run."""
+def staged_checks() -> dict[str, tuple[re.Pattern[str], str]]:
+    """Check name -> (paths that select it, command), of every check, from the recipe of `make checks STAGED=1`."""
     recipe = make("-n", "checks", "STAGED=1", "STAGED_FILES=none")
-    step = re.compile(r"grep -qE '([^']*)'; then echo \"== [\w-]+\"; \S+ \S+ bash -c '([^']*)'")
-    return [(re.compile(paths), command) for paths, command in step.findall(recipe)]
+    step = re.compile(r"grep -qE '([^']*)'; then echo \"== ([\w-]+)\"; \S+ \S+ bash -c '([^']*)'")
+    return {name: (re.compile(paths), command) for paths, name, command in step.findall(recipe)}
 
 
 def test_a_test_that_reads_other_members_source_runs_when_that_source_changes() -> None:
@@ -249,6 +250,35 @@ def test_a_test_that_reads_other_members_source_runs_when_that_source_changes() 
         scan
         for scan in scans
         for changed in elsewhere
-        if not any(scan in command and paths.search(changed) for paths, command in checks)
+        if not any(scan in command and paths.search(changed) for paths, command in checks.values())
     ]
     assert unrun == [], f"add to a check in make/checks.mk: {sorted(set(unrun))}"
+
+
+@pytest.mark.parametrize(
+    ("check", "changed"),
+    [
+        ("source-scans", "packages/ops_sources/src/ops_sources/x.py"),
+        ("source-scans", "services/runner-service/src/ops_runner/x.py"),
+        ("source-scans", "apps/console/src/lib/types/x.ts"),
+        ("source-scans", "sdk/python/src/ops_ai/_cli/x.py"),
+        ("source-scans", "sdk/typescript/src/generated/platform.ts"),
+        ("source-scans", "services/platform-service/openapi.json"),
+        ("source-scans", "docs/architecture/migration/api-changes.md"),
+        ("source-scans", ".importlinter"),
+        ("source-scans", "builtin-plugins/x/tools.py"),
+        ("source-scans", "plugins/x/tools.py"),
+        ("source-scans", "scripts/x.py"),
+        ("source-scans", "examples/x/run.py"),
+        ("source-scans", "services/tools-service/tests/test_connection_reasons_in_console.py"),
+        ("source-scans-listed", "packages/ops_sources/tests/test_x.py"),
+        ("source-scans-listed", "services/runner-service/tests/unit/test_x.py"),
+        ("source-scans-listed", "deploy/database/tests/test_x.py"),
+        ("source-scans-listed", "make/checks.mk"),
+        ("source-scans-listed", "scripts/tests/test_checks_list.py"),
+    ],
+)
+def test_a_change_to_what_a_scan_reads_selects_its_check(check: str, changed: str) -> None:
+    checks = staged_checks()
+    assert check in checks, f"no check named {check}"
+    assert checks[check][0].search(changed), f"{check} is not selected by {changed}"
