@@ -393,7 +393,8 @@ def test_a_subject_no_cited_passage_mentions_is_named_so_the_answer_is_declined(
     question = "What is the photo upload success rate for the clinic scheduling service?"
     assert names_absent(question, [claims]) == ["clinic scheduling"]
     assert names_absent("What is the photo upload success rate target for the claims intake redesign?", [claims]) == []
-    assert names_absent("Who owns the reads target of the meter data platform?", ["meter-data-service-levels"]) == []
+    owner = "Who owns the reads target of the meter data platform?"
+    assert names_absent(owner, ["Reads target | 98 percent"], ["meter-data-service-levels"]) == []
 
 
 def test_a_subject_is_still_absent_when_its_initials_are_only_ordinary_words_of_the_passage() -> None:
@@ -421,14 +422,17 @@ def test_a_subject_named_in_other_words_than_its_passage_is_not_absent() -> None
         ("Who leads the human resources team?", "Escalations HR leads the escalation process"),
         ("Who owns the customer relationship management platform?", "Tools The CRM is owned by sales operations"),
         ("What is the fleet service\u2019s van rule?", "Fleet service The fleet services vans are inspected"),
-        # A title that is a file name writes its words between hyphens.
-        (
-            "Who owns the time to recover the Credit decision engine target for the small business lending portal?",
-            "sb-lending-service-levels.xlsx Service levels Measure | Target | Owner Time to recover the Credit "
-            "decision engine | fifteen minutes | Marcus Bell",
-        ),
     ]
     assert [(q, names_absent(q, [passage])) for q, passage in cases] == [(q, []) for q, _ in cases]
+
+
+def test_a_hyphenated_word_names_a_subject_part_by_part_only_in_a_title() -> None:
+    """A title is often a file name, its words between hyphens; "real-time" in a passage is no mention of time."""
+    asked = "Who owns the time to recover the Credit decision engine target for the small business lending portal?"
+    row = "Service levels Measure | Target | Owner Time to recover the Credit decision engine | fifteen minutes"
+    assert names_absent(asked, [row], ["sb-lending-service-levels.xlsx"]) == []
+    alerts = "The desk sends real-time alerts on card payments."
+    assert names_absent("Who owns the time tracking system?", [alerts], ["card-alerts.pdf"]) == ["time tracking"]
 
 
 def test_a_tie_band_of_zero_orders_by_the_rerank_score_alone() -> None:

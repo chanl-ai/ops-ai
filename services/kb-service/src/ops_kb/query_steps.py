@@ -299,14 +299,15 @@ def named_subjects(question: str) -> list[list[str]]:
     return found
 
 
-def names_absent(question: str, cited: Sequence[str]) -> list[str]:
+def names_absent(question: str, cited: Sequence[str], titles: Sequence[str] = ()) -> list[str]:
     """The subjects the question names that none of the cited passages (title, section and text) mention: an answer
     drawn from passages about another subject must be declined, however confident it reads. A subject is absent only
     when none of its words appears and no passage writes it as an acronym of its initials: an extra modifier ("new
     billing portal") or a longer name ("customer support team") still shares a word with the passage that holds the
-    short form. Words match on their first five letters, so a plural or an ending does not hide a mention, and a
-    hyphenated word counts closed up and part by part: a title is often a file name ("sb-lending-levels.xlsx")."""
-    words = {w for text in cited for form in (text, _HYPHENS.sub(" ", text)) for w in _words(form)}
+    short form. Words match on their first five letters, so a plural or an ending does not hide a mention.
+    A hyphenated word counts closed up. In `titles`, the cited documents' own, it counts part by part too: a title is
+    often a file name ("sb-lending-levels.xlsx"), while "real-time" in a text does not name a time tracking system."""
+    words = {w for text in [*cited, *titles, *(_HYPHENS.sub(" ", t) for t in titles)] for w in _words(text)}
     held = {w[:5] for w in words}
 
     # Only a word the passage writes in capitals can be an abbreviation: "it" or "the" in running text is not one.

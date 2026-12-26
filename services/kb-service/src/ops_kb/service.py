@@ -3739,8 +3739,9 @@ class KnowledgeService:
         except QueryStepFailed as e:
             # The passages are listed below; they are not the answer, so the answer says none was written.
             return Written(ANSWER_WORDS.get(e.reason, ANSWER_NOT_WRITTEN), "chunks", 0, e.reason, False)
-        cited = [f"{p.title} {p.section} {p.text}" for n, p in enumerate(passages, 1) if n in cited_numbers(written)]
-        absent = names_absent(question, cited) if cited and rule["declineOtherSubjects"] else []
+        used = [p for n, p in enumerate(passages, 1) if n in cited_numbers(written)]
+        cited = [f"{p.title} {p.section} {p.text}" for p in used]
+        absent = names_absent(question, cited, [p.title for p in used]) if rule["declineOtherSubjects"] and used else []
         # A subject no cited passage mentions is declined whatever the base's withhold setting or message.
         held = (
             (rule["noAnswerMessage"] or NO_ANSWER)
