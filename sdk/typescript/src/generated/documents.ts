@@ -59,7 +59,8 @@ export interface paths {
         put?: never;
         /**
          * Create
-         * @description A document type and its version 1; the name is unique in the team.
+         * @description A document type and its version 1; the name is unique in the team. A person in a team that masks personal
+         *     data reads its templates' anchor words hidden, and may not save what a hidden anchor is shown as.
          */
         post: operations["document_types_create"];
         delete?: never;
@@ -78,7 +79,8 @@ export interface paths {
         /**
          * Get
          * @description The type with its versions and samples; a sample from a file the caller may not read is left out and
-         *     counted in hiddenSamples.
+         *     counted in hiddenSamples. A person in a team that masks personal data reads each sample's expected values
+         *     masked.
          */
         get: operations["document_types_get"];
         put?: never;
@@ -148,7 +150,9 @@ export interface paths {
         put?: never;
         /**
          * Add Sample
-         * @description A team file and the values it should read; Files keeps the file while the sample names it.
+         * @description A team file and the values it should read; Files keeps the file while the sample names it. A person in a
+         *     team that masks personal data reads the values back masked. 400 for an expected value that holds a mask
+         *     placeholder from such a person, or that is a placeholder alone from any person.
          */
         post: operations["document_types_add_sample"];
         delete?: never;
@@ -206,7 +210,8 @@ export interface paths {
         /**
          * Suggest Template
          * @description A layout template drafted from the team's finished reads of the type, and how it reads each; nothing is
-         *     saved until a builder posts it as a new version.
+         *     saved until a builder posts it as a new version. A person in a team that masks personal data gets the draft
+         *     with its anchor texts and compared values hidden (valuesHidden).
          */
         post: operations["document_types_suggest_template"];
         delete?: never;
@@ -225,7 +230,7 @@ export interface paths {
         /**
          * Get Test
          * @description The run and its results; a sample's result from a file the caller may not read is left out and counted in
-         *     hiddenSamples.
+         *     hiddenSamples. A person in a team that masks personal data reads the expected and read values masked.
          */
         get: operations["document_types_get_test"];
         put?: never;
@@ -247,7 +252,9 @@ export interface paths {
         put?: never;
         /**
          * Add Version
-         * @description The type's next version; earlier versions stay as they were.
+         * @description The type's next version; earlier versions stay as they were. A person in a team that masks personal data
+         *     reads its templates' anchor words hidden, and may not save what a hidden anchor is shown as: templates left
+         *     out of the body are kept as they are.
          */
         post: operations["document_types_add_version"];
         delete?: never;
@@ -263,7 +270,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Version */
+        /**
+         * Get Version
+         * @description One version. A person in a team that masks personal data reads its templates' anchor words hidden.
+         */
         get: operations["document_types_get_version"];
         put?: never;
         post?: never;
@@ -325,7 +335,8 @@ export interface paths {
         /**
          * Classify File
          * @description Which of the team's document types the file is, by the model over each type's name and description; typeId
-         *     null and needsReview when none fits or the model is less sure than the floor.
+         *     null and needsReview when none fits or the model is less sure than the floor. A person in a team that masks
+         *     personal data reads the reason masked.
          */
         post: operations["documents_classify_file"];
         delete?: never;
@@ -392,7 +403,8 @@ export interface paths {
          * @description Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the
          *     verdict worked out again. 409 when the extraction changed since `revision`, and 409 `required_fields_empty`
          *     (`details.fields` names the keys) while a required field has no value in a read no model reply answered, or in
-         *     any read when the team chose `every` in confirmNeedsRequired.
+         *     any read when the team chose `every` in confirmNeedsRequired. 400 for a person in a team that masks personal
+         *     data when a value under `paths` is hidden from them: someone who sees it confirms it.
          */
         post: operations["documents_confirm_fields"];
         delete?: never;
@@ -415,7 +427,10 @@ export interface paths {
          * @description Values a person typed over a read, saved at once and shown on the read as corrections naming who typed
          *     them; a value equal to the stored one is skipped, so a repeat adds no rows. `enteredBy` is taken only from a
          *     service token holding documents:edit (a workflow's Save typed values step); a person is always recorded as
-         *     themselves.
+         *     themselves. A value sent as the placeholder its stored value is shown as, to a team that masks personal data, is
+         *     left as stored, so a record can be sent back as read with one value changed; any other placeholder, or a save of
+         *     placeholders alone, answers 400. `checked` from a person who is shown a value of the record hidden, and types no
+         *     value over it, answers 400: nobody marks as checked a value they do not see.
          */
         post: operations["documents_correct_fields"];
         delete?: never;
@@ -500,7 +515,8 @@ export interface paths {
         /**
          * Compute Layout
          * @description The file's layout: pages, blocks in reading order with table cells, and words with confidence, boxes as
-         *     fractions of the page. Drawn from the file's reading, read on the first ask and kept.
+         *     fractions of the page. Drawn from the file's reading, read on the first ask and kept. A person in a team that
+         *     masks personal data reads the blocks, cells and words masked.
          */
         post: operations["documents_compute_layout"];
         delete?: never;
@@ -519,7 +535,7 @@ export interface paths {
         /**
          * Get Layout
          * @description The layout already read for the file, or one page of it; null until POST /v1/documents/layout reads it.
-         *     A file the team cannot see is 404.
+         *     A file the team cannot see is 404. A person in a team that masks personal data reads it masked.
          */
         get: operations["documents_get_layout"];
         put?: never;
@@ -585,7 +601,8 @@ export interface paths {
          * Ask Reading
          * @description The file's reading: every page's text in reading order, blocks with boxes, words with confidence, form
          *     fields and OCR quality. Answered at once when it is stored, or when the file is small (5 pages and 5 MB) with no
-         *     page to OCR; otherwise 202 with its status, and reading.finished or reading.failed when it ends.
+         *     page to OCR; otherwise 202 with its status, and reading.finished or reading.failed when it ends. A person in a
+         *     team that masks personal data reads the text, blocks, cells, words and form field values masked.
          */
         post: operations["documents_ask_reading"];
         delete?: never;
@@ -605,8 +622,8 @@ export interface paths {
          * Get Reading
          * @description The reading as it is now, with every page or the one asked for once done; status none when never asked
          *     for. A file the team cannot see is 404, whoever else holds its bytes. `pictureSensitivity` names the same
-         *     reading the POST asked for. A person in a team that masks personal data reads no page Markdown, and
-         *     `markdownWithheld` says why.
+         *     reading the POST asked for. A person in a team that masks personal data reads the text, blocks, cells, words
+         *     and form field values masked and no page Markdown, and `markdownWithheld` says why.
          */
         get: operations["documents_get_reading"];
         put?: never;
@@ -669,7 +686,8 @@ export interface paths {
         /**
          * Get Split
          * @description The split as it is now: its documents, each with its pages, confidence and the read shown for it. A person
-         *     who may not read the split's file is refused as Files refuses them (403 or 404).
+         *     who may not read the split's file is refused as Files refuses them (403 or 404). A person in a team that masks
+         *     personal data reads each document's quote masked, here and on the split's other routes.
          */
         get: operations["documents_get_split"];
         put?: never;
@@ -1511,6 +1529,8 @@ export interface components {
             templateMiss?: components["schemas"]["TemplateMiss"] | null;
             /** Text */
             text?: string | null;
+            /** Valueshidden */
+            valuesHidden?: boolean | null;
             /** Warnings */
             warnings?: string[] | null;
         };
@@ -2427,6 +2447,8 @@ export interface components {
             template: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
+            /** Valueshidden */
+            valuesHidden?: boolean | null;
         };
         /** TemplateView */
         TemplateView: {

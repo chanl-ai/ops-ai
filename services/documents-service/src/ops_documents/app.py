@@ -24,7 +24,7 @@ from fastapi.responses import JSONResponse
 
 from ops_access import can
 from ops_documents.agents_client import TypeUses
-from ops_documents.document_types import DocumentTypes
+from ops_documents.document_types import DocumentTypes, protected_by
 from ops_documents.errors import (
     CreateNotAllowedError,
     DocumentsError,
@@ -40,6 +40,14 @@ from ops_documents.errors import (
 )
 from ops_documents.extraction import Extractor
 from ops_documents.files import Who
+from ops_documents.masking import (
+    ANCHOR_HIDDEN,
+    NO_FIELDS,
+    anchor_hidden,
+    masked_layout,
+    masked_reading,
+    seen,
+)
 from ops_documents.models import (
     Classification,
     ClassifyIn,
@@ -368,9 +376,12 @@ def create_documents_app(
     @docs.post("/classifications", response_model=Envelope[Classification], dependencies=[service_scope("run")])
     async def classify_file(body: ClassifyIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Which of the team's document types the file is, by the model over each type's name and description; typeId
-        null and needsReview when none fits or the model is less sure than the floor."""
+        null and needsReview when none fits or the model is less sure than the floor. A person in a team that masks
+        personal data reads the reason masked."""
+        mask = await extractor.sees_masked(who)
         file = await extractor.files.readable(who, body.file_id)
-        return ok(await extractor.classify(who, file, ocr=body.ocr))
+        found = await extractor.classify(who, file, ocr=body.ocr)
+        return ok(seen("Classification", found, NO_FIELDS) if mask else found)
 
     @docs.post(
         "/readings",
@@ -383,11 +394,14 @@ def create_documents_app(
     async def ask_reading(body: ReadingIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The file's reading: every page's text in reading order, blocks with boxes, words with confidence, form
         fields and OCR quality. Answered at once when it is stored, or when the file is small (5 pages and 5 MB) with no
-        page to OCR; otherwise 202 with its status, and reading.finished or reading.failed when it ends."""
+        page to OCR; otherwise 202 with its status, and reading.finished or reading.failed when it ends. A person in a
+        team that masks personal data reads the text, blocks, cells, words and form field values masked."""
+        # Before the reading is asked for: the policy is platform-service's, and no row is held while it answers.
+        mask = await extractor.sees_masked(who)
         status, answer = await readings.ask(
             who, body.file_id, settings_of(body.ocr, body.language), pictures=body.picture_sensitivity
         )
-        return ok(answer, status)
+        return ok(masked_reading(answer) if mask else answer, status)
 
     @docs.get("/readings/{file_id}", response_model=Envelope[FileReading], dependencies=[service_scope("view")])
     async def get_reading(  # pyright: ignore[reportUnusedFunction]
@@ -404,15 +418,14 @@ def create_documents_app(
     ) -> JSONResponse:
         """The reading as it is now, with every page or the one asked for once done; status none when never asked
         for. A file the team cannot see is 404, whoever else holds its bytes. `pictureSensitivity` names the same
-        reading the POST asked for. A person in a team that masks personal data reads no page Markdown, and
-        `markdownWithheld` says why."""
+        reading the POST asked for. A person in a team that masks personal data reads the text, blocks, cells, words
+        and form field values masked and no page Markdown, and `markdownWithheld` says why."""
         # Before the first row, as the list of extractions asks: this route's transaction opens at its first row.
-        withhold = await extractor.sees_masked(who)
-        return ok(
-            await readings.get(
-                who, file_id, settings_of(ocr, language), withhold=withhold, page=page, pictures=picture_sensitivity
-            )
+        mask = await extractor.sees_masked(who)
+        answer = await readings.get(
+            who, file_id, settings_of(ocr, language), withhold=mask, page=page, pictures=picture_sensitivity
         )
+        return ok(masked_reading(answer, one_page=page is not None) if mask else answer)
 
     @docs.get(
         "/readings/{file_id}/pages/{number}/image",
@@ -453,9 +466,12 @@ def create_documents_app(
     @docs.post("/layout", response_model=Envelope[Layout], dependencies=[service_scope("run")])
     async def compute_layout(body: LayoutIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The file's layout: pages, blocks in reading order with table cells, and words with confidence, boxes as
-        fractions of the page. Drawn from the file's reading, read on the first ask and kept."""
+        fractions of the page. Drawn from the file's reading, read on the first ask and kept. A person in a team that
+        masks personal data reads the blocks, cells and words masked."""
+        mask = await extractor.sees_masked(who)
         file = await extractor.files.readable(who, body.file_id)
-        return ok(layout_of(await readings.of(who, file, settings_of(body.ocr))))
+        found = layout_of(await readings.of(who, file, settings_of(body.ocr)))
+        return ok(masked_layout(found) if mask else found)
 
     @docs.get("/layout/{file_id}", response_model=Envelope[Layout | None], dependencies=[service_scope("view")])
     async def get_layout(  # pyright: ignore[reportUnusedFunction]
@@ -466,11 +482,14 @@ def create_documents_app(
         ocr: bool = False,
     ) -> JSONResponse:
         """The layout already read for the file, or one page of it; null until POST /v1/documents/layout reads it.
-        A file the team cannot see is 404."""
+        A file the team cannot see is 404. A person in a team that masks personal data reads it masked."""
+        # Before the first row, as the reading asks: this route's transaction opens at its first row.
+        mask = await extractor.sees_masked(who)
         stored = await readings.stored(who, file_id, settings_of(ocr))
         if stored is None:
             return ok(None)
-        found = layout_of(stored)
+        # Masked whole, then cut to the page: a page reads the same alone as in the whole layout.
+        found = masked_layout(layout_of(stored)) if mask else layout_of(stored)
         return ok(_page_of(found, page) if page is not None else found)
 
     @docs.get("/extractions/{extraction_id}", response_model=Envelope[Extraction], dependencies=[service_scope("view")])
@@ -516,7 +535,10 @@ def create_documents_app(
         """Values a person typed over a read, saved at once and shown on the read as corrections naming who typed
         them; a value equal to the stored one is skipped, so a repeat adds no rows. `enteredBy` is taken only from a
         service token holding documents:edit (a workflow's Save typed values step); a person is always recorded as
-        themselves."""
+        themselves. A value sent as the placeholder its stored value is shown as, to a team that masks personal data, is
+        left as stored, so a record can be sent back as read with one value changed; any other placeholder, or a save of
+        placeholders alone, answers 400. `checked` from a person who is shown a value of the record hidden, and types no
+        value over it, answers 400: nobody marks as checked a value they do not see."""
         if body.entered_by is not None:
             if who.person is not None:
                 raise Forbidden("Only a service names who typed the values.", code="entered_by_service_only")
@@ -542,7 +564,8 @@ def create_documents_app(
         """Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the
         verdict worked out again. 409 when the extraction changed since `revision`, and 409 `required_fields_empty`
         (`details.fields` names the keys) while a required field has no value in a read no model reply answered, or in
-        any read when the team chose `every` in confirmNeedsRequired."""
+        any read when the team chose `every` in confirmNeedsRequired. 400 for a person in a team that masks personal
+        data when a value under `paths` is hidden from them: someone who sees it confirms it."""
         may_correct(who)
         changed = await extractor.confirm(who, extraction_id, body.paths, revision=body.revision, record=body.record)
         return ok(found(changed, "Extraction"))
@@ -609,13 +632,18 @@ def create_documents_app(
         """Splits a file into the documents it holds, each with a team document type and its pages; poll GET
         /v1/documents/splits/{id}. Each document found with a high or medium confidence is then read with its own type;
         a low one and pages that fit no type wait for a person. A file over 200 pages fails with the reason."""
-        return ok(await splits.ask(who, body.file_id, body.type_ids), 202)
+        mask = await extractor.sees_masked(who)
+        split = await splits.ask(who, body.file_id, body.type_ids)
+        return ok(seen("Split", split, NO_FIELDS) if mask else split, 202)
 
     @docs.get("/splits/{split_id}", response_model=Envelope[Split], dependencies=[service_scope("view")])
     async def get_split(split_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The split as it is now: its documents, each with its pages, confidence and the read shown for it. A person
-        who may not read the split's file is refused as Files refuses them (403 or 404)."""
-        return ok(found(await splits.get(who, split_id), "Split"))
+        who may not read the split's file is refused as Files refuses them (403 or 404). A person in a team that masks
+        personal data reads each document's quote masked, here and on the split's other routes."""
+        mask = await extractor.sees_masked(who)
+        split = found(await splits.get(who, split_id), "Split")
+        return ok(seen("Split", split, NO_FIELDS) if mask else split)
 
     @docs.put(
         "/splits/{split_id}/segments",
@@ -635,7 +663,9 @@ def create_documents_app(
         one finishes. People who can correct fields can fix the split (documents.edit)."""
         may_correct(who)
         asked = [s.model_dump(mode="json", by_alias=True) for s in body.segments]
-        return ok(found(await splits.move(who, split_id, body.revision, asked), "Split"))
+        mask = await extractor.sees_masked(who)
+        split = found(await splits.move(who, split_id, body.revision, asked), "Split")
+        return ok(seen("Split", split, NO_FIELDS) if mask else split)
 
     @docs.post(
         "/splits/{split_id}/segments/{segment_id}/read",
@@ -648,7 +678,9 @@ def create_documents_app(
         """Reads one document of the split with its type: a low-confidence one a person checked, or one whose read
         failed."""
         may_correct(who)
-        return ok(found(await splits.read_segment(who, split_id, segment_id), "Split document"), 202)
+        mask = await extractor.sees_masked(who)
+        split = found(await splits.read_segment(who, split_id, segment_id), "Split document")
+        return ok(seen("Split", split, NO_FIELDS) if mask else split, 202)
 
     @docs.post("/purge", response_model=Envelope[Purged], dependencies=[service_scope("delete", services_only=True)])
     async def purge(body: PurgeIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
@@ -677,9 +709,13 @@ def create_documents_app(
         "", name="create", status_code=201, response_model=Envelope[DocumentType], dependencies=[service_scope("edit")]
     )
     async def create_type(body: DocumentTypeIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """A document type and its version 1; the name is unique in the team."""
+        """A document type and its version 1; the name is unique in the team. A person in a team that masks personal
+        data reads its templates' anchor words hidden, and may not save what a hidden anchor is shown as."""
+        mask = await extractor.sees_masked(who)
         try:
             asked = body.model_dump(mode="json", by_alias=True, exclude={"sample_file_id"})
+            if mask and anchor_hidden(asked.get("templates")):
+                raise InvalidRequestError(ANCHOR_HIDDEN)
             # The type and its version 1 in one transaction, committed before a sample asks files-service.
             async with isolation.request_transaction():
                 made = await document_types.create(who, asked)
@@ -688,7 +724,7 @@ def create_documents_app(
         if body.sample_file_id:
             # A proposal saved from a read keeps the file it was read from as the type's first sample.
             await document_types.add_sample(who, str(made["id"]), {"fileId": body.sample_file_id, "expected": {}})
-        return ok(made, 201)
+        return ok(seen("DocumentType", made, protected_by(made)) if mask else made, 201)
 
     @types.get("", name="list", response_model=Envelope[DocumentTypeList], dependencies=[service_scope("view")])
     async def list_types(who: Caller, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
@@ -700,8 +736,11 @@ def create_documents_app(
     @types.get("/{type_id}", name="get", response_model=Envelope[DocumentType], dependencies=[service_scope("view")])
     async def get_type(type_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The type with its versions and samples; a sample from a file the caller may not read is left out and
-        counted in hiddenSamples."""
-        return ok(found(await document_types.shown(who, type_id), "Document type"))
+        counted in hiddenSamples. A person in a team that masks personal data reads each sample's expected values
+        masked."""
+        mask = await extractor.sees_masked(who)
+        shown = found(await document_types.shown(who, type_id), "Document type")
+        return ok(seen("DocumentType", shown, protected_by(shown)) if mask else shown)
 
     @types.delete(
         "/{type_id}", name="delete", status_code=204, response_class=Response, dependencies=[service_scope("edit")]
@@ -734,18 +773,30 @@ def create_documents_app(
         response_model=Envelope[DocumentTypeVersion],
         dependencies=[service_scope("edit")],
     )
-    async def add_version(type_id: str, body: DocumentTypeVersionIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """The type's next version; earlier versions stay as they were."""
-        made = await document_types.add_version(who, type_id, body.model_dump(mode="json", by_alias=True))
-        return ok(found(made, "Document type"), 201)
+    async def add_version(type_id: str, body: DocumentTypeVersionIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """The type's next version; earlier versions stay as they were. A person in a team that masks personal data
+        reads its templates' anchor words hidden, and may not save what a hidden anchor is shown as: templates left
+        out of the body are kept as they are."""
+        # The policy is asked before the transaction opens: no row waits on platform-service.
+        mask = await extractor.sees_masked(who)
+        asked = body.model_dump(mode="json", by_alias=True)
+        if mask and anchor_hidden(asked.get("templates")):
+            raise InvalidRequestError(ANCHOR_HIDDEN)
+        async with isolation.request_transaction():
+            made = found(await document_types.add_version(who, type_id, asked), "Document type")
+        return ok(seen("DocumentTypeVersion", made, NO_FIELDS) if mask else made, 201)
 
     @types.get(
         "/{type_id}/versions/{version}",
         response_model=Envelope[DocumentTypeVersion],
         dependencies=[service_scope("view")],
     )
-    async def get_version(type_id: str, version: int, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        return ok(found(await document_types.get_version(who, type_id, version), "Document type version"))
+    async def get_version(type_id: str, version: int, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """One version. A person in a team that masks personal data reads its templates' anchor words hidden."""
+        mask = await extractor.sees_masked(who)
+        async with isolation.request_transaction():
+            shown = found(await document_types.get_version(who, type_id, version), "Document type version")
+        return ok(seen("DocumentTypeVersion", shown, NO_FIELDS) if mask else shown)
 
     @types.post(
         "/{type_id}/templates/suggest",
@@ -754,8 +805,13 @@ def create_documents_app(
     )
     async def suggest_template(type_id: str, body: TemplateSuggestIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """A layout template drafted from the team's finished reads of the type, and how it reads each; nothing is
-        saved until a builder posts it as a new version."""
-        return ok(found(await document_types.suggest_template(who, type_id, body.extraction_ids), "Document type"))
+        saved until a builder posts it as a new version. A person in a team that masks personal data gets the draft
+        with its anchor texts and compared values hidden (valuesHidden)."""
+        mask = await extractor.sees_masked(who)
+        drafted = found(await document_types.suggest_template(who, type_id, body.extraction_ids), "Document type")
+        if mask:
+            drafted = {**seen("TemplateSuggestion", drafted, NO_FIELDS), "valuesHidden": True}
+        return ok(drafted)
 
     @types.get(
         "/{type_id}/template-offers",
@@ -794,9 +850,15 @@ def create_documents_app(
         "/{type_id}/samples", status_code=201, response_model=Envelope[Sample], dependencies=[service_scope("edit")]
     )
     async def add_sample(type_id: str, body: SampleIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """A team file and the values it should read; Files keeps the file while the sample names it."""
-        made = await document_types.add_sample(who, type_id, body.model_dump(mode="json", by_alias=True))
-        return ok(found(made, "Document type"), 201)
+        """A team file and the values it should read; Files keeps the file while the sample names it. A person in a
+        team that masks personal data reads the values back masked. 400 for an expected value that holds a mask
+        placeholder from such a person, or that is a placeholder alone from any person."""
+        mask = await extractor.sees_masked(who)
+        made = found(
+            await document_types.add_sample(who, type_id, body.model_dump(mode="json", by_alias=True), masked=mask),
+            "Document type",
+        )
+        return ok(made, 201)
 
     @types.delete(
         "/{type_id}/samples/{sample_id}", status_code=204, response_class=Response, dependencies=[service_scope("edit")]
@@ -823,13 +885,16 @@ def create_documents_app(
     )
     async def run_test(type_id: str, version: int, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Runs every sample (at most 20) through extraction with this version; poll the test for its results."""
-        return ok(found(await document_types.start_test(who, type_id, version), "Document type version"), 202)
+        mask = await extractor.sees_masked(who)
+        run = found(await document_types.start_test(who, type_id, version), "Document type version")
+        return ok(seen("TestRun", run, NO_FIELDS) if mask else run, 202)
 
     @types.get("/{type_id}/test-runs/{test_id}", response_model=Envelope[TestRun], dependencies=[service_scope("view")])
     async def get_test(type_id: str, test_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The run and its results; a sample's result from a file the caller may not read is left out and counted in
-        hiddenSamples."""
-        return ok(found(await document_types.get_test(who, type_id, test_id), "Test run"))
+        hiddenSamples. A person in a team that masks personal data reads the expected and read values masked."""
+        mask = await extractor.sees_masked(who)
+        return ok(found(await document_types.get_test(who, type_id, test_id, masked=mask), "Test run"))
 
     app.include_router(docs)
     app.include_router(types)

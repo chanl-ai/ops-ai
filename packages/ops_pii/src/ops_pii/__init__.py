@@ -304,10 +304,21 @@ def _shown_as_is(name: str, value: object) -> bool:
     return _is_account_record_id(name, value) or (_names_a_record_number(name) and _kept_id(value))
 
 
-def _names_an_id(name: str) -> bool:
+def names_an_id(name: str) -> bool:
     """Whether the field `name` ends in an identifier word (memberId, caller_id, orderRef)."""
     words = _words(name)
     return bool(words) and words[-1] in _ID_WORDS
+
+
+# The words that say a number under the name may be an account, card, tax or social security number.
+_KIND_WORDS = frozenset({*_KINDS, "ssn", "social"})
+
+
+def may_name_an_account(name: str) -> bool:
+    """Whether the field `name` holds a word for an account, card, tax or social security number, whatever its other
+    words are ("Account holder and number", "IBAN/BIC code"), and is not a record's own number ("Tax invoice
+    number"). Wider than `field_kind`, which says the whole value is one."""
+    return not _KIND_WORDS.isdisjoint(_words(name)) and not _names_a_record_number(name)
 
 
 def _keyed(m: re.Match[str]) -> str:
@@ -469,7 +480,7 @@ def _walk(
         return value
     if isinstance(value, str):
         return text(value)
-    if isinstance(value, int) and not isinstance(value, bool) and key and _names_an_id(key):
+    if isinstance(value, int) and not isinstance(value, bool) and key and names_an_id(key):
         # A JSON number is not text, but the text reader masks its digits: a memberId of 123456789 is an account number.
         read = text(str(value))
         return value if read == str(value) else read
@@ -517,9 +528,12 @@ def _scalar(value: Any) -> bool:
 
 
 def _reals(cell: Mapping[Any, Any]) -> set[str]:
-    """Every real value a document read's field holds: the value, the value read, and what each reader read."""
+    """Every real value a document read's field holds: the value, the value read, what each reader read, and each
+    value the page shows crossed out (`struck`), which was the field's value before."""
     sides = cell.get("reads")
     held = [cell.get(k) for k in _CELL_VALUES]
+    if isinstance(struck := cell.get("struck"), list):
+        held += cast("list[Any]", struck)
     if isinstance(sides, Mapping):
         side_map = cast("Mapping[Any, Any]", sides)
         held += [side_map.get(k) for k in _READ_SIDES]
@@ -606,8 +620,9 @@ def _whole(
     field's value under `value` (a document read's field: its value, the value read, its confidence and the page quote)
     has that value replaced, and a text in it that is the value itself (a quote of it alone); the value is never
     replaced as a part of a longer text, where it may be any number. The exceptions are the texts that are about this
-    field alone: its `reason` and `reads.doubts` lose any real value of `_INSIDE_MIN` characters or more that stands
-    alone in them, each reader's value in `reads` is replaced whole, and a group's `fields` and a list's `rows` are
+    field alone: its `reason`, `reads.doubts` and `citation.quote` lose any real value of `_INSIDE_MIN` characters or
+    more that stands alone in them, each value the page shows crossed out (`struck`) is replaced whole, each reader's
+    value in `reads` is replaced whole, and a group's `fields` and a list's `rows` are
     masked as an object under the field is."""
     if value is None or isinstance(value, bool) or value == "":
         return value
@@ -642,6 +657,14 @@ def _whole(
             out[k] = _read_sides(cast(Mapping[Any, Any], v), real, shown, text, hidden)
         elif k == "reason" and isinstance(v, str):
             out[k] = _inside(_walk(v, str(k), frozenset(), text, hidden), real, shown)
+        elif k == "struck" and isinstance(v, list):
+            out[k] = [shown if _scalar(one) else one for one in cast("list[Any]", v)]
+        elif k == "citation" and isinstance(v, Mapping):
+            # The quote is the line the value was read from, so the value stands in it among other words.
+            cited = cast("dict[Any, Any]", _walk(v, str(k), frozenset(), text, hidden))
+            if isinstance(cited.get("quote"), str):
+                cited["quote"] = _inside(cited["quote"], real, shown)
+            out[k] = _quoted(cited, real, shown)
         elif k == "fields" and isinstance(v, Mapping):
             out[k] = _whole(v, shown, key, text, hidden)
         elif k == "rows" and isinstance(v, list):

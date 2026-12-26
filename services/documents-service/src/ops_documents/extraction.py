@@ -40,6 +40,11 @@ from ops_documents.errors import (
 )
 from ops_documents.files import Files, Who
 from ops_documents.job_runner import Busy, JobRunner, busy, worker_name
+from ops_documents.masking import (
+    envelope,
+    protected,
+    seen,
+)
 from ops_documents.models import reading_words
 from ops_documents.pending import Pending
 from ops_documents.readings import (
@@ -64,8 +69,7 @@ from ops_extract.shapes import Box, Check, DocumentKind, FieldDefinition, Layout
 from ops_files_client import FileInfo
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_ingest.reading import Reading, ReadingError, read
-from ops_pii import holds_placeholder, mask
-from ops_pii import masked as mask_json
+from ops_pii import PLACEHOLDERS, holds_placeholder, mask
 from ops_service_kit import narrow
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.listing import ListParams
@@ -245,7 +249,9 @@ class TypeResolver(Protocol):
         """One of the team's document types' name, or None when the team has no such type."""
         ...
 
-    async def examples(self, tenant: str, team: str, type_id: str, keys: list[str]) -> list[Json]:
+    async def examples(
+        self, tenant: str, team: str, type_id: str, keys: list[str], version: list[FieldDefinition]
+    ) -> list[Json]:
         """The type's recent examples for the fields a read asks: field, printed line and value."""
         ...
 
@@ -531,6 +537,12 @@ TOO_MANY_TRIES_CODE = "too_many_tries"
 TOO_MANY_TRIES = f"stopped after {MAX_TRIES} tries"
 
 
+def reply_logged(code: str | None, *said: object) -> Json:
+    """What a log line keeps of a model's reply: its code and how long it was. Never a word of it, since a reply, a
+    refusal and what a schema says of a reply can each repeat the file."""
+    return {"code": code, "length": sum(len(str(words)) for words in said if words)}
+
+
 class UnfitReply(Exception):
     """A model's reply that still does not fit its schema after the one re-ask."""
 
@@ -814,8 +826,11 @@ def answer_of(row: ExtractionRow) -> Json:
     out: Json = {"id": row.id, "revision": row.revision, "fileId": row.file_id, "status": row.status}
     if row.status in ("done", "unreadable") and row.result is not None:
         out |= {"outcome": row.outcome, **row.result}
+        if isinstance(reason := out.get("reason"), dict) and reason.get("details"):
+            # The details of a reason are not part of the answer.
+            out["reason"] = {k: v for k, v in cast(Json, reason).items() if k != "details"}
     if row.status == "failed":
-        out["error"] = {"code": row.error_code, "message": row.error, **(row.result or {})}
+        out["error"] = {"code": row.error_code, "message": _error_words(row.error), **_error_extra(row)}
     if row.request.get("documentType"):
         out["documentType"] = row.request["documentType"]
     if row.request.get("classification"):
@@ -823,74 +838,148 @@ def answer_of(row: ExtractionRow) -> Json:
     return out
 
 
+# A failed read answers its fixed sentence and code, whatever form its row is in.
+_SAID = " It said: "
+SCHEMA_ERROR = "schema_error"
+
+
+def _error_words(stored: str | None) -> str | None:
+    """A failed read's fixed sentence, as a person reads it."""
+    return stored.split(_SAID, 1)[0] if stored else stored
+
+
+# What a failed read's stored result may add to its error: named here, so nothing else a row holds is ever copied.
+_ERROR_EXTRAS = ("details",)
+
+
+def _error_extra(row: ExtractionRow) -> Json:
+    """What a failed read's error carries beside its code and sentence (a rejected check's name); never the details of
+    a reply that did not fit, which quote the reply."""
+    extra = {k: v for k, v in (row.result or {}).items() if k in _ERROR_EXTRAS}
+    if row.error_code == SCHEMA_ERROR:
+        extra.pop("details", None)
+    return extra
+
+
 PLACEHOLDER_VALUE = "That value is how masked personal data is shown, not a value. Type the value itself."
 
 
-def _leaf(path: str) -> str:
-    """The name a value at `path` is masked by: the last name in it with list positions dropped (owners[0].ssn is ssn,
-    owners[0] is owners), so a cell is masked as the column it sits in."""
-    return path.rsplit(".", 1)[-1].split("[", 1)[0]
+def _a_person(who: Who) -> bool:
+    """Whether the caller is a person, not a service or an API key."""
+    return who.person is not None and who.person.kind == "person"
 
 
-def _named(path: str, value: JsonValue) -> JsonValue:
-    """`value` masked as the field `path` names it, in whatever shape it has: a text, a row's cells or a list."""
-    name = _leaf(path)
-    return cast(JsonValue, mask_json({name: value})[name])
+def no_placeholder(who: Who, masked: bool, value: JsonValue) -> None:
+    """A value typed by a reader of masked values holds no placeholder: what they read shows one where the value is,
+    and saving it back would replace the value. From any other person a value that is a placeholder and nothing else
+    is refused too, since the team may have shown it to them masked a moment ago; a text that holds one among other
+    words is what they meant. A service and an API key read real values, so what they send is saved as sent."""
+    if masked:
+        _refuse_placeholders(value)
+    elif _a_person(who):
+        _refuse_placeholders(value, alone=True)
 
 
-def _reads_named(path: str, reads: JsonValue) -> JsonValue:
-    """A field's `reads` (each reader's value, the judge's and the doubts) masked as the field `path` names it. ops_pii
-    masks reads that sit in the field's own object, so they are put in one and taken out again."""
-    name = _leaf(path)
-    return cast(JsonValue, mask_json({name: {"value": None, "reads": reads}})[name]["reads"])
+# Said to a person who reads masked values and names the fields to read in the request. It is no decision about access:
+# they may read the file, and with any saved document type. A read with no saved type answers such a reader its
+# envelope alone (`masking.envelope`), which is what keeps the values from them; this only stops a read being paid for
+# whose answer they would get empty.
+OWN_FIELDS_HIDDEN = (
+    "Your team hides personal data, so the values of fields you name yourself would be hidden from you. "
+    "Read the file with a saved document type."
+)
+# A change may only name what is in the answer its caller gets: said whatever field or record was named.
+NOTHING_TO_CHANGE = (
+    "This read shows you no fields, so there is nothing to change. Read the file with a saved document type."
+)
+# Confirming says "I checked this value": said of a value its caller is not shown, it would be said unseen.
+CONFIRM_HIDDEN = "Some of these values are hidden from you, so you can't confirm them. Someone who sees them can."
 
 
-def _record_seen(record: JsonValue) -> JsonValue:
-    if not isinstance(record, dict):
-        return record
-    return {k: cast(JsonValue, mask_json(v)) if k in ("fields", "values") else v for k, v in record.items()}
+def typed(request: Json) -> bool:
+    """Whether a read's fields are a saved document type's, or it is a detect read that found no sure kind and so has
+    no fields at all. Any other read's fields were worded by the request or the model."""
+    return bool(request.get("documentType") or request.get("detect"))
 
 
-def _correction_seen(correction: JsonValue) -> JsonValue:
-    if not isinstance(correction, dict):
-        return correction
-    path = str(correction.get("field") or "")
-    return {
-        **correction,
-        "original": _named(path, correction.get("original")),
-        "corrected": _named(path, correction.get("corrected")),
-    }
+def _as_seen(answer: Json, row: ExtractionRow | None) -> Json:
+    """`answer` as a person in a team that masks personal data reads it. What kind of read it is, is decided once,
+    from the request its `row` was made with. A read with a saved document type goes through `masking.seen`, its
+    fields judged by the definitions it was read with. A read with no saved type has no definition that says which
+    field is personal data, so it answers its envelope only (`masking.envelope`). A copy, since the answer's objects
+    are the stored result's, which a change saves."""
+    if row is None or not typed(row.request):
+        return envelope(answer)
+    return seen("Extraction", answer, protected([fields_of(row.request)]))
 
 
-def _as_seen(answer: Json) -> Json:
-    """`answer` as a person in a team that masks personal data reads it: the values of its fields and records, each
-    reader's value in `reads`, and each correction's original and corrected. Nothing else: `ops_pii.masked` masks every
-    string it walks, so the whole answer through it would turn the id, the status and correctedBy into placeholders.
-    A copy, since the answer's objects are the stored result's, which a change saves."""
-    out = dict(answer)
-    if isinstance(fields := answer.get("fields"), dict):
-        out["fields"] = cast(JsonValue, mask_json(fields))
-    if isinstance(records := answer.get("records"), list):
-        out["records"] = [_record_seen(r) for r in records]
-    if isinstance(reads := answer.get("reads"), dict):
-        out["reads"] = {path: _reads_named(path, r) for path, r in reads.items()}
-    if isinstance(corrections := answer.get("corrections"), list):
-        out["corrections"] = [_correction_seen(c) for c in corrections]
-    return out
-
-
-def _refuse_placeholders(value: JsonValue) -> None:
+def _refuse_placeholders(value: JsonValue, *, alone: bool = False) -> None:
     """A value a person types holds no mask placeholder: the masked view they read shows [SSN] where the number is,
-    and saving it back would replace the real value with the placeholder."""
+    and saving it back would replace the real value with the placeholder. With `alone`, only a text that is a
+    placeholder and nothing else is refused."""
     if isinstance(value, str):
-        if holds_placeholder(value):
+        if value.strip() in PLACEHOLDERS if alone else holds_placeholder(value):
             raise InvalidRequestError(PLACEHOLDER_VALUE)
     elif isinstance(value, list):
         for v in value:
-            _refuse_placeholders(v)
+            _refuse_placeholders(v, alone=alone)
     elif isinstance(value, dict):
         for v in value.values():
-            _refuse_placeholders(v)
+            _refuse_placeholders(v, alone=alone)
+
+
+def _fields_at(answer: Json, record: int | None) -> Json | None:
+    target: JsonValue = answer
+    if record is not None:
+        records = answer.get("records")
+        target = records[record] if isinstance(records, list) and record < len(records) else None
+    fields = target.get("fields") if isinstance(target, dict) else None
+    return fields if isinstance(fields, dict) else None
+
+
+def _stored_and_shown(row: ExtractionRow, record: int | None) -> tuple[Json, Json] | None:
+    """The fields of a read (or of one of its records) as stored and as a masking team reads them (`_as_seen`); None
+    when the read has no such record, which the change itself then refuses."""
+    stored = answer_of(row)
+    kept, shown = _fields_at(stored, record), _fields_at(_as_seen(stored, row), record)
+    return None if kept is None or shown is None else (kept, shown)
+
+
+def _hidden_from(row: ExtractionRow, record: int | None, *, lines: bool = False) -> frozenset[str]:
+    """The paths of the leaves and cells of a read (or of one of its records) whose value a reader of masked values
+    is not shown as stored, decided from the answer that reader gets; with `lines`, those whose quoted line is not
+    shown as stored as well. A record the read does not have hides nothing here; the change itself refuses it."""
+    seen = _stored_and_shown(row, record)
+    if seen is None:
+        return frozenset()
+    stored, shown = seen
+    read = dict(result.walked(shown))
+    return frozenset(
+        path for path, leaf in result.walked(stored) if _shown_of(leaf, lines) != _shown_of(read.get(path, {}), lines)
+    )
+
+
+def _shown_of(leaf: Json, lines: bool) -> tuple[JsonValue, JsonValue]:
+    """A leaf's value, and with `lines` the line quoted for it."""
+    return leaf.get("value"), json_object(leaf.get("citation")).get("quote") if lines else None
+
+
+def _under(path: str, parents: Sequence[str]) -> bool:
+    """Whether `path` is one of `parents` or a leaf or cell under one (a group's or a list's path)."""
+    return any(path == p or path.startswith((f"{p}.", f"{p}[")) for p in parents)
+
+
+def _untouched(fields: tuple[Json, Json] | None, path: str, value: JsonValue) -> bool:
+    """Whether `value`, sent for the leaf at `path`, is the placeholder that leaf's stored value is shown as, and not
+    the stored value itself: the masked view sent back unchanged."""
+    if fields is None or not isinstance(value, str) or not holds_placeholder(value):
+        return False
+    stored, shown = fields
+    try:
+        real, masked = _one_leaf(stored, path).get("value"), _one_leaf(shown, path).get("value")
+    except InvalidRequestError:
+        return False
+    return value == masked and value != real
 
 
 @dataclass
@@ -963,7 +1052,10 @@ class Extractor:
             who, file_id, body, idempotency_key=idempotency_key, inline=inline, segment=segment
         )
         # After the work, once nothing is open: the policy is read by platform-service, which no row waits on.
-        return status, await self._seen_by(who, answer)
+        if not await self.sees_masked(who):
+            return status, answer
+        # The kind of read is the stored request's, which a detected type or a held key decides, not this body.
+        return status, _as_seen(answer, await self._row_of(answer))
 
     async def _ask(
         self,
@@ -976,6 +1068,9 @@ class Extractor:
         segment: str | None = None,
     ) -> tuple[int, Json]:
         """`ask`'s answer as stored, whoever asked."""
+        if body.get("fields") and not body.get("documentTypeId") and await self.sees_masked(who):
+            # Asked first, with nothing open: a refused call reads nothing and writes no row.
+            raise InvalidRequestError(OWN_FIELDS_HIDDEN)
         # Checked first, so a refused call pays for no classification and writes no row.
         if _called_tier(body) == ACCURATE:
             await self._accurate_allowed(who)
@@ -1141,7 +1236,7 @@ class Extractor:
     async def _cut_off(self, extraction_id: str, cause: BaseException) -> None:
         """Settles a still-pending extraction as failed. Shielded, so a second cancel cannot leave it half settled,
         and a failure to settle is logged rather than raised over the cause."""
-        log.info("extraction cut off", extra={"extraction": extraction_id, "cause": f"{type(cause).__name__}: {cause}"})
+        log.info("extraction cut off", extra={"extraction": extraction_id, "cause": type(cause).__name__})
         code, error = _failure_of(cause)
 
         async def settle() -> None:
@@ -1247,9 +1342,18 @@ class Extractor:
         await self.store.finish(row.id, status="failed", at=self.clock(), error_code=WORKER_LOST, error=why)
         return await self._row(row.tenant_id, row.id)
 
-    async def _shown(self, who: Who, row: ExtractionRow) -> Json:
-        """The extraction's answer with its corrections, as `who` reads it; the caller has been through `_held`."""
-        corrections: JsonList = [
+    async def _shown(self, who: Who, row: ExtractionRow, *, masked: bool | None = None) -> Json:
+        """The extraction's answer with its corrections, as `who` reads it; the caller has been through `_held`.
+        `masked` is `sees_masked(who)` when the caller has asked it already, so one request asks the policy once."""
+        out = answer_of(row)
+        out["corrections"] = await self._corrections(row)
+        if masked is None:
+            masked = await self.sees_masked(who)
+        return _as_seen(out, row) if masked else out
+
+    async def _corrections(self, row: ExtractionRow) -> JsonList:
+        """The read's corrections as an answer carries them, in the order made."""
+        return [
             {
                 "field": k.field,
                 "action": k.action,
@@ -1262,9 +1366,6 @@ class Extractor:
             }
             for k in await self.store.corrections(row.id)
         ]
-        out = answer_of(row)
-        out["corrections"] = corrections
-        return await self._seen_by(who, out)
 
     async def for_file(self, who: Who, file_id: str, params: ListParams, *, masked: bool) -> ListPage:
         """One page of the team's extractions of a file it can see, newest first (the file page's Fields tab). `masked`
@@ -1272,7 +1373,7 @@ class Extractor:
         route's transaction is open."""
         await self.files.readable(who, file_id)
         rows, page = await self.store.for_file(who.team, file_id, params)
-        page["data"] = [_as_seen(a) if masked else a for a in map(answer_of, rows)]
+        page["data"] = [_as_seen(answer_of(r), r) if masked else answer_of(r) for r in rows]
         return page
 
     async def correct(
@@ -1289,10 +1390,11 @@ class Extractor:
         """A checker's value for one field of a done extraction, or for one leaf or cell under it (`path`). The answer
         then carries the corrected value, and the correction row keeps the original value and confidence, so a
         correction never erases what was extracted."""
+        masked = await self.sees_masked(who)
         leaf_path = path or key
         if rules.root(leaf_path) != key:
             raise InvalidRequestError(f"path {leaf_path} is not under the field {key}")
-        _refuse_placeholders(value)
+        no_placeholder(who, masked, value)
 
         def change(fields: Json, request: Json) -> list[Change]:
             original = _one_leaf(fields, leaf_path)
@@ -1301,7 +1403,9 @@ class Extractor:
             original.update(value=value, corrected=True, needsReview=False)
             return [(leaf_path, "set", before.get("value"), value, _confidence(before), before)]
 
-        return await self._change(who, extraction_id, change, record=record, revision=revision, value=value)
+        return await self._change(
+            who, extraction_id, change, record=record, revision=revision, value=value, masked=masked
+        )
 
     async def correct_many(
         self,
@@ -1314,24 +1418,48 @@ class Extractor:
         """Values a person typed over a read (path, record, value), saved per record through `_change`, so each record
         gets its correction rows, its checks worked out again and one extraction.corrected event. A value equal to the
         stored one is skipped, so a repeat adds no rows. `checked`: the person checked the whole read, so every other
-        leaf is kept as it is and marked confirmed, and nothing in it waits for a person."""
-        _refuse_placeholders([v for _, _, v in values])
+        leaf is kept as it is and marked confirmed, and nothing in it waits for a person. A person in a team that masks
+        personal data may send back the record as they read it with one value changed: a value that is the placeholder
+        its own stored value is shown as was not touched, so it is left out and the stored value stays
+        (`_without_untouched`). Any other placeholder such a person sends is refused, and so is a save that holds
+        nothing else."""
+        masked = await self.sees_masked(who)
+        sent = len(values)
+        if masked:
+            # Only a reader of masked values sends a placeholder back unmeant; anyone else typed what they sent.
+            values = await self._without_untouched(who, extraction_id, values)
+        no_placeholder(who, masked, [v for _, _, v in values])
+        if sent and not values and not checked:
+            raise InvalidRequestError(PLACEHOLDER_VALUE)
         by_record: dict[int | None, list[tuple[str, JsonValue]]] = {}
         for path, record, value in values:
             by_record.setdefault(record, []).append((path, value))
-        if checked and not by_record:
+        hidden: dict[int | None, frozenset[str]] = {}
+        if masked or (checked and not by_record):
             row = await self._held(who, extraction_id)
             if row is None:
                 return None
             records = (row.result or {}).get("records")
-            by_record = {i: [] for i in range(len(records))} if isinstance(records, list) else {None: []}
+            if checked and not by_record:
+                by_record = {i: [] for i in range(len(records))} if isinstance(records, list) else {None: []}
+            if masked and row.result is not None:
+                hidden = {record: _hidden_from(row, record) for record in by_record}
+            # Checked says every value of the record was looked at, so one hidden value refuses it, unless this call
+            # types over it. Before any record is changed, so a refused check leaves every record as kept.
+            if checked and any(
+                hidden.get(record, frozenset()) - {path for path, _ in sent} for record, sent in by_record.items()
+            ):
+                raise InvalidRequestError(CONFIRM_HIDDEN)
 
-        def change_of(typed: list[tuple[str, JsonValue]]) -> Callable[[Json, Json], list[Change]]:
+        def change_of(record: int | None, typed: list[tuple[str, JsonValue]]) -> Callable[[Json, Json], list[Change]]:
+            unseen = hidden.get(record, frozenset())
+
             def change(fields: Json, request: Json) -> list[Change]:
                 out: list[Change] = []
                 for path, value in typed:
                     leaf = _one_leaf(fields, path)
-                    if leaf.get("value") == value and leaf.get("corrected"):
+                    # A repeat of the stored typed value adds nothing, for a caller who is shown that value.
+                    if leaf.get("value") == value and leaf.get("corrected") and path not in unseen:
                         continue
                     before = dict(leaf)
                     leaf.pop("rejected", None)
@@ -1348,16 +1476,39 @@ class Extractor:
 
         shown: Json | None = None
         for record, typed in by_record.items():
-            shown = await self._change(who, extraction_id, change_of(typed), record=record, revision=None)
+            shown = await self._change(
+                who, extraction_id, change_of(record, typed), record=record, revision=None, masked=masked
+            )
             if shown is None:
                 return None
         return shown if shown is not None else await self.get(who, extraction_id)
+
+    async def _without_untouched(
+        self, who: Who, extraction_id: str, values: Sequence[tuple[str, int | None, JsonValue]]
+    ) -> Sequence[tuple[str, int | None, JsonValue]]:
+        """`values` without each one that is the placeholder its stored value is shown as (`_as_seen`): the masked
+        view sent back as read. The row is read only when a placeholder was sent, through `_held` as every correction
+        reads it; another team's extraction leaves the values as sent, and the change then answers as it always has."""
+        if not any(isinstance(v, str) and holds_placeholder(v) for _, _, v in values):
+            return values
+        row = await self._held(who, extraction_id)
+        if row is None or row.result is None:
+            return values
+        seen: dict[int | None, tuple[Json, Json] | None] = {}
+        kept: list[tuple[str, int | None, JsonValue]] = []
+        for path, record, value in values:
+            if record not in seen:
+                seen[record] = _stored_and_shown(row, record)
+            if not _untouched(seen[record], path, value):
+                kept.append((path, record, value))
+        return kept
 
     async def confirm(
         self, who: Who, extraction_id: str, paths: list[str], *, revision: int, record: int | None = None
     ) -> Json | None:
         """Leaves and cells a person checked and found right, kept as they are and marked confirmed; a group's or a
         list's path confirms everything under it."""
+        masked = await self.sees_masked(who)
 
         def change(fields: Json, request: Json) -> list[Change]:
             out: list[Change] = []
@@ -1376,7 +1527,10 @@ class Extractor:
             if self.required_policy is None
             else await self.required_policy.mode(who.tenant_id, who.team)
         )
-        return await self._change(who, extraction_id, change, record=record, revision=revision, required=mode)
+        return await self._change(
+            who, extraction_id, change, record=record, revision=revision, required=mode, masked=masked,
+            confirms=paths,
+        )  # fmt: skip
 
     async def add_row(
         self, who: Who, extraction_id: str, list_path: str, index: int, cells: Json, *, revision: int,
@@ -1384,7 +1538,8 @@ class Extractor:
     ) -> Json | None:  # fmt: skip
         """A row a reader missed, put at `index` of the list, each cell marked corrected; a column the list does not
         have is refused."""
-        _refuse_placeholders(cells)
+        masked = await self.sees_masked(who)
+        no_placeholder(who, masked, cells)
 
         def change(fields: Json, request: Json) -> list[Change]:
             listed = _a_list(fields, list_path)
@@ -1402,12 +1557,13 @@ class Extractor:
             rows.insert(index, {"quote": None, "page": None, "cells": given})
             return [(f"{list_path}[{index}]", "add_row", None, {c: cells.get(c) for c in columns}, 0.0, None)]
 
-        return await self._change(who, extraction_id, change, record=record, revision=revision)
+        return await self._change(who, extraction_id, change, record=record, revision=revision, masked=masked)
 
     async def remove_row(
         self, who: Who, extraction_id: str, list_path: str, index: int, *, revision: int, record: int | None = None
     ) -> Json | None:
         """A row that is not on the document, taken out of its list; the correction keeps the row as its original."""
+        masked = await self.sees_masked(who)
 
         def change(fields: Json, request: Json) -> list[Change]:
             rows = a_list(_a_list(fields, list_path)["rows"], list_path)
@@ -1418,7 +1574,7 @@ class Extractor:
             plain = {k: json_object(c).get("value") for k, c in cells.items()}
             return [(f"{list_path}[{index}]", "remove_row", plain, None, low, None)]
 
-        return await self._change(who, extraction_id, change, record=record, revision=revision)
+        return await self._change(who, extraction_id, change, record=record, revision=revision, masked=masked)
 
     async def _change(
         self,
@@ -1430,6 +1586,8 @@ class Extractor:
         revision: int | None,
         value: JsonValue = None,
         required: str | None = None,
+        masked: bool | None = None,
+        confirms: Sequence[str] = (),
     ) -> Json | None:
         """Every correction's one path: the team's done extraction (None for another team's, so it answers 404 before
         anything else is told, and a refusal from Files, as for a read, before it is changed), the change made to its
@@ -1442,6 +1600,15 @@ class Extractor:
         if row.status != "done" or row.result is None:
             raise StateError(f"{extraction_id} is {row.status}; only a done extraction is corrected")
         answer = row.result
+        shown = _as_seen(answer, row) if masked else answer
+        if "fields" not in shown and "records" not in shown:
+            # Said before the record is looked for.
+            raise InvalidRequestError(NOTHING_TO_CHANGE)
+        hidden = _hidden_from(row, record) if masked else frozenset[str]()
+        unread = _hidden_from(row, record, lines=True) if masked else hidden
+        if confirms and any(_under(path, confirms) for path in hidden):
+            # As above, from the answer the caller gets and before the record and its fields are looked at.
+            raise InvalidRequestError(CONFIRM_HIDDEN)
         many = "records" in answer
         if many != (record is not None):
             raise InvalidRequestError("record names the record to correct, for an extraction of several records only")
@@ -1463,7 +1630,7 @@ class Extractor:
         made = change(fields, row.request)
         if not made:
             # Nothing differs from what is stored (a repeat of the same typed values): no rows, no event.
-            return await self._shown(who, row)
+            return await self._shown(who, row, masked=masked)
         result.replained(fields, asked)
         outcome: str | None = None
         if many:
@@ -1498,11 +1665,14 @@ class Extractor:
                 outcome=outcome,
                 event=await self._corrected_event(who, row, answer, first[0], record),
                 # Only a value put into a whole field teaches the type: a cell or a row has no line of its own to learn.
-                example=self._example(who, row, top, before, value, record=record) if top and before else None,
+                # A field whose value or quoted line its reader is not shown teaches nothing.
+                example=self._example(who, row, top, before, value, record=record)
+                if top and before and top not in unread
+                else None,
             )
         except RevisionChangedError as e:
             raise StateError(str(e)) from e
-        return await self._shown(who, await self._row(who.tenant_id, extraction_id))
+        return await self._shown(who, await self._row(who.tenant_id, extraction_id), masked=masked)
 
     def _example(
         self, who: Who, row: ExtractionRow, key: str, original: Json, value: JsonValue, *, record: int | None
@@ -1545,7 +1715,7 @@ class Extractor:
             return []
         keys = [f["key"] for f in fields]
         type_id = str(an_object(doc_type, "documentType")["id"])
-        return await self.types.examples(row.tenant_id, row.team, type_id, keys)
+        return await self.types.examples(row.tenant_id, row.team, type_id, keys, fields_of(row.request))
 
     async def masks(self, who: Who) -> bool:
         """Whether the caller's team sees personal data masked."""
@@ -1555,10 +1725,7 @@ class Extractor:
         """Whether `who` reads this team's personal data masked: a person does when the team masks it. A service and an
         API key read real values (a service token builds a Who with no person), so a workflow step, the knowledge
         index and a review read are never handed placeholders, and nothing is masked twice."""
-        return who.person is not None and who.person.kind == "person" and await self.masks(who)
-
-    async def _seen_by(self, who: Who, answer: Json) -> Json:
-        return _as_seen(answer) if await self.sees_masked(who) else answer
+        return _a_person(who) and await self.masks(who)
 
     async def _corrected_event(
         self, who: Who, row: ExtractionRow, answer: Json, key: str, record: int | None
@@ -1635,7 +1802,7 @@ class Extractor:
         except (Busy, LeaseLost):
             raise  # the runner makes the job wait, or drops a job another worker holds
         except Exception as e:
-            log.warning("extraction failed", extra={"extraction": row.id, "error": str(e)})
+            log.warning("extraction failed", extra={"extraction": row.id, "error": type(e).__name__})
             code, words = _failure_of(e)
             await self.store.finish(row.id, status="failed", at=self.clock(), error_code=code, error=words)
 
@@ -1747,7 +1914,7 @@ class Extractor:
             except ModelCallError as e:
                 return await self._refused(row, e, usage, as_job=as_job)
             except UnfitReply as e:
-                return await self._fail(row, "schema_error", e.said, {"details": e.errors}, usage=usage)
+                return await self._unfit(row, e, usage)
             fields = [FIELD(f) for f in entries(proposal["fields"])]
             if not fields:
                 out: Json = {
@@ -1786,11 +1953,12 @@ class Extractor:
         except FloorUnreadError as e:
             return await self._fail(row, "floor_unread", str(e), usage=usage)
         except UnfitReply as e:
-            return await self._fail(row, "schema_error", e.said, {"details": e.errors}, usage=usage)
+            return await self._unfit(row, e, usage)
         except NoAnswer as e:
             return await self._unfinished(
-                row, e, fields, pages, many=many, usage=usage, tier=tier, limited=limited, who=who, filled=filled
-            )
+                row, e, fields, pages, many=many, usage=usage, tier=tier, limited=limited, who=who, filled=filled,
+                proposal=proposal,
+            )  # fmt: skip
         except ModelCallError as e:
             return await self._refused(row, e, usage, as_job=as_job)
         outcome, out = result.scored(
@@ -1922,7 +2090,7 @@ class Extractor:
 
     async def _unfinished(
         self, row: ExtractionRow, e: NoAnswer, fields: list[FieldDefinition], pages: Pages, *, many: bool,
-        usage: Usage, tier: Json, limited: Json, who: Who, filled: Json,
+        usage: Usage, tier: Json, limited: Json, who: Who, filled: Json, proposal: Json | None = None,
     ) -> ExtractionRow:  # fmt: skip
         """A read no model reply answered. Failed with the first ending's code when the team chose fail, and always for
         a read of several records, which has no record to draw. Otherwise it is done with outcome review: every field
@@ -1943,20 +2111,21 @@ class Extractor:
         # What the form filled stays on the read, so a person types only the fields the model could not answer.
         forms_map.merged(fields, out, filled)
         result.marked(out, set(), {})
-        said = e.last.refusal if e.last.code == DECLINED else None
+        if e.last.code == DECLINED:
+            log.info("extraction declined", extra={"extraction": row.id, **reply_logged(DECLINED, e.last.refusal)})
         out["reason"] = {
             "code": INCOMPLETE,
             "message": _unfinished_words(e, markdown.ocr_pages(tier.get("pages"))),
             "cause": e.last.code or "model_unavailable",
             "tries": e.tries,
-            # The model's own words for a declined reply, masked unless the team turned masking off; the same words
-            # reach nobody through an event.
-            "details": [mask(said) if await self.masks(who) else said] if said else None,
         }
         out["readingTier"] = tier
         out |= _ocr_warnings(tier)
         _recorded(out, usage)
         out |= limited
+        if proposal is not None:
+            # The fields were the model's proposal, so the read keeps it as a read that was answered does.
+            out["proposal"] = proposal
         async with isolation.request_transaction():
             await self.store.finish(row.id, status="done", outcome="review", result=out, at=self.clock())
             return await self._row(row.tenant_id, row.id)
@@ -2371,10 +2540,14 @@ class Extractor:
             raise wait from e
         # An answer the table has no words for says only that the model failed; its own text names the upstream.
         code, message = REFUSALS.get(e.code or "", ("model_unavailable", "The model could not answer. Try again."))
-        log.info("extraction refused", extra={"extraction": row.id, "code": e.code, "detail": str(e)})
-        if e.refusal:
-            message = f"{message} It said: {e.refusal}"
+        log.info("extraction refused", extra={"extraction": row.id, **reply_logged(e.code, e, e.refusal)})
         return await self._fail(row, code, message, usage=usage)
+
+    async def _unfit(self, row: ExtractionRow, e: UnfitReply, usage: Usage) -> ExtractionRow:
+        """A reply that still does not fit the fields asked for: failed with the code and the fixed sentence. What the
+        schema refused repeats what the file holds, so it is kept nowhere."""
+        log.info("extraction reply unfit", extra={"extraction": row.id, **reply_logged(SCHEMA_ERROR, *e.errors)})
+        return await self._fail(row, SCHEMA_ERROR, e.said, usage=usage)
 
     async def _fail(
         self, row: ExtractionRow, code: str, message: str, extra: Json | None = None, *, usage: Usage | None = None
@@ -2387,6 +2560,14 @@ class Extractor:
                 row.id, status="failed", at=self.clock(), error_code=code, error=message, result=extra, tokens=tokens
             )
             return await self._row(row.tenant_id, row.id)
+
+    async def _row_of(self, answer: Json) -> ExtractionRow | None:
+        """The row behind `answer`; none when the answer names no row, which is then shown as a read with no saved
+        type is."""
+        if not isinstance(eid := answer.get("id"), str):
+            return None
+        async with isolation.request_transaction():
+            return await self.store.get(eid)
 
     async def _row(self, tenant: str, extraction_id: str) -> ExtractionRow:
         found = await self.store.get(extraction_id)

@@ -21,6 +21,7 @@ from decimal import Decimal
 from typing import Any, Protocol, TypedDict, cast
 
 from ops_contracts.field_values import DATE_ORDERS, DEFAULT_DATE_ORDER, normalise
+from ops_documents import masking
 from ops_documents.errors import CreateNotAllowedError, DocumentTypeMissingError, InvalidRequestError, StateError
 from ops_documents.extraction import (
     ALIAS,
@@ -31,6 +32,7 @@ from ops_documents.extraction import (
     Extractor,
     ResolvedVersion,
     fields_of,
+    no_placeholder,
     request_of,
 )
 from ops_documents.files import Files, Who
@@ -56,7 +58,6 @@ from ops_extract import boxes, rules, shapes, templates
 from ops_extract.checks import fold
 from ops_extract.shapes import FieldDefinition, Template
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
-from ops_pii import masked as mask_json
 from ops_service_kit.http import Json, JsonList, JsonValue, PageJSON
 from ops_service_kit.listing import ListParams
 from ops_service_kit.logging import get_logger
@@ -209,6 +210,14 @@ def tier_column(body: Json) -> bool | None:
         return tier == "accurate"
     shown = body.get("pageImages")
     return None if shown is None else bool(shown)
+
+
+def protected_by(found: Json) -> masking.Protected:
+    """What the versions of the document type `found` protect, all of them: a sample and a test run belong to no one
+    version, so a field any version names as personal data is masked."""
+    return masking.protected(
+        [[FIELD(f) for f in entries(json_object(v).get("fields"))] for v in json_list(found.get("versions"))]
+    )
 
 
 def _version_view(v: VersionRow) -> Json:
@@ -637,16 +646,21 @@ class DocumentTypes:
 
     # ── samples ──
 
-    async def add_sample(self, who: Who, type_id: str, body: Json) -> Json | None:
+    async def add_sample(self, who: Who, type_id: str, body: Json, *, masked: bool = False) -> Json | None:
+        """A team file and the values it should read. `masked` is `sees_masked(who)`, asked by the route before this
+        reads its first row: an expected value is refused as a typed value of a read is (`no_placeholder`), before
+        anything is kept; the sample is answered masked, as the type's samples are."""
         self._may_write(who)
         file_id = str(body.get("fileId") or "")
         expected = body.get("expected")
+        no_placeholder(who, masked, expected)
         # Gate: the type and its latest version, in one transaction closed before files-service is asked.
         async with isolation.request_transaction():
             row = await self._own(who, type_id)
             if row is None:
                 return None
             latest = await self.store.version(type_id, row.latest_version)
+            versions = await self.store.versions(type_id) if masked else []
         assert latest is not None
         keys = {str(f["key"]) for f in latest.fields}
         records: JsonList = expected if latest.many and isinstance(expected, list) else [expected]
@@ -675,7 +689,9 @@ class DocumentTypes:
         )
         async with isolation.request_transaction():
             await self.store.add_sample(who.tenant_id, sample)
-        return _sample_view(sample)
+        made = _sample_view(sample)
+        hidden = protected_by({"versions": [_version_view(v) for v in versions]})
+        return masking.seen("Sample", made, hidden) if masked else made
 
     async def remove_sample(self, who: Who, type_id: str, sample_id: str) -> bool:
         self._may_write(who)
@@ -691,19 +707,28 @@ class DocumentTypes:
 
     # ── examples ──
 
-    async def examples(self, tenant: str, team: str, type_id: str, keys: list[str]) -> list[Json]:
-        """What a read of the type is given: the newest few per field it asks, within the two caps."""
-        found = await self.store.recent_examples(
-            team, type_id, keys, per_field=EXAMPLES_PER_FIELD, total=EXAMPLES_IN_ALL
-        )
+    async def examples(
+        self, tenant: str, team: str, type_id: str, keys: list[str], version: list[FieldDefinition]
+    ) -> list[Json]:
+        """What a read of the type is given: the newest few per field it asks, within the two caps. None when the
+        fields of its `version` name no personal data and another version's do."""
+        # Both reads in one transaction, closed before the model is asked.
+        async with isolation.request_transaction():
+            found = await self.store.recent_examples(
+                team, type_id, keys, per_field=EXAMPLES_PER_FIELD, total=EXAMPLES_IN_ALL
+            )
+            if found and not masking.protected([version]).names:
+                versions = await self.store.versions(type_id)
+                if protected_by({"versions": [_version_view(v) for v in versions]}).names:
+                    return []
         return [example_view(e) for e in found]
 
     async def list_examples(self, who: Who, type_id: str) -> tuple[list[Json], int] | None:
-        """The type's examples in the caller's team, newest first, each printed line masked as the team masks personal
-        data in what people see, and its corrected value too; the stored example, which reads are given, stays real.
-        An example from a read of a file `who` may not read (or whose read is gone with its file) is left out, as the
-        line and value are that file's, and counted: (examples, hidden). The rows are read in one transaction, closed
-        before Files is asked."""
+        """The type's examples in the caller's team, newest first. For a person in a team that masks personal data
+        (`sees_masked`), each printed line and corrected value is hidden, as they are the document's text; the stored
+        example, which reads are given, stays real. An example from a read of a file `who` may not read (or whose
+        read is gone with its file) is left out, as the line and value are that file's, and counted: (examples,
+        hidden). The rows are read in one transaction, closed before Files is asked."""
         async with isolation.request_transaction():
             if await self._own(who, type_id) is None:
                 return None
@@ -712,8 +737,8 @@ class DocumentTypes:
         hidden = await self.files.unreadable(who, files.values())
         kept = [e for e in found if e.extraction_id in files and files[e.extraction_id] not in hidden]
         rows = [example_view(e) for e in kept]
-        if await self.extractor.masks(who):
-            rows = [{**r, "line": masked(r["line"]), "value": masked(r["value"])} for r in rows]
+        if await self.extractor.sees_masked(who):
+            rows = [masking.seen("DocumentTypeExample", r, masking.NO_FIELDS) for r in rows]
         return rows, len(found) - len(kept)
 
     async def remove_example(self, who: Who, type_id: str, example_id: str) -> bool:
@@ -783,13 +808,16 @@ class DocumentTypes:
         await self._later(test)
         return _test_view(test)
 
-    async def get_test(self, who: Who, type_id: str, test_id: str) -> Json | None:
+    async def get_test(self, who: Who, type_id: str, test_id: str, *, masked: bool = False) -> Json | None:
         """The test run as `who` sees it: each sample's result from a file they may not read (its name and the values
         read from it) left out whole and counted in hiddenSamples. A sample's file is the sample's own, or, for a
         sample removed since the run, its extraction's; one whose file is unknown is hidden. The rows are read in one
         transaction, closed before Files is asked. The run's figures (`result.fields`, `result.accuracy`) are scored
         over the samples left in, so they never say how a hidden sample read. A failed run holds a code and its fixed
-        words, no text from a file or a reply, so they are shown to everyone who may see the run."""
+        words, no text from a file or a reply, so they are shown to everyone who may see the run. `masked` is
+        `sees_masked(who)`, asked by the route before this reads its first row: the expected and read values are then
+        masked, each field judged by its key or its label in any version of the type."""
+        hidden = masking.NO_FIELDS
         async with isolation.request_transaction():
             if await self._own(who, type_id) is None:
                 return None
@@ -800,19 +828,22 @@ class DocumentTypes:
             results = [an_object(r, "a sample's result") for r in a_list(listed, "a test's samples")]
             if not results:
                 return _test_view(found)
+            if masked:
+                # A sample belongs to no version: its values are judged by every version's fields.
+                hidden = protected_by({"versions": [_version_view(v) for v in await self.store.versions(type_id)]})
             of_sample = {s.id: s.file_id for s in await self.store.samples(type_id)}
             gone = [r.get("extractionId") for r in results if r.get("sampleId") not in of_sample]
             of_read = await self.extractor.store.files_of(who.team, [str(g) for g in gone if g])
         file_of = [of_sample.get(str(r.get("sampleId"))) or of_read.get(str(r.get("extractionId"))) for r in results]
         out = _test_view(found)
-        hidden = await self.files.unreadable(who, (f for f in file_of if f is not None))
-        rows = [r for r, f in zip(results, file_of, strict=True) if f is not None and f not in hidden]
+        unreadable = await self.files.unreadable(who, (f for f in file_of if f is not None))
+        rows = [r for r, f in zip(results, file_of, strict=True) if f is not None and f not in unreadable]
         stored = an_object(out["result"], "a test's result")
         per, accuracy = figures(an_object(stored.get("fields") or {}, "a test's fields"), rows)
         kept: list[JsonValue] = [*rows]
         out["result"] = {**stored, "samples": kept, "fields": cast(JsonValue, per), "accuracy": accuracy}
         out["hiddenSamples"] = len(results) - len(rows)
-        return out
+        return masking.seen("TestRun", out, hidden) if masked else out
 
     async def resume(self) -> int:
         pending = await self.store.pending_tests()
@@ -860,11 +891,10 @@ class DocumentTypes:
                 test_id, {"status": "done", "result": self._summary(fields, rows), "finished_at": self.clock()}
             )
         except Exception as e:
-            # The text stays in this log, cut to 300 characters; the row keeps the code (TEST_FAILURES), which is all a
-            # reply can show.
+            # The log keeps the error's type and the row its code (TEST_FAILURES): the error's own text can repeat the
+            # file, so it is kept nowhere.
             log.warning(
-                "document type test failed",
-                extra={"test": test_id, "code": TEST_FAILED, "error": f"{type(e).__name__}: {e}"[:300]},
+                "document type test failed", extra={"test": test_id, "code": TEST_FAILED, "error": type(e).__name__}
             )
             await self.store.set_test(test_id, {"status": "failed", "error": TEST_FAILED, "finished_at": self.clock()})
 
@@ -929,12 +959,6 @@ def figures(keys: Iterable[str], rows: Iterable[object]) -> tuple[dict[str, Fiel
     total = sum(p["matches"] + p["misses"] for p in per.values())
     hits = sum(p["matches"] for p in per.values())
     return per, round(hits / total, 4) if total else None
-
-
-def masked(value: JsonValue) -> JsonValue:
-    """`value` as the team masks personal data (`ops_pii.masked`): every string, and every value under a field named as
-    an SSN, account, card or tax id, a number included; the shape stays."""
-    return cast(JsonValue, mask_json(value))
 
 
 # A template is offered once this many checked reads share one layout, unless the type's

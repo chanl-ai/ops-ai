@@ -260,6 +260,9 @@ class Extraction(Out):
     text: str | None = None
     # A proposed read's fields in the document type's shape and a suggested name.
     proposal: dict[str, JsonValue] | None = None
+    # True on a read with no saved document type when the caller reads masked values: the answer then holds only which
+    # read it is, how it ended and the pages it read; no fields, proposal, count, outcome or summary.
+    values_hidden: bool | None = None
     # The pages read when a limit applied, and whether the token ceiling left pages unread; `pages_read` names them
     # when the request named `pages`.
     read_pages: int | None = None
@@ -428,6 +431,8 @@ class TemplateSuggestion(Out):
     # A layout template as a version holds it (anchors, zones), and per source read what it matched and missed.
     template: dict[str, JsonValue]
     checks: list[dict[str, JsonValue]]
+    # True when the caller reads masked values: anchor texts and compared values are hidden, the structure kept.
+    values_hidden: bool | None = None
 
 
 class TemplateOffer(Out):
@@ -773,7 +778,7 @@ class FileReading(Out):
     # until an extraction has read the file.
     reading_tier: ReadingTierUsed | None = None
     # Why the pages carry no `markdown` for a person in a team that masks personal data; absent otherwise. It speaks of
-    # the Markdown only: each page's `text`, blocks and words are served as read.
+    # the Markdown only: each page's `text`, blocks, words and form field values are served masked (masking.py).
     markdown_withheld: str | None = None
     # The PDF a Word file or deck was drawn into for the document view (a files-service file of the team); None when
     # it is not drawn: another format, the converter off, or the drawing failed.

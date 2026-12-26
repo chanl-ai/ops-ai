@@ -2047,6 +2047,17 @@
             ],
             "title": "Text"
           },
+          "valuesHidden": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valueshidden"
+          },
           "warnings": {
             "anyOf": [
               {
@@ -4689,6 +4700,17 @@
             },
             "title": "Template",
             "type": "object"
+          },
+          "valuesHidden": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valueshidden"
           }
         },
         "required": [
@@ -5572,7 +5594,7 @@
         "x-ops-public": "sdk"
       },
       "post": {
-        "description": "A document type and its version 1; the name is unique in the team.",
+        "description": "A document type and its version 1; the name is unique in the team. A person in a team that masks personal\ndata reads its templates' anchor words hidden, and may not save what a hidden anchor is shown as.",
         "operationId": "document_types_create",
         "parameters": [
           {
@@ -5940,7 +5962,7 @@
         "x-ops-public": "sdk"
       },
       "get": {
-        "description": "The type with its versions and samples; a sample from a file the caller may not read is left out and\ncounted in hiddenSamples.",
+        "description": "The type with its versions and samples; a sample from a file the caller may not read is left out and\ncounted in hiddenSamples. A person in a team that masks personal data reads each sample's expected values\nmasked.",
         "operationId": "document_types_get",
         "parameters": [
           {
@@ -6506,7 +6528,7 @@
     },
     "/v1/document-types/{type_id}/samples": {
       "post": {
-        "description": "A team file and the values it should read; Files keeps the file while the sample names it.",
+        "description": "A team file and the values it should read; Files keeps the file while the sample names it. A person in a\nteam that masks personal data reads the values back masked. 400 for an expected value that holds a mask\nplaceholder from such a person, or that is a placeholder alone from any person.",
         "operationId": "document_types_add_sample",
         "parameters": [
           {
@@ -7081,7 +7103,7 @@
     },
     "/v1/document-types/{type_id}/templates/suggest": {
       "post": {
-        "description": "A layout template drafted from the team's finished reads of the type, and how it reads each; nothing is\nsaved until a builder posts it as a new version.",
+        "description": "A layout template drafted from the team's finished reads of the type, and how it reads each; nothing is\nsaved until a builder posts it as a new version. A person in a team that masks personal data gets the draft\nwith its anchor texts and compared values hidden (valuesHidden).",
         "operationId": "document_types_suggest_template",
         "parameters": [
           {
@@ -7279,7 +7301,7 @@
     },
     "/v1/document-types/{type_id}/test-runs/{test_id}": {
       "get": {
-        "description": "The run and its results; a sample's result from a file the caller may not read is left out and counted in\nhiddenSamples.",
+        "description": "The run and its results; a sample's result from a file the caller may not read is left out and counted in\nhiddenSamples. A person in a team that masks personal data reads the expected and read values masked.",
         "operationId": "document_types_get_test",
         "parameters": [
           {
@@ -7476,7 +7498,7 @@
     },
     "/v1/document-types/{type_id}/versions": {
       "post": {
-        "description": "The type's next version; earlier versions stay as they were.",
+        "description": "The type's next version; earlier versions stay as they were. A person in a team that masks personal data\nreads its templates' anchor words hidden, and may not save what a hidden anchor is shown as: templates left\nout of the body are kept as they are.",
         "operationId": "document_types_add_version",
         "parameters": [
           {
@@ -7674,6 +7696,7 @@
     },
     "/v1/document-types/{type_id}/versions/{version}": {
       "get": {
+        "description": "One version. A person in a team that masks personal data reads its templates' anchor words hidden.",
         "operationId": "document_types_get_version",
         "parameters": [
           {
@@ -8264,7 +8287,7 @@
     },
     "/v1/documents/classifications": {
       "post": {
-        "description": "Which of the team's document types the file is, by the model over each type's name and description; typeId\nnull and needsReview when none fits or the model is less sure than the floor.",
+        "description": "Which of the team's document types the file is, by the model over each type's name and description; typeId\nnull and needsReview when none fits or the model is less sure than the floor. A person in a team that masks\npersonal data reads the reason masked.",
         "operationId": "documents_classify_file",
         "parameters": [
           {
@@ -9139,7 +9162,7 @@
     },
     "/v1/documents/extractions/{extraction_id}/confirm": {
       "post": {
-        "description": "Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the\nverdict worked out again. 409 when the extraction changed since `revision`, and 409 `required_fields_empty`\n(`details.fields` names the keys) while a required field has no value in a read no model reply answered, or in\nany read when the team chose `every` in confirmNeedsRequired.",
+        "description": "Leaves a person checked and found right: each kept as it is, marked confirmed, and the checks and the\nverdict worked out again. 409 when the extraction changed since `revision`, and 409 `required_fields_empty`\n(`details.fields` names the keys) while a required field has no value in a read no model reply answered, or in\nany read when the team chose `every` in confirmNeedsRequired. 400 for a person in a team that masks personal\ndata when a value under `paths` is hidden from them: someone who sees it confirms it.",
         "operationId": "documents_confirm_fields",
         "parameters": [
           {
@@ -9337,7 +9360,7 @@
     },
     "/v1/documents/extractions/{extraction_id}/corrections": {
       "post": {
-        "description": "Values a person typed over a read, saved at once and shown on the read as corrections naming who typed\nthem; a value equal to the stored one is skipped, so a repeat adds no rows. `enteredBy` is taken only from a\nservice token holding documents:edit (a workflow's Save typed values step); a person is always recorded as\nthemselves.",
+        "description": "Values a person typed over a read, saved at once and shown on the read as corrections naming who typed\nthem; a value equal to the stored one is skipped, so a repeat adds no rows. `enteredBy` is taken only from a\nservice token holding documents:edit (a workflow's Save typed values step); a person is always recorded as\nthemselves. A value sent as the placeholder its stored value is shown as, to a team that masks personal data, is\nleft as stored, so a record can be sent back as read with one value changed; any other placeholder, or a save of\nplaceholders alone, answers 400. `checked` from a person who is shown a value of the record hidden, and types no\nvalue over it, answers 400: nobody marks as checked a value they do not see.",
         "operationId": "documents_correct_fields",
         "parameters": [
           {
@@ -10138,7 +10161,7 @@
     },
     "/v1/documents/layout": {
       "post": {
-        "description": "The file's layout: pages, blocks in reading order with table cells, and words with confidence, boxes as\nfractions of the page. Drawn from the file's reading, read on the first ask and kept.",
+        "description": "The file's layout: pages, blocks in reading order with table cells, and words with confidence, boxes as\nfractions of the page. Drawn from the file's reading, read on the first ask and kept. A person in a team that\nmasks personal data reads the blocks, cells and words masked.",
         "operationId": "documents_compute_layout",
         "parameters": [
           {
@@ -10327,7 +10350,7 @@
     },
     "/v1/documents/layout/{file_id}": {
       "get": {
-        "description": "The layout already read for the file, or one page of it; null until POST /v1/documents/layout reads it.\nA file the team cannot see is 404.",
+        "description": "The layout already read for the file, or one page of it; null until POST /v1/documents/layout reads it.\nA file the team cannot see is 404. A person in a team that masks personal data reads it masked.",
         "operationId": "documents_get_layout",
         "parameters": [
           {
@@ -10910,7 +10933,7 @@
     },
     "/v1/documents/readings": {
       "post": {
-        "description": "The file's reading: every page's text in reading order, blocks with boxes, words with confidence, form\nfields and OCR quality. Answered at once when it is stored, or when the file is small (5 pages and 5 MB) with no\npage to OCR; otherwise 202 with its status, and reading.finished or reading.failed when it ends.",
+        "description": "The file's reading: every page's text in reading order, blocks with boxes, words with confidence, form\nfields and OCR quality. Answered at once when it is stored, or when the file is small (5 pages and 5 MB) with no\npage to OCR; otherwise 202 with its status, and reading.finished or reading.failed when it ends. A person in a\nteam that masks personal data reads the text, blocks, cells, words and form field values masked.",
         "operationId": "documents_ask_reading",
         "parameters": [
           {
@@ -11109,7 +11132,7 @@
     },
     "/v1/documents/readings/{file_id}": {
       "get": {
-        "description": "The reading as it is now, with every page or the one asked for once done; status none when never asked\nfor. A file the team cannot see is 404, whoever else holds its bytes. `pictureSensitivity` names the same\nreading the POST asked for. A person in a team that masks personal data reads no page Markdown, and\n`markdownWithheld` says why.",
+        "description": "The reading as it is now, with every page or the one asked for once done; status none when never asked\nfor. A file the team cannot see is 404, whoever else holds its bytes. `pictureSensitivity` names the same\nreading the POST asked for. A person in a team that masks personal data reads the text, blocks, cells, words\nand form field values masked and no page Markdown, and `markdownWithheld` says why.",
         "operationId": "documents_get_reading",
         "parameters": [
           {
@@ -11760,7 +11783,7 @@
     },
     "/v1/documents/splits/{split_id}": {
       "get": {
-        "description": "The split as it is now: its documents, each with its pages, confidence and the read shown for it. A person\nwho may not read the split's file is refused as Files refuses them (403 or 404).",
+        "description": "The split as it is now: its documents, each with its pages, confidence and the read shown for it. A person\nwho may not read the split's file is refused as Files refuses them (403 or 404). A person in a team that masks\npersonal data reads each document's quote masked, here and on the split's other routes.",
         "operationId": "documents_get_split",
         "parameters": [
           {

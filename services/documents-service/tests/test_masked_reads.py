@@ -7,6 +7,9 @@ original and corrected value shown as typed (a cell by the name of its column, a
 masking changing an id, a status, a revision or who corrected and when; a masked placeholder saved back as a value; a
 policy that cannot be read showing real values; a service or an API key masked when it reads the same routes.
 
+The reads are of a document type the team saved, whose field names say which value is personal data; what such a
+person is answered of a read with no saved type is test_masked_answers.py's.
+
 All of them go through the extraction and reading routes with models-service faked at its edge, as
 test_vision_reader.py fakes it, and the team's policy faked as test_type_examples.py fakes it. The scan tests run the
 real Tesseract: a machine without it skips them, and CI, which installs it, fails instead.
@@ -25,7 +28,7 @@ from ops_identity import ServiceUnreachable, dev_service_signer
 from ops_identity.testing import service_token
 
 from .conftest import OPS, Make, Service
-from .test_structured_extraction import leaf, read, row
+from .test_structured_extraction import leaf, read, row, typed
 from .test_vision_reader import PDF, Allow, Models, need, scan_pdf, service
 
 
@@ -100,10 +103,11 @@ def personal_data_service(make: Make) -> Service:
 
 
 async def seeded(s: Service, c: httpx.AsyncClient) -> tuple[str, str]:
-    """The file and its extraction, read and then corrected (the account number) while the team shows real values."""
+    """The file and its extraction, read by a document type the team saved with FIELDS and then corrected (the account
+    number) while the team shows real values."""
     s.extractor.masking = Masking(False)
     fid = await s.stored(RETURN.encode(), name="return.txt")
-    done = await read(c, fid, fields=FIELDS)
+    done = await read(c, fid, documentTypeId=await typed(c, FIELDS))
     assert done["status"] == "done", done
     fixed = await c.patch(
         f"/v1/documents/extractions/{done['id']}/fields/account_number", json={"value": ACCOUNT_FIXED}, headers=OPS
@@ -155,7 +159,7 @@ async def test_the_files_panel_list_shows_a_team_that_masks_no_real_value_on_any
     s = personal_data_service(make)
     async with s.client as c:
         fid, _ = await seeded(s, c)
-        await read(c, fid, fields=FIELDS)
+        await read(c, fid, documentTypeId="invoice")
         s.extractor.masking = Masking(False)
         shown = await c.get("/v1/documents/extractions", params={"fileId": fid}, headers=OPS)
         s.extractor.masking = Masking(True)
@@ -212,7 +216,9 @@ async def test_every_answer_a_person_in_a_masking_team_gets_masks_a_cell_a_new_r
         answers: dict[str, httpx.Response] = {}
         changes = [
             ("PATCH a cell", "PATCH", f"{base}/fields/owners", {"path": "owners[0].ssn", "value": CELL_FIXED}),
-            ("confirm", "POST", f"{base}/confirm", {"paths": ["payer_ssn"]}),
+            # Of a value this person is shown (a hidden one is refused, test_masked_answers.py): the answer is still the
+            # whole read, with every masked field in it.
+            ("confirm", "POST", f"{base}/confirm", {"paths": ["owners[0].name"]}),
             ("rows add", "POST", f"{base}/rows", {"list": "owners", "index": 1, "cells": {"ssn": CELL_ADDED}}),
             ("rows remove", "POST", f"{base}/rows/remove", {"list": "owners", "index": 1}),
         ]
@@ -220,7 +226,7 @@ async def test_every_answer_a_person_in_a_masking_team_gets_masks_a_cell_a_new_r
             answers[name] = await c.request(verb, url, json={**body, "revision": rev}, headers=OPS)
             if answers[name].status_code == 200:
                 rev = answers[name].json()["data"]["revision"]
-        again = {"fileId": fid, "fields": FIELDS}
+        again = {"fileId": fid, "documentTypeId": "invoice"}
         once = {**OPS, "Idempotency-Key": "return-1"}
         answers["POST"] = await c.post("/v1/documents/extractions", json=again, headers=once)
         answers["POST replay"] = await c.post("/v1/documents/extractions", json=again, headers=once)
