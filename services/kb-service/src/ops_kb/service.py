@@ -1868,7 +1868,7 @@ class KnowledgeService:
         alone: bool = False,
     ) -> str:
         """The id of the run queued for the source: a new one with its job, or the one of this kind already waiting.
-        `alone` is as for the store's `queue_run`; a run it refuses is a Conflict."""
+        `alone` is as for the store's `queue_run`."""
         counts = {} if total is None else {"total": total, "checked": 0, "rebuilt": 0}
         run: RunWrite = {
             "tenant_id": who.tenant_id,
@@ -1883,10 +1883,7 @@ class KnowledgeService:
             "log": [],
             "started_by": who.email,
         }
-        try:
-            run_id = await self.store.queue_run(run, kind=kind, options=options or {}, jobs=self.jobs, alone=alone)
-        except TeamBusy as e:
-            raise Conflict(f"{s.name} waits for the team's rebuild in progress to end.", code="team_rebuilding") from e
+        run_id = await self.store.queue_run(run, kind=kind, options=options or {}, jobs=self.jobs, alone=alone)
         self._claim_now()
         return run_id
 
@@ -4137,7 +4134,7 @@ class KnowledgeService:
         its config whole from the row it read and would erase a mark written beside it, so a source a run holds waits
         for the next pass. None when no run started: no item split under other steps keeps a file to rebuild from (one
         fetched before fetched content was kept is rebuilt at its next sync, so a run for it would end the same and
-        start again), or a run holds the source."""
+        start again), a run holds the source, or another server's pass has just queued a rebuild of the team."""
         tenant, source_id = who.tenant_id, str(s.id)
         lease = await self.take_lease(tenant, source_id)
         if lease is None:
@@ -4165,7 +4162,10 @@ class KnowledgeService:
         items = await self.store.items(tenant, source_ids=[source_id])
         if not any(i.file_id for i in self.stale_items(s, items, reread=False)):
             return None
-        return await self.start_rebuild(who, s, reread=False, alone=True)
+        try:
+            return await self.start_rebuild(who, s, reread=False, alone=True)
+        except TeamBusy:
+            return None
 
     async def estimate_ai_steps(self, who: Who, source_id: str) -> AiEstimateView:
         """The chosen AI steps' calls and tokens, from a preview split of up to ESTIMATE_SAMPLE indexed items with a
