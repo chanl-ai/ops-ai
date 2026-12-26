@@ -1,8 +1,9 @@
 """A definition applied on the version it was read at (`baseVersion`, `baseDigest` on POST /v1/workflows/definitions),
 by failure mode: an apply made on an older version writes over the draft someone saved since; an apply made on the
 newest version is refused; an apply naming no version stops saving, or does not say which version it came after; a
-draft saved between the route's read and its write is written over; a builder of another team learns who saved a
-workflow that is not theirs."""
+draft saved between the route's read and its write is written over; the same apply sent again is refused because of
+the version it stored itself; an apply made on an older version passes because its definition was stored once before; a
+builder of another team learns who saved a workflow that is not theirs."""
 
 from __future__ import annotations
 
@@ -88,6 +89,35 @@ async def test_an_apply_naming_no_version_is_saved_and_says_which_version_it_cam
     assert saved.status_code == 201, saved.text
     made = saved.json()["data"]
     assert (made["version"], made.get("replacedVersion")) == (3, 2), made
+
+
+async def test_the_same_apply_sent_again_on_its_first_base_answers_the_version_it_stored(
+    stack: Stack,  # noqa: F811
+) -> None:
+    c, _ = stack
+    read_at = (await _apply(c, BUILDER, "First")).json()["data"]
+    stored = await _apply(c, BUILDER, "Second", read_at)
+    assert stored.status_code == 201, stored.text
+    again = await _apply(c, BUILDER, "Second", read_at)
+    assert again.status_code == 200, again.text
+    made, first = again.json()["data"], stored.json()["data"]
+    assert (made["created"], made["version"], made["digest"]) == (False, 2, first["digest"]), made
+    assert [v["version"] for v in (await _read(c))["versions"]] == [1, 2]
+
+
+async def test_an_apply_of_an_older_versions_definition_on_an_old_base_is_refused(
+    stack: Stack,  # noqa: F811
+) -> None:
+    """Only the newest version's definition may pass on an old base. Answering 200 for any stored definition would tell
+    the caller their file is applied while the newest version is another person's."""
+    c, _ = stack
+    read_at = await _one_then_kims_two(c)
+    late = await _apply(c, BUILDER, "First", read_at)
+    assert late.status_code == 409, late.text
+    error = late.json()["error"]
+    assert (error["code"], error["details"]["version"]) == ("stale_base", 2), error
+    kept = await _read(c)
+    assert [v["version"] for v in kept["versions"]] == [1, 2] and kept["definition"]["name"] == "Kim's draft", kept
 
 
 async def test_a_draft_saved_between_the_routes_read_and_its_write_is_not_written_over(
