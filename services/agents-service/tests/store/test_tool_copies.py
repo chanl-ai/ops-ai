@@ -153,7 +153,7 @@ async def test_a_failed_resync_pass_shows_on_health(client: AsyncClient, databas
         running.append(asyncio.create_task(loop))
 
     try:
-        await loop_reports_failure(client, RESYNC_KEY, trip, within_s=10)
+        await loop_reports_failure(client, RESYNC_KEY, trip)
     finally:
         stop.set()
         for task in running:

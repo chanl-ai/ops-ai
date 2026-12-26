@@ -137,7 +137,7 @@ async def test_a_folder_that_cannot_be_read_shows_on_background(stack: Stack) ->
         running.append(asyncio.create_task(collect_forever(db(c), Down(), stop, every_s=0.2)))
 
     try:
-        await loop_reports_failure(c, "files_trigger", trip, within_s=10)
+        await loop_reports_failure(c, "files_trigger", trip)
     finally:
         stop.set()
         await asyncio.gather(*running, return_exceptions=True)

@@ -13,21 +13,21 @@
 # Inputs: NAME, SECRETS_PROJECT (the secrets project to read staging's files from; never defaulted), OPS_SECRETS_CMD
 # (the command env-pull uses), OPENAI_API_KEY in the environment (the provider key staging holds only as a Fly secret),
 # STG_FLY_ORG (staging.env), REF (default HEAD), SKIP_WALK (default 1: a prototype skips the click walk and the smoke
-# check), PROTO_KEEP=1, DRY=1 (prints every step, runs none). No secret value is printed, put on a command line or kept.
+# check), PROTO_KEEP=1, DRY=1 (or any value but 0: prints every step, runs none). No secret value is printed, put on a command line or kept.
 # The variable is not KEEP: make/python.mk defines KEEP (the keep-going wrapper), and make then hands a recipe that file's
 # value in place of one given in the environment (scripts/tests/test_stg_prototype.py runs the target to hold this).
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 self=$root/deploy/fly/stg_prototype.sh
 mode=${1:-}
-dry=${DRY:-0}
+case "${DRY:-0}" in 0) dry=0 ;; *) dry=1 ;; esac
 . "$root/deploy/fly/stg_env.sh"
 . "$root/deploy/fly/stg_db.sh"
 prefix=$STG_APP_PREFIX-proto-
 
 say() { printf 'stg-prototype: %s\n' "$*"; }
 refuse() { printf 'stg-prototype: %s\n' "$*" >&2; exit 2; }
-# One command: shown, then run unless DRY=1. Nothing passed here carries a secret value.
+# One command: shown, then run unless it is a dry run. Nothing passed here carries a secret value.
 run() { printf '+ %s\n' "$*"; [ "$dry" = 1 ] || "$@"; }
 
 valid_name() {

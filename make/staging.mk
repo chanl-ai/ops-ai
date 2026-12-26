@@ -17,11 +17,11 @@ stg-prototype-up: ## Try a risky change on a throwaway Fly app <prefix>-proto-<N
 stg-prototype-down: ## Destroy a throwaway app: make stg-prototype-down NAME=<short>, or EXPIRED=1 for every one past its expiry; an app already gone is fine; DRY=1 prints the steps
 	sh $(ROOT)/deploy/fly/stg_prototype.sh down
 
-stg-rollback: ## Swap the machine back to the image of the release before the current one (or TO=<sha>) and check every process: no build, grants or walk
+stg-rollback: ## Swap the machine back to the image of the release before the current one (or TO=<sha>) and check every process: no build, grants or walk; refused unless staging's database records every migration chain at that image's newest revision; DRY=1 prints that and stops
 	@. $(ROOT)/deploy/fly/stg_env.sh; ref="$(TO)"; [ -n "$$ref" ] || ref=$$(fly releases -a "$$STG_APP" --json | python3 -c \
 	  "import json,sys; r=[x for x in json.load(sys.stdin) if x['Status']=='complete']; print(r[1]['ImageRef'].rsplit(':',1)[1] if len(r)>1 else '')"); \
 	[ -n "$$ref" ] || { echo "stg-rollback: no earlier release"; exit 1; }; \
-	echo "stg-rollback: to $$ref (migrations stay applied; $$ref starts only if the database holds its revisions)"; \
+	echo "stg-rollback: to $$ref (migrations stay applied; the database is asked first whether $$ref may start)"; \
 	REF=$$ref STG_ROLLBACK=1 sh $(ROOT)/deploy/fly/stg_deploy.sh
 
 stg-db-reset: ## Empty staging's database and rebuild it at origin/develop (snapshot first, last 3 kept; migrate, grants, first admin, roles teams, walk); CONFIRM=staging; for after a PR head with new migrations; changes the live app

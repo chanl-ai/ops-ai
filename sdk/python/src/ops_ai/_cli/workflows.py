@@ -9,8 +9,18 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ops_ai._io import definition_in, dump_definition, load_definition
+from ops_ai._io import (
+    BASE,
+    COPY,
+    copy_base,
+    definition_in,
+    dump_definition,
+    keep_base,
+    load_definition,
+    read_definition,
+)
 from ops_ai._workflows import PLANNED, WorkflowCheck
+from ops_ai.errors import RunFailed, StaleBase
 
 from .common import _field, client, emit, parser, payload, refuse, short, table  # pyright: ignore[reportPrivateUsage]
 
@@ -55,11 +65,16 @@ def main(argv: list[str]) -> int:
     for name, help_text in (
         ("validate", "print checks"),
         ("plan", "validate and diff without saving"),
-        ("apply", "store the next draft"),
+        ("apply", f"store the next draft; refused when a newer one was saved than the file's `{BASE}`"),
     ):
         p = sub.add_parser(name, help=help_text)
         p.add_argument("definition")
-    export = sub.add_parser("export", help="print a stored definition")
+    export = sub.add_parser(
+        "export",
+        help="print a stored definition",
+        description=f"Print a stored definition with `{BASE}`, the version and digest it was read at, which "
+        "apply sends so it never writes over a newer draft.",
+    )
     export.add_argument("id")
     export.add_argument("--format", choices=("yaml", "json"), default="yaml")
     save_copy = sub.add_parser("save-copy", help="save a definition as the working copy; makes no version")
@@ -170,19 +185,14 @@ def _dispatch(ns: argparse.Namespace) -> int:
     if ns.verb == "plan":
         return emit(ns, wf.plan(definition_in(ns.definition)))
     if ns.verb == "apply":
-        made = wf.apply(definition_in(ns.definition))
-        return emit(
-            ns,
-            made,
-            text=f"{made.get('workflowId')} v{made.get('version')} {made.get('digest')} "
-            f"{'created' if made.get('created') else 'unchanged'}",
-        )
+        return _apply(ns, wf)
     if ns.verb == "export":
-        return emit(ns, wf.export(ns.id, format=ns.format), text=wf.export(ns.id, format=ns.format))
+        read = wf.get_definition(ns.id)
+        base = {"version": read["version"], "digest": read["digest"]}
+        text = dump_definition({**read["definition"], BASE: base}, ns.format)
+        return emit(ns, text, text=text)
     if ns.verb == "save-copy":
-        saved = wf.save_working_copy(ns.id, definition_in(ns.definition))
-        errors = [c for c in saved["workingCopy"]["checks"] if c.get("level") == "error"]
-        return emit(ns, saved, text=f"{ns.id} working copy saved, {len(errors)} problem(s)")
+        return _save_copy(ns, wf)
     if ns.verb == "diff":
         changes = wf.diff(ns.id, from_=ns.from_, to=ns.to)
         return emit(ns, changes, text=_diff_text(changes))
@@ -198,8 +208,8 @@ def _dispatch(ns: argparse.Namespace) -> int:
         mode = "live" if ns.live else "test"
         if ns.event:
             started = wf.send_test_email(ns.id, ns.event, mode=mode)
-            return emit(ns, ops.runs.wait(started["runId"]) if ns.wait else started)
-        return emit(ns, wf.run(ns.id, input=payload(ns.input), mode=mode, wait=ns.wait))
+            return _ran(ns, ops.runs.wait(started["runId"]) if ns.wait else started)
+        return _ran(ns, wf.run(ns.id, input=payload(ns.input), mode=mode, wait=ns.wait))
     if ns.verb == "send-test-email":
         return emit(ns, wf.send_test_email(ns.id, ns.event))
     if ns.verb == "list":
@@ -248,6 +258,72 @@ def _dispatch(ns: argparse.Namespace) -> int:
     if ns.verb == "decide":
         return emit(ns, ops.tasks.decide(ns.task_id, ns.choice, **(payload(ns.fields) or {})))
     return 2
+
+
+def _ran(ns: argparse.Namespace, run: dict[str, Any]) -> int:
+    """Prints the run. One that ended failed also says why on stderr and exits by the failure's kind, as
+    `opsai runs start --wait` does, so a script that reads the run cannot take it for a success."""
+    code = emit(ns, run)
+    return refuse(RunFailed(run)) if run.get("status") == "failed" else code
+
+
+def _keep(path: Any, held: dict[str, Any], stored: dict[str, Any], **copy: str) -> None:
+    """Keeps in the file what its next save is made on: the version `stored`, unless the file `held` a newer one. What
+    was stored is stored either way, so whatever goes wrong here is said in one line and changes no exit status."""
+    now = ""
+    try:
+        base = {"version": stored["version"], "digest": stored["digest"], **copy}
+        now = "; set it to " + ", ".join(f"{name}: {value}" for name, value in base.items())
+        # A definition an older version holds is answered with that version, which is no base for the next save.
+        if base["version"] >= held["version"]:
+            keep_base(Path(path), base)
+    except Exception as exc:
+        why = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc) or type(exc).__name__
+        sys.stderr.write(f"{path}: `{BASE}` was not updated ({why}){now}\n")
+
+
+def _stale(exc: StaleBase) -> int:
+    who = f" by {exc.saved_by}" if exc.saved_by else ""
+    sys.stderr.write(
+        f"stale_base: version {exc.version} was saved{who} after this file was read; export to another file and carry "
+        f"your change over, or remove `{BASE}` to replace version {exc.version}\n"
+    )
+    return 3
+
+
+def _apply(ns: argparse.Namespace, wf: Any) -> int:
+    path = definition_in(ns.definition)
+    sent, base = read_definition(path)
+    try:
+        made = wf.apply(sent, base=base)
+    except StaleBase as exc:
+        return _stale(exc)
+    replaced = made.get("replacedVersion")
+    text = (
+        f"{made.get('workflowId')} v{made.get('version')} {made.get('digest')} "
+        f"{'created' if made.get('created') else 'unchanged'}"
+    )
+    if replaced:
+        text += f", replaced v{replaced}" + ("" if base else f" without comparing: the file has no `{BASE}`")
+    code = emit(ns, made, text=text)
+    if base:
+        _keep(path, base, made)
+    return code
+
+
+def _save_copy(ns: argparse.Namespace, wf: Any) -> int:
+    path = definition_in(ns.definition)
+    sent, base = read_definition(path)
+    try:
+        saved = wf.save_working_copy(ns.id, sent, base=copy_base(base))
+    except StaleBase as exc:
+        return _stale(exc)
+    errors = [c for c in saved["workingCopy"]["checks"] if c.get("level") == "error"]
+    code = emit(ns, saved, text=f"{ns.id} working copy saved, {len(errors)} problem(s)")
+    if base:
+        made_on = {"version": saved["saveBase"]["version"], "digest": base["digest"]}
+        _keep(path, base, made_on, **{COPY: saved["workingCopy"]["digest"]})
+    return code
 
 
 def _init(ns: argparse.Namespace) -> int:

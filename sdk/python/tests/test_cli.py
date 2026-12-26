@@ -1,6 +1,6 @@
 """The `opsai` command, by failure mode: an area it does not know runs anything, `opsai plugin` without the plugin kit
 fails with a traceback in place of what to install, and `opsai plugin` loses the verb or the folder on the way to the
-kit."""
+kit; a run that ended failed exits 0, or loses the run or the reason."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import pytest
 from ops_ai import OpsAI
 from ops_ai._cli.common import payload
 from ops_ai.cli import main, main_ops
+from ops_ai.errors import RunFailed
 
 
 def _answering(handler: Any) -> type[OpsAI]:
@@ -188,6 +189,13 @@ def test_ops_runs_exit_with_one_status_per_error_kind(
     assert main(["runs", "start", "wf_card", "--wait"]) == 4
     line = capsys.readouterr().err.strip()
     assert line.startswith('failed · upstream/tool_failed at "Find customer" · attempt 3 of 3 · retryable'), line
+    # `opsai workflows run --wait` waits on the same run: it exits by the same kind, says the same line on stderr, and
+    # still prints the run for a script to read, started from an input or from a test email.
+    monkeypatch.setattr("ops_ai._cli.workflows.client", lambda _ns: _runs_client(upstream))
+    run = {"id": "wfrun_1", "status": "failed", "error": "Find customer failed.", "failure": upstream}
+    for asked in (["--wait", "--json"], ["--wait"], ["--event", "{}", "--wait", "--json"]):
+        code, said = main(["workflows", "run", "wf_card", *asked]), capsys.readouterr()
+        assert (code, said.err, json.loads(said.out)) == (4, RunFailed(run).line() + "\n", run), asked
     monkeypatch.setattr("ops_ai._cli.runs.client", lambda _ns: _runs_client(None, start_status=403))
     assert main(["runs", "start", "wf_card", "--wait"]) == 3
     assert capsys.readouterr().err.startswith("forbidden: ")
