@@ -95,6 +95,9 @@ jobs:
       usecase_base: ${{ steps.plan.outputs.usecase_base }}
       usecase_owed: ${{ steps.plan.outputs.usecase_owed }}
       usecases: ${{ steps.plan.outputs.usecases }}
+      usecases_own: ${{ steps.plan.outputs.usecases_own }}
+      usecase_shards: ${{ steps.plan.outputs.usecase_shards }}
+      usecase_of: ${{ steps.plan.outputs.usecase_of }}
       cache_keys: ${{ steps.plan.outputs.cache_keys }}
       reused: ${{ steps.plan.outputs.reused }}
     steps:
@@ -667,11 +670,12 @@ jobs:
     # (nightly-usecases.yml). Over ci_usecases.MAX_PICK, it runs that many and names the ones left to the nightly. A full
     # run of develop picks from the last green full run, keeps what was red since, and takes the newest merges first.
     needs: plan
-    # A pull request and a queue group plan none (ci-plan.sh usecases=false), whatever changed.
-    if: needs.plan.outputs.code == 'true' && needs.plan.outputs.usecases == 'true'
+    # A pull request and a queue group run only the use cases they free from the skip list or edit (usecases_own,
+    # ci_usecases.py pick --own), and none when there are none; a page is one of them though it is no code change.
+    if: needs.plan.outputs.usecases == 'true'
     # Blocking again from 2026-12-03: a red shard fails the job, so `needs` and ci-ok both see it (ci-ok also reads the
     # run's job list, scripts/ci_ok.py, so a continue-on-error added later cannot hide a red shard).
-    # The pick is split over four runners, each its own slice (ci_usecases.py pick --shard), so a wide change finishes
+    # The pick is split over up to four runners (usecase_shards), each its own slice (ci_usecases.py pick --shard), so a wide change finishes
     # inside the limit: a run takes about 50 seconds to boot a stack, on three slots per runner. A runner with no
     # use case in its slice ends after the pick.
     # A script on scratch()/client() starts nothing and calls the stack `make up` started, so a runner whose pick holds
@@ -679,7 +683,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(needs.plan.outputs.usecase_shards) }}
     name: usecases (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -702,13 +706,16 @@ jobs:
           USECASE_BASE: ${{ needs.plan.outputs.usecase_base }}
           USECASE_OWED: ${{ needs.plan.outputs.usecase_owed }}
           FULL_RUN: ${{ needs.plan.outputs.clock }}
+          OWN: ${{ needs.plan.outputs.usecases_own }}
+          OF: ${{ needs.plan.outputs.usecase_of }}
         run: |
           set -o pipefail
           base=${USECASE_BASE:-$(scripts/ci-own-base.sh "$BASE_SHA")}
           full=()
           if [ "$FULL_RUN" = true ]; then full=(--full-run --owed "$USECASE_OWED"); fi
+          if [ "$OWN" = true ]; then full=(--own); fi
           if [ "$FULL_RUN" = true ] && [ -z "$USECASE_BASE" ]; then echo "no green full run to pick from: the newest push only"; fi
-          ids=$(python3 scripts/ci_usecases.py pick --base "$base" ${full[@]+"${full[@]}"} --shard "${{ matrix.shard }}/4" | tr '\n' ' ' | xargs)
+          ids=$(python3 scripts/ci_usecases.py pick --base "$base" ${full[@]+"${full[@]}"} --shard "${{ matrix.shard }}/${OF:-4}" | tr '\n' ' ' | xargs)
           echo "ids=$ids" >> "$GITHUB_OUTPUT"
           echo "use cases: ${ids:-none}"
       - if: steps.pick.outputs.ids != ''

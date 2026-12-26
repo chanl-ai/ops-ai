@@ -131,6 +131,6 @@ def test_the_job_is_told_to_pick_only_the_changes_own_cases(tmp_path: Path) -> N
         subprocess.run([*git, *args], env=clean, check=True, capture_output=True)
     out = tmp_path / "out"
     env = clean | {"BASE_SHA": third, "USECASE_BASE": "", "USECASE_OWED": "", "FULL_RUN": "", "OWN": "true"}
-    script = step["run"].replace("${{ matrix.shard }}/4", "1/1")
+    script = step["run"].replace("${{ matrix.shard }}/${OF:-4}", "1/1")
     subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, env=env | {"GITHUB_OUTPUT": str(out)}, check=True)
     assert out.read_text().strip() == "ids=uc-002"

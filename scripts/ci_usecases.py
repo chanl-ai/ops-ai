@@ -4,6 +4,8 @@
     ci_usecases.py pick [--base REF] [--head REF]        use case ids the changed files affect, one per line
                         [--full-run --owed "ID ..."]     on a full run of develop (scripts/ci_clock.py since): the owed
                                                          ids too, and over the limit the newest merges' first
+                                                         (--own: only the use cases the diff frees from the skip list
+                                                         or edits, by layer: a pull request's and a queue group's run)
                                                          (REF: the commit the change starts from, which
                                                          scripts/ci-own-base.sh prints in CI; `git merge-base` locally)
     ci_usecases.py all [--shard I/N]                     every runnable use case, or the Ith of N slices of them
@@ -260,6 +262,21 @@ def cap(
         f"{'of the newest merges' if newest is not None else 'sampled'}; {len(skipped)} left to the nightly "
         "(nightly-usecases.yml): " + " ".join(skipped),
     )
+
+
+def own_pick(paths: list[str], known: list[str], freed: dict[str, set[str] | None]) -> list[str]:
+    """What a pull request has to show passing before it merges: the use cases it frees from the skip list and the ones
+    whose script, page or story it edits, as `uc` or, when only some of its layers, `uc:layer`. Nothing the file map
+    or a shared step reaches."""
+    stories = own_stories([p for p in paths if p.startswith(f"{STORIES}features/")], ROOT)
+    own = merge_own(merge_own(own_layers(paths, known), freed), dict.fromkeys(stories))
+    rows = layers_of(REGISTRY.read_text(encoding="utf-8"))
+    items: list[str] = []
+    for uc in sorted(own, key=_order):
+        row, touched = rows.get(quarantine.norm(uc), []), own[uc]
+        run = row if touched is None else [layer for layer in row if layer in touched]
+        items += [uc] if run == row else [f"{uc}:{layer}" for layer in run]
+    return items
 
 
 def pick(paths: list[str], mapping: dict[str, Any], known: list[str]) -> list[str]:
@@ -691,6 +708,8 @@ def main(argv: list[str]) -> int:
     )
     p.add_argument("--full-run", action="store_true", help="a full run of develop: over the limit, newest merges first")
     p.add_argument("--owed", default="", help="use case ids red on a full run since the base, run whatever changed")
+    p.add_argument("--own", action="store_true", help="only what the diff frees from the skip list or edits, by layer")
+    p.add_argument("--paths", help="--own on the changed paths this file lists, with no base to read a freed case from")
     a = sub.add_parser("all")
     a.add_argument("--shard", default="1/1")
     r = sub.add_parser("run")
@@ -717,6 +736,24 @@ def main(argv: list[str]) -> int:
     if args.cmd == "stories":
         return loose_stories(ROOT)
     known = runnable(REGISTRY.read_text(encoding="utf-8"))
+    if args.cmd == "pick" and args.own:
+        paths = (
+            Path(args.paths).read_text(encoding="utf-8").split() if args.paths else git_changed(args.base, args.head)
+        )
+        listed = QUARANTINE_FILE in paths and not args.paths
+        freed = reopened_between(args.base, args.head, known)[0] if listed else {}
+        items = own_pick(paths, known, freed)
+        print(f"ci_usecases: the change's own use cases: {' '.join(items) or 'none'}", file=sys.stderr)
+        cases = list(dict.fromkeys(i.partition(":")[0] for i in items))
+        if len(cases) > MAX_PICK:
+            print(
+                f"ci_usecases: {len(cases)} use cases, more than the {MAX_PICK} one run fits: all run, none is left "
+                f"out: {' '.join(cases)}",
+                file=sys.stderr,
+            )
+        for item in shard(items, args.shard):
+            print(item)
+        return 0
     if args.cmd == "pick":
         paths = git_changed(args.base, args.head)
         chosen = pick(paths, affected_usecases.load_map(), known)
@@ -764,7 +801,10 @@ def main(argv: list[str]) -> int:
         # A story is the change's own when its feature file changed, not when a step every story shares did.
         features = [p for p in changed if p.startswith(f"{STORIES}features/")]
         own.update(dict.fromkeys(own_stories(features, ROOT)))
-        held = without_own(held, own, layers, quarantine.kept_when_touched(listed))
+        # A case the branch takes off the list is not kept held by the base's keep_when_touched on the removed entry.
+        removed = quarantine.active(quarantine_data(args.base)) - quarantine.active(quarantine_data("HEAD"))
+        keep = quarantine.kept_when_touched(listed) - {quarantine.norm(e) for e in removed}
+        held = without_own(held, own, layers, keep)
     ids = by_layer(ids, held, layers)
     # A cloud box (OPS_BOX=1) has 8 cores and 8 GB: more than two runs at once drove one to load 123.
     slots = min(args.slots, 2) if os.environ.get("OPS_BOX") == "1" else args.slots

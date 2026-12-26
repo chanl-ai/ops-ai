@@ -70,7 +70,7 @@ def test_a_full_run_picks_what_every_merge_since_the_last_green_one_touched(tmp_
         "FULL_RUN": "true",
         "GITHUB_OUTPUT": str(out),
     }
-    script = step["run"].replace("${{ matrix.shard }}/4", "1/1")
+    script = step["run"].replace("${{ matrix.shard }}/${OF:-4}", "1/1")
     subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, env=env, check=True, capture_output=True)
     assert out.read_text().strip() == "ids=uc-001 uc-002 uc-003"
     # A case red on a full run since the base runs though nothing after that base touched it.
