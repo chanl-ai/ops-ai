@@ -76,14 +76,13 @@ wording or the base is at fault. If you delete a base without reading the dialog
 - Deleting a base is tested as far as the base disappearing and the dialog naming the agents that use it. It is not yet
   tested that those agents stop using the base afterwards, or that they carry on answering from their other knowledge
   bases.
-- Rerank and rewrite each make a model call on every search, and rerank scores the top 20 chunks. The written answer is one more model call per question in **Test** and on the query route. When no model can write it, the chunks come back with the reason.
+- Rerank and rewrite each make a model call on every search, and rerank in **Test** scores the top 20 chunks. The written answer is one more model call per question in **Test** and on the query route. When no model can write it, the chunks come back with the reason.
 - Rerank waits 6 seconds for the model. When the model is slower or cannot answer, the chunks keep the order the
   search gave them, and the trace says "The search order was kept" with the reason. A chunk's score is remembered
   for 30 days by default, so the same question over the same chunks does not ask the model again. A different model
   scores them again.
-- Rerank applies to **Test**, `opsai kb search` and the query route. An agent's or a workflow's search does not rerank.
-  To tune what an agent sees, change **Keyword floor**, **Meaning floor** and **Chunks returned** under **Settings ›
-  Search** ([Knowledge](../knowledge.md#settings)).
+- An agent's or a workflow's search reranks too, within about 5 seconds for the whole search, and scores twice the
+  chunks it returns. When that time runs out it keeps the search order ([How search works](../how-search-works.md#rerank)).
 
 ## Next
 

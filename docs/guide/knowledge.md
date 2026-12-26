@@ -1,6 +1,6 @@
 # Knowledge
 
-Status: current. Rows marked planned are designed and not built.
+Status: current.
 
 If your agents need to answer from your team's procedures, product sheets and handbooks, a knowledge base holds that content and keeps it in step with the place where it lives. The agent can then search it and name the page and section each answer came from. This page shows how to set one up, search it and keep it current. It also covers how to check an answer against its
 source document and how to add model-written steps to a source.
@@ -70,7 +70,7 @@ flowchart TD
 
 Each source syncs on a schedule or whenever you ask it to, and an item that has not changed since the last sync is
 skipped. Chunks are indexed by meaning and by keywords together, and every search result shows which kind of search
-found it.
+found it. [How search works](how-search-works.md) explains each step and its limits.
 
 Search by meaning needs an embedding model. A new install creates the alias for it when it starts, using the model
 named in `OPS_PROVIDER_EMBEDDING_MODEL_ID`, or `text-embedding-3-small` on OpenAI, so its documents are embedded
@@ -119,7 +119,7 @@ Three behaviours shape what a search returns and what the base says.
 
 | Behaviour | What the base does | Where you change it |
 |---|---|---|
-| Rerank | A model scores the best 20 chunks from 0 to 10 for how well they answer the question, and the chunks follow its order. A new base starts with it on | **Settings › Search › Rerank** |
+| Rerank | A model scores the best chunks from 0 to 10 for how well they answer the question, and the chunks follow its order. Test scores 20, and an agent's search scores twice the chunks it returns. A new base starts with it on | **Settings › Search › Rerank** |
 | Subject check | A question that names a subject by two or more words before a word such as service, platform, portal, redesign, project, system or team (such as "the clinic scheduling service") gets the base's no-answer message when none of the cited chunks mention it, however sure the answer reads | **Settings › Answer › Decline a question about a subject no chunk names** |
 | A reply that cannot answer | On a base that gives back an answer, a reply that says the base does not hold the answer, such as "The provided documents do not say", is replaced by the base's no-answer message and cites nothing. In a chat such a reply cites nothing whatever the base's settings. A reply that answers and also names a gap keeps its citations | **Settings › Answer › Gives back** |
 
@@ -449,15 +449,16 @@ nothing. AI steps are approved in the console ([Add AI steps to a source](#add-a
 
 ## Settings
 
-A base's **Settings** tab has six sections:
+A base's **Settings** tab has these sections:
 
 | Section | What it controls |
 |---|---|
 | **Chunks** | Defaults for each new source of the base: how it is split into chunks. A source keeps its own copy |
 | **Embedding** | The one embedding model for the whole installation, so every base can be searched together |
-| **Search** | How every search of the base works: the mix of keywords and meaning, the **Keyword floor** and **Meaning floor**, how many chunks come back, filters, **Rerank** and rewriting the question |
+| **Search** | How every search of the base works: the mix of keywords and meaning, the **Keyword floor** and **Meaning floor**, the scores that count as an answer, how many chunks come back and how many from one document, filters, **Rerank** and rewriting the question |
 | **Answer** | What a search gives back |
 | **Sync** | How the base takes changes from its sources |
+| **Trust and upkeep** | The review period of verified documents, whether outdated documents are left out, and whether unanswered questions are kept |
 | **Access** | Everyone in the team may search the base, and its builders and admins change it |
 
 A floor is the least a chunk must match to be returned: the **Keyword floor** is the share of the question's words it
@@ -489,11 +490,11 @@ opsai kb set <kb-id> --rewrite rewrite --rewrite-instructions "Use the terms of 
 | `--keyword-floor` | **Keyword floor** | 0 to 1 |
 | `--meaning-floor` | **Meaning floor** | 0 to 1 |
 | `--passages` | How many chunks come back | 1 to 50 |
-| `--chunks-per-document` | The most chunks of one document that come back (3 unless set) | 1 to 5 |
-| `--answer-keyword-floor` | The keyword score at which a chunk answers the question (0.65 unless set) | 0 to 1 |
-| `--answer-meaning-floor` | The meaning score at which a chunk answers the question (0.45 unless set) | 0 to 1 |
+| `--chunks-per-document` | **Chunks from one document**: the most that come back (3 unless set) | 1 to 5 |
+| `--answer-keyword-floor` | **Keyword score that answers** (0.65 unless set) | 0 to 1 |
+| `--answer-meaning-floor` | **Meaning score that answers** (0.45 unless set) | 0 to 1 |
 | `--rerank` | **Rerank** | `on` or `off` |
-| `--rank-floor` | The lowest rerank score a chunk comes back with (1 unless set) | 0 to 10 |
+| `--rank-floor` | **Lowest rerank score** a chunk comes back with (1 unless set) | 0 to 10 |
 | `--query-model` | The model alias rerank and rewrite call | An alias name |
 | `--rewrite` | Rewriting the question before it is searched | `rewrite` or `off` |
 | `--rewrite-instructions` | What the rewrite is told | Up to 1,000 characters |
@@ -517,7 +518,7 @@ The **Sync** section holds three settings:
 |---|---|
 | Changes from syncs | **Wait in Changes for review** holds a changed item until a person accepts it, and the version before it stays searchable. **Apply at once** puts it in search when it is indexed |
 | Removed at its source | **Keep and flag it** leaves the last version searchable, marked Removed at source. **Remove it from search** takes it out |
-| Tell the owner when a sync fails | An email and a Human Tasks item go to the base's owner. Can be turned off |
+| Raise an event when syncs keep failing | After two failed syncs in a row, an event naming the source and its owner is recorded. No message is sent. Can be turned off |
 
 `opsai kb changes` lists the changes that wait for review. Each line shows the change's id, where it came from (`source_sync` for a
 sync, `generated_faq` for an FAQ draft), its status, the document's title and a summary of what changed. `--view` takes `open` (the default),
@@ -538,10 +539,10 @@ on any other steps, and a website's pages, are not moved, and a person who turns
 not moved again. A document card keeps a claim only while one chunk holds its quote whole, so a claim whose quote
 spans cells, in one row or in two, is dropped from its card, and the run's log counts the cards that lost one.
 
-Table rows are off for the whole install: `OPS_KB_TABLE_ROWS_DEFAULT` is `false` in kb-service's code and in the deploy
+Table rows are off for the whole install: `OPS_KB_TABLE_ROWS_DEFAULT` is `false` in the code and in the deploy
 files, so a fresh install, a local stack included, keeps the old split and moves nothing. There is no per-team switch.
 After the table eval shows row chunks score no lower, **Table rows** is turned on for one source at a time, in that
-source's own **Chunks** settings. Setting the variable to `true` and restarting kb-service turns rows on as the
+source's own **Chunks** settings. Setting the variable to `true` and restarting the knowledge service turns rows on as the
 default for every source on the install, which starts the move below.
 
 | The switch is | What happens |

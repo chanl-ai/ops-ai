@@ -49,6 +49,7 @@ export const SITE = [
           { page: 'guide/apps.md', title: 'Tools and apps', icon: 'app-window' },
           { page: 'guide/ops-assistant.md', title: 'Chat and channels', icon: 'message-square' },
           { page: 'guide/knowledge.md', title: 'Knowledge', icon: 'library' },
+          { page: 'guide/how-search-works.md', title: 'How search works', icon: 'search' },
           { page: 'guide/reading-settings.md', title: 'Read documents into fields', icon: 'scan-text' },
           { page: 'guide/watch-a-folder.md', title: 'Watch a folder', icon: 'folder-input' },
           { page: 'guide/human-tasks.md', title: 'Human tasks and approvals', icon: 'user-check' },
