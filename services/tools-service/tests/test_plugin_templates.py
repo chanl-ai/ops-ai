@@ -21,6 +21,7 @@ from sqlalchemy.pool import QueuePool
 
 from ops_contracts.templates import CopyRef, Installed, TemplateRequires
 from ops_identity import Auth, Identity, dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_plugin_sdk import Plugin
 from ops_plugin_sdk.loader import discover
 from ops_plugin_sdk.validate import validate
@@ -187,6 +188,7 @@ def service(tenant: str, team: str | None, name: str = "agents", scopes: list[st
         tenant_id=tenant,
         team_id=team,
         scopes=scopes if scopes is not None else ["tools:view"],
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

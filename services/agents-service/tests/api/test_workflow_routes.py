@@ -20,6 +20,7 @@ from sqlalchemy.pool import Pool
 from ops_agents.api.routers import workflows
 from ops_agents.graphs.definition import compile_definition
 from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 
 from .test_reply_pins import FIXTURES, answer, compare
 from .test_workflow_registry import EMAIL
@@ -73,7 +74,12 @@ async def _send(client: AsyncClient, method: str, path: str, body: Any, wid: str
     url = path.replace("{wid}", wid)
     if body is TOOLS:
         token = mint_service_token(
-            dev_service_signer(), service="tools", audience="agents", tenant_id="local", scopes=["workflows:view"]
+            dev_service_signer(),
+            service="tools",
+            audience="agents",
+            tenant_id="local",
+            scopes=["workflows:view"],
+            ttl_s=TEST_TOKEN_TTL_S,
         )
         return await client.request(method, url, headers={"Authorization": f"Bearer {token}"})
     if body == "draft":

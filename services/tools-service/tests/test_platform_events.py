@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_access.platform_events import platform_events_router
 from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_service_kit.http import Json
 from ops_tools.auth.tokens import Tokens
 from ops_tools.platform_events import member_removed_handlers, team_created_handlers
@@ -29,7 +30,13 @@ JAMES, MAYA = "usr_james", "usr_maya"
 
 def platform(tenant: str, team: str, scopes: list[str]) -> dict[str, str]:
     token = mint_service_token(
-        dev_service_signer(), service="platform", audience="tools", tenant_id=tenant, scopes=scopes, team_id=team
+        dev_service_signer(),
+        service="platform",
+        audience="tools",
+        tenant_id=tenant,
+        scopes=scopes,
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

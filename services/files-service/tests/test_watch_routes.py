@@ -21,6 +21,7 @@ from ops_files.store import AsyncEngine, FilesStore, SourceFile, WatchesStore
 from ops_files.store.files import service_outbox
 from ops_files.tenant_files import TenantFiles
 from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_service_kit.http import JsonValue
 from ops_sources import Answer
 from ops_storage.local import LocalObjectStore
@@ -333,7 +334,13 @@ async def test_each_version_of_a_watched_file_is_scanned_read_held_and_deleted_o
 
 def _service(tenant: str, service: str, scopes: list[str]) -> dict[str, str]:
     token = mint_service_token(
-        dev_service_signer(), service=service, audience="files", tenant_id=tenant, scopes=scopes, team_id="team_ops"
+        dev_service_signer(),
+        service=service,
+        audience="files",
+        tenant_id=tenant,
+        scopes=scopes,
+        team_id="team_ops",
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

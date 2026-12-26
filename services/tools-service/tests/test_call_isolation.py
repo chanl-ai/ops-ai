@@ -20,6 +20,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_service_kit.ids import input_hash
 from ops_tools.modules.seed import load
 from ops_tools.store.modules import ModuleStore
@@ -31,7 +32,13 @@ LENDING = "team_lending"
 
 def run_of(tenant: str, team: str, scopes: tuple[str, ...] = ("tools:view",)) -> dict[str, str]:
     token = mint_service_token(
-        dev_service_signer(), service="agents", audience="tools", tenant_id=tenant, scopes=list(scopes), team_id=team
+        dev_service_signer(),
+        service="agents",
+        audience="tools",
+        tenant_id=tenant,
+        scopes=list(scopes),
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

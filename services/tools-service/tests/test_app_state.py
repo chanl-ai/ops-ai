@@ -107,6 +107,7 @@ def acting_for(tenant: str, sub: str) -> dict[str, str]:
     service = mint_service_token(
         dev_service_signer(), service="agents", audience="tools", tenant_id=tenant,
         scopes=["tools:view", "connections:view"], team_id="team_platform",
+        ttl_s=TEST_TOKEN_TTL_S,
     )  # fmt: skip
     claims = {
         "sub": sub, "email": f"{sub}@bank.example", "name": sub, "tenant_id": tenant, "team_id": "team_platform",

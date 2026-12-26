@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import ActingForPerson, ServiceUnreachable, dev_service_signer, mint_service_token, principal_of
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_policy import input_hash
 from ops_policy.approval import Binding
 from ops_policy.approval import mint_approval as mint
@@ -71,6 +72,7 @@ async def apply_access(
             tenant_id=tenant,
             team_id=team,
             scopes=["tools:view"],
+            ttl_s=TEST_TOKEN_TTL_S,
         )
         headers = {"Authorization": f"Bearer {team_token}"}
     return await client.post("/v1/calls", json=body, headers=headers)

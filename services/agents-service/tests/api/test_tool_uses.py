@@ -12,6 +12,7 @@ from httpx import AsyncClient
 
 from ops_agents.api.agent_registry import SEED_TEAM
 from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from tests.api.test_engine_definitions import basic
 
 URL = "/v1/tool-uses"
@@ -21,6 +22,7 @@ def service(team: str | None) -> dict[str, str]:
     token = mint_service_token(
         dev_service_signer(), service="kb", audience="agents", tenant_id="local", scopes=["agents:view"],
         team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )  # fmt: skip
     return {"Authorization": f"Bearer {token}"}
 
@@ -93,6 +95,7 @@ def _files_service(team: str | None) -> dict[str, str]:
     token = mint_service_token(
         dev_service_signer(), service="files", audience="agents", tenant_id="local", scopes=["workflows:view"],
         team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )  # fmt: skip
     return {"Authorization": f"Bearer {token}"}
 

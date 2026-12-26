@@ -40,6 +40,7 @@ def acting_for_asker(tenant: str, *, scopes: list[str] | None = None, **held: An
         tenant_id=tenant,
         team_id="team_platform",
         scopes=scopes or [],
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     claims = {
         "sub": "usr_james",

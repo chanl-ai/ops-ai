@@ -23,6 +23,7 @@ import pytest
 import sqlalchemy as sa
 
 from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_platform.store.tables import platform_outbox, risk_assessments
 from ops_platform.store.tenancy import TenantDb
 from ops_service_kit.ids import new_id, now_iso
@@ -109,6 +110,7 @@ def _tools_token(signin: SignInRig, service: str = "tools") -> dict[str, str]:
         tenant_id=signin.tenant,
         team_id=signin.security_team,
         scopes=Settings().service_scopes.get(service, []),
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 from ops_agents.activities.catalog import Catalog, load_catalog
 from ops_email import MemorySender
 from ops_identity import Auth, Identity, dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_policy import CredentialStore
 from ops_service_kit import opa_server
 from ops_service_kit.contract import response_checker
@@ -360,7 +361,13 @@ def service_headers(
     claims `tools:view` for the grantable operations unless `scopes` says otherwise."""
     claimed = scopes if scopes is not None else (["tools:view"] if service == "agents" else [])
     token = mint_service_token(
-        dev_service_signer(), service=service, audience="tools", tenant_id=tenant, scopes=claimed, team_id=team
+        dev_service_signer(),
+        service=service,
+        audience="tools",
+        tenant_id=tenant,
+        scopes=claimed,
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

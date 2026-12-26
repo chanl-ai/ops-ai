@@ -31,7 +31,7 @@ def as_james(tenant: str) -> dict[str, str]:
     """agents-service's token for a run in the module's team, and the person the run acts for, self-signed as a dev
     stack's are."""
     service = mint_service_token(
-        dev_service_signer(), service="agents", audience="tools", tenant_id=tenant, team_id=TEAM
+        dev_service_signer(), service="agents", audience="tools", tenant_id=tenant, team_id=TEAM, ttl_s=TEST_TOKEN_TTL_S
     )
     claims = {
         "sub": JAMES,
