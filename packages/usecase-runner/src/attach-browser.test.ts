@@ -1,7 +1,7 @@
 // A ui use case drives an already running Chrome when OPS_USECASE_CHROME_URL holds its DevTools address, and starts
 // its own browser when the variable is unset. Driven through the harness's own chromium, as every ui script imports it.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium as playwrightChromium } from 'playwright';
+import { runToItsEnd } from './script-run.ts';
 
 const HARNESS = join(import.meta.dirname, 'harness.ts');
 const CHROME_URL_VARIABLE = 'OPS_USECASE_CHROME_URL';
@@ -34,7 +35,7 @@ function runScript(
   title: string,
   chromeUrlInEnvironment: string | undefined,
   pageScript = '',
-): { code: number | null; out: string; listed: boolean } {
+): { code: number; out: string; listed: boolean } {
   const dir = mkdtempSync(join(tmpdir(), 'uc-attach-'));
   const file = join(dir, 'script.ts');
   const html = `<title>${title}</title><script>${pageScript}</script>`;
@@ -61,9 +62,8 @@ finish();
   const env = { ...process.env };
   delete env[CHROME_URL_VARIABLE];
   if (chromeUrlInEnvironment !== undefined) env[CHROME_URL_VARIABLE] = chromeUrlInEnvironment;
-  const r = spawnSync(process.execPath, [file], { encoding: 'utf8', timeout: 60_000, env });
-  const out = `${r.stdout}${r.stderr}`;
-  return { code: r.status, out, listed: /^LISTED true$/m.test(out) };
+  const { code, out } = runToItsEnd(file, { env });
+  return { code, out, listed: /^LISTED true$/m.test(out) };
 }
 
 test('a script drives the running Chrome the variable names, leaves it running, and is watched like a launched one', async () => {
