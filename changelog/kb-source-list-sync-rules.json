@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "The source list shows the sync rules in force",
+  "description": "Each source in the list says what a sync does with removed documents and when they go stale, and which base sets it.",
+  "tag": "fix"
+}

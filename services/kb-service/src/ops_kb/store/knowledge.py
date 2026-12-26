@@ -1244,7 +1244,7 @@ class SourcePage(NamedTuple):
 
     page: ListPage
     sources: list[SourceRow]
-    feeds: dict[str, list[BaseName]]
+    feeds: dict[str, list[BaseRow]]
     running: set[str]
 
 
@@ -1806,7 +1806,7 @@ class KnowledgeStore(Store):
             counts = await _item_counts(c, tenant, ids)
             link, base = kb_base_sources.c, kb_bases.c
             fed = (
-                sa.select(link.source_id, base.id, base.name)
+                sa.select(link.source_id, *BASE_COLUMNS)
                 .select_from(
                     kb_base_sources.join(kb_bases, sa.and_(base.tenant_id == link.tenant_id, base.id == link.kb_id))
                 )
@@ -1814,9 +1814,13 @@ class KnowledgeStore(Store):
                 .where(team_visible(kb_bases))
                 .order_by(link.source_id, link.kb_id)
             )
-            feeds: dict[str, list[BaseName]] = {}
-            for r in await c.execute(fed):
-                feeds.setdefault(str(r.source_id), []).append(BaseName(id=r.id, name=r.name))
+            feeds: dict[str, list[BaseRow]] = {}
+            read_once: dict[str, BaseRow] = {}
+            for r in (await c.execute(fed)).mappings():
+                row = {k: v for k, v in r.items() if k != "source_id"}
+                fed_base = read_once.get(str(r["id"])) or BaseRow.model_validate(row)
+                read_once[fed_base.id] = fed_base
+                feeds.setdefault(str(r["source_id"]), []).append(fed_base)
             going = sa.select(kb_runs.c.source_id).where(
                 kb_runs.c.tenant_id == tenant,
                 kb_runs.c.source_id.in_(ids),

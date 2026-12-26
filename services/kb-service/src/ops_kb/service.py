@@ -486,6 +486,24 @@ def rules_in_force(who: Who, feeding: list[tuple[BaseRow, Sync]]) -> dict[Shared
     return found
 
 
+class RulesShown(TypedDict):
+    deletedAtSource: str
+    staleAfterDays: int
+    notifyOnFailure: bool
+    syncRules: dict[SharedRule, RuleInForceView]
+
+
+def rules_shown(who: Who, feeding: list[tuple[BaseRow, Sync]]) -> RulesShown:
+    """What a source says its syncs apply, from the bases it feeds, in its list row and on its own page alike."""
+    force = strictest([rule for _, rule in feeding])
+    return {
+        "deletedAtSource": force["removedAtSource"],
+        "staleAfterDays": int(force["staleAfterDays"]),
+        "notifyOnFailure": force["notifyOnFailure"],
+        "syncRules": rules_in_force(who, feeding),
+    }
+
+
 def _slug(name: str) -> str:
     # Cut to the slug column (200) so a long name saves; the unbounded slug a name alone made was a 500.
     return slugify(name, width=200, sep="_")
@@ -1434,13 +1452,16 @@ class KnowledgeService:
             if b is None or not who.reads(b.team_id):
                 raise NotFound("No knowledge base with that id.")
         found = await self.store.source_page(who.tenant_id, q, not_in_kb=not_in_kb)
+        rules = {b.id: settings_of(b)["sync"] for feeds in found.feeds.values() for b in feeds}
         found.page["data"] = [
             {
-                **self._source(s, [b.id for b in found.feeds.get(s.id, [])]),
-                "usedBy": [b.model_dump() for b in found.feeds.get(s.id, [])],
+                **self._source(s, [b.id for b in feeds]),
+                **rules_shown(who, [(b, rules[b.id]) for b in feeds]),
+                "usedBy": [{"id": b.id, "name": b.name} for b in feeds],
                 "running": s.id in found.running,
             }
             for s in found.sources
+            for feeds in [found.feeds.get(s.id, [])]
         ]
         return found.page
 
@@ -1478,15 +1499,10 @@ class KnowledgeService:
         recent = [_run(r) for r in (await self.store.runs(who.tenant_id, source_id=source_id))[:5]]
         items = await self.store.items(who.tenant_id, source_ids=[source_id])
         feeding = await self._feeding_rules(who.tenant_id, source_id)
-        rules = strictest([rule for _, rule in feeding])
         copies = await self._copies(who, items, source_id=source_id)
         return {
             **self._source(s, by_source.get(source_id, [])),
-            # What its syncs apply, from the bases it feeds (the strictest wins).
-            "deletedAtSource": rules["removedAtSource"],
-            "staleAfterDays": rules["staleAfterDays"],
-            "notifyOnFailure": rules["notifyOnFailure"],
-            "syncRules": rules_in_force(who, feeding),
+            **rules_shown(who, feeding),
             "readers": [
                 {
                     "id": b.id,
