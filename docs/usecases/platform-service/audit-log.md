@@ -58,4 +58,6 @@ password `northfield-demo`), the public app and the internal one. No model is ca
 check fails. Step 6 failed while uvicorn printed its own text lines (every line parses) and while the request line
 could not see the caller's context (tenant and team null).
 
+SDK and CLI layers: with the export ignoring its filters, SDK step 2 and CLI step 3 fail.
+
 UI layer: with the console's platform adapter not applied, steps 1 to 3 fail.

@@ -120,7 +120,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-020 | agents-service | Chat starts a workflow | api | passing |
 | uc-021 | platform-service | Sign in, session, refresh, sign out | api, ui | passing |
 | uc-023 | platform-service | Invite people and change their roles | api, ui | passing |
-| uc-025 | platform-service | Audit | api, ui | passing |
+| uc-025 | platform-service | Audit | api, sdk, cli, ui | passing |
 | uc-026 | platform-service | Anonymous and dev boundary | api | passing |
 | uc-027 | agents-service | An approval outlives its token | api | passing |
 | uc-028 | agents-service | An agent runs on the model its publisher chose | api | passing |
