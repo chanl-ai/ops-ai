@@ -99,8 +99,10 @@ def dropped(root: Path, merge: str, parents: list[str]) -> list[tuple[str, str, 
     paths = sorted(p for p in changed if p.endswith((".py", ".mjs", ".js", ".ts")))
     if not paths:
         return []
-    ancestor = git(root, "merge-base", *parents[:2]).strip()
-    base, after = checks_at(root, ancestor, paths), checks_at(root, merge, paths)
+    after = checks_at(root, merge, paths)
+    base: Checks = set()
+    for ancestor in git(root, "merge-base", "--all", "--octopus", *parents).split():
+        base |= checks_at(root, ancestor, paths)
     held = {parent: checks_at(root, parent, paths) for parent in parents}
     lost: dict[tuple[str, str], str] = {}
     for parent, had in held.items():

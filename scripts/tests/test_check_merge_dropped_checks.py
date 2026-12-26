@@ -94,3 +94,23 @@ def test_a_base_git_cannot_read_is_said_and_does_not_fail(tmp_path: Path) -> Non
 
     assert out.startswith("::warning::"), out
     assert "the merges since 000000000 cannot be read, so none is checked: " in out, out
+
+
+def test_a_check_each_side_removed_in_a_crossed_history_is_not_reported(tmp_path: Path) -> None:
+    merged(tmp_path, (["1 opens", "3 from main"], []), (["1 opens", "4 from side"], []))
+    git(tmp_path, "merge", "--abort")
+    ours, theirs = git(tmp_path, "rev-parse", "main"), git(tmp_path, "rev-parse", "side")
+    for branch, other in (("main", theirs), ("side", ours)):  # each side takes the other, keeping both checks
+        git(tmp_path, "checkout", "-q", branch)
+        subprocess.run(
+            ["git", "-C", str(tmp_path), "merge", "-q", "--no-commit", other], capture_output=True, check=False
+        )
+        commit(tmp_path, ["1 opens", "3 from main", "4 from side"], [])
+    base = git(tmp_path, "rev-parse", "main")
+    commit(tmp_path, ["1 opens", "3 from main"], [])  # side removes one
+    git(tmp_path, "checkout", "-q", "main")
+    commit(tmp_path, ["1 opens", "4 from side"], [])  # main removes the other
+    subprocess.run(["git", "-C", str(tmp_path), "merge", "-q", "--no-commit", "side"], capture_output=True, check=False)
+    commit(tmp_path, ["1 opens"], [])
+
+    assert " drops " not in said(tmp_path, base)
