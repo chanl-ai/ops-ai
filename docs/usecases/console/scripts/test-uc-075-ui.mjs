@@ -86,7 +86,7 @@ await withUiStack(
       const source = created ? { id: (await created.json()).data?.sourceId } : undefined;
       const sentFiles = created ? JSON.parse(created.request().postData() ?? '{}').fileIds : undefined;
       // The source's Items tab shows the file as the sync reads it.
-      const sourceUrl = `${consoleUrl}/integrations/sources/${source?.id}?tab=items`;
+      const sourceUrl = `${consoleUrl}/data/sources/${source?.id}?tab=items`;
       await page.goto(sourceUrl, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       let indexed = false;
       // Each check waits for the page to render (its tabs) after a reload; reading at once would only see the skeleton.
@@ -99,7 +99,7 @@ await withUiStack(
         }
       }
       if (!indexed) await page.screenshot({ path: join(EVIDENCE, 'uc-075-source.png'), fullPage: true });
-      check('the PDF uploads to files-service, is added to the base by id, and it indexes', ticket?.status() === 201 && [201, 202].includes(created?.status()) && sentFiles?.length === 1 && !!source?.id && indexed, { upload: ticket?.status(), created: created?.status(), sentFiles, indexed, sourceUrl, items: indexed ? undefined : (await page.locator('main').innerText().catch(() => '')).slice(-400) });
+      check('the PDF uploads to files-service, is added to the base by id, and it indexes', ticket?.status() === 201 && [200, 202].includes(created?.status()) && sentFiles?.length === 1 && !!source?.id && indexed, { upload: ticket?.status(), created: created?.status(), sentFiles, indexed, sourceUrl, items: indexed ? undefined : (await page.locator('main').innerText().catch(() => '')).slice(-400) });
 
       // The list finds it by search.
       await page.goto(`${consoleUrl}/knowledge`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -128,7 +128,7 @@ await withUiStack(
       const citedPage = popover.match(/p\.\s?(\d+)/)?.[1];
       const citedPiece = popover.match(/chunk (\d+)/)?.[1];
       await page.getByRole('button', { name: /^Open (document|at p\.\d+|at chunk \d+)$/ }).click().catch(() => undefined);
-      // A PDF citation opens the original at its page; the Passages tab holds the cited piece, numbered as the citation
+      // A PDF citation opens the original at its page; the Chunks tab holds the cited piece, numbered as the citation
       // names it, marked and scrolled into view.
       await page.getByRole('tab', { name: /^Chunks/ }).click({ timeout: 15_000 }).catch(() => undefined);
       const landed = page.getByTestId('cited-piece').first();
@@ -173,7 +173,7 @@ await withUiStack(
       await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 60_000 }).catch(() => undefined);
       await page.getByRole('button', { name: /^Open at chunk \d+$/ }).click({ timeout: 15_000 }).catch(() => undefined);
       const sheet = page.getByRole('dialog').filter({ has: page.getByRole('tab', { name: /^Content/ }) });
-      // The sheet opens on the original at the cited page, with its first drawn page in view; the cited piece, if any, is marked in the Passages list.
+      // The sheet opens on the original at the cited page, with its first drawn page in view; the cited piece, if any, is marked in the Chunks list.
       const onContent = await sheet.getByRole('tab', { name: /^Content/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
       const pageDrawn = await sheet.locator('[data-page]').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
       check('a PDF citation opens the sheet on the original with its pages drawn', onContent && pageDrawn, { onContent, pageDrawn });
@@ -184,7 +184,7 @@ await withUiStack(
       const version = await sheet.innerText().then((t) => t.match(/\bv\d+\b/)?.[0]).catch(() => undefined);
       check('after v2 replaces it, the v1 citation opens the document without marking a piece', pieces && oldPiece === 0 && version === 'v2', { pieces, oldPiece, version });
 
-      // A markdown document is not drawn as pages, so its citation opens the sheet on Passages. The sheet asks for the file's
+      // A markdown document is not drawn as pages, so its citation opens the sheet on Chunks. The sheet asks for the file's
       // link only once its Content tab is shown: each link is logged, and opening a sheet to read passages must not mint one.
       const linkAsked = [];
       page.on('request', (r) => /\/files\/[^/?]+\/download/.test(r.url()) && linkAsked.push(r.url()));
@@ -206,10 +206,10 @@ await withUiStack(
       const askedOnPassages = linkAsked.length - asked0;
       await mdSheet.getByRole('tab', { name: /^Content/ }).click({ timeout: 15_000 }).catch(() => undefined);
       const textShown = await mdSheet.getByTestId('document-text-view').getByText('Courier cut-offs').waitFor({ timeout: 30_000 }).then(() => true, () => false);
-      check('a markdown citation opens the sheet on Passages with no file link asked for, and Content then asks for exactly one', onPassages && askedOnPassages === 0 && textShown && linkAsked.length - asked0 === 1, { onPassages, askedOnPassages, textShown, total: linkAsked.length - asked0 });
+      check('a markdown citation opens the sheet on Chunks with no file link asked for, and Content then asks for exactly one', onPassages && askedOnPassages === 0 && textShown && linkAsked.length - asked0 === 1, { onPassages, askedOnPassages, textShown, total: linkAsked.length - asked0 });
       await page.keyboard.press('Escape');
 
-      // Opened again, the file's details are cached. The sheet must still start on Passages in its first render: a Content tab
+      // Opened again, the file's details are cached. The sheet must still start on Chunks in its first render: a Content tab
       // that mounts for one render with cached details asks for the link of a file the citation never shows.
       const askedBeforeReopen = linkAsked.length;
       await mdSheet.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => undefined);
@@ -218,7 +218,7 @@ await withUiStack(
       const reopenedOnPassages = await mdSheet.getByRole('tab', { name: /^Chunks/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
       await page.waitForTimeout(1_500);
       const askedOnReopen = linkAsked.length - askedBeforeReopen;
-      check('a markdown citation opened again with the file already cached opens on Passages and asks for no file link', reopenedOnPassages && askedOnReopen === 0, { reopenedOnPassages, askedOnReopen });
+      check('a markdown citation opened again with the file already cached opens on Chunks and asks for no file link', reopenedOnPassages && askedOnReopen === 0, { reopenedOnPassages, askedOnReopen });
       await page.keyboard.press('Escape');
 
       // A four-page PDF with no heading after page 1, its fact on page 3 below more than one passage of text: the citation

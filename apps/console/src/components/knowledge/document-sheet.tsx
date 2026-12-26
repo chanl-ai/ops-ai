@@ -85,9 +85,9 @@ export function DocumentSheet({
   onDelete: () => Promise<unknown>;
   /** Opens another item in this sheet, such as an earlier version. */
   onOpenItem?: (id: string) => void;
-  /** Opens on the Passages tab at the first passage of this page, marked as the cited page. */
+  /** Opens on the Chunks tab at the first chunk of this page, marked as the cited page. */
   page?: number;
-  /** Opens on the Passages tab at this passage, marked as the cited passage, while the cited version is the item's current one; otherwise `page` decides. */
+  /** Opens on the Chunks tab at this chunk, marked as the cited chunk, while the cited version is the item's current one; otherwise `page` decides. */
   piece?: CitedPiece;
 }) {
   const [chunkQuery, setChunkQuery] = React.useState('');
@@ -99,8 +99,8 @@ export function DocumentSheet({
   const [owner, setOwner] = React.useState('');
   // A piece number names a piece of one version; once the document has a newer version it may point elsewhere, so the cited page is shown instead.
   const citedPiece = piece && item && piece.version === item.version ? piece.number : undefined;
-  // A citation opens the original at its page when the original is drawn as pages (a PDF or a picture); the Passages tab
-  // holds the list, with the cited passage marked. Any other document opens its Passages at the citation, as before.
+  // A citation opens the original at its page when the original is drawn as pages (a PDF or a picture); the Chunks tab
+  // holds the list, with the cited chunk marked. Any other document opens its Chunks at the citation.
   const asPages = !!item?.fileId && drawnAsPages(previewKind(item.mimeType, item.path));
   const atPage = asPages ? (page ?? (citedPiece ? item?.detail?.chunks.find((c) => c.pieceNumber === citedPiece)?.page ?? undefined : undefined)) : undefined;
   // The starting tab is worked out here, not set by an effect: with the file's details cached the Content tab would mount
