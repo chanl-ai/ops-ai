@@ -684,6 +684,7 @@ await withUiStack(
       // 23 to 28: the page that sent the message. The browser's own offline switch drops its connection.
       const net = page.context();
       const LOST = page.getByText('The connection is lost. Waiting for it to come back…');
+      const LOST_LINE = page.getByText('Connection lost', { exact: true });
       const notSent = page.getByTestId('send-failed');
       const retry = page.getByRole('button', { name: 'Retry', exact: true });
       const reads = [];
@@ -702,15 +703,19 @@ await withUiStack(
         req.pipe(up);
       });
       await new Promise((r) => relay.listen(0, '127.0.0.1', r));
-      await page.route(MESSAGES, (route) => {
+      const through = (method) => (route) => {
         const url = new URL(route.request().url());
-        return route.request().method() === 'POST' ? route.continue({ url: `http://127.0.0.1:${relay.address().port}${url.pathname}${url.search}` }) : route.continue();
-      });
+        return route.request().method() === method ? route.continue({ url: `http://127.0.0.1:${relay.address().port}${url.pathname}${url.search}` }) : route.continue();
+      };
+      await page.route(MESSAGES, through('POST'));
+      await page.route(FOLLOW, through('GET'));
       const cut = await begin(50);
       await mark();
       const sendsBefore = sends.length;
       await net.setOffline(true);
+      const sentStreams = relayed.size;
       for (const res of relayed) res.destroy();
+      relayed.clear();
       const saysLost = await seen(LOST, 5_000);
       await page.waitForTimeout(4_000);
       const offeredOffline = (await notSent.count()) + (await retry.count());
@@ -720,13 +725,29 @@ await withUiStack(
       await net.setOffline(false);
       const joinedBack = await seen(working, 15_000);
       const readsBack = reads.length - readsBefore;
+      // The connection goes a second time, now under the joined reply and for longer than its three tries last.
+      const followedAgain = await waitFor(() => relayed.size === 1, 5_000);
+      await net.setOffline(true);
+      for (const res of relayed) res.destroy();
+      const saysLostAgain = await seen(LOST_LINE, 5_000);
+      await page.waitForTimeout(9_000);
+      const gaveUp = (await notSent.count()) + (await retry.count()) + (await talk.getByText(DROPPED).count());
+      const stillOutAgain = (await last(cut.tid))?.running === true;
+      await net.setOffline(false);
+      const joinedAgain = await seen(working, 15_000);
       const afterCut = await ended(cut.tid);
       await page.unroute(MESSAGES);
+      await page.unroute(FOLLOW);
       relay.close();
       const cutQuestions = await talk.getByText(`${HELP} (hold 50 seconds)`, { exact: true }).count();
-      check('23 a page that loses its connection during the reply it asked for says so and offers no Retry, and once back reads the conversation once, joins the reply and shows it whole, the question once', stillOut && relayed.size === 1 && saysLost && offeredOffline === 0 && joinedBack && readsBack === 1 && whole(afterCut) && cutQuestions === 1 && sends.length === sendsBefore && (await asked(cut.tid)) === 1, {
+      check('23 a page that loses its connection during the reply it asked for says so and offers no Retry, and once back reads the conversation once, joins the reply, waits out a second and longer loss the same way, and shows the reply whole, the question once', stillOut && sentStreams === 1 && followedAgain && saysLostAgain && gaveUp === 0 && stillOutAgain && joinedAgain && saysLost && offeredOffline === 0 && joinedBack && readsBack === 1 && whole(afterCut) && cutQuestions === 1 && sends.length === sendsBefore && (await asked(cut.tid)) === 1, {
         stillOut,
-        cut: relayed.size,
+        cut: sentStreams,
+        followedAgain,
+        saysLostAgain,
+        gaveUp,
+        stillOutAgain,
+        joinedAgain,
         saysLost,
         offeredOffline,
         joinedBack,
