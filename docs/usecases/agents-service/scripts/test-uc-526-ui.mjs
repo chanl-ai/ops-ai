@@ -7,6 +7,7 @@ import { PASSWORD, PRIYA, agents, as, saveAndPublish, settled, start } from '../
 const SAM = 's.adeyemi@harborpine.example';
 const TAG = Math.random().toString(36).slice(2, 6);
 const ID = `uc526_note_${TAG}`;
+const NOT_FOUND = /Not found|couldn.t find/i;
 const SUBJECT = `Card dispute (uc-526 ${TAG})`;
 const DEFINITION = `
 schemaVersion: 2
@@ -19,11 +20,19 @@ connections:
   - {from: {node: start, port: payload}, to: {node: done, port: in}}
 `;
 
-/** What a record's page shows once it has loaded: its own content or the not-found state. */
-async function shown(page, url) {
+/**
+ * A record's page once it shows `wanted`: the record's own name, or the not-found words. The words are looked for and
+ * read in one step, since a page may draw its header again while it loads. When they never come, what the page shows
+ * then is returned for the check to print.
+ */
+async function shown(page, url, wanted) {
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-  await page.waitForFunction(() => /Not found|couldn.t find|This (case|run|workflow)/i.test(document.querySelector('main')?.innerText ?? '') || document.querySelector('[data-testid="run-status"],[data-testid="case-whats-left"],[data-testid="definition-stage"]'), null, { timeout: 60_000 }).catch(() => undefined);
-  return (await page.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ');
+  const read = ([source, flags]) => {
+    const text = (document.querySelector('main')?.innerText ?? '').replace(/\s+/g, ' ');
+    return new RegExp(source, flags).test(text) && text;
+  };
+  const found = await page.waitForFunction(read, [wanted.source, wanted.flags], { timeout: 60_000 }).catch(() => null);
+  return found ? found.jsonValue() : (await page.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ');
 }
 
 await withUiStack(
@@ -48,12 +57,12 @@ await withUiStack(
       const priya = await consoleSignIn(browser, consoleUrl, PRIYA, PASSWORD, errors);
       const sam = await consoleSignIn(browser, consoleUrl, SAM, PASSWORD, errors);
       for (const [what, url, name] of pages) {
-        const hers = await shown(priya, url);
-        check(`3 Priya opens ${what} in Operations and sees it`, hers.includes(name) && !/Not found/i.test(hers), hers.slice(0, 200));
-        const his = await shown(sam, url);
+        const hers = await shown(priya, url, new RegExp(name.replace(/[()]/g, '\\$&')));
+        check(`3 Priya opens ${what} in Operations and sees it`, hers.includes(name) && !NOT_FOUND.test(hers), hers.slice(0, 300));
+        const his = await shown(sam, url, NOT_FOUND);
         // The page header names the team Sam is in; the not-found answer itself must name no other team.
         const body = his.replace(/^.*?(Not found|We couldn.t find)/i, '$1');
-        check(`4 Sam, in Security, opens ${what} and is told it is not found`, /Not found|couldn.t find/i.test(his) && !his.includes(name), his.slice(0, 300));
+        check(`4 Sam, in Security, opens ${what} and is told it is not found`, NOT_FOUND.test(his) && !his.includes(name), his.slice(0, 300));
         check(`5 the not-found page for ${what} names neither Operations nor team_ops`, !/Operations|team_ops/.test(body), body.slice(0, 300));
       }
       check('no page errors', errors.length === 0, errors);
