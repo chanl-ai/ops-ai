@@ -4,6 +4,7 @@ lost; a check put back by a later commit is still reported. It never fails the r
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -42,9 +43,10 @@ def merged(repo: Path, ours: tuple[list[str], list[str]], theirs: tuple[list[str
     return base
 
 
-def said(repo: Path, base: str) -> str:
-    run = [sys.executable, str(SCRIPT), "--root", str(repo), "--base", base]
-    done = subprocess.run(run, capture_output=True, text=True, check=False)
+def said(repo: Path, base: str | None, **env: str) -> str:
+    run = [sys.executable, str(SCRIPT), "--root", str(repo), *(["--base", base] if base else [])]
+    plain = {k: v for k, v in os.environ.items() if k not in ("BASE_SHA", "GITHUB_ACTIONS")}
+    done = subprocess.run(run, capture_output=True, text=True, check=False, env={**plain, **env})
     assert done.returncode == 0, done.stderr
     return done.stdout
 
@@ -83,3 +85,12 @@ def test_a_renumbered_check_is_not_reported(tmp_path: Path) -> None:
     commit(tmp_path, ["1 opens", "2 saves", "4 more"], [])
 
     assert " drops " not in said(tmp_path, base)
+
+
+def test_a_base_git_cannot_read_is_said_and_does_not_fail(tmp_path: Path) -> None:
+    merged(tmp_path, (["1 opens"], []), (["1 opens"], []))
+
+    out = said(tmp_path, "0" * 40, GITHUB_ACTIONS="true")
+
+    assert out.startswith("::warning::"), out
+    assert "the merges since 000000000 cannot be read, so none is checked: " in out, out

@@ -34,9 +34,16 @@ NUMBER = re.compile(r"""^(f?['"])?\d+[a-z]?\s+""")
 Checks = set[tuple[str, str]]
 
 
+class Unreadable(Exception):
+    """git could not read what was asked, so the answer is unknown, not empty."""
+
+
 def git(root: Path, *args: str) -> str:
     done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
-    return done.stdout if done.returncode == 0 else ""
+    # merge-base answers 1, with nothing on stderr, when there is no common ancestor.
+    if done.returncode and done.stderr:
+        raise Unreadable(done.stderr.strip().splitlines()[-1])
+    return done.stdout
 
 
 def names(path: str, text: str) -> set[str]:
@@ -124,19 +131,26 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--base")
     ap.add_argument("--root", type=Path, default=ROOT)
     args = ap.parse_args(argv)
+    annotate = "::warning::" if os.environ.get("GITHUB_ACTIONS") else "warning: "
     base = args.base or own_base(args.root)
     if not base:
-        print("check-merge-dropped-checks: no base to read merges from, so none is checked")
+        print(f"{annotate}check-merge-dropped-checks: no base to read merges from, so none is checked")
         return 0
     found = []
-    for line in git(args.root, "rev-list", "--merges", "--parents", f"{base}..HEAD").splitlines():
-        merge, *parents = line.split()
-        found += [(merge, *lost) for lost in dropped(args.root, merge, parents)]
-    back = tip_checks(args.root, {file for _, file, _, _ in found}) if found else set()
-    annotate = "::warning::" if os.environ.get("GITHUB_ACTIONS") else "warning: "
+    try:
+        merges = git(args.root, "rev-list", "--merges", "--parents", f"{base}..HEAD").splitlines()
+        for line in merges:
+            merge, *parents = line.split()
+            found += [(merge, *lost) for lost in dropped(args.root, merge, parents)]
+        back = tip_checks(args.root, {file for _, file, _, _ in found}) if found else set()
+    except Unreadable as err:
+        unread = f"the merges since {base[:9]} cannot be read, so none is checked: {err}"
+        print(f"{annotate}check-merge-dropped-checks: {unread}")
+        return 0
     for merge, file, name, parent in found:
         if (file, name) not in back:
             print(f'{annotate}merge {merge[:9]} drops check "{name}" from {file}; parent {parent[:9]} has it')
+    print(f"check-merge-dropped-checks: read {len(merges)} merge(s) since {base[:9]}")
     return 0
 
 
