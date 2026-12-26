@@ -802,7 +802,9 @@ jobs:
         name: Did a route, a model or the SDK generator change
         run: |
           base=$(scripts/ci-own-base.sh "$BASE_SHA")
-          if git diff --name-only "$base" HEAD | grep -qE '^(services|packages|sdk)/'; then echo "run=true" >> "$GITHUB_OUTPUT"; fi
+          # Listed first: in a pipe a failed diff read as no change, and nothing was regenerated.
+          changed=$(git diff --name-only "$base" HEAD)
+          if grep -qE '^(services|packages|sdk)/' <<<"$changed"; then echo "run=true" >> "$GITHUB_OUTPUT"; fi
       - if: steps.touched.outputs.run == 'true'
         uses: ./.github/actions/setup
         with:
