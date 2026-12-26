@@ -720,7 +720,8 @@ def ensure_team_secret(admin: Session, team_id: str, name: str, value: str) -> N
     already there is left; its value never comes back, so it is not compared."""
     security_team = str(data(admin("platform").get("/v1/settings/workspace-teams"))["securityTeam"])
     security = sign_in(admin.urls, admin.email, admin.password, security_team)
-    theirs = items(data(security("tools").get(f"/v1/secrets?teamId={team_id}")))
+    # The list answers one page, so the secret is searched for by name, never looked for on the first page.
+    theirs = items(data(security("tools").get(f"/v1/secrets?teamId={team_id}&search={name}")))
     if any(x["name"] == name for x in theirs):
         say("FOUND", f"secret {name}")
         return

@@ -89,7 +89,13 @@ async def tools_service(acting_for: str | None = None) -> dict[str, str]:
     Ops assistant's draft_agent and an MCP link both call so)."""
     scopes = list(draft_agent_cells())
     token = mint_service_token(
-        dev_service_signer(), service="tools", audience="agents", tenant_id=TENANT, scopes=scopes, team_id=TEAM
+        dev_service_signer(),
+        service="tools",
+        audience="agents",
+        tenant_id=TENANT,
+        scopes=scopes,
+        team_id=TEAM,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     headers = {"Authorization": f"Bearer {token}"}
     if acting_for is not None:

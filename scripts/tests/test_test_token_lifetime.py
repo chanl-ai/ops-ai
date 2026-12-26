@@ -13,6 +13,9 @@ from ops_identity.testing import TEST_TOKEN_TTL_S
 ROOT = Path(__file__).resolve().parents[2]
 TESTS = [*sorted((ROOT / "services").glob("*/tests")), *sorted((ROOT / "packages").glob("*/tests"))]
 MINTS = {"mint", "mint_service_token"}
+# The mints with a lifetime of their own when a call gives none: the product's, in seconds, too short for a helper
+# whose token is still in use when a loaded machine has stalled the test for a minute.
+DEFAULTS = {"mint_service_token": 60}
 # Review approval tokens (tools-service) are minted inside the test that sends them, and their lifetime is the
 # behaviour under test.
 APPROVAL_KEYS = {"REVIEW_KEY"}
@@ -41,10 +44,13 @@ def offences(root: Path) -> list[str]:
                 continue
             kw = {k.arg: k.value for k in node.keywords}
             ttl = kw.get("ttl_s")
+            where = path.relative_to(ROOT if path.is_relative_to(ROOT) else root.parent)
+            if ttl is None and name in DEFAULTS and "now" not in kw:
+                found.append(f"{where}:{node.lineno}: no ttl_s, so {DEFAULTS[name]} s")
+                continue
             if "now" in kw or not isinstance(ttl, ast.Constant) or not isinstance(ttl.value, int):
                 continue
             if ttl.value < TEST_TOKEN_TTL_S:
-                where = path.relative_to(ROOT if path.is_relative_to(ROOT) else root.parent)
                 found.append(f"{where}:{node.lineno}: ttl_s={ttl.value}")
     return found
 
@@ -57,6 +63,15 @@ def test_the_scan_finds_a_short_lived_token_on_the_wall_clock(tmp_path: Path) ->
         "def test_forged():\n    mint(claims, OTHER, ttl_s=60)\n"
     )
     assert offences(tmp_path) == [f"{tmp_path.name}/test_x.py:1: ttl_s=300"]
+
+
+def test_the_scan_finds_a_helper_that_leaves_a_service_token_its_sixty_seconds(tmp_path: Path) -> None:
+    (tmp_path / "test_y.py").write_text(
+        "def headers(t):\n    return mint_service_token(KEY, service='agents', audience='tools', tenant_id=t)\n"
+        "def lasting(t):\n    return mint_service_token(KEY, service='agents', ttl_s=TEST_TOKEN_TTL_S)\n"
+        "def test_sent_at_once():\n    mint_service_token(KEY, service='agents', audience='tools', tenant_id='t')\n"
+    )
+    assert offences(tmp_path) == [f"{tmp_path.name}/test_y.py:2: no ttl_s, so 60 s"]
 
 
 def test_no_test_mints_a_short_lived_token_on_the_wall_clock() -> None:

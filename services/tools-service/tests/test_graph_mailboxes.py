@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_email import OutboundMessage
 from ops_identity import Auth, dev_service_signer, install_auth, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_policy import context_of
 from ops_service_kit.http import install_error_handlers
 from ops_service_kit.settings import Settings
@@ -102,6 +103,7 @@ def headers(tenant: str) -> dict[str, str]:
         tenant_id=tenant,
         scopes=["deployments:run"],
         team_id=TEAM,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

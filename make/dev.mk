@@ -42,6 +42,8 @@ converter-down: ## Stop the converter container of this stack, its relay and its
 	@echo "converter down"
 
 up: stack-guard db-owner-guard offset-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
+	@# A mistyped database name stops here, with a running stack left as it is. A shared stack makes its own below.
+	@if [ "$(OPS_INFRA)" != shared ] && [ "$(RESET)" != 1 ]; then uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --exists || exit 1; fi
 	@# Services started before their code last changed run old code: stopped here, started again after the schema step.
 	@$(STACK) stop-stale
 	@# Always migrate, never drop data on its own. A chain the database holds ahead of this checkout, or one that never
@@ -84,11 +86,18 @@ up: stack-guard db-owner-guard offset-guard db-up ## Compose, migrate every chai
 # A new database gets the sample team once, so a fresh clone has people, knowledge and agents to try, and the demo
 # policy library in team Platform where the signed-in dev admin sees it; the markers go with the database (make reset-db
 # removes them). Each touch has a line of its own with no $(MAKE): make -n runs a line holding $(MAKE), skips this one.
+# The markers of a database other than the stack's own carry its name, so pointing the stack at a second database
+# installs the sample there too.
+SAMPLE_DB = $(lastword $(subst /, ,$(firstword $(subst ?, ,$(OPS_DATABASE_URL)))))
+SAMPLE_MARK = $(if $(filter $(DB_NAME),$(SAMPLE_DB)),,.$(SAMPLE_DB))
+SAMPLE_TEAM = $(OPS_RUN_DIR)/sample-team.installed$(SAMPLE_MARK)
+SAMPLE_LIBRARY = $(OPS_RUN_DIR)/sample-library.installed$(SAMPLE_MARK)
+
 sample-install: ## The sample team and the demo policy library, once per database (make up runs it; SAMPLE=0 skips)
-	@if [ "$(SAMPLE)" != "0" ] && [ ! -f "$(OPS_RUN_DIR)/sample-team.installed" ]; then $(MAKE) -s sample-team; fi
-	@if [ "$(SAMPLE)" != "0" ]; then touch "$(OPS_RUN_DIR)/sample-team.installed"; fi
-	@if [ "$(SAMPLE)" != "0" ] && [ ! -f "$(OPS_RUN_DIR)/sample-library.installed" ]; then $(MAKE) -s sample-library; fi
-	@if [ "$(SAMPLE)" != "0" ]; then touch "$(OPS_RUN_DIR)/sample-library.installed"; fi
+	@if [ "$(SAMPLE)" != "0" ] && [ ! -f "$(SAMPLE_TEAM)" ]; then $(MAKE) -s sample-team; fi
+	@if [ "$(SAMPLE)" != "0" ]; then touch "$(SAMPLE_TEAM)"; fi
+	@if [ "$(SAMPLE)" != "0" ] && [ ! -f "$(SAMPLE_LIBRARY)" ]; then $(MAKE) -s sample-library; fi
+	@if [ "$(SAMPLE)" != "0" ]; then touch "$(SAMPLE_LIBRARY)"; fi
 
 reset-db: ## Wipe the stack's database and rebuild it empty from the chains; asks first (CONFIRM=yes skips)
 	@if [ "$(CONFIRM)" != yes ]; then \
@@ -96,7 +105,7 @@ reset-db: ## Wipe the stack's database and rebuild it empty from the chains; ask
 		[ "$$answer" = yes ] || { echo "reset-db: nothing changed"; exit 1; }; \
 	fi
 	@$(STACK) stop-for-reset
-	@rm -f "$(OPS_RUN_DIR)/sample-team.installed" "$(OPS_RUN_DIR)/sample-library.installed"
+	@rm -f "$(SAMPLE_TEAM)" "$(SAMPLE_LIBRARY)"
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --reset --confirmed-by-reset-db
 	@$(MAKE) -s migrate
 

@@ -6,6 +6,7 @@ lost while the call still ran."""
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import uuid4
@@ -21,6 +22,7 @@ from ops_agents.store.tenancy import tenant_scope
 from ops_engine.ports import ToolResult
 from ops_engine.store import RunStore, Work
 from ops_engine.worker import Worker
+from tests.conftest import stopped_clock
 
 from .test_worker import CountingTools, start, worker
 
@@ -48,6 +50,12 @@ async def work_row(engine: AsyncEngine, tenant: str, run_id: str) -> dict[str, A
         (row,) = await runs.work(run_id)
         await runs.cancel(run_id, reason="test over")
     return row
+
+
+async def claim_expiry(tenant: str, engine: AsyncEngine, run_id: str) -> float:
+    with tenant_scope(tenant):
+        (row,) = await RunStore(EngineTransactions(engine)).work(run_id)
+    return float(row["lease_expires_at"] or 0)
 
 
 class HeldTools(CountingTools):
@@ -106,7 +114,9 @@ class BlippingLeases(ThreadLeases):
         return await super().heartbeat(thread_id, run_id)
 
 
-async def test_a_long_call_keeps_its_claim_through_a_heartbeat_blip(engine: AsyncEngine) -> None:
+async def test_a_long_call_keeps_its_claim_through_a_heartbeat_blip(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
     tenant, tools = f"t-{uuid4().hex[:8]}", HeldTools()
     run_id = await start(engine, tenant, {"customerId": "C-1", "amount": 250})
     w = worker(engine, tools, InMemorySaver(), ttl=1.5)
@@ -116,7 +126,13 @@ async def test_a_long_call_keeps_its_claim_through_a_heartbeat_blip(engine: Asyn
     assert claimed is not None
     passing = asyncio.create_task(w.process(claimed))
     await asyncio.wait_for(tools.started.wait(), 10)
-    await asyncio.sleep(3.0)  # twice the claim's ttl, the call still running
+    now = stopped_clock(monkeypatch, "ops_agents.store.leases", "ops_engine.store.work")
+    for _ in range(3):  # each step is inside the claim's ttl, together twice past it, the call still running
+        now[0] += 1.0
+        deadline = time.monotonic() + 10
+        while await claim_expiry(tenant, engine, run_id) < now[0] + 1.5:
+            assert time.monotonic() < deadline, "the claim was not renewed"
+            await asyncio.sleep(0.05)
     other = worker(engine, CountingTools(), InMemorySaver())
     taken = await claim_of(other, run_id)
     tools.go.set()

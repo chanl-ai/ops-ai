@@ -36,7 +36,9 @@ def platform_auth() -> Auth:
 
 
 def service(tenant: str, team: str = TEAM, name: str = "agents") -> dict[str, str]:
-    token = mint_service_token(dev_service_signer(), service=name, audience="tools", tenant_id=tenant, team_id=team)
+    token = mint_service_token(
+        dev_service_signer(), service=name, audience="tools", tenant_id=tenant, team_id=team, ttl_s=TEST_TOKEN_TTL_S
+    )
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -124,7 +126,7 @@ def test_a_code_runs_call_token_carries_whom_the_run_acts_for() -> None:
     code = CodeExecutor(None, signer)
     person = ActingForPerson(sub="usr_james", email="j.richardson@bank.test", name="James", team_id=TEAM)
     caller = ToolCaller(tenant_id="ten_a", team_id=TEAM, sub="service:agents", kind="service", acting_for=person)
-    op = {"name": "fn", "access": "read"}
+    op: Any = {"name": "fn", "access": "read"}
     token = code.token(op, {"source": "x"}, caller, "k1", "test", module_team=TEAM)
     assert run_acting_for(run_claims(token, signer)) == person
     nobody = code.token(

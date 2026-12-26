@@ -35,6 +35,9 @@ def load() -> ModuleType:
 
 
 sweep = load()
+# What this process's databases start with. A sweep here with the clock ahead looks at nothing else: on a shared server
+# another run's quiet database would count as finished and be dropped.
+OWN = f"ops_test_r{DEAD}_{os.getpid():x}"
 
 
 async def exists(name: str) -> bool:
@@ -68,28 +71,36 @@ def make(made: list[str], name: str) -> str:
 
 
 def test_a_run_still_writing_keeps_its_database_when_the_pid_in_its_name_is_gone(made: list[str]) -> None:
-    name = make(made, f"ops_test_r{DEAD}_{os.getpid():x}a")
-    asyncio.run(sweep.sweep(ADMIN, dry_run=False))
+    name = make(made, f"{OWN}a")
+    asyncio.run(sweep.sweep(ADMIN, dry_run=False, only=OWN))
     assert asyncio.run(exists(name)), "a database written in the last hour was dropped"
 
 
 def test_a_finished_runs_database_is_dropped_once_it_has_been_quiet(made: list[str]) -> None:
-    name = make(made, f"ops_test_r{DEAD}_{os.getpid():x}b")
+    name = make(made, f"{OWN}b")
     worker = make(made, f"{name}_gw3")  # a parallel run's worker copy (scripts/test_db.py --workers)
-    asyncio.run(sweep.sweep(ADMIN, dry_run=False, now=time.time() + 2 * sweep.QUIET_S))
+    asyncio.run(sweep.sweep(ADMIN, dry_run=False, now=time.time() + 2 * sweep.QUIET_S, only=OWN))
     assert not asyncio.run(exists(name))
     assert not asyncio.run(exists(worker)), "a finished parallel run's worker copy was left behind"
+
+
+def test_a_sweep_told_where_to_look_leaves_every_other_runs_database(made: list[str]) -> None:
+    mine = make(made, f"{OWN}d")
+    # Stands in for another run's database: dead pid, no session, quiet by the clock the sweep is given.
+    other = make(made, f"{OWN}e")
+    asyncio.run(sweep.sweep(ADMIN, dry_run=False, now=time.time() + 2 * sweep.QUIET_S, only=f"{OWN}d"))
+    assert (asyncio.run(exists(mine)), asyncio.run(exists(other))) == (False, True)
 
 
 def test_the_qa_runners_database_is_never_touched(made: list[str]) -> None:
     name = make(made, f"ops_test_head_{DEAD}")
     sibling = make(made, f"ops_test_head_{DEAD}_conformance")
-    asyncio.run(sweep.sweep(ADMIN, dry_run=False, now=time.time() + 2 * sweep.QUIET_S))
+    asyncio.run(sweep.sweep(ADMIN, dry_run=False, now=time.time() + 2 * sweep.QUIET_S, only=name))
     assert asyncio.run(exists(name)) and asyncio.run(exists(sibling))
 
 
 def test_a_session_that_connects_after_the_look_is_not_killed(made: list[str]) -> None:
-    name = make(made, f"ops_test_r{DEAD}_{os.getpid():x}c")
+    name = make(made, f"{OWN}c")
 
     async def run() -> tuple[bool, int]:
         held = await asyncpg.connect(ADMIN.replace("/postgres", f"/{name}"))
@@ -124,3 +135,37 @@ def test_prune_drops_an_idle_old_database_and_keeps_one_with_a_session(made: lis
     assert names == [idle] and freed > 0
     assert not asyncio.run(exists(idle)) and asyncio.run(exists(busy))
     assert asyncio.run(sweep.prune(ADMIN, hours=3, prefixes=(prefix,), dry_run=True)) == ([], 0)
+
+
+def test_a_database_dropped_after_the_sweep_listed_it_is_skipped_not_an_error() -> None:
+    async def look() -> float | None:
+        c = await asyncpg.connect(ADMIN)
+        try:
+            # No database has this oid, as when another run drops one between the list and the file times.
+            return await sweep.last_write(c, DEAD)
+        finally:
+            await c.close()
+
+    assert asyncio.run(look()) is None
+
+
+def test_prune_picks_only_an_old_idle_database_named_as_ours(made: list[str]) -> None:
+    """Every prefix and database the real run would see, so a dry run: nothing of another session is dropped."""
+    tag = f"{os.getpid():x}"
+    old = make(made, f"ops_test_pick{tag}_old")
+    busy = make(made, f"ops_test_pick{tag}_busy")
+    lookalikes = [make(made, f"ops_testing_pick{tag}"), make(made, f"my_ops_test_pick{tag}")]
+    time.sleep(5)
+    now = time.time()
+    young = make(made, f"ops_test_pick{tag}_young")
+
+    async def run() -> list[str]:
+        held = await asyncpg.connect(ADMIN.replace("/postgres", f"/{busy}"))
+        try:
+            names, _ = await sweep.prune(ADMIN, hours=3 / 3600, dry_run=True, now=now)
+            return names
+        finally:
+            await held.close()
+
+    picked = sorted({*asyncio.run(run())} & {old, busy, young, *lookalikes})
+    assert picked == [old], picked

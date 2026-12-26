@@ -50,10 +50,14 @@ def test_a_passed_date_fails_the_plain_check_and_only_the_check_list_opts_out(tm
 
 
 def test_the_dated_check_warns_three_days_ahead_without_failing(tmp_path: Path) -> None:
-    soon = _check(tmp_path, TODAY + dt.timedelta(days=3), "--dates")
-    assert soon.returncode == 0 and "uc-12: expires" in soon.stdout and "in 3 days" in soon.stdout, soon.stdout
-    later = _check(tmp_path, TODAY + dt.timedelta(days=4), "--dates")
-    assert later.returncode == 0 and "in 4 days" not in later.stdout, later.stdout
+    # The command reads the clock itself, so its dates stay a day away from the limit: a run may pass midnight.
+    soon = _check(tmp_path, TODAY + dt.timedelta(days=2), "--dates")
+    assert soon.returncode == 0 and "uc-12: expires" in soon.stdout, soon.stdout
+    later = _check(tmp_path, TODAY + dt.timedelta(days=5), "--dates")
+    assert later.returncode == 0 and "uc-12: expires" not in later.stdout, later.stdout
+    listed = {"entries": [{"id": "uc-12", "owner": "maya", "expires": "2026-12-04"}]}
+    assert ["in 3 days" in line for line in quarantine.due_soon(listed, dt.date(2026, 12, 1))] == [True]
+    assert quarantine.due_soon(listed, dt.date(2026, 11, 30)) == []
 
 
 def test_an_entry_past_its_date_covers_nothing_so_its_test_gates_again() -> None:

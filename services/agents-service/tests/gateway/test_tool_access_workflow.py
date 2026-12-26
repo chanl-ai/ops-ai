@@ -21,6 +21,7 @@ from ops_agents.api.acting_for import CallPeople
 from ops_engine.worker import Worker
 from ops_identity import ActingForTokens, dev_service_signer, mint_service_token
 from ops_identity.acting_for import refused
+from ops_identity.testing import TEST_TOKEN_TTL_S
 
 from ..conftest import signed_in
 from .conftest import Gateway
@@ -42,6 +43,7 @@ def tools_service() -> dict[str, str]:
         tenant_id="local",
         scopes=["events:emit"],
         team_id="team_ops",  # the event's team, as tools-service's relay mints it
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

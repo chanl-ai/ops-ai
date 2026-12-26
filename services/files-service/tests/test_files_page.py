@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from ops_files.store import AsyncEngine
 from ops_files.store.files import files as files_table
 from ops_identity import dev_service_signer, mint_service_token
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_store import isolation
 
 from .test_api import (  # pyright: ignore[reportPrivateUsage]
@@ -43,6 +44,7 @@ async def _reference(c: httpx.AsyncClient, tenant: str, file_id: str) -> None:
         tenant_id=tenant,
         scopes=["files:edit"],
         team_id="team_ops",
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     attach = {"type": "chat", "refId": f"msg_{file_id}", "name": "Chat message"}
     r = await c.post(f"/v1/files/{file_id}/references", json=attach, headers={"Authorization": f"Bearer {token}"})

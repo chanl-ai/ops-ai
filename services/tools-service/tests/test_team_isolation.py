@@ -264,7 +264,13 @@ async def _teamless_call(c: httpx.AsyncClient, tenant: str, key: str, team: str 
     """A call refused on a tool no module holds, from a service token naming `team`: with none, logged with no team."""
     body = {"tool": "drop_tables", "input": {}, "key": key, "runContext": {"act": "test"}}
     token = mint_service_token(
-        dev_service_signer(), service="agents", audience="tools", tenant_id=tenant, scopes=["tools:view"], team_id=team
+        dev_service_signer(),
+        service="agents",
+        audience="tools",
+        tenant_id=tenant,
+        scopes=["tools:view"],
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     r = await c.post("/v1/calls", json=body, headers={"Authorization": f"Bearer {token}"})
     call_id = r.json().get("callId") or r.json().get("error", {}).get("details", {}).get("callId")

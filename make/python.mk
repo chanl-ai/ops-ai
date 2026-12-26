@@ -59,9 +59,11 @@ define PY_CHECKS
 	$(KEEP) $(MAKE) -s checks
 	$(KEEP) $(MAKE) -s checks-history
 endef
-# Test files run whole on one worker (--dist loadfile), as PAR does for the services.
+# Test files run whole on one worker (--dist loadfile), as PAR does for the services. SCRIPTS_PART=i/n runs one part
+# of them (scripts/test_shard.py), as CI's two script test jobs do.
+SCRIPTS_FILES = $(if $(SCRIPTS_PART),$(or $(addprefix scripts/,$(shell python3 $(ROOT)/scripts/test_shard.py $(ROOT)/scripts/tests '$(SCRIPTS_PART)')),$(error SCRIPTS_PART=$(SCRIPTS_PART) is not a part of the script tests)),scripts/tests)
 define PY_SCRIPTS
-	$(KEEP) uv run pytest -q -n auto --dist loadfile scripts/tests
+	$(KEEP) uv run pytest -q -n auto --dist loadfile $(SCRIPTS_FILES)
 endef
 
 python-verify: ## Lint and type-check packages, then verify each service with model keys unset

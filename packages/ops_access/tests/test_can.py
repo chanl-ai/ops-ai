@@ -268,7 +268,13 @@ async def _provisioner(scopes: list[str]) -> Principal:
         scopes={"platform": ["agents:provision", "agents:edit", "agents:delete"]},
     )
     token = mint_service_token(
-        SERVICES, service="platform", audience="agents", tenant_id="ten_a", scopes=scopes, team_id="team_a"
+        SERVICES,
+        service="platform",
+        audience="agents",
+        tenant_id="ten_a",
+        scopes=scopes,
+        team_id="team_a",
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return await auth.principal(authorization=f"Bearer {token}")
 

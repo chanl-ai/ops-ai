@@ -40,6 +40,7 @@ async def as_person(g: Gateway, sub: str, step: str) -> httpx.Response:
     service = mint_service_token(
         dev_service_signer(), service="agents", audience="tools", tenant_id=g.tenant, scopes=["tools:view"],
         team_id="team_platform",
+        ttl_s=TEST_TOKEN_TTL_S,
     )  # fmt: skip
     claims = {
         "sub": sub, "email": f"{sub}@bank.test", "name": sub, "tenant_id": g.tenant, "team_id": "team_platform",
