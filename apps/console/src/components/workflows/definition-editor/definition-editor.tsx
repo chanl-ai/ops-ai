@@ -341,6 +341,13 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
     [removeNodes],
   );
 
+  // With a step's panel open, the delete key acts only from the canvas or the panel itself. A control that is replaced
+  // under the person drops focus to the page, where React Flow would take their next Backspace for the step.
+  const onBeforeDelete = React.useCallback(async () => {
+    const at = document.activeElement;
+    return !sheetId || !!canvasRef.current?.contains(at) || !!at?.matches('[data-testid="step-sheet"]');
+  }, [sheetId]);
+
   const addNode = (type: EngineNodeType) => {
     const rect = canvasRef.current?.getBoundingClientRect();
     const centre = rect ? flow.screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }) : { x: 0, y: 0 };
@@ -549,6 +556,7 @@ function EditorBody({ definition: initial, types, validation, validateError = nu
         // A click selects, not the press: a press on one of several selected steps moves them all.
         selectNodesOnDrag={false}
         onConnect={onConnect}
+        onBeforeDelete={onBeforeDelete}
         onDelete={onDelete}
         nodesDraggable={!readOnly}
         nodesConnectable={!readOnly}
