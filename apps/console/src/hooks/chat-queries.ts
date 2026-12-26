@@ -104,6 +104,8 @@ export interface LiveTurn {
   runId?: string;
   /** Stop was pressed and the cancel sent; the stream ends on its own with the reply marked stopped. */
   stopping?: boolean;
+  /** The send or the join that shows this turn: once another took the thread, that one's turn is not its to end. */
+  by?: AbortController;
   /** The page joined this reply while it ran (opened or reloaded mid-reply) instead of sending its message. */
   rejoined?: boolean;
   /** The connection dropped: nobody knows what became of the message until the conversation can be read again. */
@@ -163,9 +165,14 @@ function applyFrame(t: LiveTurn, ev: ChatStreamEvent): LiveTurn {
 const REPLY_IDLE_MS = 120_000;
 const NOT_ARRIVED = 'The connection dropped before the message arrived. Send it again.';
 const NOT_WRITTEN = 'The reply stopped before anything of it was written. Send it again.';
+/** Whether the thread still shows the turn of this send or join, and not one that came after it. */
+const shownBy = (threadId: string, ctrl: AbortController) => turns[threadId]?.by === ctrl;
+
+const STILL_ENDING = 'The last reply is still ending.';
 const NOT_TAKEN = 'Another reply was being written when you sent it. Send it again.';
 async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?: string) {
   controllers[threadId]?.abort();
+  const ctrl = new AbortController();
   const at = new Date().toISOString();
   // A message sent again keeps what the conversation held at its first send: that send may have been stored since.
   const last = turns[threadId];
@@ -175,6 +182,7 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
     ...turns,
     [threadId]: {
       threadId,
+      by: ctrl,
       cutFrom,
       before,
       userMessage: input.regenerate || input.retry ? undefined : { id: input.edit ?? 'pending-user', role: 'user', content: input.content, at, attachments: input.attachments },
@@ -191,7 +199,6 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
     if (!missing) return;
     input = missing;
   }
-  const ctrl = new AbortController();
   controllers[threadId] = ctrl;
   let started = false;
   // A reply ends with `done` or `error`. A stream that stops without either dropped mid-reply (proxy, network, server).
@@ -234,10 +241,12 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
     if (controllers[threadId] === ctrl) delete controllers[threadId];
   }
   if (!ended && !ctrl.signal.aborted) return void (await settle(qc, threadId, input, { refused }));
+  // Another message was sent, or the stop was given up on: what the page says about that stays.
+  if (!shownBy(threadId, ctrl) || !turns[threadId].streaming) return;
   // The server stored the turn (finished, stopped or failed part-way); show its copy, then drop the live one.
   patch(threadId, (t) => ({ ...t, streaming: false }));
   await qc.invalidateQueries({ queryKey: ['chat'] });
-  if (!controllers[threadId]) clear(threadId);
+  if (shownBy(threadId, ctrl)) clear(threadId);
 }
 
 /** Resolves true when the browser says it is online again, false after `ms` or when the person leaves. */
@@ -310,7 +319,7 @@ async function settle(qc: QueryClient, threadId: string, input: SendInput, { ref
     return void (await joined);
   }
   // Another message's reply, sent from another tab: it is shown, and this message is kept until it can be sent.
-  toast.error(refused!, { description: 'You can send your message again when it ends.', position: 'top-center' });
+  toast.error(running.stopping ? STILL_ENDING : refused!, { description: 'You can send your message again when it ends.', position: 'top-center' });
   await joined;
   if (turns[threadId]) return;
   turns = { ...turns, [threadId]: { ...live, streaming: false, stopping: undefined, failed: { message: NOT_TAKEN, input } } };
@@ -349,7 +358,7 @@ async function rejoin(qc: QueryClient, threadId: string, running: ChatMessage) {
   controllers[threadId] = ctrl;
   let stored = running;
   let from = { after: 0 };
-  const joined = (m: ChatMessage): LiveTurn => ({ threadId, assistant: { id: m.id, role: 'assistant', content: '', at: m.at }, phase: 'thinking', streaming: true, rejoined: true, runId: m.runId, stopping: m.stopping || undefined });
+  const joined = (m: ChatMessage): LiveTurn => ({ threadId, by: ctrl, assistant: { id: m.id, role: 'assistant', content: '', at: m.at }, phase: 'thinking', streaming: true, rejoined: true, runId: m.runId, stopping: m.stopping || undefined });
   let draft = joined(stored);
   // The replay starts empty: the stored text stays until the replayed text is as long, so nothing shrinks or doubles.
   const shown = () => (draft.assistant.content.length >= stored.content.length ? draft.assistant : stored);
@@ -359,6 +368,7 @@ async function rejoin(qc: QueryClient, threadId: string, running: ChatMessage) {
     emit();
   };
   show();
+  if (draft.stopping) limitStop(threadId);
   // A message sent meanwhile takes the thread's turn and its controller: this reply's ending must not wipe that turn.
   const mine = () => controllers[threadId] === ctrl;
   let ended = false;
@@ -441,7 +451,7 @@ async function rejoin(qc: QueryClient, threadId: string, running: ChatMessage) {
   // The server stored the reply (finished, stopped or failed part-way); show its copy, then drop the live one.
   show({ streaming: false });
   await qc.invalidateQueries({ queryKey: ['chat'] });
-  if (!controllers[threadId]) clear(threadId);
+  if (shownBy(threadId, ctrl)) clear(threadId);
 }
 
 /**
@@ -493,10 +503,10 @@ export function useStreamingThreadIds() {
  */
 function cancelRun(threadId: string, runId: string) {
   api.chat.stop(threadId, runId).catch((e: unknown) => {
-    if (e instanceof ApiError && e.status === 409) {
+    if (e instanceof ApiError && (e.status === 409 || e.status === 501)) {
       const ctrl = controllers[threadId];
       const reread = ctrl && rereads.get(ctrl);
-      // The run already ended: the stream closes by itself, or is closed here.
+      // The run already ended (409), or this client can cancel none (501, the website chat): the stream is closed here.
       return reread ? reread() : ctrl?.abort();
     }
     // The stop did not reach the run, which goes on: say so and let the person press Stop again.
@@ -504,6 +514,26 @@ function cancelRun(threadId: string, runId: string) {
     toast.error('The reply could not be stopped. Try again.', { position: 'top-center' });
     patch(threadId, (t) => ({ ...t, stopping: false }));
   });
+}
+
+/** The longest the page waits for a stopped reply to end: half a minute more than the service lets a reply take. */
+const STOP_LIMIT_MS = 150_000;
+const NOT_CONFIRMED = 'The reply has not confirmed that it stopped. Reload the page to see how it ended.';
+const stopLimits: Record<string, ReturnType<typeof setTimeout>> = {};
+/**
+ * Ends the wait for a stop nobody confirms, whatever the page is waiting on: a stream that brings only keep-alives, a
+ * dropped connection, or a conversation that cannot be read.
+ */
+function limitStop(threadId: string) {
+  clearTimeout(stopLimits[threadId]);
+  stopLimits[threadId] = setTimeout(() => {
+    if (!turns[threadId]?.streaming || !turns[threadId].stopping) return;
+    const ctrl = controllers[threadId];
+    // Given up first, so the wait that is closed here does not clear what the page says.
+    delete controllers[threadId];
+    patch(threadId, (t) => ({ ...t, streaming: false, stopping: undefined, lost: undefined, assistant: { ...t.assistant, running: undefined, error: NOT_CONFIRMED, errorRetryable: false, canRetry: false } }));
+    ctrl?.abort();
+  }, STOP_LIMIT_MS);
 }
 
 /**
@@ -516,6 +546,7 @@ function stopReply(threadId: string) {
   const t = turns[threadId];
   if (!t?.streaming || t.stopping) return;
   patch(threadId, (x) => ({ ...x, stopping: true }));
+  limitStop(threadId);
   if (t.runId) cancelRun(threadId, t.runId);
   // Started without a run named (the mock): closing the stream is all there is.
   else if (t.phase !== 'sending') controllers[threadId]?.abort();
