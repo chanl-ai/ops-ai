@@ -10,18 +10,16 @@ import time
 os.environ["OPS_REVIEW_TOKEN_TTL_SECONDS"] = "1"
 
 from sqlalchemy.ext.asyncio import create_async_engine
-from usecase_harness import DB, EMAILS, agents, approver, check, data, finish, new_thread, run, tools
+from usecase_harness import EMAILS, agents, approver, check, data, finish, new_thread, pg_url, run, tools
 
 from ops_agents.store.leases import Leases
-
-PG = os.environ.get("OPS_PG_PORT", "5477")
 
 
 def hold(tid: str, release: bool = False) -> None:
     """Precondition: another run holds the thread, as a long run or a stalled worker would."""
 
     async def go() -> None:
-        engine = create_async_engine(f"postgresql+asyncpg://ops:ops@localhost:{PG}/{DB}")
+        engine = create_async_engine(pg_url())
         leases = Leases(engine, owner="uc-027-other-run", ttl=60)
         await (leases.release(tid, "run_other") if release else leases.acquire(tid, "run_other"))
         await engine.dispose()

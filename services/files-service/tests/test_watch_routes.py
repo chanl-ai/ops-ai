@@ -20,7 +20,8 @@ from ops_files.service import FilesConfig
 from ops_files.store import AsyncEngine, FilesStore, SourceFile, WatchesStore
 from ops_files.store.files import service_outbox
 from ops_files.tenant_files import TenantFiles
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_service_kit.http import JsonValue
 from ops_sources import Answer
 from ops_storage.local import LocalObjectStore
@@ -273,7 +274,7 @@ async def test_each_version_of_a_watched_file_is_scanned_read_held_and_deleted_o
     objects = LocalObjectStore(tmp_path / "objects", signing_key=b"k" * 32)
     config = FilesConfig(retention_classes=RETENTION_CLASSES, default_retention_class="standard")
     files = TenantFiles(objects, FilesStore(engine), config, scanning="hook")
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(), service="scanner", audience="files", tenant_id=tenant, scopes=["files:decide"]
     )
     scanner = {"Authorization": f"Bearer {token}"}
@@ -332,8 +333,14 @@ async def test_each_version_of_a_watched_file_is_scanned_read_held_and_deleted_o
 
 
 def _service(tenant: str, service: str, scopes: list[str]) -> dict[str, str]:
-    token = mint_service_token(
-        dev_service_signer(), service=service, audience="files", tenant_id=tenant, scopes=scopes, team_id="team_ops"
+    token = service_token(
+        dev_service_signer(),
+        service=service,
+        audience="files",
+        tenant_id=tenant,
+        scopes=scopes,
+        team_id="team_ops",
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

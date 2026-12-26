@@ -23,16 +23,9 @@ from ops_access import builtin_roles_for
 from ops_agent_kernel.testing import Script, ScriptedModel
 from ops_agents.api.app import create_app
 from ops_agents.api.deps import Runtime
-from ops_identity import (
-    Auth,
-    Identity,
-    Principal,
-    ServiceAuth,
-    dev_service_signer,
-    mint_service_token,
-    service_verifiers,
-)
+from ops_identity import Auth, Identity, Principal, ServiceAuth, dev_service_signer, service_verifiers
 from ops_identity.fastapi import current_tenant_caller
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_models.app import create_models_app
 from ops_service_kit.settings import Settings
 from ops_store import isolation
@@ -43,8 +36,13 @@ ALIAS = "bank-standard"
 
 
 def _service() -> dict[str, str]:
-    token = mint_service_token(
-        dev_service_signer(), service="agents", audience="models", tenant_id="local", scopes=["models:budgets"]
+    token = service_token(
+        dev_service_signer(),
+        service="agents",
+        audience="models",
+        tenant_id="local",
+        scopes=["models:budgets"],
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

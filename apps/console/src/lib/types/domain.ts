@@ -414,7 +414,7 @@ export interface WorkflowTestRun {
   visited: string[];
   output?: string | null;
   endStatus?: string | null;
-  /** Why the last tool step gave no result. */
+  /** The newest tool step that gave no result, also when a later step worked; null when none failed. */
   toolError?: { tool: string; status: number | null; code: string | null; message: string } | null;
 }
 

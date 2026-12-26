@@ -122,8 +122,8 @@ jobs:
         run: |
           case "$PART" in
             pool-*) make python-pool VERIFY_POOL="$PART" ;;
-            checks) make -k python-lint python-checks ;;
-            scripts) make python-scripts ;;
+            checks\ *) make -k python-lint python-checks CHECKS_PART="${PART#checks }" ;;
+            scripts\ *) make python-scripts SCRIPTS_PART="${PART#scripts }" ;;
             sdk) make sdk-verify changelog-verify ;;
             *) echo "unknown part $PART"; exit 1 ;;
           esac

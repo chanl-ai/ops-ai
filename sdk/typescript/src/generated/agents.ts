@@ -17908,7 +17908,7 @@ export interface components {
              * @enum {string}
              */
             status: "completed" | "stopped";
-            /** @description Why the last tool step gave no result; null when it succeeded or none ran. */
+            /** @description The newest tool step that gave no result, also when a later step worked; null when none failed. */
             toolError?: components["schemas"]["TestToolError"] | null;
             /** Visited */
             visited: string[];

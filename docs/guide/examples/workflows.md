@@ -154,8 +154,8 @@ console.log(run.status, run.outcome);
 
 The three surfaces do the same job, so you only need to run one of them. Running `apply` on an unchanged file changes
 nothing, and publishing a version that is already live is refused with `not_a_draft`. Running `apply` on a changed
-file saves the next draft, and runs keep using the published version until you publish again. To see every step type
-with its ports and parameters, run `opsai workflows types`.
+file saves the next draft, and runs keep using the published version until you publish again. To see every step type,
+run `opsai workflows types`; `opsai workflows type <id>` shows one type's ports and parameters.
 
 ## Hold a refund for approval
 

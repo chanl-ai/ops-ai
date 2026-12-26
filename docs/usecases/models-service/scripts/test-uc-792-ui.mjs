@@ -6,7 +6,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { AGENTS_PORT, FAKE_OPENAI_KEY, MODELS_PORT, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, FAKE_OPENAI_KEY, FAKE_OPENAI_PORT, MODELS_PORT, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { PASSWORD } from '@ops-ai/usecase-runner/steps';
 
 import { JAMES, as } from '../../lib/workflow_ui.mjs';
@@ -20,7 +20,7 @@ const SHOTS = evidenceDir('792', 'uc-792');
 mkdirSync(SHOTS, { recursive: true });
 const models = `http://127.0.0.1:${MODELS_PORT}`;
 const agentsUrl = `http://127.0.0.1:${AGENTS_PORT}`;
-const FAKE = `http://127.0.0.1:${process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795}`;
+const FAKE = `http://127.0.0.1:${FAKE_OPENAI_PORT}`;
 
 async function step(name, body) {
   try {
@@ -56,7 +56,7 @@ await withUiStack(
       const admin = await consoleSignIn(browser, consoleUrl, SAM, PASSWORD, errors);
       admin.setDefaultTimeout(30_000);
 
-      await step('8 the admin finds Anthropic in the searched list, connects it with its key and sees the key refused for a loopback address', async () => {
+      await step('8 the admin finds Anthropic in the searched list, connects it with its key and sees the key accepted with the models it reaches', async () => {
         await admin.goto(`${consoleUrl}/settings/workspace/model-providers`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await admin.getByTestId('provider-connections').waitFor({ timeout: 60_000 });
         await admin.getByTestId('provider-connect').click();
@@ -70,9 +70,13 @@ await withUiStack(
         await dialog.getByTestId('provider-connect-apiKey').fill(FAKE_OPENAI_KEY);
         const keyType = await dialog.getByTestId('provider-connect-apiKey').getAttribute('type');
         await dialog.getByTestId('provider-connect-save').click();
-        await dialog.getByTestId('provider-connect-refused').waitFor();
-        await admin.screenshot({ path: join(SHOTS, 'connect-refused.png') });
-        check('8 the connect form is the registry\'s (base URL and a masked API key) and the loopback test is refused with the connection saved', fields.join() === 'pc-baseUrl,pc-apiKey' && keyType === 'password', { fields, keyType });
+        // This stack lets a provider test reach this machine (OPS_SIGNIN_FETCH_LOCAL, set by the runner for a stack
+        // with sign-in mail), so the fake answers the test; api step 3 proves a loopback address is refused without it.
+        const passed = dialog.getByTestId('provider-connect-passed');
+        await passed.waitFor();
+        const said = ((await passed.innerText()) ?? '').replace(/\s+/g, ' ');
+        await admin.screenshot({ path: join(SHOTS, 'connect-tested.png') });
+        check('8 the connect form is the registry\'s (base URL and a masked API key) and the saved connection\'s test says the key is accepted and how many models it reaches', fields.join() === 'pc-baseUrl,pc-apiKey' && keyType === 'password' && /Key accepted/.test(said) && /reaches \d+ models?/.test(said) && (await dialog.getByTestId('provider-connect-refused').count()) === 0, { fields, keyType, said });
         await dialog.getByTestId('provider-connect-done').click();
         const row = admin.getByTestId('provider-connections').locator('tr', { hasText: CONNECTION });
         await row.waitFor();

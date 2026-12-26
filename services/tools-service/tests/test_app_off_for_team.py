@@ -6,7 +6,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_tools.gateway_calls import _before_policy  # pyright: ignore[reportPrivateUsage]
 from ops_tools.registry import Resolved
 
@@ -20,8 +21,14 @@ SECURITY = "team_security"
 
 
 def run_in(tenant: str, team: str) -> dict[str, str]:
-    token = mint_service_token(
-        dev_service_signer(), service="agents", audience="tools", tenant_id=tenant, scopes=["tools:view"], team_id=team
+    token = service_token(
+        dev_service_signer(),
+        service="agents",
+        audience="tools",
+        tenant_id=tenant,
+        scopes=["tools:view"],
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 
@@ -45,6 +52,7 @@ async def test_a_call_on_an_app_the_team_has_off_names_the_app_and_team(
 
 
 def test_an_app_the_install_does_not_load_stays_a_different_refusal() -> None:
-    module = {"display_name": "Gone desk", "plugin_off": "Gone desk isn't installed on this system."}
-    refused = _before_policy(Resolved("read", "plugin", module, {"name": "gone_get", "enabled": True}), {})
+    module: Any = {"display_name": "Gone desk", "plugin_off": "Gone desk isn't installed on this system."}
+    operation: Any = {"name": "gone_get", "enabled": True}
+    refused = _before_policy(Resolved("read", "plugin", module, operation), {})
     assert refused is not None and refused[1] == "PLUGIN_DISABLED" and refused[3] == {}, refused

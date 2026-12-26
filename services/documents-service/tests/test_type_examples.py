@@ -13,7 +13,8 @@ import httpx
 import pytest
 
 from ops_documents.store import extractions
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import service_token
 
 from .conftest import OPS, Make, Service
 from .test_extractions import Floor
@@ -127,7 +128,7 @@ async def test_a_field_keeps_its_newest_examples_and_a_purged_files_examples_go(
 ) -> None:
     monkeypatch.setattr(extractions, "EXAMPLES_KEPT_PER_FIELD", 2)
     s = make(Model(), Floor(0.5))
-    service = mint_service_token(
+    service = service_token(
         dev_service_signer(),
         service="agents",
         audience="documents",

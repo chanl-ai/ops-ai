@@ -29,6 +29,7 @@ from ..store.review_assignments import ReviewAssignments
 from . import engine_reviews
 from .actors import NamedActors, actors, started_by_of
 from .deps import Runtime
+from .engine_resume import REQUEST_REVOKED
 from .engine_runs import starters_of
 from .file_names import named
 from .review_text import CallWords, describe_calls, humanize, operations
@@ -293,6 +294,13 @@ def words(value: str) -> str:
     return text[:1].upper() + text[1:]
 
 
+# A cancelled run's reason as a sentence; any other reason was typed by whoever cancelled and is kept as written.
+CANCELLED = {
+    "by_user": "Cancelled by the person who started it",
+    REQUEST_REVOKED: "Cancelled because the request was revoked",
+}
+
+
 async def outcome_reads(rt: Runtime, rows: list[Json]) -> tuple[dict[str, str], dict[tuple[str, int], DefinitionRow]]:
     """The reads of `outcome_texts`: the End step of each run that ended and the versions they belong to."""
     ended = [r for r in rows if r.get("outcome") and r.get("status") in ("succeeded", "failed")]
@@ -321,9 +329,7 @@ def outcome_sentences(
         if not r.get("outcome"):
             continue
         if r.get("status") not in ("succeeded", "failed"):
-            out[str(r["id"])] = (
-                "Cancelled by the person who started it" if r["outcome"] == "by_user" else str(r["outcome"])
-            )
+            out[str(r["id"])] = CANCELLED.get(str(r["outcome"]), str(r["outcome"]))
             continue
         stored = versions.get((str(r["workflow_id"]), int(cast(int, r["version"]))))
         nodes = [json_object(n) for n in json_list(json_object(stored.definition if stored else None).get("nodes"))]

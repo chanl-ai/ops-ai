@@ -8,8 +8,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import mint
 from ops_service_kit.http import Json
 
@@ -104,9 +104,10 @@ async def test_an_apps_account_shows_its_saved_settings(world: World, tenant: st
 
 def acting_for(tenant: str, sub: str) -> dict[str, str]:
     """agents-service asking for a person: its own service token, and the acting-for token platform-service signs."""
-    service = mint_service_token(
+    service = service_token(
         dev_service_signer(), service="agents", audience="tools", tenant_id=tenant,
         scopes=["tools:view", "connections:view"], team_id="team_platform",
+        ttl_s=TEST_TOKEN_TTL_S,
     )  # fmt: skip
     claims = {
         "sub": sub, "email": f"{sub}@bank.example", "name": sub, "tenant_id": tenant, "team_id": "team_platform",

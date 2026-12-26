@@ -22,9 +22,10 @@ ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
 
 
-def api(*runs: tuple[int, int, dict[str, str]], tip: int = 0, going: int = 0, rerun: int = 0):
+def api(*runs: tuple[int, int, dict[str, str]], tip: int = 0, going: int = 0, rerun: int = 0, tries: int = 1):
     """The Actions API reads the clock makes, for develop push runs given as (id, minutes ago, job conclusions). The tip
-    of develop is run `tip`'s commit; run `going` is not finished; run `rerun` was re-run just now."""
+    of develop is run `tip`'s commit; run `going` is not finished; run `rerun` was re-run just now; all are on attempt
+    `tries`."""
 
     def read(path: str) -> dict[str, Any]:
         if path.endswith("/commits/develop"):
@@ -45,6 +46,7 @@ def api(*runs: tuple[int, int, dict[str, str]], tip: int = 0, going: int = 0, re
                     "created_at": at(m),
                     "run_started_at": at(0 if i == rerun else m),
                     "head_sha": f"sha{i}",
+                    "run_attempt": tries,
                     "status": "in_progress" if i == going else "completed",
                 }
                 for i, m, _ in runs
@@ -165,9 +167,7 @@ def test_a_finished_full_run_without_a_green_ci_ok_is_red_and_a_run_from_before_
     assert due(read=api((1, 0, {"plan": ""}), going=1))
 
 
-def develop_report(
-    result: str, *runs: tuple[int, int, dict[str, str]], attempt: int = 1, open_issue: str = "", read: Any = None
-):
+def develop_report(result: str, *runs: tuple[int, int, dict[str, str]], open_issue: str = "", read: Any = None):
     """(the report's text, the `gh issue` calls it made) for the full run 99."""
     asked: list[list[str]] = []
 
@@ -181,21 +181,20 @@ def develop_report(
 
 
 @pytest.mark.parametrize(
-    ("result", "before", "attempt", "open_issue", "does"),
+    ("result", "before", "open_issue", "does"),
     [
-        ("failure", GREEN, 1, "", ["create"]),  # nothing re-runs a first red on develop by itself
-        ("failure", GREEN, 2, "", ["create"]),
-        ("failure", RED, 1, "", ["create"]),  # the run before was red too
-        ("failure", CANCELLED, 1, "", ["create"]),
-        ("failure", GREEN, 1, "7", ["comment"]),
-        ("success", RED, 1, "7", ["close"]),
-        ("success", GREEN, 1, "", []),
+        ("failure", GREEN, "", ["create"]),  # nothing re-runs a first red on develop by itself
+        ("failure", RED, "", ["create"]),  # the run before was red too
+        ("failure", CANCELLED, "", ["create"]),
+        ("failure", GREEN, "7", ["comment"]),
+        ("success", RED, "7", ["close"]),
+        ("success", GREEN, "", []),
     ],
 )
 def test_one_issue_is_opened_for_a_red_and_closed_by_a_green_run(
-    result: str, before: dict[str, str], attempt: int, open_issue: str, does: list[str]
+    result: str, before: dict[str, str], open_issue: str, does: list[str]
 ) -> None:
-    _, asked = develop_report(result, (1, 200, before), attempt=attempt, open_issue=open_issue)
+    _, asked = develop_report(result, (1, 200, before), open_issue=open_issue)
     assert [a[1] for a in asked if a[1] != "list"] == does, asked
     # The repository is public: an issue anyone else opened under that name is never the workflow's.
     assert asked[0][1] == "list" and asked[0][asked[0].index("--author") + 1] == "app/github-actions", asked
@@ -205,6 +204,12 @@ def test_a_green_rerun_of_an_older_commit_leaves_a_newer_red_one_open() -> None:
     read = api((99, 100, GREEN), (3, 50, RED), (1, 400, GREEN))
     _, asked = develop_report("success", open_issue="7", read=read)
     assert "close" not in [a[1] for a in asked], asked
+
+
+def test_a_red_rerun_of_an_older_commit_opens_nothing_when_a_newer_full_run_is_green() -> None:
+    read = api((99, 100, RED), (3, 50, GREEN), (1, 400, GREEN))
+    _, asked = develop_report("failure", read=read)
+    assert [a[1] for a in asked] == ["list"], asked
 
 
 def test_a_red_newest_commit_gets_another_full_run_without_a_merge_at_most_every_three_hours() -> None:
@@ -219,6 +224,9 @@ def test_a_red_newest_commit_gets_another_full_run_without_a_merge_at_most_every
     # Re-run just now, however old the commit's run is.
     assert starts(api((2, 900, RED), tip=2, rerun=2)) == []
     assert starts(api((2, 181, GREEN), tip=2)) == []
+    # Three attempts of one commit, then it waits for a fix.
+    assert starts(api((2, 181, RED), tip=2, tries=2)) == [2]
+    assert starts(api((2, 181, RED), tip=2, tries=3)) == []
 
 
 def test_a_red_run_whose_jobs_cannot_be_read_still_opens_the_issue() -> None:
@@ -227,6 +235,14 @@ def test_a_red_run_whose_jobs_cannot_be_read_still_opens_the_issue() -> None:
 
     text, asked = develop_report("failure", read=down)
     assert "could not be read" in text and [a[1] for a in asked] == ["list", "create"], (text, asked)
+
+
+def test_a_green_run_whose_newer_runs_cannot_be_read_closes_nothing() -> None:
+    def down(path: str) -> dict[str, Any]:
+        raise OSError("api.github.com: timed out")
+
+    _, asked = develop_report("success", read=down, open_issue="7")
+    assert [a[1] for a in asked] == ["list", "comment"], asked
 
 
 def test_the_report_job_runs_for_every_full_run_and_tracks_the_issue() -> None:

@@ -27,8 +27,8 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 from ops_email import MemorySender
-from ops_identity import ServiceAuth, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import ServiceAuth
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_platform.api.app import create_internal_app, create_public_app
 from ops_platform.keys import dev_signer
 from ops_platform.signin_options import SignInOptions
@@ -67,9 +67,7 @@ SERVICES = ServiceAuth(
     tenant_scoped=False,
     scopes={"agents": ["audit:create"]},
 )
-SERVICE_TOKEN = mint_service_token(
-    CALLER, service="agents", audience="platform", tenant_id=None, ttl_s=TEST_TOKEN_TTL_S
-)
+SERVICE_TOKEN = service_token(CALLER, service="agents", audience="platform", tenant_id=None, ttl_s=TEST_TOKEN_TTL_S)
 SERVICE = {"Authorization": f"Bearer {SERVICE_TOKEN}"}
 
 

@@ -686,3 +686,25 @@ def test_a_stopped_loop_beside_a_running_one_says_a_killed_server_shows_for_an_h
     silent = '{"key":"document_jobs","state":"stopped","lastRunAt":1}'
     assert note in stack_health(FAKE_LOOPS=fresh_beat).stdout
     assert note not in stack_health(FAKE_LOOPS=silent).stdout
+
+
+def test_a_commit_asks_the_gateway_for_nothing_once_it_is_made(gateway: Gateway) -> None:
+    env = {**gateway.env, "MSG": "test(ci): a message", "FILES": "a.txt", "NOFIX": "1"}
+    done = make(gateway.repo, "commit", env=env)
+    calls = gateway.calls()
+    assert done.returncode == 0 and "commit-paths message=<" in calls and "gw " not in calls, (calls, done.stderr)
+
+
+def test_the_sample_markers_of_a_database_that_is_not_the_stacks_own_carry_its_name(tmp_path: Path) -> None:
+    url = "OPS_DATABASE_URL=postgresql+asyncpg://ops:ops@localhost:5477/other?ssl=disable"
+    out = make(ROOT, "sample-install", "MAKE=true", f"OPS_RUN_DIR={tmp_path}", url)
+    assert out.returncode == 0, out.stdout + out.stderr
+    names = sorted(p.name for p in tmp_path.iterdir())
+    assert names == ["sample-library.installed.other", "sample-team.installed.other"], names
+
+
+def test_reset_db_removes_the_sample_markers_of_the_database_it_wipes(tmp_path: Path) -> None:
+    url = "OPS_DATABASE_URL=postgresql+asyncpg://ops:ops@localhost:5477/other?ssl=disable"
+    out = make(ROOT, "-n", "reset-db", "CONFIRM=yes", "MAKE=true", f"OPS_RUN_DIR={tmp_path}", url)
+    removed = f'rm -f "{tmp_path}/sample-team.installed.other" "{tmp_path}/sample-library.installed.other"'
+    assert out.returncode == 0 and removed in out.stdout, out.stdout + out.stderr

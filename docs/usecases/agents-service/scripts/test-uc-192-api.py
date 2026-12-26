@@ -15,22 +15,21 @@ import os
 import smtplib
 import socket
 import time
-import uuid
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from typing import Any
 
 import httpx
-from usecase_harness import bearer, check, finish
+from usecase_harness import bearer, check, finish, run_prefix, service_url, side_port
 
-PLATFORM = f"http://127.0.0.1:{os.environ.get('OPS_PLATFORM_PORT', '8710')}"
-AGENTS = f"http://127.0.0.1:{os.environ.get('OPS_AGENTS_PORT', '8700')}"
-TOOLS = f"http://127.0.0.1:{os.environ.get('OPS_TOOLS_PORT', '8720')}"
-FILES = f"http://127.0.0.1:{os.environ.get('OPS_FILES_PORT', '8750')}"
-SMTP = int(os.environ.get("OPS_GREENMAIL_SMTP_PORT", "3025"))
+PLATFORM = service_url("platform")
+AGENTS = service_url("agents")
+TOOLS = service_url("tools")
+FILES = service_url("files")
+SMTP = side_port("greenmail-smtp")
 MAILBOX, HOST, SECRET = "intake@harborpine.test", "mail.harborpine.test", "DEV_IMAP_PASSWORD"
 PDF = b"%PDF-1.4 uc-192 notice"
-RUN = uuid.uuid4().hex[:8]
+RUN = run_prefix()
 WID = f"uc192_{RUN}"
 WAIT_S = float(os.environ.get("UC192_WAIT_S", "45"))
 

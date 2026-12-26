@@ -19,8 +19,8 @@ from sqlalchemy.pool import StaticPool
 from ops_agents.api.app import create_app
 from ops_agents.store.base import metadata
 from ops_engine.store import metadata as engine_metadata
-from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, mint_service_token, service_verifiers
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, service_verifiers
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_service_kit.settings import Settings
 from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model
 from tests.engine.test_lifecycle_rights import ADMIN, BUILDER, TENANT, VIEWER, introspect, jwks, person
@@ -31,7 +31,7 @@ DISPUTE: dict[str, Any] = {"subject": "Card dispute", "priority": "high", "custo
 
 
 def service(name: str, scopes: list[str], team: str = "team_ops") -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service=name,
         audience="agents",

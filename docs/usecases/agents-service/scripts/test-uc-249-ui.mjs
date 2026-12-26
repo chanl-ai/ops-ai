@@ -5,13 +5,13 @@
 // The receipt's document type is configuration made here through the documents API, as a team would on its page.
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { AGENTS_PORT, DOCUMENTS_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, DOCUMENTS_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, chromium, finish, sidePort, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const documents = `http://127.0.0.1:${DOCUMENTS_PORT}`;
-const MAILPIT = `http://127.0.0.1:${process.env.OPS_MAILPIT_HTTP_PORT ?? 8025}`;
-const GREENMAIL_SMTP = process.env.OPS_GREENMAIL_SMTP_PORT ?? '3025';
+const MAILPIT = `http://127.0.0.1:${sidePort('mailpit-http')}`;
+const GREENMAIL_SMTP = String(sidePort('greenmail-smtp'));
 const PASSWORD = 'northfield-demo';
 const MAILBOX = 'complaints@harborpine.test';
 // The seeded bank's customer: the complaint comes from the address the bank holds for them, which is how the hold's

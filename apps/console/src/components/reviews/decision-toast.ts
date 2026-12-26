@@ -1,6 +1,18 @@
 import type { Review, ReviewDecision } from '@/lib/types/domain';
 
 /**
+ * A 409 after which nothing is left to decide: someone recorded the decision first (`already_decided`), or the request
+ * behind the task was revoked (`request_revoked`). null for any other refusal, which leaves the task open.
+ */
+export function closedTaskToast(e: unknown): { title: string; description: string } | null {
+  const err = e as { status?: number; code?: string } | null;
+  if (err?.status !== 409) return null;
+  if (err.code === 'already_decided') return { title: 'Someone decided this task first', description: 'Their decision stands; the next task is open.' };
+  if (err.code === 'request_revoked') return { title: 'This request was revoked', description: 'Nothing was decided and no access was granted; the next task is open.' };
+  return null;
+}
+
+/**
  * What the toast says once a review is decided, for the kinds whose payload names what was decided: a tool module
  * publish, and anything else by its own title. Only a paused step (a workflow or chat thread) "resumes"; a publish
  * request has no run to resume, so it never says so.

@@ -134,9 +134,17 @@ def test_the_refresh_adds_up_setup_call_and_teardown_by_file_from_a_jobs_log() -
             "2026-12-25T21:25:30.07Z 0.25s teardown tests/api/test_a.py::test_x[postgresql]",
             "2026-12-25T21:25:30.08Z 3.00s call     tests/test_b.py::test_y",
             "2026-12-25T21:25:30.09Z PASSED tests/test_b.py::test_y",
+            # Every test under pytest's 5 ms floor, or skipped: no duration line, so the file is weighed as nothing.
+            "2026-12-25T21:25:30.10Z PASSED tests/test_quick.py::test_z",
+            "2026-12-25T21:25:30.11Z SKIPPED [2] scripts/tests/test_off.py:8: needs a server",
         ]
     )
-    assert test_seconds.read(log) == {"tests/api/test_a.py": 14.0, "tests/test_b.py": 3.0}
+    assert test_seconds.read(log) == {
+        "tests/api/test_a.py": 14.0,
+        "tests/test_b.py": 3.0,
+        "tests/test_quick.py": 0.0,
+        "tests/test_off.py": 0.0,
+    }
 
 
 def github(monkeypatch: pytest.MonkeyPatch, *runs: list[str]) -> None:

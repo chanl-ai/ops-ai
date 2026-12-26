@@ -141,12 +141,13 @@ case "${1:-}" in
     sync_tree "$src" "$ROOT"
     verify_tree "$src" "$ROOT"
     # The password goes in by name from this process's environment, so it is not on docker's command line.
+    # `sed -u` passes each masked line on as it arrives: into a pipe it would otherwise hold many minutes of output.
     MSSQL_SA_PASSWORD="$pw" docker run --rm --name "$run" -v "$src":/src -v ops-mssql-venv:/venv -v ops-mssql-uvcache:/root/.cache/uv \
       -e MSSQL_SA_PASSWORD -e OPS_MSSQL_SERVER="$addr" -e OPS_TEST_HANG_SECONDS ${extra[@]+"${extra[@]}"} \
       -e OPS_DATABASE_URL="postgresql+asyncpg://ops:ops@host.docker.internal:$PG_PORT/$db" \
       -e OPS_TEST_DATABASE_URL="postgresql+asyncpg://ops:ops@host.docker.internal:$PG_PORT/$db" -w "/src/$member" "$CLIENT" \
       sh -c 'uv sync -q --frozen --all-packages && /venv/bin/python /src/scripts/test_db.py "$OPS_DATABASE_URL" \
-        && /venv/bin/python -m pytest -p no:cacheprovider "$@"' sh "$@" 2>&1 | sed "s/$pw/***/g"
+        && /venv/bin/python -m pytest -p no:cacheprovider "$@"' sh "$@" 2>&1 | sed -u "s/$pw/***/g"
     ;;
   stop) docker rm -f "$SERVER" >/dev/null && echo "$SERVER: removed" ;;
   *) sed -n 2,15p "$0"; exit 2 ;;

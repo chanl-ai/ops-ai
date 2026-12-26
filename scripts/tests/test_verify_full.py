@@ -52,7 +52,7 @@ def test_every_suite_of_make_verify_is_a_job_of_the_full_run(planned: list[dict]
     for pool in make_list("make/python.mk", "VERIFY_POOL"):
         service = f"{pool.removeprefix('pool-')}-service"
         assert service in services if (ROOT / "services" / service).is_dir() else pool in pools, pool
-    assert {"checks", "scripts", "sdk", "console-docs"} <= pools
+    assert {"checks 1/2", "checks 2/2", "scripts 1/2", "scripts 2/2", "sdk", "console-docs"} <= pools
     for service in services:
         verify = make_list(f"services/{service}/Makefile", "verify")
         parts = [j["part"] for j in planned if service in j.get("service", "").split()]
