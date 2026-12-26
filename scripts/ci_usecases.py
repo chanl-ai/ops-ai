@@ -153,7 +153,6 @@ def own_layers(paths: list[str], known: list[str], root: Path = ROOT) -> dict[st
 
 
 PY_IMPORT = re.compile(r"^\s*(?:from|import)\s+(\w+)", re.MULTILINE)
-JS_IMPORT = re.compile(r"""^\s*(?:import|export)\b[^'";]*['"](\.{1,2}/[^'"]+)['"]""", re.MULTILINE)
 QUOTED_FILE = re.compile(r"""['"](?:[^'"\n]*/)?([\w.-]+\.(?:py|mjs))['"]""")
 
 
@@ -174,8 +173,6 @@ def readers_of(root: Path) -> dict[Path, set[Path]]:
             read += [
                 folder / f"{name}.py" for name in PY_IMPORT.findall(text) for folder in (file.parent, base / "lib")
             ]
-        else:
-            read += [Path(os.path.normpath(file.parent / name)) for name in JS_IMPORT.findall(text)]
         for module in read:
             found.setdefault(module, set()).add(file)
     return found
@@ -184,7 +181,7 @@ def readers_of(root: Path) -> dict[Path, set[Path]]:
 def helper_layers(paths: list[str], known: list[str], root: Path) -> dict[str, set[str] | None]:
     """The layers whose script reads a changed module under docs/usecases that is no layer script itself, straight or
     through another module. A module more than MAX_HELPER_PICK use cases read picks none, and one line says so; one line
-    also names a module no use case reads."""
+    also names a module no use case script names."""
     modules = [
         root / p
         for p in paths
@@ -206,7 +203,10 @@ def helper_layers(paths: list[str], known: list[str], root: Path) -> dict[str, s
             if script.group(1) in known:
                 reached = merge_own(reached, {script.group(1): {script.group(2)}})
         if not reached:
-            print(f"ci_usecases: no use case reads {module.relative_to(root)}, so it picks none", file=sys.stderr)
+            print(
+                f"ci_usecases: {module.relative_to(root)}: no use case script names it, so it picks none here",
+                file=sys.stderr,
+            )
         elif len(reached) > MAX_HELPER_PICK:
             print(
                 f"ci_usecases: {module.relative_to(root)} is read by {len(reached)} use cases, more than the "
