@@ -527,11 +527,47 @@ def _words(page: Any) -> list[_Word]:
     return [cast(_Word, w) for w in found]
 
 
+# How far, in points, two words' boxes must cross each way to count as drawn one over the other.
+OVER_WORD = 2.0
+# A filled box taller than this, in points, is a panel of the page and not a bar or button laid over it.
+BAR_TALL = 100.0
+
+
+def _overlaid(page: Any, words: list[_Word]) -> list[_Word]:
+    """The words of a bar or button a web page keeps on screen, printed over the article: a line of words that lies
+    wholly inside a small filled box and crosses words of a line that runs out of the box. Words in a filled box that
+    cross nothing (a callout, a table's heading row) are the page's own text."""
+    out: list[_Word] = []
+    boxes = [_word_rect(w) for w in words]
+    for rect in cast(list[dict[str, Any]], page.rects):
+        if not rect.get("fill") or float(rect["bottom"]) - float(rect["top"]) > BAR_TALL:
+            continue
+        x0, top, x1, bottom = float(rect["x0"]), float(rect["top"]), float(rect["x1"]), float(rect["bottom"])
+        inside = {i for i, b in enumerate(boxes) if x0 <= b[0] and b[2] <= x1 and top <= b[1] and b[3] <= bottom}
+        lines: dict[int, list[int]] = {}
+        for i, b in enumerate(boxes):
+            lines.setdefault(round(b[1]), []).append(i)
+        kept = [line for line in lines.values() if inside.issuperset(line)]
+        under = [boxes[j] for line in lines.values() if not inside.issuperset(line) for j in line]
+        for line in kept:
+            if any(
+                min(boxes[i][2], b[2]) - max(boxes[i][0], b[0]) > OVER_WORD
+                and min(boxes[i][3], b[3]) - max(boxes[i][1], b[1]) > OVER_WORD
+                for i in line
+                for b in under
+            ):
+                out.extend(words[i] for i in line)
+    return out
+
+
 def _layer(page: Any, number: int) -> _Layer:
     # A browser's print to PDF draws bold text twice, a fraction of a point apart, so each letter would be read twice.
     page = page.dedupe_chars(tolerance=1)
     tables = _tables(page, number)
     words = _words(page)
+    if int(page.rotation or 0) % 360 == 0:
+        over = _overlaid(page, words)
+        words = [w for w in words if not any(w is o for o in over)]
     rects = [t.box for t in tables]
     outside = [w for w in words if not _centre_in(_word_rect(w), rects)]
     return _Layer(_segments(outside) if outside else [], tables, words)
