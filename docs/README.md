@@ -318,6 +318,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/workflows/sort-a-support-email-and-draft-the-reply.md` | uc-988 as a page (draft): sort a support email and check the draft's text |
 | `usecases/workflows/read-an-invoice-file-into-fields.md` | uc-989 as a page (draft): read an invoice file and check the values read |
 | `usecases/files-and-documents/read-a-filled-form-without-the-model.md` | uc-1002 as a page (draft): read a filled-in PDF form from its own fields and check each value names its form field |
+| `usecases/files-and-documents/a-masking-team-never-reads-a-real-number.md` | uc-1320 (current): what a team that masks personal data, a service and another team read from a file's text, layout and fields |
 | `usecases/people-and-access/invite-change-roles-and-remove.md` | uc-023 as a page (draft): invite people, change their roles, remove them |
 | `usecases/README.md` | Use case registry: how to run, rules (scripted model only, PASS needs evidence), layout, exit codes |
 | `usecases/index.md` | Generated index of every use case: id, area, short title, layers, doc (`make usecase-index`) |
@@ -789,4 +790,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/an-agent-names-its-owner.md` | uc-agents-8: An agent names its owner, sponsor and data class, and a team can require an owner to publish |
 | `usecases/agents-service/a-builder-works-on-an-agent.md` | uc-1015: A builder works on an agent's page with its limits and accounts |
 | `usecases/agents-service/a-builder-opens-every-step-type.md` | uc-1016: A builder opens every step type and reads only plain words |
-| `usecases/agents-service/a-workflow-asks-a-person-a.md` | uc-1017: A workflow asks a person a question and goes on with the answer |
+| `usecases/agents-service/a-workflow-asks-a-person-a-question.md` | uc-1017: A workflow asks a person a question and goes on with the answer |

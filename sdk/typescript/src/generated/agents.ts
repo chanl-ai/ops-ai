@@ -4045,7 +4045,9 @@ export interface paths {
          * Create Definition
          * @description Stores the definition as the workflow's next version, once it passes every check; the same definition again
          *     returns its version (200). A definition with failing checks is refused with them in `details.checks`. 403 unless
-         *     the caller is a builder or admin of the team that owns the workflow (the acting team for a new one).
+         *     the caller is a builder or admin of the team that owns the workflow (the acting team for a new one). With
+         *     `baseVersion` and `baseDigest`, 409 `stale_base` when they are not the newest version, with who saved it and when,
+         *     and nothing is stored. `replacedVersion` is the version that was the newest before the one stored.
          *     No request transaction: the AI-steps policy (platform-service) and document types (documents-service) are asked
          *     between its reads and its write, with none open.
          */
@@ -7636,9 +7638,14 @@ export interface components {
         };
         /**
          * DefinitionInput
-         * @description Exactly one of `yaml` (YAML or JSON text) and `definition` (the parsed object).
+         * @description Exactly one of `yaml` (YAML or JSON text) and `definition` (the parsed object); `baseVersion` and `baseDigest`
+         *     together, or neither.
          */
         DefinitionInput: {
+            /** Basedigest */
+            baseDigest?: string | null;
+            /** Baseversion */
+            baseVersion?: number | null;
             /** Definition */
             definition?: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -7666,6 +7673,8 @@ export interface components {
             created: boolean;
             /** Digest */
             digest: string;
+            /** Replacedversion */
+            replacedVersion?: number | null;
             /** Version */
             version: number;
             /** Warnings */

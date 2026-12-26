@@ -26,6 +26,8 @@ a spreadsheet of 200 cases each needs new code or a person retyping it.
 | A 12-page scan with no text layer | Built with reportlab from page images (Pillow), read with `ocr: true` (Tesseract) |
 | ui: the demo stack with the embed app | `withUiStack(..., { demo: true, embed: true })` |
 | cli: `scripts/wf_builder.py` and two SDK profiles | A temporary `OPS_CONFIG` holding profile `local` and profile `staging`, both on the run's agents-service, each on a fresh team `team_uc568_<hex>`; a profile is local when it is named `local` and its base URL is on this machine |
+| api: platform-service with the dev seed | `platform()`, its address given to `kb(..., platform_url=)` |
+| The team shows personal data in full | On api and ui James Richardson turns `aiStepsMaskPersonalData` off for team_ops first: a team that masks gets no fields from a proposed read (steps 5, 7 and 33) |
 | People | Dev auth on api and cli (`X-Team-Id: team_ops`; `team_security` is the non-member); James Richardson (team_ops builder) on ui |
 
 ## Steps and expected results

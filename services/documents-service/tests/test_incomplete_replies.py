@@ -1,16 +1,22 @@
 """A model reply that ends early (cut off, empty, declined or filtered), by failure mode: a read failed on the first
 cut-off reply instead of asked again once; asks stacked past the bound when an outage follows an early end; a read that
 no reply answered saved as fields, sent to the file as its data, or billed into the token estimate; a declined reply
-retried or its words leaked; the team's choice to fail ignored or not held on its key; a read of several records
-handed to a person; an alias models-service does not offer told as an outage. models-service is faked at HTTP, so the
-reading service's own model client reads each reply.
+retried, or its words answered or logged; the team's choice to fail ignored or not held on its key;
+a read of several records handed to a person; an alias models-service does not offer told as an outage. models-service
+is faked at HTTP, so the reading service's own model client reads each reply.
 
-The team's two choices are read through `extractor.retry_policy` (`rule(tenant, team) -> (retries, after)`), set here as
-`pageImages` is set on `page_image_policy`."""
+The team's two choices are read through `extractor.retry_policy` (`rule(tenant, team) -> (retries, after)`), set here
+as `pageImages` is set on `page_image_policy`.
+
+The last case is of a failure nothing names (a queued read, a document type's test run, a split and a segment's read
+that stop on an error of no known kind): its log line names the error's type and holds none of the error's words,
+which can repeat the page or the model's reply."""
 
 from __future__ import annotations
 
 import json
+import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
@@ -18,11 +24,14 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_documents import extraction
 from ops_documents.extraction import ModelsService
 from ops_documents.store.extractions import service_outbox
 
 from .conftest import OPS, Make, Service, tenant_outbox
+from .test_document_types import Prices
 from .test_extractions import FIELDS, GOOD, NOTICE, Floor
+from .test_splits import INITIAL, KINDS, Edge, pdf, settled, start, teach
 
 USAGE = {"prompt_tokens": 900, "completion_tokens": 4000}
 NOTICE_TYPE = {"id": "notice", "name": "Notice", "fields": FIELDS}
@@ -192,7 +201,7 @@ async def test_a_cut_off_reply_then_a_failed_retry_ends_after_two_asks_as_a_pers
 
 
 @pytest.mark.parametrize("ending", ["declined", "filtered"])
-async def test_a_declined_or_filtered_reply_is_not_asked_again_and_goes_to_a_person_with_its_words_masked(
+async def test_a_declined_or_filtered_reply_is_not_asked_again_and_goes_to_a_person_with_none_of_its_words(
     make: Make, engine: AsyncEngine, ending: str
 ) -> None:
     words = "I can't read the record of the customer with SSN 123-45-6789."
@@ -200,12 +209,15 @@ async def test_a_declined_or_filtered_reply_is_not_asked_again_and_goes_to_a_per
     s = make(models.service(), Floor())
     s.extractor.masking = Masked()
     async with s.client as c:
-        body = await read(c, await s.stored(NOTICE))
+        # A person in a team that masks personal data reads a file with a saved document type.
+        assert (await c.post("/v1/document-types", json=NOTICE_TYPE, headers=OPS)).status_code == 201
+        asked = {"fileId": await s.stored(NOTICE), "documentTypeId": NOTICE_TYPE["id"]}
+        r = await c.post("/v1/documents/extractions", json=asked, headers=OPS)
+        assert r.status_code == 200, r.text
+        body = r.json()["data"]
     handed_to_a_person(body, f"reply_{ending}", 1)
     assert models.steps == ["extract"], "asking again gets the same refusal"
-    if ending == "declined":
-        said = " ".join(body["reason"]["details"])
-        assert said.startswith("I can't read") and "123-45-6789" not in said, said
+    assert not body["reason"].get("details") and "I can't read" not in json.dumps(body), body["reason"]
     q = sa.select(service_outbox.c.payload).where(service_outbox.c.event_key == body["id"])
     assert words not in json.dumps(await tenant_outbox(engine, s.tenant, q), default=str)
 
@@ -258,3 +270,125 @@ async def test_an_alias_models_service_does_not_offer_is_told_so_and_not_asked_a
     assert "alias" in failed["message"].lower(), failed
     # The client tries `extract`, then `default`, for one ask; a second ask would use another step name.
     assert set(models.steps) == {"extract"}, models.steps
+
+
+# What the model says in place of an answer: a person's name and a marked value, written as no pattern finds.
+SAID_NAME, SAID_VALUE = "Dana Reyes", "ZQ-MARKED-VALUE-7781"
+SAID = f"I can't read the record of {SAID_NAME}, reference {SAID_VALUE}."
+# A reply that does not fit the fields asked for: a text where a field's answer belongs.
+UNFIT_REPLY = whole({"invoice": f"{SAID_NAME} {SAID_VALUE}"})
+# Each way a reply's words reach a log line: the replies, what the team does after them, and the code the read ends on.
+LOGGED: dict[str, tuple[list[dict[str, Any]], str, str]] = {
+    "a declined reply handed to a person": ([declined(SAID)], "review", "reply_declined"),
+    "a declined reply that fails the read": ([declined(SAID)], "fail", "reply_declined"),
+    "a reply that never fits the fields": ([UNFIT_REPLY] * 8, "fail", "schema_error"),
+}
+
+
+@pytest.mark.parametrize("ending", list(LOGGED))
+async def test_a_log_line_of_a_reply_that_gave_no_answer_holds_its_code_and_none_of_the_models_words(
+    make: Make, caplog: pytest.LogCaptureFixture, ending: str
+) -> None:
+    replies, after, code = LOGGED[ending]
+    s = make(Replies(*replies).service(), Floor())
+    s.extractor.retry_policy = Rule(1, after)  # pyright: ignore[reportAttributeAccessIssue]
+    caplog.set_level(logging.INFO, logger="ops_documents")
+    async with s.client as c:
+        body = await read(c, await s.stored(NOTICE))
+    ended = part(body, "reason").get("cause") or part(body, "error").get("code")
+    assert ended == code, f"the read ends on {code}: {body.get('reason')}, {body.get('error')}"
+    # Each line with everything its record holds: the message and every field beside it.
+    lines = {r.getMessage(): str(vars(r)) for r in caplog.records if r.name.startswith("ops_documents")}
+    assert any(str(body["id"]) in held for held in lines.values()), f"the service logs the read's ending: {list(lines)}"
+    carried = [line for line, held in lines.items() if SAID_NAME in held or SAID_VALUE in held]
+    assert not carried, f"a log line carries the model's words, which can repeat the file: {carried}"
+    assert any(code in held for held in lines.values()), f"a log line names the code, {code}: {list(lines)}"
+
+
+class Lost(Exception):
+    """An error of no kind the service names, whose words repeat what the model was reading."""
+
+
+class Failing:
+    """The model stopping on such an error at every ask."""
+
+    async def structured(self, system: str, user: str, schema: dict[str, Any], **kwargs: Any) -> Any:
+        raise Lost(SAID)
+
+
+class FailingReads(Edge):
+    """The model answering a split, then stopping on such an error at each segment's read."""
+
+    async def structured(self, system: str, user: str, schema: dict[str, Any], **kwargs: Any) -> Any:
+        if "segments" in schema["properties"]:
+            return await super().structured(system, user, schema, **kwargs)
+        raise Lost(SAID)
+
+
+async def a_queued_read(make: Make, monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.setattr(extraction, "SYNC_BYTES", 10)  # every file is large: queued, run as a task
+    s = make(Failing(), Floor())
+    async with s.client as c:
+        asked = {"fileId": await s.stored(NOTICE), "fields": FIELDS}
+        queued = (await c.post("/v1/documents/extractions", json=asked, headers=OPS)).json()["data"]
+        await s.extractor.drain()
+        ended = (await c.get(f"/v1/documents/extractions/{queued['id']}", headers=OPS)).json()["data"]
+    return queued["status"], ended["status"]
+
+
+async def a_test_run(make: Make, monkeypatch: pytest.MonkeyPatch) -> Any:
+    s = make(Failing(), Floor(), Prices())
+    url = f"/v1/document-types/{NOTICE_TYPE['id']}"
+    async with s.client as c:
+        assert (await c.post("/v1/document-types", json=NOTICE_TYPE, headers=OPS)).status_code == 201
+        sample = {"fileId": await s.stored(NOTICE), "expected": {"invoice": "INV-2207"}}
+        assert (await c.post(f"{url}/samples", json=sample, headers=OPS)).status_code == 201
+        started = (await c.post(f"{url}/versions/1/test-runs", headers=OPS)).json()["data"]
+        await s.types.drain()
+        ended = (await c.get(f"{url}/test-runs/{started['id']}", headers=OPS)).json()["data"]
+    return "queued", ended["status"]
+
+
+async def a_split(make: Make, monkeypatch: pytest.MonkeyPatch) -> Any:
+    body = pdf(*[f"page {n}" for n in range(1, 8)])
+    s = make(Failing(), Floor(0.5), Prices())
+    async with s.client as c:
+        await teach(c, *KINDS)
+        split_id = await start(c, await s.stored(body, name="packet.pdf", mime="application/pdf"))
+        ended = await settled(c, split_id, lambda found: found["status"] not in ("queued", "running"))
+    return "queued", ended["status"]
+
+
+async def a_segments_read(make: Make, monkeypatch: pytest.MonkeyPatch) -> Any:
+    body = pdf(*[f"page {n}" for n in range(1, 8)])
+    s = make(FailingReads(body, INITIAL), Floor(0.5), Prices())
+    async with s.client as c:
+        await teach(c, *KINDS)
+        split_id = await start(c, await s.stored(body, name="packet.pdf", mime="application/pdf"))
+        ended = await settled(c, split_id, lambda found: any(seg["readState"] == "failed" for seg in found["segments"]))
+    return "queued", sorted({str(seg["readState"]) for seg in ended["segments"]})[0]
+
+
+# Each run that stops on an error nothing names: what it was answered as when asked, and how it ended.
+STOPPED: dict[str, Callable[[Make, pytest.MonkeyPatch], Awaitable[Any]]] = {
+    "a queued read": a_queued_read,
+    "a document type's test run": a_test_run,
+    "a split": a_split,
+    "a segment's read": a_segments_read,
+}
+
+
+@pytest.mark.parametrize("stopped", list(STOPPED))
+async def test_a_log_line_of_a_run_stopped_by_an_error_nothing_names_holds_the_errors_type_and_none_of_its_words(
+    make: Make, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, stopped: str
+) -> None:
+    caplog.set_level(logging.INFO, logger="ops_documents")
+    ended = await STOPPED[stopped](make, monkeypatch)
+    assert ended == ("queued", "failed"), f"{stopped} is taken to run later and ends failed: {ended}"
+    # Each line with everything its record holds: the message and every field beside it.
+    lines = [(r.getMessage(), str(vars(r))) for r in caplog.records if r.name.startswith("ops_documents")]
+    carried = [line for line, held in lines if SAID_NAME in held or SAID_VALUE in held]
+    assert not carried, f"a log line carries the error's words, which can repeat the file: {carried}"
+    assert any(Lost.__name__ in held for _, held in lines), (
+        f"a log line names the error's type, {Lost.__name__}: {[line for line, _ in lines]}"
+    )

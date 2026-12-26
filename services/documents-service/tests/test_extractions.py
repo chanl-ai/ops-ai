@@ -26,7 +26,6 @@ from ops_extract.floor import FloorUnreadError
 from ops_files_client import FilesRefused
 from ops_identity import dev_service_signer
 from ops_identity.testing import service_token
-from ops_pii import mask
 from ops_store import background
 
 from .conftest import OPS, Make, tenant_outbox
@@ -388,10 +387,9 @@ async def test_a_broken_pdf_is_unreadable_with_fixed_words_for_its_code(make: Ma
     assert "cut-off" not in str(body), body
 
 
-async def test_a_reply_that_never_fits_the_fields_fails_keeping_how_it_began_and_its_model(make: Make) -> None:
-    """A read failed on staging listing only the missing fields: the reply the model sent, and which alias sent it,
-    were gone, so a fake model looked like a broken one. The stored quote is masked: a reply can repeat a customer's
-    email."""
+async def test_a_reply_that_never_fits_the_fields_fails_with_its_code_and_none_of_the_reply(make: Make) -> None:
+    """A reply can repeat what the file holds (a customer's email, a line of the page), so the failed read keeps the
+    code and its fixed sentence; how the reply began, and which alias sent it, are in the service's log line only."""
     prose = "Here is what I found on the invoice from ann.lee@example.com: the total is 1,250.00. " + "y" * 300
 
     def answer(request: httpx.Request) -> httpx.Response:
@@ -402,7 +400,5 @@ async def test_a_reply_that_never_fits_the_fields_fails_keeping_how_it_began_and
     async with s.client as c:
         r = await extract(c, await s.stored(NOTICE))
     error = r.json()["data"]["error"]
-    assert error["code"] == "schema_error", error
-    said = " ".join(error["details"])
-    assert mask(prose[:200]) in said and mask(prose[:201]) not in said and "extract" in said, said
-    assert "ann.lee@example.com" not in said, said
+    assert (error["code"], error["message"]) == ("schema_error", "The answer did not match the fields asked for.")
+    assert "details" not in error and "Here is what I found" not in r.text and "ann.lee" not in r.text, error

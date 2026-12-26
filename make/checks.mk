@@ -29,11 +29,11 @@ CHECKS = \
   typed-boundaries typed-boundaries-commits \
   console-baselines console-baselines-commits \
   tests-typecheck-self-test tests-typecheck-commits \
-  isolation-markings isolation-sites team-reads \
+  isolation-markings isolation-sites team-reads source-scans source-scans-listed \
   store-inventory roles-matrix sbom k8s-base caddyfile \
   ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
   downgrades owner-fills migration-heads migration-parents token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
-  release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
+  release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-drafts-commits usecase-deployed \
   staging-hold-tests staging-order-tests staging-batch-tests quarantine quarantine-self-test ci-usecases-self-test usecase-stories merge-dropped-checks pr-flow-self-test pr-flow-tests lane-self-test md-images md-images-self-test usecase-runner risk-lab \
   network-retries gateway-route ci-cache-settings docs-impact
 
@@ -87,6 +87,27 @@ check-paths.isolation-sites = ^packages/ops_store/|^(services|packages)/[^/]+/(s
 # seconds; its test reads every service's and package's source, store folder or not.
 check-run.team-reads = $(PYTEST) packages/ops_store/tests/test_team_reads.py
 check-paths.team-reads = ^(services|packages)/[^/]+/src/.*\.py$$|^packages/ops_store/tests/test_team_reads\.py$$
+
+# Tests that read the source of members they do not belong to. A member's own suite is planned only for its own change,
+# so they run here, for a change to any file they read. They need no fixture, so no conftest.py is loaded (two cannot
+# load in one run, and a service's refuses a run with no test database). Not here, a known gap: agents test_agent_governance
+# (needs its service's fixtures), test_widget_kinds, test_no_private_chat_routes, and tests reading others' seeds, deploy
+# files or openapi.json.
+SOURCE_SCANS = \
+  packages/ops_store/tests/test_background_keys.py packages/ops_store/tests/test_background_registry.py \
+  packages/ops_store/tests/test_service_engines.py packages/ops_engine/tests/test_run_entry.py \
+  deploy/database/tests/test_credentials_through_the_port.py \
+  services/agents-service/tests/unit/test_no_model_names_in_code.py \
+  services/platform-service/tests/test_risk_unrated_words.py \
+  services/tools-service/tests/test_connection_reasons_in_console.py \
+  services/platform-service/tests/test_tenancy_mode.py::test_only_tenant_creation_reads_the_mode
+check-run.source-scans = $(PYTEST) --noconftest --import-mode=importlib $(SOURCE_SCANS)
+check-paths.source-scans = ^(services|packages)/[^/]+/src/|^(builtin-plugins|plugins|scripts|examples)/|^apps/console/src/|^sdk/python/src/|^sdk/typescript/src/generated/platform\.ts$$|^services/platform-service/openapi\.json$$|^docs/architecture/migration/api-changes\.md$$|^\.importlinter$$|^(packages/(ops_store|ops_engine)|deploy/database|services/(agents|platform|tools)-service)/tests/(unit/)?test_(connection_reasons_in_console|background_keys|background_registry|service_engines|run_entry|credentials_through_the_port|no_model_names_in_code|risk_unrated_words|tenancy_mode)\.py$$
+
+# A new test that reads other members' source is on no check until it is listed, and the script tests do not run on the
+# pull request that adds one, so their guard runs here.
+check-run.source-scans-listed = $(PYTEST) --noconftest scripts/tests/test_checks_list.py::test_a_test_that_reads_other_members_source_runs_when_that_source_changes
+check-paths.source-scans-listed = ^(packages|services)/[^/]+/tests/|^deploy/(.+/)?test_[^/]+\.py$$|^make/checks\.mk$$|^scripts/tests/test_checks_list\.py$$
 
 # The waiting lists of the pytest ratchets only fall, by their history (scripts/baseline_history.py).
 check-run.ratchet-history = $(PYTEST) packages/ops_store/tests deploy/database/tests -k falls_in_the_history
@@ -173,6 +194,8 @@ check-paths.usecase-outputs = ^docs/usecases/.*\.(mjs|js|ts|py|sh)$$|^scripts/ch
 # scripts/usecase-lint-baseline.txt, which only shrinks. The self-test plants one fault per rule.
 check-run.usecase-lint = $(PY) scripts/check_usecases.py
 check-paths.usecase-lint = ^docs/usecases/|^scripts/(check_usecases\.py|usecase-lint-baseline\.txt)$$
+check-run.usecase-drafts-commits = $(PY) scripts/check_usecases.py --commits
+check-paths.usecase-drafts-commits = ^scripts/usecase-lint-baseline\.txt$$
 check-run.usecase-lint-self-test = $(PY) scripts/check_usecases.py --self-test
 check-paths.usecase-lint-self-test = ^scripts/check_usecases\.py$$
 # A row the Deployed column marks safe whose script would call local addresses, skip its cleanup or touch shared state.
@@ -200,7 +223,7 @@ check-paths.list-routes = ^services/[^/]+/openapi\.json$$|^list-routes-allowlist
 # Every /api/<service>/ path the console's clients call has a route in each gateway config (deploy/**/Caddyfile); a
 # call the gateway leaves out falls through to the console and answers 404.
 check-run.gateway-routes = $(PY) scripts/check_gateway_routes.py && $(PY) scripts/check_gateway_routes.py --self-test
-check-paths.gateway-routes = ^deploy/.*Caddyfile$$|^deploy/compose/app\.yaml$$|^apps/console/src/lib/api/.*-http\.ts$$|^apps/console/src/lib/api/index\.ts$$|^scripts/check_gateway_routes\.py$$
+check-paths.gateway-routes = ^deploy/.*Caddyfile$$|^deploy/compose/app\.yaml$$|^apps/console/src/lib/api/.*-http\.ts$$|^apps/console/src/lib/api/index\.ts$$|^scripts/check_gateway_routes\.py$$|^deploy/fly/Dockerfile$$|^packages/usecase-runner/src/console-build\.ts$$
 
 # Strict types on the code and its tests: `packages` as one run, and each service through its own typecheck target. A new
 # test file's untyped helper reached CI because nothing on this list type-checked tests. Pre-commit runs only the members
@@ -235,7 +258,7 @@ checks: ## Every check on the one list (CHECKS), each run to the end and the fai
 # The checks that read history, as CI's maintainer-review job runs them after scripts/check_review_approval.py has set
 # OPS_STANDARDS_REVIEW: `required` fails a rise in a baseline, `approved` passes it, `deferred` prints it as not checked.
 CHECKS_HISTORY = access-exceptions-commits portable-store-commits config-literals-commits typed-boundaries-commits console-baselines-commits \
-  tests-typecheck-commits ratchet-history
+  tests-typecheck-commits ratchet-history usecase-drafts-commits
 # The review is the one given, else the one GitHub holds for this branch's pull request (`required` when it cannot be
 # read), so a rise fails here unless a maintainer approved it. `make verify` runs this too.
 checks-history: export OPS_STANDARDS_REVIEW = $(or $(REVIEW_GIVEN),$(shell $(PY) scripts/check_review_approval.py --local))

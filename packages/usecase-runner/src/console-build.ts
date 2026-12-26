@@ -1,12 +1,14 @@
 // The console a use case drives, served from a production build instead of `next dev`.
 //
 // `next dev` costs several GB per run and compiles each page on its first hit, so every isolated run paid for a full
-// compile. Here the console is built once per source hash and per stack shape, cached under node_modules/.cache, and
-// each run copies that build and starts `next start` on it.
+// compile. Here the console is built once per source hash and per set of console switches, cached under
+// node_modules/.cache, and each run copies that build and starts `next start` on it.
 //
-// NEXT_PUBLIC_* values are written into the build, and a run's service ports differ every time. The build is made with
-// placeholder URLs, and the run's copy has each placeholder replaced by that run's URL. Which variables exist at all
-// (tools-service, platform sign-in) changes what the code does, so they are part of the cache key.
+// NEXT_PUBLIC_* values are written into the build, and a run's service ports differ every time. The build is made with a
+// placeholder for every service URL (CONSOLE_URLS), and the run's copy has each replaced by that run's URL, or by an
+// empty string for a service the run does not start; the console reads an empty address as one that is not set
+// (apps/console/src/lib/api/address.ts). So runs with different services share one build. Every other NEXT_PUBLIC_*
+// value (the sign-in adapter, a switch) is built in and is part of the cache key.
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
@@ -15,6 +17,20 @@ import { join } from 'node:path';
 const MARKER = '.ops-build-complete';
 /** Variables whose value is the run's own address; every other NEXT_PUBLIC value (the sign-in adapter's name) is kept as given. */
 export const isUrl = (name: string) => name.endsWith('_URL');
+/** The addresses a deployed console needs, one per service; the console image refuses to start without one. */
+export const SERVICE_URLS: readonly string[] = [
+  'NEXT_PUBLIC_OPS_PLATFORM_API_URL',
+  'NEXT_PUBLIC_OPS_CHAT_API_URL',
+  'NEXT_PUBLIC_OPS_CASES_API_URL',
+  'NEXT_PUBLIC_OPS_REGISTRY_API_URL',
+  'NEXT_PUBLIC_OPS_TOOLS_API_URL',
+  'NEXT_PUBLIC_OPS_KNOWLEDGE_API_URL',
+  'NEXT_PUBLIC_OPS_FILES_API_URL',
+  'NEXT_PUBLIC_OPS_DOCUMENTS_API_URL',
+  'NEXT_PUBLIC_OPS_MODELS_API_URL',
+];
+/** Every address a use case's build carries a placeholder for: the services' and the embed app's. */
+export const CONSOLE_URLS: readonly string[] = [...SERVICE_URLS, 'NEXT_PUBLIC_OPS_EMBED_URL'];
 /** The stand-in a build carries for one URL; the console image swaps it at start too (deploy/images/console-start.mjs). */
 export const placeholder = (name: string) => `http://ph-${name.toLowerCase().replace(/[^a-z]+/g, '-')}.invalid`;
 
@@ -29,8 +45,8 @@ function hashDir(dir: string, into: ReturnType<typeof createHash>): void {
 
 /**
  * The key of a build: the console's sources and config, What's new and Coming next (the repo's changelog/ and
- * roadmap.json, which next.config.ts reads into the build), the Next version and the stack's shape. A clean tree hashes
- * the same as its commit.
+ * roadmap.json, which next.config.ts reads into the build), the Next version and the NEXT_PUBLIC_* values built in. A
+ * clean tree hashes the same as its commit.
  */
 export function buildKey(appDir: string, shape: Record<string, string>): string {
   const h = createHash('sha1');
@@ -53,13 +69,14 @@ function run(argv: string[], cwd: string, env: NodeJS.ProcessEnv, logFile: strin
 }
 
 /**
- * The cached build for this source and shape, made if there is none. `publicEnv` is the NEXT_PUBLIC_* set the run
- * would give `next dev`. Returns the build's directory name (under apps/console) and the placeholder for each URL.
+ * The cached build for this source and these switches, made if there is none. `publicEnv` is the NEXT_PUBLIC_* set the
+ * run would give `next dev`; the addresses it leaves out get a placeholder too. Returns the build's directory name
+ * (under apps/console) and the placeholder for each URL.
  */
 export async function ensureConsoleBuild(root: string, publicEnv: Record<string, string>, baseEnv: NodeJS.ProcessEnv, logDir: string): Promise<{ dist: string; placeholders: Record<string, string> }> {
   const appDir = join(root, 'apps/console');
-  const shape: Record<string, string> = {};
-  const placeholders: Record<string, string> = {};
+  const placeholders: Record<string, string> = Object.fromEntries(CONSOLE_URLS.map((name) => [name, placeholder(name)]));
+  const shape: Record<string, string> = { ...placeholders };
   for (const [k, v] of Object.entries(publicEnv)) {
     shape[k] = isUrl(k) ? placeholder(k) : v;
     if (isUrl(k)) placeholders[k] = placeholder(k);

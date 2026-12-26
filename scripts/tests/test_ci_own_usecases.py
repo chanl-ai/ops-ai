@@ -4,7 +4,9 @@ to neither plans them; more than one run fits are dropped in silence; a draft is
 skip still in force; the workflow does not hand the plan's answer to the job; a shared helper's edit picks none of the
 layers that import it, or others; a layer that reaches the helper through another file is missed; a helper most cases
 use fills the run, or is left to the nightly in silence, or takes the rest of the diff's pick with it; a case reached
-only through a helper loses its quarantine hold."""
+only through a helper loses its quarantine hold; a case the index adds, takes out of draft or gives a layer is not
+picked, or an index row that adds nothing to run is; a run with no base passes over a changed index in silence; the
+plan does not turn the job on for the index alone."""
 
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import ci_usecases  # pyright: ignore[reportMissingImports]
 from test_ci_plan import _plan_step, _pull_request_test_merge, _runs, plan  # pyright: ignore[reportMissingImports]
-from test_full_run_picks import CI, develop  # pyright: ignore[reportMissingImports]
+from test_full_run_picks import CI, develop, git  # pyright: ignore[reportMissingImports]
 
 # The files of the two pull requests that showed the gap.
 NINE_FREED = [
@@ -46,6 +48,7 @@ STEP_INPUTS = [
     "packages/ops_engine/src/ops_engine/node_types.py",
 ]
 PAGE = "docs/usecases/knowledge/rerank-and-rewrite.md"
+INDEX = "docs/usecases/README.md"
 
 
 def _diff(monkeypatch, tmp_path: Path, paths: list[str], rows: dict[str, str], *lists: list[dict]) -> None:
@@ -67,6 +70,24 @@ def _held(uc: str, **more: object) -> dict:
 def _picked(capsys: pytest.CaptureFixture[str]) -> list[str]:
     assert ci_usecases.main(["pick", "--own", "--base", "base"]) == 0
     return capsys.readouterr().out.split()
+
+
+def _index(
+    monkeypatch,
+    tmp_path: Path,
+    was: dict[str, str],
+    now: dict[str, str],
+    *lists: list[dict],
+    also: tuple[str, ...] = (),
+) -> None:
+    """A pull request that turns the index rows `was` into `now`, and rewords the title and service of every row, so a
+    row the test does not expect is one whose words alone changed. `also` names the other paths it changes."""
+    lists = lists or ([], [])
+    _diff(monkeypatch, tmp_path, [], was, *lists)
+    base = (tmp_path / "README.md").read_text(encoding="utf-8").replace("| s | t |", "| old service | old title |")
+    _diff(monkeypatch, tmp_path, [INDEX, *also], now, *lists)
+    head = (tmp_path / "README.md").read_text(encoding="utf-8")
+    monkeypatch.setattr(ci_usecases.affected_usecases, "registry_text", lambda ref: head if ref == "HEAD" else base)
 
 
 def _tree(monkeypatch, tmp_path: Path, files: dict[str, str]) -> None:
@@ -254,3 +275,84 @@ def test_a_plan_whose_pick_fails_ends_the_plan_step_red(tmp_path: Path) -> None:
         ends[pick] = done.returncode
     worked, failed = ends.values()
     assert worked == 0 and failed != 0, ends
+
+
+def test_a_new_row_and_one_that_starts_to_run_are_picked_whole(monkeypatch, tmp_path: Path, capsys) -> None:
+    was = {"uc-040": "api, ui | draft", "uc-901": "api, sdk | page", "uc-902": "api | retired", "uc-903": "api"}
+    now = {"uc-040": "api, ui", "uc-901": "api, sdk | current", "uc-902": "api, cli", "uc-903": "api"}
+    now |= {"uc-904": "api, cli", "uc-tools-12": "sdk"}
+    _index(monkeypatch, tmp_path, was, now)
+    assert _picked(capsys) == ["uc-040", "uc-901", "uc-902", "uc-904", "uc-tools-12"]
+
+
+def test_a_row_that_gains_layers_is_picked_for_those_alone_and_once_with_its_edited_page(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    was = {"uc-040": "api", "uc-677": "api, sdk, cli", "uc-901": "api, sdk"}
+    # uc-901 loses a layer as it gains one; uc-677's edited page runs its sdk and cli layers.
+    now = {"uc-040": "api, cli, ui", "uc-677": "api, sdk, cli, ui", "uc-901": "api, ui"}
+    _index(monkeypatch, tmp_path, was, now, also=(PAGE,))
+    assert _picked(capsys) == ["uc-040:cli", "uc-040:ui", "uc-677:sdk", "uc-677:cli", "uc-677:ui", "uc-901:ui"]
+
+
+def test_a_row_that_adds_nothing_to_run_is_not_picked(monkeypatch, tmp_path: Path, capsys) -> None:
+    """Of the last three rows, which the new skip list holds in whole or in part, only the layer it leaves free runs."""
+    was = {"uc-040": "api, ui", "uc-901": "api, sdk, ui", "uc-902": "api, ui", "uc-903": "api"}
+    now = {"uc-040": "api, ui | current", "uc-901": "api, ui", "uc-902": "ui, api", "uc-903": "api, ui | draft"}
+    was |= {"uc-041": "api, ui | draft", "uc-905": "api"}
+    now |= {"uc-041": "api, ui", "uc-905": "api, ui", "uc-906": "api, ui"}
+    held = [_held("uc-41"), _held("uc-905:ui"), _held("uc-906:ui")]
+    _index(monkeypatch, tmp_path, was, now, [], held, also=("config/quarantine.json",))
+    assert _picked(capsys) == ["uc-906:api"]
+
+
+def test_a_list_of_paths_picks_nothing_for_a_changed_index_and_says_so(monkeypatch, tmp_path: Path, capsys) -> None:
+    _index(monkeypatch, tmp_path, {"uc-040": "api"}, {"uc-040": "api, ui", "uc-901": "api"})
+    listed = tmp_path / "changed.txt"
+    said = {}
+    for path in (INDEX, "docs/guide/plugins.md"):
+        listed.write_text(f"{path}\n", encoding="utf-8")
+        assert ci_usecases.main(["pick", "--own", "--paths", str(listed)]) == 0
+        out = capsys.readouterr()
+        assert out.out == "", out.out
+        said[path] = len([line for line in out.err.splitlines() if INDEX in line])
+    assert said == {INDEX: 1, "docs/guide/plugins.md": 0}
+
+
+def test_a_change_to_the_index_alone_plans_the_job_when_a_case_gains_a_layer(tmp_path: Path) -> None:
+    """scripts/ci-plan.sh on a real repository, its HEAD the merge CI checks out."""
+    develop(tmp_path)
+    # What the plan reads besides the scripts.
+    files = {"make/python.mk": "VERIFY_POOL = pool-a\n", "config/ci-cache-settings.json": "{}\n"}
+    files |= {"services/a-service/Makefile": "verify:\n\t@true\n"}
+    files |= {"services/a-service/pyproject.toml": '[project]\nname = "ops-a-service"\n'}
+    files |= {"pyproject.toml": '[tool.uv.workspace]\nmembers = ["services/a-service"]\n'}
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-q", "-m", "plan files")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GITHUB_", "CI_"))}
+    planned = {}
+    for row in ("| uc-002 | new title | a2 | api | current |", "| uc-002 | new title | a2 | api, ui | current |"):
+        base = git(tmp_path, "rev-parse", "HEAD")
+        git(tmp_path, "checkout", "-q", "-b", f"change-{len(planned)}")
+        index = tmp_path / INDEX
+        index.write_text(re.sub(r"\| uc-002 .*", row, index.read_text()))
+        git(tmp_path, "commit", "-q", "-am", "index")
+        git(tmp_path, "checkout", "-q", "develop")
+        git(tmp_path, "merge", "-q", "--no-ff", "-m", "merge", f"change-{len(planned)}")
+        for event in ("pull_request", "merge_group"):
+            done = subprocess.run(
+                ["bash", "scripts/ci-plan.sh", base],
+                cwd=tmp_path,
+                env=env | {"GITHUB_EVENT_NAME": event},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert done.returncode == 0, done.stderr
+            lines = done.stdout.splitlines()
+            planned[row, event] = [x for x in lines if x.startswith(("usecases=", "usecases_own="))]
+    off, on = ["usecases=false", "usecases_own=false"], ["usecases=true", "usecases_own=true"]
+    assert list(planned.values()) == [off, off, on, on], planned

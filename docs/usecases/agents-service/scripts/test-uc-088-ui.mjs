@@ -4,7 +4,7 @@
 // runtime acts on. James requests each publish and Maya, the team's approver, approves it: a requester does not decide.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { AGENTS_PORT, approvePublishRequest, asRole, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, approvePublishRequest, asRole, check, chromium, consoleSignIn, evidenceDir, expectSampleData, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { specBody } from '../../lib/agent_save.mjs';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
@@ -13,6 +13,7 @@ const armed = (p) => (p.catch(() => undefined), p);
 const NAME = `Limits Checker ${Math.random().toString(36).slice(2, 6)}`;
 const api = async (path, init = {}) => (await fetch(`${agents}${path}`, { ...init, headers: { ...J, 'Content-Type': 'application/json', ...(init.headers ?? {}) } })).json();
 
+expectSampleData('/data/secrets', '/settings/security/egress');
 await withUiStack(async (consoleUrl) => {
   J = await asRole('builder', 'team_ops');
   const maya = await asRole('approver', 'team_ops');
@@ -233,6 +234,18 @@ await withUiStack(async (consoleUrl) => {
     const caps = (await (await capsSaved)?.json().catch(() => null))?.data?.spec?.loop;
     check('an empty cap saves as no cap and a large one as itself', !!caps && caps.maxToolCalls === undefined && caps.maxSteps === 40, caps);
     check('no page errors', errors.length === 0, errors);
+    // 13. The stack runs no tools-service: its pages draw sample data and ask the console's own address for nothing.
+    const own = [];
+    page.on('request', (r) => {
+      const url = new URL(r.url());
+      if (url.origin === new URL(consoleUrl).origin && url.pathname.startsWith('/v1/')) own.push(url.pathname);
+    });
+    for (const path of ['/data/secrets', '/settings/security/egress']) {
+      await page.goto(`${consoleUrl}${path}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.getByText('Sample data: this page is not connected to a service yet.').waitFor({ timeout: 120_000 });
+      await page.waitForLoadState('networkidle');
+    }
+    check('with no tools-service, the secrets and egress pages show sample data and call no /v1 route on the console’s own address', own.length === 0, own);
   } finally {
     await browser.close();
   }

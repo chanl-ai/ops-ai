@@ -604,7 +604,8 @@ def test_the_repo_job_is_one_matrix_entry_per_suite_and_check(tmp_path: Path) ->
 
 
 def test_a_change_to_the_sdk_or_a_file_its_tests_read_runs_the_sdk_entry_alone(tmp_path: Path) -> None:
-    for changed in ("sdk/python/src/ops_ai/_config.py", "services/kb-service/openapi.json", "docs/sdk/upgrading.md"):
+    read = ["docs/sdk/upgrading.md", *(f"services/platform-service/seed/{f}.json" for f in ("dev-roles", "people"))]
+    for changed in ("sdk/python/src/ops_ai/_config.py", "services/kb-service/openapi.json", *read):
         for event in ("pull_request", "merge_group"):
             p = plan(tmp_path, changed, event=event)
             ran = (p["full"], json.loads(p["repo_jobs"]), _runs("repo", p))

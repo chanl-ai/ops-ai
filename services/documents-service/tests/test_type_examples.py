@@ -2,8 +2,9 @@
 failure mode: a correction in one team teaching another team's reads; a wrong correction still taught after removal;
 prompts growing without bound as corrections pile up; a person reading a full SSN in the examples list, in its line or
 its corrected value; the same field corrected twice teaching both values; stored examples growing without bound; a
-deleted file's printed lines living on in the examples its corrections taught; and a read that cited the wrong line
-teaching that line as where the corrected value is printed."""
+deleted file's printed lines living on in the examples its corrections taught; a read that cited the wrong line
+teaching that line as where the corrected value is printed; and a version that names no personal data
+given examples from one that does."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from typing import Any
 import httpx
 import pytest
 
+from ops_documents import masking
 from ops_documents.store import extractions
 from ops_identity import dev_service_signer
 from ops_identity.testing import service_token
@@ -60,9 +62,11 @@ def data(r: httpx.Response, status: int = 200) -> Any:
     return r.json()["data"] if status != 204 else None
 
 
-async def read(s: Service, c: httpx.AsyncClient, n: int) -> dict[str, Any]:
+async def read(s: Service, c: httpx.AsyncClient, n: int, version: int | None = None) -> dict[str, Any]:
+    """The nth bill read by `version` of its type, the newest when none is given."""
     fid = await s.stored(page(n), name=f"bill-{n}.txt")
-    return data(await c.post("/v1/documents/extractions", json={"fileId": fid, "documentTypeId": "bill"}, headers=OPS))
+    asked = {"fileId": fid, "documentTypeId": "bill", **({} if version is None else {"version": version})}
+    return data(await c.post("/v1/documents/extractions", json=asked, headers=OPS))
 
 
 async def correct(c: httpx.AsyncClient, eid: str, key: str, value: Any) -> None:
@@ -98,7 +102,8 @@ async def test_a_correction_becomes_one_example_its_later_reads_carry_until_it_i
 async def test_a_read_carries_three_examples_a_field_and_the_list_masks_what_the_prompt_keeps(make: Make) -> None:
     model = Model()
     s = make(model, Floor(0.5))
-    s.extractor.masking = Masking(on=True)
+    # Each value is typed by someone who is shown real values: a value typed by a masked reader teaches nothing.
+    s.extractor.masking = Masking(on=False)
     async with s.client as c:
         data(await c.post("/v1/document-types", json=TYPE, headers=OPS), 201)
         got: dict[str, Any] = {}
@@ -108,6 +113,7 @@ async def test_a_read_carries_three_examples_a_field_and_the_list_masks_what_the
         await correct(c, str(got["id"]), "payer_ssn", "123-45-6789")
         again = await read(s, c, 7)
         await correct(c, again["id"], "payer_ssn", "123-45-6789")
+        s.extractor.masking = Masking(on=True)
         listed = data(await examples(c))
         await read(s, c, 8)
         prompt = model.users[-1]
@@ -117,7 +123,8 @@ async def test_a_read_carries_three_examples_a_field_and_the_list_masks_what_the
     assert "INV-0005" in prompt and "INV-0001" not in prompt, "the newest three of a field are given"
     ssn = [e for e in listed if e["field"] == "payer_ssn"]
     assert len(ssn) == 1, "the same field, line and value from another read adds nothing"
-    assert ssn[0]["line"] == "Payer SSN [SSN]" and ssn[0]["value"] == "[SSN]", ssn
+    # A person in a team that masks personal data gets an example's line and value hidden whole, whatever they hold.
+    assert (ssn[0]["line"], ssn[0]["value"]) == (masking.HIDDEN_TEXT, masking.HIDDEN_TEXT), ssn
     assert "123-45-6789" in prompt, "the model is given the example as printed"
     real = next(e for e in shown if e["field"] == "payer_ssn")
     assert (real["line"], real["value"]) == ("Payer SSN 123-45-6789", "123-45-6789")
@@ -160,3 +167,29 @@ async def test_a_correction_the_cited_line_does_not_show_teaches_nothing(make: M
         await correct(c, got["id"], "payer_ssn", "987-65-4321")
         listed = data(await examples(c))
     assert listed == [], "a value its cited line does not show is not taught as printed there"
+
+
+async def test_a_read_by_a_version_that_names_no_personal_data_is_given_no_example_when_another_version_names_some(
+    make: Make,
+) -> None:
+    model = Model()
+    s = make(model, Floor(0.5))
+    s.extractor.masking = Masking(on=False)
+    async with s.client as c:
+        data(await c.post("/v1/document-types", json=TYPE, headers=OPS), 201)
+        first = await read(s, c, 1)
+        await correct(c, first["id"], "invoice_no", "INV-0001")
+        # The second version asks for the invoice number alone, so nothing in it is named as personal data.
+        data(await c.post("/v1/document-types/bill/versions", json={"fields": FIELDS[:1]}, headers=OPS), 201)
+        older = await read(s, c, 2, version=1)
+        taught = model.users[-1]
+        before = len(model.users)
+        newer = await read(s, c, 3)
+        prompts = model.users[before:]
+    assert (older["documentType"]["version"], newer["documentType"]["version"]) == (1, 2), (older, newer)
+    assert 'invoice_no: printed "Invoice no INV-0001" is "INV-0001"' in taught, (
+        f"a read by the version that names the SSN is still given the example: {taught}"
+    )
+    assert prompts, "the second version's read asks the model"
+    given = [line for prompt in prompts for line in prompt.splitlines() if "INV-0001" in line]
+    assert not given, f"a read by the version that names no personal data is given the line taught before: {given}"

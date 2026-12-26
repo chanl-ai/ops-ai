@@ -28,10 +28,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 COMPOSE = ROOT / "deploy" / "compose" / "app.yaml"
 API = ROOT / "apps" / "console" / "src" / "lib" / "api"
+DOCKERFILE = ROOT / "deploy" / "fly" / "Dockerfile"
+CONSOLE_BUILD = ROOT / "packages" / "usecase-runner" / "src" / "console-build.ts"
 
 Reader = Callable[[str], str | None]
 PUBLIC_URL = re.compile(r"NEXT_PUBLIC_(OPS_\w+): \$\{OPS_PUBLIC_ORIGIN\}/api/([\w-]+)\s*$", re.M)
-URL_VAR = re.compile(r"const (\w+) = process\.env\.(NEXT_PUBLIC_OPS_\w+);")
+URL_VAR = re.compile(r"const (\w+) = address\(process\.env\.(NEXT_PUBLIC_OPS_\w+)\);")
+COMPOSE_URL = re.compile(r"^\s*(NEXT_PUBLIC_OPS_\w+):", re.M)
+SERVICE_URLS = re.compile(r"SERVICE_URLS: readonly string\[\] = \[(.*?)\]", re.S)
+PLACEHOLDER_URL = re.compile(r"(NEXT_PUBLIC_OPS_\w+)=http://ph-")
 FACTORY_CALL = re.compile(r"\b(create\w+)\(\s*(\w+)!?[,)]")
 IMPORT = re.compile(r"import \{([^}]*)\} from '(\./[\w-]+)';")
 PATH_CALL = re.compile(r"\b(?:get|send)\(\s*(?:'[A-Z]+'\s*,\s*)?[`'\"](/[^`'\"?]*)")
@@ -100,6 +105,26 @@ def findings(compose: str, index: str, read: Reader, gateways: dict[str, str]) -
     return out
 
 
+def unread(compose: str, index: str) -> list[str]:
+    """The compose file's console addresses that index.ts does not read through `address()`."""
+    read = {env for _, env in URL_VAR.findall(index)}
+    return [
+        f"deploy/compose/app.yaml: {name} has no address(process.env.{name}) line in apps/console/src/lib/api/index.ts"
+        for name in COMPOSE_URL.findall(compose)
+        if name not in read
+    ]
+
+
+def unbuilt(dockerfile: str, console_build: str) -> list[str]:
+    """The addresses the portable image builds in and the ones the console is given at start, where they differ."""
+    listed = SERVICE_URLS.search(console_build)
+    given = set(re.findall(r"'(NEXT_PUBLIC_\w+)'", listed.group(1))) if listed else set()
+    built = set(PLACEHOLDER_URL.findall(dockerfile))
+    missing = [f"deploy/fly/Dockerfile: no placeholder for {name} of SERVICE_URLS" for name in sorted(given - built)]
+    extra = f"packages/usecase-runner/src/console-build.ts: SERVICE_URLS lacks what {DOCKERFILE.name} builds in:"
+    return missing + [f"{extra} {name}" for name in sorted(built - given)]
+
+
 def _read(mod: str) -> str | None:
     f = API / f"{mod[2:]}.ts"
     return f.read_text() if f.exists() else None
@@ -109,7 +134,13 @@ def load() -> list[str]:
     gateways = {str(p.relative_to(ROOT)): p.read_text() for p in sorted((ROOT / "deploy").rglob("Caddyfile"))}
     if not gateways:
         return ["no gateway config (deploy/**/Caddyfile) found"]
-    return findings(COMPOSE.read_text(), (API / "index.ts").read_text(), _read, gateways)
+    compose = COMPOSE.read_text()
+    index = (API / "index.ts").read_text()
+    return (
+        unread(compose, index)
+        + unbuilt(DOCKERFILE.read_text(), CONSOLE_BUILD.read_text())
+        + findings(compose, index, _read, gateways)
+    )
 
 
 def self_test() -> None:
@@ -118,8 +149,8 @@ def self_test() -> None:
         "NEXT_PUBLIC_OPS_TOOLS_API_URL: ${OPS_PUBLIC_ORIGIN}/api/tools\n"
     )
     index = (
-        "const modelsUrl = process.env.NEXT_PUBLIC_OPS_MODELS_API_URL;\n"
-        "const toolsUrl = process.env.NEXT_PUBLIC_OPS_TOOLS_API_URL;\n"
+        "const modelsUrl = address(process.env.NEXT_PUBLIC_OPS_MODELS_API_URL);\n"
+        "const toolsUrl = address(process.env.NEXT_PUBLIC_OPS_TOOLS_API_URL);\n"
         "import { createModelsHttp } from './models-http';\nimport { createToolsOnlyHttp } from './tools-http';\n"
         "api = createModelsHttp(modelsUrl); api = createToolsOnlyHttp(toolsUrl!);\n"
     )
@@ -148,6 +179,13 @@ def self_test() -> None:
     )
     got = findings(compose, index, read, {"Caddyfile": named})
     assert got == [], got
+    raw = index.replace(
+        "address(process.env.NEXT_PUBLIC_OPS_TOOLS_API_URL)", "process.env.NEXT_PUBLIC_OPS_TOOLS_API_URL"
+    )
+    lines = "".join(f"      {line}\n" for line in compose.splitlines())
+    assert [f.split()[1] for f in unread(lines, raw)] == ["NEXT_PUBLIC_OPS_TOOLS_API_URL"], unread(lines, raw)
+    listed = "SERVICE_URLS: readonly string[] = [\n  'NEXT_PUBLIC_OPS_TOOLS_API_URL',\n];"
+    assert len(unbuilt("NEXT_PUBLIC_OPS_MODELS_API_URL=http://ph-models.invalid", listed)) == 2
     print("check_gateway_routes: self-test ok")
 
 
