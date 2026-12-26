@@ -1,10 +1,10 @@
 'use client';
 
 import * as React from 'react';
-import Link from 'next/link';
-import { Layers, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { RebuildNotice } from '@/app/data/sources/_parts/rebuild-notice';
 import { RULE_FIELDS, RULE_PLACEHOLDER } from '@/components/knowledge/knowledge-meta';
 import { PageSaveActions } from '@/components/shared/page-save-actions';
 import { MetadataMappingEditor } from '@/components/sources/metadata-mapping-editor';
@@ -50,7 +50,7 @@ const pick = (src: SourceDetail): Draft => ({
 });
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** The website inputs a source's Settings edits: where it starts, its limits, its patterns and its pace. */
-const RULE_INPUTS = ['start', 'depth', 'max_pages', 'include', 'exclude', 'rate'];
+const RULE_INPUTS = ['start', 'follow_links', 'depth', 'max_pages', 'include', 'exclude', 'rate'];
 const MIN_SIZE = 100;
 const MAX_SIZE = 2000;
 
@@ -103,9 +103,10 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
   // elsewhere shows at once and is never sent back stale.
   const [edits, setEdits] = React.useState<Partial<Draft>>({});
   const d: Draft = React.useMemo(() => ({ ...saved, ...edits, ingest: { ...(edits.ingest ?? saved.ingest), approval: saved.ingest.approval } }), [saved, edits]);
-  const [rebuild, setRebuild] = React.useState<SyncRun | null>(null);
+  const [rebuild, setRebuild] = React.useState<{ run: SyncRun; reads: boolean } | null>(null);
   React.useEffect(() => {
     setEdits({});
+    setRebuild(null);
   }, [source.id]);
 
   const cfg = 'plugin' in source.config ? source.config : null;
@@ -151,7 +152,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
     if (patch.ingest) patch.ingest = { ...d.ingest, approval: undefined } as unknown as IngestSettings;
     try {
       const out = await update.mutateAsync(patch);
-      setRebuild(out.rebuild ?? null);
+      setRebuild(out.rebuild ? { run: out.rebuild, reads: !!patch.parsing } : null);
       setEdits({});
       toast.success('Settings saved', { description: out.rebuild ? 'Items are being rebuilt in the background.' : undefined });
     } catch (e) {
@@ -176,21 +177,14 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
   // Named from the saved settings: the approval covers what is saved, not unsaved edits.
   const aiSteps = AI_STEPS.filter((s) => saved.ingest.strategies.includes(s.value)).map((s) => s.label);
   const aiStepNames = aiSteps.length ? new Intl.ListFormat('en', { type: 'conjunction' }).format(aiSteps).replace(/^./, (c) => c.toUpperCase()) : 'AI steps';
-  const shownRebuild = rebuild ??(source.rebuild?.status === 'queued' || source.rebuild?.status === 'running' ? source.rebuild : null);
+  const found = source.rebuild?.status === 'queued' || source.rebuild?.status === 'running' ? source.rebuild : null;
 
   return (
     <div className="flex max-w-4xl flex-col gap-4">
-      {shownRebuild && (
-        <Alert data-testid="rebuild-notice">
-          <Layers className="size-4" />
-          <AlertTitle>Saving rebuilds {plural(shownRebuild.counts.total ?? source.itemCount, 'item')} in the background</AlertTitle>
-          <AlertDescription className="flex flex-col items-start gap-2">
-            <p>Chunks are cut again from the stored readings, and questions are written for changed chunks only. Nothing is fetched again. You can cancel it from Sync history.</p>
-            <Button size="sm" variant="outline" asChild>
-              <Link href={`/data/sources/${source.id}?tab=history&run=${shownRebuild.id}`}>Open Sync history</Link>
-            </Button>
-          </AlertDescription>
-        </Alert>
+      {rebuild ? (
+        <RebuildNotice key={rebuild.run.id} started={rebuild.run} reads={rebuild.reads} itemCount={source.itemCount} onDismiss={() => setRebuild(null)} />
+      ) : (
+        found && <RebuildNotice key={found.id} started={found} itemCount={source.itemCount} />
       )}
 
       <form id="source-settings-form" className="flex flex-col gap-4" data-testid="source-settings" onSubmit={submit}>
@@ -405,7 +399,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
           )}
           <div className="flex flex-col gap-2 pt-4">
             <span className="text-sm font-medium">Metadata</span>
-            <MetadataMappingEditor value={d.metadataMapping} onChange={(v) => set('metadataMapping', v)} model={d.ingest.model} required={source.requiredMetadata} />
+            <MetadataMappingEditor value={d.metadataMapping} onChange={(v) => set('metadataMapping', v)} model={d.ingest.model} required={source.requiredMetadata} fields={source.type === 'tool' && !web} />
           </div>
         </SettingsSection>
 

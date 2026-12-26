@@ -4,8 +4,8 @@ import type { SourceInputField } from '../../lib/types/knowledge.ts';
 export const KNOWN: Record<string, { label: string; hint?: string; placeholder?: string }> = {
   start: { label: 'Start address', hint: 'A page, a list of pages, or a sitemap. A site’s sitemap is also found from robots.txt.', placeholder: 'e.g. https://help.example.com/sitemap.xml' },
   follow_links: { label: 'Follow links', hint: 'Same site only.' },
-  depth: { label: 'Depth', hint: 'How many links deep to follow from the start.' },
-  max_pages: { label: 'Max pages' },
+  depth: { label: 'Depth', hint: 'How many links deep to follow from the start. 3 when empty, at most 5.' },
+  max_pages: { label: 'Max pages', hint: '1,000 when empty, at most 5,000.' },
   include: { label: 'Include', hint: 'Rules match the address of each page, starting with /.', placeholder: 'e.g. /claims/**' },
   exclude: { label: 'Exclude', hint: 'Exclude wins. Rules match where each page is kept, starting with /.', placeholder: 'e.g. /claims/archive/**' },
   rate: { label: 'Speed', hint: 'Pages per second for this site. robots.txt can only make it slower.' },
@@ -13,6 +13,8 @@ export const KNOWN: Record<string, { label: string; hint?: string; placeholder?:
 /** Inputs the website plugin still accepts and does nothing with: no page is loaded in a browser, so none is offered. */
 export const NOT_OFFERED = new Set(['render']);
 export const PATTERNS = new Set(['include', 'exclude']);
+/** The crawler reads Depth only when it follows links, so the form shows it only then. */
+export const unused = (name: string, inputs: Record<string, SourceInputField>, values: Record<string, unknown>) => name === 'depth' && 'follow_links' in inputs && !values.follow_links;
 
 export const label = (name: string) => KNOWN[name]?.label ?? name.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 

@@ -17,8 +17,11 @@ const split = (from: string): [Mode, string] => {
   return m ? [m[1] as Mode, m[2]] : ['static', from];
 };
 
-/** Metadata keys and where each value comes from: a field at the source, a fixed value, or a model reading the document at ingest. */
-export function MetadataMappingEditor({ value, onChange, model, required = [], disabled }: { value: MetadataMapping[]; onChange: (v: MetadataMapping[]) => void; model: string; required?: string[]; disabled?: boolean }) {
+/**
+ * Metadata keys and where each value comes from: a field at the source, a fixed value, or a model reading the document at
+ * ingest. Only an app's items carry fields, so `fields` false leaves that choice out, except on a row already saved with it.
+ */
+export function MetadataMappingEditor({ value, onChange, model, required = [], fields = true, disabled }: { value: MetadataMapping[]; onChange: (v: MetadataMapping[]) => void; model: string; required?: string[]; fields?: boolean; disabled?: boolean }) {
   const patch = (i: number, p: MetadataMapping) => onChange(value.map((x, j) => (j === i ? p : x)));
   const missing = required.filter((r) => !value.some((m) => m.key === r));
   return (
@@ -35,7 +38,7 @@ export function MetadataMappingEditor({ value, onChange, model, required = [], d
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(Object.keys(MODE_LABEL) as Mode[]).map((k) => (
+                {(Object.keys(MODE_LABEL) as Mode[]).filter((k) => k !== 'field' || fields || mode === 'field').map((k) => (
                   <SelectItem key={k} value={k}>
                     {MODE_LABEL[k]}
                   </SelectItem>
@@ -60,6 +63,7 @@ export function MetadataMappingEditor({ value, onChange, model, required = [], d
                 <Trash2 className="size-3.5" />
               </Button>
             )}
+            {mode === 'field' && !fields && <p className="w-full text-xs text-warning-text">Items here carry no fields, so this stays empty. Choose a fixed value or Extract with AI.</p>}
           </div>
         );
       })}
