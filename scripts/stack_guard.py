@@ -115,6 +115,18 @@ def check_stacks(tree: Path, run_dir: Path, limit: int) -> int:
     return 1
 
 
+def free_mb() -> int | None:
+    """Memory a new process can still take, in MB: Linux's MemAvailable, or the free share of a Mac's memory."""
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    percent, total = free_percent(), out(["sysctl", "-n", "hw.memsize"]).strip()
+    return int(total) * percent // 100 // 2**20 if percent is not None and total.isdigit() else None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["check"])
