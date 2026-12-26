@@ -5,7 +5,8 @@
                         [--full-run --owed "ID ..."]     on a full run of develop (scripts/ci_clock.py since): the owed
                                                          ids too, and over the limit the newest merges' first
                                                          (--own: only the use cases the diff frees from the skip list
-                                                         or edits, or whose shared helper it edits, by layer: a pull
+                                                         or edits, whose shared helper it edits, or whose index row
+                                                         is new or gains a layer, by layer: a pull
                                                          request's and a queue group's run)
                                                          (REF: the commit the change starts from, which
                                                          scripts/ci-own-base.sh prints in CI; `git merge-base` locally)
@@ -51,8 +52,8 @@ import usecase_batch  # noqa: E402
 
 REGISTRY = ROOT / "docs/usecases/README.md"
 ROW = re.compile(r"^\|\s*(uc-[a-z0-9]+(?:-[a-z0-9]+)*)\s*\|[^|]*\|[^|]*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|")
-# Rows the runner has nothing to run for: a page is documentation, draft has no script yet, and machine runs only
-# through its own target on a paid machine (uc-565: `make uc-sql-server`), so a hosted runner has nothing to run it on.
+# Rows CI and the nightly leave out: a page is documentation, draft waits for its first run (check_usecases.py holds
+# which rows may), and machine runs only through its own target on a paid machine (uc-565: `make uc-sql-server`).
 NOT_RUN = ("retired", "superseded", "draft", "page", "machine")
 
 
@@ -556,6 +557,26 @@ def re_rowed(was_registry: str, now_registry: str, now: dict[str, Any], *, known
     return [uc for uc in known if quarantine.norm(uc) in changed]
 
 
+def new_layers(
+    was_registry: str, now_registry: str, now: dict[str, Any], *, known: list[str]
+) -> dict[str, set[str] | None]:
+    """The layers a diff's index rows add: every layer of a row that is new or had a status in NOT_RUN, else the ones
+    the row gained, less what the new skip list holds. Nothing else runs them before the merge. A ref that cannot
+    supply the index says nothing about its rows."""
+    if not was_registry or not now_registry:
+        return {}
+    ran = {quarantine.norm(uc) for uc in runnable(was_registry)}
+    was, rows, held = layers_of(was_registry), layers_of(now_registry), quarantine.active(now)
+    added: dict[str, set[str] | None] = {}
+    for uc in known:
+        key = quarantine.norm(uc)
+        gained = set(rows.get(key, [])) - (set(was.get(key, [])) if key in ran else set[str]())
+        free = {layer for layer in gained if not quarantine.covers(held, f"{uc}:{layer}")}
+        if free:
+            added[uc] = free
+    return added
+
+
 def _rows(registry: str) -> list[tuple[str, str, str]]:
     """Each registry row as (normalised id, layers, status)."""
     return [(quarantine.norm(m.group(1)), m.group(2), m.group(3)) for m in map(ROW.match, registry.splitlines()) if m]
@@ -781,8 +802,10 @@ def main(argv: list[str]) -> int:
     )
     p.add_argument("--full-run", action="store_true", help="a full run of develop: over the limit, newest merges first")
     p.add_argument("--owed", default="", help="use case ids red on a full run since the base, run whatever changed")
-    p.add_argument("--own", action="store_true", help="only what the diff frees, edits or edits a helper of, by layer")
-    p.add_argument("--paths", help="--own on the changed paths this file lists, with no base to read a freed case from")
+    p.add_argument("--own", action="store_true", help="only what the diff frees, edits, edits a helper of or adds")
+    p.add_argument(
+        "--paths", help="--own on the changed paths this file lists, with no base to read a freed or added one from"
+    )
     a = sub.add_parser("all")
     a.add_argument("--shard", default="1/1")
     r = sub.add_parser("run")
@@ -813,8 +836,19 @@ def main(argv: list[str]) -> int:
         paths = (
             Path(args.paths).read_text(encoding="utf-8").split() if args.paths else git_changed(args.base, args.head)
         )
-        listed = QUARANTINE_FILE in paths and not args.paths
-        freed = reopened_between(args.base, args.head, known)[0] if listed else {}
+        freed: dict[str, set[str] | None] = {}
+        if QUARANTINE_FILE in paths and not args.paths:
+            freed = reopened_between(args.base, args.head, known)[0]
+        if affected_usecases.REGISTRY in paths:
+            if args.paths:
+                print(
+                    f"ci_usecases: {affected_usecases.REGISTRY} changed, and a list of paths has no base to tell a new "
+                    "row or layer from: none is picked for it",
+                    file=sys.stderr,
+                )
+            else:
+                was, now = (affected_usecases.registry_text(ref) for ref in (args.base, args.head))
+                freed = merge_own(freed, new_layers(was, now, quarantine_data(args.head), known=known))
         items = own_pick(paths, known, freed)
         print(f"ci_usecases: the change's own use cases: {' '.join(items) or 'none'}", file=sys.stderr)
         cases = list(dict.fromkeys(i.partition(":")[0] for i in items))

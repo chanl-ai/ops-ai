@@ -205,10 +205,11 @@ def test_a_request_that_cannot_be_right_stops_before_fly_or_the_secrets_command_
     assert calls(fake) == [] and asked == "", f"{why}: fly or the secrets command was called"
 
 
-def test_a_dry_run_prints_every_step_for_the_prototype_app_alone_and_runs_none(tmp_path: Path) -> None:
+@pytest.mark.parametrize("dry", ["1", "true"])
+def test_a_dry_run_prints_every_step_for_the_prototype_app_alone_and_runs_none(tmp_path: Path, dry: str) -> None:
     """Fails when DRY=1 runs a command, leaves a step out of the plan, plans a command against staging's own app or its
     database app, or prints a secret value."""
-    done, fake = run(tmp_path, DRY="1")
+    done, fake = run(tmp_path, DRY=dry)
     assert done.returncode == 0, done.stdout + done.stderr
     assert calls(fake) == [] and (fake / "secrets.log").read_text() == "", "DRY=1 ran a command"
     plan = [line for line in done.stdout.splitlines() if line.startswith("+ ")]

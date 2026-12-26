@@ -73,7 +73,7 @@ from ops_tools.store.tenancy import ROLE
 from ops_tools.tools import LocalToolRunner
 
 from .fake_mcp import tools as fake_tools
-from .fake_upstream import fake_bank
+from .fake_upstream import SlowAware, fake_bank
 from .service_clients import fake_service
 
 # agents-service's fixture catalogue, which these tests run the gateway on; the services read their own seed/.
@@ -562,6 +562,7 @@ class Bank:
     api: Api
     received: list[dict[str, Any]]
     mcp_tools: list[dict[str, Any]]
+    silent: set[str]  # the MCP methods the fake server never answers
 
 
 @pytest.fixture
@@ -572,9 +573,10 @@ async def bank(
     await load(ModuleStore(engine), seed, tenant_id=tenant, now=datetime.now(UTC), catalog=catalog_tools)
     mcp_tools = fake_tools()
     fake, received = fake_bank(mcp_tools)
+    silent: set[str] = set()
     async with (
         opa_client() as opa,
-        httpx.AsyncClient(transport=httpx.ASGITransport(app=fake)) as upstream,
+        httpx.AsyncClient(transport=SlowAware(httpx.ASGITransport(app=fake), silent)) as upstream,
     ):
         app = build_app(engine, seed, tenant, opa=opa, upstream=upstream)
         hooks = {"response": [response_checker(app)]}
@@ -584,7 +586,7 @@ async def bank(
                 transport=httpx.ASGITransport(app=app), base_url="http://tools", event_hooks=hooks
             ) as client,
         ):
-            yield Bank(Api(client, tenant, engine), received, mcp_tools)
+            yield Bank(Api(client, tenant, engine), received, mcp_tools, silent)
 
 
 @pytest.fixture

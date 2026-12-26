@@ -40,11 +40,11 @@ This folder holds docs and their scripts together, so its agent guidance lives h
 
 | Task | How |
 |---|---|
-| Add a use case | `make usecase-new SERVICE=<service> TITLE="<title>"` takes the next id, adds the registry row, writes the doc from the template and an api script that fails until it is written; then write one script per layer the row lists |
+| Add a use case | `make usecase-new SERVICE=<service> TITLE="<title>"` takes the next id, adds the registry row, writes the doc from the template and an api script that fails until it is written; then write one script per layer the row lists, then set its row to current |
 | An api or sdk script | Python, `<service>/scripts/test-uc-NNN-api.py`, on the checks and scripted services in `lib/usecase_harness.py` |
 | A ui script | Node, `<service>/scripts/test-uc-NNN-ui.mjs`, with `withUiStack`, `chromium` and `check` from `@ops-ai/usecase-runner/harness`; headless Chromium against a production build of the console (example: `console/scripts/test-uc-047-ui.mjs`) |
 | Run it | `make usecase-test UC=<id> LAYER=<layer>`; stories from the latest runs: `make usecase-report UC=<id>` |
-| Lint the use cases | `make usecase-lint` (also in `make checks`) checks every page's layout, the doc-grade tabs (at most 40 lines a block, real names, no harness, a why-comment per step, a named proving step) and that each use case has a check that can fail; `LEDGER=<ledger.json> make usecase-lint` adds the red-run evidence. Findings it tolerates are in `scripts/usecase-lint-baseline.txt`, which only shrinks. `make usecase-lint DEPLOYED=1` lists which api scripts could carry `safe` in the Deployed column |
+| Lint the use cases | `make usecase-lint` (also in `make checks`) checks every page's layout, the doc-grade tabs (at most 40 lines a block, real names, no harness, a why-comment per step, a named proving step) and that each use case has a check that can fail; `LEDGER=<ledger.json> make usecase-lint` adds the red-run evidence. Findings it tolerates are in `scripts/usecase-lint-baseline.txt`, which only shrinks. CI and the nightly leave out a row marked draft (`make usecase-test` still runs it), so one with a script, or a page with code tabs for a layer it lists, is set current; those still waiting are its `draft` rows, and adding one needs a maintainer's review. `make usecase-lint DEPLOYED=1` lists which api scripts could carry `safe` in the Deployed column |
 | Lint | ruff skips `docs/usecases` (`pyproject.toml`, `extend-exclude`); run `uv run ruff check docs/usecases/<service>/scripts/<file>.py` on a script you change |
 | Try a behaviour on the live stack first | The make targets (`api`, `chat`, `kb-*`, `apps-*`, `tools-*`, `runs-*`, `tasks-*`, `memories-*`) call the routes the console uses, as a seeded person (`AS=`), in place of an ad-hoc script or SQL; `make test-data-clean` removes what they made (`make/CLAUDE.md`) |
 | A scripted chat on the live stack | `make chat-script FILE=docs/usecases/chat/<x>.yaml AS=james` prints PASS or FAIL per turn. These files are not run by `make usecase-test`, and each turn reaches whatever model the stack's aliases point at. They are `.yaml`, since `check-docs.mjs` accepts only `.md`, `.html`, `.pdf`, `.png`, `.svg`, `.gif` and `.yaml` names here |
@@ -120,7 +120,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-020 | agents-service | Chat starts a workflow | api | passing |
 | uc-021 | platform-service | Sign in, session, refresh, sign out | api, ui | passing |
 | uc-023 | platform-service | Invite people and change their roles | api, ui | passing |
-| uc-025 | platform-service | Audit | api, ui | passing |
+| uc-025 | platform-service | Audit | api, sdk, cli, ui | passing |
 | uc-026 | platform-service | Anonymous and dev boundary | api | passing |
 | uc-027 | agents-service | An approval outlives its token | api | passing |
 | uc-028 | agents-service | An agent runs on the model its publisher chose | api | passing |
@@ -271,7 +271,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-257 | console | Tables size each column by what it holds: names trimmed to one line with the whole value on hover, numbers right-aligned, a dash for an empty cell, and the name pinned on a phone | ui | superseded |
 | uc-248 | agents-service | A hold on a customer's account: matched, worked out, approved in time or by a supervisor after the deadline, placed, noted on a case, and the outside system told | ui | passing |
 | uc-249 | agents-service | A complaint email: each attachment recognised and its read kept, the complaint read and triaged by an agent, a case by urgency, a hold started, and an approved reply | ui | passing |
-| uc-250 | documents-service | Every fixture of four document types is read end to end | api | current |
+| uc-250 | documents-service | Every fixture of four document types is read end to end | api, sdk | current |
 | uc-251 | agents-service | A case reads assembled: typed fields in its case type's order, what it waits on and the drafted action, its run, workflow and file; approved on the task page, the action reads approved | api, ui | passing |
 | uc-252 | agents-service | A builder archives a workflow: it starts no run and leaves both lists, its run kept; restored, it serves its live version again | api, ui | passing |
 | uc-400 | agents-service | A workflow forks into two checks and a Join: the step after it runs once with both by the step they came from; a skipped branch is null; a fork meeting at a plain step is warned | api, ui | passing |
