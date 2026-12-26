@@ -384,3 +384,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1012 | agents-service | Fair run turns | api | `agents-service/fair-run-turns.md` |
 | uc-1014 | agents-service | A person reads more of a chat at once, and on a phone finds its controls in the more menu | ui | `agents-service/chat-gives-the-conversation-the-screen.md` |
 | uc-agents-8 | agents-service | An agent names its owner | api, ui | `agents-service/an-agent-names-its-owner.md` |
+| uc-1015 | agents-service | A builder works on an agent's page with its limits and accounts | ui | `agents-service/a-builder-works-on-an-agent.md` |
