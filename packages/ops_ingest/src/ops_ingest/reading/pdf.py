@@ -271,10 +271,25 @@ def _ruled(page: Any, taken: list[Rect]) -> list[Any]:
     return out
 
 
+def _cuts_words(page: Any, found: Any) -> bool:
+    """Whether a line between two columns runs through a word: boxes drawn over running text (a bar a web page keeps
+    on screen, printed on top of the article), which are no table."""
+    x0, top, x1, bottom = (float(v) for v in found.bbox)
+    inner = {
+        float(cell[0]) for row in found.rows for cell in cast(list[Any], row.cells) if cell and float(cell[0]) > x0 + 1
+    }
+    return any(
+        float(w["x0"]) + 1 < edge < float(w["x1"]) - 1
+        for w in cast(list[dict[str, Any]], page.extract_words())
+        if top <= (float(w["top"]) + float(w["bottom"])) / 2 <= bottom and x0 <= float(w["x0"]) and float(w["x1"]) <= x1
+        for edge in inner
+    )
+
+
 def _tables(page: Any, number: int) -> list[_Table]:
     width, height = float(page.width), float(page.height)
     out: list[_Table] = []
-    drawn = cast(list[Any], page.find_tables())
+    drawn = [t for t in cast(list[Any], page.find_tables()) if not _cuts_words(page, t)]
     for t_index, found in enumerate(
         [*drawn, *_ruled(page, [cast(Rect, tuple(float(v) for v in t.bbox)) for t in drawn])]
     ):
