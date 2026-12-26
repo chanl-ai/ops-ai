@@ -3301,7 +3301,7 @@ class KnowledgeStore(Store):
             await conn.execute(sa.update(c).where(*waiting, c.c.status == "pending").values(status="superseded"))
             row = (await conn.execute(locked(sa.select(i.c.version, i.c.team_id).where(*item), i))).one()
             if row.version != draft["from_version"]:
-                # Only an approval moves the version, and it took the change that waited: none was superseded here.
+                # What was superseded above started from the version that went too.
                 return False
             await conn.execute(sa.insert(c), [{**draft, "tenant_id": tenant, "team_id": row.team_id}])
             return True
@@ -3336,11 +3336,12 @@ class KnowledgeStore(Store):
             return (await conn.execute(q.limit(1))).first() is not None
 
     async def update_change(self, tenant: str, change_id: str, values: ChangeChanges) -> bool:
-        """Whether a row was written. A person's decision or edit (`decided_by` or `detail`) is written only while the
-        change can still be decided: of two made at once the second writes nothing."""
+        """Whether a row was written. A person's decision or edit (`decided_by` or `detail`), and a sync's mark that
+        a newer change replaces this one (`superseded`), are written only while the change can still be decided: of
+        two made at once the second writes nothing, so a sync never writes over a decision."""
         c = kb_changes
         q = sa.update(c).where(c.c.tenant_id == tenant, c.c.id == change_id, team_visible(c))
-        if "decided_by" in values or "detail" in values:
+        if "decided_by" in values or "detail" in values or values.get("status") == "superseded":
             q = q.where(c.c.status.in_(DECIDABLE))
         async with self.tx() as conn:
             return (await conn.execute(q.values(**values))).rowcount > 0

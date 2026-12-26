@@ -638,6 +638,33 @@ async def test_a_page_served_as_before_while_a_change_is_approved_is_offered_aga
     assert seen == ([["approved"]], ["65"], [("v2", "v3")]), seen
 
 
+async def test_a_page_that_cannot_be_fetched_again_after_an_approval_is_fetched_by_the_next_sync(
+    kb: httpx.AsyncClient, web: WebPlugin
+) -> None:
+    """The site says a page is unchanged while a change of it is approved, and cannot be reached when the page is
+    asked for again. The run does not end as a success, and the next sync offers the page's text."""
+    src, _, held = await held_page(kb, web)
+    web.pages[FEES] = WebPlugin().pages[FEES]
+    web.saved_again[FEES] = "2026-12-01T09:00:00"
+    during_a_fetch(web, approval(kb, held["id"]))
+    fetch, asked = web.call, list[str]()
+
+    async def call(tenant_id: str, team_id: str, tool: str, args: dict[str, Any], *, act: str) -> Answer:
+        if tool == GET:
+            asked.append(str(args["id"]))
+            if len(asked) == 2:
+                return Answer(False, code="UNAVAILABLE", message="The site did not answer.")
+        return await fetch(tenant_id, team_id, tool, args, act=act)
+
+    web.call = call  # type: ignore[method-assign]
+    first = (await sync_run(kb, src["id"]))["status"]
+    between = await waiting_changes(kb)
+    second = (await sync_run(kb, src["id"]))["status"]
+    offered = [(c["fromVersion"], c["toVersion"]) for c in await waiting_changes(kb)]
+    seen = (first, between, second, offered, asked)
+    assert seen == ("partial", [], "success", [("v2", "v3")], [FEES] * 3), seen
+
+
 async def test_a_page_still_being_read_when_an_earlier_change_is_approved_is_indexed_after_it(
     engine: AsyncEngine, tenant: str, web: WebPlugin, tmp_path: Any
 ) -> None:
