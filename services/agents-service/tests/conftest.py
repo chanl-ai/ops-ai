@@ -54,6 +54,7 @@ from ops_service_kit.http import Json, JsonList
 from ops_service_kit.settings import Settings
 from ops_service_kit.testapps import released_apps
 from ops_service_kit.testdb import isolate_from_stack, refusal, use_worker_database
+from ops_store import hang_watch
 from tests.knowledge_fixture import FixtureKnowledge
 
 from .contract import response_checker
@@ -136,6 +137,7 @@ _IMAGE = re.compile(r"\bshow image (\S+)")
 
 def pytest_configure(config: pytest.Config) -> None:
     use_worker_database()
+    hang_watch.register(config)
     isolate_from_stack()
     for name in STACK_ENV:
         os.environ.pop(name, None)
