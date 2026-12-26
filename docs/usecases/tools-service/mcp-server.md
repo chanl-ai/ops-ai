@@ -26,7 +26,7 @@ executor and call log all apply. Writes, other teams' tools, other teams' URLs, 
 | 2 | It calls `uc410_get_account` for `CHQ-2219` | The bank's own account; the call log row says `channel` mcp, the client's name and test |
 | 3 | It calls `uc410_place_hold` by name | Refused (`write needs an approval token`) and logged as an mcp call; the account still has no hold |
 | 4 | The team_platform key lists and calls at `/mcp/team_platform`, then tries `/mcp/team_ops` | Not listed; the call is 403 `team_forbidden`; the other team's URL is 403 `team_forbidden` |
-| 5 | `/mcp/production/team_ops` (there is no environment segment); no credential; a person's console token | 404 `not_found`; 401 `unauthorized` with `WWW-Authenticate`; 401 `unauthorized`, since the address takes only a token issued for it |
+| 5 | `/mcp/production/team_ops` (the address is `/mcp/<team>/<link>`, so `production` is a team the key is not in); no credential; a person's console token | 403 `team_forbidden`; 401 `unauthorized` with `WWW-Authenticate`; 401 `unauthorized`, since the address takes only a token issued for it |
 | 6 | Priya makes the link "uc410 lookups"; James calls `uc410_get_account` through it with his own assistant sign-in; Priya and Ravi (viewer) open the link's calls (`GET /v1/executions?link=`, read with `mcp.view`) | Priya sees James's call; Ravi gets 200 with his own calls only, none here, and is still refused the team's whole tool-call log (403) |
 | 6 (ui) | Ravi, then Priya, open a link's Calls tab | Both see the call list (Ravi's empty: "No calls yet"), no access refusal |
 
