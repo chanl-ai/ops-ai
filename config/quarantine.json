@@ -23,7 +23,7 @@
       "id": "uc-611:sdk",
       "owner": "release-mgr",
       "expires": "2026-12-30",
-      "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: sdk step 14 (custom REST app holds the base address and token) and the ui script exits 1; card: bugs-tools; red in the nightlies of 12-10 to 12-13; owner to fix or remove; still red 2026-12-23, extended to the 30-day cap; see its card",
+      "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: sdk step 14 (custom REST app holds the base address and token); card: bugs-tools; red in the nightlies of 12-10 to 12-13; owner to fix or remove; still red 2026-12-23, extended to the 30-day cap; see its card",
       "issue": 778,
       "added": "2026-11-30",
       "card": "The nightly gives quarantined use cases what they need or they are deleted with a reason"
@@ -192,7 +192,7 @@
       "card": "Quarantined use cases whose api script crashes or errors pass or are deleted with a reason"
     },
     {
-      "id": "uc-792",
+      "id": "uc-792:ui",
       "owner": "ops-release",
       "expires": "2027-01-02",
       "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap; see its card",
@@ -230,7 +230,7 @@
       "added": "2026-12-16"
     },
     {
-      "id": "uc-567",
+      "id": "uc-567:api",
       "owner": "ops-release",
       "expires": "2027-01-08",
       "reason": "flaky on CI: step 12, a run waiting on a tools-service outage stays queued after tools-service is back; owner to fix or remove",
