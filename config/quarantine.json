@@ -20,10 +20,10 @@
       "card": "Quarantined ui use cases whose assertions may be stale against the decided rules are checked against the rules, then the script or the product is fixed"
     },
     {
-      "id": "uc-611",
+      "id": "uc-611:sdk",
       "owner": "release-mgr",
       "expires": "2026-12-30",
-      "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: sdk step 14 (custom REST app holds the base address and token) and the ui script exits 1; card: bugs-tools; red in the nightlies of 12-10 to 12-13; owner to fix or remove; still red 2026-12-23, extended to the 30-day cap; see its card",
+      "reason": "nightly-usecases runs 46416982521 and 46731512731 on develop: sdk step 14 (custom REST app holds the base address and token); card: bugs-tools; red in the nightlies of 12-10 to 12-13; owner to fix or remove; still red 2026-12-23, extended to the 30-day cap; see its card",
       "issue": 778,
       "added": "2026-11-30",
       "card": "The nightly gives quarantined use cases what they need or they are deleted with a reason"
@@ -72,15 +72,6 @@
       "issue": 785,
       "added": "2026-12-03",
       "card": "Quarantined ui use cases that time out on a step or exit 1 on the CI runner get a fixed wait on the real signal, not a longer timeout"
-    },
-    {
-      "id": "uc-199",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; red 12-21, green 12-23, waiting for a second green, extended to the 30-day cap; see its card",
-      "issue": 787,
-      "added": "2026-12-03",
-      "card": "Quarantined ui use cases whose assertions may be stale against the decided rules are checked against the rules, then the script or the product is fixed"
     },
     {
       "id": "uc-248",
@@ -192,13 +183,14 @@
       "card": "Quarantined use cases whose api script crashes or errors pass or are deleted with a reason"
     },
     {
-      "id": "uc-792",
+      "id": "uc-792:ui",
       "owner": "ops-release",
       "expires": "2027-01-02",
       "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap; see its card",
       "issue": 802,
       "added": "2026-12-03",
-      "card": "Quarantined ui use cases whose assertions may be stale against the decided rules are checked against the rules, then the script or the product is fixed"
+      "card": "Quarantined ui use cases whose assertions may be stale against the decided rules are checked against the rules, then the script or the product is fixed",
+      "keep_when_touched": true
     },
     {
       "id": "uc-957:ui",
@@ -207,7 +199,8 @@
       "reason": "needs the converter worker, which CI does not start; passes locally with make converter-up; still red 2026-12-23, extended to the 30-day cap; see its card",
       "issue": 768,
       "added": "2026-12-06",
-      "card": "The nightly gives quarantined use cases what they need or they are deleted with a reason"
+      "card": "The nightly gives quarantined use cases what they need or they are deleted with a reason",
+      "keep_when_touched": true
     },
     {
       "id": "uc-957:api",
@@ -216,7 +209,8 @@
       "reason": "needs the converter worker, which CI does not start; passes locally with make converter-up; still red 2026-12-23, extended to the 30-day cap; see its card",
       "issue": 768,
       "added": "2026-12-06",
-      "card": "The nightly gives quarantined use cases what they need or they are deleted with a reason"
+      "card": "The nightly gives quarantined use cases what they need or they are deleted with a reason",
+      "keep_when_touched": true
     },
     {
       "id": "uc-084:ui",
@@ -227,12 +221,14 @@
       "added": "2026-12-16"
     },
     {
-      "id": "uc-567",
+      "id": "uc-567:api",
       "owner": "ops-release",
       "expires": "2027-01-08",
       "reason": "flaky on CI: step 12, a run waiting on a tools-service outage stays queued after tools-service is back; owner to fix or remove",
       "issue": 807,
-      "added": "2026-12-21"
+      "added": "2026-12-21",
+      "keep_when_touched": true,
+      "card": "A run waiting on a service that restarts is picked up again when the service is back"
     }
   ]
 }

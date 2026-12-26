@@ -31,7 +31,7 @@ from ops_store import isolation
 
 from ..activities.catalog import AgentDefinition
 from ..activities.gateway import carded
-from ..graphs.common import OPS_SERVER
+from ..graphs.common import FILE_TOOLS, OPS_SERVER
 from ..store.cases import CaseEventRecord, CaseNotFound, CaseRecord, CaseStore
 from ..store.team_defaults import TeamDefaults
 from ..store.tenancy import ASSISTANT_CATCH_UP, current_tenant
@@ -60,7 +60,7 @@ TABLE_FROM = 3
 SYSTEM = "system:ops-assistant"
 # The built-in read tools tools-service provisions in every team (its BUILT_IN apps): the assistant is granted
 # them like any other tool, through the team's tool gateway.
-BUILT_IN_READS = ("search_knowledge", "read_file", "read_document")
+BUILT_IN_READS = ("search_knowledge", *FILE_TOOLS)
 # The Workspace built-in app's tools (tools-service seed.WORKSPACE_TOOLS), granted the same way, so a new team can
 # build and manage its workspace from chat: each runs as the person asking, with only their own rights.
 WORKSPACE_TOOLS = ("draft_agent", "invite_people")

@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "A workflow test run names the step that failed", "description": "A workflow test run started through the API or an SDK now names the tool step that failed, also when a later step worked.", "tag": "fix"}

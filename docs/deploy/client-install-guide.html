@@ -611,7 +611,8 @@ opsai workflows run route_support_message --wait --input '{&quot;text&quot;: &qu
   B --&gt;|Technical| D[technical]
   B --&gt;|Below 0.6| E[other]</code></pre></div>
 <p>The sample message ends with the outcome <code>billing</code>. A model answer outside the categories leaves by <code>error</code> and ends as
-<code>classify_failed</code>. <code>opsai workflows types</code> lists every step type with its ports and settings.</p>
+<code>classify_failed</code>. <code>opsai workflows types</code> lists every step type by id, label and group, and
+<code>opsai workflows type &lt;id&gt;</code> shows one type&#39;s ports and settings.</p>
 <p>You do not need the console to build a workflow, but it shows and edits the same graph under <strong>Build › Workflows</strong>. <a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/edit-a-workflow-step.md">Open a workflow step and pick a field</a> shows how to read and fill one step there.</p>
 <h3 id="workflows-publish-and-run">Publish and run</h3>
 <p>Every command reads its address and sign-in from your profile (<a href="#install-cli-sign-in">Install the command line</a>).</p>
@@ -648,7 +649,8 @@ app&#39;s sandbox account when it has one, and with its live account otherwise
 <h3 id="workflows-definition-contents">Definition contents</h3>
 <p>A definition has an <code>id</code>, a <code>name</code>, a list of <code>nodes</code> and a list of <code>connections</code>. Each node has a <code>type</code>, a
 <code>typeVersion</code>, its <code>parameters</code> and a stable <code>id</code>; each connection joins one node&#39;s output port to another&#39;s input.
-<code>opsai workflows types</code> prints every step type with its ports and parameter schema.</p>
+<code>opsai workflows types</code> lists the step types; <code>opsai workflows type &lt;id&gt;</code> prints one type&#39;s ports and parameter
+schema.</p>
 <h3 id="workflows-troubleshooting">Troubleshooting</h3>
 <div class="table-wrap"><table>
 <thead><tr><th>What you see</th><th>Where</th><th>What to do</th></tr></thead>
@@ -1214,8 +1216,8 @@ one another:</p>
 <li>The audit records keep the evidence.</li>
 </ul>
 <h3 id="security-and-governance-check-your-own-access">Check your own access</h3>
-<p>Start by seeing who you are signed in as and what your role allows, then look at which open tasks are waiting for a
-decision.</p>
+<p>Start by seeing who you are signed in as and your role (<code>opsai people role &lt;role&gt;</code> shows what a role allows), then
+look at which open tasks are waiting for a decision.</p>
 <div class="cmd"><pre><code>opsai people me
 opsai people roles
 opsai tasks list --view open</code></pre></div>

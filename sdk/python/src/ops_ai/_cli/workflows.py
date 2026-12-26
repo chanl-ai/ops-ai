@@ -161,7 +161,7 @@ def _dispatch(ns: argparse.Namespace) -> int:
     ops = client(ns)
     wf = ops.workflows
     if ns.verb == "types":
-        return emit(ns, wf.types(group=ns.group))
+        return table(ns, wf.types(group=ns.group), "id", "label", "group")
     if ns.verb == "type":
         return emit(ns, wf.type(ns.id))
     if ns.verb == "validate":

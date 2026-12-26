@@ -36,10 +36,13 @@ from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.activities.gateway import step_grant
 from ops_agents.activities.tool_directory import CatalogTools
 from ops_agents.activities.tools import fill
+from ops_engine.journal import error_of
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import canonical_json, new_id
+from ops_service_kit.logging import get_logger
 
 from .common import (
+    FILE_TOOLS,
     GraphDeps,
     PendingApproval,
     agent_grants,
@@ -69,6 +72,8 @@ NodeKind = Literal[
     "match",
     "open_cases",
 ]
+
+log = get_logger("ops_agents.graphs.definition")
 
 
 class _Model(BaseModel):
@@ -416,18 +421,38 @@ def _account_ids(c: Mapping[str, JsonValue]) -> list[str]:
 
 def _failure(outcome: ToolOutcome, tool: str) -> Json:
     """What a failed call tells the case: the gateway's error (code, status, side, message) or a refusal's text.
-    A file tool answers its sentence as `error` itself, with the code beside it."""
+    A file tool answers its sentence as `error` itself, with the code beside it; when a name matched several files
+    the case is told only that, in one fixed sentence."""
     out = outcome.output
-    said: Any = cast(Json, out).get("error") if isinstance(out, dict) else None
+    said: Any = error_of(out)
     if isinstance(said, str):
         said = {"message": said, "code": cast(Json, out).get("code")}
     err: Json = cast(Json, said) if isinstance(said, dict) else {}
+    message = str(err.get("message") or (out if isinstance(out, str) else "The call failed."))
     return {
         "tool": tool,
         "status": err.get("status"),
         "code": err.get("code"),
-        "message": str(err.get("message") or (out if isinstance(out, str) else "The call failed.")),
+        "message": SEVERAL_FILES_MATCH if _files_withheld(out, tool) else message,
     }
+
+
+# What the case is told when a name matched several files: no count, no file name and no id.
+SEVERAL_FILES_MATCH = "Several files match this name. Ask for the file by its id."
+
+
+def _files_withheld(out: Any, tool: str) -> bool:
+    """Whether a file tool's failure lists the files a name matched; another tool's `files` are its own answer and
+    its sentence is kept. The case is read by people who may not open the team's files, so it is told neither which
+    files nor how many: their names and ids go to the service's log."""
+    listed: Any = cast(Json, out).get("files") if tool in FILE_TOOLS and isinstance(out, dict) else None
+    entries: list[Any] = cast(list[Any], listed) if isinstance(listed, list) else []
+    if not entries:
+        return False
+    whole = [cast(Json, f) for f in entries if isinstance(f, dict)]
+    files = [{"fileId": str(f["fileId"]), "name": str(f["name"])} for f in whole if f.get("fileId") and f.get("name")]
+    log.info("tool_failure_files_withheld", tool=tool, files=files)
+    return True
 
 
 async def attachment_text(deps: GraphDeps, attachment: Mapping[str, JsonValue]) -> str:

@@ -20,13 +20,18 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 
 DIR = os.environ.get("OPS_SLOT_DIR", "/tmp/ops-ai-slots")
-GRACE = 3.0
+# How long a stopped command has to end by itself before it is killed. OPS_SLOT_GRACE_S asks for longer: a kept
+# use-case run (make usecase-watch KEEP=1) closes its page, stops its stack and drops its database first.
+GRACE = float(os.environ.get("OPS_SLOT_GRACE_S") or 3.0)
 
 
-def kill_group(pgid: int) -> None:
-    """TERM the command's whole process group, KILL what is left after the grace period.
+def kill_group(pgid: int, reap: Callable[[], object] = lambda: None) -> None:
+    """TERM the command's whole process group, KILL what is left after the grace period. `reap` collects the command
+    itself once it has exited: on Linux a group whose leader has ended but was not collected still answers, so without
+    it the whole grace was waited for a command that was already gone.
 
     macOS answers EPERM, not ESRCH, for a group whose only members have exited and wait to be reaped, so a refusal
     means the same as a missing group: nothing is left to stop.
@@ -39,6 +44,7 @@ def kill_group(pgid: int) -> None:
             return
         end = time.time() + wait
         while time.time() < end:
+            reap()
             try:
                 os.killpg(pgid, 0)
             except gone:
@@ -67,7 +73,7 @@ def run_in_group(cmd: list[str]) -> int:
                 if os.getppid() != parent or parent == 1:  # already orphaned before we looked
                     return 129
     finally:
-        kill_group(proc.pid)
+        kill_group(proc.pid, proc.poll)
         proc.poll()
 
 

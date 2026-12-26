@@ -3,7 +3,7 @@
 // runs a form-encoded write and a search for real against the fake bank's Stripe-shaped stand-in, then saves a key in a
 // header and sees every problem at once. The module and the connection are set up through the API.
 import { execFileSync } from 'node:child_process';
-import { TOOLS_PORT, approveToolReview, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { TOOLS_PORT, approveToolReview, check, chromium, consoleSignIn, evidenceDir, finish, pgUrl, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { CONNECTION_STACK, allowBank, connection } from '../../lib/connection_ui.mjs';
 import { JAMES, PASSWORD, PRIYA, as } from '../../lib/workflow_ui.mjs';
 
@@ -162,7 +162,7 @@ await withUiStack(
       // keep tools-service's start-up move from taking it off.
       const legacy = await send('POST', '/blank', J, { displayName: `Legacy ${RUN}`, name: `uc611-legacy-${RUN}` });
       for (const name of ['legacy_one', 'legacy_two']) await send('POST', `/${legacy.id}/operations`, J, { name, description: 'A legacy read.', access: 'read', method: 'GET', url: `${base}/auth/bearer/customers` });
-      const db = process.env.OPS_INFRA === 'external' ? `postgresql://ops:ops@postgres:5432/${process.env.OPS_USECASE_DB ?? 'ops_usecase'}` : `postgresql://ops:ops@localhost:${process.env.OPS_PG_PORT ?? 5477}/${process.env.OPS_USECASE_DB ?? 'ops_usecase'}`;
+      const db = pgUrl();
       execFileSync('psql', [db, '-v', 'ON_ERROR_STOP=1', '-qc',
         `UPDATE module_operations SET headers = '[{"key": "X-Api-Key", "value": "{{ONE_KEY}}"}]' WHERE module_id = '${legacy.id}' AND name = 'legacy_one';` +
         `UPDATE module_operations SET headers = '[{"key": "X-Api-Key", "value": "{{OTHER_KEY}}"}]' WHERE module_id = '${legacy.id}' AND name = 'legacy_two';`]); // prettier-ignore
