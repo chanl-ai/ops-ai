@@ -56,6 +56,9 @@ scripted model and the seeded fraud assistant (`ag_fraud`).
 | S26 | A person with the chat open sees a recovered reply arrive though it read as ended for a while | ui | 28 | 28 |
 | S27 | A person who presses Retry on a message that did arrive sees the reply already written, not a second one | ui | 29 | 29 |
 | S28 | A person is not told that a quiet reply failed while the server is still working on it | ui | 30 | 30 |
+| S29 | A person who stopped a slow reply is offered Send once their next message will be taken | ui | 31 | 31 |
+| S30 | A person whose stop is never confirmed is told so and can go on | ui | 32 | 32 |
+| S31 | A person whose next message is refused at once keeps its text and can send it again | ui | 33 | 33 |
 
 ## Preconditions
 
@@ -97,6 +100,9 @@ scripted model and the seeded fraud assistant (`ag_fraud`).
 | 28 | Maya asks again with a 50 second hold and reloads; the browser leaves the running reply out of the conversation reads for a few seconds, as the service answers between a reply's process dying and another run taking it over | The question shows with no reply and Send is there; the page reads the conversation again by itself every five seconds, for at most 40 seconds; once it names the reply as running, "Still working" shows and the reply arrives whole with no further reload, the question once |
 | 29 | In a new chat Maya asks a question; the browser passes it on, drops its connection, and answers the read that follows as it was before the message. She presses Retry once the reply has ended | "The connection dropped before the message arrived. Send it again." with Retry; after Retry the page reads the conversation and shows the reply: one message was sent, and the question is shown and stored once |
 | 30 | In a second window whose clock the script controls, Maya asks in a new chat with a 75 second hold; the clock is moved on 70 seconds three times, with a keep-alive of the server arriving in between | The page goes on waiting, with Stop and no Retry; the reply shows whole once; one message was sent, and the question is shown and stored once |
+| 31 | Maya asks for the wire hold in a new chat with a 40 second hold, presses Stop, and sends another question once Send shows | "Stopping…" and no Send until the run has ended, then "Stopped." and Send within five seconds, without a reload; one cancel; the next question is answered |
+| 32 | In a window whose clock the script controls, Maya asks with a 90 second hold and presses Stop; the browser answers the cancel itself, so the run goes on, and the clock is moved on past two and a half minutes. Then the run is really stopped, and she sends another question while it still waits for the model | "Stopping…" at first; then "The reply has not confirmed that it stopped. Reload the page to see how it ended." and Send, though keep-alives go on arriving. The question is refused with "The last reply is still ending.", and is offered with Retry once it has |
+| 33 | Maya sends another question as soon as a reply has ended; the browser holds back the page's read of the conversation and refuses the question with 429 | "Too many messages. Wait a moment." with Retry, which stay once the read is answered; Retry sends the question |
 | Open | A message sent while a rejoined reply runs keeps its own turn | No step: the composer offers only Stop while a reply runs, so nothing can be sent from the screen then |
 | Open | A reply whose process really died is taken over by another run | Step 22 has the browser stand in for it, and step 27 kills the service with no worker beside it. The service's half is `services/agents-service/tests/api/test_chat_running_reply.py` and `tests/engine/test_chat_turns.py` |
 | Open | A turn held at a tool call is stopped and starts no further call | Covered by `services/agents-service/tests/engine/test_turn_stop.py`: no public route holds a scripted call open |
@@ -139,4 +145,6 @@ offered Retry while still offline. In step 25 the refused Retry left the error o
 twice. In step 26 the second tab kept the refusal and showed no reply and no Stop until a reload. In step 27 the dead
 reply read as running for good, so the page offered only Stop. In step 28 the page showed the question alone until a
 reload. In step 29 Retry sent the message again at once: two messages were stored and two replies written. In step 30
-the page read "No reply after 2 minutes" with Retry while the reply ran.
+the page read "No reply after 2 minutes" with Retry while the reply ran. In step 32 the page read
+"Stopping…" for as long as the run went on. Step 31
+fails while the page lets go of the reply 15 seconds after Stop, and in step 33 the refused question and its Retry went.

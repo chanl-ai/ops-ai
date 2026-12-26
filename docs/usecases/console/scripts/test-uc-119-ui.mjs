@@ -172,6 +172,27 @@ await withUiStack(
         check('5 the host page cannot read the transcript', read.shadow === null && !read.doc && !read.text.includes('W-1') && !read.events.includes('W-1'), { doc: read.doc, events: read.events.slice(0, 200) });
       });
 
+      // 8. The website chat has no route to cancel a run, so its Stop closes the stream and the composer is back.
+      await step('8 Stop in the website chat', async () => {
+        const current = page.frames().find((x) => x.url().startsWith(`${embedUrl}/embed/${dep}`));
+        await current.getByRole('textbox', { name: 'Message' }).fill('What can you help me with? (hold 20 seconds)');
+        await current.getByRole('button', { name: 'Send', exact: true }).click();
+        const stop = current.getByRole('button', { name: 'Stop', exact: true });
+        await stop.waitFor({ timeout: 30_000 });
+        // The run is named by the reply's first frame.
+        await page.waitForTimeout(3_000);
+        await stop.click();
+        const sendBack = await current.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 8_000 }).then(() => true, () => false);
+        const stops = await stop.count();
+        // The run was not cancelled and still holds the chat, so a message sent now is refused, and must not be lost.
+        const NEXT = 'And how do I reach you?';
+        await current.getByRole('textbox', { name: 'Message' }).fill(NEXT);
+        await current.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 5_000 }).catch(() => undefined);
+        const retry = await current.getByRole('button', { name: 'Retry', exact: true }).waitFor({ timeout: 10_000 }).then(() => true, () => false);
+        const kept = await current.getByText(NEXT, { exact: true }).count();
+        check('8 Stop in the website chat closes the reply and offers Send again, and a message refused while the run goes on keeps its text and Retry', sendBack && stops === 0 && retry && kept === 1, { sendBack, stops, retry, kept });
+      });
+
       // 6. Signed out, the chat shows Sign in, which runs the page's own login.
       await step('6 signed out, Sign in runs the page login', async () => {
         const out = await (await browser.newContext()).newPage();

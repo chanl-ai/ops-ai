@@ -32,6 +32,7 @@ Fraud Investigator for `http://127.0.0.1:4621` with a mint key, and serves the b
 | 5 | The host page reads the frame and the loader | No document, no shadow root, no message text in page text or events |
 | 6 | A page with no session opens the chat and presses Sign in | The signed-out card; the page's `onSignIn` runs |
 | 7 | The chat page is requested from the listed page and from another | `frame-ancestors` names the bank page; `'none'` for the other |
+| 8 | In the open chat, ask a question whose reply takes 20 seconds press Stop, and send another question at once | Stop goes and Send is back within eight seconds; the reply still being written refuses the second question, which stays with Retry |
 
 ## Run
 

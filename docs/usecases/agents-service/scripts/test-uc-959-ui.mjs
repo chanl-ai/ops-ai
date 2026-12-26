@@ -1,5 +1,5 @@
 // uc-959 a test chat streams typed events and a turn can be stopped, ui layer:
-// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9 and 11 to 30. Headless Chromium against the console
+// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9 and 11 to 33. Headless Chromium against the console
 // with platform sign-in, on the scripted model. Maya's chat draws the turn's plan with its steps' states, a helper the
 // agent asked with a link to that helper's own steps, and a divider where the conversation was handed to another agent.
 // Stop on a running turn calls the run's cancel route once, however often it is pressed, and the reply ends stopped
@@ -11,6 +11,8 @@
 // run takes it over. Steps 23 to 30 are the page that sent the message: its connection drops during the reply or
 // before the message arrives, Retry is refused because the reply is being written, a second tab did not know of it,
 // the service itself is killed mid-reply and started again, and another run recovers a reply that read as ended.
+// Steps 31 to 33 are a stop the server is slow to act on, one the run never confirms, and a message refused while the
+// page reads the end of the reply before it.
 import { approvePublishRequest, asRole, check, chromium, consoleSignIn, evidenceDir, finish, replyDone, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
@@ -1057,6 +1059,121 @@ await withUiStack(
         questions: muteQuestions,
         stored: muteStored,
       });
+      // 31 Stop on the page's own reply whose model call goes on for 40 seconds more. Until the run has ended the service
+      // refuses a new message and does not name the reply stopped, so the page offers Send and reads "Stopped." only
+      // then, without a reload, and the next message is answered.
+      cancels.length = 0;
+      const send = page.getByRole('button', { name: 'Send', exact: true });
+      const lingering = await thread('ag_fraud');
+      await say(lingering, `${WIRE} (hold 40 seconds)`);
+      await mark();
+      const slowRuns = await waitFor(async () => (await last(lingering))?.running === true, 30_000);
+      await stop.click({ timeout: 10_000 }).catch(() => undefined);
+      const pressedAt = Date.now();
+      const sendSeen = [];
+      let over = false;
+      const watching = (async () => {
+        for (; !over; await page.waitForTimeout(100)) if (await send.isVisible().catch(() => false)) sendSeen.push(Date.now() - pressedAt);
+      })();
+      const slowEnded = await waitFor(async () => (await last(lingering))?.running !== true, 90_000);
+      const endedAfter = Date.now() - pressedAt;
+      const letGo = await seen(send, 5_000);
+      const saysStopped = await seen(page.getByText(STOPPED), 5_000);
+      over = true;
+      await watching;
+      // The conversation is read twice a second, so the end is known up to a second late.
+      const tooEarly = sendSeen.filter((at) => at < endedAfter - 1_500);
+      const stillStopping = await stopping.count();
+      await box.fill('And how do I reach you?');
+      await send.click({ timeout: 5_000 }).catch(() => undefined);
+      const nextReply = await ended(lingering);
+      check('31 a stopped reply whose model call goes on reads Stopping until its run has ended, then reads Stopped without a reload and the next message is answered', slowRuns && slowEnded && endedAfter > 20_000 && tooEarly.length === 0 && letGo && saysStopped && stillStopping === 0 && cancels.length === 1 && whole(nextReply), {
+        slowRuns,
+        slowEnded,
+        endedAfter,
+        tooEarly: tooEarly.slice(0, 3),
+        letGo,
+        saysStopped,
+        stillStopping,
+        cancels: cancels.length,
+        ...nextReply,
+      });
+
+      // 32 A stop that reaches nobody: the browser answers the cancel itself, so the run goes on and its keep-alives go
+      // on arriving. The page's clock is moved past the longest a reply may take, and the page stops waiting, in words.
+      const window4 = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);
+      await window4.clock.install();
+      const deaf = await thread('ag_fraud');
+      await window4.route(CANCEL, (route) =>
+        route.request().method() === 'POST'
+          ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { threadId: deaf, runId: route.request().url().split('/').at(-2), status: 'stopping' } }) })
+          : route.continue(),
+      );
+      await window4.goto(`${consoleUrl}/chat/${deaf}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const box4 = window4.getByRole('textbox', { name: 'Message' });
+      await box4.waitFor({ timeout: 120_000 });
+      await box4.fill(`${HELP} (hold 90 seconds)`);
+      await window4.getByRole('button', { name: 'Send', exact: true }).click();
+      const deafRuns = await waitFor(async () => (await last(deaf))?.running === true, 30_000);
+      const stopping4 = window4.getByRole('button', { name: 'Stopping…' });
+      await window4.getByRole('button', { name: 'Stop', exact: true }).click({ timeout: 10_000 }).catch(() => undefined);
+      const waits = await seen(stopping4, 5_000);
+      await window4.clock.fastForward(70_000);
+      await window4.waitForTimeout(17_000);
+      const waitsOn = await stopping4.isVisible();
+      await window4.clock.fastForward(70_000);
+      const saysSo = await seen(window4.getByText('The reply has not confirmed that it stopped. Reload the page to see how it ended.'), 10_000);
+      const sendBack = await window4.getByRole('button', { name: 'Send', exact: true }).isVisible();
+      const leftStopping = (await stopping4.count()) === 0;
+      const deafStillRuns = (await last(deaf))?.running === true;
+      await window4.screenshot({ path: join(SHOTS, 'stop-not-confirmed.png') });
+      // The run is stopped for real now and still waits for its model call: a message sent meanwhile is refused.
+      await endReply(deaf);
+      await box4.fill('And how do I reach you?');
+      await window4.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 5_000 }).catch(() => undefined);
+      const stillEnding = await seen(window4.getByText('The last reply is still ending.'), 10_000);
+      const keptMessage = await seen(window4.getByText('And how do I reach you?', { exact: true }), 120_000);
+      const keptRetry = await seen(window4.getByRole('button', { name: 'Retry', exact: true }), 120_000);
+      await window4.context().close();
+      check('32 a stop the run never confirms does not hold the page on Stopping: after two and a half minutes it says so in words and offers Send', deafRuns && waits && waitsOn && saysSo && sendBack && leftStopping && deafStillRuns && stillEnding && keptMessage && keptRetry, { deafRuns, waits, waitsOn, saysSo, sendBack, leftStopping, deafStillRuns, stillEnding, keptMessage, keptRetry });
+
+      // 33 A message refused while the page still reads how the reply before it ended keeps its text and its Retry. The
+      // browser holds that read back, and refuses the message itself, as the service refuses one sent too fast.
+      const quick = await thread('ag_fraud');
+      await say(quick, `${HELP} (hold 5 seconds)`);
+      let holdRead = true;
+      let release;
+      const released = new Promise((resolve) => (release = resolve));
+      let readsHeld = 0;
+      await page.route(READ, async (route) => {
+        if (holdRead && route.request().method() === 'GET') {
+          readsHeld += 1;
+          await released;
+        }
+        return route.continue().catch(() => undefined);
+      });
+      const endReadHeld = await waitFor(() => readsHeld > 0, 60_000);
+      const sendDuringRead = await seen(send, 10_000);
+      let refusedOnce = 0;
+      await page.route(MESSAGES, (route) =>
+        route.request().method() === 'POST' && refusedOnce++ === 0
+          ? route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'rate_limited', message: 'Too many messages. Wait a moment.', status: 429 } }) })
+          : route.continue(),
+      );
+      const TYPED = 'And what do you know about me?';
+      await box.fill(TYPED);
+      await send.click({ timeout: 5_000 }).catch(() => undefined);
+      const toldRefused = await seen(page.getByText('Too many messages. Wait a moment.'), 10_000);
+      holdRead = false;
+      release();
+      await page.waitForTimeout(4_000);
+      const textKept = await talk.getByText(TYPED, { exact: true }).count();
+      const retryKept = await retry.count();
+      await retry.click({ timeout: 5_000 }).catch(() => undefined);
+      const retried = await waitFor(async () => { const m = await last(quick); return m?.role === 'assistant' && !m.running && (await asked(quick)) === 2; }, 60_000);
+      await page.unroute(MESSAGES);
+      await page.unroute(READ);
+      check('33 a message refused while the page still reads the end of the reply before it keeps its text and Retry, and Retry sends it', endReadHeld && sendDuringRead && toldRefused && textKept === 1 && retryKept === 1 && retried, { endReadHeld, sendDuringRead, toldRefused, textKept, retryKept, retried });
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();
