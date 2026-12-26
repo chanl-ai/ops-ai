@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Pages that kept failing are tried again",
+  "description": "A page that failed three syncs in a row is tried once more at each complete listing, and stays named until it works.",
+  "tag": "fix"
+}

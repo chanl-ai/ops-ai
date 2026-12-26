@@ -621,6 +621,42 @@ async def test_a_page_whose_fetch_could_not_reach_the_app_is_fetched_by_the_next
     assert "Report a lost card" in await items(kb, src["id"])
 
 
+@pytest.mark.parametrize(
+    ("item", "title", "held"),
+    [("ka2", "Report a lost card", ("v1", "v2")), ("ka1b", "pin-faq.txt", (None, "v1"))],
+    ids=["page", "attachment"],
+)
+async def test_a_complete_listing_tries_what_failed_three_times_once_more(
+    kb: httpx.AsyncClient, tools: FakeTools, item: str, title: str, held: tuple[str | None, str]
+) -> None:
+    """A page or attachment whose fetch failed on three syncs was never asked for again until it was next edited, so
+    one that the app could answer again stayed at its old text."""
+    src = await source(kb)
+    assert (await sync(kb, src["id"]))["status"] == "success"
+    if item == "ka2":
+        tools.articles["ka2"] |= {"updated_at": "2026-10-09T09:00:00Z", "body": "<p>Block it in the app at once.</p>"}
+    else:
+        tools.attachments[item] = {"title": title, "updated_at": "2026-10-09T09:00:00Z", "body": "Question 1."}
+        tools.articles["ka1"] |= {"updated_at": "2026-10-09T09:00:00Z", "children": ["ka1a", item]}
+
+    async def tried(*, fails: bool, full: bool) -> tuple[str, list[Any], int, str | None]:
+        """A sync's status, the items its errors name, how often it fetched the item and the version held of it."""
+        tools.fail = {f"{GET}:{item}": "TOOL_FAILED"} if fails else {}
+        tools.calls.clear()
+        run = await sync(kb, src["id"], full=full)
+        kept = (await items(kb, src["id"])).get(title) or {}
+        return run["status"], [e.get("itemTitle") for e in run["errors"]], tools.got().count(item), kept.get("version")
+
+    before, after = held
+    failing = ("partial", [title], 1, before)
+    assert [await tried(fails=True, full=False) for _ in range(3)] == [failing] * 3
+    assert await tried(fails=True, full=False) == ("success", [], 0, before), "a sync of changes leaves it"
+    assert await tried(fails=True, full=True) == failing, "the complete listing tries it once and names it"
+    assert await tried(fails=False, full=False) == ("success", [], 0, before), "the listing it failed on has settled"
+    assert await tried(fails=False, full=True) == ("success", [], 1, after), "the next one takes it in"
+    assert await tried(fails=False, full=True) == ("success", [], 0, after), "nothing is left to try"
+
+
 async def test_what_a_listing_named_before_it_failed_is_taken_in_by_the_next_sync(
     kb: httpx.AsyncClient, tools: FakeTools
 ) -> None:

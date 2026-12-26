@@ -9,7 +9,7 @@ every run of a source that lists whole) sees every item, so the reading service 
 rate limit ends the run partial with what it listed so far fetched, and the next resumes from the saved page; a saved
 page the system no longer honours restarts the listing once; a refused sign-in pauses the source until its connection
 is healthy again. An item whose fetch failed on FETCH_TRIES runs in a row is left, still listed and so never removed,
-until its marker moves."""
+until its marker moves; a reader may ask that a complete listing try it once more (`try_left`)."""
 
 from __future__ import annotations
 
@@ -140,9 +140,11 @@ async def read_changes(
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     max_pages: int = MAX_PAGES,
     full_every: timedelta = FULL_EVERY,
+    try_left: bool = False,
 ) -> Listing:
     """List what changed since `place`, page by page, saving the place through `state` as pages are done with. `trigger`
-    "full" ignores a saved page. Counts `listed`, `unchanged` and `skipped` into `counts`."""
+    "full" ignores a saved page. With `try_left` a complete listing also names,
+    once, each item left after FETCH_TRIES. Counts `listed`, `unchanged` and `skipped` into `counts`."""
     if place.paused == "needs_reconnect":
         await refuse_while_disconnected(reader, tenant, team, connection_id)
         place.paused = None
@@ -263,7 +265,8 @@ async def read_changes(
                 log.append(f"{r.get('title') or item_id}: {r['skipped']}")
                 continue
             tries = failed.get("tries")
-            if failed.get("marker") == marker and isinstance(tries, int) and tries >= FETCH_TRIES:
+            left = failed.get("marker") == marker and isinstance(tries, int) and tries >= FETCH_TRIES
+            if left and not (try_left and full and whole):
                 # Its fetch failed on every try for this version: left, but still seen, so a full listing keeps it.
                 counts["skipped"] += 1
                 continue

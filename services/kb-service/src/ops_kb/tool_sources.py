@@ -506,6 +506,7 @@ async def sync_tool_source(
         clock=clock,
         max_pages=MAX_PAGES,
         full_every=await _complete_every(reader, cfg, tenant, team),
+        try_left=True,
     )
     started, full, seen, log = listing.started, listing.full, listing.seen, listing.log
     errors = cast(list[RunError], listing.errors)
@@ -584,9 +585,10 @@ async def sync_tool_source(
                 if await attached(kid_id, marker, str(child.get("title") or kid_id), str(item["id"])):
                     break
 
-        # Attachments this run fetched, and whether the fetch of one failed.
+        # Attachments this run fetched, whether the next sync tries one again, and whether one that failed on every
+        # try failed once more.
         tried: set[str] = set()
-        again = False
+        again = left = False
         # Items fetched whole by this run: each named its attachments, so one it no longer names is let go.
         parents: set[str] = set()
 
@@ -594,7 +596,7 @@ async def sync_tool_source(
             """Fetches one attachment and keeps it under its parent; true when the run was asked to stop. One whose
             fetch fails is named in the run's errors and kept in the place with its parent, so the next sync tries it
             again though its page did not change."""
-            nonlocal again, slowed, wait
+            nonlocal again, left, slowed, wait
             tried.add(kid_id)
             kid = await fetcher.fetch(kid_id)
             if kid.stopped:
@@ -626,6 +628,9 @@ async def sync_tool_source(
                 if kid.retry_after_s is not None:
                     wait = max(wait or 0.0, kid.retry_after_s)
             elif kid.code not in PASSING:
+                if count >= FETCH_TRIES:
+                    left = True
+                    return False
                 count += 1
             place.failed_fetches[kid_id] = {
                 "marker": marker,
@@ -649,7 +654,7 @@ async def sync_tool_source(
                 continue
             seen.add(kid_id)
             count = kept.get("tries")
-            if isinstance(count, int) and count >= FETCH_TRIES:
+            if isinstance(count, int) and count >= FETCH_TRIES and not (full and listing.whole and not listing.resumes):
                 continue
             if await attached(kid_id, str(kept.get("marker") or ""), str(kept.get("title") or kid_id), parent):
                 break
@@ -710,6 +715,10 @@ async def sync_tool_source(
                     f"{known[p].title}: no longer listed by the system, {'kept and flagged' if keep else 'removed'}"
                 )
         listing.settle(place, "cancelled" if stopped_by else status)
+        if status == "success" and (done.left or left):
+            # The run says what it left out; its place has moved on, so the next sync does not list it all again.
+            status = "partial"
+            stopped = stopped or "Some items could not be taken in; each is named with why."
     # Items held from earlier runs are judged too: an unchanged one is never fetched again, so a new rule would
     # otherwise not reach it.
     removed_by_rule = 0
