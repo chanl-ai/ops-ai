@@ -1,12 +1,17 @@
 """scripts/stack_guard.py, run before a stack starts: low free memory and a third running stack each load the Mac until
-every lane's use cases time out. Memory is faked at the edge (memory_pressure, sysctl); stacks are pid files."""
+every lane's use cases time out. Memory is faked at the edge (memory_pressure, sysctl); stacks are pid files.
+Its `note` command, run before a suite's tests: tests that share the machine with a running stack are slow or stop
+with no stated cause, so one line says which stack runs and how much memory is free, and nothing when none runs."""
 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
@@ -110,3 +115,38 @@ def test_a_third_stack_is_refused_naming_the_two_running_and_how_to_stop_one(tmp
             if p:
                 p.kill()
                 p.wait()
+
+
+def note(tree: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts/stack_guard.py"), "note", "--tree", str(tree)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def pid_file(tree: Path, folder: str, content: str) -> Path:
+    """`tree` is not a git checkout, so it is its own main checkout and its .run is the one read."""
+    d = tree / folder
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "x.pid").write_text(content)
+    return tree
+
+
+@pytest.mark.parametrize(("folder", "named"), [(".run", "default"), (".run/offset-3", "offset 3")])
+def test_note_says_in_one_line_which_stack_runs_and_the_free_memory(tmp_path: Path, folder: str, named: str) -> None:
+    said = note(pid_file(tmp_path, folder, str(os.getpid())))
+    assert said.returncode == 0, said.stdout + said.stderr
+    lines = said.stdout.splitlines()
+    assert len(lines) == 1 and lines[0].startswith("make test: a stack is running"), said.stdout + said.stderr
+    assert named in lines[0] and re.search(r"\b\d+ MB free\b", lines[0]), lines[0]
+    other = "offset" if named == "default" else "default"
+    assert other not in lines[0], "only the stack that runs is named"
+
+
+@pytest.mark.parametrize("content", [str(2**22 + 12345), "not a pid", "", None])
+def test_note_prints_nothing_when_no_pid_file_holds_a_live_pid(tmp_path: Path, content: str | None) -> None:
+    tree = tmp_path if content is None else pid_file(pid_file(tmp_path, ".run", content), ".run/offset-3", content)
+    said = note(tree)
+    assert (said.returncode, said.stdout) == (0, ""), said.stdout + said.stderr
