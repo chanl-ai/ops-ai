@@ -67,6 +67,7 @@ class BasesCitation(TypedDict, closed=True):
     kbId: str
     n: int
     page: NotRequired[int | None]
+    pageEnd: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
     reviewOverdue: NotRequired[bool | None]
     section: str
@@ -436,6 +437,7 @@ class PassageOut(TypedDict, closed=True):
     location: NotRequired[str]
     matched: NotRequired[str]
     page: NotRequired[int | None]
+    pageEnd: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
     reranked: NotRequired[float | None]
     reviewOverdue: NotRequired[bool | None]
@@ -469,6 +471,7 @@ class PlaygroundCitation(TypedDict, closed=True):
     documentId: str
     n: int
     page: NotRequired[int | None]
+    pageEnd: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
     readBy: NotRequired[str | None]
     reviewOverdue: NotRequired[bool | None]
@@ -1201,6 +1204,7 @@ class ItemChunk(TypedDict, closed=True):
     location: str
     metadata: dict[str, JsonValue]
     page: NotRequired[int | None]
+    pageEnd: NotRequired[int | None]
     pieceNumber: int
     text: str
     tokens: int

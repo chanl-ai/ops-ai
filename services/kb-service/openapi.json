@@ -515,6 +515,17 @@
             ],
             "title": "Page"
           },
+          "pageEnd": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pageend"
+          },
           "pieceNumber": {
             "anyOf": [
               {
@@ -3591,6 +3602,17 @@
             ],
             "title": "Page"
           },
+          "pageEnd": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pageend"
+          },
           "pieceNumber": {
             "title": "Piecenumber",
             "type": "integer"
@@ -6650,6 +6672,17 @@
             ],
             "title": "Page"
           },
+          "pageEnd": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pageend"
+          },
           "pieceNumber": {
             "anyOf": [
               {
@@ -6974,6 +7007,17 @@
               }
             ],
             "title": "Page"
+          },
+          "pageEnd": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pageend"
           },
           "pieceNumber": {
             "anyOf": [

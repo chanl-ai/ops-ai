@@ -1339,6 +1339,8 @@ export interface components {
             n: number;
             /** Page */
             page?: number | null;
+            /** Pageend */
+            pageEnd?: number | null;
             /** Piecenumber */
             pieceNumber?: number | null;
             /** Reviewoverdue */
@@ -2455,6 +2457,8 @@ export interface components {
             };
             /** Page */
             page?: number | null;
+            /** Pageend */
+            pageEnd?: number | null;
             /** Piecenumber */
             pieceNumber: number;
             /** Text */
@@ -3409,6 +3413,8 @@ export interface components {
             matched: string;
             /** Page */
             page?: number | null;
+            /** Pageend */
+            pageEnd?: number | null;
             /** Piecenumber */
             pieceNumber?: number | null;
             /** Reranked */
@@ -3513,6 +3519,8 @@ export interface components {
             n: number;
             /** Page */
             page?: number | null;
+            /** Pageend */
+            pageEnd?: number | null;
             /** Piecenumber */
             pieceNumber?: number | null;
             /** Readby */
