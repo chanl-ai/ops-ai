@@ -482,7 +482,7 @@ def test_a_python_and_a_node_program_renewing_one_saved_sign_in_at_the_same_mome
         pytest.skip("node is not installed: the Node program cannot run")
     if not TYPESCRIPT_SDK.is_file():
         pytest.skip(f"{TYPESCRIPT_SDK} is not built: run `pnpm --filter @chanl-ai/ops-ai build`")
-    # An access token answers four calls and a renewal takes 0.1 s, so both programs meet lapsed tokens together.
+    # An access token answers four calls of each program and a renewal takes 0.1 s, so both meet lapsed tokens together.
     platform = start(calls_per_token=4, refresh_takes=0.1)
     config = _saved_login(monkeypatch, tmp_path, platform)
     script = tmp_path / "program.mjs"
@@ -501,7 +501,9 @@ def test_a_python_and_a_node_program_renewing_one_saved_sign_in_at_the_same_mome
             p.kill()
     assert ended == {"python": "done", "node": "done"}, f"a program did not finish its calls: {ended}"
     assert platform.replays == 0, "a refreshToken was sent twice: one program spent the token the other had used"
-    assert platform.refreshes >= 4, f"only {platform.refreshes} renewals happened: the programs did not share any"
+    # Twelve calls each, four to a token: no program finishes on fewer than three pairs, and both renewing for
+    # themselves alone would take six.
+    assert 3 <= platform.refreshes < 6, f"{platform.refreshes} renewals for two programs sharing one sign-in"
     assert _holds(config, platform.pair()), "the saved file does not hold the newest pair"
 
 

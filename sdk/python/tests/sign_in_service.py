@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -21,13 +22,18 @@ PEOPLE = {"a@ops.test": "usr_a", "b@ops.test": "usr_b"}
 
 
 class Platform:
-    """The sign-in service. `calls_per_token` is how many calls an access token answers before it lapses,
-    `refresh_takes` delays each renewal, and `answer_in` sends a renewal's answer in twelve parts over that long."""
+    """The sign-in service. `calls_per_token` is how many calls of one program an access token answers before it lapses
+    for that program, `refresh_takes` delays each renewal, and `answer_in` sends a renewal's answer in twelve
+    parts over that long."""
 
     def __init__(self, *, calls_per_token: int = 10**9, refresh_takes: float = 0.0, answer_in: float = 0.0) -> None:
         self.calls_per_token, self.refresh_takes, self.answer_in = calls_per_token, refresh_takes, answer_in
         self.issued = 0
         self.sessions: dict[str, dict[str, Any]] = {}
+        # Per access token, its session and how many calls of one program it answers; a renewal does not end the token
+        # before. Counted per program, so one that is held up never finds its calls spent by another.
+        self.tokens: dict[str, tuple[str, int]] = {}
+        self.used: Counter[tuple[str, str]] = Counter()
         self.refreshes = self.replays = self.sign_outs = self.signed_out = 0
         # "refresh" or "sign-out": the request that is answered 500, neither done nor refused.
         self.failing = ""
@@ -53,7 +59,8 @@ class Platform:
     def _issue(self, session: str, *, calls: int) -> tuple[str, str]:
         self.issued += 1
         pair = f"at-{self.issued}", f"{session}.rt-{self.issued}"
-        self.sessions[session].update(access=pair[0], refresh=pair[1], left=calls)
+        self.sessions[session].update(access=pair[0], refresh=pair[1])
+        self.tokens[pair[0]] = session, calls
         return pair
 
     def pair(self, session: str = "ses_1") -> tuple[str, str]:
@@ -63,9 +70,9 @@ class Platform:
     def lapse(self, person: str) -> None:
         """Every access token `person` holds stops answering."""
         with self.mu:
-            for held in self.sessions.values():
-                if held["person"] == person:
-                    held["left"] = 0
+            for token, (session, _) in self.tokens.items():
+                if self.sessions[session]["person"] == person:
+                    self.tokens[token] = session, 0
 
     def sign_in(self, email: str) -> dict[str, Any]:
         token, refresh = self.open(PEOPLE[email], lapsed=False)
@@ -86,20 +93,23 @@ class Platform:
                 return None
             return self._issue(session, calls=self.calls_per_token)
 
-    def acting(self, bearer: str | None, *, sign_out: bool) -> str | None:
-        """The person a call's access token stands for, or None when it has lapsed or its session is over."""
+    def acting(self, bearer: str | None, program: str, *, sign_out: bool) -> str | None:
+        """The person a call's access token stands for, or None when it has lapsed or its session is over. `program`
+        is the caller's User-Agent, which differs between the two SDKs."""
+        token = (bearer or "").removeprefix("Bearer ")
         with self.mu:
             self.sign_outs += sign_out
-            for held in self.sessions.values():
-                if bearer == f"Bearer {held['access']}" and not held["ended"] and held["left"] > 0:
-                    held["left"] -= 1
-                    if sign_out:
-                        held["ended"] = True
-                        self.signed_out += 1
-                    else:
-                        self.served.append(held["person"])
-                    return str(held["person"])
-        return None
+            session, calls = self.tokens.get(token, ("", 0))
+            if self.used[token, program] >= calls or self.sessions[session]["ended"]:
+                return None
+            self.used[token, program] += 1
+            held = self.sessions[session]
+            if sign_out:
+                held["ended"] = True
+                self.signed_out += 1
+            else:
+                self.served.append(held["person"])
+            return str(held["person"])
 
     def close(self) -> None:
         self.http.shutdown()
@@ -112,6 +122,9 @@ def _handler(platform: Platform) -> type[BaseHTTPRequestHandler]:
 
         def log_message(self, format: str, *args: Any) -> None:
             return
+
+        def caller(self) -> tuple[str | None, str]:
+            return self.headers.get("authorization"), self.headers.get("user-agent") or ""
 
         def answer(self, status: int, body: Any = None, *, over: float = 0.0) -> None:
             raw = b"" if body is None else json.dumps(body).encode()
@@ -146,12 +159,12 @@ def _handler(platform: Platform) -> type[BaseHTTPRequestHandler]:
             if self.path.endswith("/v1/auth/sign-out"):
                 if platform.at_sign_out is not None:
                     platform.at_sign_out()
-                ended = platform.acting(self.headers.get("authorization"), sign_out=True)
+                ended = platform.acting(*self.caller(), sign_out=True)
                 return self.answer(204) if ended else self.answer(401, REFUSED)
             return self.do_GET()
 
         def do_GET(self) -> None:
-            person = platform.acting(self.headers.get("authorization"), sign_out=False)
+            person = platform.acting(*self.caller(), sign_out=False)
             self.answer(200, {"success": True, "data": AGENT}) if person else self.answer(401, REFUSED)
 
     return Handler
