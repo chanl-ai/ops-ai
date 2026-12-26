@@ -21,6 +21,8 @@ const STACK_PORTS: Record<string, [variable: string, base: number]> = {
   documents: ['OPS_DOCUMENTS_PORT', 8760],
   models: ['OPS_MODELS_PORT', 8730],
   console: ['OPS_CONSOLE_PORT', 3016],
+  // The converter worker `make converter-up` runs beside the stack.
+  converter: ['OPS_CONVERTER_PORT', 8780],
 };
 
 const offset = (): number => Number(process.env.OPS_PORT_OFFSET || 0);

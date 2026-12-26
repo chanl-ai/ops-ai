@@ -1545,6 +1545,14 @@ def side_port(name: str) -> int:
     return base + int(os.environ.get("OPS_PORT_OFFSET") or 0) // 10
 
 
+def converter_url() -> str:
+    """Where the converter worker answers: OPS_DOCUMENTS_CONVERTER_URL when a run names one, else this machine on
+    OPS_CONVERTER_PORT (make/env.mk: 8780 plus OPS_PORT_OFFSET), where `make converter-up` serves it."""
+    given = os.environ.get("OPS_DOCUMENTS_CONVERTER_URL")
+    port = os.environ.get("OPS_CONVERTER_PORT") or 8780 + int(os.environ.get("OPS_PORT_OFFSET") or 0)
+    return given or f"http://127.0.0.1:{port}"
+
+
 def service_url(service: str) -> str:
     """Where `service` answers on the target: the local stack's port, or the staging origin's /api/<service>."""
     if OPS_ENV == "staging":
