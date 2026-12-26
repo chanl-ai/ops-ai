@@ -75,7 +75,7 @@ run records and knowledge pages have no delete route, so they stay. Code: `sdk/p
 |---|---|
 | `dev.mk` | `up`, `down`, `restart`, `health`, `logs`, `ports`, `sample-team`, `sample-teams` (the first teams: Wealth, Lending, Risk), `demo`, `demo-walk`, `demo-model`, `demo-salesforce*`, `runner-wasm`, `reset-db` |
 | `checks.mk` | `checks` (the one list of checks; `STAGED=1` for those a staged path can change), `checks-list`; a check is a name in `CHECKS` with its `check-run.<name>` command and `check-paths.<name>` pattern |
-| `python.mk` | `test` (T= honoured by every service; PAR= workers for a suite on `PAR_SUITES`, at most `PAR_MAX`, default 4), `test-impacted` (BASE=, PLAN=1; several picked files of a listed suite run on workers), `agent-guard`, `python-install`, `python-verify`, `sbom` |
+| `python.mk` | `test` (T= honoured by every service; PAR= workers for a suite on `PAR_SUITES`, at most `PAR_MAX`, default 4), `test-impacted` (BASE=, PLAN=1; several picked files of a listed suite run on workers; every run ends with `N of M test files not run` unless it ran them all), `agent-guard`, `python-install`, `python-verify`, `sbom` |
 | `git.mk` | `commit`, `commit-hunks`, `my-hunks`, `whats-mine`, `unstage`, `git-rules`, `review`, `review-dry-run` (a read-only `make -n` in a `git archive` export; `scripts/in_export_only.py` refuses any checkout) ([Commits](../CLAUDE.md#commits)) |
 | `usecase.mk` | `usecase-test`, `usecase-report`, `usecase-list`, `usecase-show`, `usecase-coverage`, `usecase-new`, `usecase-reset`, `usecase-runner-test` |
 | `sdk.mk`, `docs.mk` | `openapi`, `sdk`, `sdk-verify`, `sdk-check`; `docs-verify`, `docs-guides-check` |
