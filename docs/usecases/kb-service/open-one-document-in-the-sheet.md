@@ -47,8 +47,8 @@ page, and compare what each says. It assumes the console signed in as James and 
 | 4 | Open a document id that does not exist | One sentence: not found, it may have been deleted, go back and choose another; no error text |
 | 5 | Open the good PDF's page at 390 wide | A Text and Original switch shows, one pane at a time |
 | 6 | Press Retry on the damaged PDF's notice | The click is accepted and the notice stays honest while the source syncs |
-| 7 | Sign in as a viewer and open the good PDF in the sheet | The sheet opens with no Mark verified, Set owner or Delete |
-| 8 | As James, open Set owner in the sheet, cancel, then press Mark verified | The dialog says the owner answers for what the document says; the toast says it is verified and names no review date |
+| 7 | Sign in as a viewer and open the good PDF in the sheet | The sheet opens with no Verify, Set owner or Delete |
+| 8 | As James, open Set owner in the sheet, cancel, then press Verify and give a review date | The dialog says the owner answers for what the document says; the toast names the review date that was given |
 
 ## Acceptance layers
 
