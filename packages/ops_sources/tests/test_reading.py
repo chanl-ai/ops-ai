@@ -7,9 +7,12 @@ from __future__ import annotations
 import asyncio
 import time
 from datetime import UTC, datetime
+from itertools import pairwise
+
+import pytest
 
 from ops_service_kit.http import Json, JsonValue
-from ops_sources import Answer, Fetcher, Held, Listing, Place, SourceTools, access_list, read_changes
+from ops_sources import Answer, Fetcher, Held, Listing, Pacer, Place, SourceTools, access_list, read_changes
 
 PAGES: dict[str | None, JsonValue] = {
     None: {
@@ -255,3 +258,20 @@ async def test_a_file_that_fails_every_fetch_is_tried_three_runs_then_left_until
         place, counts, [], [], on_listed=_none, on_fetched=_none
     )
     assert (got[-1], done.failed_first) == ("inv-001.pdf", ["inv-001.pdf"])
+
+
+async def test_a_fetch_that_woke_late_still_leaves_the_next_one_a_whole_pace(monkeypatch: pytest.MonkeyPatch) -> None:
+    now, late = 100.0, 2.5
+
+    async def sleep(seconds: float) -> None:
+        nonlocal now
+        now += seconds + late
+
+    monkeypatch.setattr("ops_sources.fetching.time.monotonic", lambda: now)
+    monkeypatch.setattr("ops_sources.fetching.asyncio.sleep", sleep)
+    pacer, began = Pacer(1.0), list[float]()
+    for _ in range(4):
+        await pacer.turn()
+        began.append(now)
+    apart = [b - a for a, b in pairwise(began)]
+    assert min(apart) >= 1.0, f"each fetch reaches the site at least a second after the one before: {apart}"

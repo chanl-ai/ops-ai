@@ -46,6 +46,8 @@ class Pacer:
             now = time.monotonic()
             if self.next > now:
                 await asyncio.sleep(self.next - now)
+                # A sleep can end late: the next turn is counted from when this one began, not from when it was due.
+                now = time.monotonic()
             self.next = max(now, self.next) + self.pace
 
 
