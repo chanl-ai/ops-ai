@@ -1,21 +1,26 @@
 """Questions over indexed knowledge, by failure mode: the answering passage not ranked first or missing
 its page and section, a question nothing answers returning a weak passage that shares a few of its words, a
 never-indexed knowledge base answering as if empty, a long question scoring a passage above 1 in the keyword lane,
-and agents-service's search reaching another tenant's knowledge or a knowledge base that does not exist."""
+agents-service's search reaching another tenant's knowledge or a knowledge base that does not exist, and a base of
+long documents held to a fixed number of passages of each whatever it needs."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import dev_service_signer, mint_service_token
 from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_kb.files import KnowledgeFiles
 
 from .conftest import kb_client, sync_run
 from .pdfs import HARDSHIP, RATES
 from .test_bases_and_sources import data
+from .test_rerank_and_rewrite import FakeQuery
 from .test_sync import file_source, upload
 
 
@@ -186,3 +191,40 @@ async def test_an_agent_citing_a_retired_base_still_answers_from_its_others(
     assert (await client.post("/v1/knowledge-bases/search", json=never, headers=agents(tenant))).status_code == 404
     other = await client.post("/v1/knowledge-bases/search", json=only_gone, headers=agents("t_other"))
     assert other.status_code == 404, other.text
+
+
+@pytest.mark.parametrize("rerank", [False, True], ids=["fused", "reranked"])
+async def test_a_base_saved_with_five_passages_per_document_returns_five_of_one(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, rerank: bool
+) -> None:
+    """Six sections of one document match. `chunksPerDocument` cuts the fused list when rerank is off and the reranked
+    one when it is on: 3 on a new base, 5 once saved, and 2 for the one test query that tries 2 and saves nothing."""
+    question = "repayment charge on a loan"
+    cases = ("one", "two", "three", "four", "five", "six")
+    text = "\n\n".join(f"## Case {n}\n\nAn early repayment charge applies to this loan in case {n}." for n in cases)
+    fake = FakeQuery({"repayment": 9})
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=fake) as http:
+        settings = {"searchMode": "keyword", "rerank": rerank}
+        body = {"name": "Loans", "owner": "james@harborpine.example", "retrieval": settings}
+        kb = data(await http.post("/v1/knowledge-bases", json=body), 201)
+        url = f"/v1/knowledge-bases/{kb['id']}"
+        data(await http.post(f"{url}/pages", json={"title": "Loan cases", "text": text}), 201)
+
+        async def sections() -> list[str]:
+            search = {"kbIds": [kb["id"]], "question": question}
+            reply = data(await http.post("/v1/knowledge-bases/search", json=search))
+            assert ("rerank" in reply and reply["rerank"]["ran"]) is rerank, reply
+            assert len({p["itemId"] for p in reply["passages"]}) == 1, reply["passages"]
+            return [p["section"] for p in reply["passages"]]
+
+        new = await sections()
+        assert len(new) == 3, f"a new base returns three passages of one document: {new}"
+        assert kb["retrieval"].get("chunksPerDocument") == 3, f"a new base's retrieval settings: {kb['retrieval']}"
+        saved = data(await http.patch(url, json={"retrieval": {"chunksPerDocument": 5}}))
+        assert saved["retrieval"]["chunksPerDocument"] == 5, saved["retrieval"]
+        five = await sections()
+        assert len(five) == len(set(five)) == 5, five
+        trial = {"question": question, "trial": {"chunksPerDocument": 2}}
+        tried = data(await http.post(f"{url}/query", json=trial))
+        assert len(tried["chunks"]) == 2, [c["location"] for c in tried["chunks"]]
+        assert data(await http.get(url))["retrieval"]["chunksPerDocument"] == 5, "a trial saves nothing"
