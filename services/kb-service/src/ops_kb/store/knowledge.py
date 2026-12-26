@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import UTC, date, datetime, timedelta
@@ -3290,13 +3290,57 @@ class KnowledgeStore(Store):
             team = await self._team_of(conn, kb_items, tenant, str(rows[0]["item_id"]))
             await conn.execute(sa.insert(kb_changes), [{**r, "tenant_id": tenant, "team_id": team} for r in rows])
 
+    async def hold_change(self, tenant: str, draft: DraftWrite) -> bool:
+        """Adds a sync's change that waits for a decision, in place of the ones still waiting on its item; False, with
+        nothing written, when the item left the version the change starts from. The waiting changes are taken before
+        the item, as an approval takes them, so of the two at once the second waits and sees what the first wrote."""
+        c, i = kb_changes, kb_items
+        item = (i.c.tenant_id == tenant, i.c.id == draft["item_id"], team_visible(i))
+        async with self.tx() as conn:
+            waiting = (c.c.tenant_id == tenant, c.c.item_id == draft["item_id"], c.c.origin == "sync", team_visible(c))
+            await conn.execute(sa.update(c).where(*waiting, c.c.status == "pending").values(status="superseded"))
+            row = (await conn.execute(locked(sa.select(i.c.version, i.c.team_id).where(*item), i))).one()
+            if row.version != draft["from_version"]:
+                # Only an approval moves the version, and it took the change that waited: none was superseded here.
+                return False
+            await conn.execute(sa.insert(c), [{**draft, "tenant_id": tenant, "team_id": row.team_id}])
+            return True
+
+    async def holds_file(self, tenant: str, item_id: str, file_id: str) -> bool:
+        """Whether a sync's change that waits for a decision on the item holds the version built from `file_id`."""
+        c = kb_changes
+        q = sa.select(c.c.id).where(
+            c.c.tenant_id == tenant,
+            c.c.item_id == item_id,
+            c.c.origin == "sync",
+            c.c.status == "pending",
+            c.c.detail["held", "item", "file_id"].as_string() == file_id,
+            team_visible(c),
+        )
+        async with self.tx() as conn:
+            return (await conn.execute(q.limit(1))).first() is not None
+
+    async def sync_change_of(self, tenant: str, item_id: str, digest: str, statuses: Sequence[str]) -> bool:
+        """Whether a sync's change to this content (`digest`) of the item is in one of `statuses`. The version a change
+        holds, with its chunks, is not read."""
+        c = kb_changes
+        q = sa.select(c.c.id).where(
+            c.c.tenant_id == tenant,
+            c.c.item_id == item_id,
+            c.c.origin == "sync",
+            c.c.status.in_(statuses),
+            c.c.detail["digest"].as_string() == digest,
+            team_visible(c),
+        )
+        async with self.tx() as conn:
+            return (await conn.execute(q.limit(1))).first() is not None
+
     async def update_change(self, tenant: str, change_id: str, values: ChangeChanges) -> bool:
-        """Whether a row was written. A person's decision or edit (`decided_by` or `detail`), and a sync's mark that
-        a newer change replaces this one (`superseded`), are written only while the change can still be decided: of
-        two made at once the second writes nothing, so a sync never writes over a decision."""
+        """Whether a row was written. A person's decision or edit (`decided_by` or `detail`) is written only while the
+        change can still be decided: of two made at once the second writes nothing."""
         c = kb_changes
         q = sa.update(c).where(c.c.tenant_id == tenant, c.c.id == change_id, team_visible(c))
-        if "decided_by" in values or "detail" in values or values.get("status") == "superseded":
+        if "decided_by" in values or "detail" in values:
             q = q.where(c.c.status.in_(DECIDABLE))
         async with self.tx() as conn:
             return (await conn.execute(q.values(**values))).rowcount > 0
