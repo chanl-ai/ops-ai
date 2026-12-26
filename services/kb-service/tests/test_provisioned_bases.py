@@ -14,8 +14,8 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_access import BUILTIN_GRIDS, encode_grid
-from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, mint_service_token, service_verifiers
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, service_verifiers
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
@@ -28,7 +28,7 @@ SCOPES = ["knowledge:view", "knowledge:create", "knowledge:edit", "knowledge:del
 
 
 def provisioner(tenant: str, scopes: list[str] = SCOPES) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="platform",
         audience="kb",

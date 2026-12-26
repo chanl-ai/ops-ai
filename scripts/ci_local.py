@@ -152,7 +152,8 @@ def build_jobs(
                 Job(name, name, skipped="its condition reads GitHub's event or branch, which a local run has not")
             )
             continue
-        entries = matrix_entries(body, plan)
+        # The use case shards start a stack per use case, which is for cloud runners: the job runs its local twin.
+        entries = None if name == "usecases" else matrix_entries(body, plan)
         steps = step_ids(body)
         if entries is not None:
             for entry in entries:
@@ -561,6 +562,7 @@ def self_test() -> int:
         "code": "true",
         "checklist": "true",
         "usecases": "true",
+        "usecase_shards": "[1]",
         "scripts": "false",
         "release": "false",
         "console": "false",
@@ -596,6 +598,9 @@ def self_test() -> int:
         "package" in labels,
         "console" not in labels,  # the plan did not enable it
         all(j.skipped for j in jobs if j.name in ("release-proof", "maintainer-review")),
+        # The use case shards are cloud runners' work: here the job is its pick alone, never a run on this machine.
+        labels.count("usecases") == 1
+        and not any("ci_usecases.py run" in c for j in jobs if j.name == "usecases" for c in j.commands),
     ]
     print("plan to jobs:", labels)
     store = mssql_job(["services/kb-service/src/ops_kb/store/rows.py", "docs/x.md"])

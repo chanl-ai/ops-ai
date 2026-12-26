@@ -22,8 +22,9 @@ from ops_agents.store.graphs import GraphStore
 from ops_agents.store.reviews import ReviewStore
 from ops_agents.store.tenancy import tenant_scope
 from ops_email import MemorySender
-from ops_identity import Principal, ServiceClient, dev_service_signer, mint_service_token
+from ops_identity import Principal, ServiceClient, dev_service_signer
 from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity.testing import service_token as lasting_service_token
 from ops_service_kit import opa_server
 from ops_service_kit.ids import input_hash, new_id
 from ops_service_kit.settings import Settings
@@ -52,7 +53,7 @@ def service_token(service: str = "agents") -> str:
     # agents-service claims the scopes its own client does on tools-service (ops_agents.api.app.PUBLIC_SCOPES);
     # another name claims none, so the gateway judges the identity alone.
     scopes = PUBLIC_SCOPES["tools"] if service == "agents" else []
-    return mint_service_token(
+    return lasting_service_token(
         dev_service_signer(),
         service=service,
         audience="tools",

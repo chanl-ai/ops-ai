@@ -24,9 +24,9 @@ from ops_files.service import FilesConfig
 from ops_files.store import AsyncEngine, FilesStore
 from ops_files.tenant_files import ScanningMode, TenantFiles
 from ops_files.watch_uses import WatchUses
-from ops_identity import Auth, Principal, dev_service_signer, mint_service_token
+from ops_identity import Auth, Principal, dev_service_signer
 from ops_identity.fastapi import current_caller, current_principal
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_service_kit.contract import response_checker
 from ops_service_kit.settings import Settings
 from ops_sources import Reader
@@ -244,11 +244,11 @@ async def test_a_held_file_is_not_deleted_and_only_an_admin_holds(client: Client
 
 
 async def test_a_file_is_unreadable_until_the_scan_hook_says_clean(client: Client, tenant: str) -> None:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(), service="scanner", audience="files", tenant_id=tenant, scopes=["files:decide"]
     )
     service = {"Authorization": f"Bearer {token}"}
-    kb_token = mint_service_token(
+    kb_token = service_token(
         dev_service_signer(),
         service="kb",
         audience="files",
@@ -266,8 +266,8 @@ async def test_a_file_is_unreadable_until_the_scan_hook_says_clean(client: Clien
         assert (await c.post(f"/v1/files/{f['id']}/references", json=attach, headers=kb_edit)).status_code == 409
         verdict = {"fileId": f["id"], "status": "clean", "engine": "clamav"}
         # kb holds a key for files, but only the scanner holds files:decide; asking for it is refused outright.
-        kb = mint_service_token(dev_service_signer(), service="kb", audience="files", tenant_id=tenant)
-        kb_claims = mint_service_token(
+        kb = service_token(dev_service_signer(), service="kb", audience="files", tenant_id=tenant)
+        kb_claims = service_token(
             dev_service_signer(), service="kb", audience="files", tenant_id=tenant, scopes=["files:decide"]
         )
         refused = await c.post("/v1/files/scan-results", json=verdict, headers={"Authorization": f"Bearer {kb}"})
@@ -286,7 +286,7 @@ async def test_a_file_is_unreadable_until_the_scan_hook_says_clean(client: Clien
 
 
 def _kb(tenant: str, team: str, scopes: list[str]) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="kb",
         audience="files",
@@ -470,7 +470,7 @@ async def test_a_chat_user_downloads_their_attachment_but_reads_nothing_of_a_kno
     """A chat user (no files.view, no knowledge.view) downloads the attachment they sent, and is refused every read
     of a knowledge base's file whose id a citation gave them, as the base's search refuses them: one stored for a
     source, or any file a source uses."""
-    kb_token = mint_service_token(
+    kb_token = service_token(
         dev_service_signer(),
         service="kb",
         audience="files",
@@ -513,7 +513,7 @@ async def test_the_same_bytes_never_join_a_knowledge_file_and_an_attachment(clie
     """Dedupe across a knowledge file: a chat user's upload of a base's bytes answered with the base's file (its name,
     uploader and sources) and left them a file they cannot open; and a base's copy of an attachment a chat user sent
     turned their attachment into a knowledge file, 403 to them once a source used it. Each side keeps its own file."""
-    kb_edit = {"Authorization": "Bearer " + mint_service_token(
+    kb_edit = {"Authorization": "Bearer " + service_token(
         dev_service_signer(), service="kb", audience="files", tenant_id=tenant, scopes=["files:edit"],
         team_id="team_ops",
     )}  # fmt: skip
@@ -601,7 +601,7 @@ async def test_each_body_takes_both_names_of_a_field_and_refuses_an_unknown_one(
     if caller.startswith("files:"):
         # The scanner alone holds files:decide and names no team; kb acts in its token's team.
         scanner = caller == "files:decide"
-        token = mint_service_token(
+        token = service_token(
             dev_service_signer(),
             service="scanner" if scanner else "kb",
             audience="files",

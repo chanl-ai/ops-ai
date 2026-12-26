@@ -39,13 +39,14 @@ one elsewhere (scripts, tests, docs) is printed only.
 Pattern (`.github/workflows/ci.yml`): `ci-ok` is the one required job; `scripts/ci-plan.sh` picks what runs from the changed
 paths: a documents-only change (markdown or `docs/`) runs the docs job and the leak scan; a service's jobs run when
 it, its packages or a shared package changes; the console job on `apps/` or `sdk/`; `store-mssql` and the use-case
-shards on a full run of develop only (a pull request and the merge queue plan neither); `golden-ddl` (the SQL Server DDL golden test) on a pull request that
+shards on a full run of develop (a pull request and the merge queue plan no `store-mssql`, and only the use cases the change
+frees from `config/quarantine.json` or edits: `ci_usecases.py pick --own`, `scripts/tests/test_ci_own_usecases.py`); `golden-ddl` (the SQL Server DDL golden test) on a pull request that
 changes a service's `store/` or `migrations/`, `packages/ops_store`, `deploy/database/`, the engine's store, the
 checkpointer's tables or `deploy/images/chains` (what compiles into a golden file); the check list (`make checks`,
 which holds the import contracts and the gateway route test under the image's Caddy) runs in the `checks` job on a
 pull request whose plan is narrow or full and not heavy, and in the `repo` job's checks part on a heavy plan, so any
 plan runs the list once (a push to `rc/*` or `hotfix/*` runs both); the script tests, apart from it, run when `scripts/`, a workflow,
-`deploy/fly` or `deploy/images` changes. A skipped job counts
+`deploy/fly`, `deploy/images` or an install file changes. A skipped job counts
 as passed in `ci-ok`. `[ci full]` in the pull request title, or the `ci:full` label, runs every job.
 
 Before a pull request is pushed, the tests of the files it touches pass (`make test`, which selects from `origin/develop`); the hosted run gates, and the merge queue runs the heavy jobs. `make ci-local FULL=1` reproduces a red heavy job locally.

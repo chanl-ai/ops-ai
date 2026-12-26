@@ -9,8 +9,8 @@ from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_models.store import CallLog
 from ops_models.store.calls import CallLogRow
 from ops_store import isolation
@@ -51,7 +51,7 @@ async def _seed(models: Models, tenant: str, rows: list[CallLogRow]) -> None:
 
 async def _list(models: Models, tenant: str, **params: Any) -> dict[str, Any]:
     """The list as agents-service reads it, with a service token naming `tenant`."""
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(), service="agents", audience="models", tenant_id=tenant, ttl_s=TEST_TOKEN_TTL_S
     )
     r = await models.client.get("/v1/models/calls", params=params, headers={"Authorization": f"Bearer {token}"})

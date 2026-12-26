@@ -544,6 +544,10 @@ def test_a_pull_request_that_changes_what_a_script_test_reads_runs_the_script_te
         "config/docs-public-paths.txt",
         "config/ci-cache-settings.json",
         "deploy/database/mssql_local.sh",
+        # Read by test_connect_model.py, test_stg_db_reset.py and test_compose_interpolation.py.
+        "install.sh",
+        "deploy/install/install_api.py",
+        "deploy/compose/compose.yaml",
     ):
         p = plan(tmp_path, changed, event="pull_request")
         assert _runs("script-tests", p), (changed, p)

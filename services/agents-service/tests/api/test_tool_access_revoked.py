@@ -15,10 +15,11 @@ import httpx
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import SecretStr
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from structlog.testing import capture_logs
 
 from ops_agents.activities.gateway import GatewayClient
-from ops_agents.api import engine_reviews
+from ops_agents.api import engine_reviews, service_events
 from ops_agents.api.acting_for import CallPeople
 from ops_agents.api.app import create_app
 from ops_agents.api.engine_host import ApprovalMinter, GatewayTools, RunEvents, RunReviews, ThreadLeases
@@ -26,13 +27,15 @@ from ops_agents.api.worker import enter_run
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.events import EventLog
 from ops_agents.store.leases import Leases
+from ops_agents.store.reviews import ReviewStore
+from ops_agents.store.service_events import ServiceEvents
 from ops_agents.store.tenancy import current_team, tenant_scope
 from ops_engine import default_registry
 from ops_engine.ports import EnginePorts
 from ops_engine.store import RunStore
 from ops_engine.worker import Worker, WorkerHost
-from ops_identity import ActingForTokens, ServiceClient, dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import ActingForTokens, ServiceClient, dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_service_kit.settings import Settings
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
 from tests.conftest import SEED, FakeGraphModels, emptied, fixture_knowledge, scripted_model, with_sign_in
@@ -58,10 +61,11 @@ class Stack:
     worker: Worker
     runs: RunStore
     gateway_calls: list[str]
+    engine: AsyncEngine
 
     async def send(self, name: str, key: str, payload: dict[str, Any]) -> Any:
         """One tool_access event as tools-service's relay posts it."""
-        token = mint_service_token(
+        token = service_token(
             dev_service_signer(),
             service="tools",
             audience="agents",
@@ -166,7 +170,7 @@ async def stack(url: str) -> AsyncIterator[Stack]:
             app.router.lifespan_context(app),
             httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://runtime") as c,
         ):
-            yield Stack(c, Worker(host), RunStore(EngineTransactions(engine)), calls)
+            yield Stack(c, Worker(host), RunStore(EngineTransactions(engine)), calls, engine)
     finally:
         await http.aclose()
         await engine.dispose()
@@ -210,7 +214,87 @@ async def test_a_revoke_that_lands_while_a_decision_is_being_taken_refuses_it(
     assert (await stack.run(run_id))["status"] == "cancelled"
 
 
+@pytest.mark.parametrize("revoke_lands", ["after the first is recorded", "before the first is recorded"])
+async def test_the_second_of_two_approvals_is_told_of_a_revoke_between_them(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch, revoke_lands: str
+) -> None:
+    key, run_id = await stack.requested()
+    queue_decision = engine_reviews.enqueue_resume
+    arrivals: list[str] = []
+
+    async def other_approval_first(*args: Any) -> Any:
+        arrivals.append("approve")
+        if len(arrivals) == 1:  # the second approval, held here while the first one and the revoke go through
+            await stack.approve(run_id)
+            if revoke_lands == "after the first is recorded":
+                await stack.revoke(key)
+        elif revoke_lands == "before the first is recorded":
+            await stack.revoke(key)
+        return await queue_decision(*args)
+
+    monkeypatch.setattr(engine_reviews, "enqueue_resume", other_approval_first)
+    r = await stack.approve(run_id)
+    assert (r.status_code, r.json().get("error", {}).get("message")) == (409, REFUSAL), r.text
+    await stack.work()
+    assert (await stack.run(run_id))["status"] == "cancelled"
+
+
 async def test_a_request_delivered_after_its_revoke_opens_no_task(stack: Stack) -> None:
     key = f"apr_{uuid4().hex[:10]}"
     await stack.revoke(key)
     assert (await stack.send("tool_access.requested", key, asked(key)))["runIds"] == []
+
+
+async def test_a_revoke_that_lands_while_the_request_is_being_delivered_leaves_no_task(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = f"apr_{uuid4().hex[:10]}"
+    start = service_events.start_run
+
+    async def revoked_first(*args: Any, **kwargs: Any) -> Any:
+        await stack.revoke(key)
+        return await start(*args, **kwargs)
+
+    monkeypatch.setattr(service_events, "start_run", revoked_first)
+    [run_id] = (await stack.send("tool_access.requested", key, asked(key)))["runIds"]
+    await stack.work()
+    assert not await stack.queued(run_id)
+    assert (await stack.run(run_id))["status"] == "cancelled"
+
+
+async def test_a_refused_decision_leaves_no_approval_on_record(stack: Stack, monkeypatch: pytest.MonkeyPatch) -> None:
+    key, run_id = await stack.requested()
+    queue_decision = engine_reviews.enqueue_resume
+
+    async def revoked_first(*args: Any) -> Any:
+        await stack.revoke(key)
+        return await queue_decision(*args)
+
+    monkeypatch.setattr(engine_reviews, "enqueue_resume", revoked_first)
+    assert (await stack.approve(run_id)).status_code == 409
+    r = await stack.client.get(f"/reviews/{run_id}", headers=DECIDER)
+    assert r.status_code == 404, f"the review still reads: {r.text[:300]}"
+    with tenant_scope("local"):
+        approvals = await ReviewStore(stack.engine).approvals_by_step(run_id)
+        held = [w["payload"] for w in await stack.runs.work(run_id) if "resume" in (w["payload"] or {})]
+    assert (approvals, [p["resume"] for p in held if p["resume"].get("by")]) == ({}, [])
+
+
+async def test_the_run_says_it_was_cancelled_because_the_request_was_revoked(stack: Stack) -> None:
+    key, run_id = await stack.requested()
+    await stack.revoke(key)
+    assert (await stack.run(run_id))["outcomeText"] == "Cancelled because the request was revoked"
+
+
+async def test_a_repeated_delivery_keeps_what_the_first_recorded(stack: Stack) -> None:
+    key, run_id = await stack.requested()
+    await stack.revoke(key)
+    with capture_logs() as logged:
+        again = await stack.send("tool_access.revoked", key, {"moduleId": "mod_core_banking", "approvalId": key})
+    warned = [line["event"] for line in logged if line["log_level"] == "warning"]
+    assert (again["status"], warned) == ("resumed", [])
+    repeated = await stack.send("tool_access.requested", key, asked(key))
+    assert repeated["runIds"] == [run_id]
+    with tenant_scope("local"):
+        stored = await ServiceEvents(stack.engine).get("tool_access.requested", key)
+    assert stored is not None and stored.run_ids == [run_id]
