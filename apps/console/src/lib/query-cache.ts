@@ -12,7 +12,8 @@
  * would enable Approve or Run; Human Tasks, which a person decides and must see as they are now; an app's resources,
  * whose Add and Remove follow what the team holds now, which another person or the API may have changed; a workflow's
  * definition, which its editor opens on, so an old copy would be edited or be redrawn under the person; a run that
- * has not finished; and a file preview's signed link, which expires.
+ * has not finished; a conversation while a reply is being written into it; and a file preview's signed link, which
+ * expires.
  *
  * Kept free of `@/` imports so `node --test` can load it.
  */

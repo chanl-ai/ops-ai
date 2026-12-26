@@ -378,7 +378,8 @@ function cancelRun(threadId: string, runId: string) {
       return reread ? reread() : ctrl?.abort();
     }
     // The stop did not reach the run, which goes on: say so and let the person press Stop again.
-    toast.error('The reply could not be stopped. Try again.');
+    // At the top: in its usual corner the message covers the Stop button it asks for.
+    toast.error('The reply could not be stopped. Try again.', { position: 'top-center' });
     patch(threadId, (t) => ({ ...t, stopping: false }));
   });
 }
