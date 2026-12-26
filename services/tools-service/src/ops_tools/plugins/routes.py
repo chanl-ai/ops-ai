@@ -25,6 +25,7 @@ from ops_service_kit.http import Envelope, In, Json, JsonValue, Out, ok
 
 from ..auth.kinds import Kind, kind_of
 from ..callers import caller_in
+from ..connections.records import CONNECTED, account_state, shown_status
 from ..connections.schemas import CREDENTIAL_MAX, AccountIn
 from ..connections.service import ConnectionService, connection_rights
 from ..held_hosts import HostGate, HostHeld
@@ -755,9 +756,10 @@ def knowledge_source_view(
     connection_id: str | None,
     conn: Account | None,
     *,
+    status: str | None = None,
     app_state: str | None = None,
 ) -> KnowledgeSourceView:
-    """One knowledge source as declared for a team, with the account it would read through."""
+    """One knowledge source as declared for a team, with the account it would read through and that account's status."""
     return KnowledgeSourceView(
         plugin=m.id,
         source=s.name,
@@ -780,7 +782,7 @@ def knowledge_source_view(
         schedule=s.schedule.model_dump(),
         connection_id=connection_id,
         sign_in=(conn.sign_in if conn else None),
-        connection_status=(conn.status if conn else None),
+        connection_status=status,
         app_state=app_state,
     )
 
@@ -913,17 +915,29 @@ def plugins_router(
     async def knowledge_sources(who: Annotated[Caller, Depends(caller)], _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The knowledge sources a team can create from its plugins that are on, with the account each would read
         through: kb-service lists them and syncs by calling the two tools named here."""
+        store = accounts.connections.store
         out: list[Json] = []
         for plugin in host.plugins.values():
             m = plugin.manifest
-            if await host.off_reason(who.tenant_id, who.team.id, plugin) is not None:
+            if not m.knowledge_sources or await host.off_reason(who.tenant_id, who.team.id, plugin) is not None:
                 continue
             b = await host.bindings.get(who.tenant_id, who.team.id, m.id)
-            conn = None
+            conn, status = None, None
             if b and b.connection_id:
-                conn = await accounts.connections.store.get(who.tenant_id, b.connection_id)
-            for s in m.knowledge_sources:
-                out.append(knowledge_source_view(m, s, b.connection_id if b else None, conn).model_dump(by_alias=True))
+                conn = await store.get(who.tenant_id, b.connection_id)
+            if conn is not None:
+                status = conn.status
+                if kind_of(conn.auth_kind).signs_in:
+                    # Saved keys are stored as healthy before anyone signs in, so the sign-in itself decides.
+                    token = (await store.team_tokens(who.tenant_id, [str(conn.id)])).get(str(conn.id))
+                    now = accounts.connections.clock()
+                    if (state := account_state(conn, token, now)) != CONNECTED:
+                        status = shown_status(conn, state, now)
+            account = b.connection_id if b else None
+            out += [
+                knowledge_source_view(m, s, account, conn, status=status).model_dump(by_alias=True)
+                for s in m.knowledge_sources
+            ]
         return ok(out)
 
     return r

@@ -1,4 +1,5 @@
-"""An app that is off: its knowledge sources are listed with its state, apart from the sources a team can read."""
+"""The knowledge sources a team can read, by failure mode: an app that is off is listed among them, or one that is on
+reads as connected before anyone has signed its team login in."""
 
 from __future__ import annotations
 
@@ -16,8 +17,11 @@ from ops_tools.modules.seed import load
 from ops_tools.store.modules import ModuleStore
 
 from .conftest import build_app
+from .test_app_credential_edit import granting
 from .test_plugins import host as plugin_host
 from .test_review_decisions import REVIEWS, introspect, jwks, person
+from .test_sign_in_place import ID, admin, signin_client
+from .test_sign_in_refused import _account, _complete, _started  # pyright: ignore[reportPrivateUsage]
 
 
 async def test_an_app_that_is_off_is_listed_as_off_and_not_among_the_readable_sources(
@@ -63,3 +67,20 @@ async def test_an_app_that_is_off_is_listed_as_off_and_not_among_the_readable_so
     assert "plugin:test.desk" in offered and offering["pagination"]["total"] == len(offered), offering
     assert searched["pagination"]["total"] == 0, searched
     assert refused.status_code == 403 and "data" not in refused.json(), refused.text
+
+
+async def test_an_app_reads_as_connected_only_once_the_team_login_is_signed_in(
+    engine: AsyncEngine, seed: dict[str, Any], tenant: str, catalog_tools: list[dict[str, Any]]
+) -> None:
+    async with signin_client(engine, seed, tenant, catalog_tools, upstream=granting()) as c:
+
+        async def status() -> str | None:
+            listed = (await c.get("/v1/knowledge-sources", headers=admin(tenant))).json()["data"]
+            return next(s["connectionStatus"] for s in listed if s["plugin"] == ID)
+
+        account = await _account(c, tenant)
+        before = await status()
+        state = await _started(c, admin(tenant), account)
+        done = await _complete(c, admin(tenant), account, state=state, code="the-code")
+        assert done.status_code == 200, done.text
+        assert (before, await status()) == ("draft", "healthy")
