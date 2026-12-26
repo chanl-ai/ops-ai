@@ -12,10 +12,9 @@ from __future__ import annotations
 
 import socket
 import time
-import uuid
 
 import httpx
-from usecase_harness import bearer, check, finish, service_headers, service_url, side_port
+from usecase_harness import bearer, check, finish, run_prefix, service_headers, service_url, side_port
 
 from ops_service_kit.ids import input_hash
 from ops_tools.tokens import Binding, mint
@@ -26,7 +25,7 @@ TOOLS = service_url("tools")
 MAILPIT = f"http://127.0.0.1:{side_port('mailpit-http')}"
 REVIEW_KEY = "dev-review-key-not-secret"
 SMTP_HOST, IMAP_HOST, SECRET = "smtp.harborpine.test", "mail.harborpine.test", "DEV_IMAP_PASSWORD"
-RUN = uuid.uuid4().hex[:8]
+RUN = run_prefix()
 ADDRESS, FROM = f"desk-{RUN}@harborpine.test", f"replies-{RUN}@harborpine.test"
 SUBJECT = f"Your levy notice {RUN}"
 THREAD = f"uc200_{RUN}"

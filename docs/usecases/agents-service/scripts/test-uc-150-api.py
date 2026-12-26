@@ -15,12 +15,11 @@ import os
 import smtplib
 import sys
 import time
-import uuid
 from pathlib import Path
 from typing import Any
 
 import httpx
-from usecase_harness import bearer, check, finish, service_url, side_port
+from usecase_harness import bearer, check, finish, run_prefix, service_url, side_port
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "services" / "agents-service" / "scripts"))
@@ -35,7 +34,7 @@ NOTICE: dict[str, Any] = json.loads(
     (ROOT / "services" / "agents-service" / "tests" / "fixtures" / "mailbox" / "levy_notice.json").read_text()
 )
 PDF = base64.b64decode(NOTICE["attachments"][0]["contentBytes"])
-RUN = uuid.uuid4().hex[:8]
+RUN = run_prefix()
 WID = f"uc150_{RUN}"
 WAIT_S = float(os.environ.get("UC150_WAIT_S", "30"))
 

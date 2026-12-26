@@ -19,14 +19,14 @@ from email.message import EmailMessage
 from typing import Any
 
 import httpx
-from usecase_harness import bearer, check, finish, service_url, side_port
+from usecase_harness import bearer, check, finish, run_prefix, service_url, side_port
 
 PLATFORM = service_url("platform")
 AGENTS = service_url("agents")
 TOOLS = service_url("tools")
 SMTP = side_port("greenmail-smtp")
 HOST, SECRET = "mail.harborpine.test", "DEV_IMAP_PASSWORD"
-RUN = uuid.uuid4().hex[:8]
+RUN = run_prefix()
 ADDRESS = f"desk-{RUN}@harborpine.test"
 WID = f"uc199_{RUN}"
 POLL = float(os.environ.get("OPS_EMAIL_POLL_SECONDS", "3"))

@@ -8,15 +8,14 @@ Runs against the shared stack (`OPS_STACK_AUTH=platform make up`): the worker ru
 from __future__ import annotations
 
 import time
-import uuid
 from typing import Any
 
 import httpx
-from usecase_harness import bearer, check, every_page, finish, service_url
+from usecase_harness import bearer, check, every_page, finish, run_prefix, service_url
 
 PLATFORM = service_url("platform")
 AGENTS = service_url("agents")
-RUN = uuid.uuid4().hex[:8]
+RUN = run_prefix()
 CHILD, INTAKE = f"uc209_case_{RUN}", f"uc209_intake_{RUN}"
 PERSONS = [{"name": "Ana Silva"}, {"name": "Bo Chen"}, {"name": "Cy Okafor"}]
 

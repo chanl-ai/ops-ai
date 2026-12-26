@@ -1580,6 +1580,8 @@ def role_accounts() -> Any:
 
 
 # What a run's names start with on a deployed host. The sweep deletes by this prefix, so it refuses anything else.
+# A script on its own stack names its run with it too: it starts with letters, so no run name is digits only, which the
+# product would mask as an account number in a subject or a field (ops_pii, `_ACCOUNT`).
 RUN_PREFIX = re.compile(r"^uc\d{4}[0-9a-f]{4}$")
 
 

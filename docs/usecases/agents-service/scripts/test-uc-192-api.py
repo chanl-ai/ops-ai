@@ -15,13 +15,12 @@ import os
 import smtplib
 import socket
 import time
-import uuid
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from typing import Any
 
 import httpx
-from usecase_harness import bearer, check, finish, service_url, side_port
+from usecase_harness import bearer, check, finish, run_prefix, service_url, side_port
 
 PLATFORM = service_url("platform")
 AGENTS = service_url("agents")
@@ -30,7 +29,7 @@ FILES = service_url("files")
 SMTP = side_port("greenmail-smtp")
 MAILBOX, HOST, SECRET = "intake@harborpine.test", "mail.harborpine.test", "DEV_IMAP_PASSWORD"
 PDF = b"%PDF-1.4 uc-192 notice"
-RUN = uuid.uuid4().hex[:8]
+RUN = run_prefix()
 WID = f"uc192_{RUN}"
 WAIT_S = float(os.environ.get("UC192_WAIT_S", "45"))
 

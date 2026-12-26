@@ -8,14 +8,13 @@ from __future__ import annotations
 
 import importlib.util
 import sys
-import uuid
 from collections.abc import Callable
 from typing import Any
 
-from usecase_harness import ROOT, check, until
+from usecase_harness import check, ROOT, run_prefix, until
 
 SCRIPTS = ROOT / "services" / "documents-service" / "scripts"
-RUN = uuid.uuid4().hex[:8]
+RUN = run_prefix()
 CHILD, PARENT = f"uc998_notice_{RUN}", f"uc998_packet_{RUN}"
 DONE = ("succeeded", "failed", "cancelled")
 # What each notice's run is started with, named as the Start workflow step maps it from the split's document. A notice

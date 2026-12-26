@@ -51,6 +51,7 @@ from usecase_harness import (
     pg_url,
     tools,
     side_port,
+    run_prefix,
 )
 
 RULES = AGENTS_DIR / "tests" / "fixtures" / "mail-intake-fake-openai"
@@ -60,7 +61,7 @@ GREENMAIL_SMTP = side_port("greenmail-smtp")
 GREENMAIL_IMAP = side_port("greenmail-imap")
 MAILPIT_SMTP = side_port("mailpit-smtp")
 MAILPIT = f"http://127.0.0.1:{side_port('mailpit-http')}"
-RUN = uuid.uuid4().hex[:8]
+RUN = run_prefix()
 ADDRESS = f"intake-{RUN}@harborpine.test"
 IMAP_HOST, SMTP_HOST, SECRET = "mail.harborpine.test", "smtp.harborpine.test", "DEV_IMAP_PASSWORD"
 OPS = in_team("team_ops")
