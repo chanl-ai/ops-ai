@@ -102,7 +102,7 @@ test('each marker and each listed citation of the base answer is a named button,
   assert.equal(markers.length, 2, html);
   for (const [i, title] of [[0, 'Wire fees'], [1, 'Stop payment fees']] as const) {
     assert.match(markers[i]!, /type="button"/, markers[i]);
-    assert.ok(markers[i]!.includes(`aria-label="Citation ${i + 1}: open the passage in ${title}"`), markers[i]);
+    assert.ok(markers[i]!.includes(`aria-label="Citation ${i + 1}: open the chunk in ${title}"`), markers[i]);
   }
   assert.doesNotMatch(plainText(html), /\[\d\]/, 'no marker is left as text beside its button');
   assert.match(html, /A wire costs 25 dollars/, 'the words around the markers are still the answer');
@@ -119,7 +119,7 @@ test('a citation of the agent answer opens its passage when it names a document 
   assert.equal(typeof AgentAnswer, 'function', 'the test sheet shares the agent answer so it can be drawn alone');
   const html = renderToStaticMarkup(React.createElement(AgentAnswer!, { answer: AGENT, onOpen: stay }));
 
-  const name = 'aria-label="Citation 1: open the passage in Wire fees"';
+  const name = 'aria-label="Citation 1: open the chunk in Wire fees"';
   const markers = withTestId(html, 'pg-marker').map(opening);
   assert.equal(markers.length, 1, html);
   assert.ok(/type="button"/.test(markers[0]!) && markers[0]!.includes(name), markers[0]);
@@ -143,7 +143,7 @@ test('a reply citing only its second passage opens that passage from the marker,
   const answer: AgentTurn = { reply: 'Stops cost 30 [2].', citations: [cited(2, 'Stop payment fees', 'doc_stop')], toolCalls: [], tookMs: 900 };
   const html = renderToStaticMarkup(React.createElement(AgentAnswer!, { answer, onOpen: stay }));
 
-  assert.deepEqual(names(html), ['Citation 2: open the passage in Stop payment fees'], html);
+  assert.deepEqual(names(html), ['Citation 2: open the chunk in Stop payment fees'], html);
   assert.doesNotMatch(plainText(html), /\[\d\]/, 'the marker is a button, not text nothing answers to');
 });
 
@@ -152,7 +152,7 @@ test('markers cited out of order each open the passage of their own number', asy
   const answer: AgentTurn = { reply: 'Limits [3], then fees [1].', citations: [cited(3, 'Daily limits', 'doc_limits'), cited(1, 'Wire fees', 'doc_wire')], toolCalls: [], tookMs: 900 };
   const html = renderToStaticMarkup(React.createElement(AgentAnswer!, { answer, onOpen: stay }));
 
-  assert.deepEqual(names(html), ['Citation 3: open the passage in Daily limits', 'Citation 1: open the passage in Wire fees'], html);
+  assert.deepEqual(names(html), ['Citation 3: open the chunk in Daily limits', 'Citation 1: open the chunk in Wire fees'], html);
 });
 
 test('a pressed citation opens its document at the cited passage, and opens nothing without a document', async () => {

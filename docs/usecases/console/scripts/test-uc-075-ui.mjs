@@ -126,8 +126,8 @@ await withUiStack(
       await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 15_000 }).catch(() => undefined);
       const popover = await page.getByRole('dialog').innerText().catch(() => '');
       const citedPage = popover.match(/p\.\s?(\d+)/)?.[1];
-      const citedPiece = popover.match(/passage (\d+)/)?.[1];
-      await page.getByRole('button', { name: /^Open (document|at p\.\d+|at passage \d+)$/ }).click().catch(() => undefined);
+      const citedPiece = popover.match(/chunk (\d+)/)?.[1];
+      await page.getByRole('button', { name: /^Open (document|at p\.\d+|at chunk \d+)$/ }).click().catch(() => undefined);
       // A PDF citation opens the original at its page; the Passages tab holds the cited piece, numbered as the citation
       // names it, marked and scrolled into view.
       await page.getByRole('tab', { name: /^Chunks/ }).click({ timeout: 15_000 }).catch(() => undefined);
@@ -171,7 +171,7 @@ await withUiStack(
       // The answer cited v1; its piece number may name other text in v2, so the citation now opens on the cited page.
       await page.goto(`${consoleUrl}/chat/${thread.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 60_000 }).catch(() => undefined);
-      await page.getByRole('button', { name: /^Open at passage \d+$/ }).click({ timeout: 15_000 }).catch(() => undefined);
+      await page.getByRole('button', { name: /^Open at chunk \d+$/ }).click({ timeout: 15_000 }).catch(() => undefined);
       const sheet = page.getByRole('dialog').filter({ has: page.getByRole('tab', { name: /^Content/ }) });
       // The sheet opens on the original at the cited page, with its first drawn page in view; the cited piece, if any, is marked in the Passages list.
       const onContent = await sheet.getByRole('tab', { name: /^Content/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
@@ -199,7 +199,7 @@ await withUiStack(
       await page.getByRole('button', { name: 'Send', exact: true }).click();
       await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 90_000 }).catch(() => undefined);
       const asked0 = linkAsked.length;
-      await page.getByRole('button', { name: /^Open (document|at passage \d+)$/ }).click({ timeout: 15_000 }).catch(() => undefined);
+      await page.getByRole('button', { name: /^Open (document|at chunk \d+)$/ }).click({ timeout: 15_000 }).catch(() => undefined);
       const mdSheet = page.getByRole('dialog').filter({ has: page.getByRole('tab', { name: /^Content/ }) });
       const onPassages = await mdSheet.getByRole('tab', { name: /^Chunks/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
       await page.waitForTimeout(1_500);
@@ -214,7 +214,7 @@ await withUiStack(
       const askedBeforeReopen = linkAsked.length;
       await mdSheet.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => undefined);
       await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 30_000 }).catch(() => undefined);
-      await page.getByRole('button', { name: /^Open (document|at passage \d+)$/ }).click({ timeout: 15_000 }).catch(() => undefined);
+      await page.getByRole('button', { name: /^Open (document|at chunk \d+)$/ }).click({ timeout: 15_000 }).catch(() => undefined);
       const reopenedOnPassages = await mdSheet.getByRole('tab', { name: /^Chunks/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
       await page.waitForTimeout(1_500);
       const askedOnReopen = linkAsked.length - askedBeforeReopen;
@@ -243,7 +243,7 @@ await withUiStack(
       await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 90_000 }).catch(() => undefined);
       const popover3 = await page.getByRole('dialog').innerText().catch(() => '');
       const cited3 = Number(popover3.match(/p\.\s?(\d+)/)?.[1]);
-      await page.getByRole('button', { name: /^Open (document|at p\.\d+|at passage \d+)$/ }).click({ timeout: 15_000 }).catch(() => undefined);
+      await page.getByRole('button', { name: /^Open (document|at p\.\d+|at chunk \d+)$/ }).click({ timeout: 15_000 }).catch(() => undefined);
       const sheet3 = page.getByRole('dialog').filter({ has: page.getByRole('tab', { name: /^Content/ }) });
       const onContent3 = await sheet3.getByRole('tab', { name: /^Content/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
       const placed = sheet3.locator(`[data-page="${cited3}"]`);

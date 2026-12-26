@@ -25,28 +25,28 @@ export const KB_PRESETS: { value: RetrievalPreset; label: string; use: string; g
     value: 'balanced',
     label: 'Answers with sources',
     use: 'Policy, product and procedure content. A good default.',
-    gets: ['Finds passages by meaning and by exact words', 'Answers with citations, and holds back an answer it cannot cite', 'Splits new sources at headings'],
-    numbers: ['Weight 0.6 toward meaning', '8 passages; floors 0.50 keyword, 0.38 meaning', 'New sources split at headings, 400 tokens'],
+    gets: ['Finds chunks by meaning and by exact words', 'Answers with citations, and holds back an answer it cannot cite', 'Splits new sources at headings'],
+    numbers: ['Weight 0.6 toward meaning', '8 chunks; floors 0.50 keyword, 0.38 meaning', 'New sources split at headings, 400 tokens'],
   },
   {
     value: 'precise',
     label: 'Fewer, safer answers',
     use: 'Fees, limits and regulated wording: fewer answers, fewer wrong ones.',
-    gets: ['Finds passages by meaning and by exact words, with a higher bar', 'Answers with citations, and holds back an answer it cannot cite', 'Splits new sources at headings'],
-    numbers: ['Weight 0.6 toward meaning', '5 passages; floors 0.65 keyword, 0.45 meaning', 'New sources split at headings, 400 tokens'],
+    gets: ['Finds chunks by meaning and by exact words, with a higher bar', 'Answers with citations, and holds back an answer it cannot cite', 'Splits new sources at headings'],
+    numbers: ['Weight 0.6 toward meaning', '5 chunks; floors 0.65 keyword, 0.45 meaning', 'New sources split at headings, 400 tokens'],
   },
   {
     value: 'raw',
     label: GIVES_BACK.chunks.label,
     use: 'An agent or workflow answers from the chunks itself.',
-    gets: ['Finds passages by meaning and by exact words, with a lower bar', 'Gives back the passages, with no written answer', 'Splits new sources at headings'],
-    numbers: ['Weight 0.6 toward meaning', '10 passages; floors 0.40 keyword, 0.30 meaning', 'New sources split at headings, 400 tokens'],
+    gets: ['Finds chunks by meaning and by exact words, with a lower bar', 'Gives back the chunks, with no written answer', 'Splits new sources at headings'],
+    numbers: ['Weight 0.6 toward meaning', '10 chunks; floors 0.40 keyword, 0.30 meaning', 'New sources split at headings, 400 tokens'],
   },
 ];
 
 /** The Test panel's headings and counts, in the words a person reading the result would use. */
 export const TRACE_WORDS = {
-  passagesHeading: 'Passages found',
+  passagesHeading: 'Chunks found',
   searchesLabel: 'Searches',
   detailsLabel: 'Details',
 } as const;

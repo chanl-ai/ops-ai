@@ -129,7 +129,7 @@ await withUiStack(
       check('4 the agent’s answer is in the second tab and the search’s passages stay in the first', searchTab && answered && !('agentId' in withAgent.body) && agentCalls.length > 0, { searchTab, answered, body: withAgent.body });
       // 4b A marker of the agent's answer is a named control; pressed, the document opens over the sheet at the cited passage.
       const marker = page.getByTestId('pg-marker').first();
-      const named = /^Citation \d+: open the passage in /.test((await marker.getAttribute('aria-label').catch(() => '')) ?? '');
+      const named = /^Citation \d+: open the chunk in /.test((await marker.getAttribute('aria-label').catch(() => '')) ?? '');
       await marker.focus();
       await page.keyboard.press('Enter');
       const openedAt = await drawn(page.getByTestId('cited-piece').or(page.getByTestId('cited-page-chunk')), 60_000);

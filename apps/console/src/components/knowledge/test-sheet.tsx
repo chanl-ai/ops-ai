@@ -526,7 +526,7 @@ interface Opens {
   version?: string | null;
 }
 
-const openLabel = (c: Opens) => `Citation ${c.n}: open the passage in ${c.title}`;
+const openLabel = (c: Opens) => `Citation ${c.n}: open the chunk in ${c.title}`;
 const press = (c: Opens, onOpen: OpenDocument) => () => {
   const at = citedPassage(c);
   if (at) onOpen(at.id, at.page, at.piece);
@@ -686,7 +686,7 @@ function PiecesUsed({ result, sent, tookMs }: { result: PlaygroundAnswer; sent: 
     >
       {pieces.length === 0 ? (
         <p className="p-4 text-sm text-muted-foreground" data-testid="pg-no-passages">
-          No passage{sent.collection ? ` in collection ${sent.collection}` : ''} passed the keyword floor or the meaning floor. Add documents that cover the question, or search with lower floors in Settings.
+          No chunk{sent.collection ? ` in collection ${sent.collection}` : ''} passed the keyword floor or the meaning floor. Add documents that cover the question, or search with lower floors in Settings.
         </p>
       ) : (
         <Rows testId="pg-pieces">

@@ -38,7 +38,7 @@ const listed = (words: string[]) => (words.length < 3 ? words.join(' and ') : `$
 /** What the first sync asks of the model for the steps turned on: a range per passage, and one call per page for cards. */
 function costLine(calls: ReturnType<typeof firstSyncCalls>, model: string, ai: AiSwitches): string {
   const perPassage = ai.questions || ai.drafts;
-  if (!calls) return `${perPassage ? 'One model call per passage for each step turned on' : 'One model call per page for its card'}${perPassage && ai.cards ? ', and one per page for its card' : ''}, on ${model}. How many there are is known after the first sync.`;
+  if (!calls) return `${perPassage ? 'One model call per chunk for each step turned on' : 'One model call per page for its card'}${perPassage && ai.cards ? ', and one per page for its card' : ''}, on ${model}. How many there are is known after the first sync.`;
   const range = perPassage ? `about ${count(calls.low)} to ${count(calls.high)} model calls on ${model}, one per passage for each step turned on, at ${PIECES_LOW} to ${PIECES_HIGH} passages a page` : '';
   const cards = calls.cards ? `${plural(calls.cards, 'call')} ${perPassage ? '' : `on ${model} `}for the cards, one per page` : '';
   return `First sync: ${[range, cards].filter(Boolean).join(', and ')}.`;
@@ -306,7 +306,7 @@ export function AddSourceWizard({
                   </span>
                 </CollapsibleTrigger>
                 <CollapsibleContent className="flex flex-col gap-4 border-t p-3">
-                  <AiSwitch id="as-faq" label="Likely questions" hint="A model writes questions each passage answers. They are searched; the passage is returned and cited." checked={ai.questions} onChange={(v) => setAi({ ...ai, questions: v })} />
+                  <AiSwitch id="as-faq" label="Likely questions" hint="A model writes questions each chunk answers. They are searched; the chunk is returned and cited." checked={ai.questions} onChange={(v) => setAi({ ...ai, questions: v })} />
                   <AiSwitch id="as-faq-pairs" label="FAQ drafts" hint="A model drafts question-and-answer pairs. Each waits in Changes for a person to approve." checked={ai.drafts} onChange={(v) => setAi({ ...ai, drafts: v })} />
                   <AiSwitch id="as-cards" label="Document cards" hint="A model writes a short card for each document: what it covers and who it is for." checked={ai.cards} onChange={(v) => setAi({ ...ai, cards: v })} />
                   {aiOn.length > 0 && (

@@ -256,7 +256,7 @@ export function AssistantMessage({
       {message.noAnswer && settled && (
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <SearchX className="size-3.5 shrink-0" />
-          <span>No knowledge passage matched this question.</span>
+          <span>No knowledge chunk matched this question.</span>
           {noAnswerHint}
         </div>
       )}
