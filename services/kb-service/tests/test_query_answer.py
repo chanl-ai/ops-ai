@@ -1,12 +1,14 @@
 """The query route's written answer, by failure mode: a base whose shape is answer_with_citations gets the first
 passage's 280-character snippet instead of an answer, so a fact further into the passage is never said; an answer that
 cites no passage is shown though the base withholds one; a model that cannot answer fails the query instead of giving
-the passages back with the reason."""
+the passages back with the reason; the reply does not say which of the passages it lists the answer came from, or
+marks one when no answer was written."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -82,6 +84,7 @@ async def ask(
     *,
     question: str = "international wire fee",
     answer: dict[str, Any] | None = None,
+    pages: Sequence[tuple[str, str]] = (("Wire fees", f"{LEAD}{FACT}"),),
 ) -> dict[str, Any]:
     http = httpx.AsyncClient(transport=httpx.MockTransport(chat.answer), base_url="http://models")
     query = ModelsQuery(ModelCalls(http, "kb-key"))
@@ -93,8 +96,9 @@ async def ask(
         # Rerank is on by default and asks the same scripted chat; these tests count only the written answer's call.
         patch = {"answer": {"noAnswerMessage": NO_ANSWER, **(answer or {})}, "retrieval": {"rerank": False}}
         data(await client.patch(f"/v1/knowledge-bases/{kb['id']}", json=patch))
-        page = {"title": "Wire fees", "text": f"## International wires\n\n{LEAD}{FACT}"}
-        data(await client.post(f"/v1/knowledge-bases/{kb['id']}/pages", json=page), 201)
+        for title, text in pages:
+            page = {"title": title, "text": f"## International wires\n\n{text}"}
+            data(await client.post(f"/v1/knowledge-bases/{kb['id']}/pages", json=page), 201)
         return data(await client.post(f"/v1/knowledge-bases/{kb['id']}/query", json={"question": question}))
 
 
@@ -254,3 +258,24 @@ async def test_a_base_saved_before_the_subject_check_reads_it_on_and_keeps_it_on
         assert data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))["answer"]["declineOtherSubjects"] is True
         data(await client.patch(f"/v1/knowledge-bases/{kb['id']}", json={"answer": {"withholdUncited": False}}))
         assert data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))["answer"]["declineOtherSubjects"] is True
+
+
+@pytest.mark.parametrize(
+    ("chat", "shape", "says", "cited"),
+    [
+        (ScriptedChat(cite=False, says=f"{FACT} [2]"), "answer_with_citations", "[2]", [False, True]),
+        (ScriptedChat(), "chunks", "[2]", [False, False]),
+        (ScriptedChat(down=True), "answer_with_citations", "could not be reached", [False, False]),
+    ],
+    ids=["written", "chunks-shape", "model-down"],
+)
+async def test_the_reply_marks_the_passages_the_written_answer_cites_and_no_others(
+    *, engine: AsyncEngine, tenant: str, tmp_path: Path, chat: ScriptedChat, shape: str, says: str, cited: list[bool]
+) -> None:
+    """Two passages match and the answer cites the second. Both passages hold a "[2]" of their own, so a base that
+    returns chunks shows one in its answer though nothing was written."""
+    pages = [(f"Wire fees {n}", f"See note [2]. The international wire fee is {n}5 dollars.") for n in (3, 4)]
+    got = await ask(engine, tenant, tmp_path, chat, answer={"shape": shape}, pages=pages)
+    assert says in got["answer"], got["answer"]
+    assert [c.get("cited") for c in got["citations"]] == cited, got["citations"]
+    assert [c.get("cited") for c in got["chunks"]] == cited, got["chunks"]
