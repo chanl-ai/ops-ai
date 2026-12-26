@@ -70,6 +70,9 @@ dev stack, a saved profile marked `"anonymous": true` holds no key or token and 
 refuses it when any address it reaches is not `127.0.0.1`, `localhost` or `::1`. A profile with no key, no token and
 no mark throws `MissingCredential`, which names both fixes.
 
+Several programs can use one saved sign-in at once, in TypeScript, Python or `opsai`: a renewal takes the lock file
+`config.json.lock` beside the saved file and reads the pair another program saved before it spends the refresh token.
+
 To act as a person instead of a key, `await OpsAI.signIn(email, password, { team })` returns a client that renews its
 session, and `ops.withTeam('team_lending')` returns a client for the same credential in another team.
 
