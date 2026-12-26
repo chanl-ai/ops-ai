@@ -380,6 +380,23 @@ def _serve(
         _stop(proc)
 
 
+# How each running service of this run that sends or takes acting-for tokens signs callers in, by its name.
+_SIGN_IN: dict[str, str] = {}
+
+
+@contextmanager
+def same_sign_in(name: str, mode: str) -> Generator[None]:
+    """tools-service refuses every approved write whose sender signs callers in another way than it does, so a run
+    that mixes the two stops here. A run without tools-service may mix them."""
+    _SIGN_IN[name] = mode
+    try:
+        if "tools-service" in _SIGN_IN and len(set(_SIGN_IN.values())) > 1:
+            raise SystemExit(f"FAIL tools-service runs in another sign-in mode than its callers: {_SIGN_IN}")
+        yield
+    finally:
+        _SIGN_IN.pop(name, None)
+
+
 @contextmanager
 def agents(
     *,
@@ -424,6 +441,7 @@ def agents(
             kb_client = stack.enter_context(kb(Path(files)))
             seed_fixture_knowledge(str(kb_client.base_url), kb_client.files_url)
             env["OPS_KB_URL"] = str(kb_client.base_url).rstrip("/")
+        stack.enter_context(same_sign_in("agents-service", env["OPS_AUTH_MODE"]))
         base = stack.enter_context(_serve("agents", argv, AGENTS_PORT, env))
         yield stack.enter_context(httpx.Client(base_url=base, timeout=60))
 
@@ -434,14 +452,15 @@ def engine_worker(name: str, env: dict[str, str] | None = None) -> Generator[sub
     `env` adds the services a use case's steps call (OPS_GATEWAY_URL, OPS_MODELS_URL, ...)."""
     full = _env() | {"OPS_DATABASE_URL": pg_url(), "OPS_ENGINE_POLL_SECONDS": "0.2"} | (env or {})
     LOG_DIR.mkdir(parents=True, exist_ok=True)
-    with (LOG_DIR / f"worker-{name}.log").open("ab") as fh:
-        proc = _start(
-            ["uv", "run", "python", "-m", "ops_agents.api.worker"], cwd=AGENTS_DIR, env=full, stdout=fh, stderr=fh
-        )
-    try:
-        yield proc
-    finally:
-        _stop(proc, grace=15)
+    with same_sign_in(f"worker {name}", full["OPS_AUTH_MODE"]):
+        with (LOG_DIR / f"worker-{name}.log").open("ab") as fh:
+            proc = _start(
+                ["uv", "run", "python", "-m", "ops_agents.api.worker"], cwd=AGENTS_DIR, env=full, stdout=fh, stderr=fh
+            )
+        try:
+            yield proc
+        finally:
+            _stop(proc, grace=15)
 
 
 def until(
@@ -755,6 +774,7 @@ def tools(settings: dict[str, str] | None = None, *, approval_rules: bool = Fals
                 stack.enter_context(platform())
             env["OPS_PLATFORM_URL"] = f"http://127.0.0.1:{PLATFORM_PORT}"
         env["OPS_OPA_URL"] = stack.enter_context(opa_server())
+        stack.enter_context(same_sign_in("tools-service", env["OPS_AUTH_MODE"]))
         base = stack.enter_context(_serve("tools", argv, TOOLS_PORT, env))
         yield stack.enter_context(httpx.Client(base_url=base, timeout=30))
 
