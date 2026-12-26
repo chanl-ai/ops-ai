@@ -1944,15 +1944,20 @@ class KnowledgeService:
             self._claim_now()
         return queued
 
-    async def began(self, tenant: str) -> None:
-        """Marks the job's run running, once its source's lease is held."""
-        if held := HELD.get():
-            job = held[1]
-            await self.store.update_run(
-                tenant,
-                job.key,
-                {"status": "running", "started_at": datetime.now(UTC), "attempt": job.attempts, "next_try_at": None},
-            )
+    async def began(self, tenant: str) -> JobRun | None:
+        """Marks the job's run running, once its source's lease is held, and returns it as it then stands; None
+        outside a job. Until here a save or a sync asked for joins the waiting run (`queue_run`) and queues nothing
+        itself, so what the run works from, its source and what was asked of it, is read after this and not before."""
+        held = HELD.get()
+        if held is None:
+            return None
+        job = held[1]
+        await self.store.update_run(
+            tenant,
+            job.key,
+            {"status": "running", "started_at": datetime.now(UTC), "attempt": job.attempts, "next_try_at": None},
+        )
+        return await self.store.job_run(tenant, job.key)
 
     def or_retry(self, status: str, errors: list[RunError], log: list[str]) -> None:
         """A job's listing that failed in a way that may pass is tried again before anything is settled."""
@@ -2046,7 +2051,8 @@ class KnowledgeService:
         try:
             # Read again under the lease: a sync takes and lets go of the source's Files references, so it works from
             # the files the source holds now, not from a row read before another write or sync changed them.
-            await self.began(who.tenant_id)
+            if run := await self.began(who.tenant_id):
+                trigger, full, retry = run.trigger, run.trigger == "full", run.trigger == "retry"
             s = await self._source_row(who, source_id)
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling):
                 return await self._sync(who, s, lease, full=full, retry=retry, trigger=trigger, only=only)
@@ -2147,19 +2153,20 @@ class KnowledgeService:
             # Read again under the lease: the sync saves the source's config whole, from this row, so a row read before
             # the schedule saved its table rows marks under the same lease would write them away. Clearing the waiting
             # hosts saves the config whole too, so it runs on this row and under the lease, never before it.
+            if run := await self.began(who.tenant_id):
+                trigger, full = run.trigger, run.trigger == "full"
             s = await self.hosts_approved(who, await self._source_row(who, str(s.id)))
-            await self.began(who.tenant_id)
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling):
                 async with self.kept_tries(who.tenant_id):
                     done = await sync_tool_source(self, self.tools, who, s, lease, full=full, trigger=trigger)
-                run = _run(run_row(done))
+                ended = _run(run_row(done))
         finally:
             await lease.release()
         s = await self.settle_repeats(who, str(s.id))
         if any(self.read_by_older_reader(i) for i in await self.store.items(who.tenant_id, source_ids=[str(s.id)])):
             # A page that did not change is not fetched, so it is read again from its snapshot, in the background.
             await self.start_rebuild(who, s)
-        return run
+        return ended
 
     async def settle_repeats(self, who: Who, source_id: str, *, rebuild: bool = True) -> SourceRow:
         """Counts the lines repeated across a website source's pages, after a sync or a save that turns the setting
@@ -2267,7 +2274,8 @@ class KnowledgeService:
         if lease is None:
             raise Conflict(f"{s.name} is syncing or rebuilding now; wait for that run to end.", code="sync_running")
         try:
-            await self.began(who.tenant_id)
+            run = await self.began(who.tenant_id) or run
+            s = await self._source_row(who, str(s.id))
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling, fresh=True):
                 await self._rebuild_items(who, s, run, lease)
         finally:

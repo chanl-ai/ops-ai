@@ -593,6 +593,10 @@ _HIDDEN = ("tenant_id", "team_id", "started_by", "job_kind", "queued_at", "job_o
 RunStatus = Literal["queued", "running", "success", "partial", "skipped", "failed", "cancelled"]
 # The statuses of a run that has not ended.
 WAITING: tuple[RunStatus, ...] = ("queued", "running")
+# A run a later ask joins: it has not started, and is not waiting to try again after a failure.
+WAITS = sa.and_(kb_runs.c.status == "queued", kb_runs.c.attempt.is_(None))
+# How often an ask reads again when the run it would join starts, or another server queues one, in the same moment.
+QUEUE_READS = 4
 # A run queued longer than this with no run ahead of it is waiting for a worker.
 WORKER_WAIT = timedelta(seconds=60)
 
@@ -2775,11 +2779,10 @@ class KnowledgeStore(Store):
             r.c.tenant_id == tenant,
             r.c.source_id == source_id,
             r.c.job_kind == kind,
-            r.c.status == "queued",
-            r.c.attempt.is_(None),
+            WAITS,
             team_visible(r),
         )
-        for last in (False, True):
+        for left in range(QUEUE_READS - 1, -1, -1):
             try:
                 async with self.tx() as c, self.attempt(c):
                     if found := (await c.execute(waiting)).first():
@@ -2788,12 +2791,15 @@ class KnowledgeStore(Store):
                             **{k: v for k, v in options.items() if v},
                         }
                         trigger = run["trigger"] if run["trigger"] in ("full", "retry") else found.trigger
-                        await c.execute(
+                        joined = await c.execute(
                             sa.update(r)
-                            .where(r.c.tenant_id == tenant, r.c.id == found.id)
+                            .where(r.c.tenant_id == tenant, r.c.id == found.id, WAITS)
                             .values(job_options=added, trigger=trigger)
                         )
-                        return str(found.id)
+                        if joined.rowcount:
+                            return str(found.id)
+                        # It started since the read, so it has read what was asked of it: read again and queue another.
+                        continue
                     team = await self._team_of(c, kb_sources, tenant, source_id)
                     if alone:
                         # Two servers' passes take turns here, so the second sees the run the first queued.
@@ -2807,9 +2813,9 @@ class KnowledgeStore(Store):
                     return str(run["id"])
             except IntegrityError:
                 # Another server queued it between the read and the write: read again and return that one.
-                if last:
+                if not left:
                     raise
-        raise AssertionError("unreachable")
+        raise RuntimeError(f"no {kind} run of {source_id} stayed queued over {QUEUE_READS} reads")
 
     def _others(self, tenant: str, kind: str, by: str) -> sa.Select[str]:
         """The teams with a `kind` run started `by` that waits or runs."""
@@ -3142,8 +3148,7 @@ class KnowledgeStore(Store):
         waiting to try again after a failure."""
         r, j = kb_runs, kb_jobs
         waiting = sa.select(r.c.id).where(
-            r.c.tenant_id == tenant, r.c.source_id == source_id, r.c.status == "queued", r.c.attempt.is_(None),
-            team_visible(r),
+            r.c.tenant_id == tenant, r.c.source_id == source_id, WAITS, team_visible(r),
         )  # fmt: skip
         async with self.tx() as c:
             await c.execute(
