@@ -220,7 +220,7 @@ check-paths.list-routes = ^services/[^/]+/openapi\.json$$|^list-routes-allowlist
 # Every /api/<service>/ path the console's clients call has a route in each gateway config (deploy/**/Caddyfile); a
 # call the gateway leaves out falls through to the console and answers 404.
 check-run.gateway-routes = $(PY) scripts/check_gateway_routes.py && $(PY) scripts/check_gateway_routes.py --self-test
-check-paths.gateway-routes = ^deploy/.*Caddyfile$$|^deploy/compose/app\.yaml$$|^apps/console/src/lib/api/.*-http\.ts$$|^apps/console/src/lib/api/index\.ts$$|^scripts/check_gateway_routes\.py$$
+check-paths.gateway-routes = ^deploy/.*Caddyfile$$|^deploy/compose/app\.yaml$$|^apps/console/src/lib/api/.*-http\.ts$$|^apps/console/src/lib/api/index\.ts$$|^scripts/check_gateway_routes\.py$$|^deploy/fly/Dockerfile$$|^packages/usecase-runner/src/console-build\.ts$$
 
 # Strict types on the code and its tests: `packages` as one run, and each service through its own typecheck target. A new
 # test file's untyped helper reached CI because nothing on this list type-checked tests. Pre-commit runs only the members

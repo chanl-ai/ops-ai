@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
-import { buildKey, claimLock, ensureConsoleBuild, pruneOld } from './console-build.ts';
+import { claimLock, ensureConsoleBuild, materializeConsoleBuild, placeholder, pruneOld } from './console-build.ts';
 
 const DAY = 86_400_000;
 
@@ -137,10 +137,74 @@ test('a ui run takes over a stale build lock instead of waiting out 15 minutes',
   const appDir = join(root, 'apps/console');
   mkdirSync(join(appDir, 'node_modules/.cache'), { recursive: true });
   writeFileSync(join(appDir, 'tsconfig.json'), '{}');
-  const lock = join(appDir, `node_modules/.cache/console-build-${buildKey(appDir, {})}.lock`);
+  // No program is on the PATH, so a build fails at once rather than the run waiting; its log names the build's key.
+  const build = () => ensureConsoleBuild(root, {}, { PATH: join(root, 'no-programs') }, join(root, 'logs'));
+  await assert.rejects(build());
+  const lock = join(appDir, 'node_modules/.cache', readdirSync(join(root, 'logs'))[0]!.replace(/\.log$/, '.lock'));
   oldLock(lock, 60_000);
-  // The fake console has no next, so the build it now starts fails at once rather than the run waiting.
-  await assert.rejects(ensureConsoleBuild(root, {}, { PATH: process.env.PATH }, join(root, 'logs')));
+  await assert.rejects(build());
   assert.ok(!existsSync(lock), 'the run releases the lock it took over');
   rmSync(root, { recursive: true, force: true });
+});
+
+/** Every service address the console reads: a build carries a stand-in for each, whichever of them a run has. */
+const ADDRESSES = [
+  ...['PLATFORM', 'CHAT', 'CASES', 'REGISTRY', 'TOOLS', 'KNOWLEDGE', 'FILES', 'DOCUMENTS', 'MODELS'].map((s) => `NEXT_PUBLIC_OPS_${s}_API_URL`),
+  'NEXT_PUBLIC_OPS_EMBED_URL',
+];
+const standIns = Object.fromEntries(ADDRESSES.map((name) => [name, placeholder(name)]));
+const CHAT = { NEXT_PUBLIC_OPS_CHAT_API_URL: 'http://127.0.0.1:4001' };
+
+/** Stands in for `pnpm exec next build`: records the call and writes the NEXT_PUBLIC values it was given as the build. */
+const FAKE_PNPM = `#!${process.execPath}
+const { appendFileSync, mkdirSync, writeFileSync } = require('node:fs');
+appendFileSync(process.env.CALLS, process.argv.slice(2).join(' ') + '\\n');
+mkdirSync(process.env.OPS_CONSOLE_DIST_DIR, { recursive: true });
+const given = Object.entries(process.env).filter(([name]) => name.startsWith('NEXT_PUBLIC_'));
+writeFileSync(process.env.OPS_CONSOLE_DIST_DIR + '/values.json', JSON.stringify(Object.fromEntries(given)));
+`;
+
+function fakeConsole() {
+  const root = mkdtempSync(join(tmpdir(), 'build-root-'));
+  const appDir = join(root, 'apps/console');
+  const bin = join(root, 'bin');
+  const calls = join(root, 'calls');
+  mkdirSync(appDir, { recursive: true });
+  mkdirSync(bin);
+  writeFileSync(join(appDir, 'tsconfig.json'), '{}');
+  writeFileSync(join(bin, 'pnpm'), FAKE_PNPM, { mode: 0o755 });
+  return {
+    root,
+    build: (publicEnv: Record<string, string>) => ensureConsoleBuild(root, publicEnv, { PATH: bin, CALLS: calls }, join(root, 'logs')),
+    calls: () => readFileSync(calls, 'utf8').trim().split('\n'),
+    values: (dist: string) => JSON.parse(readFileSync(join(appDir, dist, 'values.json'), 'utf8')) as Record<string, string>,
+    remove: () => rmSync(root, { recursive: true, force: true }),
+  };
+}
+
+test('runs with different service addresses share one console build, which carries a stand-in for every address', async () => {
+  const app = fakeConsole();
+  const few = await app.build(CHAT);
+  const more = await app.build({ ...CHAT, NEXT_PUBLIC_OPS_TOOLS_API_URL: 'http://127.0.0.1:4002', NEXT_PUBLIC_OPS_MODELS_API_URL: 'http://127.0.0.1:4003' });
+  assert.deepEqual(app.calls(), ['exec next build']);
+  assert.equal(more.dist, few.dist);
+  assert.deepEqual(app.values(few.dist), standIns);
+  assert.deepEqual(few.placeholders, standIns);
+  app.remove();
+});
+
+test('a console setting that is not a service address gets its own build, made with its value', async () => {
+  const app = fakeConsole();
+  const plain = await app.build(CHAT);
+  const switched = await app.build({ ...CHAT, NEXT_PUBLIC_OPS_CACHE: 'off' });
+  assert.notEqual(switched.dist, plain.dist);
+  assert.equal(app.values(switched.dist).NEXT_PUBLIC_OPS_CACHE, 'off');
+  app.remove();
+});
+
+test("a run's copy of the build holds its own addresses and an empty one for each service it does not have", async () => {
+  const app = fakeConsole();
+  materializeConsoleBuild(app.root, await app.build(CHAT), '.next-run', CHAT);
+  assert.deepEqual(app.values('.next-run'), { ...Object.fromEntries(ADDRESSES.map((name) => [name, ''])), ...CHAT });
+  app.remove();
 });
