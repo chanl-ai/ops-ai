@@ -17,6 +17,7 @@ from weakref import WeakKeyDictionary
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
@@ -33,6 +34,7 @@ from ops_kb.people import PeopleDirectory
 from ops_kb.query_steps import QueryModel
 from ops_kb.readings import Readings
 from ops_kb.service import Who
+from ops_kb.store import knowledge
 from ops_service_kit.contract import response_checker
 from ops_service_kit.settings import Settings
 from ops_service_kit.testdb import isolate_from_stack, refusal, unanswered_endpoints, use_worker_database
@@ -120,10 +122,28 @@ def database_url(request: pytest.FixtureRequest) -> Iterator[str]:
         yield url
 
 
+TENANT_TABLES = [t for t in knowledge.metadata.sorted_tables if "tenant_id" in t.c]
+
+
+async def _tenants(engine: AsyncEngine) -> set[str]:
+    """Every tenant with a row in the database."""
+    async with engine.connect() as c:
+        return set((await c.execute(sa.union(*[sa.select(t.c.tenant_id) for t in TENANT_TABLES]))).scalars())
+
+
 @pytest.fixture
 async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
+    """An engine on the suite's database. The tenants a test made are deleted when it ends: the schedule, the job
+    worker, the relay and embedding serve every tenant, so rows left behind are work a later test's loop does first."""
     engine = create_async_engine(database_url)
+    # The files run on SQL Server drive their own passes, and the deletes were never run there.
+    cleans = engine.dialect.name == "postgresql"
+    before = await _tenants(engine) if cleans else set[str]()
     yield engine
+    if cleans and (made := await _tenants(engine) - before):
+        async with engine.begin() as c:
+            for table in reversed(TENANT_TABLES):
+                await c.execute(table.delete().where(table.c.tenant_id.in_(made)))
     await engine.dispose()
 
 
