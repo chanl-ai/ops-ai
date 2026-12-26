@@ -1,1 +1,1 @@
-{"date": "2026-12-26", "title": "A chat reply keeps going after a reload", "description": "Reload or reopen a chat while its reply is being written: it shows as working, finishes in place, and Stop still works.", "tag": "improved"}
+{"date": "2026-12-26", "title": "A chat reply outlasts a reload or a lost connection", "description": "In the console’s Chat, a reply goes on after a reload or a lost connection. The website chat and agent test chats do not yet.", "tag": "improved"}

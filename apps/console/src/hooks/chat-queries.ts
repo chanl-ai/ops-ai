@@ -10,6 +10,7 @@ import { ApiError } from '@/lib/api/contract';
 import { IdleTimeout, withIdleTimeout } from '@/lib/api/idle';
 import { withPart } from '@/lib/chat-parts';
 import { localTimeZone } from '@/lib/format';
+import { ownMessage } from '@/lib/own-message';
 import { applyTurnFrame } from '@/lib/turn-blocks';
 import type { BudgetAnswer, ChatFilters, ChatMessage, ChatStreamEvent, ChatThread, ChatThreadListParams, ChatThreadInput, ChatThreadPatch, MessageFeedback, SendInput, WidgetAction } from '@/lib/types/chat';
 import type { ListParams } from '@/lib/types/query';
@@ -105,6 +106,12 @@ export interface LiveTurn {
   stopping?: boolean;
   /** The page joined this reply while it ran (opened or reloaded mid-reply) instead of sending its message. */
   rejoined?: boolean;
+  /** The connection dropped: nobody knows what became of the message until the conversation can be read again. */
+  lost?: boolean;
+  /** The stored message offered to send again because its reply died unwritten; a run may still recover that reply. */
+  unanswered?: string;
+  /** The ids the conversation held when the message was first sent, so its stored copy is told from an older one. */
+  before?: ReadonlySet<string>;
 }
 
 let turns: Record<string, LiveTurn> = {};
@@ -152,16 +159,24 @@ function applyFrame(t: LiveTurn, ev: ChatStreamEvent): LiveTurn {
 // The longest a reply may go without any event (text, status, tool) before the page says it failed: tool calls
 // and checks send status events, so only a stalled turn reaches this.
 const REPLY_IDLE_MS = 120_000;
+const NOT_ARRIVED = 'The connection dropped before the message arrived. Send it again.';
+const NOT_WRITTEN = 'The reply stopped before anything of it was written. Send it again.';
+const NOT_TAKEN = 'Another reply was being written when you sent it. Send it again.';
 async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?: string) {
   controllers[threadId]?.abort();
   const ctrl = new AbortController();
   controllers[threadId] = ctrl;
   const at = new Date().toISOString();
+  // A message sent again keeps what the conversation held at its first send: that send may have been stored since.
+  const last = turns[threadId];
+  const again = last?.failed && last.failed.input.content === input.content && last.failed.input.edit === input.edit && last.failed.input.regenerate === input.regenerate;
+  const before = (again && last.before) || new Set((qc.getQueryData<ChatThread>(teamKey(ck.thread(threadId)))?.messages ?? []).map((m) => m.id));
   turns = {
     ...turns,
     [threadId]: {
       threadId,
       cutFrom,
+      before,
       userMessage: input.regenerate || input.retry ? undefined : { id: input.edit ?? 'pending-user', role: 'user', content: input.content, at, attachments: input.attachments },
       assistant: { id: 'pending-assistant', role: 'assistant', content: '', at },
       phase: 'sending',
@@ -172,14 +187,12 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
   let started = false;
   // A reply ends with `done` or `error`. A stream that stops without either dropped mid-reply (proxy, network, server).
   let ended = false;
-  let messageId: string | undefined;
+  // The service refused the message because a reply is being written, which may be this message's own.
+  let refused: string | undefined;
   try {
     for await (const ev of withIdleTimeout(api.chat.send(threadId, { ...input, timeZone: localTimeZone() }, ctrl.signal), REPLY_IDLE_MS)) {
       if (ev.type === 'done' || ev.type === 'error') ended = true;
-      if (ev.type === 'start') {
-        messageId = ev.messageId;
-        started = true;
-      }
+      if (ev.type === 'start') started = true;
       patch(threadId, (t) => applyFrame(t, ev));
       // Stop pressed before the run was named: cancel it now; a server that names no run gets the stream closed.
       if (ev.type === 'start' && turns[threadId]?.stopping) {
@@ -201,7 +214,8 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
       clear(threadId);
       return;
     }
-    if (!ctrl.signal.aborted && !started) {
+    if (e instanceof ApiError && e.code === 'run_active') refused = e.message;
+    else if (e instanceof ApiError && !ctrl.signal.aborted && !started) {
       patch(threadId, (t) => ({ ...t, streaming: false, failed: { message: (e as Error).message, input } }));
       // The server may have stored the question before failing; read it back so the thread shows it once.
       await qc.invalidateQueries({ queryKey: ['chat'] });
@@ -210,22 +224,82 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
   } finally {
     if (controllers[threadId] === ctrl) delete controllers[threadId];
   }
-  if (started && !ended && !ctrl.signal.aborted) {
-    // Dropped mid-reply: keep the server's copy if it stored one, otherwise offer to send again.
-    patch(threadId, (t) => ({ ...t, streaming: false }));
-    await qc.invalidateQueries({ queryKey: ['chat'] });
-    const stored = qc.getQueryData<{ messages?: { id: string }[] }>(teamKey(ck.thread(threadId)))?.messages?.some((m) => m.id === messageId);
-    if (!stored) {
-      patch(threadId, (t) => ({ ...t, failed: { message: 'The connection dropped before the reply finished. Nothing was lost on your side; send it again.', input } }));
-      return;
-    }
-    if (!controllers[threadId]) clear(threadId);
-    return;
-  }
+  if (!ended && !ctrl.signal.aborted) return settle(qc, threadId, input, refused);
   // The server stored the turn (finished, stopped or failed part-way); show its copy, then drop the live one.
   patch(threadId, (t) => ({ ...t, streaming: false }));
   await qc.invalidateQueries({ queryKey: ['chat'] });
   if (!controllers[threadId]) clear(threadId);
+}
+
+/** Resolves true when the browser says it is online again, false after `ms` or when the person leaves. */
+const backOnline = (ms: number, signal: AbortSignal) =>
+  new Promise<boolean>((resolve) => {
+    const done = (back: boolean) => {
+      clearTimeout(timer);
+      window.removeEventListener('online', online);
+      signal.removeEventListener('abort', left);
+      resolve(back);
+    };
+    const online = () => done(true);
+    const left = () => done(false);
+    const timer = setTimeout(done, ms, false);
+    window.addEventListener('online', online);
+    signal.addEventListener('abort', left);
+  });
+
+/**
+ * What became of a message whose connection dropped, or that was refused because a reply is being written: only the
+ * stored conversation knows, so it is read, waiting for the connection as long as that takes. Stored and its reply
+ * running, the reply is joined as after a reload; stored and ended, the stored copy is shown, and with no reply after
+ * it (the service stopped mid-reply) it is offered again in the place of the stored one; not stored, the message
+ * is offered to send again, once the reply it was refused for has ended.
+ */
+async function settle(qc: QueryClient, threadId: string, input: SendInput, refused?: string) {
+  const ctrl = new AbortController();
+  controllers[threadId] = ctrl;
+  const fail = (message: string) => patch(threadId, (t) => ({ ...t, streaming: false, lost: undefined, stopping: undefined, failed: { message, input } }));
+  let thread: ChatThread | undefined;
+  try {
+    if (!refused) patch(threadId, (t) => ({ ...t, lost: true }));
+    for (let tries = 0; !thread; ) {
+      try {
+        thread = await qc.fetchQuery({ queryKey: teamKey(ck.thread(threadId)), queryFn: () => api.chat.threads.get(threadId), staleTime: 0, retry: false, networkMode: 'always' });
+      } catch (e) {
+        // An answer (the conversation is gone, or no longer this person's) ends the wait; anything else says nothing.
+        if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+          if (controllers[threadId] === ctrl) fail(e.message);
+          return;
+        }
+        if (controllers[threadId] === ctrl) patch(threadId, (t) => ({ ...t, lost: true }));
+        tries = (await backOnline(Math.min(1_000 * 2 ** tries, 15_000), ctrl.signal)) ? 0 : tries + 1;
+      }
+      // The person left chat, or sent another message, whose turn this one must not wipe.
+      if (ctrl.signal.aborted) return controllers[threadId] === ctrl ? clear(threadId) : undefined;
+    }
+  } finally {
+    if (controllers[threadId] === ctrl) delete controllers[threadId];
+  }
+  const live = turns[threadId];
+  if (!live) return;
+  const running = runningReply(thread);
+  const stored = ownMessage(thread.messages, live);
+  if (!stored && !(refused && running)) return fail(refused ?? NOT_ARRIVED);
+  if (stored?.role === 'user' && !running && thread.messages.at(-1) === stored)
+    return patch(threadId, (t) => ({ ...t, streaming: false, lost: undefined, stopping: undefined, cutFrom: stored.id, unanswered: stored.id, failed: { message: NOT_WRITTEN, input: { ...input, edit: stored.id } } }));
+  clear(threadId);
+  if (!running) return void qc.invalidateQueries({ queryKey: ['chat'], predicate: (q) => !q.queryKey.includes(threadId) });
+  const joined = rejoin(qc, threadId, running);
+  if (stored) {
+    // Stop was pressed before the page knew which run to stop.
+    if (live.stopping) stopReply(threadId);
+    return joined;
+  }
+  // Another message's reply, sent from another tab: it is shown, and this message is kept until it can be sent.
+  toast.error(refused!, { description: 'You can send your message again when it ends.', position: 'top-center' });
+  await joined;
+  if (turns[threadId]) return;
+  turns = { ...turns, [threadId]: { ...live, streaming: false, stopping: undefined, failed: { message: NOT_TAKEN, input } } };
+  emit();
 }
 
 /** The reply streaming into a thread, if any. */
@@ -303,6 +377,14 @@ async function rejoin(qc: QueryClient, threadId: string, running: ChatMessage) {
       }
       if (ctrl.signal.aborted) return mine() ? clear(threadId) : undefined;
       if (ended) break;
+      if (dropped && !navigator.onLine) {
+        // Offline is not a failed try: the page waits for the connection as long as that takes.
+        show({ lost: true });
+        await backOnline(15_000, ctrl.signal);
+        if (ctrl.signal.aborted) return mine() ? clear(threadId) : undefined;
+        show({ lost: !navigator.onLine || undefined });
+        continue;
+      }
       if (dropped) {
         if (tries >= REJOIN_TRIES) {
           // Nobody typed anything here, so there is nothing to send or run again: the text so far stays, with why.
@@ -347,11 +429,36 @@ async function rejoin(qc: QueryClient, threadId: string, running: ChatMessage) {
   if (!controllers[threadId]) clear(threadId);
 }
 
+/**
+ * A reply whose process died reads as ended until a run takes it over, which the service does within about half a
+ * minute, so a conversation that ends in a question without a reply or in a cut-off one is read again for that long.
+ */
+const RECOVERY_READ_MS = 5_000;
+const RECOVERY_READS = 8;
+
 /** Follows the reply still being written in a thread this page did not send it from: opened or reloaded mid-reply. */
 export function useRejoinReply(threadId: string | undefined) {
   const qc = useQueryClient();
-  const running = runningReply(useChatThread(threadId).data);
+  const thread = useChatThread(threadId).data;
+  const running = runningReply(thread);
   const live = useLiveTurn(threadId);
+  const last = thread?.messages?.at(-1);
+  const cutOff = !!last && !running && !live?.streaming && (last.role === 'user' || !!last.stopped);
+  React.useEffect(() => {
+    if (!threadId || !cutOff) return;
+    let reads = 0;
+    const timer = setInterval(() => {
+      reads += 1;
+      if (reads >= RECOVERY_READS) clearInterval(timer);
+      void qc.invalidateQueries({ queryKey: teamKey(ck.thread(threadId)) });
+    }, RECOVERY_READ_MS);
+    return () => clearInterval(timer);
+  }, [qc, threadId, cutOff, last?.id]);
+  // The reply was recovered: it is shown, and its question is no longer offered to send again.
+  const recovered = !!live?.unanswered && !!last && last.id !== live.unanswered;
+  React.useEffect(() => {
+    if (threadId && recovered) clear(threadId);
+  }, [threadId, recovered]);
   React.useEffect(() => {
     if (threadId && running && !live) void rejoin(qc, threadId, running);
   }, [qc, threadId, running, live]);

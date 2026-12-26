@@ -21,6 +21,7 @@ import type { RetrievalTrace } from '@/lib/types/knowledge-retrieval';
 
 export function phaseLabel(t: LiveTurn, kbNames: string[]) {
   if (t.assistant.content) return undefined;
+  if (t.lost) return 'The connection is lost. Waiting for it to come back…';
   if (t.stopping) return 'Stopping…';
   if (t.phase === 'retrieving') return `Searching ${kbNames.length ? kbNames.join(', ') : 'knowledge'}…`;
   if (t.phase === 'calling_tool') return 'Calling tools…';
@@ -32,6 +33,7 @@ export function phaseLabel(t: LiveTurn, kbNames: string[]) {
 /** Beside Stop while a reply runs: "Replying" ("Still working" on a reply the page joined), and on a plan which step it is on. */
 export function runningLine(t: LiveTurn | undefined) {
   if (!t?.streaming) return undefined;
+  if (t.lost) return 'Connection lost';
   if (t.stopping) return 'Stopping…';
   const steps = t.assistant.turn?.plan?.steps;
   const doing = t.rejoined ? 'Still working' : 'Replying';

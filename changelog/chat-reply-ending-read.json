@@ -1,1 +1,1 @@
-{"date": "2026-12-26", "title": "A chat opened as it changes shows every message", "description": "Opening a chat in the instant a reply ends or a message is edited no longer hides messages.", "tag": "fix"}
+{"date": "2026-12-26", "title": "A cut-off chat reply no longer reads as running", "description": "When a service stops mid-reply, the chat shows that reply as ended and takes your next message.", "tag": "fix"}

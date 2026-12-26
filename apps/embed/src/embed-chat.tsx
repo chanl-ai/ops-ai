@@ -129,7 +129,7 @@ export function EmbedChat({ agentName, suggestions, person, error, canSignIn, th
             key={m.id}
             message={m}
             streaming={isLive && streaming && !!m.content}
-            phaseLabel={isLive && streaming && !m.content ? 'Thinking…' : undefined}
+            phaseLabel={isLive && streaming && !m.content ? (live.lost ? 'The connection is lost. Waiting for it to come back…' : 'Thinking…') : undefined}
             readOnly={isLive}
             cardsReadOnly
             onOpenDocument={() => undefined}

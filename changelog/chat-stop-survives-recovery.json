@@ -1,1 +1,1 @@
-{"date": "2026-12-26", "title": "Stop holds for a reply that is being recovered", "description": "Stop says when it could not stop a reply, and holds for a reply the service picks up again after an outage.", "tag": "fix"}
+{"date": "2026-12-26", "title": "Stop works on a reply after a reload", "description": "A reply still running after a reload can be stopped before its next step. Stop says when it did not get through.", "tag": "improved"}
