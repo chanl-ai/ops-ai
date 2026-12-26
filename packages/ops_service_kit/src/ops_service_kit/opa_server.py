@@ -21,7 +21,7 @@ import signal
 import socket
 import subprocess
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -56,17 +56,23 @@ def start() -> tuple[str, str]:
     try:
         bound = subprocess.run(["docker", "port", cid, "8181/tcp"], capture_output=True, text=True, check=True).stdout
         url = f"http://127.0.0.1:{bound.splitlines()[0].rsplit(':', 1)[1]}"
-        for _ in range(100):
-            try:
-                if httpx.get(f"{url}/health", timeout=1).status_code == 200:
-                    return cid, url
-            except httpx.HTTPError:
-                pass
-            time.sleep(0.1)
+        if _healthy(url, within_s=10):
+            return cid, url
         raise RuntimeError(f"OPA container {cid[:12]} did not become healthy")
     except BaseException:
         stop(cid)
         raise
+
+
+def _healthy(url: str, *, within_s: float, running: Callable[[], bool] = lambda: True) -> bool:
+    """Whether OPA answers its health check within the time, while it runs."""
+    until = time.monotonic() + within_s
+    while running() and time.monotonic() < until:
+        with contextlib.suppress(httpx.HTTPError):
+            if httpx.get(f"{url}/health", timeout=1).status_code == 200:
+                return True
+        time.sleep(0.1)
+    return False
 
 
 # What `start` returns in place of a container id for an OPA process of its own.
@@ -94,15 +100,9 @@ def _own_process(program: str) -> tuple[str, str]:
         start_new_session=True,
     )
     handle = f"{PROCESS}{process.pid}"
-    # As long as it runs, and not a fixed 10 s: on a loaded machine a start takes longer.
-    until = time.monotonic() + 90
-    while process.poll() is None and time.monotonic() < until:
-        try:
-            if httpx.get(f"{url}/health", timeout=1).status_code == 200:
-                return handle, url
-        except httpx.HTTPError:
-            pass
-        time.sleep(0.1)
+    # Longer than for a container: every worker of a run starts its own at once, and only one that ended is given up on.
+    if _healthy(url, within_s=90, running=lambda: process.poll() is None):
+        return handle, url
     stop(handle)
     raise RuntimeError(f"OPA process {process.pid} did not become healthy on {url}")
 
