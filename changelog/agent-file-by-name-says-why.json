@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "A file asked for by name says why", "description": "When an agent cannot open a file asked for by name, the reply now gives the possible reasons and asks for the file's id.", "tag": "fix"}

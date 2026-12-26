@@ -41,6 +41,16 @@ WAIT_S = FILE_TOOL_TIMEOUT_MS / 1000 - 5
 POLL_S = 1.0
 # Files a name search offers when it matches several.
 MATCHES = 10
+# What an agent is told when the files service refuses: fixed sentences, never the refusal's own text.
+FILES_NOT_REACHED = "The team's files cannot be reached right now. Try again in a moment."
+FILES_NOT_SEARCHED = "The team's files cannot be searched right now. Try again in a moment."
+# What a person who names a file is told when none they may open is among the newest matches, in one sentence that
+# holds whatever the cause: no such name, a knowledge file they may not read, or a file older than the matches read.
+NO_FILE_TO_OPEN = (
+    "No file named {name} that the person asking may open is among the newest files of that name, because none has "
+    "that name, or it belongs to a knowledge base and the person asking may not read knowledge, or it is an older "
+    "file, so give the file's id."
+)
 
 
 def _reason(answer: Json, otherwise: str) -> str:
@@ -109,7 +119,7 @@ class FileTools:
             pass
         except FilesRefused as e:
             if e.status not in (400, 404, 422):
-                return ToolOutcome(False, {"error": f"Files cannot be reached: {e.message}"})
+                return ToolOutcome(False, {"error": FILES_NOT_REACHED})
         else:
             if _may_read(person, found, team):
                 return found
@@ -122,11 +132,15 @@ class FileTools:
             )
         try:
             matches = await self.files.find(tenant, team, ref, limit=MATCHES)
+            # More files of that name may exist than are listed: the search read as many as it may, or a person is
+            # behind the call, whose reply must not differ by the files held back from them.
+            stopped = person is not None or len(matches) >= MATCHES
             if person is not None:
                 details = await self._details(tenant, team, matches)
                 matches = [f for f in details if f is not None and _may_read(person, f, team)]
-        except FilesRefused as e:
-            return ToolOutcome(False, {"error": f"Files cannot be searched: {e.message}"})
+        except FilesRefused:
+            # One fixed sentence: the refusal's own text is the files service's, not something to tell an agent.
+            return ToolOutcome(False, {"error": FILES_NOT_SEARCHED})
         exact = [f for f in matches if f.name.lower() == ref.lower()]
         picks = exact or matches
         if len(picks) == 1:
@@ -134,19 +148,16 @@ class FileTools:
         if not picks:
             if person is None:
                 return ToolOutcome(False, {"error": f"The team has no file named {ref}."})
-            # One wording whether nothing matched or every match was held back, so it is no hint; only the newest
-            # matches are looked at, so it does not say there is none.
-            return ToolOutcome(
-                False,
-                {
-                    "error": f"No file named {ref} that the person asking may read is among the newest matches. "
-                    "Give its id."
-                },
-            )
+            # One answer, whole, whether nothing matched, every match was held back, or a file they may open is
+            # older than the matches read, so it is no hint that a file of that name exists; it names the reasons
+            # that may apply, and only the name as it was typed.
+            return ToolOutcome(False, {"error": NO_FILE_TO_OPEN.format(name=ref)})
         listed = [{"fileId": f.id, "name": f.name, "type": f.mime} for f in picks]
-        return ToolOutcome(
-            False, {"error": f"Several of the team's files match {ref}; name one by its id.", "files": listed}
-        )
+        error = f"Several of the team's files match {ref}; name one by its id."
+        if stopped:
+            # The list is not every file of that name.
+            return ToolOutcome(False, {"error": error, "files": listed, "more": True})
+        return ToolOutcome(False, {"error": error, "files": listed})
 
     async def _details(self, tenant: str, team: str, files: list[FileInfo]) -> list[FileInfo | None]:
         """Each file with what uses it, read together; the first failure is raised as itself, not as a group."""
