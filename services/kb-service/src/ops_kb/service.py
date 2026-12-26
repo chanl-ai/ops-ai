@@ -1983,20 +1983,33 @@ class KnowledgeService:
         return {"outcome": "queued", "item": item, "run": run}
 
     async def save_addresses(self, who: Who, source_id: str) -> None:
-        """Sets the web addresses sent with writes on their documents. One whose document is not there yet (not read,
-        the run cancelled) stays on the source for the run that reads it."""
+        """Sets the web addresses sent with writes on their documents. One whose document is not there yet, or answers
+        from an earlier file than the one the address came with (not read, the run cancelled, the change held for
+        review), stays on the source for what brings that file in: a sync, a late reading or an approval."""
         s = await self._source_row(who, source_id)
         waiting = json_object(dict(s.config or {}).get("addresses") or {})
         if not waiting:
             return
+        newest = newest_files(s)
         done: dict[str, str] = {}
         for item in await self.store.items(who.tenant_id, source_ids=[source_id]):
             if url := waiting.get(item.path):
+                if item.chunk_count and item.answering_file_id != newest.get(item.path):
+                    continue
                 if item.url != url:
                     await self.store.update_item(who.tenant_id, item.id, {"url": str(url)})
                 done[item.path] = str(url)
         if done:
             await self.store.change_addresses(who.tenant_id, source_id, done=done)
+
+    async def _drop_address(self, who: Who, rejected: ChangeRow) -> None:
+        """Lets go of the web address that waited for a change now rejected; one sent since with another file stays."""
+        item = HELD_VERSION.validate_python(_from_json_safe(detail_of(rejected)["held"]))["item"]
+        s = await self._source_row(who, str(rejected.source_id))
+        name = item["path"]
+        url = json_object(dict(s.config or {}).get("addresses") or {}).get(name)
+        if url and newest_files(s).get(name) == item["file_id"]:
+            await self.store.change_addresses(who.tenant_id, s.id, done={name: str(url)})
 
     async def hosts_waiting(self, who: Who, s: SourceRow) -> None:
         """409 `host_waiting` naming the first host the source still waits on, read again from tools-service as this
@@ -2651,6 +2664,8 @@ class KnowledgeService:
                 else:
                     values["status"] = "rejected"
                 await self._decide(who, change_id, values)
+                if decision != "approve":
+                    await self._drop_address(who, d)
                 continue
             if decision == "edit":
                 detail: dict[str, JsonValue] = {**detail_of(d), **(edit or {})}
@@ -3051,6 +3066,7 @@ class KnowledgeService:
             if done.status != "reading" and not (item.status == "indexed" and done.unchanged):
                 settled += 1
                 if done.status == "indexed":
+                    await self.save_addresses(who, str(source.id))
                     await self.settle_run(who, source, "success", activate=True)
                     _, by_source = await self._joined(who.tenant_id)
                     await self.store.refreshed(who.tenant_id, by_source.get(str(source.id), []))
@@ -3381,6 +3397,7 @@ class KnowledgeService:
         except ServiceUnavailable:
             # The approval stands. The earlier drawing stays held until the document is next split again.
             logger.warning("kb_approval_picture_failed", source=s.id, item=now.id)
+        await self.save_addresses(who, str(s.id))
         return True
 
     async def _rendition_of(self, who: Who, s: SourceRow, file_id: str) -> str | None:
@@ -5423,6 +5440,12 @@ def kind_of(s: SourceRow) -> str:
     if s.type == "tool" and dict(s.config or {}).get("site"):
         return "web"
     return str(s.type)
+
+
+def newest_files(s: SourceRow) -> dict[str, str]:
+    """The id of the newest file the source holds under each name."""
+    names: dict[str, str] = s.file_names or {}
+    return {names[f]: f for f in s.file_ids if f in names}
 
 
 def repeats_of(s: SourceRow) -> list[str]:
