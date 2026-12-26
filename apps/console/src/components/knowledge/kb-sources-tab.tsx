@@ -21,7 +21,7 @@ import { StopRowClick } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { kk, useDetachSource, useSource, useSyncSource } from '@/hooks/knowledge-queries';
+import { kk, useDetachSource, useSource, useSyncAsked, useSyncSource } from '@/hooks/knowledge-queries';
 import { facetFilterFn } from '@/hooks/use-list-params';
 import { useSticky } from '@/hooks/use-sticky';
 import { count, relativeTime } from '@/lib/format';
@@ -52,6 +52,28 @@ function runProgress(run: SyncRun) {
 
 /** The words the source's Runs give a run nothing is working on: queued, or due another try. */
 const notWorking = (run: SyncRun) => retryLine(run) ?? waitingWords(run) ?? (run.status === 'queued' ? RUN_LABEL.queued : undefined);
+
+/**
+ * When the source last synced, or that it is syncing now. A sync asked for here shows from the click, since a short one
+ * has ended before its run is first read.
+ */
+function LastSync({ source, run }: { source: KbSourceView; run: SyncRun | null }) {
+  const asked = useSyncAsked(source.sourceId);
+  const waits = run && notWorking(run);
+  if (waits)
+    return (
+      <div data-testid="kb-source-syncing">
+        <TextCell className="text-muted-foreground">{waits}</TextCell>
+      </div>
+    );
+  if (run || asked)
+    return (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-primary" data-testid="kb-source-syncing">
+        <Loader2 className="size-3.5 animate-spin" /> {run ? runProgress(run) : 'Syncing'}
+      </span>
+    );
+  return <span className="whitespace-nowrap text-muted-foreground">{relativeTime(source.source.lastSyncAt)}</span>;
+}
 
 /**
  * The run this tab started, with its progress, read from the source's own detail while it runs; the base is refetched
@@ -133,18 +155,7 @@ export function KbSourcesTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canBui
       {
         id: 'sync',
         header: 'Last sync',
-        cell: ({ row }) =>
-          watched.run && watched.sourceId === row.original.sourceId && notWorking(watched.run) ? (
-            <div data-testid="kb-source-syncing">
-              <TextCell className="text-muted-foreground">{notWorking(watched.run)!}</TextCell>
-            </div>
-          ) : watched.run && watched.sourceId === row.original.sourceId ? (
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-primary" data-testid="kb-source-syncing">
-              <Loader2 className="size-3.5 animate-spin" /> {runProgress(watched.run)}
-            </span>
-          ) : (
-            <span className="whitespace-nowrap text-muted-foreground">{relativeTime(row.original.source.lastSyncAt)}</span>
-          ),
+        cell: ({ row }) => <LastSync source={row.original} run={watched.sourceId === row.original.sourceId ? watched.run : null} />,
       },
       {
         id: 'health',
