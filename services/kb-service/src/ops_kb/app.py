@@ -875,7 +875,7 @@ def create_kb_app(
 
     @items.post("/{item_id}/flags", name="flag", response_model=Envelope[ItemFlag])
     async def flag_item(item_id: str, body: FlagIn, who: Person) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """Says the document is wrong or asks for a check; the owner is told and the document stays in answers."""
+        """Says the document is wrong or asks for a check; its owner sees it listed and it stays in answers."""
         return ok(await service.flag_item(who, item_id, kind=body.kind, note=body.note))
 
     unanswered = APIRouter(prefix="/v1/knowledge-unanswered", tags=["knowledge-bases"], responses=errors)

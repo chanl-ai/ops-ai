@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "See which knowledge bases an agent searched in a test",
+  "description": "A test names the bases the agent could search. Screens now say where flagged and overdue documents appear.",
+  "tag": "fix"
+}

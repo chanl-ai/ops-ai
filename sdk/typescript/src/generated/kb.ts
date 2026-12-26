@@ -135,7 +135,7 @@ export interface paths {
         put?: never;
         /**
          * Flag
-         * @description Says the document is wrong or asks for a check; the owner is told and the document stays in answers.
+         * @description Says the document is wrong or asks for a check; its owner sees it listed and it stays in answers.
          */
         post: operations["items_flag"];
         delete?: never;

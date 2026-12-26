@@ -403,7 +403,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
             <SwitchField control={control} name="sync.keepUnansweredQuestions" id="set-keep-unanswered" label="Keep unanswered questions" description={v.sync.keepUnansweredQuestions ? 'On: questions this base could not answer are listed in Changes, with personal data removed.' : 'Off: questions this base could not answer are not kept.'} />
             <div className="flex flex-col gap-1 text-xs text-muted-foreground">
               <p>Documents past their review date are still used, and marked stale.</p>
-              <p>Verified documents rank higher, and owners are told about flags and review dates.</p>
+              <p>Verified documents rank higher. Flagged documents and those past their review date show in their owner’s Needs my check view.</p>
             </div>
           </div>
         </SettingsSection>

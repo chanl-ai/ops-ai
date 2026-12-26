@@ -109,7 +109,7 @@ function FlagDialog({ item, open, onOpenChange }: { item: ItemWithDetail; open: 
       onOpenChange={(o) => !flag.isPending && onOpenChange(o)}
       size="sm"
       title="Flag this document"
-      description="The owner is told."
+      description="The document shows in the owner’s Needs my check view."
       footer={
         <div className="flex w-full justify-end gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={flag.isPending}>

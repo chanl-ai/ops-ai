@@ -336,7 +336,7 @@ function TestPanel({ kb, initial = '', canSave, narrowing }: { kb: KnowledgeBase
         <CollapsibleContent className="mt-3 flex flex-col gap-4 rounded-md border p-3">
           <FloorFields form={form} saved={saved} />
           <div className="flex flex-col gap-3">
-            <p className="text-xs text-muted-foreground">Narrowing only reduces the search to part of what you may read. It is for this test and is never saved with the settings.{agent ? ' The agent’s answer searches everything the agent may read.' : ''}</p>
+            <p className="text-xs text-muted-foreground">Narrowing only reduces the search to part of what you may read. It is for this test and is never saved with the settings.{agent ? ' The agent’s answer is not narrowed.' : ''}</p>
             <div className="grid gap-3 sm:grid-cols-2">
             <FormField id="pg-collection" label="Collection">
               <Select value={options.collection ?? ALL} onValueChange={(v) => form.setValue('collection', v === ALL ? null : v)}>
@@ -476,6 +476,7 @@ function TestPanel({ kb, initial = '', canSave, narrowing }: { kb: KnowledgeBase
                 {shown.answer && (
                   <p role="status" className="text-xs text-muted-foreground" data-testid="pg-agent-summary">
                     {plural(shown.answer.citations.length, 'citation')} · {ms(shown.answer.tookMs)}
+                    {shown.answer.knowledgeBases?.length ? ` · could search ${shown.answer.knowledgeBases.map((k) => k.name).join(', ')}` : ''}. This test’s search options do not apply to the agent.
                   </p>
                 )}
               </TabsContent>
