@@ -5631,8 +5631,20 @@ def found_out(found: Found) -> SearchOut:
             "cost": {"embeddingTokens": found.embedding_tokens},
             **({"rewrite": found.rewrite} if found.rewrite is not None else {}),
             **({"rerank": found.rerank} if found.rerank is not None else {}),
+            **({"averageRelevance": average} if (average := average_relevance(found.passages)) is not None else {}),
         }
     )
+
+
+def average_relevance(passages: Sequence[Passage]) -> float | None:
+    """The mean match strength of `passages`, from 0 to 1, or None when none carries a score to read as a share: a
+    rerank score of 10 as a share, else the better of the lane scores. The fused score only orders passages."""
+    shares = [
+        min(max(p.reranked / 10, 0.0), 1.0) if p.reranked is not None else min(max(p.lanes.values()), 1.0)
+        for p in passages
+        if p.reranked is not None or p.lanes
+    ]
+    return round(sum(shares) / len(shares), 4) if shares else None
 
 
 def checked_retrieval(r: Json) -> Json:
@@ -6204,6 +6216,7 @@ class FoundParts(TypedDict, total=False):
     cost: Json
     rewrite: Json | None
     rerank: Json | None
+    averageRelevance: float
     noAnswer: bool
     # Why no answer was written for a base that asks for one (query_steps' reasons): the passages come back instead.
     answerSkipped: str

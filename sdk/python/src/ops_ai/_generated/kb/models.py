@@ -1386,6 +1386,7 @@ class ListResultSyncRun(TypedDict, closed=True):
 class PlaygroundAnswer(TypedDict, closed=True):
     answer: str
     answerSkipped: NotRequired[str | None]
+    averageRelevance: NotRequired[float | None]
     chunks: list[PlaygroundChunk]
     citations: list[PlaygroundCitation]
     cost: SearchCost
@@ -1416,6 +1417,7 @@ class QueryIn(TypedDict, closed=True):
 
 class SearchOut(TypedDict, closed=True):
     answers: NotRequired[dict[str, AnswerSettings]]
+    averageRelevance: NotRequired[float | None]
     cost: SearchCost
     lanes: Lanes
     passages: list[PassageOut]

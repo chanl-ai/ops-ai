@@ -17,7 +17,7 @@ import { skipReason, stepReason } from './skip-reason';
 export { stepReason };
 
 const laneWord = (l: string) => LANE_LABEL[l] ?? l;
-const MATCHED: Record<string, string> = { self: 'Passage text', question: 'Question', faq: 'FAQ pair', child: 'Part of the passage' };
+const MATCHED: Record<string, string> = { self: 'Chunk text', question: 'Question', faq: 'FAQ pair', child: 'Part of the chunk' };
 
 const lane = (n: number | undefined) => <span className="tabular-nums">{laneScore(n)}</span>;
 
@@ -40,7 +40,7 @@ const decided = (reranked: boolean): ColumnDef<SearchPassage> => ({
 const COLUMNS: ColumnDef<SearchPassage>[] = [
   {
     id: 'piece',
-    header: 'Passage',
+    header: 'Chunk',
     cell: ({ row }) => (
       <div className="max-w-sm min-w-56 whitespace-normal">
         <div className="font-medium">{row.original.section || row.original.title}</div>
@@ -114,7 +114,7 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
           <div className="flex flex-wrap items-center gap-1.5 text-sm" data-testid="search-rerank">
             {rerank.ran ? (
               <Badge variant="secondary" className="font-normal">
-                A model re-ordered {count(rerank.scored)} passages ({rerank.model})
+                A model re-ordered {count(rerank.scored)} chunks ({rerank.model})
               </Badge>
             ) : (
               <Badge variant="outline" className="border-warning/40 bg-warning/10 font-normal text-warning-text">
@@ -140,10 +140,10 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
         <Alert>
           <MinusCircle className="size-4" />
           <AlertTitle>Nothing matched closely enough</AlertTitle>
-          <AlertDescription>No passage in this knowledge base was close enough to the question. An agent says its no-answer message. To find more, add documents that cover the question, or let weaker matches through in Settings.</AlertDescription>
+          <AlertDescription>No chunk in this knowledge base was close enough to the question. An agent says its no-answer message. To find more, add documents that cover the question, or let weaker matches through in Settings.</AlertDescription>
         </Alert>
       ) : (
-        <DataTableWithViews columns={columns} initialColumnVisibility={DECIDED_SHOWN} data={passages} getRowId={(p) => `${p.itemId}-${p.section}-${p.score}`} hideViewSwitcher hidePaginationOnOnePage rowNoun="passage" />
+        <DataTableWithViews columns={columns} initialColumnVisibility={DECIDED_SHOWN} data={passages} getRowId={(p) => `${p.itemId}-${p.section}-${p.score}`} hideViewSwitcher hidePaginationOnOnePage rowNoun="chunk" />
       )}
     </div>
   );

@@ -6750,6 +6750,17 @@
             ],
             "title": "Answerskipped"
           },
+          "averageRelevance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Averagerelevance"
+          },
           "chunks": {
             "items": {
               "$ref": "#/components/schemas/PlaygroundChunk"
@@ -8200,6 +8211,17 @@
             },
             "title": "Answers",
             "type": "object"
+          },
+          "averageRelevance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Averagerelevance"
           },
           "cost": {
             "$ref": "#/components/schemas/SearchCost"

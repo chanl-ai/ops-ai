@@ -3439,6 +3439,8 @@ export interface components {
             answer: string;
             /** Answerskipped */
             answerSkipped?: string | null;
+            /** Averagerelevance */
+            averageRelevance?: number | null;
             /** Chunks */
             chunks: components["schemas"]["PlaygroundChunk"][];
             /** Citations */
@@ -3942,6 +3944,8 @@ export interface components {
             answers?: {
                 [key: string]: components["schemas"]["AnswerSettings"];
             };
+            /** Averagerelevance */
+            averageRelevance?: number | null;
             cost: components["schemas"]["SearchCost"];
             lanes: components["schemas"]["Lanes"];
             /** Passages */

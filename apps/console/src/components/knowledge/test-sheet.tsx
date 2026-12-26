@@ -190,7 +190,7 @@ function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; ini
         <>
           <Working>Searching {kb.name}…</Working>
           <Section title={TRACE_WORDS.passagesHeading} flush>
-            <div className="flex flex-col divide-y" aria-busy="true" aria-label="Loading passages">
+            <div className="flex flex-col divide-y" aria-busy="true" aria-label="Loading chunks">
               {Array.from({ length: SKELETON_ROWS }, (_, i) => (
                 <div key={i} className="flex items-center gap-3 p-3">
                   <Skeleton className="size-6 rounded-full" />
@@ -597,7 +597,7 @@ function Quote({ text, source }: { text: string; source: string }) {
       </span>
       {long && (
         <button type="button" className="text-xs underline underline-offset-4" aria-expanded={open} data-testid="pg-quote-toggle" onClick={() => setOpen(!open)}>
-          {open ? 'Show less' : 'Show the whole passage'}
+          {open ? 'Show less' : 'Show the whole chunk'}
         </button>
       )}
     </span>
@@ -675,6 +675,13 @@ function PiecesUsed({ result, sent, tookMs }: { result: PlaygroundAnswer; sent: 
     <Section
       title={pieces.length ? `${plural(pieces.length, 'chunk')} found` : TRACE_WORDS.passagesHeading}
       description={pieces.length ? `Best first · ${ms(tookMs)}` : undefined}
+      actions={
+        pieces.length && typeof result.averageRelevance === 'number' ? (
+          <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            Average <Relevance share={result.averageRelevance} testId="pg-average" />
+          </span>
+        ) : undefined
+      }
       flush
     >
       {pieces.length === 0 ? (

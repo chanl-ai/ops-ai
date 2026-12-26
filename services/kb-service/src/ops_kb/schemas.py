@@ -1068,6 +1068,8 @@ class SearchOut(Out):
     cost: SearchCost
     rewrite: RewriteOut | None = None
     rerank: RerankOut | None = None
+    # The mean match strength of the passages, from 0 to 1: a rerank score of 10 as a share, else the better lane score.
+    average_relevance: float | None = None
     # Each searched base's answer settings by id, which the agents kernel applies to the answer it writes from them:
     # an uncited answer withheld and replaced by the base's no-answer message.
     answers: dict[str, AnswerSettings] = Field(default_factory=dict[str, AnswerSettings])
@@ -1121,6 +1123,7 @@ class PlaygroundAnswer(Out):
     cost: SearchCost
     rewrite: RewriteOut | None = None
     rerank: RerankOut | None = None
+    average_relevance: float | None = None
     retrieval_ms: int
     synthesis_ms: int
     shape: str
