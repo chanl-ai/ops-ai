@@ -11,15 +11,29 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "box-stack.sh"
 
-# Only the fakes in the test's bin dir and the system tools: a psql, make or pg_isready installed on the machine
-# that runs the tests must never answer for the box's.
+# The system tools a run needs. On a box /usr/bin also holds the real psql and pg_isready: box_path puts fakes first.
 SYSTEM_PATH = "/usr/bin:/bin"
+# What reaches the machine's own database and services; no run here may start the real one.
+REAL_TOOLS = ("psql", "pg_isready", "sprite-env")
 
 SERVICES = "  platform  8100  ok (200)\n  console  3016  ok (200)\n"
 UP = SERVICES + "  worker   -      -   running   pid 41\n"
 LOOPS_ERROR = UP + "  agents   outbox_relay       error          4 s ago (first tick met a migrating database)\n"
 DOWN = "  platform  8100  refused\n  console  3016  ok (200)\n  worker   -      -   running   pid 41\n"
 WORKER_DOWN = SERVICES + "  worker   -      -   DOWN   -\n"
+
+
+def box_path(home: Path) -> str:
+    """The PATH of every run in this file, on a box whose home is `home`: the fakes the test wrote to its box/bin, one
+    that prints its name and fails for each of REAL_TOOLS it wrote none for, then the system tools. The fakes are in
+    that folder because box-stack.sh puts it, and then PostgreSQL's own, in front of the PATH it is given."""
+    bin_dir = home / "box" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    for tool in REAL_TOOLS:
+        if not (bin_dir / tool).exists():
+            (bin_dir / tool).write_text(f'#!/bin/sh\necho "{tool}: this test gave no fake for it" >&2\nexit 1\n')
+            (bin_dir / tool).chmod(0o755)
+    return f"{bin_dir}{os.pathsep}{SYSTEM_PATH}"
 
 
 def stack(
@@ -30,8 +44,8 @@ def stack(
     the stack with the rows in `after_up` and exits with `up_rc`. With `side` ("down" or "up") the box also has
     sprite-env and its side services, postgres and opa: `up` then refuses PostgreSQL, as on the box, while postgres
     is stopped."""
-    bin_dir, calls, state = tmp_path / "bin", tmp_path / "calls", tmp_path / "state"
-    for d in (bin_dir, tmp_path / "ops-ai", tmp_path / "box"):
+    bin_dir, calls, state = tmp_path / "box" / "bin", tmp_path / "calls", tmp_path / "state"
+    for d in (bin_dir, tmp_path / "ops-ai"):
         d.mkdir(parents=True, exist_ok=True)
     state.write_text(before)
     (tmp_path / "after-up").write_text(after_up)
@@ -72,14 +86,36 @@ def stack(
         for exe in ("sprite-env", "pg_isready"):
             (bin_dir / exe).chmod(0o755)
     (bin_dir / "psql").write_text("#!/bin/sh\nexit 2\n")  # `ensure` asks the database about fsync; no connection here
-    for exe in ("make", "psql"):
+    fakes = ["make", "psql"]
+    if mode == "dev":  # the dev console's second proxy is a service, and its first answer the proof it serves
+        fakes += ["sprite-env", "curl"]
+        for exe in fakes[2:]:
+            (bin_dir / exe).write_text("#!/bin/sh\nexit 0\n")
+    for exe in fakes:
         (bin_dir / exe).chmod(0o755)
-    env = {**os.environ, "HOME": str(tmp_path), "PATH": f"{bin_dir}{os.pathsep}{SYSTEM_PATH}"}
+    env = {**os.environ, "HOME": str(tmp_path), "PATH": box_path(tmp_path)}
     env["BOX_STACK_SETTLE"] = "0"
     with SCRIPT.open() as script:
         out = subprocess.run(["bash", "-s", mode], stdin=script, env=env, capture_output=True, text=True, check=False)
     made = calls.read_text().split() if calls.exists() else []
     return out.returncode, out.stdout + out.stderr, made
+
+
+def test_a_run_finds_no_real_database_or_service_tool_and_one_not_asked_for_fails_by_name(tmp_path: Path) -> None:
+    """On a box a run that finds the real psql switches off the disk syncs of that box's own database. Asked from the
+    make box-stack.sh calls, so with the folders the script itself puts in front."""
+    bin_dir, seen = tmp_path / "box" / "bin", tmp_path / "seen"
+    env = {**os.environ, "HOME": str(tmp_path), "PATH": box_path(tmp_path), "BOX_STACK_SETTLE": "0"}
+    (tmp_path / "ops-ai").mkdir()
+    (bin_dir / "make").write_text(
+        f'#!/bin/sh\nexec >"{seen}" 2>&1\n'
+        f'for t in {" ".join(REAL_TOOLS)}; do command -v $t; $t; echo "exit $?"; done\nexit 1\n'
+    )
+    (bin_dir / "make").chmod(0o755)
+    with SCRIPT.open() as script:
+        subprocess.run(["bash", "-s", "start"], stdin=script, env=env, capture_output=True, check=False)
+    wanted = [line for t in REAL_TOOLS for line in (f"{bin_dir}/{t}", f"{t}: this test gave no fake for it", "exit 1")]
+    assert seen.read_text().splitlines() == wanted
 
 
 def test_a_stack_that_answers_is_left_running(tmp_path: Path) -> None:
@@ -121,8 +157,8 @@ def test_setup_starts_the_stack_through_box_stack_up(tmp_path: Path) -> None:
     body = setup[setup.index("# ---- the stack") : setup.index('step "demo data"')]
     repo, calls = tmp_path / "repo", tmp_path / "calls"
     (repo / "apps" / "console" / ".next").mkdir(parents=True)
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
+    bin_dir = tmp_path / "box" / "bin"
+    bin_dir.mkdir(parents=True)
     for exe in ("make", "sed"):  # sed: the box has GNU sed, whose -i differs from the BSD one on a Mac
         (bin_dir / exe).write_text("#!/bin/sh\nexit 0\n")
         (bin_dir / exe).chmod(0o755)
@@ -133,7 +169,7 @@ def test_setup_starts_the_stack_through_box_stack_up(tmp_path: Path) -> None:
         f'box_stack_up() {{ echo "$*" >> "{calls}"; return "${{STACK_RC:-0}}"; }}\n'
         f'REPO="{repo}"; BOX="{tmp_path}"; SERVICES_CHANGED=0; OPS_PUBLIC_ORIGIN=https://b.example\n'
     )
-    env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+    env = {**os.environ, "PATH": box_path(tmp_path)}
     ok = subprocess.run(["bash", "-c", head + body], env=env, capture_output=True, text=True, check=False)
     assert ok.returncode == 0 and "step done" in ok.stdout, ok.stdout + ok.stderr
     assert calls.read_text().split() == ["start"]
@@ -161,8 +197,8 @@ def test_side_services_stopped_with_the_stack_are_started_before_it(tmp_path: Pa
 def run_with_psql(tmp_path: Path, mode: str, fsync: str = "on", alter_rc: str = "0") -> tuple[int, list[str]]:
     """box-stack.sh against a fake psql and a make that logs each call and the OPS_HEALTH_BACKGROUND it sees. psql
     answers `show fsync` with `fsync` (empty: no connection) and exits `alter_rc` for any other statement."""
-    bin_dir, calls = tmp_path / "bin", tmp_path / "calls"
-    for d in (bin_dir, tmp_path / "ops-ai", tmp_path / "box"):
+    bin_dir, calls = tmp_path / "box" / "bin", tmp_path / "calls"
+    for d in (bin_dir, tmp_path / "ops-ai"):
         d.mkdir(parents=True)
     (bin_dir / "psql").write_text(
         '#!/bin/sh\nfor a in "$@"; do case "$a" in *" "*) echo "psql $a" >>"$CALLS" ;; esac; done\n'
@@ -173,7 +209,7 @@ def run_with_psql(tmp_path: Path, mode: str, fsync: str = "on", alter_rc: str = 
     )
     for exe in ("psql", "make"):
         (bin_dir / exe).chmod(0o755)
-    env = {**os.environ, "HOME": str(tmp_path), "PATH": f"{bin_dir}{os.pathsep}{SYSTEM_PATH}"}
+    env = {**os.environ, "HOME": str(tmp_path), "PATH": box_path(tmp_path)}
     env.update({"CALLS": str(calls), "FSYNC": fsync, "ALTER_RC": alter_rc, "BOX_STACK_SETTLE": "0"})
     with SCRIPT.open() as script:
         out = subprocess.run(["bash", "-s", mode], stdin=script, env=env, capture_output=True, text=True, check=False)
@@ -251,9 +287,9 @@ def run_stack_step(
     box-stack.sh's functions loaded as sprite-lane.sh sends them in front of box-setup.sh. `make` logs each call and
     the stack start logs `stack-up <mode>`. `flags` and `source` are OPS_FLAGS and OPS_RISK_SOURCE (None: not set at
     all). Returns the finished run and this run's calls in order. Its `sed` is the machine's real one: see gnu_sed."""
-    repo, calls, bin_dir = tmp_path / "repo", tmp_path / "calls", tmp_path / "bin"
+    repo, calls, bin_dir = tmp_path / "repo", tmp_path / "calls", tmp_path / "box" / "bin"
     (repo / "apps" / "console" / ".next").mkdir(parents=True, exist_ok=True)
-    bin_dir.mkdir(exist_ok=True)
+    bin_dir.mkdir(parents=True, exist_ok=True)
     calls.write_text("")
     (bin_dir / "make").write_text(f'#!/bin/sh\necho "make $*" >> "{calls}"\n')
     (bin_dir / "make").chmod(0o755)
@@ -269,7 +305,7 @@ def run_stack_step(
     )
     # The values go in through the environment, never into the script text, so a test that is wrong cannot run them.
     env = {k: v for k, v in os.environ.items() if k not in FLAG_INPUTS}
-    env["PATH"] = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+    env["PATH"] = box_path(tmp_path)
     if flags is not None:
         env["OPS_FLAGS"] = flags
     if source is not None:
@@ -336,8 +372,9 @@ def flags_box(
     fake box home that later calls reuse: its ~/ops-ai/.env, the stack's state (`stack-state`, up at first) and the
     make calls stay. `make down` takes the stack down, `make up` brings it up unless `up_fails`, and `make health`
     answers by the state. Returns the finished run and the make calls of this run."""
-    home, bin_dir, calls, state = tmp_path / "home", tmp_path / "bin", tmp_path / "calls", tmp_path / "stack-state"
-    for d in (home / "ops-ai", home / "box", bin_dir):
+    home, calls, state = tmp_path / "home", tmp_path / "calls", tmp_path / "stack-state"
+    bin_dir = home / "box" / "bin"
+    for d in (home / "ops-ai", bin_dir):
         d.mkdir(parents=True, exist_ok=True)
     if env_text is not None:
         (home / "ops-ai" / ".env").write_text(env_text)
@@ -364,7 +401,7 @@ def flags_box(
     (bin_dir / "make").chmod(0o755)
     gnu_sed(bin_dir)
     env = {k: v for k, v in os.environ.items() if k not in FLAG_INPUTS}
-    env.update(HOME=str(home), PATH=f"{bin_dir}{os.pathsep}{SYSTEM_PATH}", BOX_STACK_SETTLE="0", BOX_DEV_WAIT="1")
+    env.update(HOME=str(home), PATH=box_path(home), BOX_STACK_SETTLE="0", BOX_DEV_WAIT="1")
     env.update(OPS_FLAGS=flags, OPS_RISK_SOURCE=source)
     with SCRIPT.open() as script:
         done = subprocess.run(
@@ -381,6 +418,7 @@ def make_reads_env(checkout: Path) -> subprocess.CompletedProcess[str]:
     shutil.copy(ROOT / "make" / "env.mk", checkout / "make" / "env.mk")
     (checkout / "Makefile").write_text('include make/env.mk\nshow:\n\t@printf "%s" "$$OPS_FLAGS"\n')
     env = {k: v for k, v in os.environ.items() if not k.startswith("OPS_") and k != "PYTEST_CURRENT_TEST"}
+    env["PATH"] = box_path(checkout)
     return subprocess.run(
         [shutil.which("make") or "make", "-s", "show"],
         cwd=checkout,
