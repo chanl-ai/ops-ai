@@ -226,6 +226,7 @@ class Retrieval(TypedDict):
     chunksPerDocument: Number
     threshold: Number
     meaningThreshold: Number
+    rerankThreshold: Number
     rewrite: JsonValue
     rewriteInstructions: JsonValue
     queryModel: JsonValue
@@ -310,6 +311,7 @@ DEFAULT_RETRIEVAL: Retrieval = {
     "chunksPerDocument": PER_ITEM,
     "threshold": 0.5,
     "meaningThreshold": 0.38,
+    "rerankThreshold": RERANK_FLOOR,
     "rewrite": "off",
     "rewriteInstructions": "",
     "queryModel": "",
@@ -3571,7 +3573,7 @@ class KnowledgeService:
         self, tenant: str, found: Found, question: str, alias: str, how: Search, *, by: float | None = None
     ) -> Found:
         """The fused pieces in the order the reranker scores them, cut by `how`: the call's limit, and each base's own
-        limits of its pieces and of one document's. A piece scored under RERANK_FLOOR is dropped and
+        limits of its pieces and of one document's. A piece scored under its base's lowest rank score is dropped and
         counted in the trace, so it never fills a place, unless its text was longer than the model was shown; a piece
         the reranker's reply left out has no score and follows the scored ones. When the reranker cannot answer the
         fused order stands, cut the same way, and nothing is dropped. `by` is the time on the event loop's clock a
@@ -3601,7 +3603,7 @@ class KnowledgeService:
                 answering = [
                     dataclasses.replace(p, reranked=s)
                     for p, s in ranked
-                    if s >= RERANK_FLOOR or len(_judged_text(p)) > RERANK_CHARS
+                    if s >= how.rule(p.kb_id).rerank_threshold or len(_judged_text(p)) > RERANK_CHARS
                 ]
                 unscored = [p for p, s in judged if s is None]
                 passages = kept([*answering, *unscored], how)
@@ -5623,6 +5625,7 @@ def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search
             float(r["hybridWeight"]),
             int(r["chunkLimit"]),
             int(r["chunksPerDocument"]),
+            float(r["rerankThreshold"]),
         )
         for b, r in zip(bases, settings, strict=True)
     }

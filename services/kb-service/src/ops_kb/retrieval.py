@@ -20,7 +20,7 @@ from typing import Literal, Protocol, TypedDict
 
 from pydantic import JsonValue
 
-from .query_steps import RerankTrace, RewriteTrace
+from .query_steps import RERANK_FLOOR, RerankTrace, RewriteTrace
 from .store.fulltext import KeywordHit
 from .store.vectors import MeaningHit
 
@@ -148,7 +148,7 @@ def _holds(value: JsonValue, op: str, wanted: str) -> bool:
 @dataclass(frozen=True)
 class BaseRule:
     """What one base asks of a search: its lanes, each lane's floor, its weight toward meaning, its piece limit, the
-    most pieces of one document."""
+    most pieces of one document and the lowest rerank score it returns."""
 
     lanes: tuple[Lane, ...]
     threshold: float
@@ -156,6 +156,7 @@ class BaseRule:
     weight: float
     limit: int
     per_item: int = PER_ITEM
+    rerank_threshold: float = RERANK_FLOOR
 
 
 @dataclass(frozen=True)

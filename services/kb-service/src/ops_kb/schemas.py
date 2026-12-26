@@ -12,6 +12,7 @@ from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import In, Json, JsonValue, ListResult, Out
 from ops_service_kit.names import Name
 
+from .query_steps import RERANK_MAX
 from .retrieval import POOL_PER_ITEM
 
 # `Json` types a body's section, patch or stage settings: keys checked as a whole by the service (settings sections,
@@ -52,6 +53,8 @@ class RetrievalSettings(_Section):
     chunks_per_document: int = Field(ge=1, le=POOL_PER_ITEM, description=CHUNKS_PER_DOCUMENT)
     threshold: float = Field(ge=0, le=1)
     meaning_threshold: float = Field(ge=0, le=1)
+    # The lowest score of a rerank, of 10, a passage is returned with.
+    rerank_threshold: float = Field(ge=0, le=RERANK_MAX)
     rewrite: str
     rewrite_instructions: str
     query_model: str
@@ -1062,7 +1065,8 @@ class RerankOut(Out):
     ran: bool
     model: str
     scored: int = 0
-    # Pieces the reranker scored under 1 of 10: they do not answer the question and are not returned.
+    # Pieces the reranker scored under their base's `rerankThreshold`: they do not answer the question and are not
+    # returned.
     dropped: int = 0
     # The limits it ran under: an agent's search scores twice the passage limit inside the search's whole wait; a
     # query scores a larger pool with a wait of its own.
