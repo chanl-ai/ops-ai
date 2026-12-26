@@ -28,6 +28,8 @@
   "gateway-routes": 1.0,
   "isolation-markings": 4.0,
   "isolation-sites": 30.0,
+  "source-scans": 30.0,
+  "source-scans-listed": 3.0,
   "k8s-base": 1.0,
   "known-traps": 1.0,
   "lane-self-test": 13.0,

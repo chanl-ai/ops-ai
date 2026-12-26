@@ -29,7 +29,7 @@ CHECKS = \
   typed-boundaries typed-boundaries-commits \
   console-baselines console-baselines-commits \
   tests-typecheck-self-test tests-typecheck-commits \
-  isolation-markings isolation-sites team-reads \
+  isolation-markings isolation-sites team-reads source-scans source-scans-listed \
   store-inventory roles-matrix sbom k8s-base caddyfile \
   ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
   downgrades owner-fills migration-heads migration-parents token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
@@ -87,6 +87,27 @@ check-paths.isolation-sites = ^packages/ops_store/|^(services|packages)/[^/]+/(s
 # seconds; its test reads every service's and package's source, store folder or not.
 check-run.team-reads = $(PYTEST) packages/ops_store/tests/test_team_reads.py
 check-paths.team-reads = ^(services|packages)/[^/]+/src/.*\.py$$|^packages/ops_store/tests/test_team_reads\.py$$
+
+# Tests that read the source of members they do not belong to. A member's own suite is planned only for its own change,
+# so they run here, for a change to any file they read. They need no fixture, so no conftest.py is loaded (two cannot
+# load in one run, and a service's refuses a run with no test database). Not here, a known gap: agents test_agent_governance
+# (needs its service's fixtures), test_widget_kinds, test_no_private_chat_routes, and tests reading others' seeds, deploy
+# files or openapi.json.
+SOURCE_SCANS = \
+  packages/ops_store/tests/test_background_keys.py packages/ops_store/tests/test_background_registry.py \
+  packages/ops_store/tests/test_service_engines.py packages/ops_engine/tests/test_run_entry.py \
+  deploy/database/tests/test_credentials_through_the_port.py \
+  services/agents-service/tests/unit/test_no_model_names_in_code.py \
+  services/platform-service/tests/test_risk_unrated_words.py \
+  services/tools-service/tests/test_connection_reasons_in_console.py \
+  services/platform-service/tests/test_tenancy_mode.py::test_only_tenant_creation_reads_the_mode
+check-run.source-scans = $(PYTEST) --noconftest --import-mode=importlib $(SOURCE_SCANS)
+check-paths.source-scans = ^(services|packages)/[^/]+/src/|^(builtin-plugins|plugins|scripts|examples)/|^apps/console/src/|^sdk/python/src/|^sdk/typescript/src/generated/platform\.ts$$|^services/platform-service/openapi\.json$$|^docs/architecture/migration/api-changes\.md$$|^\.importlinter$$|^(packages/(ops_store|ops_engine)|deploy/database|services/(agents|platform|tools)-service)/tests/(unit/)?test_(connection_reasons_in_console|background_keys|background_registry|service_engines|run_entry|credentials_through_the_port|no_model_names_in_code|risk_unrated_words|tenancy_mode)\.py$$
+
+# A new test that reads other members' source is on no check until it is listed, and the script tests do not run on the
+# pull request that adds one, so their guard runs here.
+check-run.source-scans-listed = $(PYTEST) --noconftest scripts/tests/test_checks_list.py::test_a_test_that_reads_other_members_source_runs_when_that_source_changes
+check-paths.source-scans-listed = ^(packages|services)/[^/]+/tests/|^deploy/(.+/)?test_[^/]+\.py$$|^make/checks\.mk$$|^scripts/tests/test_checks_list\.py$$
 
 # The waiting lists of the pytest ratchets only fall, by their history (scripts/baseline_history.py).
 check-run.ratchet-history = $(PYTEST) packages/ops_store/tests deploy/database/tests -k falls_in_the_history

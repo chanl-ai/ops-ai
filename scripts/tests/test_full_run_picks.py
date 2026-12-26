@@ -180,12 +180,16 @@ def test_the_plan_asks_once_and_only_on_a_full_run_of_develop() -> None:
         assert plan["outputs"][name] == f"${{{{ steps.plan.outputs.{name} }}}}"
 
 
-def test_a_case_cut_off_between_two_of_its_layers_is_still_owed(monkeypatch, capsys, tmp_path: Path) -> None:
+def test_a_case_is_owed_when_cut_off_between_two_of_its_layers_and_not_when_all_passed(
+    monkeypatch, capsys, tmp_path: Path
+) -> None:
     monkeypatch.setattr(ci_usecases.usecase_batch, "run", lambda item, timeout: (item, 0, 0.0, 1.0, tmp_path / "x"))
     monkeypatch.setattr(ci_usecases.usecase_batch, "LOGS", tmp_path / "batch")
     ci_usecases.run_ids(["uc-005:api", "uc-005:ui"], 1, 1, held=set())
+    whole = "Z use cases: uc-005\n" + capsys.readouterr().out
     # The log of a runner stopped after the first layer: everything printed but the second layer's result.
-    said = "".join(x for x in capsys.readouterr().out.splitlines(True) if not x.startswith("PASSED        uc-005:ui"))
-    log = "Z use cases: uc-005\n" + said
+    cut = "".join(x for x in whole.splitlines(True) if not x.startswith("PASSED        uc-005:ui"))
     read = history((9, {"full-run": ""}), (8, red("cancelled")), (5, GREEN))
-    assert ci_clock.since(read, lambda job: log, current=9)[:2] == ("sha5", ["uc-005"])
+    assert ci_clock.since(read, lambda job: cut, current=9)[:2] == ("sha5", ["uc-005"])
+    # The shard went red for another reason after both layers passed.
+    assert ci_clock.since(read, lambda job: whole, current=9)[:2] == ("sha5", [])
