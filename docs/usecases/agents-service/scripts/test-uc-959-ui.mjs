@@ -1,9 +1,9 @@
 // uc-959 a test chat streams typed events and a turn can be stopped, ui layer:
-// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9. Headless Chromium against the console
+// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9 and 11. Headless Chromium against the console
 // with platform sign-in, on the scripted model. Maya's chat draws the turn's plan with its steps' states, a helper the
 // agent asked with a link to that helper's own steps, and a divider where the conversation was handed to another agent.
 // Stop on a running turn calls the run's cancel route once, however often it is pressed, and the reply ends stopped
-// with no tool step after it.
+// with no tool step after it. A reply with nothing to say for two minutes goes on while the server's keep-alives arrive.
 import { approvePublishRequest, asRole, check, chromium, consoleSignIn, evidenceDir, finish, replyDone, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -127,6 +127,37 @@ await withUiStack(
         tools: tools.length,
         toolCalls: stored?.toolCalls?.length ?? 0,
       });
+      // 11 Two minutes with no word of the reply, while the server's keep-alives go on arriving, in a window whose clock
+      // the script moves on: 70 seconds, a wait for a keep-alive, 70 seconds more.
+      const quietPage = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);
+      await quietPage.clock.install();
+      const quiet = await thread('ag_fraud');
+      const QUESTION = 'What can you help me with? (hold 45 seconds)';
+      let posts = 0;
+      quietPage.on('request', (r) => (posts += r.method() === 'POST' && MESSAGES.test(r.url()) ? 1 : 0));
+      await quietPage.goto(`${consoleUrl}/chat/${quiet}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const quietBox = quietPage.getByRole('textbox', { name: 'Message' });
+      await quietBox.waitFor({ timeout: 120_000 });
+      await quietBox.fill(QUESTION);
+      const quietSent = armed(quietPage.waitForResponse((r) => r.request().method() === 'POST' && MESSAGES.test(r.url()), { timeout: 60_000 }));
+      await quietPage.getByRole('button', { name: 'Send', exact: true }).click();
+      const quietStop = quietPage.getByRole('button', { name: 'Stop', exact: true });
+      await quietSent;
+      const started = await seen(quietStop, 10_000);
+      await quietPage.waitForTimeout(2_000);
+      await quietPage.clock.fastForward(70_000);
+      // The service sends a keep-alive every 15 seconds.
+      await quietPage.waitForTimeout(17_000);
+      await quietPage.clock.fastForward(70_000);
+      await quietPage.waitForTimeout(2_000);
+      const goesOn = await quietStop.isVisible();
+      const offered = await quietPage.getByText(/No reply after/).count();
+      await quietPage.screenshot({ path: join(SHOTS, 'quiet.png') });
+      let reply;
+      for (const end = Date.now() + 90_000; Date.now() < end && !(reply?.role === 'assistant' && reply.content); await quietPage.waitForTimeout(500)) reply = await last(quiet);
+      const shown = !!reply?.content && (await seen(quietPage.getByRole('log').getByText(reply.content, { exact: true }), 30_000));
+      check('11 a reply that says nothing for two minutes while the server keeps its connection alive goes on, and arrives, with nothing offered to send again', started && goesOn && offered === 0 && shown && posts === 1, { started, goesOn, offered, shown, posts });
+      await quietPage.context().close();
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();

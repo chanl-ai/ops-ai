@@ -35,6 +35,7 @@ scripted model and the seeded fraud assistant (`ag_fraud`).
 | S6 | A person opens the steps of a helper the agent asked | ui | 7 | 7 |
 | S7 | A person sees where the conversation was handed to another agent, and whose reply follows | ui | 8 | 8 |
 | S8 | A person stops a running turn: one cancel, the reply stopped, no tool step after it | ui | 9 | 9 |
+| S9 | A person whose reply says nothing for two minutes still sees it finish | ui | 11 | 11 |
 
 ## Preconditions
 
@@ -56,6 +57,7 @@ scripted model and the seeded fraud assistant (`ag_fraud`).
 | 8 | The branch agent becomes a swarm that may hand to the disputes agent; Maya sends a hand-over | A divider reads "Handed over to Card Dispute Resolver · it answers from here", and the reply after it is credited to that agent |
 | 9 | Maya sends a wire hold whose model call is held 8 seconds ("(hold 8 seconds)" in the message holds the scripted model), and presses Stop twice | Within a second of the first press the button reads "Stopping…" and is disabled; one `POST /v1/threads/{id}/runs/{runId}/cancel`; the reply reads "Stopped." and is stored with `stopped: true` and no tool call |
 | 10 | Her reply drops after its second frame; she picks it up from that frame's `seq` | Each later frame arrives once, in order, ending at `done` |
+| 11 | In a second window whose clock the script controls, Maya asks with a 45 second hold; the clock is moved on 70 seconds, a keep-alive of the server arrives, and it is moved on 70 seconds more | The page goes on waiting, with Stop and no "No reply after 2 minutes"; the reply shows; one message was sent |
 | Open | A turn held at a tool call is stopped and starts no further call | Covered by `services/agents-service/tests/engine/test_turn_stop.py`: no public route holds a scripted call open |
 
 ## Acceptance layers
@@ -69,4 +71,5 @@ scripted model and the seeded fraud assistant (`ag_fraud`).
 
 Step 2 fails if the plan event's data is declared as an open object. Before the stream union was declared, step 1
 failed with `declared: False`. Step 9 fails while Stop only closes the browser's stream: no cancel is sent, and the
-server goes on to the tool call.
+server goes on to the tool call. Step 11 fails while the page drops the server's keep-alives: it reads "No reply after
+2 minutes" while the reply runs.
