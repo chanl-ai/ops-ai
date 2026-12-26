@@ -1,7 +1,7 @@
 """One saved sign-in used by two programs at once, by failure mode: the second program spends a refresh token the
 first already used and both are signed out; a save that stops half way cuts the file; a lock left by a dead program
 blocks the next; a save writes while another holds the lock; two saves at once lose a profile; the file is readable by
-others while it is written; and `opsai logout` leaves the tokens or the sign-in behind.
+others while it is written. What `opsai logout` does with a saved sign-in is in test_saved_sign_in.py.
 
 The lock is the file `<saved file>.lock` beside the saved file, older than 30 seconds meaning its holder is gone. No
 assertion here prints a token: each compares first and reports the field's name."""
@@ -15,19 +15,19 @@ import os
 import stat
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import httpx
 import pytest
 from ops_ai import AsyncOpsAI, OpsAI
 from ops_ai._config import save_profile
-from ops_ai.cli import main
 from ops_ai.errors import OpsError
+from sign_in_service import AGENT, Platform, start
+
+__all__ = ["start"]  # the fixture that starts a sign-in service
 
 BASE = "https://ops.test"
-REFRESH = "/api/platform/v1/auth/refresh"
-SIGN_OUT = "/api/platform/v1/auth/sign-out"
 
 
 def _saved_login(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **profiles: dict[str, Any]) -> Path:
@@ -60,59 +60,34 @@ def _profiles(config: Path) -> dict[str, Any]:
     return json.loads(config.read_text())["profiles"]
 
 
-class Platform:
-    """The sign-in service as two programs meet it: the saved access token has lapsed, a refresh token works once, and
-    an old one ends the whole sign-in. Every refresh token is `ses_1.<secret>`, one session's, as the platform makes
-    them."""
-
-    def __init__(self) -> None:
-        self.issued = 1
-        self.access = ""
-        self.refresh = "ses_1.rt-1"
-        self.refreshes = 0
-        self.ended = False
-
-    def __call__(self, r: httpx.Request) -> httpx.Response:
-        if r.url.path == REFRESH:
-            self.refreshes += 1
-            if self.ended or json.loads(r.content)["refreshToken"] != self.refresh:
-                self.ended, self.access = True, ""
-                return httpx.Response(401, json={"success": False, "error": {"code": "unauthorized"}})
-            self.issued += 1
-            self.access, self.refresh = f"at-{self.issued}", f"ses_1.rt-{self.issued}"
-            return httpx.Response(
-                200, json={"success": True, "data": {"token": self.access, "refreshToken": self.refresh}}
-            )
-        if self.access and r.headers.get("authorization") == f"Bearer {self.access}":
-            return httpx.Response(200, json={"success": True, "data": {"id": "ag_1"}})
-        return httpx.Response(401, json={"success": False, "error": {"code": "unauthorized"}})
-
-
 def test_a_second_program_goes_on_with_the_pair_the_first_renewed_and_spends_no_refresh_token(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, start: Callable[..., Platform]
 ) -> None:
-    _saved_login(monkeypatch, tmp_path)
-    platform = Platform()
-    http = httpx.Client(transport=httpx.MockTransport(platform))
+    platform = start()
+    # The saved access token has lapsed. The file does not say who signed in: one session's renewed pair is taken
+    # without it.
+    access, refresh = platform.open()
+    local = {"baseUrl": platform.base, "team": "team_a", "accessToken": access, "refreshToken": refresh}
+    _saved_login(monkeypatch, tmp_path, local=local)
     # Three programs, each with the pair it read from the file before any of them renewed.
-    first = OpsAI.from_login("local", http=http)
-    second = OpsAI.from_login("local", http=http)
-    third = AsyncOpsAI.from_login("local", http=httpx.AsyncClient(transport=httpx.MockTransport(platform)))
-    assert first.agents.get("ag_1") == {"id": "ag_1"}
+    first = OpsAI.from_login("local")
+    second = OpsAI.from_login("local")
+    third = AsyncOpsAI.from_login("local")
+    assert first.agents.get("ag_1") == AGENT
     try:
         answer = second.agents.get("ag_1")
     except OpsError:
         pytest.fail("the second program was signed out: it spent the refreshToken the first had already used")
-    assert answer == {"id": "ag_1"}
+    assert answer == AGENT
     assert platform.refreshes == 1, "the second program refreshed instead of reading the pair the first saved"
     try:
         answer = asyncio.run(third.agents.get("ag_1"))
     except OpsError:
         pytest.fail("the async program was signed out: it spent the refreshToken the first had already used")
-    assert answer == {"id": "ag_1"}
-    assert platform.refreshes == 1 and not platform.ended, "the async program refreshed instead of reading the file"
-    assert first.agents.get("ag_1") == {"id": "ag_1"}
-    assert second.agents.get("ag_1") == {"id": "ag_1"}
+    assert answer == AGENT
+    assert platform.refreshes == 1 and not platform.replays, "the async program refreshed instead of reading the file"
+    assert first.agents.get("ag_1") == AGENT
+    assert second.agents.get("ag_1") == AGENT
 
 
 def test_a_save_that_stops_before_it_finishes_leaves_the_saved_file_as_it_was(
@@ -234,47 +209,3 @@ def test_the_file_moved_into_place_is_already_readable_by_its_owner_only(
     assert all(beside for _, beside, _ in moves), "the file moved in was not made in the saved file's directory"
     assert not any(leaked for _, _, leaked in moves), "the lock file holds accessToken or refreshToken"
     assert stat.S_IMODE(config.stat().st_mode) == 0o600
-
-
-def test_opsai_logout_ends_that_sign_in_and_removes_only_that_profiles_tokens(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    work = {"baseUrl": BASE, "team": "team_a", "accessToken": "at-1", "refreshToken": "rt-1"}
-    home = {"baseUrl": "https://home.test", "team": "team_h", "accessToken": "at-9", "refreshToken": "rt-9"}
-    config = _saved_login(monkeypatch, tmp_path, home=home, work=work)
-    seen: list[httpx.Request] = []
-
-    def handler(r: httpx.Request) -> httpx.Response:
-        seen.append(r)
-        if r.url.path == REFRESH:
-            return httpx.Response(200, json={"success": True, "data": {"token": "at-2", "refreshToken": "rt-2"}})
-        return httpx.Response(204) if r.url.path == SIGN_OUT else httpx.Response(404, json={"success": False})
-
-    setup: Any = vars(OpsAI)["_setup"]
-
-    def answered(self: OpsAI, settings: Any, http: Any) -> None:
-        setup(self, settings, http or httpx.Client(transport=httpx.MockTransport(handler)))
-
-    monkeypatch.setattr(OpsAI, "_setup", answered)
-    try:
-        code: Any = main(["logout", "--profile", "work"])
-    except SystemExit as stop:
-        code = stop.code
-    said = capsys.readouterr()
-    assert code == 0, "opsai logout --profile work did not run"
-    # The saved accessToken may have lapsed, so the sign-in is renewed once and ended with the renewed one.
-    calls = [f"{r.method} {r.url.path}" for r in seen]
-    assert calls == [f"POST {REFRESH}", f"POST {SIGN_OUT}"], calls
-    renewal, sign_out = seen
-    as_work = json.loads(renewal.content).get("refreshToken") == "rt-1" and renewal.url.host == "ops.test"
-    assert as_work, "the renewal was not sent to the profile's address with the profile's refreshToken"
-    renewed = sign_out.headers.get("authorization") == "Bearer at-2" and sign_out.url.host == "ops.test"
-    assert renewed, "sign-out was not sent to the profile's address with the renewed accessToken"
-    saved = json.loads(config.read_text())
-    assert sorted(saved["profiles"]["work"]) == ["baseUrl", "team"], "the profile still holds its tokens"
-    kept = saved["profiles"]["work"] == {"baseUrl": BASE, "team": "team_a"}
-    assert kept, "logging out changed the profile's address or team"
-    untouched = saved["profiles"]["home"] == home and saved["current"] == "home"
-    assert untouched, "logging out of one profile changed another profile or the current one"
-    printed = [t for t in ("at-1", "rt-1", "at-2", "rt-2", "at-9", "rt-9") if t in said.out + said.err]
-    assert not printed, "opsai logout printed a token"

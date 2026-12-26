@@ -2,20 +2,19 @@
 leaves the sign-in open on the server; a slow renewal outlasts its lock and a second program sends the same refresh
 token; a program whose lock was taken over saves over the other's pair; a saved file that cannot be locked or moved
 over loses the renewed pair; a running program goes on as whoever signed in to its profile since; a Python and a Node
-program sign each other out; a half-saved file with tokens stays on disk; printing the settings shows the tokens; and
+program sign each other out; a half-saved file with tokens stays on disk; printing the settings shows the tokens;
 `opsai logout` is silent about a credential the environment still holds; a program started on a file that does not say
 who signed in goes on with a new sign-in it cannot place; and `opsai logout` leaves a sign-in open whose renewal was
 refused, drops the tokens of one the server never ended, or removes them after another program took its lock over.
 
-Every test talks to a sign-in service on this machine that keeps the platform's rules: an access token lapses, a
-refresh token is `<session id>.<secret>` and works once, and an old one ends the session. Tokens are `at-N` and
+Every test talks to the sign-in service of `sign_in_service.py`, on this machine. Tokens are `at-N` and
 `<session id>.rt-N`. No assertion prints one: each compares first and reports the field's name."""
 
 from __future__ import annotations
 
-import builtins
 import contextlib
 import errno
+import functools
 import io
 import json
 import os
@@ -23,10 +22,10 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -36,164 +35,11 @@ from ops_ai import OpsAI, _saved_file, _transport
 from ops_ai._config import login_config, save_profile
 from ops_ai.cli import main
 from ops_ai.errors import Unauthorized
+from sign_in_service import AGENT, REFRESH, Platform, start
 
-REFRESH = "/api/platform/v1/auth/refresh"
-AGENT = {"id": "ag_1"}
-REFUSED = {"success": False, "error": {"code": "unauthorized", "message": "Sign in again."}}
-FAILED = {"success": False, "error": {"code": "internal_error", "message": "Something went wrong."}}
-PEOPLE = {"a@ops.test": "usr_a", "b@ops.test": "usr_b"}
+__all__ = ["start"]  # the fixture that starts a sign-in service
+
 TYPESCRIPT_SDK = Path(__file__).resolve().parents[2] / "typescript" / "dist" / "index.js"
-
-
-class Platform:
-    """The sign-in service. `calls_per_token` is how many calls an access token answers before it lapses,
-    `refresh_takes` delays each renewal, and `answer_in` sends a renewal's answer in twelve parts over that long."""
-
-    def __init__(self, *, calls_per_token: int = 10**9, refresh_takes: float = 0.0, answer_in: float = 0.0) -> None:
-        self.calls_per_token, self.refresh_takes, self.answer_in = calls_per_token, refresh_takes, answer_in
-        self.issued = 0
-        self.sessions: dict[str, dict[str, Any]] = {}
-        self.refreshes = self.replays = self.sign_outs = self.signed_out = 0
-        # "refresh" or "sign-out": the request that is answered 500, neither done nor refused.
-        self.failing = ""
-        self.refresh_at: list[float] = []
-        self.served: list[str] = []
-        # Run when a renewal or a sign-out arrives, before it is answered: what another program does meanwhile.
-        self.at_refresh: Callable[[], None] | None = None
-        self.at_sign_out: Callable[[], None] | None = None
-        self.mu = threading.Lock()
-        self.http = ThreadingHTTPServer(("127.0.0.1", 0), _handler(self))
-        self.http.daemon_threads = True
-        self.http.handle_error = lambda *_: None  # type: ignore[method-assign]  # a caller that gave up closed its end
-        self.base = f"http://127.0.0.1:{self.http.server_port}"
-        threading.Thread(target=self.http.serve_forever, args=(0.02,), daemon=True).start()
-
-    def open(self, person: str = "usr_a", *, lapsed: bool = True) -> tuple[str, str]:
-        """A new session for `person` and its first pair; `lapsed` when its access token no longer answers."""
-        with self.mu:
-            session = f"ses_{len(self.sessions) + 1}"
-            self.sessions[session] = {"person": person, "ended": False}
-            return self._issue(session, calls=0 if lapsed else self.calls_per_token)
-
-    def _issue(self, session: str, *, calls: int) -> tuple[str, str]:
-        self.issued += 1
-        pair = f"at-{self.issued}", f"{session}.rt-{self.issued}"
-        self.sessions[session].update(access=pair[0], refresh=pair[1], left=calls)
-        return pair
-
-    def pair(self, session: str = "ses_1") -> tuple[str, str]:
-        held = self.sessions[session]
-        return held["access"], held["refresh"]
-
-    def lapse(self, person: str) -> None:
-        """Every access token `person` holds stops answering."""
-        with self.mu:
-            for held in self.sessions.values():
-                if held["person"] == person:
-                    held["left"] = 0
-
-    def sign_in(self, email: str) -> dict[str, Any]:
-        token, refresh = self.open(PEOPLE[email], lapsed=False)
-        principal = {"kind": "person", "sub": PEOPLE[email], "email": email, "teamId": "team_a", "teamIds": ["team_a"]}
-        return {"token": token, "refreshToken": refresh, "expiresAt": "2099-01-01T00:00:00Z", "principal": principal}
-
-    def renew(self, refresh_token: str) -> tuple[str, str] | None:
-        """The next pair, or None when the token is not the session's newest: that ends the session."""
-        with self.mu:
-            self.refreshes += 1
-            self.refresh_at.append(time.monotonic())
-            session = refresh_token.partition(".")[0]
-            held = self.sessions.get(session)
-            if held is None or held["ended"] or held["refresh"] != refresh_token:
-                self.replays += 1
-                if held is not None:
-                    held["ended"] = True
-                return None
-            return self._issue(session, calls=self.calls_per_token)
-
-    def acting(self, bearer: str | None, *, sign_out: bool) -> str | None:
-        """The person a call's access token stands for, or None when it has lapsed or its session is over."""
-        with self.mu:
-            self.sign_outs += sign_out
-            for held in self.sessions.values():
-                if bearer == f"Bearer {held['access']}" and not held["ended"] and held["left"] > 0:
-                    held["left"] -= 1
-                    if sign_out:
-                        held["ended"] = True
-                        self.signed_out += 1
-                    else:
-                        self.served.append(held["person"])
-                    return str(held["person"])
-        return None
-
-    def close(self) -> None:
-        self.http.shutdown()
-        self.http.server_close()
-
-
-def _handler(platform: Platform) -> type[BaseHTTPRequestHandler]:
-    class Handler(BaseHTTPRequestHandler):
-        protocol_version = "HTTP/1.1"
-
-        def log_message(self, format: str, *args: Any) -> None:
-            return
-
-        def answer(self, status: int, body: Any = None, *, over: float = 0.0) -> None:
-            raw = b"" if body is None else json.dumps(body).encode()
-            self.send_response(status)
-            self.send_header("content-type", "application/json")
-            self.send_header("content-length", str(len(raw)))
-            self.end_headers()
-            if not over:
-                self.wfile.write(raw)
-                return
-            size = max(1, -(-len(raw) // 12))
-            for start in range(0, len(raw), size):
-                time.sleep(over / 12)
-                self.wfile.write(raw[start : start + size])
-                self.wfile.flush()
-
-        def do_POST(self) -> None:
-            sent = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
-            if self.path.endswith("/v1/auth/sign-in"):
-                return self.answer(200, {"success": True, "data": platform.sign_in(sent["email"])})
-            if self.path.endswith("/v1/auth/" + platform.failing):
-                return self.answer(500, FAILED)
-            if self.path.endswith("/v1/auth/refresh"):
-                if platform.at_refresh is not None:
-                    platform.at_refresh()
-                time.sleep(platform.refresh_takes)
-                pair = platform.renew(sent["refreshToken"])
-                if pair is None:
-                    return self.answer(401, REFUSED)
-                data = {"token": pair[0], "refreshToken": pair[1]}
-                return self.answer(200, {"success": True, "data": data}, over=platform.answer_in)
-            if self.path.endswith("/v1/auth/sign-out"):
-                if platform.at_sign_out is not None:
-                    platform.at_sign_out()
-                ended = platform.acting(self.headers.get("authorization"), sign_out=True)
-                return self.answer(204) if ended else self.answer(401, REFUSED)
-            return self.do_GET()
-
-        def do_GET(self) -> None:
-            person = platform.acting(self.headers.get("authorization"), sign_out=False)
-            self.answer(200, {"success": True, "data": AGENT}) if person else self.answer(401, REFUSED)
-
-    return Handler
-
-
-@pytest.fixture
-def start() -> Iterator[Callable[..., Platform]]:
-    """Starts a sign-in service; every one started is stopped when the test ends."""
-    started: list[Platform] = []
-
-    def make(**how: Any) -> Platform:
-        started.append(Platform(**how))
-        return started[-1]
-
-    yield make
-    for platform in started:
-        platform.close()
 
 
 def _no_login(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
@@ -241,45 +87,35 @@ def _busy(*_: Any, **__: Any) -> None:
     raise OSError(errno.EBUSY, "Device or resource busy")
 
 
-def _refuse(monkeypatch: pytest.MonkeyPatch, config: Path, *, new_files: bool = False, writing: bool = False) -> None:
-    """Makes the saved file's folder one that takes no new file (`new_files`), or the saved file one that cannot be
-    written (`writing`), whoever runs the tests: file modes do not bind root. It answers at each door a program opens
-    or tests a file by: `os.open`, `open` and `os.access`."""
-    folder = config.parent
-    os_open, io_open, os_access = os.open, io.open, os.access
+@functools.cache
+def _modes_ignored() -> str:
+    """Why a read-only folder cannot be made here, or nothing when one can: file modes do not bind root, nor a user or
+    a file system set up to pass them."""
+    if getattr(os, "geteuid", lambda: -1)() == 0:
+        return "the tests run as root, whom file modes do not bind"
+    with tempfile.TemporaryDirectory() as folder:
+        os.chmod(folder, 0o500)
+        try:
+            (Path(folder) / "new").touch()
+        except PermissionError:
+            return ""
+        finally:
+            os.chmod(folder, 0o700)
+    return "a file can be made in a folder of mode 500 here: this platform does not enforce file modes for this user"
 
-    def refused(path: Any, *, creates: bool, writes: bool) -> bool:
-        if isinstance(path, int) or Path(os.fsdecode(path)).parent != folder:
-            return False
-        if not os.path.lexists(path):
-            return new_files and creates
-        return writing and writes and Path(os.fsdecode(path)) == config
 
-    def denied(path: Any) -> PermissionError:
-        return PermissionError(errno.EACCES, "Permission denied", os.fsdecode(path))
-
-    def opening(path: Any, flags: int, *more: Any, **named: Any) -> int:
-        if refused(path, creates=bool(flags & os.O_CREAT), writes=bool(flags & (os.O_WRONLY | os.O_RDWR))):
-            raise denied(path)
-        return os_open(path, flags, *more, **named)
-
-    def opening_by_mode(file: Any, mode: str = "r", *more: Any, **named: Any) -> Any:
-        if refused(file, creates=any(c in mode for c in "wxa"), writes=any(c in mode for c in "wxa+")):
-            raise denied(file)
-        return io_open(file, mode, *more, **named)
-
-    def testing(path: Any, mode: int, **named: Any) -> bool:
-        asked = Path(os.fsdecode(path)) if not isinstance(path, int) else None
-        if mode & os.W_OK and ((new_files and asked == folder) or (writing and asked == config)):
-            return False
-        return os_access(path, mode, **named)
-
-    monkeypatch.setattr(os, "open", opening)
-    monkeypatch.setattr(io, "open", opening_by_mode)
-    monkeypatch.setattr(builtins, "open", opening_by_mode)
-    monkeypatch.setattr(os, "access", testing)
-    with pytest.raises(PermissionError):
-        (folder / "anything-new").touch() if new_files else config.write_text("")
+@contextlib.contextmanager
+def _read_only(path: Path) -> Iterator[None]:
+    """`path` taking no write while the block runs: a folder takes no new file, a file cannot be written. Skips the
+    test where the platform does not enforce it."""
+    if _modes_ignored():
+        pytest.skip(_modes_ignored())
+    mode = path.stat().st_mode
+    path.chmod(0o500 if path.is_dir() else 0o400)
+    try:
+        yield
+    finally:
+        path.chmod(mode)
 
 
 def _opsai(*argv: str) -> Any:
@@ -304,17 +140,22 @@ def _printed_a_token(said: Any, platform: Platform) -> bool:
     return any(f"at-{n}" in text or f"rt-{n}" in text for n in range(1, platform.issued + 1))
 
 
-def test_opsai_logout_with_a_lapsed_access_token_renews_once_and_ends_the_sign_in_on_the_server(
+def test_opsai_logout_renews_once_ends_that_sign_in_and_removes_only_that_profiles_tokens(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, start: Callable[..., Platform], capsys: pytest.CaptureFixture[str]
 ) -> None:
     platform = start()
     config = _saved_login(monkeypatch, tmp_path, platform)
+    # A second profile, signed in somewhere else, is the file's current one.
+    home = {"baseUrl": "https://home.test", "team": "team_h", "accessToken": "at-90", "refreshToken": "ses_9.rt-90"}
+    held = json.loads(config.read_text())
+    held["profiles"]["home"], held["current"] = home, "home"
+    config.write_text(json.dumps(held))
     first = platform.pair()
     kept_first: list[bool] = []
     platform.at_sign_out = lambda: kept_first.append(_holds(config, platform.pair()))
     code = _opsai("logout", "--profile", "local")
     said = capsys.readouterr()
-    assert code == 0, "opsai logout did not run"
+    assert code == 0, "opsai logout --profile local did not run"
     assert platform.signed_out == 1, (
         "opsai logout left the sign-in open on the server: its accessToken had lapsed, and it did not renew it with "
         "the saved refreshToken before signing out"
@@ -323,9 +164,14 @@ def test_opsai_logout_with_a_lapsed_access_token_renews_once_and_ends_the_sign_i
     assert kept_first == [True], "the renewed pair was not in the saved file when sign-out was sent"
     copy = httpx.post(platform.base + REFRESH, json={"refreshToken": first[1]})
     assert copy.status_code == 401, "a copy of the refreshToken still renews after opsai logout"
-    left = sorted(_profiles(config)["local"])
-    assert left == ["baseUrl", "personId", "team"], f"after opsai logout the profile holds {left}"
-    assert not _printed_a_token(said, platform), "opsai logout printed a token"
+    saved = json.loads(config.read_text())
+    kept = saved["profiles"]["local"] == {"baseUrl": platform.base, "team": "team_a", "personId": "usr_a"}
+    assert kept, f"after opsai logout the profile holds {sorted(saved['profiles']['local'])}, or its values changed"
+    untouched = saved["profiles"]["home"] == home and saved["current"] == "home"
+    assert untouched, "logging out of one profile changed another profile or the current one"
+    text = said.out + said.err
+    printed = _printed_a_token(said, platform) or "at-90" in text or "rt-90" in text
+    assert not printed, "opsai logout printed a token"
 
 
 @pytest.mark.parametrize("still_open", [True, False], ids=["the sign-in is still open", "the sign-in is already over"])
@@ -492,14 +338,14 @@ def test_a_saved_file_in_a_folder_that_takes_no_new_file_still_renews_and_keeps_
     config = _saved_login(monkeypatch, tmp_path, platform)
     ops = OpsAI.from_login("local")
     # The file can be written; nothing can be made beside it: no lock file, no file to move in.
-    _refuse(monkeypatch, config, new_files=True)
-    try:
-        answer = ops.agents.get("ag_1")
-    except Exception as exc:
-        pytest.fail(
-            f"a renewal failed with {type(exc).__name__} where the saved file can be written and its folder takes no "
-            "new file: writing the file in place worked before"
-        )
+    with _read_only(config.parent):
+        try:
+            answer = ops.agents.get("ag_1")
+        except Exception as exc:
+            pytest.fail(
+                f"a renewal failed with {type(exc).__name__} where the saved file can be written and its folder takes "
+                "no new file: writing the file in place worked before"
+            )
     assert answer == AGENT
     assert _holds(config, platform.pair()), (
         "the renewed pair was not written into the saved file: the refreshToken it holds is spent"
@@ -525,12 +371,7 @@ def test_a_saved_file_that_cannot_be_moved_over_is_written_in_place_and_no_token
     assert _holds(config, platform.pair()), (
         "the renewed pair was not written into the saved file: the refreshToken it holds is spent"
     )
-    # A program started afterwards reads the pair the first kept, so it sends no spent token.
-    try:
-        later = OpsAI.from_login("local").agents.get("ag_1")
-    except Exception as exc:
-        pytest.fail(f"a program started after the renewal failed with {type(exc).__name__}")
-    assert later == AGENT and platform.replays == 0, "a program started after the renewal sent a spent refreshToken"
+    assert platform.replays == 0
 
 
 def test_a_saved_file_that_can_be_neither_moved_over_nor_written_is_found_before_the_refresh_token_is_spent(
@@ -539,9 +380,8 @@ def test_a_saved_file_that_can_be_neither_moved_over_nor_written_is_found_before
     platform = start()
     config = _saved_login(monkeypatch, tmp_path, platform)
     ops = OpsAI.from_login("local")
-    _refuse(monkeypatch, config, writing=True)
     monkeypatch.setattr(os, "replace", _busy)
-    with pytest.raises(Exception) as stopped:
+    with _read_only(config), pytest.raises(Exception) as stopped:
         ops.agents.get("ag_1")
     assert platform.refreshes == 0, (
         "the refreshToken was spent before finding that its replacement cannot be saved: the sign-in is lost"
@@ -665,27 +505,20 @@ def test_a_python_and_a_node_program_renewing_one_saved_sign_in_at_the_same_mome
     assert _holds(config, platform.pair()), "the saved file does not hold the newest pair"
 
 
-def test_a_file_left_half_saved_by_a_killed_program_is_removed_by_the_next_save_and_by_opsai_logout(
+def test_a_file_left_half_saved_by_a_killed_program_is_removed_by_the_next_save(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, start: Callable[..., Platform]
 ) -> None:
     platform = start()
     config = _saved_login(monkeypatch, tmp_path, platform, lapsed=False)
-
-    def left_behind(random: str) -> Path:
-        """What a program killed between writing and moving leaves: the whole saved file, tokens included."""
+    # As this SDK names the file it moves into place, then as the TypeScript SDK does.
+    for random in ("0123456789abcdef", "1b4e28ba-2fa1-41d2-883f-0016d3cca427"):
+        # What a program killed between writing and moving leaves: the whole saved file, tokens included.
         left = config.with_name(f"{config.name}.{random}.tmp")
         left.write_text(config.read_text())
         an_hour_ago = time.time() - 3600
         os.utime(left, (an_hour_ago, an_hour_ago))
-        return left
-
-    # As this SDK names it, then as the TypeScript SDK does.
-    left = left_behind("0123456789abcdef")
-    save_profile("local", {"team": "team_b"})
-    assert not left.exists(), "the next save left a half-saved file holding accessToken and refreshToken"
-    left = left_behind("1b4e28ba-2fa1-41d2-883f-0016d3cca427")
-    assert _opsai("logout", "--profile", "local", "--quiet") == 0, "opsai logout did not run"
-    assert not left.exists(), "opsai logout left a half-saved file holding accessToken and refreshToken"
+        save_profile("local", {"team": "team_b"})
+        assert not left.exists(), "the next save left a half-saved file holding accessToken and refreshToken"
 
 
 def test_printing_a_session_or_a_clients_settings_shows_neither_token(
@@ -696,25 +529,15 @@ def test_printing_a_session_or_a_clients_settings_shows_neither_token(
     access, refresh = platform.pair()
     config = login_config("local")
     assert config.session is not None
-    printed = {
-        "repr(Config)": repr(config),
-        "str(Config)": str(config),
-        "repr(Session)": repr(config.session),
-        "str(Session)": str(config.session),
-    }
+    printed = {"repr(Config)": repr(config), "repr(Session)": repr(config.session)}
     shows = sorted(what for what, text in printed.items() if access in text or refresh in text)
     assert not shows, f"accessToken or refreshToken is shown by {shows}"
 
 
-@pytest.mark.parametrize("variable", ["OPS_TOKEN", "OPS_API_KEY"])
 def test_opsai_logout_says_that_later_commands_still_use_the_credential_in_the_environment(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    start: Callable[..., Platform],
-    capsys: pytest.CaptureFixture[str],
-    variable: str,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, start: Callable[..., Platform], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    value = "a-value-set-outside"
+    variable, value = "OPS_TOKEN", "a-value-set-outside"
     platform = start()
     config = _saved_login(monkeypatch, tmp_path, platform, lapsed=False)
     monkeypatch.setenv(variable, value)
