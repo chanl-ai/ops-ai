@@ -91,9 +91,9 @@ class KbService:
         # Each base's answer settings, which the kernel applies to the answer written from these passages.
         answers = cast(dict[str, Json], found.get("answers") or {})
         skipped = cast(list[LaneSkipped], cast(Json, found.get("lanes") or {}).get("skipped") or [])
-        note = search_note(found.get("noAnswer") is True, skipped)
+        note = search_note(found.get("noAnswer") is True, skipped, listed=bool(passages))
         # Every message is searched, so one no passage came near (a greeting) is not told that nothing answers it.
-        if note == NOTHING_ANSWERS and not passages:
+        if note == NOTHING_ANSWERS:
             note = ""
         return KnowledgeFound(passages, {k: BaseAnswer.of(a) for k, a in answers.items()}, note=note)
 

@@ -2,8 +2,9 @@
 knowledge base named by its name is not found; kb-service's outage reaches the agent as a crash or as no results; the
 bases' answer settings kb-service sent are dropped; a call's collection, conditions and count never reach kb-service,
 or a count kb-service refuses is sent on; kb-service saying that nothing answers never reaches the agent, nor does a
-lane its search skipped; the agent is told nothing answers when part of the search did not run; and an install does not
-serve it. kb-service is faked on the two routes the tool calls."""
+lane its search skipped; the agent is told nothing answers when part of the search did not run, or never to answer from
+a weak passage that states the answer; and an install does not serve it. kb-service is faked on the two routes the tool
+calls."""
 
 from __future__ import annotations
 
@@ -26,6 +27,12 @@ BASES = {
     RETAIL: [{"id": "kb_retail", "name": "Retail"}],
     DESK: [{"id": "kb_fees", "name": "Fees"}, {"id": "kb_limits", "name": "Limits"}],
 }
+# What the agent is told when no passage was found, and when only weak ones were.
+NOTHING = "Nothing in the knowledge bases answers this question."
+WEAK = (
+    "The passages listed are weak matches for this question. Answer from one only if it states the answer; otherwise "
+    "say the knowledge bases do not hold it."
+)
 
 
 def _team(request: httpx.Request) -> str:
@@ -41,6 +48,8 @@ class FakeKb:
     answers: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
     # What kb-service says of its passages: none of them answers the question (True), or one does (False).
     no_answer: bool = False
+    # Whether kb-service found no passage at all.
+    finds_nothing: bool = False
     # The lanes kb-service left out of the search, each with the reason.
     skipped: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
 
@@ -62,6 +71,7 @@ class FakeKb:
             "pieceNumber": 4,
         }
         passages = [{**found, "text": "File within 120 days.", "kbId": k} for k in body["kbIds"] if k in owned]
+        passages = [] if self.finds_nothing else passages
         answers = {"answers": {k: v for k, v in self.answers.items() if k in body["kbIds"]}} if self.answers else {}
         left_out = {s["lane"] for s in self.skipped}
         lanes = ["keyword", "meaning"]
@@ -197,21 +207,25 @@ async def test_a_lane_kb_service_skipped_is_named_with_its_reason() -> None:
     assert whole.ok and "skippedLanes" not in whole.output, whole.output
 
 
-async def test_nothing_answers_is_not_said_of_a_search_that_ran_only_in_part() -> None:
-    """With a lane skipped, weak passages do not show that the bases hold no answer: the lane left out may hold it."""
+async def test_the_note_fits_what_was_found_and_whether_the_whole_search_ran() -> None:
+    """A weak passage may still state the answer, so an agent told never to answer from one refused questions its bases
+    answer. With a lane skipped, nothing shows that the bases hold no answer: the lane left out may hold it."""
     skipped = [{"lane": "meaning", "reason": "embedding_unavailable: provider_unavailable"}]
     asked: Json = {"query": "q", "collections": ["Card policies"]}
 
-    async def note(*, no_answer: bool, skipped: list[dict[str, str]]) -> str:
-        out = await FakeKb(no_answer=no_answer, skipped=skipped).tool().run(asked, tenant=TENANT, team=OPS)
-        assert out.ok, out.output
+    async def note(kb: FakeKb) -> str:
+        out = await kb.tool().run(asked, tenant=TENANT, team=OPS)
+        assert out.ok and bool(out.output["passages"]) is not kb.finds_nothing, out.output
         return str(out.output.get("note", ""))
 
-    nothing = "Nothing in the knowledge bases answers"
-    assert nothing in await note(no_answer=True, skipped=[])
-    partial = await note(no_answer=True, skipped=skipped)
-    assert "did not run" in partial and nothing not in partial, partial
-    assert await note(no_answer=False, skipped=skipped) == ""
+    assert await note(FakeKb(no_answer=True)) == WEAK
+    assert NOTHING in await note(FakeKb(no_answer=True, finds_nothing=True))
+    partial = await note(FakeKb(no_answer=True, skipped=skipped))
+    assert "did not run" in partial and "only if it states the answer" in partial, partial
+    assert NOTHING not in partial and "do not answer from them" not in partial, partial
+    partial_empty = await note(FakeKb(no_answer=True, skipped=skipped, finds_nothing=True))
+    assert "did not run" in partial_empty and NOTHING not in partial_empty, partial_empty
+    assert await note(FakeKb(skipped=skipped)) == ""
 
 
 @pytest.mark.parametrize("limit", [0, 21])

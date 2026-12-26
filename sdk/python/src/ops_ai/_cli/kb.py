@@ -155,7 +155,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     set_.add_argument("--meaning-floor", type=float, help="the least a passage is like the question in meaning, 0 to 1")
     set_.add_argument("--passages", type=int, help="how many passages a search returns, 1 to 50")
+    set_.add_argument(
+        "--chunks-per-document", type=int, help="the most chunks of one document a search returns, 1 to 5"
+    )
+    set_.add_argument(
+        "--answer-keyword-floor",
+        type=float,
+        help="the share of the question's words at which a chunk answers it, 0 to 1; with every chunk under both "
+        "answer floors a search says nothing answers",
+    )
+    set_.add_argument(
+        "--answer-meaning-floor", type=float, help="how alike in meaning a chunk must be to answer the question, 0 to 1"
+    )
     set_.add_argument("--rerank", choices=["on", "off"])
+    set_.add_argument("--rank-floor", type=float, help="the lowest score of a rerank a chunk is returned with, 0 to 10")
     set_.add_argument("--query-model", help="the model alias rerank and rewrite call")
     set_.add_argument("--rewrite", choices=REWRITE_MODES, help="rewrite the question before it is searched, or off")
     set_.add_argument("--rewrite-instructions", help="what the rewrite is told, up to 1,000 characters")
@@ -502,6 +515,10 @@ RETRIEVAL_OPTIONS = {
     "keyword_floor": "threshold",
     "meaning_floor": "meaningThreshold",
     "passages": "chunkLimit",
+    "chunks_per_document": "chunksPerDocument",
+    "answer_keyword_floor": "answerThreshold",
+    "answer_meaning_floor": "answerMeaningThreshold",
+    "rank_floor": "rerankThreshold",
     "query_model": "queryModel",
     "rewrite": "rewrite",
     "rewrite_instructions": "rewriteInstructions",
