@@ -165,7 +165,7 @@ check-run.migration-parents = $(PY) scripts/check_migration_parents.py
 check-paths.migration-parents = /migrations/versions/.*\.py$$|^scripts/(check_migration_parents|check_migration_heads|ci-own-base)\.(py|sh)$$
 # A merge commit that lost a named use case check one of its parents had. It warns and never fails.
 check-run.merge-dropped-checks = $(PY) scripts/check_merge_dropped_checks.py
-check-paths.merge-dropped-checks = ^docs/usecases/.*\.(py|mjs|js|ts)$$|^scripts/(check_merge_dropped_checks\.py|ci-own-base\.sh)$$
+check-paths.merge-dropped-checks = ^docs/usecases/.*\.(py|mjs|js|ts)$$|^scripts/(check_merge_dropped_checks\.py|check_migration_parents\.py|ci-own-base\.sh)$$
 # A use-case script that writes outside the one output root (evidenceDir / evidence_dir, or a temp dir).
 check-run.usecase-outputs = $(PY) scripts/check_usecase_outputs.py
 check-paths.usecase-outputs = ^docs/usecases/.*\.(mjs|js|ts|py|sh)$$|^scripts/check_usecase_outputs\.py$$

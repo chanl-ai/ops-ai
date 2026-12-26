@@ -23,6 +23,8 @@ import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 
+from check_migration_parents import resolve_base
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = "docs/usecases"
 PY_CHECKS = ("check", "house_check")
@@ -121,20 +123,13 @@ def tip_checks(root: Path, files: set[str]) -> Checks:
     return checks_at(root, "HEAD", [p for p in listed if PurePosixPath(p).name in files])
 
 
-def own_base(root: Path) -> str:
-    script = ROOT / "scripts" / "ci-own-base.sh"
-    ref = os.environ.get("BASE_SHA") or "origin/develop"
-    done = subprocess.run(["bash", str(script), ref], cwd=root, capture_output=True, text=True, check=False)
-    return done.stdout.strip() if done.returncode == 0 else ""
-
-
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="warn about use case checks a merge commit lost")
     ap.add_argument("--base")
     ap.add_argument("--root", type=Path, default=ROOT)
     args = ap.parse_args(argv)
     annotate = "::warning::" if os.environ.get("GITHUB_ACTIONS") else "warning: "
-    base = args.base or own_base(args.root)
+    base = resolve_base(args.root, args.base)
     if not base:
         print(f"{annotate}check-merge-dropped-checks: no base to read merges from, so none is checked")
         return 0

@@ -124,3 +124,13 @@ def test_one_line_names_every_check_a_script_lost(tmp_path: Path) -> None:
 
     assert len(lines) == 1, lines
     assert '"3 at 100%25 width", "4 also"' in lines[0], lines
+
+
+def test_in_ci_the_base_is_found_and_the_warning_is_an_annotation(tmp_path: Path) -> None:
+    base = merged(tmp_path, (["1 opens", "2 saves", "3 ours"], []), (["1 opens", "2 saves"], []))
+    commit(tmp_path, ["1 opens", "2 saves"], [])
+
+    out = said(tmp_path, None, BASE_SHA=base, GITHUB_ACTIONS="true")
+
+    assert "::warning::merge " in out, out
+    assert f"read 1 merge(s) since {base[:9]}" in out, out
