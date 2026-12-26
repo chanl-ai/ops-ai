@@ -11,14 +11,8 @@ import pytest
 from fastapi import Depends, FastAPI
 from pydantic import SecretStr
 
-from ops_identity import (
-    Principal,
-    ServiceAuth,
-    http_introspect,
-    mint_service_token,
-    service_signer,
-    service_verifiers,
-)
+from ops_identity import Principal, ServiceAuth, http_introspect, service_signer, service_verifiers
+from ops_identity.testing import service_token
 from ops_policy import Ed25519Signer
 from ops_service_kit.http import install_error_handlers
 from ops_service_kit.settings import Settings
@@ -49,23 +43,23 @@ def platform_trusting_agents(*, tenant_scoped: bool) -> FastAPI:
 
 async def test_a_service_key_proves_which_service_is_calling() -> None:
     app = platform_trusting_agents(tenant_scoped=False)
-    ok = mint_service_token(AGENTS, service="agents", audience="platform", tenant_id=None)
+    ok = service_token(AGENTS, service="agents", audience="platform", tenant_id=None)
     r = await post(app, ok)
     assert r.status_code == 200 and r.json()["sub"] == "service:agents"
-    impostor = mint_service_token(AGENTS, service="tools", audience="platform", tenant_id=None)
+    impostor = service_token(AGENTS, service="tools", audience="platform", tenant_id=None)
     assert (await post(app, impostor)).status_code == 401
 
 
 async def test_a_kid_nobody_trusts_is_refused() -> None:
     stranger = Ed25519Signer.generate("svc-stranger-1")
-    token = mint_service_token(stranger, service="agents", audience="platform", tenant_id=None)
+    token = service_token(stranger, service="agents", audience="platform", tenant_id=None)
     assert (await post(platform_trusting_agents(tenant_scoped=False), token)).status_code == 401
 
 
 async def test_a_tenant_scoped_mount_needs_a_tenant_and_introspect_does_not() -> None:
-    no_tenant = mint_service_token(AGENTS, service="agents", audience="platform", tenant_id=None)
+    no_tenant = service_token(AGENTS, service="agents", audience="platform", tenant_id=None)
     assert (await post(platform_trusting_agents(tenant_scoped=True), no_tenant)).status_code == 401
-    with_tenant = mint_service_token(AGENTS, service="agents", audience="platform", tenant_id="ten_a")
+    with_tenant = service_token(AGENTS, service="agents", audience="platform", tenant_id="ten_a")
     r = await post(platform_trusting_agents(tenant_scoped=True), with_tenant)
     assert r.status_code == 200 and r.json()["tenant_id"] == "ten_a"
 
@@ -94,7 +88,7 @@ async def test_introspect_mints_a_fresh_token_per_call() -> None:
     minted: list[str] = []
 
     def token() -> str:
-        t = mint_service_token(AGENTS, service="agents", audience="platform", tenant_id=None)
+        t = service_token(AGENTS, service="agents", audience="platform", tenant_id=None)
         minted.append(t)
         return t
 

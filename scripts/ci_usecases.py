@@ -2,6 +2,10 @@
 """Which use cases CI runs, and a run that honours the quarantine.
 
     ci_usecases.py pick [--base REF] [--head REF]        use case ids the changed files affect, one per line
+                        [--full-run --owed "ID ..."]     on a full run of develop (scripts/ci_clock.py since): the owed
+                                                         ids too, and over the limit the newest merges' first
+                                                         (--own: only the use cases the diff frees from the skip list
+                                                         or edits, by layer: a pull request's and a queue group's run)
                                                          (REF: the commit the change starts from, which
                                                          scripts/ci-own-base.sh prints in CI; `git merge-base` locally)
     ci_usecases.py all [--shard I/N]                     every runnable use case, or the Ith of N slices of them
@@ -234,28 +238,61 @@ def loose_stories(root: Path) -> int:
     return 1 if loose else 0
 
 
-def cap(chosen: list[str], own: list[str] | None = None, limit: int = MAX_PICK) -> tuple[list[str], str]:
-    """The pick when it fits. Over the limit: the diff's own use cases (all of them, even past the limit), then a sample
-    of the rest in a fixed order (by hash of the id, so it does not shift when ids are added) up to the limit, and the
-    message names what was left out."""
+def cap(
+    chosen: list[str], own: list[str] | None = None, limit: int = MAX_PICK, newest: list[str] | None = None
+) -> tuple[list[str], str]:
+    """The pick when it fits. Over the limit: the diff's own use cases (all of them, even past the limit), then the rest
+    up to the limit, and the message names what was left out. The rest goes in the order of `newest` (a full run: the
+    newest merges' cases first), else in a fixed order (by hash of the id, so it does not shift when ids are added)."""
     own = list(own or [])
     merged = sorted(set(chosen) | set(own), key=_order)
     if len(merged) <= limit:
         return merged, ""
-    rest = sorted((uc for uc in merged if uc not in own), key=lambda uc: hashlib.sha1(uc.encode()).hexdigest())
+    rank = {uc: i for i, uc in enumerate(newest or [])}
+    rest = sorted(
+        (uc for uc in merged if uc not in own),
+        key=lambda uc: (rank.get(uc, len(rank)), hashlib.sha1(uc.encode()).hexdigest()),
+    )
     kept = set(own) | set(rest[: max(0, limit - len(own))])
     skipped = [uc for uc in merged if uc not in kept]
     return (
         [uc for uc in merged if uc in kept],
         f"{len(merged)} use cases affected, more than the {limit} one run fits: running the {len(own)} the diff adds "
-        f"or changes and {len(kept) - len(own)} sampled; skipped for the nightly (nightly-usecases.yml): "
-        + " ".join(skipped),
+        f"or changes{' or that are red on a full run' if newest is not None else ''} and {len(kept) - len(own)} "
+        f"{'of the newest merges' if newest is not None else 'sampled'}; {len(skipped)} left to the nightly "
+        "(nightly-usecases.yml): " + " ".join(skipped),
     )
+
+
+def own_pick(paths: list[str], known: list[str], freed: dict[str, set[str] | None]) -> list[str]:
+    """What a pull request has to show passing before it merges: the use cases it frees from the skip list and the ones
+    whose script, page or story it edits, as `uc` or, when only some of its layers, `uc:layer`. Nothing the file map
+    or a shared step reaches."""
+    stories = own_stories([p for p in paths if p.startswith(f"{STORIES}features/")], ROOT)
+    own = merge_own(merge_own(own_layers(paths, known), freed), dict.fromkeys(stories))
+    rows = layers_of(REGISTRY.read_text(encoding="utf-8"))
+    items: list[str] = []
+    for uc in sorted(own, key=_order):
+        row, touched = rows.get(quarantine.norm(uc), []), own[uc]
+        run = row if touched is None else [layer for layer in row if layer in touched]
+        items += [uc] if run == row else [f"{uc}:{layer}" for layer in run]
+    return items
 
 
 def pick(paths: list[str], mapping: dict[str, Any], known: list[str]) -> list[str]:
     chosen = affected_usecases.select(mapping, paths)["chosen"]
     return [uc for uc in known if uc in chosen]
+
+
+def newest_merges(base: str, head: str, mapping: dict[str, Any], known: list[str]) -> list[str]:
+    """The use cases of each merge from `head` back to `base`, newest merge first, each once."""
+    log = ["git", "rev-list", "--first-parent", f"{base}..{head}"]
+    commits = subprocess.run(log, cwd=ROOT, check=True, capture_output=True, text=True).stdout.split()
+    ordered: list[str] = []
+    for commit in commits:
+        paths = git_changed(f"{commit}^1", commit)
+        ordered += [*own_layers(paths, known), *pick(paths, mapping, known)]
+    return list(dict.fromkeys(ordered))
 
 
 # A script that reaches the shared stack: through scratch(), by the default port of a service
@@ -379,6 +416,8 @@ def run_ids(
             _, code, waited, ran, log = usecase_batch.run(item, timeout)
         return {"id": item, "code": code, "seconds": round(waited + ran), "log": usecase_batch.shown(log)}
 
+    # What ci_clock.py reads as picked: by layer, so a run cut off between two layers of a case still owes it.
+    print(f"ci_usecases: running use cases: {' '.join(ids)}", flush=True)
     done: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=slots) as pool:
         for fut in as_completed([pool.submit(one, i) for i in ids]):
@@ -669,6 +708,10 @@ def main(argv: list[str]) -> int:
     p.add_argument(
         "--shard", default="1/1", help="print only the Ith of N slices of the pick (the job's parallel runners)"
     )
+    p.add_argument("--full-run", action="store_true", help="a full run of develop: over the limit, newest merges first")
+    p.add_argument("--owed", default="", help="use case ids red on a full run since the base, run whatever changed")
+    p.add_argument("--own", action="store_true", help="only what the diff frees from the skip list or edits, by layer")
+    p.add_argument("--paths", help="--own on the changed paths this file lists, with no base to read a freed case from")
     a = sub.add_parser("all")
     a.add_argument("--shard", default="1/1")
     r = sub.add_parser("run")
@@ -695,6 +738,24 @@ def main(argv: list[str]) -> int:
     if args.cmd == "stories":
         return loose_stories(ROOT)
     known = runnable(REGISTRY.read_text(encoding="utf-8"))
+    if args.cmd == "pick" and args.own:
+        paths = (
+            Path(args.paths).read_text(encoding="utf-8").split() if args.paths else git_changed(args.base, args.head)
+        )
+        listed = QUARANTINE_FILE in paths and not args.paths
+        freed = reopened_between(args.base, args.head, known)[0] if listed else {}
+        items = own_pick(paths, known, freed)
+        print(f"ci_usecases: the change's own use cases: {' '.join(items) or 'none'}", file=sys.stderr)
+        cases = list(dict.fromkeys(i.partition(":")[0] for i in items))
+        if len(cases) > MAX_PICK:
+            print(
+                f"ci_usecases: {len(cases)} use cases, more than the {MAX_PICK} one run fits: all run, none is left "
+                f"out: {' '.join(cases)}",
+                file=sys.stderr,
+            )
+        for item in shard(items, args.shard):
+            print(item)
+        return 0
     if args.cmd == "pick":
         paths = git_changed(args.base, args.head)
         chosen = pick(paths, affected_usecases.load_map(), known)
@@ -703,12 +764,16 @@ def main(argv: list[str]) -> int:
         if any(p.startswith(STORIES) for p in paths) and loose_stories(ROOT):
             return 1
         own = list(dict.fromkeys([*merge_own(own_layers(paths, known), freed), *stories]))
-        chosen = sorted(set(chosen) | set(own) | set(re_rowed_ids), key=_order)
+        stories_known = {i for ids in story_files(ROOT).values() for i in ids}
+        owed = [uc for uc in args.owed.split() if uc in known or uc in stories_known]
+        chosen = sorted(set(chosen) | set(own) | set(re_rowed_ids) | set(owed), key=_order)
         print(
-            f"ci_usecases: {len(paths)} files changed, {len(chosen)} use cases, {len(own)} of them the diff's own",
+            f"ci_usecases: {len(paths)} files changed, {len(chosen)} use cases, {len(own)} of them the diff's own"
+            + (f", {len(owed)} red on a full run since: {' '.join(owed)}" if owed else ""),
             file=sys.stderr,
         )
-        chosen, why = cap(chosen, own)
+        newest = newest_merges(args.base, args.head, affected_usecases.load_map(), known) if args.full_run else None
+        chosen, why = cap(chosen, list(dict.fromkeys([*own, *owed])), newest=newest)
         if why:
             print(f"ci_usecases: {why}", file=sys.stderr)
         chosen = shard(chosen, args.shard)
@@ -738,7 +803,10 @@ def main(argv: list[str]) -> int:
         # A story is the change's own when its feature file changed, not when a step every story shares did.
         features = [p for p in changed if p.startswith(f"{STORIES}features/")]
         own.update(dict.fromkeys(own_stories(features, ROOT)))
-        held = without_own(held, own, layers, quarantine.kept_when_touched(listed))
+        # A case the branch takes off the list is not kept held by the base's keep_when_touched on the removed entry.
+        removed = quarantine.active(quarantine_data(args.base)) - quarantine.active(quarantine_data("HEAD"))
+        keep = quarantine.kept_when_touched(listed) - {quarantine.norm(e) for e in removed}
+        held = without_own(held, own, layers, keep)
     ids = by_layer(ids, held, layers)
     # A cloud box (OPS_BOX=1) has 8 cores and 8 GB: more than two runs at once drove one to load 123.
     slots = min(args.slots, 2) if os.environ.get("OPS_BOX") == "1" else args.slots

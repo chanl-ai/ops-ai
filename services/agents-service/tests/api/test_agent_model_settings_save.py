@@ -14,7 +14,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from ops_agents.api.app import create_app
 from ops_agents.store.base import metadata
 from ops_engine.store import metadata as engine_metadata
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import service_token
 from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
 
@@ -140,7 +141,7 @@ async def test_the_alias_uses_count_each_agent_naming_an_alias_once(tmp_path: Pa
         graph_models=FakeGraphModels(),
         knowledge=fixture_knowledge(),
     )
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(), service="models", audience="agents", tenant_id="local", scopes=["agents:view"]
     )
     models = {"Authorization": f"Bearer {token}"}
@@ -159,7 +160,7 @@ async def test_the_alias_uses_count_each_agent_naming_an_alias_once(tmp_path: Pa
         edited = await save_agent(c, held["id"], {"role": "reviews claims"})
         assert edited.status_code == 200, edited.text
         counted = await c.get("/v1/model-alias-uses", params={"aliases": "bank-standard,unused"}, headers=models)
-        bare = mint_service_token(dev_service_signer(), service="models", audience="agents", tenant_id="local")
+        bare = service_token(dev_service_signer(), service="models", audience="agents", tenant_id="local")
         unscoped = await c.get(
             "/v1/model-alias-uses", params={"aliases": "bank-standard"}, headers={"Authorization": f"Bearer {bare}"}
         )

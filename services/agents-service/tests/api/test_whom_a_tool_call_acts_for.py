@@ -40,9 +40,9 @@ from ops_identity import (
     Identity,
     ServiceAuth,
     dev_service_signer,
-    mint_service_token,
     service_verifiers,
 )
+from ops_identity.testing import service_token
 from ops_policy import verify
 from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
@@ -426,7 +426,7 @@ async def test_the_approvals_of_a_workflow_an_agent_started_name_the_person_its_
         t for t in await app.state.runtime.graph_store.thread_rows("dispute_email") if t.parent_thread_id == thread
     ]
     assert len(started) == 1, f"the workflow never started: {started}"
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(), service="tools", audience="agents", tenant_id=TENANT, scopes=["agents:view"], team_id=TEAM
     )
     asked = await c.get(

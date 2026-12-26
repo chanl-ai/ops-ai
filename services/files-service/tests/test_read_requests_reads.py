@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests import test_api
 from tests.test_api import OPS, Client, _data, _upload  # pyright: ignore[reportPrivateUsage]
-from tests.test_file_events import Agents, files_relay
+from tests.test_file_events import Agents, hand_off
 
 client = test_api.client
 
@@ -25,7 +25,7 @@ async def test_a_read_request_carries_its_read_hint_and_page_limit_to_the_event(
             f"/v1/files/{fid}/read-requests", json={"read": "everything"}, headers={**OPS, "Idempotency-Key": "p2"}
         )
         agents = Agents()
-        await files_relay(engine, agents).once()
+        await hand_off(engine, agents)
     assert posted.status_code == 202, posted.text
     [event] = [e for e in agents.sent if e["key"] == _data(posted)["key"]]
     payload = event["payload"]

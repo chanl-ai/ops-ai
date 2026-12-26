@@ -10,8 +10,9 @@ from typing import Any
 from fastapi import Body, FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from ops_identity import Auth, CurrentCaller, CurrentService, Identity, ServiceAuth, install_auth, mint_service_token
+from ops_identity import Auth, CurrentCaller, CurrentService, Identity, ServiceAuth, install_auth
 from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity.testing import service_token as lasting_service_token
 from ops_policy import Ed25519Signer, mint
 from ops_service_kit.http import install_error_handlers
 from ops_store import isolation
@@ -103,8 +104,14 @@ async def seen(
 
 
 def service_token(team: str | None) -> str:
-    return mint_service_token(
-        SERVICES, service="provisioner", audience="agents", tenant_id="ten_a", scopes=["agents:view"], team_id=team
+    return lasting_service_token(
+        SERVICES,
+        service="provisioner",
+        audience="agents",
+        tenant_id="ten_a",
+        scopes=["agents:view"],
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
 
 

@@ -12,7 +12,9 @@ import pytest
 import sqlalchemy as sa
 
 from ops_access import ACTIONS, AREAS, BUILTIN_ROLES, can
-from ops_identity import Identity, http_current_version, mint_service_token
+from ops_identity import Identity, http_current_version
+from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity.testing import service_token as lasting_service_token
 from ops_platform.store.roles import mirror_membership
 from ops_platform.store.tables import members, role_assignments, teams, tenants
 from ops_service_kit.errors import Forbidden, Unauthorized
@@ -266,7 +268,9 @@ async def _principal(platform: Platform, h: dict[str, str], team: str, *, live: 
         return None
 
     def service_token(tenant: str) -> str:
-        return mint_service_token(CALLER, service="agents", audience="platform", tenant_id=tenant)
+        return lasting_service_token(
+            CALLER, service="agents", audience="platform", tenant_id=tenant, ttl_s=TEST_TOKEN_TTL_S
+        )
 
     current = http_current_version(platform.internal, "http://platform-internal", service_token) if live else None
     identity = Identity(audience="agents", jwks=jwks, introspect=no_keys, current_version=current, version_cache_s=0)

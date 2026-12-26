@@ -10,8 +10,8 @@ import httpx
 import pytest
 import sqlalchemy as sa
 
-from ops_identity import ServiceAuth, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import ServiceAuth
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_platform.api.app import create_internal_app, create_public_app
 from ops_platform.store.tables import audit_entries, members
 from ops_policy import Ed25519Signer, mint, verify
@@ -58,7 +58,7 @@ class Rig:
 
 
 def svc(by: Ed25519Signer, service: str, tenant: str, team: str) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         by, service=service, audience="platform", tenant_id=tenant, team_id=team, ttl_s=TEST_TOKEN_TTL_S
     )
     return {"Authorization": f"Bearer {token}"}

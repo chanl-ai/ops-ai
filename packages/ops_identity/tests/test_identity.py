@@ -12,8 +12,9 @@ import httpx
 import pytest
 from fastapi import Depends, FastAPI
 
-from ops_identity import Identity, Principal, ServiceAuth, mint_service_token
+from ops_identity import Identity, Principal, ServiceAuth
 from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity.testing import service_token as lasting_service_token
 from ops_policy import Ed25519Signer, mint
 from ops_service_kit.http import install_error_handlers
 
@@ -206,12 +207,12 @@ async def test_a_read_key_is_refused_on_every_write_method() -> None:
 async def test_service_tokens_work_only_on_internal_routes() -> None:
     services = ServiceAuth(audience="agents", verifiers={SERVICES.kid: (SERVICES.verifier("agents"), "tools")})
     app = app_for(identity(Platform()), services)
-    service_token = mint_service_token(SERVICES, service="tools", audience="agents", tenant_id="ten_a")
+    service_token = lasting_service_token(SERVICES, service="tools", audience="agents", tenant_id="ten_a")
     r = await call(app, "POST", "/internal/fire", **bearer(service_token))
     assert r.status_code == 200 and r.json()["kind"] == "service" and r.json()["tenant_id"] == "ten_a"
     assert (await call(app, "GET", "/v1/things", **bearer(service_token))).status_code == 401
     assert (await call(app, "POST", "/internal/fire", **bearer(person()))).status_code == 401
-    other = mint_service_token(SERVICES, service="tools", audience="models", tenant_id="ten_a")
+    other = lasting_service_token(SERVICES, service="tools", audience="models", tenant_id="ten_a")
     assert (await call(app, "POST", "/internal/fire", **bearer(other))).status_code == 401
 
 
