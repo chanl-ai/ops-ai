@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Test names its search modes as Settings does",
+  "description": "The search mode in Test now reads Both, Meaning or Keyword, the words used in the base's settings.",
+  "tag": "fix"
+}

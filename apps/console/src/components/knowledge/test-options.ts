@@ -69,7 +69,7 @@ export interface Trial {
 
 export type TestOutcome = 'error' | 'nothing_indexed' | 'no_results' | 'results';
 
-export const MODE_WORDS: Record<TestMode, string> = { hybrid: 'Hybrid', meaning: 'Semantic', keyword: 'Keyword' };
+export const MODE_WORDS: Record<TestMode, string> = { hybrid: 'Both', meaning: 'Meaning', keyword: 'Keyword' };
 export const MAX_CHUNKS = 20;
 
 const HIGHEST = 1;
