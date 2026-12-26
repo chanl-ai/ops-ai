@@ -14,7 +14,7 @@ knowledge items) and what a fetched item becomes."""
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -54,7 +54,18 @@ from .files import FileNotScanned, Stored
 from .origin import Origin, source_team
 from .schemas import PreviewPage, Scope, ScopesPage, SourcePreview
 from .settled import parse_error
-from .store.knowledge import ItemChanges, ItemFetched, ItemRow, RunError, RunStatus, RunWrite, SourceRow, next_run_id
+from .store.knowledge import (
+    ItemChanges,
+    ItemFetched,
+    ItemRow,
+    RunDocument,
+    RunDocuments,
+    RunError,
+    RunStatus,
+    RunWrite,
+    SourceRow,
+    next_run_id,
+)
 
 if TYPE_CHECKING:
     from .service import KnowledgeService, Who
@@ -62,6 +73,10 @@ if TYPE_CHECKING:
 # The listing, its pacing and gone-twice live in ops_sources; kb-service reads them through its knowledge state.
 # MAX_PAGES and FULL_EVERY are named here and read at each sync, so a test can shorten them for this service.
 __all__ = ["FULL_EVERY", "MAX_PAGES", "Answer", "Declared", "ToolReader", "refusal_of", "source_values"]
+
+
+# How many of the documents a sync changed its run names; the total is kept beside them.
+RUN_DOCUMENTS = 200
 
 
 @dataclass
@@ -75,6 +90,22 @@ class Tries:
     new: set[str] = field(default_factory=set[str])
     read: set[str] = field(default_factory=set[str])
     removed: int = 0
+    # Each document the run changed, by its id, over all its tries.
+    changed: dict[str, RunDocument] = field(default_factory=dict[str, RunDocument])
+
+    def took(self, item_id: str, title: str, *, new: bool) -> None:
+        """A document read by this run. One it added and read again in a later try stays added."""
+        before = self.changed.get(item_id)
+        added = new or (before is not None and before["change"] == "added")
+        self.changed[item_id] = {"itemId": item_id, "title": title, "change": "added" if added else "updated"}
+
+    def dropped(self, gone: Iterable[ItemRow]) -> None:
+        for i in gone:
+            self.changed[i.id] = {"itemId": i.id, "title": i.title, "change": "removed"}
+
+    def documents(self) -> RunDocuments:
+        rows = list(self.changed.values())
+        return {"total": len(rows), "rows": rows[:RUN_DOCUMENTS]}
 
     def count(self, counts: dict[str, int]) -> None:
         """Adds what earlier tries did: what they indexed and this try did not read, it found unchanged."""
@@ -348,7 +379,7 @@ def _excluded_by(
 
 
 async def _exclude(
-    service: KnowledgeService, who: Who, s: SourceRow, known: dict[str, ItemRow], out: list[ItemRow]
+    service: KnowledgeService, who: Who, s: SourceRow, known: dict[str, ItemRow], out: list[ItemRow], *, tries: Tries
 ) -> int:
     """Takes the items a rule leaves out, and their attachments, out of the source."""
     ids = {i.id for i in out}
@@ -359,6 +390,7 @@ async def _exclude(
     for i in gone:
         known.pop(i.path, None)
     await release_snapshots(service, who, s, gone)
+    tries.dropped(gone)
     return removed
 
 
@@ -635,6 +667,7 @@ async def sync_tool_source(
             else:
                 counts["deleted"] += await service.store.remove_items(tenant, gone_ids)
                 await release_snapshots(service, who, s, [known[p] for p in gone_now])
+                tries.dropped(known[p] for p in gone_now)
             done_with = "kept and flagged" if keep else "removed and tombstoned"
             log += [f"{known[p].title}: gone at the source twice, {done_with}" for p in gone_now]
         if removed_at_source and not stopped_by:
@@ -646,6 +679,7 @@ async def sync_tool_source(
             else:
                 counts["deleted"] += await service.store.remove_items(tenant, out_ids)
                 await release_snapshots(service, who, s, [i for i in known.values() if i.id in set(out_ids)])
+                tries.dropped(i for i in known.values() if i.id in set(out_ids))
             done_with = "kept and flagged" if keep else "removed"
             log += [f"{known[p].title}: deleted at the source, {done_with}" for p in removed_at_source if p in known]
         if full and not listing.resumes and not stopped_by:
@@ -658,6 +692,7 @@ async def sync_tool_source(
             else:
                 counts["deleted"] += await service.store.remove_items(tenant, removed_ids)
                 await release_snapshots(service, who, s, [i for i in known.values() if i.id in set(removed_ids)])
+                tries.dropped(i for i in known.values() if i.id in set(removed_ids))
             for p in dropped:
                 log.append(
                     f"{known[p].title}: no longer listed by the system, {'kept and flagged' if keep else 'removed'}"
@@ -678,7 +713,7 @@ async def sync_tool_source(
                 out.append(i)
                 log.append(f"{i.title}: {why}")
         counts["excluded"] += len(out)
-        removed_by_rule = await _exclude(service, who, s, held, out)
+        removed_by_rule = await _exclude(service, who, s, held, out, tries=tries)
     if stopped and not slowed:
         log.append(stopped)
     if by := await service.cancelled_by(tenant, run_id):
@@ -714,6 +749,7 @@ async def sync_tool_source(
         "errors": errors,
         "log": log,
         "started_by": who.email,
+        "documents": tries.documents(),
     }
     return await service.store.add_run(run)
 
@@ -764,7 +800,7 @@ async def _put(
         counts["excluded"] += 1
         log.append(f"{title}: {why}")
         if ex is not None:
-            await _exclude(service, who, s, known, [ex])
+            await _exclude(service, who, s, known, [ex], tries=tries)
         return False
     try:
         stored = await service.files.put(
@@ -811,6 +847,8 @@ async def _put(
         tries.read.add(item_id)
     if done.status == "indexed" and not done.unchanged:
         tries.new.add(item_id)
+    if done.status != "failed" and not done.unchanged:
+        tries.took(done.id, known[item_id].title, new=ex is None)
     if done.status == "failed":
         counts["failed"] += 1
         errors.append(parse_error(done))

@@ -592,6 +592,17 @@ class RewriteOut(TypedDict, closed=True):
     skipped: NotRequired[str | None]
 
 
+class RunDocument(TypedDict, closed=True):
+    change: Literal["added", "updated", "removed"]
+    itemId: str
+    title: str
+
+
+class RunDocuments(TypedDict, closed=True):
+    rows: list[RunDocument]
+    total: int
+
+
 class RunError(TypedDict, closed=True):
     errorClass: str
     itemId: NotRequired[str | None]
@@ -798,6 +809,7 @@ class SyncRun(TypedDict, closed=True):
     attempts: NotRequired[int | None]
     cancelledBy: NotRequired[str | None]
     counts: dict[str, int]
+    documents: NotRequired[RunDocuments | None]
     durationSec: float
     errors: list[RunError]
     finishedAt: NotRequired[str | None]

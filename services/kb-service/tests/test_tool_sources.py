@@ -407,7 +407,8 @@ async def test_an_article_whose_fetch_failed_once_is_fetched_again_on_the_next_s
     kb: httpx.AsyncClient, tools: FakeTools
 ) -> None:
     src = await source(kb)
-    await sync(kb, src["id"])
+    first = await sync(kb, src["id"])
+    assert {d["change"] for d in first["documents"]["rows"]} == {"added"} and first["documents"]["total"] == 4, first
     tools.articles["ka2"] |= {"updated_at": "2026-10-09T09:00:00Z", "body": "<p>Block it in the app at once.</p>"}
     tools.fail[f"{GET}:ka2"] = "TOOL_FAILED"
     failed = await sync(kb, src["id"])
@@ -416,6 +417,7 @@ async def test_an_article_whose_fetch_failed_once_is_fetched_again_on_the_next_s
     tools.calls.clear()
     again = await sync(kb, src["id"])
     assert (again["status"], again["counts"]["upserted"], tools.got()) == ("success", 1, ["ka2"]), again
+    assert [(d["title"], d["change"]) for d in again["documents"]["rows"]] == [("Report a lost card", "updated")], again
     found = {i["title"]: i for i in data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]}
     assert found["Report a lost card"]["version"] == "v2"
 
@@ -465,7 +467,8 @@ async def test_a_page_gone_from_a_daily_complete_list_leaves_search(
     del tools.articles["ka2"]
     for src in (weekly, daily):
         await last_complete_listing_was(engine, tenant, src["id"], timedelta(hours=25))
-        await sync(kb, src["id"])
+        run = await sync(kb, src["id"])
+    assert [(d["title"], d["change"]) for d in run["documents"]["rows"]] == [("Report a lost card", "removed")], run
     assert "Report a lost card" in await items(kb, weekly["id"]), "a source that declares no days is listed weekly"
     assert "Report a lost card" not in await items(kb, daily["id"]), "a day passed, so the listing was complete"
     assert data(await kb.post("/v1/knowledge-bases/search", json=question))["passages"] == []

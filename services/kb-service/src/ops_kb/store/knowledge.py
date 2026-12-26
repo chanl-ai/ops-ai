@@ -540,6 +540,8 @@ kb_runs = sa.Table(
     sa.Column("counts", sa.JSON, nullable=False),
     sa.Column("errors", sa.JSON, nullable=False),
     sa.Column("log", sa.JSON, nullable=False),
+    # The documents a sync added, updated and removed (RunDocuments); null on a run from before it was kept.
+    sa.Column("documents", sa.JSON(none_as_null=True)),
     sa.Column("started_by", sa.String(200), nullable=False),
     # A run in the background is written when it starts (status running) and again when it ends.
     sa.Column("finished_at", sa.DateTime(timezone=True)),
@@ -1013,6 +1015,7 @@ class RunRow(Out):
     counts: Annotated[dict[str, int], BeforeValidator(_whole_counts)]
     errors: list[JsonValue]
     log: list[JsonValue]
+    documents: dict[str, JsonValue] | None = None
     finished_at: datetime | None = None
     cancelled_by: str | None = None
     attempt: int | None = None
@@ -1546,6 +1549,21 @@ class RunError(TypedDict, total=False):
     message: str | None
 
 
+class RunDocument(TypedDict):
+    """One document a sync changed."""
+
+    itemId: str
+    title: str
+    change: Literal["added", "updated", "removed"]
+
+
+class RunDocuments(TypedDict):
+    """The documents a sync changed: how many, and the first of them."""
+
+    total: int
+    rows: list[RunDocument]
+
+
 def parse_line(item_id: str, title: str, error_class: str | None, message: str | None) -> RunError:
     """The run's line for a document that could not be read or indexed."""
     return {"itemId": item_id, "itemTitle": title, "phase": "parse", "errorClass": error_class, "message": message}
@@ -1565,6 +1583,7 @@ class RunWrite(TypedDict):
     errors: list[RunError]
     log: list[str]
     started_by: str
+    documents: NotRequired[RunDocuments]
 
 
 class RunChanges(TypedDict, total=False):

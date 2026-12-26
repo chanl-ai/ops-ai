@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { RefreshCw, RotateCcw, Square } from 'lucide-react';
 
 import { ERROR_CLASS_LABEL, RunStatusBadge, stepLabel, triggerLabel, waitingWords } from '@/components/knowledge/knowledge-meta';
@@ -34,6 +35,8 @@ export function runModelSteps(r: SyncRun): [string, string][] {
   });
 }
 
+const CHANGE_LABEL = { added: 'Added', updated: 'Updated', removed: 'Removed' } as const;
+
 const COUNT_LABEL: [keyof RunCounts, string][] = [
   ['listed', 'Listed'],
   ['total', 'To rebuild'],
@@ -48,7 +51,7 @@ const COUNT_LABEL: [keyof RunCounts, string][] = [
   ['failed', 'Failed'],
 ];
 
-/** One run: its counts, model use, each error with its step and reason, and the log. */
+/** One run: its counts, model use, the documents it changed, each error with its step and reason, and the log. */
 export function RunSheet({
   run,
   onOpenChange,
@@ -137,6 +140,39 @@ export function RunSheet({
                   );
                 })}
               </dl>
+            </div>
+          )}
+
+          {run.documents && (
+            <div data-testid="run-documents">
+              <FieldSectionLabel>Documents changed</FieldSectionLabel>
+              {run.documents.total === 0 ? (
+                <p className="text-sm text-muted-foreground">Nothing changed in this run.</p>
+              ) : (
+                <>
+                  <ul className="divide-y rounded-md border text-sm">
+                    {run.documents.rows.map((d) => (
+                      <li key={d.itemId} className="flex items-center justify-between gap-3 px-3 py-1.5">
+                        {d.change === 'removed' ? (
+                          <span className="min-w-0 truncate">{d.title}</span>
+                        ) : (
+                          <Link href={`/data/knowledge/documents/${d.itemId}`} className="min-w-0 truncate underline-offset-2 hover:underline">
+                            {d.title}
+                          </Link>
+                        )}
+                        <Badge variant="outline" className="shrink-0 font-normal">
+                          {CHANGE_LABEL[d.change]}
+                        </Badge>
+                      </li>
+                    ))}
+                  </ul>
+                  {run.documents.total > run.documents.rows.length && (
+                    <p className="mt-1.5 text-xs text-muted-foreground">
+                      The first {count(run.documents.rows.length)} of {count(run.documents.total)}.
+                    </p>
+                  )}
+                </>
+              )}
             </div>
           )}
 

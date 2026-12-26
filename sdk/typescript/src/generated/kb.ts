@@ -3793,6 +3793,28 @@ export interface components {
             /** Skipped */
             skipped?: string | null;
         };
+        /** RunDocument */
+        RunDocument: {
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "added" | "updated" | "removed";
+            /** Itemid */
+            itemId: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * RunDocuments
+         * @description The documents a sync changed: how many, and the first 200 of them.
+         */
+        RunDocuments: {
+            /** Rows */
+            rows: components["schemas"]["RunDocument"][];
+            /** Total */
+            total: number;
+        };
         /**
          * RunError
          * @description One failure a run recorded: the step (list, get, store or parse), its class and message, and the item when one
@@ -4560,6 +4582,7 @@ export interface components {
             counts: {
                 [key: string]: number;
             };
+            documents?: components["schemas"]["RunDocuments"] | null;
             /** Durationsec */
             durationSec: number;
             /** Errors */

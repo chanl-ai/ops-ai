@@ -158,6 +158,7 @@ from .store.knowledge import (
     NewSource,
     PieceWrite,
     RunChanges,
+    RunDocument,
     RunError,
     RunRow,
     RunStatus,
@@ -1910,13 +1911,20 @@ class KnowledgeService:
         tries = Tries(
             {str(n) for n in a_list(kept.get("indexed") or [], "indexed")}, int(str(kept.get("deleted") or 0))
         )
+        for row in a_list(kept.get("changed") or [], "changed"):
+            document = cast(RunDocument, row)
+            tries.changed[document["itemId"]] = document
         token = TRIES_KEPT.set(tries)
         try:
             yield
         except BaseException:
             # A run that has ended holds its counts already.
             if HELD.get() is not None and (tries.new or tries.removed):
-                done = {"indexed": [*sorted(tries.indexed | tries.new)], "deleted": tries.deleted + tries.removed}
+                done = {
+                    "indexed": [*sorted(tries.indexed | tries.new)],
+                    "deleted": tries.deleted + tries.removed,
+                    "changed": [*tries.changed.values()],
+                }
                 try:
                     now = await self.store.job_run(tenant, held[1].key)
                     options = {**((now.job_options if now else None) or {}), "tried": as_json(done)}
@@ -2394,6 +2402,8 @@ class KnowledgeService:
             tries.read.add(name)
             if item.status == "indexed":
                 tries.new.add(name)
+            if item.status != "failed":
+                tries.took(item.id, item.title, new=existing is None)
             if item.status == "failed":
                 counts["failed"] += 1
                 errors.append(parse_error(item))
@@ -2406,10 +2416,11 @@ class KnowledgeService:
             return await self._stopped_run(
                 who, s, run_id=run_id, started=started,
                 trigger=trigger or ("full" if full else "retry" if retry else "manual"),
-                counts=counts, errors=errors, log=log,
+                counts=counts, errors=errors, log=log, tries=tries,
             )  # fmt: skip
         # An item a rule now excludes leaves search with its pieces; the file stays in the source.
         counts["deleted"] += await self.store.remove_items(who.tenant_id, excluded)
+        tries.dropped(i for i in items.values() if i.id in set(excluded))
         tries.count(counts)
         # A file replaced by a version this run read is no longer read by anything: out of the source, out of Files.
         # Dropped under the source's row lock, and only while this run still holds the lease and each name's newest
@@ -2422,7 +2433,7 @@ class KnowledgeService:
             return await self._stopped_run(
                 who, s, run_id=run_id, started=started,
                 trigger=trigger or ("full" if full else "retry" if retry else "manual"),
-                counts=counts, errors=errors, log=log,
+                counts=counts, errors=errors, log=log, tries=tries,
             )  # fmt: skip
         await self._let_go_unused(who, s, [*dropped, *(i.rendition_id for i in items.values() if i.file_id in dropped)])
         # Before the run ends, so a fault here is tried again with it.
@@ -2451,6 +2462,7 @@ class KnowledgeService:
             "errors": errors,
             "log": log,
             "started_by": who.email,
+            "documents": tries.documents(),
         }
         return _run(run_row(await self.store.add_run(run)))
 
@@ -2465,6 +2477,7 @@ class KnowledgeService:
         counts: dict[str, int],
         errors: list[RunError],
         log: list[str],
+        tries: Tries,
     ) -> RunView:
         """The record of a sync that lost its source's lease: it removed and let go of nothing, and leaves the
         source's state to the run that holds the lease now."""
@@ -2481,6 +2494,7 @@ class KnowledgeService:
             "errors": errors,
             "log": log,
             "started_by": who.email,
+            "documents": tries.documents(),
         }
         return _run(run_row(await self.store.add_run(run)))
 
@@ -5205,6 +5219,7 @@ def _run(r: RunRow) -> RunView:
         "phases": stages.phases(r.counts),
         "errors": r.errors,
         "log": r.log,
+        **(RunParts(documents=r.documents) if r.documents else RunParts()),
         **(RunParts(finishedAt=_iso(r.finished_at)) if r.finished_at else RunParts()),
         **(RunParts(cancelledBy=r.cancelled_by) if r.cancelled_by else RunParts()),
         "attempt": r.attempt or 0,
@@ -5946,6 +5961,7 @@ class BaseDetailView(BaseRowView, Rights, DetailParts):
 
 
 class RunParts(TypedDict, total=False):
+    documents: dict[str, JsonValue]
     finishedAt: str | None
     cancelledBy: str
     nextTryAt: str | None

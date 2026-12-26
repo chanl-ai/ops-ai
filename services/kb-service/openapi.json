@@ -7791,6 +7791,58 @@
         "title": "RewriteOut",
         "type": "object"
       },
+      "RunDocument": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "enum": [
+              "added",
+              "updated",
+              "removed"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "itemId": {
+            "title": "Itemid",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemId",
+          "title",
+          "change"
+        ],
+        "title": "RunDocument",
+        "type": "object"
+      },
+      "RunDocuments": {
+        "additionalProperties": false,
+        "description": "The documents a sync changed: how many, and the first 200 of them.",
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/RunDocument"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "rows"
+        ],
+        "title": "RunDocuments",
+        "type": "object"
+      },
       "RunError": {
         "additionalProperties": false,
         "description": "One failure a run recorded: the step (list, get, store or parse), its class and message, and the item when one\nwas reached (a listing failure names none; an app's item may have no title).",
@@ -10204,6 +10256,16 @@
             },
             "title": "Counts",
             "type": "object"
+          },
+          "documents": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunDocuments"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "durationSec": {
             "title": "Durationsec",

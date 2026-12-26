@@ -406,6 +406,19 @@ class RunError(Out):
     message: str
 
 
+class RunDocument(Out):
+    item_id: str
+    title: str
+    change: Literal["added", "updated", "removed"]
+
+
+class RunDocuments(Out):
+    """The documents a sync changed: how many, and the first 200 of them."""
+
+    total: int
+    rows: list[RunDocument]
+
+
 class SyncRun(Out):
     id: str
     source_id: str
@@ -417,6 +430,8 @@ class SyncRun(Out):
     phases: list[RunPhase]
     errors: list[RunError]
     log: list[str]
+    # Left out on a rebuild and on a run from before it was kept.
+    documents: RunDocuments | None = None
     # A run in the background (a rebuild after a settings change): when it ended, and who asked it to stop.
     finished_at: str | None = None
     cancelled_by: str | None = None

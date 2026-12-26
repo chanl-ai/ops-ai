@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- kb-service, stamped at 20261225_2132_source_file_writer
+-- kb-service, stamped at 20261226_1700_run_documents
 -- not on SQL Server yet: table kb_unit_vectors (PostgreSQL only)
 -- not on SQL Server yet: kb_units.tsv (TSVECTOR)
 CREATE TABLE kb_bases (
@@ -303,6 +303,7 @@ CREATE TABLE kb_runs (
 	counts NVARCHAR(max) NOT NULL, 
 	errors NVARCHAR(max) NOT NULL, 
 	log NVARCHAR(max) NOT NULL, 
+	documents NVARCHAR(max) NULL, 
 	started_by VARCHAR(200) NOT NULL, 
 	finished_at DATETIMEOFFSET NULL, 
 	cancelled_by VARCHAR(200) NULL, 
@@ -517,5 +518,5 @@ CREATE TABLE alembic_version_kb (
     CONSTRAINT alembic_version_kb_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_kb (version_num) VALUES ('20261225_2132_source_file_writer');
+INSERT INTO alembic_version_kb (version_num) VALUES ('20261226_1700_run_documents');
 GO
