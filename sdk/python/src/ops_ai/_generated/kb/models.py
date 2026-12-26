@@ -1595,6 +1595,7 @@ class SourceRow(TypedDict, closed=True):
     sensitivity: str
     staleAfterDays: int
     status: str
+    syncRules: SyncRulesInForce
     tags: list[str]
     titleFrom: str
     type: str

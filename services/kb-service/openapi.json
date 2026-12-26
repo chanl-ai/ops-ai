@@ -10174,6 +10174,9 @@
             "title": "Status",
             "type": "string"
           },
+          "syncRules": {
+            "$ref": "#/components/schemas/SyncRulesInForce"
+          },
           "tags": {
             "items": {
               "type": "string"
@@ -10245,7 +10248,8 @@
           "createdAt",
           "health",
           "usedBy",
-          "running"
+          "running",
+          "syncRules"
         ],
         "title": "SourceRow",
         "type": "object"
