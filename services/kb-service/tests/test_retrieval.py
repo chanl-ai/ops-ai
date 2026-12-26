@@ -1,11 +1,13 @@
 """Questions over indexed knowledge, by failure mode: the answering passage not ranked first or missing
 its page and section, a question nothing answers returning a weak passage that shares a few of its words, a
 never-indexed knowledge base answering as if empty, a long question scoring a passage above 1 in the keyword lane,
-agents-service's search reaching another tenant's knowledge or a knowledge base that does not exist, and a base of
-long documents held to a fixed number of passages of each whatever it needs."""
+agents-service's search reaching another tenant's knowledge or a knowledge base that does not exist, a base of
+long documents held to a fixed number of passages of each whatever it needs, and a search that returns weak passages
+on another subject without saying that none of them answers."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -16,12 +18,26 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_identity import dev_service_signer, mint_service_token
 from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_kb.files import KnowledgeFiles
+from ops_kb.store.vectors import PgVectorStore
+from ops_store import isolation
 
 from .conftest import kb_client, sync_run
 from .pdfs import HARDSHIP, RATES
+from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_rerank_and_rewrite import FakeQuery
+from .test_search_filters import base, pushed
 from .test_sync import file_source, upload
+from .vectors_fake import ConceptEmbedder
+
+
+class ByQuestion(FakeQuery):
+    """A reranker that reads the question alone: every passage answers a question about a cost, none any other."""
+
+    async def scores(
+        self, question: str, pieces: list[str], *, alias: str, tenant: str, deadline: float | None = None
+    ) -> Sequence[float | None]:
+        return [9.0 if "cost" in question else 0.0 for _ in pieces]
 
 
 def agents(tenant: str, scopes: tuple[str, ...] = ("knowledge:view",)) -> dict[str, str]:
@@ -228,3 +244,60 @@ async def test_a_base_saved_with_five_passages_per_document_returns_five_of_one(
         tried = data(await http.post(f"{url}/query", json=trial))
         assert len(tried["chunks"]) == 2, [c["location"] for c in tried["chunks"]]
         assert data(await http.get(url))["retrieval"]["chunksPerDocument"] == 5, "a trial saves nothing"
+
+
+async def test_a_search_nothing_answers_says_so_and_still_returns_what_it_found(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """The base admits every passage, so a question on another subject still returns some. `noAnswer` is asked of one
+    base with both outcomes, in each lane, with the base's two answer thresholds moved, and after a rerank, whose
+    score decides in place of the lanes: a long passage the reranker saw only the start of is returned, scored 0."""
+    with isolation.tenant_wide("test: whether the database has pgvector", tenant_id=tenant):
+        has_vectors = await PgVectorStore(engine).ready()
+    if not has_vectors:
+        pytest.skip("This PostgreSQL has no pgvector; make db-move-image moves the local stack onto it.")
+    files = KnowledgeFiles(tmp_path)
+    async with kb_client(
+        engine, tenant, files=files, readings=LocalReadings(files), embedder=ConceptEmbedder(), query_model=ByQuestion()
+    ) as http:
+        admits_all = {"searchMode": "hybrid", "rerank": False, "threshold": 0.1, "meaningThreshold": 0.0}
+        kb = await base(http, "Payments", admits_all)
+        await pushed(
+            http, [kb], "Wire fees", "A domestic wire costs 25 dollars. An international wire costs 45 dollars."
+        )
+        await pushed(http, [kb], "Wire limits", "A person may send at most 10,000 dollars a day without an approval.")
+
+        async def search(question: str) -> dict[str, Any]:
+            return data(await http.post("/v1/knowledge-bases/search", json={"kbIds": [kb], "question": question}))
+
+        async def save(**retrieval: Any) -> None:
+            data(await http.patch(f"/v1/knowledge-bases/{kb}", json={"retrieval": retrieval}))
+
+        asked, other_subject = "what does a wire cost", "weather forecast tomorrow in Lisbon"
+        answered, other = await search(asked), await search(other_subject)
+        assert answered["passages"][0]["title"] == "Wire fees", answered["passages"]
+        assert other["passages"] and other["lanes"]["ran"] == ["keyword", "meaning"], other
+        assert other.get("noAnswer") is True, f"no passage comes near the question, and the reply holds {[*other]}"
+        assert answered.get("noAnswer") is False, answered
+        new = data(await http.get(f"/v1/knowledge-bases/{kb}"))["retrieval"]
+        assert (new["answerThreshold"], new["answerMeaningThreshold"]) == (0.65, 0.45), new
+        await save(answerMeaningThreshold=0.0)
+        assert (await search(other_subject))["noAnswer"] is False, "the base takes any meaning score as an answer"
+
+        # The keyword lane alone: two of the question's four words are half its score.
+        await save(searchMode="keyword")
+        half = await search("domestic wire forecast Lisbon")
+        assert [p["lanes"] for p in half["passages"]] == [{"keyword": 0.5}], half["passages"]
+        assert half["noAnswer"] is True, half
+        await save(answerThreshold=0.5)
+        assert (await search("domestic wire forecast Lisbon"))["noAnswer"] is False, "a score at the threshold answers"
+        nothing = await search("Lisbon")
+        assert (nothing["passages"], nothing["noAnswer"]) == ([], True), nothing
+
+        steps = " ".join(f"Step {n} of a returned payment is logged by the desk before the next." for n in range(1, 30))
+        await pushed(http, [kb], "Returned payments", steps, ingest={"size": 800})
+        await save(rerank=True)
+        answered, other = await search(asked), await search("returned payment")
+        assert answered["rerank"]["ran"] and answered["passages"] and answered["noAnswer"] is False, answered
+        assert [(p["title"], p["reranked"]) for p in other["passages"]] == [("Returned payments", 0)], other
+        assert other["passages"][0]["lanes"] == {"keyword": 1.0} and other["noAnswer"] is True, other
