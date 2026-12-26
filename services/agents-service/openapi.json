@@ -9316,8 +9316,30 @@
       },
       "DefinitionInput": {
         "additionalProperties": false,
-        "description": "Exactly one of `yaml` (YAML or JSON text) and `definition` (the parsed object).",
+        "description": "Exactly one of `yaml` (YAML or JSON text) and `definition` (the parsed object); `baseVersion` and `baseDigest`\ntogether, or neither.",
         "properties": {
+          "baseDigest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basedigest"
+          },
+          "baseVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseversion"
+          },
           "definition": {
             "anyOf": [
               {
@@ -9403,6 +9425,17 @@
           "digest": {
             "title": "Digest",
             "type": "string"
+          },
+          "replacedVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacedversion"
           },
           "version": {
             "title": "Version",
@@ -85200,7 +85233,7 @@
         "x-ops-public": "sdk"
       },
       "post": {
-        "description": "Stores the definition as the workflow's next version, once it passes every check; the same definition again\nreturns its version (200). A definition with failing checks is refused with them in `details.checks`. 403 unless\nthe caller is a builder or admin of the team that owns the workflow (the acting team for a new one).\nNo request transaction: the AI-steps policy (platform-service) and document types (documents-service) are asked\nbetween its reads and its write, with none open.",
+        "description": "Stores the definition as the workflow's next version, once it passes every check; the same definition again\nreturns its version (200). A definition with failing checks is refused with them in `details.checks`. 403 unless\nthe caller is a builder or admin of the team that owns the workflow (the acting team for a new one). With\n`baseVersion` and `baseDigest`, 409 `stale_base` when they are not the newest version, with who saved it and when,\nand nothing is stored. `replacedVersion` is the version that was the newest before the one stored.\nNo request transaction: the AI-steps policy (platform-service) and document types (documents-service) are asked\nbetween its reads and its write, with none open.",
         "operationId": "workflows_create_definition",
         "parameters": [
           {
