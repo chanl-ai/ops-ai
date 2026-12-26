@@ -1,0 +1,1 @@
+{"date":"2026-12-25","title":"Correcting one field works when other values are masked","description":"In a team that masks personal data, a record now saves with one value changed. Masked values left untouched keep what was read.","tag":"fix"}

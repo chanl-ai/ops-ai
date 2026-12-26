@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "A failed document read gives a fixed reason", "description": "A failed document read gives a fixed reason and a code. The model's reply is not kept.", "tag": "fix"}

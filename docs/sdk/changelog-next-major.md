@@ -104,6 +104,7 @@ follow each route.
 - `PATCH /v1/tool-modules/{module_id}/operations/{op_id}/mocks/{mock_id}`: reply `data` and body. Send only declared fields. Old form works: partly.
 - `POST /v1/tool-modules` with `function`, `POST /v1/tool-modules/{module_id}/functions`, `PATCH /v1/tool-modules/{module_id}/operations/{operation_id}` with `code` (tools-service): a function's imports are checked. Import the standard library only; retry a 503. Follow (done): `ops.tools.publish(fn)` and `opsai tools publish file.py:fn`. Old form works: yes, unless the source imports a module the sandbox lacks.
 - `GET /v1/documents/extractions`, `GET /v1/documents/extractions/{extraction_id}`, `POST /v1/documents/extractions`, `PATCH /v1/documents/extractions/{extraction_id}/fields/{key}`, `POST /v1/documents/extractions/{extraction_id}/confirm`, `POST /v1/documents/extractions/{extraction_id}/rows`, `POST /v1/documents/extractions/{extraction_id}/rows/remove`, `GET /v1/documents/readings/{file_id}`: behaviour: a person in a team that masks personal data; reply field `markdownWithheld` (reading); refused value. Send the value itself, never the masked one shown; read `markdownWithheld` where Markdown is shown. Follow: the generated SDK layers gain the optional field. Old form works: yes for a service or an api key; no for a person in a masking team.
+- `POST /v1/documents/extractions`: behaviour: `fields` in the request of a person in a team that masks personal data. Name a saved document type. Old form works: no, for such a person.
 
 ### agents-service
 
