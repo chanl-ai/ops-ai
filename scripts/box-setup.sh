@@ -21,7 +21,6 @@ BIN=$BOX/bin
 SVC=$BOX/svc
 mkdir -p "$BIN" "$SVC" "$BOX/pg-run"
 
-OPA_VERSION=1.21.1
 MAILPIT_VERSION=1.27.0
 GREENMAIL_VERSION=2.1.3
 CADDY_VERSION=2.10.2
@@ -61,7 +60,6 @@ done_step
 
 step "side service programs"
 fetch() { [ -s "$2" ] || { curl -fsSL "$1" -o "$2.part" && mv "$2.part" "$2"; }; }
-fetch "https://github.com/open-policy-agent/opa/releases/download/v$OPA_VERSION/opa_linux_amd64_static" "$BIN/opa"
 fetch "https://repo1.maven.org/maven2/com/icegreen/greenmail-standalone/$GREENMAIL_VERSION/greenmail-standalone-$GREENMAIL_VERSION.jar" "$BIN/greenmail.jar"
 if [ ! -x "$BIN/mailpit" ]; then
   curl -fsSL "https://github.com/axllent/mailpit/releases/download/v$MAILPIT_VERSION/mailpit-linux-amd64.tar.gz" | tar -xz -C "$BIN" mailpit
@@ -69,7 +67,6 @@ fi
 if [ ! -x "$BIN/caddy" ]; then
   curl -fsSL "https://github.com/caddyserver/caddy/releases/download/v$CADDY_VERSION/caddy_${CADDY_VERSION}_linux_amd64.tar.gz" | tar -xz -C "$BIN" caddy
 fi
-chmod +x "$BIN/opa"
 done_step
 
 # ---- the checkout ----------------------------------------------------------------------------------------------
@@ -96,6 +93,17 @@ fi
 git checkout -q -f -B "$BRANCH" FETCH_HEAD
 [ "$CHECKOUT_MOVED" = 1 ] && reset_console
 git clean -fdq -e node_modules -e .venv -e .run -e .logs -e .data -e .next
+done_step
+
+step "opa"
+# The version the compose project runs, so a box decides as a container does; a box that has another one replaces it.
+OPA_VERSION=$(sed -n 's/.*openpolicyagent\/opa:\([0-9.]*\)$/\1/p' deploy/compose/compose.yaml)
+[ -n "$OPA_VERSION" ] || die "deploy/compose/compose.yaml names no OPA version"
+if [ "$({ "$BIN/opa" version 2>/dev/null || true; } | sed -n 's/^Version: //p')" != "$OPA_VERSION" ]; then
+  curl -fsSL "https://github.com/open-policy-agent/opa/releases/download/v$OPA_VERSION/opa_linux_amd64_static" -o "$BIN/opa.part"
+  chmod +x "$BIN/opa.part"
+  mv "$BIN/opa.part" "$BIN/opa"
+fi
 done_step
 
 step "install"
