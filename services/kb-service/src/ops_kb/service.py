@@ -3111,6 +3111,16 @@ class KnowledgeService:
                     who.tenant_id, existing.id, version=existing.version, file_id=file_id, digest=digest
                 )
             return settled_row(existing, kept, unchanged=True)
+        # A changed text a base feeding this source reviews before it answers.
+        reviewed = (
+            existing is not None
+            and bool(existing.version or existing.chunk_count)
+            and existing.content_digest != cleaned
+            and (await self.sync_rules(who.tenant_id, str(s.id)))["changes"] == "review"
+        )
+        if reviewed and existing is not None and await self._offered(who, existing, cleaned):
+            # Before the split, whose model steps are paid for: nothing of it would be kept.
+            return await self._put_back(who, s, existing, late=late)
         item_id = existing.id if existing else new_id("itm")
         version = (existing.version + 1) if existing else 1
         chunks: list[PieceWrite] = []
@@ -3174,13 +3184,7 @@ class KnowledgeService:
         if existing is not None and (existing.version > 0 or existing.chunk_count):
             before = await self.store.chunks(who.tenant_id, item_id)
             change = _change(who, s, item, existing.version, before, chunks, now)
-        if (
-            change is not None
-            and existing is not None
-            and not error
-            and existing.content_digest != item.get("content_digest")
-            and (await self.sync_rules(who.tenant_id, str(s.id)))["changes"] == "review"
-        ):
+        if reviewed and change is not None and existing is not None and not error:
             return await self._hold(who, s, existing, item, version_row, chunks, change, late=late)
         # An item waiting on its reading is written only while it still waits: of two workers settling one reading,
         # the second writes nothing.
@@ -3264,6 +3268,16 @@ class KnowledgeService:
         }
         await self.store.put_card(who.tenant_id, s.team_id, item_id, version=version, digest=digest, card=stored)
 
+    async def _offered(self, who: Who, existing: ItemRow, digest: str) -> bool:
+        """Whether a change to this content (`digest`) already waits for a decision on the item, or was rejected."""
+        return any(
+            c.origin == "sync"
+            and c.item_id == existing.id
+            and c.status in ("pending", "rejected")
+            and detail_of(c).get("digest") == digest
+            for c in await self.store.changes(who.tenant_id)
+        )
+
     async def _hold(  # noqa: PLR0917 - one call site, every argument a different part of the version
         self,
         who: Who,
@@ -3277,15 +3291,11 @@ class KnowledgeService:
         late: bool,
     ) -> Settled:
         """A changed version a base feeding this source reviews: kept in Changes as a pending change with the version
-        built, while search keeps serving the current one. Approving it indexes the version as built. The same content
-        found again (still waiting, or rejected) is not held twice."""
-        held = [c for c in await self.store.changes(who.tenant_id) if c.item_id == existing.id]
+        built, while search keeps serving the current one. Approving it indexes the version as built. The caller asks
+        `_offered` first, so the same content is not held twice."""
         digest = str(item.get("content_digest"))
-        offered = (c for c in held if c.origin == "sync" and c.status in ("pending", "rejected"))
-        if any(detail_of(c).get("digest") == digest for c in offered):
-            return await self._put_back(who, s, existing, late=late)
-        for c in held:
-            if c.origin == "sync" and c.status == "pending":
+        for c in await self.store.changes(who.tenant_id):
+            if c.item_id == existing.id and c.origin == "sync" and c.status == "pending":
                 await self.store.update_change(who.tenant_id, str(c.id), {"status": "superseded"})
         held_version = HeldVersion(item=item, version=version_row, chunks=chunks)
         detail: dict[str, JsonValue] = {"digest": digest, "held": _json_safe(held_version)}
