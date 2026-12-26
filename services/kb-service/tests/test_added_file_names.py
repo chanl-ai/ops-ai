@@ -86,3 +86,15 @@ async def test_a_replaced_file_added_again_under_a_folder_name_stands_beside_its
     assert [f["replaced"] for f in back["files"]] == [False]
     data(await client.post(f"/v1/sources/{source}/sync"))
     assert await _paths(client, source) == ["east/fees.pdf", "fees.pdf"]
+
+
+async def test_a_file_whose_content_the_base_holds_is_answered_as_held_and_names_that_document(
+    client: httpx.AsyncClient,
+) -> None:
+    kb, east, _ = await _base_with_east(client)
+    other = await _put(client, HARDSHIP)
+    again = await _add(client, kb, east, other, **{east: "west/rates.pdf"})
+    assert [(f["name"], f.get("alreadyHeld", False)) for f in again["files"]] == [
+        ("east/fees.pdf", True),
+        ("fees.pdf", False),
+    ]

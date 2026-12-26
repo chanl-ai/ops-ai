@@ -16,7 +16,7 @@ import { AddMenu } from '@/components/shared/add-menu';
 import { AddDocumentsDialog } from '@/components/shared/add-documents-dialog';
 import { AddSourceWizard } from '@/components/sources/add-source-wizard';
 import { useAddDocuments, useAddPage, useFindDocumentsTitled } from '@/hooks/knowledge-queries';
-import { addedSummary } from '@/lib/added-files';
+import { addedSummary, copiesOf } from '@/lib/added-files';
 import type { DocumentRow, KnowledgeBaseDetail, Source } from '@/lib/types/knowledge';
 
 const ICON: Record<Choice, React.ReactNode> = { files: <Upload />, text: <PenLine />, website: <Globe />, apps: <Plug />, attach: <Link2 /> };
@@ -84,7 +84,8 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         onSubmit={async (fileIds, names, folders) => {
           const r = await addDocuments.mutateAsync({ fileIds, names: folders });
           const taken = new Set(r.files.map((f) => f.fileId));
-          toastAdded({ what: 'files', into: kb.name, added: r.files.length, notAdded: fileIds.filter((id) => !taken.has(id)).map((id) => names[id] ?? 'a file picked from Files'), run: r.run });
+          const copies = copiesOf(r.files, names);
+          toastAdded({ what: 'files', into: kb.name, added: r.files.length - copies.length, copies, notAdded: fileIds.filter((id) => !taken.has(id)).map((id) => names[id] ?? 'a file picked from Files'), run: r.run });
           // A file that took the place of one of its name, or went in beside an older copy added without its folder.
           const said = addedSummary(r.files, kb.name);
           const notes = [said.replaced, said.beside].filter(Boolean).join(' ');

@@ -857,6 +857,8 @@ async def _put(
         counts["reading"] += 1
     elif done.unchanged:
         counts["unchanged"] += 1
+    elif done.status == "skipped":
+        counts["skipped"] += 1
     else:
         counts["upserted"] += 1
     return True

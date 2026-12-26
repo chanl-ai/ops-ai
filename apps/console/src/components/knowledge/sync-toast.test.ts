@@ -13,7 +13,7 @@ test('files: counts in a fixed order, and a file that was sent but not added is 
 
 test('files: a file the sync could not read is counted as failed, after skipped, and named', () => {
   const failed = { ...run('partial', { upserted: 1, skipped: 1, failed: 1 }), errors: [{ itemTitle: 'broken.pdf' }] };
-  assert.deepEqual(addMessage({ what: 'files', into: 'Fees', added: 3, notAdded: [], run: failed }), { tone: 'warning', title: 'Added 3 files to Fees', description: '1 ready, 1 skipped, 1 failed: broken.pdf.' });
+  assert.deepEqual(addMessage({ what: 'files', into: 'Fees', added: 3, notAdded: [], run: failed }), { tone: 'warning', title: 'Added 3 files to Fees', description: '1 ready, 1 skipped, 1 failed: broken.pdf. The Documents tab says why.' });
   const unnamed = run('partial', { upserted: 2, failed: 1 });
   assert.equal(addMessage({ what: 'files', into: 'Fees', added: 3, notAdded: [], run: unnamed }).description, '2 ready, 1 failed. The Documents tab says which.');
 });
@@ -21,7 +21,7 @@ test('files: a file the sync could not read is counted as failed, after skipped,
 
 test('files: the files already in the source are not counted against what was added', () => {
   assert.equal(addMessage({ what: 'files', into: 'Fees', added: 1, notAdded: [], run: run('success', { upserted: 1, unchanged: 1 }) }).description, '1 ready.');
-  assert.equal(addMessage({ what: 'files', into: 'Fees', added: 2, notAdded: [], run: run('success', { upserted: 1, unchanged: 4 }) }).description, '1 ready, 1 skipped.');
+  assert.equal(addMessage({ what: 'files', into: 'Fees', added: 2, notAdded: [], run: run('success', { upserted: 1, unchanged: 4 }) }).description, '1 ready, 1 skipped. The Documents tab says why.');
 });
 
 test('files: a queued run says every file is being read, never that any is ready', () => {

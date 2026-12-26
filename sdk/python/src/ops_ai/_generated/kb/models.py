@@ -19,6 +19,7 @@ class AddDocumentsIn(TypedDict, closed=True):
 
 
 class AddedFile(TypedDict, closed=True):
+    alreadyHeld: NotRequired[bool | None]
     beside: NotRequired[str | None]
     fileId: str
     name: str

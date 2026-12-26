@@ -28,7 +28,7 @@ type FilesRun = { status: string; counts: SyncRun['counts']; errors?: { itemTitl
 
 /** What an add did, as the route answered it: a new base with its files, files into a base or a source, one page, or a new source. */
 export type Added =
-  | { what: 'files'; into: string; added: number; notAdded: string[]; run: FilesRun | null }
+  | { what: 'files'; into: string; added: number; notAdded: string[]; /** Files whose content was here already, each with the document that holds it. */ copies?: { name: string; of: string }[]; run: FilesRun | null }
   | { what: 'base'; name: string; files?: { added: number; notAdded: string[]; run: FilesRun }; addError?: string }
   | { what: 'page'; title: string; outcome: 'created' | 'updated' | 'unchanged' | 'queued'; status?: ItemStatus; error?: string | null }
   | { what: 'source'; name: string; pushed: boolean; syncing: boolean; /** Hosts an admin has yet to approve; nothing is read until then. */ waitingHosts?: string[]; approval: { state: 'approved' } | { state: 'waiting'; reason: string } | { state: 'none' } };
@@ -68,7 +68,9 @@ export function addMessage(a: Added): AddMessage {
     if (a.approval.state === 'waiting') return { tone: 'warning', title, description: `The first sync is under way. Its AI steps are waiting for approval: ${a.approval.reason}` };
     return { tone: 'success', title, description: a.approval.state === 'approved' ? 'The first sync is under way, with its AI steps approved.' : 'The first sync is under way.' };
   }
-  const notAdded = a.notAdded.length ? `Not added: ${a.notAdded.join(', ')}.` : '';
+  const copies = (a.copies ?? []).map((c) => (c.name === c.of ? `${c.of} is already here, unchanged.` : `${c.name} was left out: it has the same content as ${c.of}.`)).join(' ');
+  const notAdded = [copies, a.notAdded.length ? `Not added: ${a.notAdded.join(', ')}.` : ''].filter(Boolean).join(' ');
+  if (!a.added && copies) return { tone: a.notAdded.length ? 'warning' : 'info', title: `Nothing new to add to ${a.into}`, description: notAdded };
   if (!a.added) return { tone: 'error', title: `No file was added to ${a.into}`, description: notAdded };
   // Null: the files are in the source and no sync could start, so they wait for the next one.
   if (!a.run) return { tone: a.notAdded.length ? 'warning' : 'info', title: `Added ${plural(a.added, 'file')} to ${a.into}`, description: [`${count(a.added)} waiting for the next sync.`, notAdded].filter(Boolean).join(' ') };
@@ -88,7 +90,7 @@ export function addMessage(a: Added): AddMessage {
           [failed, names.length ? `failed: ${names.join(', ')}` : 'failed'],
         ];
   const counts = parts.filter(([n]) => n > 0).map(([n, word]) => `${count(n)} ${word}`).join(', ');
-  const which = failed && !names.length ? 'The Documents tab says which.' : '';
+  const which = failed && !names.length ? 'The Documents tab says which.' : skipped ? 'The Documents tab says why.' : '';
   return { tone: failed || a.notAdded.length ? 'warning' : 'success', title: `Added ${plural(a.added, 'file')} to ${a.into}`, description: [counts && `${counts}.`, which, notAdded].filter(Boolean).join(' ') };
 }
 

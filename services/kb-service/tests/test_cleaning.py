@@ -111,7 +111,8 @@ async def test_skip_keeps_a_second_copy_out_of_search(client: httpx.AsyncClient)
     await html_file(client, old["id"], "late.html", PAGE)
     await sync_run(client, old["id"])
     await html_file(client, new["id"], "late-notice.html", PAGE)
-    await sync_run(client, new["id"])
+    run = await sync_run(client, new["id"])
+    assert (run["counts"]["upserted"], run["counts"]["skipped"]) == (0, 1), run["counts"]
     [skipped] = data(await client.get(f"/v1/sources/{new['id']}/items"))["data"]
     assert skipped["status"] == "skipped" and "already in Telling us late" in skipped["warning"], skipped
     [kept] = data(await client.get(f"/v1/sources/{old['id']}/items"))["data"]

@@ -30,6 +30,7 @@ import { STRATEGY_LABEL } from '@/components/sources/ingest-meta';
 import { useKnowledgeApiUrl } from '@/hooks/knowledge-address';
 import { useAddSourceFiles, useDeleteSource, useFindItemsTitled, usePauseSource, usePutSourceItem, useSource, useSyncAsked, useSyncSource } from '@/hooks/knowledge-queries';
 import { useTabParam } from '@/hooks/use-tab-param';
+import { copiesOf } from '@/lib/added-files';
 import { count, plural } from '@/lib/format';
 import type { SyncOptions } from '@/lib/types/knowledge';
 import type { IngestStrategy } from '@/lib/types/knowledge-ingest';
@@ -297,7 +298,8 @@ export default function SourcePage() {
               const has = new Set(taken.map((f) => f.fileId));
               // The files are in the source from here on: a sync that cannot start must not read as a failed add.
               const run = await sync.mutateAsync({ id: s.id }).catch(() => null);
-              toastAdded({ what: 'files', into: s.name, added: taken.length, notAdded: fileIds.filter((id) => !has.has(id)).map((id) => names[id] ?? 'a file picked from Files'), run });
+              const copies = copiesOf(taken, names);
+              toastAdded({ what: 'files', into: s.name, added: taken.length - copies.length, copies, notAdded: fileIds.filter((id) => !has.has(id)).map((id) => names[id] ?? 'a file picked from Files'), run });
               setAdding(null);
             }}
           />
