@@ -196,20 +196,25 @@ def job_worker(service: KnowledgeService) -> JobRunner:
     return jobs.worker(service, beats=heartbeats(service.store.engine))
 
 
+async def _jobs_in(service: KnowledgeService, *states: str) -> int:
+    """How many of the tenant's jobs are in one of these states."""
+    tenant = cast(OneTenantStore, service.store).only
+    count = sa.select(sa.func.count()).select_from(kb_jobs)
+    count = count.where(kb_jobs.c.tenant_id == tenant, kb_jobs.c.status.in_(states))
+    with isolation.tenant_wide("test: count the jobs", tenant_id=tenant):
+        async with isolation.isolated_tx(service.store.engine) as c:
+            return int((await c.execute(count)).scalar_one())
+
+
 async def settled(service: KnowledgeService) -> None:
     """The rebuilds a pass queued, and any they queued in turn, run to their end."""
-    tenant = cast(OneTenantStore, service.store).only
-    left = sa.select(sa.func.count()).select_from(kb_jobs)
-    left = left.where(kb_jobs.c.tenant_id == tenant, kb_jobs.c.status.in_(("queued", "claimed")))
     async with background.supervisor():
         worker = job_worker(service)
         for _ in range(1500):
             await worker.pump()
             await worker.drain()
-            with isolation.tenant_wide("test: the jobs left", tenant_id=tenant):
-                async with isolation.isolated_tx(service.store.engine) as c:
-                    if not (await c.execute(left)).scalar_one():
-                        return
+            if not await _jobs_in(service, "queued", "claimed"):
+                return
             await asyncio.sleep(0.02)
     raise AssertionError("the queued rebuilds never ended")
 
@@ -385,27 +390,29 @@ async def test_the_schedule_never_runs_more_than_two_rebuilds_at_once(
         mine = [await fee_source(client, kb_id, f"Fee pages {n}") for n in range(3)]
         for src in mine:
             await _as_first_built(engine, tenant, src["id"])
-        gate = asyncio.Event()
-        embed_now = KnowledgeService.embed_now
+    # The client is closed first: an open one runs the app's own worker, which takes jobs from the same queue.
+    gate = asyncio.Event()
+    embed_now = KnowledgeService.embed_now
 
-        async def held_embed(self: KnowledgeService, tenant_id: str) -> int:
-            if tenant_id == tenant:
-                await gate.wait()
-            return await embed_now(self, tenant_id)
+    async def held_embed(self: KnowledgeService, tenant_id: str) -> int:
+        if tenant_id == tenant:
+            await gate.wait()
+        return await embed_now(self, tenant_id)
 
-        monkeypatch.setattr(KnowledgeService, "embed_now", held_embed)
-        service = beat_service(engine, tenant, intake)
-        await one_pass(service, monkeypatch)
-        async with background.supervisor():
-            worker = job_worker(service)
-            claimed = [await worker.pump(), await worker.pump()]
-            stale = [s["id"] for s in mine if data(await client.get(f"/v1/sources/{s['id']}"))["reindexNeeded"]]
-            gate.set()
-            await worker.drain()
-        await settled(service)
+    monkeypatch.setattr(KnowledgeService, "embed_now", held_embed)
+    service = beat_service(engine, tenant, intake)
+    await one_pass(service, monkeypatch)
+    async with background.supervisor():
+        worker = job_worker(service)
+        claimed = [await worker.pump(), await worker.pump()]
+        waiting = await _jobs_in(service, "queued")
+        gate.set()
+        await worker.drain()
+    await settled(service)
+    async with kb_client(engine, tenant, files=intake) as client:
         left = [s["id"] for s in mine if data(await client.get(f"/v1/sources/{s['id']}"))["reindexNeeded"]]
         runs = {i: data(await client.get(f"/v1/sources/{i}/runs"))["data"] for i in left}
-    assert claimed == [2, 0] and len(stale) >= 1, (claimed, stale)
+    assert claimed == [2, 0] and waiting >= 1, (claimed, waiting)
     assert left == [], f"the rebuilds that waited were started by a later pass; runs of those left: {runs}"
 
 
