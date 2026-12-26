@@ -100,14 +100,15 @@ the waiting run that it finished: the reply then reads "Yes, it is done", with t
 fails when the request says nothing of the run. It is red until the request tells a waiting run from a finished one.
 `22 a plan step whose run the reader may not open is drawn at rest as State unknown, and the card says so` fails when a
 refused run leaves its step being worked: in `stepsByRuns` (`apps/console/src/lib/chat-run.ts`), return the step as
-stored when one of its runs may not be opened, and the step spins again. `23 asked a second time in the same chat while
-the run goes on, the call is answered with that run` fails when a call does not look for the chat's open run first. `24 a
-reply whose connection was lost while it waited is kept, names its one run and is not an error` fails when the reply ends
-with the person's connection. `25 a reply cut by a restart of the
-service keeps its call, naming its one run, which ends with the summary, and the chat gets a reply that is not an error`
-fails when the run's id is written only once the call ends, or when the run belongs to the process that started it.
-`26 the card of a reply cut by a kill of the service links its run and says success once the run ends, without a reload`
-fails for the same missing id: the chat then draws no card and its plan spins.
+stored when one of its runs may not be opened, and the step spins again.
+`23 asked a second time in the same chat while the run goes on, the call is answered with that run` fails when
+`_same_call` (`api/child_runs.py`) does not match an open run by its input: a second run is made. `24 a reply whose
+connection was lost while it waited is kept, names its one run and is not an error` fails when the reply's task
+(`chat_turn` in `api/routers/chat.py`) ends with the person's stream: nothing is kept. `25 a reply cut by a restart of
+the service keeps its call, naming its one run, which ends with the summary, and the chat gets a reply that is not an
+error` and `26 the card of a reply cut by a kill of the service links its run and says success once the run ends,
+without a reload` fail when the run's id is written only once the call ends (`_tell` in the kernel does nothing): the
+kept call names no run, the chat draws no card and its plan spins.
 
 ## Not shown by this use case
 

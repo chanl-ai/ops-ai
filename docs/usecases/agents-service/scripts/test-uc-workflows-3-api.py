@@ -96,7 +96,9 @@ def main() -> None:
             headers = {**MAYA, "Accept": "text/event-stream"}
             asks = {"json": {"content": ASK}, "headers": headers, "timeout": 120}
             with httpx.stream("POST", f"{d.agents_url}/chat/threads/{tid}/messages", **asks) as r:
-                next(line for line in r.iter_lines() if '"tool_start"' in line and TOOL in line)
+                # Kept by name: the connection closes once nothing holds its reader.
+                lines = r.iter_lines()
+                next(line for line in lines if '"tool_start"' in line and TOOL in line)
                 if not until(lambda: runs() > before, 20):
                     raise SystemExit("FAIL setup: the reply started no run")
                 yield tid, before
