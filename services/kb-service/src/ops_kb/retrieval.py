@@ -14,16 +14,17 @@ embedding model in this stack), and whether any of its passages answers the ques
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Literal, Protocol, TypedDict
+from typing import Literal, Protocol, TypedDict, cast
 
 from pydantic import JsonValue
 
 from ops_contracts.knowledge_answer import LaneSkipped
 
 from .query_steps import RERANK_FLOOR, RerankTrace, RewriteTrace
-from .store.fulltext import KeywordHit
+from .store.fulltext import KeywordHit, least_share
 from .store.vectors import MeaningHit
 
 Lane = Literal["keyword", "meaning"]
@@ -38,6 +39,13 @@ RANK_STEP = 1 / ((RRF_K + 1) * (RRF_K + 2))
 # 69 at 2, 71 at 3, 72 at 4 and at 5, while a reply over the long ones fell from 5.4 documents at 2 to 4.6 at 3 and 4.3
 # at 4.
 PER_ITEM = 3
+# How many passages a query names as left out, and how many of them for being under a floor.
+LEFT_OUT = 10
+NEAR_FLOOR = 3
+# No count at all: everything that was read is ranked.
+EVERY = 10**9
+# Each lane's hits, best first.
+Lanes = Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]]
 # At most this many pieces of one document in a pool fused for a reranker: enough that a long document's later match is
 # scored, few enough that other documents' pieces are scored beside it and the list is not all one document's. It is
 # also the most `chunksPerDocument` may be: a reranked search has no more pieces of a document to return.
@@ -82,6 +90,19 @@ class Passage:
     position: int | None = None
     # The last page the text reaches, where the split kept it; `page` is the one it starts on.
     page_end: int | None = None
+
+
+# Why a passage that matched is not among those returned: under its base's floor in each lane that found it, past its
+# document's or the search's or its base's count, scored too low by the reranker, or the text of a better ranked one.
+LeftReason = Literal["below_floor", "document_cap", "limit", "reranked_out", "same_text"]
+
+
+@dataclass(frozen=True)
+class LeftOut:
+    passage: Passage
+    reason: LeftReason
+    # The floor the passage was under, for `below_floor`: that of the lane it came nearest in.
+    floor: float | None = None
 
 
 @dataclass(frozen=True)
@@ -203,6 +224,8 @@ class Search:
     questions: dict[str, str] = field(default_factory=dict[str, str])
     # False while a rerank still has to choose: the bases' limits then apply after it.
     capped: bool = True
+    # Also find what matched and was left out (`Found.left`): the query route's, which costs one more keyword read.
+    explain: bool = False
 
     def rule(self, kb_id: str) -> BaseRule:
         own = self.rules.get(kb_id)
@@ -252,6 +275,8 @@ class Found:
     rerank: RerankTrace | None = None
     # None of the passages answers the question (`none_answers`), set once the search's last step has run.
     no_answer: bool = False
+    # What matched and is not among the passages, best first; only for a search that asked (`Search.explain`).
+    left: tuple[LeftOut, ...] = ()
 
     def lanes_out(self) -> LanesOut:
         return {
@@ -278,9 +303,14 @@ VERIFIED_BOOST = 1.15
 
 
 def fuse(
-    lanes: Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]], how: Search, kb_ids: Sequence[str] = ()
+    lanes: Mapping[str, Sequence[KeywordHit] | Sequence[MeaningHit]],
+    how: Search,
+    kb_ids: Sequence[str] = (),
+    *,
+    left: list[LeftOut] | None = None,
 ) -> list[Passage]:
-    """Each lane's unit hits (best first, already above the threshold) to pieces, fused by weighted reciprocal rank."""
+    """Each lane's unit hits (best first, already above the threshold) to pieces, fused by weighted reciprocal rank.
+    `left`, when given, takes each passage left out and why."""
     place = {kb_id: n for n, kb_id in enumerate(kb_ids)}
     # A piece two bases share is cited from the first of them in the call, and weighed as that base asks.
     cited: dict[str, str] = {}
@@ -323,50 +353,136 @@ def fuse(
     # Each base answers a text once, and two bases may answer it from different documents: the best ranked one stays.
     speaks: dict[str, str] = {}
     out: list[Passage] = []
+    repeats: list[LeftOut] = []
     for piece in order:
         r = best[piece][1]
         kb_id = cited[piece]
+        found = passage_of(r, kb_id, score=scores[piece], lanes=lane_scores[piece])
         if (digest := r["content_digest"]) and speaks.setdefault(digest, r["item_id"]) != r["item_id"]:
+            repeats.append(LeftOut(found, "same_text"))
             continue
-        out.append(
-            Passage(
-                kb_id=kb_id,
-                item_id=r["item_id"],
-                version=r["version"],
-                title=r["title"],
-                section=r["section"],
-                page=r["page"],
-                page_end=r["page_end"],
-                position=r["position"],
-                text=r["text"],
-                snippet=snippet(r["text"]),
-                score=round(scores[piece], 5),
-                matched=r["unit_kind"],
-                matched_text=r["unit_text"],
-                file_id=r["file_id"] or None,
-                url=r["url"],
-                lanes=lane_scores[piece],
-                chunk_id=piece,
-                verified=bool(r["verified"]),
-                boosted=bool(r["boosted"]),
-                review_overdue=bool(r["review_overdue"]),
-            )
-        )
-    return kept(out, how)
+        out.append(found)
+    if left is not None:
+        left.extend(repeats)
+    return kept(out, how, left=left)
 
 
-def kept(passages: Sequence[Passage], how: Search) -> list[Passage]:
+def passage_of(r: KeywordHit | MeaningHit, kb_id: str, *, score: float, lanes: dict[str, float]) -> Passage:
+    return Passage(
+        kb_id=kb_id,
+        item_id=r["item_id"],
+        version=r["version"],
+        title=r["title"],
+        section=r["section"],
+        page=r["page"],
+        page_end=r["page_end"],
+        position=r["position"],
+        text=r["text"],
+        snippet=snippet(r["text"]),
+        score=round(score, 5),
+        matched=r["unit_kind"],
+        matched_text=r["unit_text"],
+        file_id=r["file_id"] or None,
+        url=r["url"],
+        lanes=lanes,
+        chunk_id=str(r["chunk_id"]),
+        verified=bool(r["verified"]),
+        boosted=bool(r["boosted"]),
+        review_overdue=bool(r["review_overdue"]),
+    )
+
+
+def beside(every: Lanes, ran: Lanes, returned: Sequence[Passage], how: Search, kb_ids: Sequence[str]) -> list[LeftOut]:
+    """Why each piece of `every` that no lane returned (`ran`) is not in the search: a copy of a document that
+    answers in its place, a match past the hits a lane reads, or one of the NEAR_FLOOR that came nearest a floor
+    of their base. `every` holds each lane's hits read further, without its floor and with the copies."""
+    read = {str(r["chunk_id"]) for rows in ran.values() for r in rows}
+    speaks = {digest: r["item_id"] for rows in ran.values() for r in rows if (digest := r["content_digest"])}
+    over: dict[str, list[KeywordHit | MeaningHit]] = {lane: [] for lane in every}
+    copies: dict[str, KeywordHit | MeaningHit] = {}
+    under: dict[str, KeywordHit | MeaningHit] = {}
+    scores: dict[str, dict[str, float]] = {}
+    gaps: dict[str, list[tuple[float, float]]] = {}
+    for lane, rows in every.items():
+        for r in rows:
+            piece = str(r["chunk_id"])
+            held = scores.setdefault(piece, {})
+            held[lane] = max(held.get(lane, 0.0), round(float(r["lane_score"]), 3))
+            floor = floor_of(r, how.rule(str(r["kb_id"])))
+            if speaks.get(r["content_digest"] or "", r["item_id"]) != r["item_id"]:
+                copies.setdefault(piece, r)
+            elif float(r["lane_score"]) >= floor:
+                over[lane].append(r)
+            elif piece not in read:
+                under.setdefault(piece, r)
+                gaps.setdefault(piece, []).append((floor - float(r["lane_score"]), floor))
+    left: list[LeftOut] = []
+    # Every match over a floor in the fused order, so one past what a search reads keeps its place and score.
+    ranked = fuse(cast(Lanes, over), replace(how, limit=EVERY, per_item=EVERY, capped=False), kb_ids, left=left)
+    given = Counter(p.item_id for p in returned)
+    for p in ranked:
+        if p.chunk_id not in read:
+            capped = given[p.item_id] >= how.base_per_item(p.kb_id)
+            left.append(LeftOut(p, "document_cap" if capped else "limit"))
+    twins = {(r["content_digest"], r["position"]): str(r["chunk_id"]) for rows in ran.values() for r in rows}
+    fused = {p.chunk_id: p.score for p in ranked}
+    for piece, r in copies.items():
+        score = fused.get(twins.get((r["content_digest"], r["position"]), ""), 0.0)
+        left.append(LeftOut(passage_of(r, str(r["kb_id"]), score=score, lanes=scores[piece]), "same_text"))
+    matched = {p.chunk_id for p in ranked}
+    near = sorted((*min(gaps[piece]), piece) for piece in under if piece not in matched)[:NEAR_FLOOR]
+    for _, floor, piece in near:
+        r = under[piece]
+        passage = passage_of(r, str(r["kb_id"]), score=0.0, lanes=scores[piece])
+        left.append(LeftOut(passage, "below_floor", floor))
+    return left
+
+
+def floor_of(r: KeywordHit | MeaningHit, rule: BaseRule) -> float:
+    """The least score the hit's lane returns: for keyword, also the share its least number of shared terms comes to."""
+    if "similarity" in r:
+        return rule.meaning_threshold
+    return max(rule.threshold, least_share(r["total"]))
+
+
+def left_out(left: Sequence[LeftOut], returned: Sequence[Passage]) -> tuple[LeftOut, ...]:
+    """The LEFT_OUT best of what was left out, each piece once and none that was returned: by the reranker's score where
+    one ran, then the fused score; the ones under a floor come last, the nearest first."""
+    seen = {p.chunk_id for p in returned}
+    once: list[LeftOut] = []
+    for entry in left:
+        if entry.passage.chunk_id not in seen:
+            seen.add(entry.passage.chunk_id)
+            once.append(entry)
+
+    def rank(entry: LeftOut) -> tuple[bool, float, float]:
+        judged = entry.passage.reranked
+        return entry.reason != "below_floor", -1.0 if judged is None else judged, entry.passage.score
+
+    return tuple(sorted(once, key=rank, reverse=True)[:LEFT_OUT])
+
+
+def kept(passages: Sequence[Passage], how: Search, *, left: list[LeftOut] | None = None) -> list[Passage]:
     """The first of `passages` in their order up to the search's limit, passing over a document's pieces past its base's
-    `per_item` and, unless a rerank still has to choose (`capped`), a base's pieces past its own limit."""
+    `per_item` and, unless a rerank still has to choose (`capped`), a base's pieces past its own limit. `left`, when
+    given, takes each one passed over and why."""
     held: dict[str, int] = {}
     given: dict[str, int] = {}
     out: list[Passage] = []
-    for p in passages:
-        if len(out) == how.limit:
-            break
-        if how.capped and given.get(p.kb_id, 0) >= how.base_limit(p.kb_id):
-            continue
+
+    def passed_over(p: Passage) -> LeftReason | None:
         if held.get(p.item_id, 0) >= how.base_per_item(p.kb_id):
+            return "document_cap"
+        if len(out) == how.limit or (how.capped and given.get(p.kb_id, 0) >= how.base_limit(p.kb_id)):
+            return "limit"
+        return None
+
+    for p in passages:
+        if len(out) == how.limit and left is None:
+            break
+        if (why := passed_over(p)) is not None:
+            if left is not None:
+                left.append(LeftOut(p, why))
             continue
         held[p.item_id] = held.get(p.item_id, 0) + 1
         given[p.kb_id] = given.get(p.kb_id, 0) + 1

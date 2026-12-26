@@ -841,6 +841,21 @@
       ],
       "skipped": []
     },
+    "leftOut": [
+      {
+        "floor": 0.38,
+        "itemId": "Branch notes",
+        "lanes": {
+          "meaning": 0.033
+        },
+        "location": "p. 1, Opening hours",
+        "page": 1,
+        "reason": "below_floor",
+        "score": 0.0,
+        "section": "Opening hours",
+        "title": "Branch notes"
+      }
+    ],
     "matchers": [],
     "passages": [
       {

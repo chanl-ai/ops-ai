@@ -100,11 +100,13 @@ from .retrieval import (
     BaseRule,
     Found,
     Lane,
+    LeftOut,
     Passage,
     Retriever,
     Scope,
     Search,
     kept,
+    left_out,
     none_answers,
 )
 from .schemas import (
@@ -3484,12 +3486,14 @@ class KnowledgeService:
         limit: int | None = None,
         asked: Narrowed | None = None,
         within_s: float | None = None,
+        explain: bool = False,
     ) -> Found:
         """The one search every caller goes through: the question rewritten when a base asks, the lanes, then the best
         fused pieces reranked when a base asks. `within_s` is set for a caller that is waiting (the search route): the
         whole search, rerank included, ends inside it and scores twice the piece limit; without it the rerank has its
-        own wait and a larger pool. A step that fails leaves the search as it was and says why."""
-        how = search_settings(bases, limit=limit)
+        own wait and a larger pool. A step that fails leaves the search as it was and says why. `explain` also
+        finds what matched and was left out."""
+        how = dataclasses.replace(search_settings(bases, limit=limit), explain=explain)
         if asked is not None:
             how = narrowed(how, asked)
         settings = [{**narrow.an_object(DEFAULT_RETRIEVAL, "retrieval"), **b.retrieval} for b in bases]
@@ -3513,7 +3517,8 @@ class KnowledgeService:
             found = await self._reranked(tenant, found, judged, steps.rerank_alias, how, by=by)
             if found.rerank is not None and found.rerank["ran"]:
                 found.rerank["limits"] = "query" if within_s is None else "agent"
-        found = dataclasses.replace(found, no_answer=none_answers(found, how))
+        left = left_out(found.left, found.passages) if explain else ()
+        found = dataclasses.replace(found, no_answer=none_answers(found, how), left=left)
         await usage.record(self.store, tenant, [p.item_id for p in found.passages])
         if not found.passages:
             from . import questions  # noqa: PLC0415 - questions.py builds on this module
@@ -3596,7 +3601,8 @@ class KnowledgeService:
         started = time.monotonic()
         pool = found.passages
         rerank: RerankTrace = {"ran": False, "model": alias, "scored": 0}
-        passages = kept(pool, how)
+        left: list[LeftOut] = []
+        passages = kept(pool, how, left=left if how.explain else None)
         if pool:
             try:
                 if self.query_model is None:
@@ -3621,7 +3627,14 @@ class KnowledgeService:
                     if s >= how.rule(p.kb_id).rerank_threshold or len(_judged_text(p)) > RERANK_CHARS
                 ]
                 unscored = [p for p, s in judged if s is None]
-                passages = kept([*answering, *unscored], how)
+                left.clear()
+                passages = kept([*answering, *unscored], how, left=left if how.explain else None)
+                stays = {p.chunk_id for p in answering}
+                left += [
+                    LeftOut(dataclasses.replace(p, reranked=s), "reranked_out")
+                    for p, s in ranked
+                    if how.explain and p.chunk_id not in stays
+                ]
                 rerank["ran"], rerank["scored"] = True, len(pool)
                 rerank["dropped"] = len(ranked) - len(answering)
             except QueryStepFailed as e:
@@ -3629,7 +3642,7 @@ class KnowledgeService:
             except TimeoutError:
                 rerank["skipped"] = "timeout"
         rerank["ms"] = ms_since(started)
-        return dataclasses.replace(found, passages=passages, rerank=rerank)
+        return dataclasses.replace(found, passages=passages, rerank=rerank, left=(*left, *found.left))
 
     async def query(
         self,
@@ -3661,7 +3674,9 @@ class KnowledgeService:
         within_s = self.search_wait_s if agent_limits else None
         readable = {r.id: r for r in await self.readable_bases(who)} if also else {}
         further = [readable[k] for k in dict.fromkeys(also) if k in readable and k != b.id]
-        found = await self._retrieve(who.tenant_id, [b, *further], question, asked=asked, within_s=within_s)
+        found = await self._retrieve(
+            who.tenant_id, [b, *further], question, asked=asked, within_s=within_s, explain=True
+        )
         passages = found.passages
         sources = {s.id: s for s in await self.store.sources(who.tenant_id)}
         items = {i.id: i for i in await self.store.items(who.tenant_id)}
@@ -3716,6 +3731,7 @@ class KnowledgeService:
                 }
                 for n, p in enumerate(passages)
             ],
+            "leftOut": [left_view(entry) for entry in found.left],
             # A written answer says itself whether the passages held it; without one the search's own signal stands.
             **cast(FoundParts, {"noAnswer": True} if declined or (shape == "chunks" and found.no_answer) else {}),
             **cast(FoundParts, found_out(found).model_dump(by_alias=True, exclude_unset=True, exclude={"no_answer"})),
@@ -5719,6 +5735,21 @@ def narrowed(how: Search, asked: Narrowed) -> Search:
     )
 
 
+def left_view(entry: LeftOut) -> LeftOutView:
+    p = entry.passage
+    shown: LeftOutView = {
+        "itemId": p.item_id,
+        "title": p.title,
+        "section": p.section,
+        **cast(_Pages, page_parts(p.page, p.page_end)),
+        "location": _location(p.section, p.page, p.page_end),
+        "score": p.score,
+        "lanes": p.lanes,
+        "reason": entry.reason,
+    }
+    return shown if entry.floor is None else {**shown, "floor": entry.floor}
+
+
 def found_out(found: Found) -> SearchOut:
     """The search reply without `answers`, which only the search route adds; dumped with `exclude_unset`, so a key
     the search did not fill (a rewrite or rerank that was not asked for) is left out as before."""
@@ -6261,6 +6292,22 @@ class ChangeListView(TypedDict):
     viewCounts: dict[str, int]
 
 
+class _Pages(TypedDict, total=False):
+    page: int
+    pageEnd: int
+
+
+class LeftOutView(_Pages):
+    itemId: str
+    title: str
+    section: str
+    location: str
+    score: float
+    lanes: dict[str, float]
+    reason: str
+    floor: NotRequired[float]
+
+
 class CitationParts(TypedDict, total=False):
     page: int
     pageEnd: int
@@ -6343,6 +6390,7 @@ class QueryView(FoundParts):
     answer: str
     citations: list[CitationView]
     chunks: list[ChunkView]
+    leftOut: list[LeftOutView]
     retrievalMs: int
     synthesisMs: int
     shape: str

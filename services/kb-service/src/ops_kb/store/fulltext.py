@@ -75,6 +75,8 @@ TERM_CAP = 6
 # A unit's score in SQL, the same number `share` gives a returned row. The order is by the terms shared, so of two
 # units at 1 the one holding more of a long question still comes first.
 _SHARE = "LEAST(1.0, CAST(shared AS FLOAT) / LEAST(total, :term_cap))"
+# A unit the lane returns: enough shared terms, and a score at the floor.
+_REACHES = f"shared >= LEAST(:min_shared, total) AND {_SHARE} >= :floor"
 
 
 def share(shared: int, total: int) -> float:
@@ -84,6 +86,11 @@ def share(shared: int, total: int) -> float:
 
 # A verification that has not expired: a verified document past its review date no longer counts.
 CURRENTLY_VERIFIED = "({i}.verified AND ({i}.review_by IS NULL OR {i}.review_by >= CURRENT_DATE))"
+
+
+def least_share(total: int) -> float:
+    """The share MIN_SHARED_TERMS of `total` terms comes to, under which the lane returns no unit."""
+    return min(MIN_SHARED_TERMS, total) / min(total, TERM_CAP) if total else 0.0
 
 
 def last_copy_sql(kb_ids: list[str], how: Narrowing | None) -> str:
@@ -195,7 +202,7 @@ _COLUMNS = """\
 # Every index unit of a live piece of a document that answers (`knowledge.ANSWERS`) in a source the knowledge base
 # reads, scored against the question's lexemes. A piece is returned by its best unit (its own text, a child, a
 # question).
-_SEARCH = """
+_HITS = """
     WITH q AS (
         SELECT array(SELECT DISTINCT unnest(tsvector_to_array(to_tsvector('english', :question)))) AS terms
     ),
@@ -213,14 +220,15 @@ _SEARCH = """
     )
     SELECT * FROM (
         SELECT * FROM hits
-        WHERE shared >= LEAST(:min_shared, total)
-          AND {share} >= :floor
-        ORDER BY shared DESC, rank DESC
+{filter}        ORDER BY shared DESC, rank DESC
     ) h
     WHERE {last_copy}
     ORDER BY shared DESC, rank DESC
     LIMIT :limit
-    """.replace("{share}", _SHARE).replace("{columns}", _COLUMNS)
+    """.replace("{columns}", _COLUMNS)
+# The same search without its filters: also what is under the floor or repeats a document that answers in its place.
+_EVERY = _HITS.replace("{filter}", "").replace("WHERE {last_copy}", "WHERE TRUE")
+_SEARCH = _HITS.replace("{filter}", f"        WHERE {_REACHES}\n")
 # Units read per piece asked for: a piece's own text, a child and a question can all match, and each piece is
 # returned once.
 OVERFETCH = 4
@@ -305,11 +313,14 @@ class KeywordLane(Store):
         threshold: float,
         limit: int,
         how: Narrowing | None = None,
+        every: bool = False,
     ) -> list[KeywordHit]:
+        """`every` also reads the units under the floor and the copies of a document that answers in their place, in
+        the same bases, scope and teams."""
         if not kb_ids or not question.strip():
             return []
         scope, scoped = scope_sql(kb_ids, how)
-        sql = _SEARCH.replace("{answers}", ANSWERS.format(i="i")).replace("{scope}", scope)
+        sql = (_EVERY if every else _SEARCH).replace("{answers}", ANSWERS.format(i="i")).replace("{scope}", scope)
         sql = sql.replace("{last_copy}", last_copy_sql(kb_ids, how))
         search = sa.text(sql).bindparams(sa.bindparam("kb_ids", expanding=True))
         params = {

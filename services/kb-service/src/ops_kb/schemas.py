@@ -1156,6 +1156,26 @@ class PlaygroundChunk(Out):
     version: str
 
 
+class LeftOutChunk(Out):
+    """A chunk that matched the question and is not among those returned, and why."""
+
+    item_id: str
+    title: str
+    section: str
+    page: int | None = None
+    page_end: int | None = None
+    location: str
+    # The fused score the order follows; 0 for a chunk under a floor, which the lanes did not rank.
+    score: float
+    lanes: dict[str, float]
+    # below_floor: under the floor of every lane that found it. document_cap: its document already gave as many chunks
+    # as it may. limit: past the number of chunks a search returns. reranked_out: the reranker scored it too low.
+    # same_text: a document with the same text answers in its place.
+    reason: Literal["below_floor", "document_cap", "limit", "reranked_out", "same_text"]
+    # The floor a below_floor chunk came nearest.
+    floor: float | None = None
+
+
 class PlaygroundAnswer(Out):
     id: str
     question: str
@@ -1163,6 +1183,8 @@ class PlaygroundAnswer(Out):
     answer: str
     citations: list[PlaygroundCitation]
     chunks: list[PlaygroundChunk]
+    # What matched and was left out, best first, at most 10; at most 3 of them under a floor, the nearest.
+    left_out: list[LeftOutChunk]
     no_answer: bool | None = None
     passages: list[PassageOut]
     lanes: Lanes
