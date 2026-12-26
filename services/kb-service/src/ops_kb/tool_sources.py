@@ -169,6 +169,8 @@ class SourceConfig(TypedDict, total=False):
     tombstones: JsonValue
     # Items whose fetch failed, by id: the version each failed on and the runs in a row that tried it.
     failedFetches: JsonValue
+    # The rules the source's items were last judged by, one line each (`_judged_by`); left out when it had none.
+    rulesRead: list[str] | None
     repeats: JsonValue
     # When the table rows default was settled on the source, made under it or moved to it, or moved off it
     # (service.TABLE_ROWS_MOVED, TABLE_ROWS_REVERTED); a sync saves the config whole from the row it reads under its
@@ -325,7 +327,7 @@ def _place(cfg: SourceConfig) -> Place:
 
 # The config keys that hold a run's place, which only a run writes; the removed addresses beside them are shared with
 # the people who remove one or let one back in.
-PLACE_KEYS = ("cursor", "watermark", "changesCursor", "lastFullAt", "seenSoFar", "paused", "failedFetches")
+PLACE_KEYS = ("cursor", "watermark", "changesCursor", "lastFullAt", "seenSoFar", "paused", "failedFetches", "rulesRead")
 
 
 def _keep(cfg: SourceConfig, place: Place) -> None:
@@ -346,6 +348,17 @@ def _keep(cfg: SourceConfig, place: Place) -> None:
             cfg.pop(key, None)
         else:
             cfg[key] = value  # pyright: ignore[reportGeneralTypeIssues] - each key's value is its own declared type
+
+
+def _judged_by(rules: list[Rule], cfg: SourceConfig, place: Place) -> None:
+    """Has the run list the source whole when its rules are not the ones it was last judged by: an item an older rule
+    kept out is held nowhere, and a listing of changes does not name it. No complete listing counts as done until one
+    under these rules is, however many runs it takes."""
+    now = sorted(f"{r.kind} {r.field} {r.value.strip()}" for r in rules)
+    if now == (cfg.get("rulesRead") or []):
+        return
+    cfg["rulesRead"] = now
+    place.cursor = place.seen_so_far = place.last_full_at = None
 
 
 def _excluded_by(
@@ -475,6 +488,7 @@ async def sync_tool_source(
     counts = {"listed": 0, "unchanged": 0, "upserted": 0, "deleted": 0, "failed": 0, "skipped": 0, "excluded": 0}
     stages.timed(counts)
     rules = service.settings_of(s).rules
+    _judged_by(rules, cfg, place)
     tries = TRIES_KEPT.get() or Tries()
     listing = await read_changes(
         reader,

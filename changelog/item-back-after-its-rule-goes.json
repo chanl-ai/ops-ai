@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Items return when their rule is removed",
+  "description": "After you change an app source's rules, the next sync lists everything, so items an old rule kept out come back.",
+  "tag": "fix"
+}
