@@ -19,7 +19,9 @@ that is not a TypeScript source runs every Python test and no console test; a ru
 without saying how many of the tree's test files were not run, or counts only the Python ones and leaves out the
 console, deploy/ and the SDKs; a note carries a count of its own, so two lines of one run give two numbers; test
 files in a folder git ignores are counted as not run; a script named test_*.py outside a tests folder is counted as a
-test file; a changed test file that other test files import runs alone."""
+test file; a changed test file that other test files import runs alone, and still does when they import it by a relative
+path; a test file outside a folder named tests (an example's, a script's beside the script) is not counted as a test
+file of the tree."""
 
 from __future__ import annotations
 
@@ -469,18 +471,65 @@ def test_every_test_file_of_the_tree_is_read_from_git_so_an_ignored_folder_and_a
     )
 
 
-def test_a_changed_test_file_picks_the_test_files_that_import_it(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("user", "line"),
+    [
+        ("test_user.py", "from test_helpers_x import make"),
+        ("test_user.py", "import test_helpers_x"),
+        ("test_user.py", "from tests.test_helpers_x import make"),
+        ("test_user.py", "from .test_helpers_x import make"),
+        ("deep/test_user.py", "from ..test_helpers_x import make"),
+    ],
+    ids=["from its name", "by its name", "from the folder", "from beside it", "from the folder above"],
+)
+def test_a_changed_test_file_picks_the_test_files_that_import_it(tmp_path: Path, user: str, line: str) -> None:
     tests = "services/a-service/tests"
     helper = f"{tests}/test_helpers_x.py"
-    users = {
-        f"{tests}/test_from_its_name.py": "from test_helpers_x import make\n",
-        f"{tests}/test_by_its_name.py": "import test_helpers_x\n",
-        f"{tests}/test_from_the_folder.py": "from tests.test_helpers_x import make\n",
+    files = {
+        helper: "def make() -> None: ...\n",
+        f"{tests}/{user}": f"{line}\n",
+        f"{tests}/test_imports_another.py": "from test_helpers_xy import make\n",
     }
-    another = {f"{tests}/test_imports_another.py": "from test_helpers_xy import make\n"}
-    py, _, _ = pick([helper], tree(tmp_path, {helper: "def make() -> None: ...\n", **users, **another}))
-    assert sorted(py) == sorted([helper, *users]), "the changed file and the three that import it, and no other"
-    assert all(any("test_helpers_x" in why for why in py[t]) for t in users), py
+    py, _, _ = pick([helper], tree(tmp_path, files))
+    assert sorted(py) == sorted([helper, f"{tests}/{user}"]), f"the changed file and the one with `{line}`, no other"
+    assert any("test_helpers_x" in why for why in py[f"{tests}/{user}"]), py
+
+
+# Scripts whose file name starts with test_ and that hold no test: they make a database, split a suite, time the
+# suites and measure a change's tests.
+TOOLS_NAMED_TEST = {
+    "scripts/test_db.py",
+    "scripts/test_shard.py",
+    "scripts/test_seconds.py",
+    "scripts/agents/test_audit.py",
+}
+
+
+def test_a_test_file_outside_a_folder_named_tests_is_a_test_file_and_a_tool_whose_name_starts_with_test_is_not() -> (
+    None
+):
+    example = "examples/agents/01-answer-from-instructions/test_example.py"
+    beside_its_script = "scripts/agents/test_preflight.py"
+    assert (ROOT / example).is_file() and (ROOT / beside_its_script).is_file()
+    said = {f: impacted_tests.is_test(f) for f in [example, beside_its_script, *sorted(TOOLS_NAMED_TEST)]}
+    assert said == {example: True, beside_its_script: True, **dict.fromkeys(TOOLS_NAMED_TEST, False)}
+
+
+def test_every_test_file_of_this_tree_holds_each_python_test_file_git_lists_wherever_it_is_and_no_tool() -> None:
+    listed = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+        cwd=ROOT,
+        env=GIT_ENV,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    named_test = [f for f in listed if Path(f).name.startswith("test_") and f.endswith(".py") and (ROOT / f).is_file()]
+    assert set(named_test) >= TOOLS_NAMED_TEST, "the tools are files of this tree"
+    counted = [t for t in impacted_tests.every_test() if t.endswith(".py")]
+    missing = sorted(set(named_test) - TOOLS_NAMED_TEST - set(counted))
+    assert not missing, f"{len(missing)} test files are not counted, among them {missing[:3]}"
+    assert sorted(counted) == sorted(set(named_test) - TOOLS_NAMED_TEST), sorted(set(counted) & TOOLS_NAMED_TEST)
 
 
 SCRIPTS_TREE = {
