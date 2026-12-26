@@ -17,6 +17,10 @@ names or table labels, `--rerun` takes the red jobs of an earlier report (the ot
 one), `--shard I --shards N` runs every Nth planned job, and `--uc` adds `make usecase-test` runs as jobs of their own,
 so the branch tester, the epic driver and the release script share this one runner.
 
+A run that is not `--full` ends with `N of M test files not run`: M is every test file of the tree, N the ones no
+job of this run ran (`tests_run` reads each job: the pick, a service's suite or part, a repo part's recipe, a
+command's own pytest, node or pnpm call). A job it cannot read counts as running none.
+
 Each job gets its own test database (OPS_TEST_DATABASE_URL plus a suffix, made from the migrated template by
 scripts/test_db.py) and its own service ports (the stack's ports plus 100 per job slot), so two jobs never share rows,
 locks or a listener. Logs go to .run/ci-local/<time>/<job>.log. Exit 1 when any job failed.
@@ -242,22 +246,78 @@ def usecase_jobs(items: list[str]) -> list[Job]:
     return jobs
 
 
+def recipe(target: str) -> str:
+    """The shell text of one make target's recipe, read from the fragments, without make's own calls."""
+    for fragment in sorted((ROOT / "make").glob("*.mk")):
+        lines = fragment.read_text(encoding="utf-8").splitlines()
+        heads = [i for i, line in enumerate(lines) if line.split(" ", 1)[0] == f"{target}:"]
+        if not heads:
+            continue
+        rest = lines[heads[0] + 1 :]
+        body = "\n".join(rest[: next((i for i, line in enumerate(rest) if not line.startswith("\t")), len(rest))])
+        text = re.sub(r"\$\(call pool_job,\$@,(.*)\)$", r"\1", body, flags=re.MULTILINE).replace("$$", "$")
+        while (bare := re.sub(r"\$\([^()]*\)", "", text)) != text:
+            text = bare
+        return text
+    return ""
+
+
+def shell_tests(text: str, cwd: str = "") -> set[str]:
+    """The test files a shell text runs: pytest on a folder (its `cd`) or on named paths, `node --test` on globs, and
+    a pnpm script, read from the package.json of its `--filter` or `-C` (the root's with neither)."""
+    loop = re.compile(r"for (\w+) in ([^;]+); do (.*?); done")
+    text = loop.sub(lambda m: "; ".join(m[3].replace("$" + m[1], v) for v in m[2].split()), text)
+    every = impacted_tests.every_test()
+    ran: set[str] = set()
+    for group in re.split(r"[;()\n]", text):
+        here = cwd
+        for words in (segment.replace("'", "").replace('"', "").split() for segment in group.split("&&")):
+            if words[:1] == ["cd"] and len(words) == 2:
+                here = os.path.normpath(os.path.join(here, words[1]))
+            elif "pytest" in words:
+                given = words[len(words) - words[::-1].index("pytest") :]
+                paths = [a for a in given if not a.startswith("-") and (ROOT / here / a).exists()] or [""] * bool(here)
+                for full in (os.path.normpath(os.path.join(here, a)) for a in paths):
+                    ran |= {t for t in every if t == full or t.startswith(full + "/")}
+            elif words[:2] == ["node", "--test"]:
+                ran |= {str(f.relative_to(ROOT)) for glob in words[2:] for f in (ROOT / here).glob(glob)}
+            elif words[:1] == ["pnpm"]:
+                where = {w: words[i + 1] for i, w in enumerate(words[:-1]) if w in ("--filter", "-C")}
+                for manifest in (
+                    ROOT.glob("*/*/package.json") if "--filter" in where else [ROOT / here / "package.json"]
+                ):
+                    package = json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else {}
+                    if where.get("--filter") in (None, package.get("name")):
+                        script = package.get("scripts", {}).get(words[-1], "")
+                        ran |= shell_tests(script, str(manifest.parent.relative_to(ROOT)).removeprefix("."))
+    return ran
+
+
 def tests_run(jobs: list[Job], changed: list[str]) -> set[str]:
-    """The test files the given jobs run: the pick of an impacted job, and of a planned service job every test file
-    of its services (`verify`) or the files of its part of a split suite (`test i/n`, as scripts/test_shard.py)."""
+    """The test files the given jobs run. An impacted job runs the pick. A planned service job runs every test file
+    of its services (`verify`) or the files of its part of a split suite (`test i/n`, as scripts/test_shard.py); a
+    repo job runs its part of the script tests, a pool's recipe or `sdk-verify`'s; any other job runs what its own
+    commands name (`shell_tests`)."""
     ran: set[str] = set()
     for job in jobs:
         part = job.env.get("PART", "")
+        split = test_shard.part(part.split(" ")[-1])
         if job.name == "impacted":
             py, node, _ = impacted_tests.pick(changed)
             ran |= set(py) | impacted_tests.node_files(node)
-        for service in job.env.get("SERVICE", "").split() if job.name == "service" else []:
-            split = test_shard.part(part.removeprefix("test "))
-            if part == "verify":
-                ran |= {t for t in impacted_tests.every_test() if t.startswith(f"services/{service}/")}
-            elif part.startswith("test ") and split:
-                files = test_shard.shards(ROOT / "services" / service / "tests", split[1])[split[0] - 1]
-                ran |= {str(f.relative_to(ROOT)) for f in files}
+        elif job.name == "service":
+            for service in job.env.get("SERVICE", "").split():
+                if part == "verify":
+                    ran |= {t for t in impacted_tests.every_test() if t.startswith(f"services/{service}/")}
+                elif part.startswith("test ") and split:
+                    files = test_shard.shards(ROOT / "services" / service / "tests", split[1])[split[0] - 1]
+                    ran |= {str(f.relative_to(ROOT)) for f in files}
+        elif job.name == "repo" and part.startswith("scripts ") and split:
+            ran |= {str(f.relative_to(ROOT)) for f in test_shard.shards(ROOT / "scripts/tests", split[1])[split[0] - 1]}
+        elif job.name == "repo":
+            ran |= shell_tests(recipe("sdk-verify" if part == "sdk" else part))
+        else:
+            ran |= shell_tests("\n".join(job.commands))
     return ran
 
 
