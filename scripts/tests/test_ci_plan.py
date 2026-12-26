@@ -623,6 +623,38 @@ def test_a_change_no_sdk_is_generated_from_starts_no_repo_job(tmp_path: Path) ->
             assert ran == ("false", "[]", False), (event, changed, ran)
 
 
+def test_a_change_of_the_make_guide_or_the_check_list_is_narrow_and_of_another_make_file_is_full(
+    tmp_path: Path,
+) -> None:
+    """The guide and make/checks.mk decide no service's suite: the check list and the script tests read them. Every
+    other make file can change what a suite runs."""
+    for event in ("pull_request", "merge_group"):
+        for changed in ("make/CLAUDE.md", "make/checks.mk"):
+            p = plan(tmp_path, changed, event=event)
+            picked = (p["full"], p["service_jobs"], p["checklist"], p["scripts"])
+            assert picked == ("false", "[]", "true", "true"), (event, changed, picked)
+            assert _check_list_runs(p) == ["checks"] and _runs("script-tests", p), (event, changed, p)
+        for changed in (("make/env.mk",), ("make/python.mk",), ("make/checks.mk", "make/env.mk")):
+            assert plan(tmp_path, *changed, event=event)["full"] == "true", (event, changed)
+
+
+def test_a_migration_runs_the_store_and_deploy_suites_on_a_pull_request_and_in_the_queue(tmp_path: Path) -> None:
+    """Both suites read every service's migrations and ran on a full plan only, so a migration that broke one was first
+    seen on develop."""
+    migration = "services/kb-service/migrations/versions/kb_0042_x.py"
+    suites = ["pool-deploy", "pool-store"]
+    assert set(suites) <= verify_pool()
+    for event in ("pull_request", "merge_group"):
+        for changed, expected in (
+            ((migration,), suites),
+            ((migration, "sdk/python/src/ops_ai/_config.py"), [*suites, "sdk"]),
+            (("services/kb-service/tests/test_migrations.py",), []),
+        ):
+            p = plan(tmp_path, *changed, event=event)
+            ran = (p["full"], sorted(e["part"] for e in json.loads(p["repo_jobs"])), _runs("repo", p))
+            assert ran == ("false", expected, bool(expected)), (event, changed, ran)
+
+
 def test_a_full_plan_with_an_sdk_change_holds_the_sdk_entry_once_and_waits_for_the_queue(tmp_path: Path) -> None:
     for event, starts in (("pull_request", False), ("merge_group", True)):
         p = plan(tmp_path, "make/env.mk", "sdk/python/src/ops_ai/_config.py", event=event)
