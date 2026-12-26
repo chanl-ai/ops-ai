@@ -5408,7 +5408,8 @@ def written_bytes(i: ItemInput, title: str) -> tuple[bytes, str]:
     body = str(text).strip()
     if not body:
         raise ValidationFailed("Write the item's text.")
-    if title and mime == "text/markdown" and not body.startswith("# "):
+    # The document takes its title from the first heading, so another heading there would replace the one given.
+    if title and mime == "text/markdown" and body.split("\n", 1)[0].strip() != f"# {title}":
         body = f"# {title}\n\n{body}"
     return f"{body}\n".encode(), mime
 
