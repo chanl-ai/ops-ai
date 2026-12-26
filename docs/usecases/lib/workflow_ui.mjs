@@ -56,16 +56,21 @@ export async function until(probe, seconds = 90) {
 
 async function call(method, path, headers, body) {
   const r = await fetch(`${agents}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  const reply = await r.json().catch(() => ({}));
-  return { status: r.status, data: reply.data, error: reply.error };
+  const text = await r.text();
+  const reply = await new Response(text).json().catch(() => ({}));
+  return { status: r.status, data: reply.data, error: reply.error, text };
 }
 
-/** Saves a workflow from YAML or a definition object and asks to publish it; `live` is true once it is approved. */
+/**
+ * Saves a workflow from YAML or a definition object and asks to publish it; `live` is true once it is approved, and
+ * `answer` is the last answer's status and text, for the error of one that is not.
+ */
 export async function saveAndPublish(headers, source) {
   const saved = await call('POST', '/v1/workflows/definitions', headers, typeof source === 'string' ? { yaml: source } : { definition: source });
   const id = saved.data?.id ?? (typeof source === 'string' ? /\nid: (\S+)/.exec(source)?.[1] : source.id);
   const asked = saved.status === 201 ? await call('POST', `/v1/workflows/definitions/${id}/publish-requests`, headers, {}) : { status: 0 };
-  return { id, saved, live: asked.data?.status === 'approved', asked };
+  const last = asked.status ? asked : saved;
+  return { id, saved, live: asked.data?.status === 'approved', asked, answer: `${last.status} ${last.text.slice(0, 400)}` };
 }
 
 /** Starts `workflowId` with `input` and returns its run id. */
