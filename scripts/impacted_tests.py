@@ -250,11 +250,20 @@ def console_importers(f: str, root: Path = ROOT) -> list[str]:
 NODE_TEST = re.compile(r".+\.test\.(ts|tsx|mjs|js)$")
 
 
+# Scripts named test_ that hold no test: they make a database, split a suite, time suites and audit a change's tests.
+TOOLS_NAMED_TEST = (
+    "scripts/test_db.py",
+    "scripts/test_shard.py",
+    "scripts/test_seconds.py",
+    "scripts/agents/test_audit.py",
+)
+
+
 def is_test(path: str) -> bool:
-    """A node test anywhere, or a Python `test_*.py` under a folder named tests (scripts/test_db.py is a script)."""
-    parts = path.split("/")
-    name = parts[-1]
-    return bool(NODE_TEST.match(name)) or (name.startswith("test_") and name.endswith(".py") and "tests" in parts[:-1])
+    """A node test or a Python `test_*.py`, in any folder (an example's, a script's beside it), bar the named tools."""
+    name = path.rsplit("/", 1)[-1]
+    python = name.startswith("test_") and name.endswith(".py") and path not in TOOLS_NAMED_TEST
+    return bool(NODE_TEST.match(name)) or python
 
 
 def every_test(root: Path = ROOT) -> list[str]:
@@ -373,7 +382,7 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
         if f in text:
             add(f, "changed itself")
             # A test file other tests import (shared cases, helpers) breaks them with it.
-            used = re.compile(rf"^\s*(?:from|import)\s+(?:[\w.]+\.)?{re.escape(Path(f).stem)}\b", re.MULTILINE)
+            used = re.compile(rf"^\s*(?:from|import)\s+(?:[\w.]*\.)?{re.escape(Path(f).stem)}\b", re.MULTILINE)
             for t, body in text.items():
                 if t != f and Path(f).stem in body and used.search(body):
                     add(t, f"imports {f}")

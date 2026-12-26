@@ -42,6 +42,7 @@ from typing import Any
 import atomic_json
 import ci_steps
 import impacted_tests
+import test_shard
 
 ROOT = Path(__file__).resolve().parents[1]
 # Jobs that are not checks of the change: the plan itself, the joins (ready reads GitHub), the bot's commit of the
@@ -239,6 +240,25 @@ def usecase_jobs(items: list[str]) -> list[Job]:
             )
         )
     return jobs
+
+
+def tests_run(jobs: list[Job], changed: list[str]) -> set[str]:
+    """The test files the given jobs run: the pick of an impacted job, and of a planned service job every test file
+    of its services (`verify`) or the files of its part of a split suite (`test i/n`, as scripts/test_shard.py)."""
+    ran: set[str] = set()
+    for job in jobs:
+        part = job.env.get("PART", "")
+        if job.name == "impacted":
+            py, node, _ = impacted_tests.pick(changed)
+            ran |= set(py) | impacted_tests.node_files(node)
+        for service in job.env.get("SERVICE", "").split() if job.name == "service" else []:
+            split = test_shard.part(part.removeprefix("test "))
+            if part == "verify":
+                ran |= {t for t in impacted_tests.every_test() if t.startswith(f"services/{service}/")}
+            elif part.startswith("test ") and split:
+                files = test_shard.shards(ROOT / "services" / service / "tests", split[1])[split[0] - 1]
+                ran |= {str(f.relative_to(ROOT)) for f in files}
+    return ran
 
 
 def shard_of(jobs: list[Job], shard: int, shards: int) -> list[Job]:
@@ -440,12 +460,9 @@ def main(argv: list[str]) -> int:
         if not only:
             print(f"ci-local: nothing failed in {args.rerun}")
     jobs = [] if args.rerun and not only else build_jobs(workflow, listed, plan, only)
-    left = every = 0
     if not (args.full or args.rerun or only):
         jobs, note = apply_impacted(jobs, changed, args.base)
         print(note)
-        if any(j.name == "impacted" for j in jobs) or not any(j.name in ("service", "package") for j in jobs):
-            left, every = impacted_tests.left_out(*impacted_tests.pick(changed)[:2])
     store = mssql_job(changed)
     if store and not args.rerun and (not only or store.name in only or store.label in only):
         jobs.append(store)
@@ -463,9 +480,11 @@ def main(argv: list[str]) -> int:
     results = run_all(jobs, args.jobs, logdir, base)
     wall = time.monotonic() - started
     print(table(results, wall))
-    if left:
-        # The last word of the table: a green run of a pick has not run the test files the pick left out.
-        print(f"ci-local: {left} of {every} test files not run: not proof that the change is safe")
+    every = impacted_tests.every_test()
+    left = len(every) - len(tests_run(jobs, changed) & set(every))
+    if left and not (args.full or args.rerun):
+        # The last word of the table: a green run has not run the test files its jobs left out.
+        print(f"ci-local: {left} of {len(every)} test files not run: not proof that the change is safe")
     if args.out:
         everything = results + [carried(e) for e in earlier if e["label"] not in {r.job.label for r in results}]
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True)
