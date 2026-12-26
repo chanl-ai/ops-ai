@@ -15,8 +15,9 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-# Under `make python-verify` (CI's repo job) the inner make would inherit the job's overrides.
-CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL")}
+# Under `make python-verify` (CI's repo job) the inner make would inherit the job's overrides, and under a half of
+# `make checks` (CHECKS_PART) it would list that half alone.
+CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "CHECKS_PART")}
 CI: dict[str, Any] = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
 # PyYAML reads the bare key `on` as True.
 TRIGGERS: dict[str, Any] = CI.get("on") or CI[True]
@@ -244,6 +245,8 @@ def test_a_test_that_reads_other_members_source_runs_when_that_source_changes() 
     assert "packages/ops_store/tests/test_team_reads.py" in scans, "the pattern no longer finds a known scan"
     checks = staged_checks()
     assert len(checks) > 50, f"only {len(checks)} checks read from the recipe"
+    # It reads apps/, which SCANS_SOURCE does not look for.
+    assert "test_connection_reasons_in_console.py" in checks["source-scans"][1]
     # A file in a package and one in a service that no test above belongs to.
     elsewhere = ("packages/ops_sources/src/ops_sources/x.py", "services/runner-service/src/ops_runner/x.py")
     unrun = [

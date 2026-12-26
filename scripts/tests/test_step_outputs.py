@@ -35,7 +35,9 @@ def fails_with_its_pipe(step: dict[str, Any]) -> bool:
 
 def code_of(run: str) -> str:
     """The step without its comments and its quoted text, where a `|` is part of a pattern and not a pipe. Read one
-    character at a time: a `$( )` inside double quotes is code again, with quotes of its own."""
+    character at a time: a `$( )` inside double quotes is code again, with quotes of its own. Not read, and in no step
+    today: a here-document's text (an apostrophe in it hides what follows), backticks inside double quotes, `$'...'`
+    with an escaped quote, a comment straight after `;`, and a `case` arm inside a quoted `$( )`."""
     out: list[str] = []
     inside = ["code"]
     i = 0
