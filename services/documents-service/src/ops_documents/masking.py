@@ -291,7 +291,8 @@ ANCHOR_HIDDEN = (
 _VALUE_TYPES = frozenset({"number", "money", "rate", "date", "boolean", "enum"})
 # Fewer digits than this together are a count, a day or a unit, not such a number.
 _SHORTEST = 4
-_YEAR = re.compile(r"\W*(?:19|20)\d\d\W*")
+_WORD = re.compile(r"\w+")
+_YEAR = re.compile(r"(?:19|20)\d\d")
 
 _SHOW: Mark = "show"
 _FIELD: Mark = "field"
@@ -388,7 +389,7 @@ _READS = "Extraction.reads{}"
 _KEYED = (*_CELLS, _READS, "Extraction.records[].values{}", "TestRun.result.samples[].fields{}")
 # Objects whose own `field` names the field their values are of.
 _NAMED = ("Extraction.corrections[]",)
-_INDEX = re.compile(r"\[[^\]]*\]")
+_INDEX = re.compile(r"\[[^\[\]]*\]")
 
 
 def _resolved(path: str) -> str:
@@ -486,6 +487,12 @@ def _hidden(value: JsonValue) -> JsonValue:
     return [HIDDEN_TEXT for _ in value] if isinstance(value, list) else HIDDEN_TEXT
 
 
+def _a_year(text: str) -> bool:
+    """Whether `text` is a year alone, whatever marks stand around it: "(1984)" is, "19-84" and "1984 1985" are not."""
+    words = _WORD.findall(text)
+    return len(words) == 1 and _YEAR.fullmatch(words[0]) is not None
+
+
 def _blanked(text: str) -> str:
     """`text` with each number an account, card, tax or social security number may be shown as HIDDEN_TEXT, its other
     words kept: neighbouring words that hold digits, `_SHORTEST` digits or more together, except a year alone."""
@@ -495,7 +502,7 @@ def _blanked(text: str) -> str:
         words = [*run]
         start, end = words[0].start(), words[-1].end()
         found = text[start:end]
-        if holds and sum(c.isdigit() for c in found) >= _SHORTEST and _YEAR.fullmatch(found) is None:
+        if holds and sum(c.isdigit() for c in found) >= _SHORTEST and not _a_year(found):
             out += [text[at:start], HIDDEN_TEXT]
             at = end
     return "".join([*out, text[at:]])

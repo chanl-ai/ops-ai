@@ -371,6 +371,26 @@ async def test_what_is_no_account_number_by_its_place_stays_readable(make: Make,
     assert not wrong, f"{case}, to a masked reader:\n" + "\n".join(wrong)
 
 
+# Numbers a text field beside an account number holds, and how a masked reader is shown each.
+YEARS = {"(1984)": "(1984)", "19-84": HIDDEN, "1984 1985": HIDDEN}
+
+
+async def test_a_year_alone_stays_readable_in_a_text_field_and_two_numbers_that_make_one_do_not(make: Make) -> None:
+    keys = {f"note_{n}": value for n, value in enumerate(YEARS)}
+    fields = [ACCOUNT, *({"key": key, "label": "Note", "type": "text"} for key in keys)]
+    said_of = {ACCOUNT_KEY: OLD_ID, **keys}
+    s, _ = saying(make, {key: {"value": value, "quote": value, "page": 1} for key, value in said_of.items()})
+    kind = {"id": "zq_years", "name": "Zq years", "fields": fields}
+    async with s.client as c:
+        data(await c.post(TYPES, json=kind, headers=OPS), 201)
+        read = await a_read(s, c, kind, "\n".join(said_of.values()).encode(), "zq-place-years")
+        s.extractor.masking = Masking(True)
+        answers = await read.answers()
+    for route, r in answers.items():
+        [seen] = reads_of(r)
+        assert {value: value_of(seen, key) for key, value in keys.items()} == YEARS, route
+
+
 # What a text field beside the account number was read as, and how a masked reader is shown it.
 NAMED, NAMED_SHOWN = f"{HOLDER} {OLD_ID}", f"{HOLDER} {HIDDEN}"
 # Fields whose name ends in an identifier word and names an account, a card or a tax number in one place only: (group
