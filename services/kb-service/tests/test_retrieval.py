@@ -2,8 +2,8 @@
 its page and section, a question nothing answers returning a weak passage that shares a few of its words, a
 never-indexed knowledge base answering as if empty, a long question scoring a passage above 1 in the keyword lane,
 agents-service's search reaching another tenant's knowledge or a knowledge base that does not exist, a base of
-long documents held to a fixed number of passages of each whatever it needs, and a search that returns weak passages
-on another subject without saying that none of them answers."""
+long documents held to a fixed number of passages of each whatever it needs, a search that returns weak passages
+on another subject without saying that none of them answers, and a page missed by a question with a word it says."""
 
 from __future__ import annotations
 
@@ -113,6 +113,23 @@ async def test_a_long_question_scores_a_passage_holding_all_its_words_at_most_1(
     scores = [float(p["lanes"]["keyword"]) for p in [*answer["chunks"], *answer["passages"]]]
     assert len(scores) == 2 and min(scores) > 0, answer
     assert max(scores) <= 1, f"keyword scores {scores}"
+
+
+async def test_a_page_is_found_by_the_everyday_words_it_says(client: httpx.AsyncClient) -> None:
+    """The stem of each of these words stems again to another one, so a stem read as a word matches no page."""
+    kb = await base(client, "Staff handbook", {"searchMode": "keyword", "rerank": False})
+    await pushed(client, [kb], "Travel claims", "Send your expenses early in the month.")
+    await pushed(client, [kb], "Parking", "The garage gate opens at seven.")
+    others = ["purchases", "increases", "released", "leased", "university"]
+    for n, word in enumerate(others):
+        await pushed(client, [kb], f"Note {n}", f"The desk keeps a list about {word}.")
+    found: dict[str, list[tuple[str, float]]] = {}
+    for question in ["early expenses", *others]:
+        body = {"kbIds": [kb], "question": question}
+        passages = data(await client.post("/v1/knowledge-bases/search", json=body))["passages"]
+        found[question] = [(p["title"], p["lanes"]["keyword"]) for p in passages]
+    said = {"early expenses": "Travel claims"} | {word: f"Note {n}" for n, word in enumerate(others)}
+    assert found == {question: [(title, 1.0)] for question, title in said.items()}, found
 
 
 async def test_a_base_given_an_indexed_source_is_indexed_and_answers_at_once(client: httpx.AsyncClient) -> None:
