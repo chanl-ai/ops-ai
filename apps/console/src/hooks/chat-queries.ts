@@ -110,6 +110,8 @@ export interface LiveTurn {
   lost?: boolean;
   /** The stored message offered to send again because its reply died unwritten; a run may still recover that reply. */
   unanswered?: string;
+  /** Retry was pressed: the conversation is being read for what became of the first send, before anything is sent. */
+  checking?: boolean;
   /** The ids the conversation held when the message was first sent, so its stored copy is told from an older one. */
   before?: ReadonlySet<string>;
 }
@@ -164,12 +166,10 @@ const NOT_WRITTEN = 'The reply stopped before anything of it was written. Send i
 const NOT_TAKEN = 'Another reply was being written when you sent it. Send it again.';
 async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?: string) {
   controllers[threadId]?.abort();
-  const ctrl = new AbortController();
-  controllers[threadId] = ctrl;
   const at = new Date().toISOString();
   // A message sent again keeps what the conversation held at its first send: that send may have been stored since.
   const last = turns[threadId];
-  const again = last?.failed && last.failed.input.content === input.content && last.failed.input.edit === input.edit && last.failed.input.regenerate === input.regenerate;
+  const again = !!last?.failed && last.failed.input.content === input.content && last.failed.input.edit === input.edit && last.failed.input.regenerate === input.regenerate;
   const before = (again && last.before) || new Set((qc.getQueryData<ChatThread>(teamKey(ck.thread(threadId)))?.messages ?? []).map((m) => m.id));
   turns = {
     ...turns,
@@ -181,9 +181,18 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
       assistant: { id: 'pending-assistant', role: 'assistant', content: '', at },
       phase: 'sending',
       streaming: true,
+      checking: again,
     },
   };
   emit();
+  if (again) {
+    // The first send may have arrived after all, and its reply may be running or over: only what is missing is sent.
+    const missing = await settle(qc, threadId, input, { again });
+    if (!missing) return;
+    input = missing;
+  }
+  const ctrl = new AbortController();
+  controllers[threadId] = ctrl;
   let started = false;
   // A reply ends with `done` or `error`. A stream that stops without either dropped mid-reply (proxy, network, server).
   let ended = false;
@@ -224,7 +233,7 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
   } finally {
     if (controllers[threadId] === ctrl) delete controllers[threadId];
   }
-  if (!ended && !ctrl.signal.aborted) return settle(qc, threadId, input, refused);
+  if (!ended && !ctrl.signal.aborted) return void (await settle(qc, threadId, input, { refused }));
   // The server stored the turn (finished, stopped or failed part-way); show its copy, then drop the live one.
   patch(threadId, (t) => ({ ...t, streaming: false }));
   await qc.invalidateQueries({ queryKey: ['chat'] });
@@ -252,15 +261,16 @@ const backOnline = (ms: number, signal: AbortSignal) =>
  * stored conversation knows, so it is read, waiting for the connection as long as that takes. Stored and its reply
  * running, the reply is joined as after a reload; stored and ended, the stored copy is shown, and with no reply after
  * it (the service stopped mid-reply) it is offered again in the place of the stored one; not stored, the message
- * is offered to send again, once the reply it was refused for has ended.
+ * is offered to send again, once the reply it was refused for has ended. Asked `again` by Retry, a message with no
+ * reply is not offered a second time but returned, to be sent now.
  */
-async function settle(qc: QueryClient, threadId: string, input: SendInput, refused?: string) {
+async function settle(qc: QueryClient, threadId: string, input: SendInput, { refused, again }: { refused?: string; again?: boolean }): Promise<SendInput | undefined> {
   const ctrl = new AbortController();
   controllers[threadId] = ctrl;
-  const fail = (message: string) => patch(threadId, (t) => ({ ...t, streaming: false, lost: undefined, stopping: undefined, failed: { message, input } }));
+  const fail = (message: string) => patch(threadId, (t) => ({ ...t, streaming: false, lost: undefined, checking: undefined, stopping: undefined, failed: { message, input } }));
   let thread: ChatThread | undefined;
   try {
-    if (!refused) patch(threadId, (t) => ({ ...t, lost: true }));
+    if (!refused && !again) patch(threadId, (t) => ({ ...t, lost: true }));
     for (let tries = 0; !thread; ) {
       try {
         thread = await qc.fetchQuery({ queryKey: teamKey(ck.thread(threadId)), queryFn: () => api.chat.threads.get(threadId), staleTime: 0, retry: false, networkMode: 'always' });
@@ -274,7 +284,7 @@ async function settle(qc: QueryClient, threadId: string, input: SendInput, refus
         tries = (await backOnline(Math.min(1_000 * 2 ** tries, 15_000), ctrl.signal)) ? 0 : tries + 1;
       }
       // The person left chat, or sent another message, whose turn this one must not wipe.
-      if (ctrl.signal.aborted) return controllers[threadId] === ctrl ? clear(threadId) : undefined;
+      if (ctrl.signal.aborted) return void (controllers[threadId] === ctrl && clear(threadId));
     }
   } finally {
     if (controllers[threadId] === ctrl) delete controllers[threadId];
@@ -283,16 +293,21 @@ async function settle(qc: QueryClient, threadId: string, input: SendInput, refus
   if (!live) return;
   const running = runningReply(thread);
   const stored = ownMessage(thread.messages, live);
-  if (!stored && !(refused && running)) return fail(refused ?? NOT_ARRIVED);
-  if (stored?.role === 'user' && !running && thread.messages.at(-1) === stored)
-    return patch(threadId, (t) => ({ ...t, streaming: false, lost: undefined, stopping: undefined, cutFrom: stored.id, unanswered: stored.id, failed: { message: NOT_WRITTEN, input: { ...input, edit: stored.id } } }));
+  const unanswered = stored?.role === 'user' && !running && thread.messages.at(-1) === stored;
+  if (again && (!stored || unanswered)) {
+    patch(threadId, (t) => ({ ...t, lost: undefined, checking: undefined, cutFrom: stored?.id ?? t.cutFrom }));
+    return stored ? { ...input, edit: stored.id } : input;
+  }
+  if (!stored && !(refused && running)) return void fail(refused ?? NOT_ARRIVED);
+  if (stored && unanswered)
+    return void patch(threadId, (t) => ({ ...t, streaming: false, lost: undefined, stopping: undefined, cutFrom: stored.id, unanswered: stored.id, failed: { message: NOT_WRITTEN, input: { ...input, edit: stored.id } } }));
   clear(threadId);
-  if (!running) return void qc.invalidateQueries({ queryKey: ['chat'], predicate: (q) => !q.queryKey.includes(threadId) });
+  if (!running) return void (await qc.invalidateQueries({ queryKey: ['chat'], predicate: (q) => !q.queryKey.includes(threadId) }));
   const joined = rejoin(qc, threadId, running);
   if (stored) {
     // Stop was pressed before the page knew which run to stop.
     if (live.stopping) stopReply(threadId);
-    return joined;
+    return void (await joined);
   }
   // Another message's reply, sent from another tab: it is shown, and this message is kept until it can be sent.
   toast.error(refused!, { description: 'You can send your message again when it ends.', position: 'top-center' });
