@@ -7,6 +7,8 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.service import Who
 
@@ -117,3 +119,47 @@ async def test_a_source_names_the_base_whose_sync_rule_is_in_force(
     unseen = data(await client.get(f"/v1/sources/{src}"))["syncRules"]
     assert unseen["changes"] == {"value": "review", "bases": [], "setInAnotherBase": True}, unseen
     assert "Policies" not in str(unseen) and strict["id"] not in str(unseen), unseen
+
+
+async def test_the_source_list_says_the_rule_in_force_at_no_query_per_source(
+    client: httpx.AsyncClient, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The list answered fixed values for what a sync does with removed documents, when they are stale and whether a
+    failure is told, whatever the source's bases say."""
+    strict = await base(client, name="Policies")
+    rules = {"changes": "review", "removedAtSource": "keep", "staleAfterDays": 30, "notifyOnFailure": False}
+    data(await client.patch(f"/v1/knowledge-bases/{strict['id']}", json={"sync": rules}))
+
+    async def add(n: int) -> dict[str, Any]:
+        made = {"type": "push", "name": f"Fees {n}", "kbIds": [strict["id"]]}
+        return data(await client.post("/v1/sources", json=made), 201)
+
+    asked: list[str] = []
+
+    def seen(_c: Any, _cursor: Any, sql: str, *_: Any) -> None:
+        asked.append(sql)
+
+    async def listed() -> tuple[list[dict[str, Any]], int]:
+        asked.clear()
+        rows = data(await client.get("/v1/sources", params={"pageSize": 50}))["data"]
+        return rows, len(asked)
+
+    await add(0)
+    event.listen(engine.sync_engine, "before_cursor_execute", seen)
+    one, for_one = await listed()
+    for n in range(1, 20):
+        await add(n)
+    rows, for_twenty = await listed()
+    assert (len(one), len(rows)) == (1, 20) and for_twenty == for_one > 0, (for_one, for_twenty)
+    shown = [(r["deletedAtSource"], r["staleAfterDays"], r["notifyOnFailure"]) for r in rows]
+    assert set(shown) == {("keep", 30, False)}, shown
+    detail = data(await client.get(f"/v1/sources/{rows[0]['id']}"))
+    assert rows[0]["syncRules"] == detail["syncRules"], rows[0]
+    assert rows[0]["syncRules"]["staleAfterDays"]["bases"] == [{"id": strict["id"], "name": "Policies"}], rows[0]
+
+    def reads_none(_: Who, team_id: str | None) -> bool:
+        return False
+
+    monkeypatch.setattr(Who, "reads", reads_none)
+    [unseen, *_], _ = await listed()
+    assert unseen["syncRules"]["changes"] == {"value": "review", "bases": [], "setInAnotherBase": True}, unseen
