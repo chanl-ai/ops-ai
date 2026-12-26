@@ -1396,7 +1396,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
       // A console switch the use case turns on (NEXT_PUBLIC_*); part of the build's key, so it gets its own build.
       ...options.consoleSwitches,
     };
-    // Production build by default: built once per source hash and stack shape, then a copy per run (console-build.ts).
+    // Production build by default: built once per source hash and console switches, then a copy per run (console-build.ts).
     // OPS_USECASE_CONSOLE=dev keeps `next dev`, for a run that needs hot reload or a page the build omits.
     const dev = process.env.OPS_USECASE_CONSOLE === 'dev';
     let consoleArgv = ['pnpm', 'exec', 'next', 'dev', '-p', String(CONSOLE_PORT)];

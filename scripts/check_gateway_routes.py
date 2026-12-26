@@ -31,7 +31,7 @@ API = ROOT / "apps" / "console" / "src" / "lib" / "api"
 
 Reader = Callable[[str], str | None]
 PUBLIC_URL = re.compile(r"NEXT_PUBLIC_(OPS_\w+): \$\{OPS_PUBLIC_ORIGIN\}/api/([\w-]+)\s*$", re.M)
-URL_VAR = re.compile(r"const (\w+) = process\.env\.(NEXT_PUBLIC_OPS_\w+);")
+URL_VAR = re.compile(r"const (\w+) = address\(process\.env\.(NEXT_PUBLIC_OPS_\w+)\);")
 FACTORY_CALL = re.compile(r"\b(create\w+)\(\s*(\w+)!?[,)]")
 IMPORT = re.compile(r"import \{([^}]*)\} from '(\./[\w-]+)';")
 PATH_CALL = re.compile(r"\b(?:get|send)\(\s*(?:'[A-Z]+'\s*,\s*)?[`'\"](/[^`'\"?]*)")
@@ -109,7 +109,10 @@ def load() -> list[str]:
     gateways = {str(p.relative_to(ROOT)): p.read_text() for p in sorted((ROOT / "deploy").rglob("Caddyfile"))}
     if not gateways:
         return ["no gateway config (deploy/**/Caddyfile) found"]
-    return findings(COMPOSE.read_text(), (API / "index.ts").read_text(), _read, gateways)
+    index = (API / "index.ts").read_text()
+    if not calls(COMPOSE.read_text(), index, _read):
+        return ["no service call read from apps/console/src/lib/api/index.ts: its addresses have another form"]
+    return findings(COMPOSE.read_text(), index, _read, gateways)
 
 
 def self_test() -> None:
@@ -118,8 +121,8 @@ def self_test() -> None:
         "NEXT_PUBLIC_OPS_TOOLS_API_URL: ${OPS_PUBLIC_ORIGIN}/api/tools\n"
     )
     index = (
-        "const modelsUrl = process.env.NEXT_PUBLIC_OPS_MODELS_API_URL;\n"
-        "const toolsUrl = process.env.NEXT_PUBLIC_OPS_TOOLS_API_URL;\n"
+        "const modelsUrl = address(process.env.NEXT_PUBLIC_OPS_MODELS_API_URL);\n"
+        "const toolsUrl = address(process.env.NEXT_PUBLIC_OPS_TOOLS_API_URL);\n"
         "import { createModelsHttp } from './models-http';\nimport { createToolsOnlyHttp } from './tools-http';\n"
         "api = createModelsHttp(modelsUrl); api = createToolsOnlyHttp(toolsUrl!);\n"
     )
