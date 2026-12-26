@@ -18,6 +18,8 @@ failed.
 | S6 | The card of a run that ends without succeeding says failed | ui | 11-12 | 12 |
 | S7 | The reply that started the run draws its plan once, and that plan's step stops being worked once the run ends | ui | 13-15 | 13 |
 | S8 | The card names the run's state in words, shows no result before the run has one, and keeps the last state it read when a read fails | ui | 16-18 | 18 |
+| S9 | A run that stops at a review says it waits for a person, links that person to its task, and the agent does not call it finished | ui | 19-21 | 21 |
+| S10 | A reader who may not open the run is told so, and the plan does not draw its step as being worked | ui | 22 | 22 |
 
 ## Preconditions
 
@@ -29,6 +31,11 @@ failed.
 The stack is the demo's on the fake model, on a database the run owns and removes. `ag_advisor` holds the seeded
 `customer_summary` workflow. No workflow runner worker runs while the agent replies, so the run stays queued for as
 long as the case needs.
+
+Steps 19 to 21 run a worker and use a second agent. The script makes a workflow with one review step, "Purchase
+request", and an agent that holds it, and publishes both through the API as James. Its own rules for the fake model sit
+ahead of the demo's: asked "Is it done?", the model answers from the line about the run in its system prompt (a rule's
+`told` pattern in `services/models-service/scripts/fake_openai`) and quotes the start of that line after "I was told".
 
 ## Steps and expected results
 
@@ -52,6 +59,10 @@ long as the case needs.
 | 16 | Read the card's badge at steps 6, 8 and 12 | Queued, then Finished; Cancelled for the cancelled run |
 | 17 | At step 6, open the card | The Parameters block and no Result block |
 | 18 | At step 11, drop the browser's connection for the reads of that run, then restore it | The card still says running, with Queued and its link to the run, and its line says the page could not check it again |
+| 19 | With a worker running, ask the purchasing agent to send a purchase request for a label printer | The card's badge reads "Waiting for a person", and its line links "Open in Human Tasks" |
+| 20 | Follow the link, with another purchase request waiting from before and one from after | Human Tasks opens with this run's task: its id in the address, its question, and its link to the run |
+| 21 | Go back to the chat and ask "Is it done?" | The model is not told that the run finished, and the reply says it is not done yet |
+| 22 | After step 18, answer the reads of that run with a 403 and reload; then let the reads through and reload | The card says "You cannot open this run."; the plan's step has no spinner and its icon reads State unknown |
 
 ## Acceptance layers
 
@@ -73,13 +84,21 @@ draws one plan that reads the run, as are 14 and 15. `16 the badge names the sta
 call's state or the run's raw status. `17 the opened card of a run still going shows its parameters and no result` fails
 when the card draws what the call recorded, the run's id and `queued`, as a result. `18 a card that cannot read its run
 again keeps the last state and its link, and says it could not check again` fails when a failed read clears the card's
-state, or leaves it looking current.
+state, or leaves it looking current. `19 the card of a run that stops at a review says Waiting for a person and links
+Human Tasks` fails when the card draws a paused run as running or drops the link. `20 the link opens the run's own task,
+not only the list` fails when the link carries no task or another one: Human Tasks then opens the first of its queue, and
+the three waiting requests differ in their question and run. `21 asked whether it is done while the run waits for a
+person, the model is not told that the run finished and the reply does not say so` fails when the model's request says of
+the waiting run that it finished: the reply then reads "Yes, it is done", with the words the model was given. It also
+fails when the request says nothing of the run. It is red until the request tells a waiting run from a finished one.
+`22 a plan step whose run the reader may not open is drawn at rest as State unknown, and the card says so` fails when a
+refused run leaves its step being worked: in `stepsByRuns` (`apps/console/src/lib/chat-run.ts`), return the step as
+stored when one of its runs may not be opened, and the step spins again.
 
 ## Not shown by this use case
 
 | Behaviour of the card | Why no step shows it |
 |---|---|
-| A run waiting for a person links its task in Human Tasks; the words for a run that is stuck, on a timer, waiting on runs it started or on an outside event | `customer_summary`, the one workflow `ag_advisor` holds, has no step that pauses |
-| A run the reader may not read says "You cannot open this run" | Whoever may start the run may read it, so a refusal needs their role changed mid-conversation |
+| The words for a run that is stuck, on a timer, waiting on runs it started or on an outside event | Neither workflow here has a step that waits for anything but a person |
 | An open card reads its run less often over time, stops after an hour and says to reload | It takes an hour of an open page |
 | A call that repeats the one that started the run draws no second card | The scripted reply makes the call once |

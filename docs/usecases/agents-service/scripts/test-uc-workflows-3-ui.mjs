@@ -1,7 +1,15 @@
 // uc-workflows-3 a workflow started from chat outlasts the wait, ui layer:
 // docs/usecases/agents-service/a-chat-shows-a-workflow-still-running.md. withUiStack's demo stack, signed in as James.
-// No worker runs while the agent replies, so the run is still queued when the reply ends.
-import { AGENTS_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack, replyDone } from '@ops-ai/usecase-runner/harness';
+// No worker runs while the agent replies, so the run is still queued when the reply ends. The last story runs a worker
+// and a second agent, made here with a workflow that stops at a review; its rules for the fake model answer from what
+// the system prompt says of the run, so the reply shows what the model was told.
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { AGENTS_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, withUiStack, replyDone } from '@ops-ai/usecase-runner/harness';
+import { PEOPLE, publishAgent, signInAs } from '@ops-ai/usecase-runner/steps';
+import { saveAndPublish, settled, start } from '../../lib/workflow_ui.mjs';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
@@ -10,12 +18,58 @@ const AGENT = 'ag_advisor';
 const CARD = 'Workflow customer summary';
 const ASK = 'Run the customer summary workflow for Priya Natarajan.';
 
+// A purchase request that a person approves: the run stops at the review until someone answers it.
+const REVIEWED = 'purchase_request';
+const REVIEWED_TOOL = `workflow__${REVIEWED}`;
+const REVIEWED_CARD = 'Workflow purchase request';
+const REVIEWED_ASK = 'Send the purchase request for a label printer.';
+const DONE_ASK = 'Is it done?';
+const step = (id, type, name, parameters = {}) => ({ id, type, typeVersion: 1, name, parameters });
+const link = (node, port, to) => ({ from: { node, port }, to: { node: to, port: 'in' } });
+const REVIEWED_WORKFLOW = {
+  schemaVersion: 2,
+  id: REVIEWED,
+  name: 'Purchase request',
+  description: 'Send a purchase request to a person who approves or rejects it.',
+  nodes: [
+    step('start', 'ops.trigger.request', 'Request', { inputSchema: { type: 'object', properties: { item: { type: 'string', description: 'What to buy' } }, required: ['item'] } }),
+    step('review', 'ops.flow.humanReview', 'Approve the purchase', { title: 'Buy {$.input.item}' }),
+    step('bought', 'ops.flow.end', 'Approved', { outcome: 'approved' }),
+    step('declined', 'ops.flow.end', 'Declined', { outcome: 'declined' }),
+  ],
+  connections: [link('start', 'payload', 'review'), link('review', 'approve', 'bought'), link('review', 'reject', 'declined')],
+};
+
+/**
+ * The demo's fake-model rules with this story's ahead of them, in a folder of their own. Asked whether it is done, the
+ * model answers as the line about the run in its system prompt says, and quotes the start of that line: its reply is
+ * "Yes, it is done" exactly when it was told that the run finished.
+ */
+function rulesWithTheReview() {
+  const rules = JSON.parse(readFileSync(join(ROOT, 'services/models-service/seed/demo-fake-openai/script.json'), 'utf8'));
+  const when = 'Send the purchase request for a (?P<item>[a-z ]+)';
+  const call = { tool: REVIEWED_TOOL, arguments: { item: '{item}' } };
+  const line = `${REVIEWED_TOOL}: (?P<how>[^{(\\n]{1,90})`;
+  rules.rules.unshift(
+    { when, ...call },
+    { when, tool: 'search_tools', arguments: { query: 'purchase request' } },
+    { when, after: 'search_tools', result: REVIEWED_TOOL, ...call },
+    { when, after: REVIEWED_TOOL, text: 'I sent the purchase request.' },
+    { when: 'Is it done\\?', told: `${REVIEWED_TOOL}: (?P<how>its run finished)`, text: 'Yes, it is done. I was told: {how}' },
+    { when: 'Is it done\\?', told: line, text: 'It is not done yet. I was told: {how}' },
+    { when: 'Is it done\\?', text: 'I was told nothing about a run.' },
+  );
+  const into = mkdtempSync(join(tmpdir(), 'uc-workflows-3-rules-'));
+  writeFileSync(join(into, 'script.json'), JSON.stringify(rules));
+  return into;
+}
+
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD }) })).json()).data.token;
 const as = (token) => ({ Authorization: `Bearer ${token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' });
 const armed = (p) => (p.catch(() => undefined), p);
 
 /** The card of the workflow call, by the title a person reads. */
-const cardOf = (page) => page.getByTestId('chat-tool-call').filter({ hasText: CARD }).first();
+const cardOf = (page, title = CARD) => page.getByTestId('chat-tool-call').filter({ hasText: title }).first();
 
 /** The card's state once it is `wanted`, or what it still is after `ms`. */
 const stateOf = async (page, wanted, ms = 30_000) => {
@@ -41,7 +95,7 @@ const openedCard = async (page) => {
 
 /**
  * What a person reads of the reply's plan. A reply that holds its plan part draws the plan once, as the stored steps
- * part ("N of M done", how many steps spin, how many read failed); `turnCards` counts the turn's plan cards drawn
+ * part ("N of M done", how many steps spin, how many read failed or unknown); `turnCards` counts the turn's plan cards drawn
  * beside it, which is a second drawing of the same plan. Each conversation here holds one reply.
  */
 const plansOf = (page) =>
@@ -51,7 +105,7 @@ const plansOf = (page) =>
     const count = /(\d+) of (\d+) done/.exec(stored?.textContent ?? '');
     return {
       turnCards: document.querySelectorAll('[data-kind="plan"]').length,
-      stored: stored && count && { done: Number(count[1]), of: Number(count[2]), spinning: icons(stored, 'In progress'), failed: icons(stored, 'Failed') },
+      stored: stored && count && { done: Number(count[1]), of: Number(count[2]), spinning: icons(stored, 'In progress'), failed: icons(stored, 'Failed'), unknown: icons(stored, 'State unknown') },
     };
   });
 /** The plan is drawn once: the steps part with a step, and no plan card of the turn beside it. */
@@ -86,19 +140,22 @@ await withUiStack(
       await page.getByRole('button', { name: /^Sign in/ }).first().click();
       await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
 
-      const ask = async () => {
-        const created = await (await fetch(`${agents}/chat/threads`, { method: 'POST', headers: J, body: JSON.stringify({ agentId: AGENT, kbIds: [] }) })).json();
-        if (!created.data) throw new Error(`setup: ${JSON.stringify(created).slice(0, 300)}`);
-        await page.goto(`${consoleUrl}/chat/${created.data.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const send = async (text) => {
         const box = page.getByRole('textbox', { name: 'Message' });
         await box.waitFor({ timeout: 120_000 });
-        await box.fill(ASK);
+        await box.fill(text);
         const sent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 200_000 }));
         await page.getByRole('button', { name: 'Send', exact: true }).click();
         await replyDone(await sent, 200_000);
       };
-      const runIdOnCard = async () => {
-        const href = await cardOf(page).getByRole('link', { name: 'Open run' }).getAttribute('href', { timeout: 15_000 }).catch(() => null);
+      const ask = async (agentId = AGENT, text = ASK) => {
+        const created = await (await fetch(`${agents}/chat/threads`, { method: 'POST', headers: J, body: JSON.stringify({ agentId, kbIds: [] }) })).json();
+        if (!created.data) throw new Error(`setup: ${JSON.stringify(created).slice(0, 300)}`);
+        await page.goto(`${consoleUrl}/chat/${created.data.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await send(text);
+      };
+      const runIdOnCard = async (title = CARD) => {
+        const href = await cardOf(page, title).getByRole('link', { name: 'Open run' }).getAttribute('href', { timeout: 15_000 }).catch(() => null);
         return href?.split('/').pop() ?? '';
       };
 
@@ -153,9 +210,6 @@ await withUiStack(
       const kept = await plansOnce(page, allDone);
       check('14 after a reload the reply still draws its plan once, with every step done and none being worked', allDone(kept), { state: again, now: kept });
 
-      // TODO: the link from a run that waits for a person to its task in Human Tasks, once a seeded workflow of
-      // ag_advisor holds a review step; no step here shows it.
-
       await ask();
       const second = await stateOf(page, 'running');
       const secondId = await runIdOnCard();
@@ -171,6 +225,21 @@ await withUiStack(
       await page.unroute(readOfRun, dropped);
       check('18 a card that cannot read its run again keeps the last state and its link, and says it could not check again', said && offline.state === 'running' && offline.badge === 'Queued' && offline.runId === secondId, offline);
 
+      // The service refuses this person the run: the answer is a 403 in place of the run, and the page is loaded again.
+      const refuse = async (route) => route.fulfill({ response: await route.fetch(), status: 403, json: { error: { code: 'forbidden', message: 'You may not read this run.' } } });
+      await page.route(readOfRun, refuse);
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const closed = await cardOf(page).getByTestId('chat-run-state').filter({ hasText: 'You cannot open this run.' }).waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      const unknown = (p) => atRest(p) && p.stored.unknown === 1 && p.stored.done === 0 && p.stored.failed === 0;
+      const unread = await plansOnce(page, unknown);
+      const refusedLine = await cardOf(page).getByTestId('chat-run-state').innerText({ timeout: 5_000 }).catch(() => '');
+      check('22 a plan step whose run the reader may not open is drawn at rest as State unknown, and the card says so', closed && unknown(unread), { line: refusedLine, plan: unread });
+      // A refused read is not asked again, so the page is loaded once more before the run is cancelled.
+      await page.unroute(readOfRun, refuse);
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await stateOf(page, 'running');
+      await cardOf(page).getByRole('link', { name: 'Open run' }).waitFor({ timeout: 30_000 }).catch(() => undefined);
+
       const cancelled = await fetch(`${agents}/v1/runs/${secondId}/cancel`, { method: 'POST', headers: J });
       const failed = await stateOf(page, 'failed');
       check('12 the card of a cancelled run says failed, without a reload', cancelled.ok && failed === 'failed', { cancel: cancelled.status, state: failed });
@@ -179,12 +248,64 @@ await withUiStack(
       const stopped = await plansOnce(page, noneDone);
       check('15 the one plan of a cancelled run shows its step as failed, not being worked and not done', noneDone(stopped), { state: failed, now: stopped });
 
+      // An agent with a workflow that stops at a review, both made and published as a builder does. Another run of it
+      // waits before the chat's and one after, so the chat's task is not the only one, nor both first and last.
+      const ops = await signInAs(PEOPLE.james);
+      const made = await saveAndPublish(J, REVIEWED_WORKFLOW);
+      if (!made.live) throw new Error(`setup: the purchase request workflow did not go live: ${JSON.stringify([made.saved, made.asked]).slice(0, 900)}`);
+      const { model } = (await (await fetch(`${agents}/v1/agents/${AGENT}`, { headers: J })).json()).data;
+      const { agentId } = await publishAgent(ops, { name: 'Purchasing desk', role: 'Sends purchase requests for approval', model, instructions: 'Send purchase requests with the workflow.', toolIds: [`workflow:${REVIEWED}`] });
+      await stack.startWorker();
+      const waits = async (runId) => {
+        const run = await settled(J, runId, { orWaiting: true, seconds: 60 });
+        if (run?.status !== 'waiting') throw new Error(`setup: run ${runId} of the purchase request does not wait: ${JSON.stringify(run ?? null).slice(0, 500)}`);
+        return run;
+      };
+      await waits(await start(J, REVIEWED, { item: 'desk lamp' }));
+
+      await ask(agentId, REVIEWED_ASK);
+      const gated = await cardOf(page, REVIEWED_CARD).getByTestId('chat-run-review').waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      const reviewedId = await runIdOnCard(REVIEWED_CARD);
+      const toTask = cardOf(page, REVIEWED_CARD).getByTestId('chat-run-review');
+      const waiting = {
+        badge: await cardOf(page, REVIEWED_CARD).getByTestId('chat-run-status').innerText({ timeout: 5_000 }).then((t) => t.trim(), () => null),
+        link: gated ? (await toTask.innerText()).trim() : null,
+        href: gated ? await toTask.getAttribute('href') : null,
+        runId: reviewedId,
+      };
+      check('19 the card of a run that stops at a review says Waiting for a person and links Human Tasks', waiting.badge === 'Waiting for a person' && waiting.link === 'Open in Human Tasks' && /^\/work\/tasks\?/.test(waiting.href ?? ''), { ...waiting, chat: gated ? undefined : (await page.locator('main').innerText().catch(() => '')).slice(-800) });
+
+      if (gated) {
+        const task = (await waits(reviewedId)).waiting?.payload?.step_id;
+        await waits(await start(J, REVIEWED, { item: 'paper shredder' }));
+        const chatUrl = page.url();
+        await toTask.click();
+        await page.waitForURL((u) => u.pathname === '/work/tasks', { timeout: 60_000 }).catch(() => undefined);
+        const panel = page.getByTestId('decision-panel');
+        await panel.getByTestId('review-run-link').waitFor({ timeout: 60_000 }).catch(() => undefined);
+        const opened = {
+          address: new URL(page.url()).searchParams.get('review'),
+          question: await panel.getByTestId('decision-question').innerText({ timeout: 5_000 }).then((t) => t.trim(), () => null),
+          run: await panel.getByTestId('review-run-link').getAttribute('href', { timeout: 5_000 }).then((h) => h?.split('/').pop(), () => null),
+        };
+        check("20 the link opens the run's own task, not only the list", !!task && opened.address === task && opened.run === reviewedId && /label printer/.test(opened.question ?? ''), { task, runId: reviewedId, ...opened });
+
+        await page.goBack({ waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.waitForURL(chatUrl, { timeout: 60_000 });
+        await send(DONE_ASK);
+        // The model quotes the line it was given about the run after "I was told", so the reply holds both.
+        const reply = await page.getByText(/I was told/).last().innerText({ timeout: 30_000 }).then((t) => t.trim(), () => '');
+        const told = /I was told: (.+)$/s.exec(reply)?.[1]?.trim() ?? '';
+        const still = (await waits(reviewedId)).status;
+        check('21 asked whether it is done while the run waits for a person, the model is not told that the run finished and the reply does not say so', told !== '' && !/\brun (has )?finished\b/i.test(told) && /^It is not done yet\./.test(reply), { run: still, told, reply });
+      }
+
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();
     }
   },
-  { platform: true, demo: true },
+  { platform: true, demo: true, fakeModelRules: rulesWithTheReview() },
 );
 
 finish();
