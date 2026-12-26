@@ -83,3 +83,9 @@ test('stackUrl adds the offset to each service\'s port, takes the variable first
   assert.equal(withEnv({ OPS_PORT_OFFSET: '100' }, () => stackUrl('console')), 'http://localhost:3116');
   assert.equal(withEnv({ OPS_PORT_OFFSET: '100', OPS_CONSOLE_PORT: '4016' }, () => stackUrl('console')), 'http://localhost:4016');
 });
+
+test('pgUrl on this machine adds the offset to the database port unless the infrastructure is shared', () => {
+  assert.equal(withEnv({ OPS_PORT_OFFSET: '100' }, () => pgUrl('ops_one')), 'postgresql://ops:ops@localhost:5577/ops_one');
+  assert.equal(withEnv({ OPS_PORT_OFFSET: '100', OPS_INFRA: 'shared' }, () => pgUrl('ops_one')), 'postgresql://ops:ops@localhost:5477/ops_one');
+  assert.equal(withEnv({ OPS_PORT_OFFSET: '100', OPS_PG_PORT: '6477' }, () => pgUrl('ops_one')), 'postgresql://ops:ops@localhost:6477/ops_one');
+});
