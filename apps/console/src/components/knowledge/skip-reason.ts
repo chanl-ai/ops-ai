@@ -7,10 +7,10 @@ const plain = (code: string) => code.replaceAll('_', ' ').trim();
 /** Why a search lane did not run (kb-service's search.py), as the end of a sentence that names the lane. */
 const LANE_WORDS: Record<string, string> = {
   no_full_text: 'this installation’s database has no keyword search',
-  no_candidates: 'no passage in the chosen filters has been read for meaning',
+  no_candidates: 'no chunk in the chosen filters has been read for meaning',
   no_embedding_model: 'no model for reading meaning is set up',
   no_vector_store: 'this installation keeps no stored meanings',
-  no_vectors: 'no passage of this base has been read for meaning yet',
+  no_vectors: 'no chunk of this base has been read for meaning yet',
 };
 
 /** Why a model step around the search, or the base's written answer, did not run, in words. */

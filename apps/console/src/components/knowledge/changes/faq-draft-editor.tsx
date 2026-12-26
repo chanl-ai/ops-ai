@@ -38,11 +38,11 @@ export function FaqDraftEditor({ change: c, busy, onAct, reasonError }: { change
       <FormField id="faq-question" label="Question" error={!question.trim() ? missing : undefined}>
         <Input id="faq-question" value={question} onChange={(e) => setQuestion(e.target.value)} disabled={!editable} maxLength={300} />
       </FormField>
-      <FormField id="faq-answer" label="Answer" hint="Only what the passage says. The citation points at the passage." error={question.trim() && !answer.trim() ? missing : undefined}>
+      <FormField id="faq-answer" label="Answer" hint="Only what the chunk says. The citation points at the chunk." error={question.trim() && !answer.trim() ? missing : undefined}>
         <Textarea id="faq-answer" value={answer} onChange={(e) => setAnswer(e.target.value)} disabled={!editable} rows={4} />
       </FormField>
       <div className="flex flex-col gap-1.5">
-        <p className="text-sm font-medium">Source passage</p>
+        <p className="text-sm font-medium">Source chunk</p>
         <blockquote className="rounded-md border bg-muted/30 p-3 text-sm">“{c.before}”</blockquote>
         <p className="text-xs text-muted-foreground">
           {c.faq?.sectionPath.length ? c.faq.sectionPath.join(' › ') : `${c.documentTitle} › ${c.section}`} · {c.sourceName} · {c.toVersion}

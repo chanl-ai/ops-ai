@@ -3,6 +3,6 @@
  * not described as having found nothing. */
 export function noAnswerReason(pieceCount: number): string {
   return pieceCount > 0
-    ? 'The passages found did not support an answer, so it says its no-answer message. Add a document that covers the question, or ask it another way.'
+    ? 'The chunks found did not support an answer, so it says its no-answer message. Add a document that covers the question, or ask it another way.'
     : 'Nothing in this base matched the question closely enough, so it says its no-answer message. Add documents that cover the question, or let weaker matches through in Settings.';
 }

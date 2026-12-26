@@ -141,10 +141,10 @@ await withUiStack(
         await page.goto(`${consoleUrl}/data/knowledge/${kbId}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByRole('tab', { name: 'Overview' }).click({ timeout: 60_000 });
         await page.waitForURL('**tab=overview**', { timeout: 30_000 });
-        const label = page.getByText('Passages', { exact: true }).first();
+        const label = page.getByText('Chunks', { exact: true }).first();
         await label.waitFor({ timeout: 60_000 });
         const tile = (await label.locator('xpath=..').innerText()).replace(/\s+/g, ' ').trim();
-        const passages = /^Passages [1-9][\d,]*$/.test(tile);
+        const passages = /^Chunks [1-9][\d,]*$/.test(tile);
         await page.getByRole('link', { name: new RegExp(`${NAME} documents`) }).first().click({ timeout: 30_000 });
         await page.waitForURL('**/data/sources/**', { timeout: 60_000 });
         const degraded = await page.getByRole('link', { name: new RegExp(`${NAME}.*${BASE_HEALTH}`) }).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);

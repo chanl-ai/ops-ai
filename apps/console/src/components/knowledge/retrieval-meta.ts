@@ -11,9 +11,9 @@ export const QUERY_MODES: { value: QueryMode; label: string; description: string
 export const MODE_LABEL = Object.fromEntries(QUERY_MODES.map((m) => [m.value, m.label])) as Record<QueryMode, string>;
 
 export const ANSWER_SHAPES: { value: AnswerShape; label: string; description: string }[] = [
-  { value: 'answer_with_citations', label: GIVES_BACK.answer_with_citations.label, description: 'A written answer; each claim cites its passage.' },
+  { value: 'answer_with_citations', label: GIVES_BACK.answer_with_citations.label, description: 'A written answer; each claim cites its chunk.' },
   { value: 'extractive_quote', label: 'Quotes', description: 'The exact sentences, quoted, with where they come from.' },
-  { value: 'chunks', label: GIVES_BACK.chunks.label, description: 'No writing; the passages go to a workflow step.' },
+  { value: 'chunks', label: GIVES_BACK.chunks.label, description: 'No writing; the chunks go to a workflow step.' },
 ];
 export const SHAPE_LABEL = Object.fromEntries(ANSWER_SHAPES.map((m) => [m.value, m.label])) as Record<AnswerShape, string>;
 
@@ -44,7 +44,7 @@ export const variablesIn = (v: string) => v.split(',').map((x) => x.trim()).filt
 export const OUTCOME_LABEL: Record<CandidateOutcome, string> = {
   returned: 'Returned',
   below_threshold: 'Below threshold',
-  over_limit: 'Over passage limit',
+  over_limit: 'Over chunk limit',
   lost_precedence: 'Lost on precedence',
   superseded: 'Superseded',
   not_in_force: 'Not in force',
@@ -52,4 +52,4 @@ export const OUTCOME_LABEL: Record<CandidateOutcome, string> = {
 
 /** The keyword floor's two rules, said wherever the floor is set: the share it asks for, and the two shared words a
  * passage needs whatever the share (kb-service, store/fulltext.py: MIN_SHARED_TERMS). */
-export const KEYWORD_FLOOR_HINT = 'Share of the question’s words a passage must hold. A passage also needs two words in common, and at most six of the question’s words are counted.';
+export const KEYWORD_FLOOR_HINT = 'Share of the question’s words a chunk must hold. A chunk also needs two words in common, and at most six of the question’s words are counted.';

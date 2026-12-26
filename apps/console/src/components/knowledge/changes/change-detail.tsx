@@ -127,7 +127,7 @@ export function ChangeDetailBody({ change: c, ...decide }: { change: KnowledgeCh
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-muted-foreground">No workflow has cited this passage in the last 30 days.</p>
+          <p className="text-sm text-muted-foreground">No workflow has cited this chunk in the last 30 days.</p>
         )}
       </Section>
 

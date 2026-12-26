@@ -72,7 +72,7 @@ export function KnowledgeChangesQueue({ kb }: { kb?: KnowledgeBaseDetail }) {
         const decided = await decide.mutateAsync({ ids, decision, reason });
         // A document that moved on since the change was made is not indexed from it: the service answers `superseded`.
         if (decided.some((c) => c.status === 'superseded')) toast.warning(ids.length > 1 ? 'Some changes were not applied' : 'Change not applied', { description: 'The document has changed again since, so nothing was approved for it.' });
-        else toast.success(`${decision === 'approve' ? 'Approved' : 'Rejected'} ${plural(ids.length, noun)}`, { description: decision === 'approve' && drafts ? 'Approved pairs are searchable now and cite their passage.' : undefined });
+        else toast.success(`${decision === 'approve' ? 'Approved' : 'Rejected'} ${plural(ids.length, noun)}`, { description: decision === 'approve' && drafts ? 'Approved pairs are searchable now and cite their chunk.' : undefined });
         setClearSelection((n) => n + 1);
         return true;
       } catch (e) {

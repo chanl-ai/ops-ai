@@ -173,7 +173,7 @@ export function KbDocumentsTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canB
           ),
         filterFn: facetFilterFn,
       },
-      { accessorKey: 'chunkCount', header: ({ column }) => <DataTableColumnHeader column={column} title="Passages" />, cell: ({ row }) => (row.original.status === 'held' ? <span className="text-muted-foreground">Not indexed</span> : <span className="tabular-nums">{count(row.original.chunkCount)}</span>), meta: { label: 'Passages' } },
+      { accessorKey: 'chunkCount', header: ({ column }) => <DataTableColumnHeader column={column} title="Chunks" />, cell: ({ row }) => (row.original.status === 'held' ? <span className="text-muted-foreground">Not indexed</span> : <span className="tabular-nums">{count(row.original.chunkCount)}</span>), meta: { label: 'Chunks' } },
       { accessorKey: 'freshness', header: 'Freshness', cell: ({ row }) => (row.original.staleReason === 'Review overdue' ? <TrustBadges item={{ state: 'unverified', verified: false, staleReason: 'Review overdue' }} /> : <FreshnessBadge reviewBy={row.original.reviewBy} freshness={row.original.freshness} />), filterFn: facetFilterFn },
       { id: 'staleReason', accessorFn: (r) => r.staleReason ?? '', header: 'Stale reason', cell: ({ row }) => <span className="whitespace-nowrap text-muted-foreground">{row.original.staleReason}</span>, filterFn: () => true },
       {

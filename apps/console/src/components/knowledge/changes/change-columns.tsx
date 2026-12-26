@@ -37,7 +37,7 @@ export function changeColumns({ onEdit, onApprove, onReject }: { onEdit: (c: Kno
     },
     {
       id: 'passage',
-      header: 'Source passage',
+      header: 'Source chunk',
       cell: ({ row }) => {
         const c = row.original;
         return (

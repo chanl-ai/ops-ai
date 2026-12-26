@@ -69,8 +69,8 @@ const SPLITTERS: { value: IngestStrategy; label: string; hint: string }[] = [
 /** What the backend refuses in a split, said before the save is sent. */
 function splitError(i: IngestSettings) {
   if (!Number.isInteger(i.size) || i.size < MIN_SIZE || i.size > MAX_SIZE) return { size: `Passage size is ${MIN_SIZE} to ${count(MAX_SIZE)} tokens.` };
-  if (!Number.isInteger(i.overlap) || i.overlap < 0 || i.overlap >= i.size) return { overlap: 'Overlap is zero or more and smaller than the passage size.' };
-  if (i.strategies.includes('parent_child') && !(i.childSize > 0 && i.childSize < i.size)) return { childSize: 'Child passages are smaller than the passage size.' };
+  if (!Number.isInteger(i.overlap) || i.overlap < 0 || i.overlap >= i.size) return { overlap: 'Overlap is zero or more and smaller than the chunk size.' };
+  if (i.strategies.includes('parent_child') && !(i.childSize > 0 && i.childSize < i.size)) return { childSize: 'Child chunks are smaller than the chunk size.' };
   return {};
 }
 
@@ -170,7 +170,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
   };
   const decideSteps = (decision: 'approve' | 'revoke') =>
     decide.mutate(decision, {
-      onSuccess: () => toast.success(decision === 'approve' ? 'AI steps approved' : 'Approval taken back', { description: decision === 'approve' ? 'The passages are rebuilt with them in the background.' : 'Syncs run without them until they are approved again.' }),
+      onSuccess: () => toast.success(decision === 'approve' ? 'AI steps approved' : 'Approval taken back', { description: decision === 'approve' ? 'The chunks are rebuilt with them in the background.' : 'Syncs run without them until they are approved again.' }),
       onError: (e) => toast.error('Couldn’t record the decision', { description: e.message }),
     });
   // Named from the saved settings: the approval covers what is saved, not unsaved edits.
@@ -185,7 +185,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
           <Layers className="size-4" />
           <AlertTitle>Saving rebuilds {plural(shownRebuild.counts.total ?? source.itemCount, 'item')} in the background</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-2">
-            <p>Passages are cut again from the stored readings, and questions are written for changed passages only. Nothing is fetched again. You can cancel it from Sync history.</p>
+            <p>Chunks are cut again from the stored readings, and questions are written for changed chunks only. Nothing is fetched again. You can cancel it from Sync history.</p>
             <Button size="sm" variant="outline" asChild>
               <Link href={`/data/sources/${source.id}?tab=history&run=${shownRebuild.id}`}>Open Sync history</Link>
             </Button>
@@ -257,7 +257,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
           </div>
         </SettingsSection>
 
-        <SettingsSection title="Splitting" description={`How items become passages. Preset: ${PRESET_LABEL[saved.ingest.preset] ?? saved.ingest.preset}.`}>
+        <SettingsSection title="Splitting" description={`How items become chunks. Preset: ${PRESET_LABEL[saved.ingest.preset] ?? saved.ingest.preset}.`}>
           <div className="flex flex-col gap-4">
             <FormField id="set-split" label="Split" hint={SPLITTERS.find((x) => x.value === splitter)?.hint}>
               <Select value={splitter} onValueChange={(v) => setSplitter(v as IngestStrategy)}>
@@ -274,17 +274,17 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
               </Select>
             </FormField>
             <div className="grid gap-4 sm:grid-cols-2">
-              <FormField id="set-size" label="Passage size (tokens)" hint={`${MIN_SIZE} to ${count(MAX_SIZE)}.`} error={sizeErrors.size}>
+              <FormField id="set-size" label="Chunk size (tokens)" hint={`${MIN_SIZE} to ${count(MAX_SIZE)}.`} error={sizeErrors.size}>
                 <NumberBox id="set-size" className="w-32 bg-background tabular-nums" value={d.ingest.size} held={heldShare} aria-invalid={!!sizeErrors.size} onChange={(size) => setIngest({ size })} />
               </FormField>
-              <FormField id="set-overlap" label="Overlap (tokens)" hint="Smaller than the passage size." error={sizeErrors.overlap}>
+              <FormField id="set-overlap" label="Overlap (tokens)" hint="Smaller than the chunk size." error={sizeErrors.overlap}>
                 <NumberBox id="set-overlap" className="w-32 bg-background tabular-nums" value={d.ingest.overlap} held={heldShare} aria-invalid={!!sizeErrors.overlap} onChange={(overlap) => setIngest({ overlap })} />
               </FormField>
             </div>
-            <SwitchRow id="set-headers" label="Context headers" hint="Each passage starts with the document title and heading path." checked={has('context_headers')} onChange={(v) => toggle('context_headers', v)} />
+            <SwitchRow id="set-headers" label="Context headers" hint="Each chunk starts with the document title and heading path." checked={has('context_headers')} onChange={(v) => toggle('context_headers', v)} />
             <SwitchRow id="set-table-rows" label={TABLE_ROWS.label} hint={TABLE_ROWS.hint} checked={has('table_rows')} onChange={(v) => toggle('table_rows', v)} />
             {splitter !== 'fixed' && (
-              <SwitchRow id="set-parent" label="Parent and child" hint="Small child passages are searched; a match returns and cites the whole parent passage." checked={has('parent_child')} onChange={(v) => toggle('parent_child', v)}>
+              <SwitchRow id="set-parent" label="Parent and child" hint="Small child chunks are searched; a match returns and cites the whole parent chunk." checked={has('parent_child')} onChange={(v) => toggle('parent_child', v)}>
                 {has('parent_child') && (
                   <FormField id="set-child" label="Child size (tokens)" error={sizeErrors.childSize} className="mt-2">
                     <NumberBox id="set-child" className="w-32 bg-background tabular-nums" value={d.ingest.childSize} held={heldShare} aria-invalid={!!sizeErrors.childSize} onChange={(childSize) => setIngest({ childSize })} />
@@ -295,13 +295,13 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
           </div>
         </SettingsSection>
 
-        <SettingsSection title="Questions and FAQs" description={`AI steps call ${d.ingest.model} at each sync, for changed passages only.`}>
+        <SettingsSection title="Questions and FAQs" description={`AI steps call ${d.ingest.model} at each sync, for changed chunks only.`}>
           <div className="flex flex-col gap-4">
-            <SwitchRow id="set-faq" label="Likely questions" hint="A model writes questions each passage answers. They are searched; the passage is returned and cited. No review needed." checked={has('faq')} onChange={(v) => toggle('faq', v)}>
+            <SwitchRow id="set-faq" label="Likely questions" hint="A model writes questions each chunk answers. They are searched; the chunk is returned and cited. No review needed." checked={has('faq')} onChange={(v) => toggle('faq', v)}>
               {has('faq') && (
                 <div className="mt-2 flex items-center gap-2 text-sm">
                   <Select value={String(d.ingest.questionsPerSection)} onValueChange={(v) => setIngest({ questionsPerSection: Number(v) })}>
-                    <SelectTrigger className="h-8 w-20 bg-background" aria-label="Questions per passage">
+                    <SelectTrigger className="h-8 w-20 bg-background" aria-label="Questions per chunk">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -312,12 +312,12 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
                       ))}
                     </SelectContent>
                   </Select>
-                  <span className="text-muted-foreground">a passage</span>
+                  <span className="text-muted-foreground">a chunk</span>
                 </div>
               )}
             </SwitchRow>
-            <SwitchRow id="set-faq-pairs" label="FAQ drafts" hint="A model drafts question-and-answer pairs. Each waits in Changes for a person to approve, and cites its passage." checked={has('faq_pairs')} onChange={(v) => toggle('faq_pairs', v)} />
-            <SwitchRow id="set-card" label="Document cards" hint="A model writes one card per document: what it is, its author and date, a summary and the claims it makes, each tied to its passage. It costs one model call per document, and one more each time a document changes. Turning it on or off changes no passage." checked={has('card')} onChange={(v) => toggle('card', v)} />
+            <SwitchRow id="set-faq-pairs" label="FAQ drafts" hint="A model drafts question-and-answer pairs. Each waits in Changes for a person to approve, and cites its chunk." checked={has('faq_pairs')} onChange={(v) => toggle('faq_pairs', v)} />
+            <SwitchRow id="set-card" label="Document cards" hint="A model writes one card per document: what it is, its author and date, a summary and the claims it makes, each tied to its chunk. It costs one model call per document, and one more each time a document changes. Turning it on or off changes no chunk." checked={has('card')} onChange={(v) => toggle('card', v)} />
 
             {savedAi && (
               <div className="rounded-md border bg-background p-3" data-testid="ai-estimate">
@@ -417,7 +417,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
         </SettingsSection>
       </form>
 
-      <DangerZone items={[{ title: 'Delete this source', description: `Removes ${plural(source.itemCount, 'item')}, the sync history and their passages from every knowledge base that reads it.`, action: 'Delete source', onClick: onDelete, destructive: true }]} />
+      <DangerZone items={[{ title: 'Delete this source', description: `Removes ${plural(source.itemCount, 'item')}, the sync history and their chunks from every knowledge base that reads it.`, action: 'Delete source', onClick: onDelete, destructive: true }]} />
 
       <PageSaveActions dirty={dirty} saving={update.isPending} invalid={invalid} form="source-settings-form" onDiscard={discard} testId="save-source-settings" />
     </div>

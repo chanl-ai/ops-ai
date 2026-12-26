@@ -32,9 +32,9 @@ import { DEFAULT_SOURCE_STEPS, DEFAULT_SPLIT_SIZES, splitFieldsOf, stepsOfSplitF
 import type { KnowledgeBaseDetail, KnowledgeBasePatch, BaseSourceDefaults } from '@/lib/types/knowledge';
 
 const MODES = [
-  { value: 'hybrid', label: 'Meaning and keyword', hint: 'Searches both ways and ranks the results together. Keyword only while passages are being embedded.' },
-  { value: 'meaning', label: 'Meaning only', hint: 'Passages close in meaning to the question.' },
-  { value: 'keyword', label: 'Keyword only', hint: 'Passages that share the question’s words.' },
+  { value: 'hybrid', label: 'Meaning and keyword', hint: 'Searches both ways and ranks the results together. Keyword only while chunks are being embedded.' },
+  { value: 'meaning', label: 'Meaning only', hint: 'Chunks close in meaning to the question.' },
+  { value: 'keyword', label: 'Keyword only', hint: 'Chunks that share the question’s words.' },
 ] as const;
 const SPLITS = [
   { value: 'structure', label: 'At headings', hint: 'Sections split at headings; a long one splits at sentences.' },
@@ -97,8 +97,8 @@ const schema = z
       toolName: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/, 'Lowercase letters, digits and underscores, starting with a letter; at most 64.'),
     }),
   })
-  .refine((v) => v.chunking.overlap < v.chunking.size, { message: 'Smaller than the passage size.', path: ['chunking', 'overlap'] })
-  .refine((v) => !v.chunking.parentChild || v.chunking.childSize < v.chunking.size, { message: 'Child passages are smaller than the passage size.', path: ['chunking', 'childSize'] })
+  .refine((v) => v.chunking.overlap < v.chunking.size, { message: 'Smaller than the chunk size.', path: ['chunking', 'overlap'] })
+  .refine((v) => !v.chunking.parentChild || v.chunking.childSize < v.chunking.size, { message: 'Child chunks are smaller than the chunk size.', path: ['chunking', 'childSize'] })
   .refine((v) => !v.search.conditionKey || v.search.conditionValue.trim().length > 0, { message: 'Enter the value the field must equal.', path: ['search', 'conditionValue'] });
 type Values = z.infer<typeof schema>;
 
@@ -207,7 +207,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
   return (
     <form className="flex flex-col gap-4" data-testid="kb-settings" onSubmit={(e) => void save(e)}>
       <div className="grid items-start gap-4 xl:grid-cols-2">
-        <SettingsSection title="Passages" description="Defaults for each new source of this base. A source keeps its own copy, changed on its Settings; changing these never re-splits a source.">
+        <SettingsSection title="Chunks" description="Defaults for each new source of this base. A source keeps its own copy, changed on its Settings; changing these never re-splits a source.">
           <div className="flex flex-col gap-5">
             <FormField id="set-split" label="Split" hint={SPLITS.find((s) => s.value === v.chunking.split)?.hint}>
               <Controller control={control} name="chunking.split" render={({ field }) => (
@@ -218,13 +218,13 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
               )} />
             </FormField>
             <div className="grid gap-4 sm:grid-cols-2">
-              <NumberInput control={control} name="chunking.size" id="set-size" label="Passage size (tokens)" hint={`${MIN_SIZE} to ${count(MAX_SIZE)}.`} error={err('chunking.size')?.message} />
-              <NumberInput control={control} name="chunking.overlap" id="set-overlap" label="Overlap (tokens)" hint="Smaller than the passage size." error={err('chunking.overlap')?.message} />
+              <NumberInput control={control} name="chunking.size" id="set-size" label="Chunk size (tokens)" hint={`${MIN_SIZE} to ${count(MAX_SIZE)}.`} error={err('chunking.size')?.message} />
+              <NumberInput control={control} name="chunking.overlap" id="set-overlap" label="Overlap (tokens)" hint="Smaller than the chunk size." error={err('chunking.overlap')?.message} />
             </div>
-            <SwitchField control={control} name="chunking.contextHeaders" id="set-headers" label="Context headers" description="Each passage starts with the document title and heading path." />
+            <SwitchField control={control} name="chunking.contextHeaders" id="set-headers" label="Context headers" description="Each chunk starts with the document title and heading path." />
             <SwitchField control={control} name="chunking.tableRows" id="set-table-rows" label={TABLE_ROWS.label} description={TABLE_ROWS.hint} />
             {v.chunking.split !== 'fixed' && (
-              <SwitchField control={control} name="chunking.parentChild" id="set-parent" label="Parent and child" description="Small child passages are searched; a match returns and cites the whole parent passage." />
+              <SwitchField control={control} name="chunking.parentChild" id="set-parent" label="Parent and child" description="Small child chunks are searched; a match returns and cites the whole parent chunk." />
             )}
             {v.chunking.parentChild && v.chunking.split !== 'fixed' && (
               <NumberInput control={control} name="chunking.childSize" id="set-child" label="Child size (tokens)" error={err('chunking.childSize')?.message} />
@@ -247,7 +247,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
                 <dd className="text-sm">{kb.embedding.model ? `${kb.embedding.model} · ${count(kb.embedding.width)} wide` : 'None has answered yet'}</dd>
               </div>
               <div>
-                <dt className="text-sm font-medium">Passages embedded</dt>
+                <dt className="text-sm font-medium">Chunks embedded</dt>
                 <dd className="text-sm tabular-nums">{count(kb.embedding.embedded)} of {count(kb.embedding.units)}</dd>
               </div>
             </dl>
@@ -255,7 +255,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
             <p className="text-sm text-muted-foreground">No embedding model is set up, so this base is searched by keyword only.</p>
           )}
           <p className="mt-4 text-xs text-muted-foreground">
-            Changed by a workspace admin under <Link className="text-primary underline" href="/settings/workspace/model-aliases">Settings › Model aliases</Link>, as a new version of the embedding alias; a new model embeds every passage again in the background and reads no file again. Until then search uses keywords.
+            Changed by a workspace admin under <Link className="text-primary underline" href="/settings/workspace/model-aliases">Settings › Model aliases</Link>, as a new version of the embedding alias; a new model embeds every chunk again in the background and reads no file again. Until then search uses keywords.
           </p>
         </SettingsSection>
 
@@ -274,9 +274,9 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
             )}
             <div className="grid gap-4 sm:grid-cols-2">
               <NumberSlider control={control} name="search.threshold" id="set-keyword-floor" label="Keyword floor" hint={KEYWORD_FLOOR_HINT} error={err('search.threshold')?.message} />
-              <NumberSlider control={control} name="search.meaningThreshold" id="set-meaning-floor" label="Meaning floor" hint="How close in meaning a passage must be." error={err('search.meaningThreshold')?.message} />
+              <NumberSlider control={control} name="search.meaningThreshold" id="set-meaning-floor" label="Meaning floor" hint="How close in meaning a chunk must be." error={err('search.meaningThreshold')?.message} />
             </div>
-            <NumberInput control={control} name="search.chunkLimit" id="set-limit" label="Passages returned" hint={`At most this many, and at most two from one document. 1 to ${LIMIT_MAX}.`} error={err('search.chunkLimit')?.message} />
+            <NumberInput control={control} name="search.chunkLimit" id="set-limit" label="Chunks returned" hint={`At most this many, and at most two from one document. 1 to ${LIMIT_MAX}.`} error={err('search.chunkLimit')?.message} />
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField id="set-collections" label="Collections searched" hint={collections.length ? `Empty searches every collection: ${collections.join(', ')}.` : 'Empty searches every collection.'}>
                 <Controller control={control} name="search.scopeCollections" render={({ field }) => (
@@ -324,7 +324,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
                 </FormField>
               )}
             </div>
-            <SwitchField control={control} name="search.rerank" id="set-rerank" label="Rerank" description="A model scores the best 20 passages from 0 to 10 for how well they answer the question, and the passages returned follow its order." />
+            <SwitchField control={control} name="search.rerank" id="set-rerank" label="Rerank" description="A model scores the best 20 chunks from 0 to 10 for how well they answer the question, and the chunks returned follow its order." />
             <SwitchField control={control} name="search.rewrite" id="set-rewrite" label="Rewrite the question" description="A model rewrites the question with your instruction before it is searched. Test shows the question as asked and as searched." />
             {v.search.rewrite && (
               <FormField id="set-instruction" label="Rewrite instruction" hint="For example: name the product the customer asks about, and use the bank’s terms for it." error={err('search.rewriteInstructions')?.message}>
@@ -355,11 +355,11 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
             </FormField>
             {v.answer.shape !== 'chunks' && (
               <>
-                <SwitchField control={control} name="answer.withholdUncited" id="set-withhold" label="Withhold an answer with no cited passage" description="An answer that cites nothing from this base is replaced by the message below." />
-                <SwitchField control={control} name="answer.declineOtherSubjects" id="set-other-subjects" label="Decline a question about a subject no passage names" description="A question naming a product or team that no cited passage mentions gets the message below. The check reads English words, so turn it off for a base in another language." />
+                <SwitchField control={control} name="answer.withholdUncited" id="set-withhold" label="Withhold an answer with no cited chunk" description="An answer that cites nothing from this base is replaced by the message below." />
+                <SwitchField control={control} name="answer.declineOtherSubjects" id="set-other-subjects" label="Decline a question about a subject no chunk names" description="A question naming a product or team that no cited chunk mentions gets the message below. The check reads English words, so turn it off for a base in another language." />
               </>
             )}
-            <FormField id="set-no-answer" label="When nothing is found" hint="Said when no passage passes the floors, or an answer is withheld." error={err('answer.noAnswerMessage')?.message}>
+            <FormField id="set-no-answer" label="When nothing is found" hint="Said when no chunk passes the floors, or an answer is withheld." error={err('answer.noAnswerMessage')?.message}>
               <Controller control={control} name="answer.noAnswerMessage" render={({ field }) => <Textarea id="set-no-answer" rows={2} {...field} aria-invalid={!!err('answer.noAnswerMessage')} data-testid="kb-settings-no-answer" />} />
             </FormField>
           </div>

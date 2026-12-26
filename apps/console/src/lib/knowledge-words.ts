@@ -5,14 +5,14 @@ import type { RetrievalPreset } from '@/lib/types/knowledge';
  * only" starting point below all read these labels, so one thing has one name on every screen.
  */
 export const GIVES_BACK = {
-  answer_with_citations: { label: 'An answer with citations', hint: 'An answer that cites the passages it uses.' },
-  chunks: { label: 'Passages only', hint: 'No answer is withheld; the agent or workflow answers from the passages.' },
+  answer_with_citations: { label: 'An answer with citations', hint: 'An answer that cites the chunks it uses.' },
+  chunks: { label: 'Chunks only', hint: 'No answer is withheld; the agent or workflow answers from the chunks.' },
 } as const;
 
 /** The Table rows switch of a source's and a base's Passages settings, named once for both screens. */
 export const TABLE_ROWS = {
   label: 'Table rows',
-  hint: 'Each table row is its own passage, so a fee, price or other table value is cited with its whole row.',
+  hint: 'Each table row is its own chunk, so a fee, price or other table value is cited with its whole row.',
 } as const;
 
 /**
@@ -38,7 +38,7 @@ export const KB_PRESETS: { value: RetrievalPreset; label: string; use: string; g
   {
     value: 'raw',
     label: GIVES_BACK.chunks.label,
-    use: 'An agent or workflow answers from the passages itself.',
+    use: 'An agent or workflow answers from the chunks itself.',
     gets: ['Finds passages by meaning and by exact words, with a lower bar', 'Gives back the passages, with no written answer', 'Splits new sources at headings'],
     numbers: ['Weight 0.6 toward meaning', '10 passages; floors 0.40 keyword, 0.30 meaning', 'New sources split at headings, 400 tokens'],
   },

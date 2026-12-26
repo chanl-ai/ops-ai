@@ -130,7 +130,7 @@ await withUiStack(
       await page.getByRole('button', { name: /^Open (document|at p\.\d+|at passage \d+)$/ }).click().catch(() => undefined);
       // A PDF citation opens the original at its page; the Passages tab holds the cited piece, numbered as the citation
       // names it, marked and scrolled into view.
-      await page.getByRole('tab', { name: /^Passages/ }).click({ timeout: 15_000 }).catch(() => undefined);
+      await page.getByRole('tab', { name: /^Chunks/ }).click({ timeout: 15_000 }).catch(() => undefined);
       const landed = page.getByTestId('cited-piece').first();
       const shown = await landed.waitFor({ timeout: 30_000 }).then(() => true, () => false);
       const where = shown ? await landed.innerText() : '';
@@ -138,7 +138,7 @@ await withUiStack(
       const panel = await page.getByRole('dialog').last().innerText().catch(() => '');
       check(
         'the citation shows the PDF passage with page, piece, section and version and opens the document on that piece',
-        /Branch Operations Manual/.test(popover) && !!citedPage && !!citedPiece && /·\s*v\d+/.test(popover) && /branch-operations-manual\.pdf/.test(panel) && where.startsWith(`#${citedPiece}\n`) && /Cited passage/.test(where) && inView,
+        /Branch Operations Manual/.test(popover) && !!citedPage && !!citedPiece && /·\s*v\d+/.test(popover) && /branch-operations-manual\.pdf/.test(panel) && where.startsWith(`#${citedPiece}\n`) && /Cited chunk/.test(where) && inView,
         { popover: popover.slice(0, 240), citedPage, citedPiece, where: where.slice(0, 160), inView },
       );
 
@@ -177,7 +177,7 @@ await withUiStack(
       const onContent = await sheet.getByRole('tab', { name: /^Content/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
       const pageDrawn = await sheet.locator('[data-page]').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
       check('a PDF citation opens the sheet on the original with its pages drawn', onContent && pageDrawn, { onContent, pageDrawn });
-      await sheet.getByRole('tab', { name: /^Passages/ }).click({ timeout: 30_000 });
+      await sheet.getByRole('tab', { name: /^Chunks/ }).click({ timeout: 30_000 });
       const pieces = await sheet.getByTestId('item-pieces').waitFor({ timeout: 30_000 }).then(() => true, () => false);
       await page.waitForTimeout(1_000);
       const oldPiece = await sheet.getByTestId('cited-piece').count();
@@ -201,7 +201,7 @@ await withUiStack(
       const asked0 = linkAsked.length;
       await page.getByRole('button', { name: /^Open (document|at passage \d+)$/ }).click({ timeout: 15_000 }).catch(() => undefined);
       const mdSheet = page.getByRole('dialog').filter({ has: page.getByRole('tab', { name: /^Content/ }) });
-      const onPassages = await mdSheet.getByRole('tab', { name: /^Passages/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
+      const onPassages = await mdSheet.getByRole('tab', { name: /^Chunks/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
       await page.waitForTimeout(1_500);
       const askedOnPassages = linkAsked.length - asked0;
       await mdSheet.getByRole('tab', { name: /^Content/ }).click({ timeout: 15_000 }).catch(() => undefined);
@@ -215,7 +215,7 @@ await withUiStack(
       await mdSheet.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => undefined);
       await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 30_000 }).catch(() => undefined);
       await page.getByRole('button', { name: /^Open (document|at passage \d+)$/ }).click({ timeout: 15_000 }).catch(() => undefined);
-      const reopenedOnPassages = await mdSheet.getByRole('tab', { name: /^Passages/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
+      const reopenedOnPassages = await mdSheet.getByRole('tab', { name: /^Chunks/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
       await page.waitForTimeout(1_500);
       const askedOnReopen = linkAsked.length - askedBeforeReopen;
       check('a markdown citation opened again with the file already cached opens on Passages and asks for no file link', reopenedOnPassages && askedOnReopen === 0, { reopenedOnPassages, askedOnReopen });

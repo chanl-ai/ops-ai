@@ -128,7 +128,7 @@ export function RetrievalTraceView({ trace: t, compact }: { trace: RetrievalTrac
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Passage</TableHead>
+                <TableHead>Chunk</TableHead>
                 {!compact && <TableHead className="text-right">Keyword</TableHead>}
                 {!compact && <TableHead className="text-right">Semantic</TableHead>}
                 {!compact && <TableHead className="text-right">Fused</TableHead>}
