@@ -12,7 +12,8 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import service_token
 from ops_service_kit.contract import response_checker
 from ops_service_kit.ids import new_id
 from ops_store import isolation
@@ -162,7 +163,7 @@ async def test_agents_are_told_which_apps_write_to_a_test_account_so_chat_never_
             httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tools") as c,
         ):
             team = bank_module(tenant, suffix)["team_id"]
-            token = mint_service_token(
+            token = service_token(
                 dev_service_signer(), service="agents", audience="tools", tenant_id=tenant, team_id=team,
                 scopes=["tools:view"],
             )  # fmt: skip

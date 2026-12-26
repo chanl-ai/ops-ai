@@ -7,6 +7,7 @@ import inspect
 import json
 import os
 import re
+import time
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -488,6 +489,19 @@ async def emptied(engine: AsyncEngine) -> None:
     async with engine.begin() as c:
         await c.execute(sa.text("set local lock_timeout = '5s'"))
         await c.execute(sa.text(f"truncate {names} restart identity cascade"))
+
+
+def stopped_clock(monkeypatch: pytest.MonkeyPatch, *modules: str) -> list[float]:
+    """Stops the database clock that `modules` read their leases and claims from; by default the thread lease's. Nothing
+    then lapses unless the test moves the returned time, however slow the machine is."""
+    now = [time.time()]
+
+    def read(_conn: object) -> sa.BindParameter[float]:
+        return sa.literal(now[0])
+
+    for module in modules or ("ops_agents.store.leases",):
+        monkeypatch.setattr(f"{module}.db_now", read)
+    return now
 
 
 @pytest.fixture

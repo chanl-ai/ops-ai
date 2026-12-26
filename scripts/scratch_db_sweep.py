@@ -58,12 +58,12 @@ def alive(pid: int) -> bool:
 
 async def last_write(c: Any, oid: int) -> float | None:
     """When any file of the database last changed: its folder changes when a table is made or dropped, its files on
-    every write."""
+    every write. None when the database was dropped since it was listed (another run's cleanup)."""
     return await c.fetchval(
         "SELECT extract(epoch FROM max(m)) FROM ("
-        "  SELECT (pg_stat_file('base/' || $1::text)).modification AS m"
-        "  UNION ALL SELECT (pg_stat_file('base/' || $1::text || '/' || f)).modification"
-        "  FROM pg_ls_dir('base/' || $1::text) AS f"
+        "  SELECT (pg_stat_file('base/' || $1::text, true)).modification AS m"
+        "  UNION ALL SELECT (pg_stat_file('base/' || $1::text || '/' || f, true)).modification"
+        "  FROM pg_ls_dir('base/' || $1::text, true, false) AS f"
         ") AS t",
         str(oid),
     )
@@ -78,7 +78,8 @@ async def drop(c: Any, name: str) -> bool:
     return True
 
 
-async def sweep(url: str, dry_run: bool, now: float | None = None) -> list[str]:
+async def sweep(url: str, dry_run: bool, now: float | None = None, only: str = "") -> list[str]:
+    """Drops the finished runs' databases whose name starts with `only`: all of them by default."""
     c: Any = await asyncpg.connect(url)  # pyright: ignore[reportUnknownMemberType]
     dropped: list[str] = []
     now = time.time() if now is None else now
@@ -90,7 +91,7 @@ async def sweep(url: str, dry_run: bool, now: float | None = None) -> list[str]:
         )
         for r in rows:
             name, sessions = str(r["datname"]), int(r["sessions"])
-            if sessions or name.startswith(RUNNER_OWNED):
+            if sessions or name.startswith(RUNNER_OWNED) or not name.startswith(only):
                 continue
             m = WITH_PID.match(name)
             if (m and alive(int(m.group("pid")))) or not (m or LEGACY.match(name)):
@@ -111,20 +112,25 @@ PRUNE_KEEP = ("ops_test", "ops_usecase_isolated")
 
 
 async def prune(
-    url: str, hours: float = 3, prefixes: tuple[str, ...] = PRUNE_PREFIXES, dry_run: bool = False
+    url: str,
+    hours: float = 3,
+    prefixes: tuple[str, ...] = PRUNE_PREFIXES,
+    dry_run: bool = False,
+    now: float | None = None,
 ) -> tuple[list[str], int]:
     """Drops idle databases starting with a prefix that were created over `hours` ago; returns names and bytes freed."""
     c: Any = await asyncpg.connect(url)  # pyright: ignore[reportUnknownMemberType]
     dropped: list[str] = []
     freed = 0
+    # Read before the listing: on a busy server it takes seconds, which would be added to every database's age.
+    now = time.time() if now is None else now
     try:
         rows = await c.fetch(
             "SELECT d.datname, pg_database_size(d.oid) AS bytes, "
-            "extract(epoch FROM (pg_stat_file('base/' || d.oid || '/PG_VERSION')).modification) AS made, "
+            "extract(epoch FROM (pg_stat_file('base/' || d.oid || '/PG_VERSION', true)).modification) AS made, "
             "(SELECT count(*) FROM pg_stat_activity a WHERE a.datname = d.datname) AS sessions "
             "FROM pg_database d WHERE NOT d.datistemplate"
         )
-        now = time.time()
         for r in rows:
             name = str(r["datname"])
             if name in PRUNE_KEEP or not name.startswith(prefixes) or r["sessions"]:

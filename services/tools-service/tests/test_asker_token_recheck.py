@@ -12,8 +12,8 @@ from typing import Any, cast
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import mint as mint_claims
 from ops_service_kit.ids import input_hash
 from ops_tools.modules.policy import OwnRequests
@@ -33,13 +33,14 @@ ARGS = {"accountId": "CHQ-2219", "hours": 24}
 def acting_for_asker(tenant: str, *, scopes: list[str] | None = None, **held: Any) -> dict[str, str]:
     """agents-service's token for a chat turn in the module's team, acting for the person who asked; `scopes` are the
     service token's, and `held` adds the access claims a session's token carries (their roles)."""
-    service = mint_service_token(
+    service = service_token(
         dev_service_signer(),
         service="agents",
         audience="tools",
         tenant_id=tenant,
         team_id="team_platform",
         scopes=scopes or [],
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     claims = {
         "sub": "usr_james",

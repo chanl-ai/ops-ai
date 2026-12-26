@@ -21,7 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 
 from ops_agents.activities.catalog import Catalog, load_catalog
 from ops_email import MemorySender
-from ops_identity import Auth, Identity, dev_service_signer, mint_service_token
+from ops_identity import Auth, Identity, dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import CredentialStore
 from ops_service_kit import opa_server
 from ops_service_kit.contract import response_checker
@@ -189,8 +190,8 @@ async def engine() -> AsyncIterator[AsyncEngine]:
 @pytest.fixture(scope="session", params=DATABASES)
 def database_url(request: pytest.FixtureRequest) -> Iterator[str]:
     """The test database on PostgreSQL, and a scratch SQL Server database holding the tools chain's golden DDL when
-    OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set (ops_store.testing). Only the store and isolation files ask for it,
-    through `both_engine`; the route tests stay on PostgreSQL."""
+    OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set (ops_store.testing). The store, isolation and module removal tests
+    ask for it, through `both_engine`; the other route tests stay on PostgreSQL."""
     if request.param == "postgresql":
         yield Settings().database_url
         return
@@ -359,8 +360,14 @@ def service_headers(
     when the request has one (a list or name lookup with none shows only workspace-level modules); agents-service
     claims `tools:view` for the grantable operations unless `scopes` says otherwise."""
     claimed = scopes if scopes is not None else (["tools:view"] if service == "agents" else [])
-    token = mint_service_token(
-        dev_service_signer(), service=service, audience="tools", tenant_id=tenant, scopes=claimed, team_id=team
+    token = service_token(
+        dev_service_signer(),
+        service=service,
+        audience="tools",
+        tenant_id=tenant,
+        scopes=claimed,
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

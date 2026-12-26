@@ -34,10 +34,9 @@ from ops_identity import (
     ServiceAuth,
     ServiceClient,
     dev_service_signer,
-    mint_service_token,
     service_verifiers,
 )
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import mint
 from ops_service_kit.settings import Settings
 from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model
@@ -88,8 +87,14 @@ async def tools_service(acting_for: str | None = None) -> dict[str, str]:
     """tools-service's token in `TEAM`, with the token platform-service signs for the person its call acts for (the
     Ops assistant's draft_agent and an MCP link both call so)."""
     scopes = list(draft_agent_cells())
-    token = mint_service_token(
-        dev_service_signer(), service="tools", audience="agents", tenant_id=TENANT, scopes=scopes, team_id=TEAM
+    token = service_token(
+        dev_service_signer(),
+        service="tools",
+        audience="agents",
+        tenant_id=TENANT,
+        scopes=scopes,
+        team_id=TEAM,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     headers = {"Authorization": f"Bearer {token}"}
     if acting_for is not None:

@@ -23,6 +23,7 @@ that drops comments (`pg_dump --no-comments`, a data-only copy) loses it and lea
   uv run python scripts/schema_sync.py <database url> --begin   # before a migrate: note each chain's head
   uv run python scripts/schema_sync.py <database url> --note    # after a migrate: record what ran (make migrate)
   uv run python scripts/schema_sync.py <database url> --reset --confirmed-by-reset-db  # empty it (make reset-db only)
+  uv run python scripts/schema_sync.py <database url> --exists  # exit 1 when there is no such database
   uv run python scripts/schema_sync.py <database url> --create  # make the database when missing (OPS_INFRA=shared)
       --run-dir <dir>   # the offset's run folder: stop at a database another checkout used, and record this one
       --checkout <dir>  # the checkout asking (default: this script's)
@@ -402,6 +403,18 @@ def refusal(run: Path, checkout: Path) -> str:
     return f"it was last used by the checkout at {other}{gone}"
 
 
+async def exists(url: str) -> bool:
+    """Whether the database is there; says so when it is not. `make up` asks before it stops a running stack."""
+    dsn, name = _dsn(url)
+    try:
+        c = await asyncpg.connect(dsn)
+    except asyncpg.InvalidCatalogNameError:
+        print(f"schema_sync: no database {name}; check OPS_DATABASE_URL. Nothing was stopped.")
+        return False
+    await c.close()
+    return True
+
+
 async def create(url: str, refused: str = "", make_missing: bool = True) -> None:
     """Make the database when it is missing; one that exists is left alone, or stops the run with `refused`. Only an
     offset stack's own ops_runtime_<offset> on the shared postgres goes through here."""
@@ -430,6 +443,8 @@ def main() -> int:
         return 2
     url = sys.argv[1]
     args = sys.argv[2:]
+    if "--exists" in args:
+        return 0 if asyncio.run(exists(url)) else 1
     if "--create" in args or "--check-owner" in args:
         run = Path(args[args.index("--run-dir") + 1]) if "--run-dir" in args else None
         checkout = Path(args[args.index("--checkout") + 1]) if "--checkout" in args else ROOT

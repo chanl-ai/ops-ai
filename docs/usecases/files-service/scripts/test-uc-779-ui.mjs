@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { FILES_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, chromium, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { FILES_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, chromium, finish, ownPage, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const JAMES = 'j.richardson@harborpine.example';
 const RAVI = 'r.menon@harborpine.example';
@@ -321,7 +321,7 @@ try {
         check('20 no sideways scroll at 1440 or 390 on any screen', wide.length === 0, wide);
         check('20 no page or console errors', problems.length === 0, problems);
       } catch (e) {
-        const shown = browser.contexts()[0]?.pages()[0];
+        const shown = ownPage(browser);
         if (shown) console.log(`the page when it stopped: ${(await shown.locator('body').innerText().catch(() => '')).slice(0, 1500)}`);
         throw e;
       } finally {

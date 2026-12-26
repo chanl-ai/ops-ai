@@ -152,6 +152,47 @@ def test_a_team_secret_is_posted_to_the_tools_api_for_that_team(monkeypatch: pyt
     assert sample_team.FAILED == []
 
 
+def test_a_team_secret_past_the_first_page_is_found_and_not_made_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The secrets list answers one page. A team with more secrets than a page holds still has its own found, by
+    name, so the installer does not post a secret that is already there."""
+    posted: list[str] = []
+    others = [{"name": f"OTHER_KEY_{n:02}"} for n in range(20)]
+
+    class Tools:
+        def get(self, path: str, **kwargs: object) -> httpx.Response:
+            asked = httpx.URL(path).params.merge(kwargs.get("params"))  # pyright: ignore[reportArgumentType]
+            rows = [{"name": "BANK_API_KEY"}] if asked.get("search") == "BANK_API_KEY" else others
+            page = {
+                "page": 1,
+                "pageSize": 20,
+                "total": 21,
+                "totalPages": 2,
+                "hasNext": len(rows) == 20,
+                "hasPrev": False,
+            }
+            return httpx.Response(200, json={"success": True, "data": {"data": rows, "pagination": page}})
+
+        def post(self, path: str, **_: object) -> httpx.Response:
+            posted.append(path)
+            return httpx.Response(201, json={"success": True, "data": {"name": "BANK_API_KEY"}})
+
+    class Platform:
+        def get(self, _path: str, **_: object) -> httpx.Response:
+            return httpx.Response(200, json={"success": True, "data": {"securityTeam": "team_security"}})
+
+    class Admin:
+        def __init__(self) -> None:
+            self.urls = {"platform": "http://platform", "tools": "http://tools"}
+            self.email, self.password = "admin@example.com", "x"
+
+        def __call__(self, service: str) -> object:
+            return {"platform": Platform(), "tools": Tools()}[service]
+
+    monkeypatch.setattr(sample_team, "sign_in", lambda *_a, **_k: Admin())  # pyright: ignore[reportUnknownLambdaType]
+    sample_team.ensure_team_secret(Admin(), "team_demo", "BANK_API_KEY", "dev-bank-key")  # pyright: ignore[reportArgumentType]
+    assert posted == []
+
+
 def test_a_named_team_has_its_own_skill_names_and_mailbox_and_its_agents_pin_them() -> None:
     """A skill's slug and a mailbox address are unique in the workspace, so a second team that reused the first team's
     was refused at its skills (name_taken) and its mailbox (address_taken)."""
