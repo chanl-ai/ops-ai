@@ -370,6 +370,7 @@ LOOPS: dict[str, str] = {
 # Functions that wait in a loop but are not background processes: `test_background_registry.py` lets these through.
 EXEMPT: dict[str, str] = {
     "ops_store.background.run": "the one runner every listed process loops through",
+    "ops_store.testing.*": "a test waiting for a state, up to its limit in seconds",
     "ops_documents.job_runner.JobRunner._renew": "one running job's lease renewal, which ends with its job",
     "ops_agents.api.routers.events.*": "a request's event stream, polled while the caller listens",
     "ops_agents.api.routers.tasks.*": "a request waiting up to OPEN_WAIT for its task to open",
