@@ -1690,6 +1690,11 @@ async def _end_check(
     return (corrected if kept and len(still) < len(found) else None), spent
 
 
+def _masked_event(event: ToolInputAvailable | ToolOutput) -> ToolInputAvailable | ToolOutput:
+    """A call's event as the person sees it with redactPii on, whether the turn yields it or tells it during a wait."""
+    return replace(event, call=pii.masked_call(event.call))
+
+
 async def run_turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEvent]:
     """Streams one turn's events, ending with exactly one `TurnFinished`. With the agent's redactPii on, what
     the turn shows and returns has personal data masked (pii.py); what the model reads, and the history a pause keeps,
@@ -1702,6 +1707,12 @@ async def run_turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[Kernel
         async for event in _turn(req, ports):
             yield event
         return
+    if (told := ports.told) is not None:
+
+        def tell_masked(event: ToolInputAvailable | ToolOutput) -> None:
+            told(_masked_event(event))
+
+        ports = replace(ports, told=tell_masked)
     stream = pii.StreamMasker()
     async for event in _turn(req, ports):
         if isinstance(event, TextDelta):
@@ -1715,10 +1726,8 @@ async def run_turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[Kernel
         # Text held back is released before anything that follows it in the stream.
         if rest := stream.flush():
             yield TextDelta(rest)
-        if isinstance(event, ToolInputAvailable):
-            yield ToolInputAvailable(pii.masked_call(event.call))
-        elif isinstance(event, ToolOutput):
-            yield ToolOutput(pii.masked_call(event.call))
+        if isinstance(event, ToolInputAvailable | ToolOutput):
+            yield _masked_event(event)
         elif isinstance(event, CitationsReady):
             yield CitationsReady(pii.masked_citations(event.citations))
         elif isinstance(event, SkillRunChanged):
