@@ -204,7 +204,7 @@ export function DocumentTrustActions({ item, size }: { item: ItemWithDetail; siz
         destructive
         runsNow
         isPending={retire.isPending}
-        onConfirm={() => retire.mutateAsync(item.id)}
+        onConfirm={() => retire.mutateAsync(item.id).then(() => void toast.success(`Retired ${item.title}`, { description: 'It left search and answers. Restore brings it back.' }))}
       />
       <VerifyDialog item={item} open={open === 'verify'} onOpenChange={close} />
       <FlagDialog item={item} open={open === 'flag'} onOpenChange={close} />
@@ -217,7 +217,7 @@ export function DocumentTrustActions({ item, size }: { item: ItemWithDetail; siz
         confirmLabel="Mark outdated"
         runsNow
         isPending={outdated.isPending}
-        onConfirm={() => outdated.mutateAsync({ id: item.id, note: '' })}
+        onConfirm={() => outdated.mutateAsync({ id: item.id, note: '' }).then(() => void toast.success(`Marked ${item.title} outdated`, { description: 'Verify brings it back.' }))}
       />
     </>
   );
