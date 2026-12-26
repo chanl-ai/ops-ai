@@ -8,12 +8,14 @@ import json
 import random
 import time
 from collections.abc import AsyncIterator, Iterator, Mapping
+from contextlib import nullcontext
 from typing import Any, TypedDict
 from urllib.parse import quote
 
 import httpx
 
-from ._config import Config
+from ._config import Config, Session
+from ._saved_file import async_file_lock, file_lock
 from .errors import ServerError, error_for
 
 # Every service is reached through one origin under its own prefix (deploy/fly/Caddyfile); a local stack without the
@@ -21,6 +23,11 @@ from .errors import ServerError, error_for
 PREFIX = {s: f"/api/{s}" for s in ("platform", "agents", "tools", "kb", "files", "documents", "models")}
 RETRY_STATUS = (429, 500, 502, 503, 504)
 IDEMPOTENCY = "Idempotency-Key"
+# A saved session's refresh is sent while its file is locked, so it must end before the lock counts as stale.
+REFRESH_TIMEOUT_S = 20.0
+# What a renewal answers. ADOPTED is a pair another caller renewed, which may itself have lapsed since, so a call
+# refused with it may renew once more.
+SIGNED_OUT, RENEWED, ADOPTED = 0, 2, 1
 
 
 class Operation(TypedDict):
@@ -54,7 +61,22 @@ def _bearer(config: Config) -> str | None:
     return f"Bearer {token}" if token else None
 
 
-def _renewed(config: Config, sent: Mapping[str, str], response: httpx.Response) -> bool:
+def _take_saved(s: Session) -> int | None:
+    """Under the saved file's lock, before spending the refresh token: ADOPTED when another program has saved a new
+    pair, which this session takes; SIGNED_OUT when the profile no longer holds this sign-in; None to refresh."""
+    if s.saved is None:
+        return None
+    pair = s.saved.read()
+    if pair is None:
+        return SIGNED_OUT
+    if pair == s.saved.seen:
+        return None
+    s.saved.seen = pair
+    s.access_token, s.refresh_token = pair
+    return ADOPTED
+
+
+def _renewed(config: Config, response: httpx.Response) -> bool:
     """Stores the tokens a refresh answered; False when the session is over (the refresh was refused)."""
     if response.status_code != 200 or config.session is None:
         return False
@@ -168,25 +190,30 @@ class Transport:
         self._owns = client is None
         self.http = client or httpx.Client(timeout=config.timeout)
 
-    def _renew(self, sent: dict[str, str]) -> bool:
-        """After a 401 under a session: a new token from its refresh token, once; a call that went out before another
-        renewed it retries with the newer token instead of spending the refresh token again."""
+    def _renew(self, sent: dict[str, str]) -> int:
+        """After a 401 under a session: a new token from its refresh token. A call that went out before another renewed
+        it, in this program or another sharing the saved sign-in, retries with the newer token instead of spending the
+        refresh token again."""
         s = self.config.session
         if s is None:
-            return False
+            return SIGNED_OUT
         with s.lock:
             if sent.get("Authorization") != _bearer(self.config):
-                ok = True
+                how = ADOPTED if s.saved else RENEWED
             else:
-                answer = self.http.post(
-                    _refresh_url(self.config),
-                    json={"refreshToken": s.refresh_token},
-                    headers={"Accept": "application/json"},
-                )
-                ok = _renewed(self.config, sent, answer)
-        if ok:
+                with file_lock(s.saved.path) if s.saved else nullcontext():
+                    how = _take_saved(s)
+                    if how is None:
+                        answer = self.http.post(
+                            _refresh_url(self.config),
+                            json={"refreshToken": s.refresh_token},
+                            headers={"Accept": "application/json"},
+                            timeout=REFRESH_TIMEOUT_S if s.saved else httpx.USE_CLIENT_DEFAULT,
+                        )
+                        how = RENEWED if _renewed(self.config, answer) else SIGNED_OUT
+        if how:
             sent["Authorization"] = _bearer(self.config) or ""
-        return ok
+        return how
 
     def call(  # noqa: PLR0917 - the generated operations pass these in order
         self,
@@ -201,7 +228,7 @@ class Transport:
             return self.stream(service, op, path, query, headers, body)
         req = _request(self.config, service, op, path, query, headers, body)
         attempts = self.config.max_retries + 1 if _retryable(op, req["headers"]) else 1
-        attempt, renewed = 0, False
+        attempt, renewed = 0, 0
         while True:
             try:
                 response = self.http.request(**req)
@@ -211,8 +238,8 @@ class Transport:
                     raise
                 time.sleep(_backoff(attempt - 1))
                 continue
-            if response.status_code == 401 and not renewed and self._renew(req["headers"]):
-                renewed = True
+            if response.status_code == 401 and renewed < RENEWED and (how := self._renew(req["headers"])):
+                renewed += how
                 continue
             if response.status_code in RETRY_STATUS and attempt + 1 < attempts:
                 time.sleep(_backoff(attempt))
@@ -231,12 +258,14 @@ class Transport:
     ) -> Iterator[dict[str, Any]]:
         req = _request(self.config, service, op, path, query, headers, body)
         req["headers"]["Accept"] = "text/event-stream"
-        with self.http.stream(**req, timeout=httpx.Timeout(self.config.timeout, read=None)) as first:
-            if first.status_code != 401 or not self._renew(req["headers"]):
-                yield from self._events(first)
+        renewed = 0
+        while True:
+            with self.http.stream(**req, timeout=httpx.Timeout(self.config.timeout, read=None)) as response:
+                if response.status_code == 401 and renewed < RENEWED and (how := self._renew(req["headers"])):
+                    renewed += how
+                    continue
+                yield from self._events(response)
                 return
-        with self.http.stream(**req, timeout=httpx.Timeout(self.config.timeout, read=None)) as response:
-            yield from self._events(response)
 
     def _events(self, response: httpx.Response) -> Iterator[dict[str, Any]]:
         if response.is_error:
@@ -261,24 +290,28 @@ class AsyncTransport:
         self._owns = client is None
         self.http = client or httpx.AsyncClient(timeout=config.timeout)
 
-    async def _renew(self, sent: dict[str, str]) -> bool:
+    async def _renew(self, sent: dict[str, str]) -> int:
         """`Transport._renew`, awaited."""
         s = self.config.session
         if s is None:
-            return False
+            return SIGNED_OUT
         async with s.async_lock:
             if sent.get("Authorization") != _bearer(self.config):
-                ok = True
+                how = ADOPTED if s.saved else RENEWED
             else:
-                answer = await self.http.post(
-                    _refresh_url(self.config),
-                    json={"refreshToken": s.refresh_token},
-                    headers={"Accept": "application/json"},
-                )
-                ok = _renewed(self.config, sent, answer)
-        if ok:
+                async with async_file_lock(s.saved.path) if s.saved else nullcontext():
+                    how = _take_saved(s)
+                    if how is None:
+                        answer = await self.http.post(
+                            _refresh_url(self.config),
+                            json={"refreshToken": s.refresh_token},
+                            headers={"Accept": "application/json"},
+                            timeout=REFRESH_TIMEOUT_S if s.saved else httpx.USE_CLIENT_DEFAULT,
+                        )
+                        how = RENEWED if _renewed(self.config, answer) else SIGNED_OUT
+        if how:
             sent["Authorization"] = _bearer(self.config) or ""
-        return ok
+        return how
 
     async def call(  # noqa: PLR0917 - the generated operations pass these in order
         self,
@@ -293,7 +326,7 @@ class AsyncTransport:
             return self.stream(service, op, path, query, headers, body)
         req = _request(self.config, service, op, path, query, headers, body)
         attempts = self.config.max_retries + 1 if _retryable(op, req["headers"]) else 1
-        attempt, renewed = 0, False
+        attempt, renewed = 0, 0
         while True:
             try:
                 response = await self.http.request(**req)
@@ -303,8 +336,8 @@ class AsyncTransport:
                     raise
                 await asyncio.sleep(_backoff(attempt - 1))
                 continue
-            if response.status_code == 401 and not renewed and await self._renew(req["headers"]):
-                renewed = True
+            if response.status_code == 401 and renewed < RENEWED and (how := await self._renew(req["headers"])):
+                renewed += how
                 continue
             if response.status_code in RETRY_STATUS and attempt + 1 < attempts:
                 await asyncio.sleep(_backoff(attempt))

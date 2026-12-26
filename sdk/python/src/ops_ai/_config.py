@@ -2,7 +2,7 @@
 `login_config` for the profile `opsai login` saved, `Config.public` for the routes that need no credential. Nothing is
 read from OPS_* variables. The profile file is `~/.config/ops-ai/config.json`, or $OPS_CONFIG (which only says where the
 file is). A profile holding a person's `accessToken` and `refreshToken` renews them on a 401, and the renewed pair is
-written back, since a refresh token works once."""
+written back, since a refresh token works once. Programs sharing the file take turns (`_saved_file`)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlparse
 
+from ._saved_file import file_lock, write_private
 from .errors import MissingCredential
 
 
@@ -26,45 +27,95 @@ def config_path() -> Path:
     return base / "ops-ai" / "config.json"
 
 
+def _read(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        return cast(dict[str, Any], json.loads(path.read_text()))
+    except ValueError:
+        # `from None`: the decoder's error carries the file's whole text, tokens included.
+        raise ValueError(f"{path} is not valid JSON: fix or remove it, then run `opsai login`.") from None
+
+
 def _saved() -> dict[str, Any]:
-    path = config_path()
-    return cast(dict[str, Any], json.loads(path.read_text())) if path.exists() else {}
+    return _read(config_path())
 
 
-def _profile_name(name: str | None) -> str:
+def profile_name(name: str | None) -> str:
     return name or str(_saved().get("current") or "default")
 
 
 def profile_values(name: str | None) -> dict[str, Any]:
-    path = config_path()
-    if not path.exists():
-        return {}
-    profiles: dict[str, Any] = json.loads(path.read_text()).get("profiles") or {}
-    return profiles.get(_profile_name(name)) or {}
+    profiles: dict[str, Any] = _saved().get("profiles") or {}
+    return profiles.get(profile_name(name)) or {}
+
+
+def _change(path: Path, change: Callable[[dict[str, Any]], None]) -> None:
+    """Applies `change` to the file as it is now and moves the result into place. The caller holds `file_lock(path)`.
+    The file holds tokens, so only its owner reads it (mode 600)."""
+    saved = _read(path)
+    change(saved)
+    write_private(path, json.dumps(saved, indent=2))
+
+
+def _set_fields(path: Path, name: str, fields: dict[str, Any], *, current: bool = False) -> None:
+    def change(saved: dict[str, Any]) -> None:
+        profiles = cast(dict[str, Any], saved.setdefault("profiles", {}))
+        cast(dict[str, Any], profiles.setdefault(name, {})).update(fields)
+        if current:
+            saved["current"] = name
+
+    _change(path, change)
 
 
 def save_profile(name: str, fields: dict[str, Any], *, current: bool = False) -> Path:
-    """Sets `fields` on a profile, leaving the rest of the file as it is; `current` makes it the one used by default.
-    The file holds tokens, so only its owner reads it (mode 600)."""
+    """Sets `fields` on a profile, leaving the rest of the file as it is; `current` makes it the one used by default."""
     path = config_path()
-    saved = _saved()
-    profiles = cast(dict[str, Any], saved.setdefault("profiles", {}))
-    cast(dict[str, Any], profiles.setdefault(name, {})).update(fields)
-    if current:
-        saved["current"] = name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(saved, indent=2))
-    path.chmod(0o600)
+    with file_lock(path):
+        _set_fields(path, name, fields, current=current)
     return path
 
 
-def _keep_tokens(name: str) -> Callable[[str, str], None]:
-    """Writes a renewed pair into the profile it came from."""
+def drop_tokens(path: Path, name: str) -> None:
+    """Removes a profile's `accessToken` and `refreshToken`. The caller holds `file_lock(path)`."""
 
-    def keep(access_token: str, refresh_token: str) -> None:
-        save_profile(name, {"accessToken": access_token, "refreshToken": refresh_token})
+    def change(saved: dict[str, Any]) -> None:
+        profile = cast(dict[str, Any], saved["profiles"][name])
+        profile.pop("accessToken", None)
+        profile.pop("refreshToken", None)
 
-    return keep
+    _change(path, change)
+
+
+def _address(profile: dict[str, Any]) -> tuple[Any, Any]:
+    return profile.get("baseUrl"), profile.get("services")
+
+
+@dataclass
+class SavedSignIn:
+    """The profile a session came from."""
+
+    path: Path
+    name: str
+    # Where the profile pointed: a pair saved for another address is never sent to this one.
+    address: tuple[Any, Any]
+    # The pair this program last read or wrote there. A different one in the file is another program's renewal; this
+    # is not compared with the pair in memory, which is ahead of the file when a save failed.
+    seen: tuple[str, str] = field(repr=False)
+
+    def read(self) -> tuple[str, str] | None:
+        """The pair in the file now; None when the profile is signed out there or points somewhere else."""
+        profiles = cast(dict[str, dict[str, Any]], _read(self.path).get("profiles") or {})
+        profile = profiles.get(self.name) or {}
+        access, refresh = profile.get("accessToken"), profile.get("refreshToken")
+        if not (access and refresh) or _address(profile) != self.address:
+            return None
+        return str(access), str(refresh)
+
+    def keep(self, access_token: str, refresh_token: str) -> None:
+        """Writes a renewed pair into the profile. The caller holds `file_lock(self.path)`."""
+        _set_fields(self.path, self.name, {"accessToken": access_token, "refreshToken": refresh_token})
+        self.seen = (access_token, refresh_token)
 
 
 @dataclass
@@ -76,6 +127,8 @@ class Session:
     refresh_token: str
     # Called with each renewed pair: a saved profile writes it back.
     on_renew: Callable[[str, str], None] | None = field(default=None, repr=False)
+    # Set for a saved profile: a renewal holds that file's lock and reads it first, and `on_renew` runs under it.
+    saved: SavedSignIn | None = field(default=None, repr=False)
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     async_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
@@ -201,7 +254,8 @@ def login_config(
     """The settings `opsai login` saved in a profile (the file's current one when `profile` is left out), with the
     arguments given here winning. A profile holding a person's tokens renews them on a 401 and writes the new pair
     back. Only the login file is read, never OPS_* variables."""
-    name = _profile_name(profile)
+    path = config_path()
+    name = profile_name(profile)
     saved = profile_values(name)
     token, key = saved.get("accessToken"), saved.get("apiKey")
     anonymous = saved.get("anonymous") is True and not (token or key)
@@ -220,7 +274,9 @@ def login_config(
         _require_local(name, [base_url or "", *services.values()])
     session = None
     if token and saved.get("refreshToken"):
-        session = Session(str(token), str(saved["refreshToken"]), on_renew=_keep_tokens(name))
+        pair = str(token), str(saved["refreshToken"])
+        source = SavedSignIn(path, name, _address(saved), pair)
+        session = Session(*pair, on_renew=source.keep, saved=source)
     return Config._build(
         base_url=base_url,
         api_key=key,
