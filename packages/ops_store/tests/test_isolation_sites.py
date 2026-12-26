@@ -461,6 +461,8 @@ OWNED: dict[str, int] = {
     "raw packages/ops_store/src/ops_store/database.py": 1,
     # prove_chain's schema read in a migration test: reflection of a test database the chain just migrated.
     "raw packages/ops_store/src/ops_store/testing.py": 1,
+    # A hung test run's report: one read of pg_stat_activity, which holds no tenant's rows.
+    "raw packages/ops_store/src/ops_store/hang_watch.py": 1,
     "broad packages/ops_store/src/ops_store/database.py": 1,
     # The system transaction, which runs as a role before any tenant is known.
     "raw packages/ops_store/src/ops_store/dialect.py": 2,
