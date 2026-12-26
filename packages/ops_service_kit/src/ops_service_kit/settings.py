@@ -805,7 +805,7 @@ class Settings(BaseSettings):
     tools_rate_per_caller_per_min: int = Field(default=30, ge=1)
     opa_url: str = "http://127.0.0.1:8181"
     # make/env.mk's OPS_INFRA: "external" in the devcontainer, where PostgreSQL and OPA are compose side containers and
-    # there is no docker to start a private OPA (opa_server.py).
+    # there is no docker: tests start a private OPA from the `opa` on PATH, or share the side container (opa_server.py).
     infra: str = ""
     # The review service signs approval tokens with this HMAC key; the gateway hands it to OPA, which verifies them.
     review_key: SecretStr = SecretStr(_DEV_REVIEW_KEY)

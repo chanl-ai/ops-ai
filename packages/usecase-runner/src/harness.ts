@@ -854,7 +854,8 @@ export function startHarnessContainer(args: string[], timeoutMs = DOCKER_TIMEOUT
  * container carries this process's pid, a signal or the process's exit removes it (trapEnd), and each start removes
  * the containers of runs that died without either. */
 async function startOpa(): Promise<{ url: string; stop: () => void }> {
-  // The devcontainer (OPS_INFRA=external) has no docker; its compose project's OPA is one person's, as in opa_server.py.
+  // Without docker (OPS_INFRA=external) every ui run shares the side container's OPA; opa_server.py starts one of its own
+  // from the `opa` on PATH, which this does not do yet.
   if (process.env.OPS_INFRA === 'external') return { url: process.env.OPS_OPA_URL ?? 'http://opa:8181', stop: () => {} };
   const policy = join(ROOT, 'services/tools-service/policy');
   reapHarnessContainers();
