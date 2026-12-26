@@ -11,9 +11,10 @@ A conftest calls `register(config)` in its `pytest_configure`. A test still runn
   machine, and the report shows which. SQL Server is not read.
 
 The first hang of a run writes the report and no later one replaces it. The last line of the run's output is the
-file's path, also when pytest-xdist ends on a crashed worker: the worker ends itself, and the process that started
-it prints the path when it closes. The limit is counted on a clock no test can move (`monotonic`, taken by name),
-0 turns the watch off, and it stays off under `--pdb`. The watch's own files failing never fails a test.
+file's path, also when pytest-xdist ends on a crashed worker: the worker ends itself, and the process that started it
+prints the path when it closes. The limit is counted on a clock no test can move (`monotonic`, taken by name), 0 turns
+the watch off, and a test that stopped at a debugger prompt is not watched any more. The watch's own files failing
+never fails a test.
 """
 
 from __future__ import annotations
@@ -93,7 +94,7 @@ def database_lines(url: str | None, within_s: float) -> list[str]:
 
 
 def machine_lines() -> list[str]:
-    """Free memory, by the reader `make test`'s own line uses (Linux and macOS), and load."""
+    """Free memory, by the reader in scripts/stack_guard.py (Linux and macOS), and load."""
     free = None
     with contextlib.suppress(Exception):  # the report goes on without it
         free = runpy.run_path(str(STACK_GUARD))["free_mb"]()
@@ -137,6 +138,13 @@ class HangWatch:
             self.changed.notify()
 
     def pytest_runtest_logfinish(self, nodeid: str, location: Any) -> None:
+        self._stop()
+
+    # A person at a debugger prompt is not a hang, with --pdb and with a breakpoint() in a test.
+    def pytest_enter_pdb(self, config: Any, pdb: Any) -> None:
+        self._stop()
+
+    def _stop(self) -> None:
         if not self.runs_tests:
             return
         with self.changed:
@@ -219,8 +227,8 @@ def register(config: Any) -> None:
     worker_input: Any = getattr(config, "workerinput", None)
     hands_out = worker_input is None and getattr(config.option, "dist", "no") != "no"
     seconds, run, url = hang_watch_env(worker=worker_input is not None)
-    if seconds <= 0 or getattr(config.option, "usepdb", False):
-        return  # 0 is off, and a person at a debugger prompt is not a hang
+    if seconds <= 0:
+        return
     worker = "main" if worker_input is None else str(worker_input["workerid"])
     err = os.fdopen(os.dup(2), "w")
     config.pluginmanager.register(HangWatch(seconds, run, url, worker, err, runs_tests=not hands_out), PLUGIN)
