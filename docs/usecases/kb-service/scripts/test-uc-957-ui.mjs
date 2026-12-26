@@ -5,9 +5,9 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FAKE_OPENAI_PORT, KB_PORT, MODELS_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { FAKE_OPENAI_PORT, KB_PORT, MODELS_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, shootBothWidths, withUiStack, stackUrl } from '@ops-ai/usecase-runner/harness';
 
-process.env.OPS_DOCUMENTS_CONVERTER_URL ??= `http://127.0.0.1:${8780 + Number(process.env.OPS_PORT_OFFSET || 0)}`;
+process.env.OPS_DOCUMENTS_CONVERTER_URL ??= stackUrl('converter');
 const worker = process.env.OPS_DOCUMENTS_CONVERTER_URL;
 const up = await fetch(`${worker}/health`).then((r) => r.ok, () => false);
 if (!up) {
