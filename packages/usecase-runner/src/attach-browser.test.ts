@@ -187,7 +187,7 @@ function startScript(source: (dir: string) => string, chromeUrlInEnvironment: st
   const env = { ...process.env };
   delete env[CHROME_URL_VARIABLE];
   if (chromeUrlInEnvironment !== undefined) env[CHROME_URL_VARIABLE] = chromeUrlInEnvironment;
-  const child = spawn(process.execPath, [file], { env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 45_000 });
+  const child = spawn(process.execPath, [file], { env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 45_000, killSignal: 'SIGKILL' });
   let out = '';
   child.stdout.on('data', (chunk) => (out += String(chunk)));
   child.stderr.on('data', (chunk) => (out += String(chunk)));
