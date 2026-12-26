@@ -147,7 +147,8 @@ def build_jobs(
                 Job(name, name, skipped="its condition reads GitHub's event or branch, which a local run has not")
             )
             continue
-        entries = matrix_entries(body, plan)
+        # The use case shards start a stack per use case, which is for cloud runners: the job runs its local twin.
+        entries = None if name == "usecases" else matrix_entries(body, plan)
         steps = step_ids(body)
         if entries is not None:
             for entry in entries:
