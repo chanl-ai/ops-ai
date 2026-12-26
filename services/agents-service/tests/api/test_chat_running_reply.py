@@ -187,6 +187,23 @@ async def test_a_stop_on_a_dead_reply_a_later_reply_took_over_from_is_refused(
         assert stop_of(meta, DEAD) is None, f"the refused stop is still on the thread: {meta}"
 
 
+def _assert_next_read_shows_the_same(read: list[dict[str, Any]], later: list[dict[str, Any]]) -> None:
+    """Two reads of the same messages show the same in every field but a reply's `at`. That is the time of the reply's
+    last logged event, and more are logged between the reads: a reply at its model call is still logging frames, and
+    one that ended logs its `chat.done` after its thread was let go. So it may move forward, never back; a question's
+    is when it was asked and stays."""
+
+    def without_at(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [{k: v for k, v in m.items() if k != "at"} for m in messages]
+
+    assert without_at(read) == without_at(later)
+    for m, then in zip(read, later, strict=True):
+        if m["role"] == "assistant":
+            assert m["at"] <= then["at"], f"the reply's time went back: {m['at']}, then {then['at']}"
+        else:
+            assert m["at"] == then["at"], f"the question's time changed: {m['at']}, then {then['at']}"
+
+
 async def test_a_thread_read_in_the_instant_a_reply_ends_shows_the_finished_reply(
     database_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -224,7 +241,7 @@ async def test_a_thread_read_in_the_instant_a_reply_ends_shows_the_finished_repl
         )
         assert last["content"] == ANSWER and not last.get("stopped") and not last.get("running"), last
         # What the next read shows: the instant changed nothing about the reply.
-        assert last == (await _messages(client, tid))[-1]
+        _assert_next_read_shows_the_same([last], (await _messages(client, tid))[-1:])
 
 
 EDITED = "What is the daily wire limit for a business account?"
@@ -269,7 +286,7 @@ async def test_a_thread_read_in_the_instant_a_message_is_edited_shows_the_edited
             )
             assert [m.get("runId") for m in read if m.get("running")] == ["run_edited"], read
             # What the next read shows: the instant changed nothing about the conversation.
-            assert read == await _messages(client, tid)
+            _assert_next_read_shows_the_same(read, await _messages(client, tid))
         finally:
             held.go.set()
             if page is not None:
