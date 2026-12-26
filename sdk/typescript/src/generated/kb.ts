@@ -1311,6 +1311,7 @@ export interface components {
             citations: components["schemas"]["BasesCitation"][];
             /** Id */
             id: string;
+            lanes: components["schemas"]["Lanes"];
             /** Noanswer */
             noAnswer?: boolean | null;
             /** Question */

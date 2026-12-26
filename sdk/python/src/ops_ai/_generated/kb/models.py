@@ -936,19 +936,6 @@ class BackgroundHealthOut(TypedDict, closed=True):
     processes: list[BackgroundProcessOut]
 
 
-class BasesAnswer(TypedDict, closed=True):
-    answer: str
-    answerSkipped: NotRequired[str | None]
-    citations: list[BasesCitation]
-    id: str
-    noAnswer: NotRequired[bool | None]
-    question: str
-    read: list[str]
-    retrievalMs: int
-    shape: str
-    synthesisMs: int
-
-
 class BulkOut(TypedDict, closed=True):
     done: int
     results: list[BulkResult]
@@ -1056,11 +1043,6 @@ class EnvelopeAddedDocuments(TypedDict, closed=True):
 
 class EnvelopeAiEstimate(TypedDict, closed=True):
     data: AiEstimate
-    success: Literal[True]
-
-
-class EnvelopeBasesAnswer(TypedDict, closed=True):
-    data: BasesAnswer
     success: Literal[True]
 
 
@@ -1621,6 +1603,20 @@ class WrittenItem(TypedDict, closed=True):
     run: NotRequired[SyncRun | None]
 
 
+class BasesAnswer(TypedDict, closed=True):
+    answer: str
+    answerSkipped: NotRequired[str | None]
+    citations: list[BasesCitation]
+    id: str
+    lanes: Lanes
+    noAnswer: NotRequired[bool | None]
+    question: str
+    read: list[str]
+    retrievalMs: int
+    shape: str
+    synthesisMs: int
+
+
 class ChangeList(TypedDict, closed=True):
     data: list[KnowledgeChange]
     facets: dict[str, dict[str, int]]
@@ -1633,6 +1629,11 @@ class DocumentList(TypedDict, closed=True):
     data: list[DocumentRow]
     facets: dict[str, dict[str, int]]
     pagination: Pagination
+
+
+class EnvelopeBasesAnswer(TypedDict, closed=True):
+    data: BasesAnswer
+    success: Literal[True]
 
 
 class EnvelopeChangeList(TypedDict, closed=True):
