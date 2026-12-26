@@ -23,6 +23,7 @@ failed.
 | S11 | Asking a second time while the run goes on starts no second run | api | 23 | 23 |
 | S12 | A lost connection, or a restart of the service, while the reply waits neither loses the run nor starts it twice | api | 24-25 | 25 |
 | S13 | The card of a reply that the service never finished links its run and follows it to its end | ui | 26 | 26 |
+| S14 | The card keeps to the agent's masking, whatever the run's team shows | ui | 27 | 27 |
 
 ## Preconditions
 
@@ -36,7 +37,8 @@ The stack is the demo's on the fake model, on a database the run owns and remove
 long as the case needs.
 
 Steps 19 to 21 run a worker and use a second agent. The script makes a workflow with one review step, "Purchase
-request", and an agent that holds it, and publishes both through the API as James. Its own rules for the fake model sit
+request", one that ends with an email in its output, "Store contact", and an agent that holds both, and publishes them
+through the API as James. Its own rules for the fake model sit
 ahead of the demo's: asked "Is it done?", the model answers from the line about the run in its system prompt (a rule's
 `told` pattern in `services/models-service/scripts/fake_openai`) and quotes the start of that line after "I was told".
 
@@ -70,6 +72,7 @@ ahead of the demo's: asked "Is it done?", the model answers from the line about 
 | 24 | After step 5, ask in a new chat and close the connection while the reply waits | The kept reply names its one run and is not an error |
 | 25 | Ask in a new chat, restart the agents service while the reply waits, then start a worker | The cut reply keeps its call, still running and naming its run; that run ends with the summary, no second run is made, and the chat gets a reply that is not an error |
 | 26 | After step 12, ask in a new chat, kill the agents service while the reply waits, start it again and reload; then start a worker and stay on the page | The card says running and links the run made before the kill, then says success; the plan's step is done, and no second run is made |
+| 27 | After step 21, let the team show personal data in full, then ask the purchasing agent, which masks it, for the store contact, open the card and follow "Open run" | The card's result shows `[email]`; the run's own page shows the address |
 
 ## Acceptance layers
 
@@ -108,7 +111,9 @@ connection was lost while it waited is kept, names its one run and is not an err
 the service keeps its call, naming its one run, which ends with the summary, and the chat gets a reply that is not an
 error` and `26 the card of a reply cut by a kill of the service links its run and says success once the run ends,
 without a reload` fail when the run's id is written only once the call ends (`_tell` in the kernel does nothing): the
-kept call names no run, the chat draws no card and its plan spins.
+kept call names no run, the chat draws no card and its plan spins. `27 the card keeps to the agent's masking where the
+team shows real values, and the run's own page shows the value` fails when the card reads the run without `inChat`
+(`useChatRun`): it then shows the address.
 
 ## Not shown by this use case
 

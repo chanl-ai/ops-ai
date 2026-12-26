@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 import { AGENTS_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, withUiStack, replyDone } from '@ops-ai/usecase-runner/harness';
 import { PEOPLE, publishAgent, signInAs } from '@ops-ai/usecase-runner/steps';
-import { saveAndPublish, settled, start } from '../../lib/workflow_ui.mjs';
+import { as as headersOf, saveAndPublish, settled, start } from '../../lib/workflow_ui.mjs';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
@@ -40,6 +40,21 @@ const REVIEWED_WORKFLOW = {
   connections: [link('start', 'payload', 'review'), link('review', 'approve', 'bought'), link('review', 'reject', 'declined')],
 };
 
+// A workflow that ends with an email in its output, for the chat's masking and the team's.
+const CONTACT = 'store_contact';
+const CONTACT_TOOL = `workflow__${CONTACT}`;
+const CONTACT_CARD = 'Workflow store contact';
+const CONTACT_ASK = 'Look up the store contact.';
+const EMAIL = 'mia.tan@example.com';
+const CONTACT_WORKFLOW = {
+  schemaVersion: 2,
+  id: CONTACT,
+  name: 'Store contact',
+  description: 'Look up who to write to at the store.',
+  nodes: [step('start', 'ops.trigger.request', 'Request'), step('found', 'ops.flow.end', 'Found', { outcome: 'found', output: { contact: EMAIL } })],
+  connections: [link('start', 'payload', 'found')],
+};
+
 /**
  * The demo's fake-model rules with this story's ahead of them, in a folder of their own. Asked whether it is done, the
  * model answers as the line about the run in its system prompt says, and quotes the start of that line: its reply is
@@ -50,7 +65,12 @@ function rulesWithTheReview() {
   const when = 'Send the purchase request for a (?P<item>[a-z ]+)';
   const call = { tool: REVIEWED_TOOL, arguments: { item: '{item}' } };
   const line = `${REVIEWED_TOOL}: (?P<how>[^{(\\n]{1,90})`;
+  const contact = { tool: CONTACT_TOOL, arguments: {} };
   rules.rules.unshift(
+    { when: 'Look up the store contact', ...contact },
+    { when: 'Look up the store contact', tool: 'search_tools', arguments: { query: 'store contact' } },
+    { when: 'Look up the store contact', after: 'search_tools', result: CONTACT_TOOL, ...contact },
+    { when: 'Look up the store contact', after: CONTACT_TOOL, text: 'I looked it up.' },
     { when, ...call },
     { when, tool: 'search_tools', arguments: { query: 'purchase request' } },
     { when, after: 'search_tools', result: REVIEWED_TOOL, ...call },
@@ -134,11 +154,14 @@ await withUiStack(
       const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
-      await page.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await page.getByLabel('Email').fill(JAMES);
-      await page.getByLabel('Password').fill(PASSWORD);
-      await page.getByRole('button', { name: /^Sign in/ }).first().click();
-      await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
+      const signIn = async (on) => {
+        await on.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await on.getByLabel('Email').fill(JAMES);
+        await on.getByLabel('Password').fill(PASSWORD);
+        await on.getByRole('button', { name: /^Sign in/ }).first().click();
+        await on.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
+      };
+      await signIn(page);
 
       const send = async (text) => {
         const box = page.getByRole('textbox', { name: 'Message' });
@@ -195,6 +218,8 @@ await withUiStack(
       // card ends, so a block that scrolls in place passes and one that pushes the card or the page wider does not.
       await page.setViewportSize({ width: 390, height: 844 });
       await cardOf(page).scrollIntoViewIfNeeded({ timeout: 15_000 }).catch(() => undefined);
+      // The heading of a block is drawn before its value, so both values are on the page before they are measured.
+      await cardOf(page).locator('pre').nth(1).waitFor({ timeout: 15_000 }).catch(() => undefined);
       const phone = await cardOf(page).evaluate((card) => {
         const edge = (el) => Math.round(el.getBoundingClientRect().right * 10) / 10;
         const drawnTo = (el) => {
@@ -286,8 +311,10 @@ await withUiStack(
       const ops = await signInAs(PEOPLE.james);
       const made = await saveAndPublish(J, REVIEWED_WORKFLOW);
       if (!made.live) throw new Error(`setup: the purchase request workflow did not go live: ${JSON.stringify([made.saved, made.asked]).slice(0, 900)}`);
+      const contact = await saveAndPublish(J, CONTACT_WORKFLOW);
+      if (!contact.live) throw new Error(`setup: the store contact workflow did not go live: ${JSON.stringify([contact.saved, contact.asked]).slice(0, 900)}`);
       const { model } = (await (await fetch(`${agents}/v1/agents/${AGENT}`, { headers: J })).json()).data;
-      const { agentId } = await publishAgent(ops, { name: 'Purchasing desk', role: 'Sends purchase requests for approval', model, instructions: 'Send purchase requests with the workflow.', toolIds: [`workflow:${REVIEWED}`] });
+      const { agentId } = await publishAgent(ops, { name: 'Purchasing desk', role: 'Sends purchase requests for approval', model, instructions: 'Send purchase requests with the workflow.', toolIds: [`workflow:${REVIEWED}`, `workflow:${CONTACT}`] });
       await stack.startWorker();
       const waits = async (runId) => {
         const run = await settled(J, runId, { orWaiting: true, seconds: 60 });
@@ -332,6 +359,28 @@ await withUiStack(
         const still = (await waits(reviewedId)).status;
         check('21 asked whether it is done while the run waits for a person, the model is not told that the run finished and the reply does not say so', told !== '' && !/\brun (has )?finished\b/i.test(told) && /^It is not done yet\./.test(reply), { run: still, told, reply });
       }
+
+      // The team shows personal data in full and the agent masks it in its chats, as every new agent does. A policy
+      // change refuses every older token, so James signs in again, in a page that holds nothing from before.
+      const set = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/policies/aiStepsMaskPersonalData`, { method: 'PUT', headers: await headersOf(JAMES), body: JSON.stringify({ value: false }) });
+      if (!set.ok) throw new Error(`setup: the team's masking stayed on: ${set.status}`);
+      const K = await headersOf(JAMES);
+      const later = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
+      later.on('pageerror', (e) => errors.push(e.message));
+      await signIn(later);
+      const maskedId = (await (await fetch(`${agents}/chat/threads`, { method: 'POST', headers: K, body: JSON.stringify({ agentId, kbIds: [] }) })).json()).data.id;
+      await later.goto(`${consoleUrl}/chat/${maskedId}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await later.getByRole('textbox', { name: 'Message' }).fill(CONTACT_ASK, { timeout: 120_000 });
+      await later.getByRole('button', { name: 'Send', exact: true }).click();
+      const contactCard = cardOf(later, CONTACT_CARD);
+      const toRun = contactCard.getByRole('link', { name: 'Open run' });
+      await toRun.waitFor({ timeout: 90_000 }).catch(() => undefined);
+      await contactCard.getByTestId('chat-run-status').filter({ hasText: 'Finished' }).waitFor({ timeout: 60_000 }).catch(() => undefined);
+      if ((await contactCard.getByRole('button').first().getAttribute('aria-expanded', { timeout: 15_000 }).catch(() => null)) === 'false') await contactCard.getByRole('button').first().click();
+      const inCard = await contactCard.getByTestId('chat-run-result').locator('pre').innerText({ timeout: 15_000 }).catch(() => '');
+      await later.goto(new URL((await toRun.getAttribute('href', { timeout: 5_000 }).catch(() => null)) ?? '/', consoleUrl).href, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const onPage = await later.getByText(EMAIL).first().waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      check("27 the card keeps to the agent's masking where the team shows real values, and the run's own page shows the value", /\[email\]/.test(inCard) && !inCard.includes(EMAIL) && onPage, { inCard, onPage });
 
       check('no page errors', errors.length === 0, errors);
     } finally {
