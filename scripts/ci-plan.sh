@@ -149,8 +149,8 @@ echo "code=$code"
 if grep -qE '.' <<<"$changed" || [ "$full" = true ]; then echo "checklist=true"; else echo "checklist=false"; fi
 # The use-case shards and the SQL Server copies are the heaviest jobs, so a pull request and a queue group plan
 # neither, with one exception (CI_FULL=true, a pull request titled [ci full] or labelled ci:full, asks for both by hand).
-# The exception: a change that frees a use case from config/quarantine.json or edits a use case's script or page runs
-# exactly those (usecases_own=true, `ci_usecases.py pick --own`), since nothing else runs them before the merge.
+# The exception: a change that frees a use case from config/quarantine.json or edits its script, its page or a helper
+# its script reads runs exactly those (usecases_own=true, `ci_usecases.py pick --own`), since nothing else runs them before the merge.
 # A full run of develop and the nightly's own use-case run still run the rest, so a red there first shows on that run,
 # which holds the staging deploy. golden-ddl (the store key below) and the service tests stay on the queue.
 light=false
