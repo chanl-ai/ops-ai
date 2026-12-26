@@ -12,7 +12,7 @@
 # clock, not by every merge. Besides that, only a pull request or queue group that changes nothing against its base
 # (CI_TRIVIAL) plans nothing.
 # heavy=false on a pull request (unless CI_FULL=true): the slow jobs (a full plan's repo, release-proof) then wait for the merge queue, which runs them before anything reaches develop, and full runs of develop.
-# mssql=false and, unless the change frees or edits use cases, usecases=false on a pull request and a queue group (unless CI_FULL=true): the use-case shards and the SQL Server copies (store-mssql) run on a full run of develop, in the nightly (use cases) and by hand.
+# mssql=false and, unless the change frees use cases, edits them or gives them a layer, usecases=false on a pull request and a queue group (unless CI_FULL=true): the use-case shards and the SQL Server copies (store-mssql) run on a full run of develop, in the nightly (use cases) and by hand.
 # The repo job's checks part is `make checks`, so a full plan with heavy=false runs it as ci.yml's `checks` job instead: that job's `if` reads full and heavy, and exactly one of the two runs the list on any plan, except a push to rc/* or hotfix/* (release=true), where the `checks` job's release term and the repo job's checks part both run it.
 # repo_jobs is the repo job's matrix: one entry per suite of the full plan outside the services, plus the check list,
 # the script tests and the SDK/changelog checks, so they run side by side. A narrow plan holds one of them, sdk, and only

@@ -40,7 +40,7 @@ Pattern (`.github/workflows/ci.yml`): `ci-ok` is the one required job; `scripts/
 paths: a documents-only change (markdown or `docs/`) runs the docs job and the leak scan; a service's jobs run when
 it, its packages or a shared package changes; the console job on `apps/` or `sdk/`; `store-mssql` and the use-case
 shards on a full run of develop (a pull request and the merge queue plan no `store-mssql`, and only the use cases the change
-frees from `config/quarantine.json`, edits, or adds or gives a layer in the index: `ci_usecases.py pick --own`, `scripts/tests/test_ci_own_usecases.py`); `golden-ddl` (the SQL Server DDL golden test) on a pull request that
+frees from `config/quarantine.json`, edits, or gives a new row, a status that is run or a layer in the index, less what the new skip list holds: `ci_usecases.py pick --own`, `scripts/tests/test_ci_own_usecases.py`); `golden-ddl` (the SQL Server DDL golden test) on a pull request that
 changes a service's `store/` or `migrations/`, `packages/ops_store`, `deploy/database/`, the engine's store, the
 checkpointer's tables or `deploy/images/chains` (what compiles into a golden file); the check list (`make checks`,
 which holds the import contracts and the gateway route test under the image's Caddy) runs in the `checks` job on a
