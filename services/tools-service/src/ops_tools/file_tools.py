@@ -153,14 +153,11 @@ class FileTools:
             # that may apply, and only the name as it was typed.
             return ToolOutcome(False, {"error": NO_FILE_TO_OPEN.format(name=ref)})
         listed = [{"fileId": f.id, "name": f.name, "type": f.mime} for f in picks]
-        several: dict[str, object] = {
-            "error": f"Several of the team's files match {ref}; name one by its id.",
-            "files": listed,
-        }
+        error = f"Several of the team's files match {ref}; name one by its id."
         if stopped:
             # The list is not every file of that name.
-            several["more"] = True
-        return ToolOutcome(False, several)
+            return ToolOutcome(False, {"error": error, "files": listed, "more": True})
+        return ToolOutcome(False, {"error": error, "files": listed})
 
     async def _details(self, tenant: str, team: str, files: list[FileInfo]) -> list[FileInfo | None]:
         """Each file with what uses it, read together; the first failure is raised as itself, not as a group."""
