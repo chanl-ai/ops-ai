@@ -41,7 +41,9 @@ def certificate(folder: Path) -> tuple[Path, Path]:
     ).returncode == 0  # fmt: skip
     if not current:
         names = ",".join(f"DNS:{h}" for h in HOSTS)
-        made = ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes"]
+        # LibreSSL, the openssl of a Mac, writes the curve out in full unless told to name it, which a browser refuses.
+        made = ["openssl", "req", "-x509", "-newkey", "ec", "-nodes", "-pkeyopt", "ec_paramgen_curve:prime256v1"]
+        made += ["-pkeyopt", "ec_param_enc:named_curve"]
         made += ["-days", "30", "-subj", f"/CN={HOSTS[0]}", "-addext", f"subjectAltName={names}"]
         made += ["-addext", "basicConstraints=critical,CA:TRUE", "-keyout", str(key), "-out", str(cert)]
         subprocess.run(made, check=True, capture_output=True)
