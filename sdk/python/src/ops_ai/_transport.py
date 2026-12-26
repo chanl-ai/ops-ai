@@ -6,8 +6,10 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import threading
 import time
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
+from concurrent.futures import Future, wait
 from contextlib import nullcontext
 from typing import Any, TypedDict
 from urllib.parse import quote
@@ -23,7 +25,8 @@ from .errors import ServerError, error_for
 PREFIX = {s: f"/api/{s}" for s in ("platform", "agents", "tools", "kb", "files", "documents", "models")}
 RETRY_STATUS = (429, 500, 502, 503, 504)
 IDEMPOTENCY = "Idempotency-Key"
-# A saved session's refresh is sent while its file is locked, so it must end before the lock counts as stale.
+# A saved session's refresh is sent while its file is locked, so the whole of it must end before the lock counts as
+# stale (_saved_file.LOCK_STALE_S).
 REFRESH_TIMEOUT_S = 20.0
 # What a renewal answers. ADOPTED is a pair another caller renewed, which may itself have lapsed since, so a call
 # refused with it may renew once more.
@@ -70,6 +73,7 @@ def _take_saved(s: Session) -> int | None:
     if pair is None:
         return SIGNED_OUT
     if pair == s.saved.seen:
+        s.saved.check_can_keep()
         return None
     s.saved.seen = pair
     s.access_token, s.refresh_token = pair
@@ -85,6 +89,27 @@ def _renewed(config: Config, response: httpx.Response) -> bool:
     if config.session.on_renew is not None:
         config.session.on_renew(config.session.access_token, config.session.refresh_token)
     return True
+
+
+def _too_slow() -> httpx.ReadTimeout:
+    return httpx.ReadTimeout(f"The sign-in was not renewed within {REFRESH_TIMEOUT_S:.0f} seconds.")
+
+
+def _within(seconds: float, send: Callable[[], httpx.Response]) -> httpx.Response:
+    """`send` with one limit on the whole of it: httpx limits each connect, write and read on its own, so an answer that
+    trickles in would outlast the lock. A request given up on ends by those limits, and nothing reads its answer."""
+    answer: Future[httpx.Response] = Future()
+
+    def run() -> None:
+        try:
+            answer.set_result(send())
+        except BaseException as exc:
+            answer.set_exception(exc)
+
+    threading.Thread(target=run, daemon=True).start()
+    if not wait([answer], timeout=seconds).done:
+        raise _too_slow()
+    return answer.result()
 
 
 def _headers(config: Config, extra: Mapping[str, Any]) -> dict[str, str]:
@@ -201,19 +226,37 @@ class Transport:
             if sent.get("Authorization") != _bearer(self.config):
                 how = ADOPTED if s.saved else RENEWED
             else:
-                with file_lock(s.saved.path) if s.saved else nullcontext():
+                with file_lock(s.saved.path) if s.saved else nullcontext() as held:
+                    if s.saved and held:
+                        s.saved.holds = held
                     how = _take_saved(s)
                     if how is None:
-                        answer = self.http.post(
-                            _refresh_url(self.config),
-                            json={"refreshToken": s.refresh_token},
-                            headers={"Accept": "application/json"},
-                            timeout=REFRESH_TIMEOUT_S if s.saved else httpx.USE_CLIENT_DEFAULT,
-                        )
-                        how = RENEWED if _renewed(self.config, answer) else SIGNED_OUT
+                        how = RENEWED if _renewed(self.config, self._send_refresh(s)) else SIGNED_OUT
         if how:
             sent["Authorization"] = _bearer(self.config) or ""
         return how
+
+    def _send_refresh(self, s: Session) -> httpx.Response:
+        def send() -> httpx.Response:
+            return self.http.post(
+                _refresh_url(self.config),
+                json={"refreshToken": s.refresh_token},
+                headers={"Accept": "application/json"},
+                timeout=REFRESH_TIMEOUT_S if s.saved else httpx.USE_CLIENT_DEFAULT,
+            )
+
+        return _within(REFRESH_TIMEOUT_S, send) if s.saved else send()
+
+    def refresh_held(self) -> int:
+        """Renews a saved session once, for a caller that already holds its file's lock (`opsai logout`): the status the
+        refresh answered, the new pair kept when it is 200."""
+        s = self.config.session
+        if s is None or s.saved is None:
+            raise ValueError("No saved sign-in to renew.")
+        s.saved.check_can_keep()
+        answer = self._send_refresh(s)
+        _renewed(self.config, answer)
+        return answer.status_code
 
     def call(  # noqa: PLR0917 - the generated operations pass these in order
         self,
@@ -299,19 +342,27 @@ class AsyncTransport:
             if sent.get("Authorization") != _bearer(self.config):
                 how = ADOPTED if s.saved else RENEWED
             else:
-                async with async_file_lock(s.saved.path) if s.saved else nullcontext():
+                async with async_file_lock(s.saved.path) if s.saved else nullcontext() as held:
+                    if s.saved and held:
+                        s.saved.holds = held
                     how = _take_saved(s)
                     if how is None:
-                        answer = await self.http.post(
-                            _refresh_url(self.config),
-                            json={"refreshToken": s.refresh_token},
-                            headers={"Accept": "application/json"},
-                            timeout=REFRESH_TIMEOUT_S if s.saved else httpx.USE_CLIENT_DEFAULT,
-                        )
-                        how = RENEWED if _renewed(self.config, answer) else SIGNED_OUT
+                        how = RENEWED if _renewed(self.config, await self._send_refresh(s)) else SIGNED_OUT
         if how:
             sent["Authorization"] = _bearer(self.config) or ""
         return how
+
+    async def _send_refresh(self, s: Session) -> httpx.Response:
+        try:
+            async with asyncio.timeout(REFRESH_TIMEOUT_S if s.saved else None):
+                return await self.http.post(
+                    _refresh_url(self.config),
+                    json={"refreshToken": s.refresh_token},
+                    headers={"Accept": "application/json"},
+                    timeout=REFRESH_TIMEOUT_S if s.saved else httpx.USE_CLIENT_DEFAULT,
+                )
+        except TimeoutError:
+            raise _too_slow() from None
 
     async def call(  # noqa: PLR0917 - the generated operations pass these in order
         self,

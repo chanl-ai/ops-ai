@@ -2,7 +2,8 @@
 `login_config` for the profile `opsai login` saved, `Config.public` for the routes that need no credential. Nothing is
 read from OPS_* variables. The profile file is `~/.config/ops-ai/config.json`, or $OPS_CONFIG (which only says where the
 file is). A profile holding a person's `accessToken` and `refreshToken` renews them on a 401, and the renewed pair is
-written back, since a refresh token works once. Programs sharing the file take turns (`_saved_file`)."""
+written back, since a refresh token works once. Programs sharing the file take turns (`_saved_file`). A refresh token is
+`<session id>.<secret>`, so another session's pair there is a new sign-in, taken only if it is the same person's."""
 
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from typing import Any, cast
 from urllib.parse import urlparse
 
 from ._saved_file import file_lock, write_private
-from .errors import MissingCredential
+from .errors import MissingCredential, Unauthorized
 
 
 def config_path() -> Path:
@@ -91,6 +92,15 @@ def _address(profile: dict[str, Any]) -> tuple[Any, Any]:
     return profile.get("baseUrl"), profile.get("services")
 
 
+def _session_id(refresh_token: str) -> str | None:
+    session, dot, _ = refresh_token.partition(".")
+    return session if dot else None
+
+
+class CannotSave(ValueError):
+    """The saved file takes no renewed pair, so none was asked for. Its text names the file and holds no token."""
+
+
 @dataclass
 class SavedSignIn:
     """The profile a session came from."""
@@ -102,18 +112,44 @@ class SavedSignIn:
     # The pair this program last read or wrote there. A different one in the file is another program's renewal; this
     # is not compared with the pair in memory, which is ahead of the file when a save failed.
     seen: tuple[str, str] = field(repr=False)
+    # Who the profile was signed in as when this program started; None in a file that does not say.
+    person: str | None = None
+    # Whether the lock taken for this renewal is still this program's (`file_lock`).
+    holds: Callable[[], bool] = field(default=lambda: True, repr=False)
 
     def read(self) -> tuple[str, str] | None:
-        """The pair in the file now; None when the profile is signed out there or points somewhere else."""
+        """The pair in the file now; None when the profile is signed out there or points somewhere else. Raises
+        `Unauthorized` (`sign_in_changed`) when it is another person's sign-in."""
         profiles = cast(dict[str, dict[str, Any]], _read(self.path).get("profiles") or {})
         profile = profiles.get(self.name) or {}
         access, refresh = profile.get("accessToken"), profile.get("refreshToken")
         if not (access and refresh) or _address(profile) != self.address:
             return None
+        before, now = _session_id(self.seen[1]), _session_id(str(refresh))
+        if before and now and before != now and self.person and profile.get("personId") != self.person:
+            raise Unauthorized(
+                401,
+                "sign_in_changed",
+                f"Profile {self.name} is now signed in as someone else, so this program stopped: "
+                "start it again to act as them.",
+            )
         return str(access), str(refresh)
 
+    def check_can_keep(self) -> None:
+        """Before the refresh token is spent: rewrites the file as it is, the way the new pair will be written."""
+        try:
+            write_private(self.path, self.path.read_text(encoding="utf-8"))
+        except OSError:
+            raise CannotSave(
+                f"The sign-in was not renewed because {self.path} cannot be saved: make that file or its folder "
+                "writable, then try again."
+            ) from None
+
     def keep(self, access_token: str, refresh_token: str) -> None:
-        """Writes a renewed pair into the profile. The caller holds `file_lock(self.path)`."""
+        """Writes a renewed pair into the profile. The caller holds `file_lock(self.path)`; if another program has since
+        taken that lock over, what it saved stays."""
+        if not self.holds():
+            return
         _set_fields(self.path, self.name, {"accessToken": access_token, "refreshToken": refresh_token})
         self.seen = (access_token, refresh_token)
 
@@ -123,8 +159,8 @@ class Session:
     """A signed-in person's tokens, shared by every client made from one sign-in (`with_team`): a refresh token works
     once, so the first call that renews it changes it for all of them."""
 
-    access_token: str
-    refresh_token: str
+    access_token: str = field(repr=False)
+    refresh_token: str = field(repr=False)
     # Called with each renewed pair: a saved profile writes it back.
     on_renew: Callable[[str, str], None] | None = field(default=None, repr=False)
     # Set for a saved profile: a renewal holds that file's lock and reads it first, and `on_renew` runs under it.
@@ -136,10 +172,10 @@ class Session:
 @dataclass
 class Config:
     base_url: str
-    api_key: str | None = None
+    api_key: str | None = field(default=None, repr=False)
     # A person's session token (`OpsAI.sign_in`, or the login's accessToken), sent as a Bearer token. When one is given
     # it is who the call acts as, ahead of an API key: some changes (editing a workflow) are a person's.
-    access_token: str | None = None
+    access_token: str | None = field(default=None, repr=False)
     team: str | None = None
     # A session from `sign_in`: its token is sent instead of `access_token`, and a 401 renews it once and retries,
     # as after a role change (`permissions_changed`) or an expired token.
@@ -275,7 +311,7 @@ def login_config(
     session = None
     if token and saved.get("refreshToken"):
         pair = str(token), str(saved["refreshToken"])
-        source = SavedSignIn(path, name, _address(saved), pair)
+        source = SavedSignIn(path, name, _address(saved), pair, saved.get("personId"))
         session = Session(*pair, on_renew=source.keep, saved=source)
     return Config._build(
         base_url=base_url,

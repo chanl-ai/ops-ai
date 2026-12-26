@@ -540,6 +540,10 @@ class OpsAI:
         )
         self._setup(config, http)
 
+    def _refresh_held(self) -> int:
+        """`Transport.refresh_held`, for `opsai logout`."""
+        return self._t.refresh_held()
+
     def _setup(self, config: Config, http: httpx.Client | None) -> None:
         self.config = config
         self._t = Transport(self.config, http)

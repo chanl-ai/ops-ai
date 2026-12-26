@@ -33,8 +33,11 @@ export interface Session {
 export interface SavedSignIn {
   /** Takes the saved file's lock; the answer releases it. */
   lock(): Promise<() => void>;
-  /** The pair in the file now; undefined when the profile is signed out there or points somewhere else. */
+  /** The pair in the file now; undefined when the profile is signed out there or points somewhere else. Throws
+   * `Unauthorized` (`sign_in_changed`) when it is another person's sign-in. */
   read(): [accessToken: string, refreshToken: string] | undefined;
+  /** Throws when a renewed pair could not be saved: asked before the refresh token is spent. */
+  checkCanKeep(): void;
   /** The pair this program last read or wrote there: a different one in the file is another program's renewal. */
   seen: [accessToken: string, refreshToken: string];
 }
@@ -74,7 +77,8 @@ export interface ServerEvent {
 
 const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
 const IDEMPOTENCY = 'Idempotency-Key';
-// A saved session's refresh is sent while its file is locked, so it must end before the lock counts as stale.
+// A saved session's refresh is sent while its file is locked, so the whole of it, the answer's body included, must end
+// before the lock counts as stale (LOCK_STALE_MS in profile.ts).
 const REFRESH_TIMEOUT_MS = 20_000;
 // What a renewal answers. ADOPTED is a pair another caller renewed, which may itself have lapsed since, so a call
 // refused with it may renew once more.
@@ -138,6 +142,7 @@ export class Transport {
           [s.accessToken, s.refreshToken] = pair;
           return ADOPTED;
         }
+        s.saved.checkCanKeep();
       }
       const base = this.config.services?.platform ?? `${this.config.baseUrl.replace(/\/$/, '')}/api/platform`;
       const r = await this.fetch(`${base.replace(/\/$/, '')}/v1/auth/refresh`, {

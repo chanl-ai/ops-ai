@@ -1,20 +1,23 @@
-"""`opsai logout`: ends a saved profile's sign-in at its own address and removes that profile's tokens. The profile
-keeps its address and team. No token is printed."""
+"""`opsai logout`: ends a saved profile's sign-in at its own address and removes that profile's tokens. A lapsed access
+token is renewed first, so the sign-in ends on the server too. The profile keeps its address and team. No token is
+printed."""
 
 from __future__ import annotations
 
 import argparse
 import os
 import sys
+from collections.abc import Callable
+from typing import Any
 
 from ops_ai import OpsAI
-from ops_ai._config import config_path, drop_tokens, profile_name, profile_values
-from ops_ai._saved_file import file_lock
+from ops_ai._config import CannotSave, config_path, drop_tokens, profile_name, profile_values
+from ops_ai._saved_file import file_lock, remove_leftovers
 from ops_ai.errors import Unauthorized
 
 from .common import emit, parser, refuse
 
-# The sign-out is sent while the saved file is locked, so it must end before the lock counts as stale.
+# The limit of each sign-out, sent while the saved file is locked.
 TIMEOUT_S = 10.0
 
 
@@ -31,36 +34,31 @@ def _logout(ns: argparse.Namespace) -> int:
         raise ValueError("opsai logout acts on a saved profile at its own address: give --profile only")
     path = config_path()
     name = profile_name(ns.profile or os.environ.get("OPS_PROFILE"))
+    still = [v for v in ("OPS_TOKEN", "OPS_API_KEY") if os.environ.get(v)]
+    if still:
+        sys.stderr.write(f"{' and '.join(still)} is still set: later commands keep using it until you unset it.\n")
     nothing = {"profile": name, "removed": False}
     if not path.exists():
         return emit(ns, nothing, text=f"Profile {name} has no saved sign-in.")
-    # Held across the call, so no other program renews or signs in to this profile before its tokens are removed.
-    with file_lock(path):
+    # Held across the calls, so no other program renews or signs in to this profile before its tokens are removed.
+    with file_lock(path) as held:
+        remove_leftovers(path)
         saved = profile_values(name)
         token = saved.get("accessToken")
         if not (token or saved.get("refreshToken")):
             return emit(ns, nothing, text=f"Profile {name} has no saved sign-in.")
         ended = False
         if token:
-            ops = OpsAI(
-                access_token=str(token),
-                base_url=saved.get("baseUrl"),
-                services=saved.get("services"),
-                timeout=TIMEOUT_S,
-            )
             try:
-                ops.raw.platform.auth_sign_out()
-                ended = True
-            except Unauthorized:
-                pass
+                ended = _end(name, saved, str(token), held)
             except Exception as exc:
                 # The kind of failure only: a transport error's text can quote the header that holds the token.
-                sys.stderr.write(
-                    f"Could not sign out of profile {name} ({type(exc).__name__}): its tokens are kept. Try again.\n"
-                )
+                why = str(exc) if isinstance(exc, CannotSave) else f"({type(exc).__name__}) Try again."
+                sys.stderr.write(f"Could not sign out of profile {name}, so its tokens are kept. {why}\n")
                 return 1
-            finally:
-                ops.close()
+        if not held():
+            sys.stderr.write(f"Another program took over {path}, so nothing was removed from it. Try again.\n")
+            return 1
         drop_tokens(path, name)
     text = (
         f"Signed out of profile {name}."
@@ -69,3 +67,42 @@ def _logout(ns: argparse.Namespace) -> int:
         "so the sign-in may stay open there until it expires."
     )
     return emit(ns, {"profile": name, "removed": True, "signedOut": ended}, text=text)
+
+
+class _StillSignedIn(Exception):
+    """Neither ended nor refused: the sign-in may still be open."""
+
+
+def _end(name: str, saved: dict[str, Any], token: str, held: Callable[[], bool]) -> bool:
+    """Ends the sign-in on the server, renewing a lapsed access token once. False when the server says it is already
+    over (the renewal is refused), or there is no refresh token to renew with; raises when it may still be open."""
+    if _sign_out(saved, token):
+        return True
+    if not saved.get("refreshToken"):
+        return False
+    ops = OpsAI.from_login(name, timeout=TIMEOUT_S)
+    try:
+        session = ops.config.session
+        if session is None or session.saved is None:
+            return False
+        session.saved.holds = held
+        status = ops._refresh_held()  # pyright: ignore[reportPrivateUsage]
+        if status == 401:
+            return False
+        if status != 200 or not _sign_out(saved, session.access_token):
+            raise _StillSignedIn
+        return True
+    finally:
+        ops.close()
+
+
+def _sign_out(saved: dict[str, Any], token: str) -> bool:
+    """False when the server does not accept the access token."""
+    ops = OpsAI(access_token=token, base_url=saved.get("baseUrl"), services=saved.get("services"), timeout=TIMEOUT_S)
+    try:
+        ops.raw.platform.auth_sign_out()
+    except Unauthorized:
+        return False
+    finally:
+        ops.close()
+    return True
