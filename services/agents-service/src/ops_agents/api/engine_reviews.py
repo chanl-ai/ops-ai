@@ -941,7 +941,10 @@ HOURS_WRITTEN_OUT = 1_000_000
 
 def _hours_words(hours: float) -> str:
     """Hours as the task's policy names them, never as an exponent."""
-    return f"{hours:g}h" if hours < HOURS_WRITTEN_OUT else f"over {HOURS_WRITTEN_OUT:,}h"
+    if hours >= HOURS_WRITTEN_OUT:
+        return f"over {HOURS_WRITTEN_OUT:,}h"
+    # Six digits round the last half hour below the point up to it, which `:g` writes as 1e+06.
+    return f"{min(hours, HOURS_WRITTEN_OUT - 1):g}h"
 
 
 def _limit_words(seconds: float) -> str:
