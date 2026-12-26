@@ -394,13 +394,12 @@ _READS = "Extraction.reads{}"
 _KEYED = (*_CELLS, _READS, "Extraction.records[].values{}", "TestRun.result.samples[].fields{}")
 # Objects whose own `field` names the field their values are of.
 _NAMED = ("Extraction.corrections[]",)
-_INDEX = re.compile(r"\[[^\]]*\]")
 
 
 def _unindexed(path: str) -> str:
-    """`path` with each `[...]` taken out, searched no further than the last `]` so an unclosed `[` costs nothing."""
-    end = path.rfind("]") + 1
-    return _INDEX.sub("", path[:end]) + path[end:]
+    """`path` with each `[...]` taken out."""
+    *closed, rest = path.split("]")
+    return "".join(part.split("[", 1)[0] if "[" in part else f"{part}]" for part in closed) + rest
 
 
 def _resolved(path: str) -> str:
