@@ -22,6 +22,7 @@ from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
 from ops_engine.store import RunStore
 from ops_engine.store.tables import engine_runs
 from ops_service_kit.http import Json
+from ops_service_kit.narrow import json_object
 from tests.api.test_engine_workflow_tool import (
     call_with_a_worker,
     publish,
@@ -44,6 +45,7 @@ from tests.api.test_workflow_call_not_ended import Started
 from tests.engine.test_start_workflow import REVIEWED_CASE, intake
 from tests.engine.test_wait_and_reminders import REVIEW, flow, wait
 from tests.unit.test_plan_tool import READ, SETTINGS, plan_call, scripted
+from tests.unit.test_skill_steps_kernel import run_of
 
 Stack = tuple[AsyncClient, Runtime]
 OPEN = replace(SETTINGS, max_tool_calls=None, max_steps=12)
@@ -57,23 +59,27 @@ async def stored(rt: Runtime, called: Started) -> list[Any]:
 
 
 @pytest.mark.parametrize("made_by", ["a skill step", "a plan step"])
-async def test_a_run_remembers_the_chat_and_the_skill_step_that_started_it(
+async def test_a_run_remembers_the_chat_and_the_attempt_at_a_skill_step_that_started_it(
     made_by: str,
     stack: Stack,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _, rt = stack
+    attempt: str | None = None
     if made_by == "a skill step":
-        called, _, _ = await held_on_the_workflow("finishes", stack, monkeypatch)
+        called, _, result = await held_on_the_workflow("finishes", stack, monkeypatch)
+        # Read from the record as the chat stores it: the id is what a later reply knows its run by.
+        running = json_object(run_of(result).model_dump(mode="json", by_alias=True)["running"])
+        attempt = str(running.get("attemptId") or "")
+        assert 0 < len(attempt) <= 64, f"the skill's record holds no id for the attempt at its step: {sorted(running)}"
     else:
         called = await started_with_no_worker("finishes", stack, monkeypatch)
         model, _ = scripted([plan_call("doing", "todo"), Asked(called.tool, {})], "Not ready.")
         await replied(TurnRequest("t1", "r1", OPEN, [called.grant], user_turn=ASK), model, called)
     [row] = await stored(rt, called)
-    kept = (getattr(row, "chat_id", None), getattr(row, "chat_step", None))
-    # A skill step is named by its skill, version and number; a call no skill step made names none.
-    step = "sk_report@1:1" if made_by == "a skill step" else None
-    assert kept == (called.chat, step), f"the run does not say what started it: {kept}"
+    # A call no skill step made names no attempt.
+    kept = (row.chat_id, row.chat_step)
+    assert kept == (called.chat, attempt), f"the run does not say what started it: {kept}"
 
 
 @pytest.mark.parametrize("first", ["still waits", "ended"])

@@ -4,35 +4,35 @@ question, a Stop or its time limit, and the same call in the next message starts
 time limit is stored as never run though its run exists; a run that ended while the reply waited for an approval is
 not read when the reply goes on; an agent that writes no plan, a reply made again, a chat past twenty messages or a
 helper agent's call each lose the run and start another; a call the person asks for again after the run ended, or with
-other inputs, or in another chat, is answered with somebody else's run; two same calls at one moment start two runs."""
+other inputs, or in another chat, is answered with somebody else's run; a run that waits for a person is told to the
+model as finished. Two same calls at one moment are in test_same_call_at_one_moment.py, on both databases."""
 
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import AsyncIterator, Awaitable
 from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 import pytest
 from httpx import AsyncClient
+from langgraph.checkpoint.memory import InMemorySaver
 
-from ops_agent_kernel.ports import ToolOutcome
-from ops_agent_kernel.testing import Answer, Reply, ToolCall, last_user_text
+from ops_agent_kernel.testing import Answer, Reply, ToolCall, last_user_text, system_text, tool_names
 from ops_agent_kernel.types import TurnRequest, TurnResult
 from ops_agents.api import child_runs
-from ops_agents.api.child_runs import ChildRuns, acting_for
 from ops_agents.api.deps import Runtime
 from ops_agents.graphs import agent_wrapper
 from ops_agents.graphs.common import kernel_turn
-from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
 from ops_engine.store.tables import engine_runs
 from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
 from tests import conftest
 from tests.api.test_engine_workflow_tool import publish
-from tests.api.test_workflow_call_next_message import ENDS, person, worked
+from tests.api.test_workflow_call_next_message import ENDS, worked
 from tests.conftest import SEED, FakeGraphModels, empty_engine, sse_events, started
-from tests.engine.test_wait_and_reminders import flow
+from tests.engine.test_wait_and_reminders import REVIEW, flow
 from tests.unit.test_plan_tool import plan_call
 
 Desk = tuple[AsyncClient, Runtime]
@@ -59,27 +59,41 @@ class Hold:
     release: asyncio.Event = field(default_factory=asyncio.Event)
 
 
+class Down:
+    """The model provider fails on this request and on every one after it, until the next message's lines."""
+
+
+Line = list[ToolCall] | str | Hold | Down
+
+
 @dataclass
 class Lines:
     """The scripted model of a chat: each model call of a reply takes the next line (tool calls, or the words it ends
     on). A change refused for want of a plan is made again under PLAN, as a model told so does. With no line left, and
-    for a call that offers no tools (what the chat learns, a summary), the suite's own script answers."""
+    for a call that offers no tools (what the chat learns, a summary), the suite's own script answers. `sent` holds
+    each request since the last `then`, oldest first, as (its instructions, the tools it offers)."""
 
-    queue: list[list[ToolCall] | str | Hold] = field(default_factory=list[list[ToolCall] | str | Hold])
+    queue: list[Line] = field(default_factory=list[Line])
     inner: Any = None
+    sent: list[tuple[str, set[str]]] = field(default_factory=list[tuple[str, set[str]]])
 
-    def then(self, *lines: list[ToolCall] | str | Hold) -> None:
+    def then(self, *lines: Line) -> None:
         self.queue[:] = lines
+        self.sent.clear()
 
     def __call__(self, messages: list[Json], tools: list[Json]) -> Answer | Awaitable[Answer]:
         if not tools or last_user_text(messages).startswith("<remember>"):
             return cast(Answer, self.inner(messages, tools))
+        self.sent.append((system_text(messages), set(tool_names(tools))))
         if refused := conftest.plan_first_refused(messages):
             return Reply(tool_calls=[PLAN, *refused])
         if not self.queue or last_user_text(messages).startswith("call "):
             # A helper agent's turn: its question names the call it makes.
             return cast(Answer, self.inner(messages, tools))
+        if isinstance(self.queue[0], Down):
+            raise RuntimeError("the model provider is down")
         line = self.queue.pop(0)
+        assert not isinstance(line, Down)
         if isinstance(line, Hold):
             return self._held(line)
         return line if isinstance(line, str) else Reply(tool_calls=line)
@@ -360,24 +374,52 @@ async def test_the_same_call_in_another_chat_gets_a_run_of_its_own(desk: Desk, m
     assert [run_named(x) for x in calls(events)] == [found[1][0]], calls(events)
 
 
-@pytest.mark.parametrize("parent", ["a chat", "no chat"])
-async def test_two_same_calls_at_one_moment_start_one_run_for_a_chat(parent: str, desk: Desk) -> None:
+async def waiting_for_a_person(c: AsyncClient, rt: Runtime, model: Lines) -> tuple[str, str, InMemorySaver]:
+    """A chat whose first reply started, under its plan's step 1, a run that then stops at a review: the chat, the run,
+    and the checkpoints the run goes on from."""
+    await publish(rt, flow(WORKFLOW, REVIEW, {"approve": "ok", "reject": "no"}))
+    thread, saver = await chat(c), InMemorySaver()
+    run = await started_one(c, rt, model, thread)
+    await worked(rt, saver)
+    assert await runs(rt) == [(run, "waiting")], await runs(rt)
+    return thread, run, saver
+
+
+def told_of_the_run(model: Lines) -> str:
+    """The line on the workflow's run in the instructions the last message's first model request was sent."""
+    lines = [x for x in model.sent[0][0].splitlines() if x.startswith(f"- {TOOL}: its run")]
+    assert len(lines) == 1, f"the model is told of the run once: {lines}"
+    return lines[0]
+
+
+# "finished" as a claim; the run's own note may say that it had not finished.
+SAYS_FINISHED = re.compile(r"(?<!not )\bfinished\b")
+
+
+async def test_a_run_that_waits_for_a_person_is_told_as_waiting_and_still_passes_its_step(
+    desk: Desk, model: Lines
+) -> None:
     c, rt = desk
-    thread = await chat(c) if parent == "a chat" else "th_none"
+    thread, _, _ = await waiting_for_a_person(c, rt, model)
+    model.then("It waits for a colleague.")
+    await say(c, thread, "Is it done?")
+    parts = cast(list[dict[str, Any]], (await messages(c, thread))[-1].get("parts") or [])
+    plans = [p for p in parts if p["id"] == "wp_plan"]
+    assert plans and plans[-1]["data"][0]["state"] == "done", f"a wait for a person passes the step: {plans}"
+    line = told_of_the_run(model)
+    assert SAYS_FINISHED.search(line) is None, f"a run that waits for a person is told as finished: {line}"
+    assert "has not ended" in line, f"the model is not told that the run has not ended: {line}"
+    assert re.search(r"\bwait\w* for a person", line), f"the model is not told what the run waits for: {line}"
 
-    async def call(key: str) -> ToolOutcome:
-        with tenant_scope(LOCAL_TENANT), acting_for(person()):
-            return await ChildRuns(rt).run(
-                workflow=WORKFLOW, arguments={}, key=key, parent_thread_id=thread, parent_run_id=None
-            )
 
-    answers = await asyncio.gather(call("turn_1:call_1"), call("turn_2:call_1"))
-    assert [a.ok for a in answers] == [True, True], [a.output for a in answers]
-    found = [run for run, _ in await runs(rt)]
-    named = {str(a.output["runId"]) for a in answers}
-    if parent == "no chat":
-        # Nothing to remember the run by: each call starts its own, as before.
-        assert len(found) == 2 and named == set(found), (found, named)
-        return
-    assert len(found) == 1, f"two same calls of one chat at one moment started {len(found)} runs"
-    assert named == set(found), f"both calls are answered with the one run: {named}"
+async def test_a_run_is_told_as_finished_once_the_person_answered_and_it_ended(desk: Desk, model: Lines) -> None:
+    c, rt = desk
+    thread, run, saver = await waiting_for_a_person(c, rt, model)
+    decided = await c.post(f"/reviews/{run}/decision", json={"decision": "approve"})
+    assert decided.status_code == 200, decided.text
+    await worked(rt, saver)
+    assert await runs(rt) == [(run, "succeeded")], await runs(rt)
+    model.then("It is done.")
+    await say(c, thread, "Is it done?")
+    line = told_of_the_run(model)
+    assert SAYS_FINISHED.search(line) and "has not ended" not in line, f"the run ended: {line}"

@@ -109,9 +109,10 @@ async def called_from_a_chat(workflow: str, stack: Stack, chat: str | None = Non
     return Started(workflow, unworked, chat=chat, asked=asked, sent=[now_iso()])
 
 
-async def worked(rt: Runtime) -> None:
-    """A worker takes every queued run to its end, between two messages."""
-    tx, w = EngineTransactions(rt.db), worker(rt.db, CountingTools(), InMemorySaver())
+async def worked(rt: Runtime, saver: InMemorySaver | None = None) -> None:
+    """A worker takes every queued run to its end or its pause, between two messages; `saver` holds the checkpoints a
+    paused run goes on from."""
+    tx, w = EngineTransactions(rt.db), worker(rt.db, CountingTools(), saver or InMemorySaver())
     w.host.ports.runs = WorkflowStarts(RunStore(tx), DefinitionStore(tx))
     with tenant_scope(LOCAL_TENANT):
         await drain(w)
