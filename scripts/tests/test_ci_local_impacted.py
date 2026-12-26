@@ -330,16 +330,17 @@ def test_a_rerun_runs_the_red_pick_and_the_red_sql_server_job_again_and_says_how
     assert code == 0, said
     after = {j["label"]: j["status"] for j in json.loads(written.read_text())["jobs"]}
     assert after == dict.fromkeys([r.job.label for r in earlier], "passed"), "the green jobs are carried over"
-    # What ran, now or in the run before: the pick's files and the green service's.
+    # What this run ran: the pick's files. The green service's job is carried over and not started, so its test files
+    # count as not run.
     py, node, _ = ci_local.impacted_tests.pick([changed])
     every = set(ci_local.impacted_tests.every_test())
     picked = (set(py) | ci_local.impacted_tests.node_files(node)) & every
-    ran = picked | set(files_of_service("files-service"))
-    assert picked and len(picked) < len(ran) < len(every)
+    carried_over = set(files_of_service("files-service")) & every
+    assert picked and carried_over - picked, "the green service has test files outside the pick"
     lines = said.splitlines()
     summary = max(i for i, line in enumerate(lines) if line.startswith("ci-local:") and " jobs run, " in line)
     assert [line for line in lines[summary + 1 :] if "not run" in line] == [
-        NOT_RUN.format(len(every) - len(ran), len(every))
+        NOT_RUN.format(len(every) - len(picked), len(every))
     ]
 
 
