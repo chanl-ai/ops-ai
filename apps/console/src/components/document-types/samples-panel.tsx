@@ -149,6 +149,15 @@ export function SamplesPanel({
           </Button>
         )}
       </div>
+      {type.hiddenSamples > 0 && (
+        <p
+          className="text-sm text-muted-foreground"
+          data-testid="hidden-samples"
+        >
+          {plural(type.hiddenSamples, "sample")} not listed: you can’t open{" "}
+          {type.hiddenSamples === 1 ? "its file" : "their files"}.
+        </p>
+      )}
       <DataTableWithViews
         columns={columns}
         data={type.samples}
