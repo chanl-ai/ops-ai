@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-26",
-  "title": "A skill waits only for its own run",
-  "description": "A skill used again for another customer starts its own workflow run. A run waiting for a person is no longer told as finished.",
-  "tag": "fix"
-}

@@ -71,7 +71,10 @@ the transaction that found it); a call no skill step makes leaves the run as it 
 |---|---|
 | A workflow whose input does not name what it is about (the customer) | The next request with the same input is answered with the run still open for the first |
 | A helper agent's step whose run the main chat's step takes over | The helper's step no longer passes on that run |
-| A build from before `attempt_id` | It refuses a record that holds the field, so after a rollback it cannot open a chat whose skill is on such a step |
+
+Rollback: an older build does not start on this schema, so restore the database with the image. If the migration is
+taken down by hand instead, an older build cannot read a chat that ever stored `attemptId`, nor a chat list page that
+holds one.
 
 | The runs of the step being worked, when the turn begins | The plan step | The skill step |
 |---|---|---|

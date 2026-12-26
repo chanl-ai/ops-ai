@@ -8,9 +8,9 @@ Two nullable columns on engine_runs, written with the run: `chat_id` (the main c
 neither and are not listed for any chat; nothing is backfilled. Plain strings and a filtered index, the same on
 PostgreSQL and SQL Server.
 
-Rollback: a build without these columns runs on this schema. The skill record a chat keeps gains `attemptId` while its
-step starts a workflow, and an older build refuses a record with a key it does not know, so it cannot open such a chat
-until the skill has left that step.
+Rollback: an older build does not start on this schema, so restore the database with the image. If the migration is
+taken down by hand instead, an older build cannot read a chat that ever stored `attemptId`, nor a chat list page that
+holds one.
 """
 
 from __future__ import annotations
