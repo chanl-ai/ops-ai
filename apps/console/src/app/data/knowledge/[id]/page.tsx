@@ -56,6 +56,7 @@ export default function KnowledgeBasePage() {
   // history entry (test-sheet.tsx), so only a return to that entry finds the mark; a visit by address is a new entry
   // and starts with the sheet closed.
   const [testing, setTesting] = React.useState(false);
+  const [listCollection, setListCollection] = React.useState<string>();
   useReopenOnBack(REOPEN_TEST, () => setTesting(true), id);
   React.useEffect(() => {
     if (tab !== 'playground') return;
@@ -166,8 +167,8 @@ export default function KnowledgeBasePage() {
           {tab === 'sources' && <KbSourcesTab kb={kb} canBuild={canBuild} />}
           {tab === 'settings' && <KbSettingsTab kb={kb} />}
           </BuilderFieldset>
-          {(tab === 'documents' || tab === 'playground') && <KbDocumentsTab kb={kb} canBuild={canBuild} />}
-          <TestSheet kb={kb} open={testing} onOpenChange={setTesting} canSave={canBuild} />
+          {(tab === 'documents' || tab === 'playground') && <KbDocumentsTab kb={kb} canBuild={canBuild} onCollection={setListCollection} />}
+          <TestSheet kb={kb} open={testing} onOpenChange={setTesting} canSave={canBuild} collection={listCollection} />
           {tab === 'changes' && <KnowledgeChangesQueue kb={kb} />}
 
           <DeleteDialog

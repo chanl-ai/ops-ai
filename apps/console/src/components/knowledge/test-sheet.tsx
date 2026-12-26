@@ -72,7 +72,7 @@ const SKELETON_ROWS = 3;
  * line under the run says what it ran with. The search comes from kb-service's query route; the answer from one test
  * turn of an agent citing this base. Nothing is saved unless a person who may edit the base saves the raised floors.
  */
-export function TestSheet({ kb, open, onOpenChange, initial, canSave = false }: { kb: KnowledgeBaseDetail; open: boolean; onOpenChange: (o: boolean) => void; initial?: string; canSave?: boolean }) {
+export function TestSheet({ kb, open, onOpenChange, initial, canSave = false, collection }: { kb: KnowledgeBaseDetail; open: boolean; onOpenChange: (o: boolean) => void; initial?: string; canSave?: boolean; /** The one collection the documents list is filtered to: the test starts narrowed to it. */ collection?: string }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full gap-0 sm:max-w-2xl" data-testid="kb-test-sheet">
@@ -82,13 +82,13 @@ export function TestSheet({ kb, open, onOpenChange, initial, canSave = false }: 
           </SheetTitle>
           <SheetDescription>Ask a question and see what the search finds. Nothing is saved.</SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">{open && <TestPanel kb={kb} initial={initial} canSave={canSave} />}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4">{open && <TestPanel kb={kb} initial={initial} canSave={canSave} collection={collection} />}</div>
       </SheetContent>
     </Sheet>
   );
 }
 
-function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; initial?: string; canSave: boolean }) {
+function TestPanel({ kb, initial = '', canSave, collection }: { kb: KnowledgeBaseDetail; initial?: string; canSave: boolean; collection?: string }) {
   const query = useKbQuery(kb.id);
   const turn = useAgentTurn();
   const update = useUpdateKb(kb.id);
@@ -105,7 +105,7 @@ function TestPanel({ kb, initial = '', canSave }: { kb: KnowledgeBaseDetail; ini
     // Trying other settings than the saved ones is for a person who may edit the base; the query route checks it.
     free: canSave,
   };
-  const form = useForm<TestOptions>({ defaultValues: testOptions.start(saved) });
+  const form = useForm<TestOptions>({ defaultValues: { ...testOptions.start(saved), collection: collection ?? null } });
   // The fields hold what is typed; what a run uses is settled, so a floor is never below the saved one.
   const options = testOptions.settled(form.watch(), saved);
   // The base's scope, or with none, the collections its sources write, both on its detail.

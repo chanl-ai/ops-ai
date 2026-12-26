@@ -68,7 +68,7 @@ const VIEWS: { id: string; label: string; filters: DocumentFilters; empty?: [str
  * last refresh, filtered by kb-service. Builders add data from the Add data source menu or by dropping files or folders
  * anywhere on the tab. `?status=` and `?freshness=` preset the filters; `?doc=` opens one.
  */
-export function KbDocumentsTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canBuild: boolean }) {
+export function KbDocumentsTab({ kb, canBuild, onCollection }: { kb: KnowledgeBaseDetail; canBuild: boolean; /** Told the one collection the list is filtered to, or none. */ onCollection?: (collection: string | undefined) => void }) {
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -85,6 +85,11 @@ export function KbDocumentsTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canB
   );
   const list = useListParams<DocumentFilters>('title', 20, undefined, SORT_COLUMNS);
   const canEdit = useCan('knowledge', 'edit') === true;
+  const chosen = list.params.filters?.collection;
+  const oneCollection = chosen?.length === 1 ? chosen[0] : undefined;
+  React.useEffect(() => {
+    onCollection?.(oneCollection);
+  }, [onCollection, oneCollection]);
   const [viewId, setViewId] = React.useState('all');
   const view = VIEWS.find((v) => v.id === viewId) ?? VIEWS[0];
   const views = canEdit ? VIEWS : VIEWS.filter((v) => v.id !== 'needs_check');
