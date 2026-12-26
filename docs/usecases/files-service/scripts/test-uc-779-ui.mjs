@@ -232,6 +232,10 @@ try {
           const open = indexedDB.open('ops-console');
           open.onerror = () => done(false);
           open.onsuccess = () => {
+            if (!open.result.objectStoreNames.contains('queries')) {
+              open.result.close();
+              return done(false);
+            }
             const all = open.result.transaction('queries').objectStore('queries').getAll();
             all.onerror = () => done(false);
             all.onsuccess = () => {
