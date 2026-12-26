@@ -1092,3 +1092,56 @@ async def test_an_approval_that_meets_a_version_written_since_it_looked_is_recor
         monkeypatch.undo()
         item = await only_item(client, src["id"])
     assert (asked, item["version"], item["title"]) == (["superseded"], "v2", "Written first"), (asked, item)
+
+
+@pytest.mark.parametrize("deleted", ["the source", "the document"])
+async def test_the_change_that_waits_on_a_deleted_document_is_closed_and_stays_readable(
+    engine: AsyncEngine, tenant: str, deleted: str
+) -> None:
+    """A change waits for a decision when its document goes, alone or with its source: nothing is left to decide, so
+    it leaves the open list and its count, and reads among the closed ones, with its texts."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
+        _, src, held, _ = await _held_rate_change(client, fake, files, tenant)
+        item = await only_item(client, src["id"])
+        path = f"/v1/sources/{src['id']}" if deleted == "the source" else f"/v1/items/{item['id']}"
+        assert (await client.delete(path)).status_code == 204
+        waiting = data(await client.get("/v1/knowledge-changes", params={"view": "open"}))
+        closed = data(await client.get("/v1/knowledge-changes", params={"view": "resolved"}))["data"]
+        one = data(await client.get(f"/v1/knowledge-changes/{held['id']}"))
+    assert (waiting["data"], waiting["viewCounts"]["open"]) == ([], 0), waiting
+    assert [(c["id"], c["status"]) for c in closed] == [(held["id"], "superseded")], closed
+    assert (one["status"], one["canDecide"], one["after"]) == ("superseded", False, held["after"]), one
+
+
+@pytest.mark.parametrize("first", ["the delete", "the approval"])
+async def test_a_change_decided_as_its_source_is_deleted_ends_in_the_state_written_first(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    """The source is deleted between an approval's checks and its write: the approval is refused as decided and the
+    change is closed. An approval written first stays approved after the delete."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    plain, gone = KnowledgeService._apply_held, list[int]()  # pyright: ignore[reportPrivateUsage]
+    async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
+        _, src, held, _ = await _held_rate_change(client, fake, files, tenant)
+
+        async def delete() -> int:
+            return (await client.delete(f"/v1/sources/{src['id']}")).status_code
+
+        async def apply_held(self: KnowledgeService, *a: Any, **k: Any) -> Any:
+            if first == "the delete":
+                gone.append(await asyncio.create_task(delete(), context=contextvars.Context()))
+            return await plain(self, *a, **k)
+
+        monkeypatch.setattr(KnowledgeService, "_apply_held", apply_held)
+        body = {"ids": [held["id"]], "decision": "approve"}
+        answer = (await client.post("/v1/knowledge-changes/decide", json=body)).status_code
+        if first == "the approval":
+            gone.append(await delete())
+        status = data(await client.get(f"/v1/knowledge-changes/{held['id']}"))["status"]
+    want = (409, "superseded") if first == "the delete" else (200, "approved")
+    assert (gone, answer, status) == ([204], *want), (gone, answer, status)
