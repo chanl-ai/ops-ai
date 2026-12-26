@@ -33,7 +33,7 @@ CHECKS = \
   store-inventory roles-matrix sbom k8s-base caddyfile \
   ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
   downgrades owner-fills migration-heads migration-parents token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
-  release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
+  release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-drafts-commits usecase-deployed \
   staging-hold-tests staging-order-tests staging-batch-tests quarantine quarantine-self-test ci-usecases-self-test usecase-stories pr-flow-self-test pr-flow-tests lane-self-test md-images md-images-self-test usecase-runner risk-lab \
   network-retries gateway-route ci-cache-settings docs-impact
 
@@ -191,6 +191,8 @@ check-paths.usecase-outputs = ^docs/usecases/.*\.(mjs|js|ts|py|sh)$$|^scripts/ch
 # scripts/usecase-lint-baseline.txt, which only shrinks. The self-test plants one fault per rule.
 check-run.usecase-lint = $(PY) scripts/check_usecases.py
 check-paths.usecase-lint = ^docs/usecases/|^scripts/(check_usecases\.py|usecase-lint-baseline\.txt)$$
+check-run.usecase-drafts-commits = $(PY) scripts/check_usecases.py --commits
+check-paths.usecase-drafts-commits = ^scripts/usecase-lint-baseline\.txt$$
 check-run.usecase-lint-self-test = $(PY) scripts/check_usecases.py --self-test
 check-paths.usecase-lint-self-test = ^scripts/check_usecases\.py$$
 # A row the Deployed column marks safe whose script would call local addresses, skip its cleanup or touch shared state.
@@ -253,7 +255,7 @@ checks: ## Every check on the one list (CHECKS), each run to the end and the fai
 # The checks that read history, as CI's maintainer-review job runs them after scripts/check_review_approval.py has set
 # OPS_STANDARDS_REVIEW: `required` fails a rise in a baseline, `approved` passes it, `deferred` prints it as not checked.
 CHECKS_HISTORY = access-exceptions-commits portable-store-commits config-literals-commits typed-boundaries-commits console-baselines-commits \
-  tests-typecheck-commits ratchet-history
+  tests-typecheck-commits ratchet-history usecase-drafts-commits
 # The review is the one given, else the one GitHub holds for this branch's pull request (`required` when it cannot be
 # read), so a rise fails here unless a maintainer approved it. `make verify` runs this too.
 checks-history: export OPS_STANDARDS_REVIEW = $(or $(REVIEW_GIVEN),$(shell $(PY) scripts/check_review_approval.py --local))
