@@ -52,7 +52,7 @@ const WHY: Partial<Record<AppStateId, string>> = {
   off: 'Not turned on for your team yet',
   needs_auth_config: 'Its sign-in has not been set up for this workspace',
   auth_config_broken: 'Its sign-in for this workspace needs fixing',
-  needs_sign_in: 'On for your team; no account signed in yet',
+  needs_sign_in: 'On for your team; its account needs signing in',
   test_failed: 'Signed in, but its last test failed',
   removed: 'No longer installed',
 };

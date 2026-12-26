@@ -18,7 +18,7 @@ test('each app has its stateâ€™s one next step for someone who manages the teamâ
   assert.deepEqual(rows.map((r) => [r.title, r.action]), [['Website', 'turn_on'], ['Help desk', 'add_auth_config'], ['Shared drive', 'sign_in'], ['Team wiki', 'choose']]);
   assert.equal(rows[0].why, 'Not turned on for your team yet');
   assert.equal(rows[1].why, 'Its sign-in has not been set up for this workspace');
-  assert.equal(rows[2].why, 'On for your team; no account signed in yet');
+  assert.equal(rows[2].why, 'On for your team; its account needs signing in');
   assert.equal(rows[3].offers, 'Pages and spaces');
 });
 
