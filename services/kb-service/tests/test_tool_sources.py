@@ -106,7 +106,10 @@ class FakeTools:
             start = int(args.get("cursor") or 0)
             page = rows[start : start + 2]
             out: dict[str, Any] = {
-                "items": [{"id": k, "title": v["title"], "updated_at": v["updated_at"]} for k, v in page]
+                "items": [
+                    {"id": k, "title": v["title"], "updated_at": v["updated_at"], **v.get("listed", {})}
+                    for k, v in page
+                ]
             }
             if start + 2 < len(rows):
                 out["next_cursor"] = str(start + 2)
@@ -616,3 +619,17 @@ async def test_a_page_whose_fetch_could_not_reach_the_app_is_fetched_by_the_next
     second = await sync(kb, src["id"])
     assert second["status"] == "success" and "ka2" in tools.got(), (second, tools.got())
     assert "Report a lost card" in await items(kb, src["id"])
+
+
+async def test_what_a_listing_named_before_it_failed_is_taken_in_by_the_next_sync(
+    kb: httpx.AsyncClient, tools: FakeTools
+) -> None:
+    """A listing refused on its second page had already moved its place there, so the next sync ended as a success
+    without the first page's articles."""
+    tools.fail[f"{LIST}:2"] = "TOOL_FAILED"
+    src = await source(kb)
+    first = await sync(kb, src["id"])
+    assert first["status"] == "failed", first
+    second = await sync(kb, src["id"])
+    held = {"Reset a card PIN", "pin-steps.txt", "Report a lost card", "Travel notices"}
+    assert (second["status"], set(await items(kb, src["id"]))) == ("success", held), listed_from(tools)

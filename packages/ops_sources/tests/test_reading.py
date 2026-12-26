@@ -77,7 +77,8 @@ async def test_every_page_is_read_with_its_place_saved_and_only_moved_files_fetc
         connection_id="con_ap", full=False, trigger="schedule", act="files-check:watch_1", counts=counts,
         clock=lambda: datetime(2026, 11, 22, tzinfo=UTC),
     )  # fmt: skip
-    assert watch.saved == ["2", None], watch.saved
+    # The first page named a file that is not fetched yet, so a run that dies now lists that page again.
+    assert watch.saved == [None, None], watch.saved
     assert [r["id"] for r in listing.changed] == ["inv-001.pdf", "inv-003.pdf"]
     assert counts == {"listed": 3, "unchanged": 1, "skipped": 0, "failed": 0}
 

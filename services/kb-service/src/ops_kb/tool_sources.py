@@ -3,7 +3,7 @@
 A "tool" source names a plugin's knowledge source: its list tool and its get tool, called through tools-service's
 gateway like any agent's call. kb-service holds no token and loads no plugin code: tools-service signs each call with
 the team's sign-in and sends it through the egress policy, and every page and fetch is in the call log. A sync lists
-the changed items page by page from the last watermark, saving the cursor after each page, fetches only those whose
+the changed items page by page from the last watermark, saving the first page not taken in yet, fetches only those whose
 marker moved, and decides unchanged or next version by the content's digest. A full listing (the first, then weekly
 or as often as the plugin declares) removes items the system no longer lists. At an app's rate limit a job's run
 waits as long as the app names and carries on from the saved page, three times at most; a refused sign-in pauses the
