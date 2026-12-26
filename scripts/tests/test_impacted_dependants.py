@@ -1,6 +1,7 @@
 """A package change selects the tests of what imports it, directly or through another package; a shared file selects
 every test; a path selection cannot place selects every test rather than none; a gate, changelog or deploy file picks
-the script tests that drive it and no service's."""
+the script tests that drive it and no service's; a service that uses a package only in its tests is not counted as
+depending on it."""
 
 from __future__ import annotations
 
@@ -8,7 +9,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from impacted_tests import pick, python_tests  # pyright: ignore[reportMissingImports]
+from impacted_tests import dependants, pick, python_tests  # pyright: ignore[reportMissingImports]
 
 
 def tree(tmp_path: Path) -> Path:
@@ -68,7 +69,7 @@ def test_a_change_the_selection_cannot_place_runs_everything_never_nothing(tmp_p
 
 def test_a_path_outside_every_package_and_service_runs_everything_never_nothing(tmp_path: Path) -> None:
     root = tree(tmp_path)
-    picked = {}
+    picked: dict[str, tuple[bool, bool]] = {}
     for path in (
         "builtin-plugins/ops_plugin_confluence/pages.py",
         "sdk/typescript/src/agents.ts",
@@ -88,7 +89,7 @@ def test_a_config_hook_gitignore_or_shell_script_change_picks_the_script_tests_n
     root = tree(tmp_path)
     (root / "scripts/tests").mkdir(parents=True)
     (root / "scripts/tests/test_tool.py").write_text("def test_tool(): pass\n")
-    picked = {}
+    picked: dict[str, tuple[bool, bool]] = {}
     for path in ("config/quarantine.json", ".gitignore", ".githooks/commit-msg", "scripts/run-thing.sh"):
         py, _, notes = pick([path], root)
         picked[path] = (set(py) == {"scripts/tests/test_tool.py"}, any(n.startswith("unsure") for n in notes))
@@ -114,11 +115,12 @@ def test_a_docs_app_file_picks_the_docs_build_and_no_python_test(tmp_path: Path)
     # apps/docs has no test files: its `build` script (links, tables, icons, then next build) is its only check. No
     # selection key names a job that is not a test file yet, so the key is pinned here as (cwd, script).
     root = tree(tmp_path)
-    picked = {}
+    picked: dict[str, tuple[list[str], list[tuple[str, str]]]] = {}
     for path in ("apps/docs/src/app/api/search/route.ts", "apps/docs/scripts/check-links.mjs"):
         py, node, _ = pick([path], root)
         picked[path] = (sorted(py), node)
-    assert picked == dict.fromkeys(picked, ([], [("apps/docs", "build")]))
+    only_the_build: tuple[list[str], list[tuple[str, str]]] = ([], [("apps/docs", "build")])
+    assert picked == dict.fromkeys(picked, only_the_build)
 
 
 def test_a_deploy_file_picks_the_script_tests_that_drive_deploy_not_every_service(tmp_path: Path) -> None:
@@ -132,3 +134,19 @@ def test_a_deploy_file_picks_the_script_tests_that_drive_deploy_not_every_servic
     )
     py, _, _ = pick(["deploy/fly/stg_deploy.sh"], root)
     assert sorted(py) == ["scripts/tests/test_stg_deploy.py"]
+
+
+def test_a_service_that_imports_a_package_only_in_its_tests_depends_on_it(tmp_path: Path) -> None:
+    files = {
+        "packages/ops_plug/src/ops_plug/__init__.py": "X = 1\n",
+        "packages/ops_plug/src/ops_plug/testing.py": "def fake() -> None: ...\n",
+        "services/k-service/src/k/x.py": "K = 1\n",
+        "services/k-service/tests/test_plugins.py": "from ops_plug.testing import fake\n",
+    }
+    for name, body in files.items():
+        f = tmp_path / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(body)
+    assert "services/k-service" in dependants("packages/ops_plug", tmp_path), "its tests import the package"
+    py, _, _ = pick(["packages/ops_plug/src/ops_plug/testing.py"], tmp_path)
+    assert "services/k-service/tests/test_plugins.py" in py

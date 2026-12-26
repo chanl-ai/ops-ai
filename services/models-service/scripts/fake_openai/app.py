@@ -483,8 +483,9 @@ def create_app(script: Script, api_key: str | None = None, azure_region: str = "
     early: dict[tuple[int, str], int] = {}
 
     def wrong_key(request: Request) -> JSONResponse | None:
-        sent = request.headers.get("authorization")
-        if api_key is None or sent is None or sent == f"Bearer {api_key}":
+        # OpenAI's key comes as a bearer token, Anthropic's as `x-api-key`; every one the request sends must be right.
+        bearer, x_api_key = request.headers.get("authorization"), request.headers.get("x-api-key")
+        if api_key is None or (bearer in (None, f"Bearer {api_key}") and x_api_key in (None, api_key)):
             return None
         error = {"message": "Incorrect API key provided.", "type": "invalid_request_error", "code": "invalid_api_key"}
         return JSONResponse({"error": error}, status_code=401)

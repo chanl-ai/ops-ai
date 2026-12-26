@@ -66,6 +66,52 @@ function guardrailSet(spec: Spec): { rules: unknown[]; blockedTopics: string[] }
 }
 const guardrailsOf = (rules: unknown[], blockedTopics: string[]) => (blockedTopics.length ? { rules, blockedTopics } : rules);
 
+type Range = { min: number; max: number; default?: number };
+type RangedLimits = { temperature?: Range; budget?: { ceilingUsd: number; defaultUsd: number } };
+
+/**
+ * An agent's limits as its draft holds them. The service answers every saved range with a default beside it: the
+ * agent's own temperature, else the range's lowest. That lowest is no temperature of the agent, so the draft leaves it
+ * out: a default in a draft is then the agent's own, or a number the person typed.
+ */
+export function draftLimits<L extends RangedLimits>(limits: L, own: unknown): L {
+  if (!limits?.temperature || typeof own === 'number') return limits;
+  return { ...limits, temperature: { min: limits.temperature.min, max: limits.temperature.max } };
+}
+
+/**
+ * Whether a draft's limits are the saved copy's. A draft range whose Default is empty keeps the agent's own
+ * temperature, which is the default the saved copy holds beside its range, so an empty Default is no change. A
+ * Default the draft does hold is compared as it is: a typed number is a change until it is saved.
+ */
+export function sameLimits(saved: RangedLimits | undefined, draft: RangedLimits | undefined, same: (x: unknown, y: unknown) => boolean): boolean {
+  const [ts, td] = [saved?.temperature, draft?.temperature];
+  if (!ts || !td || td.default !== undefined) return same(saved, draft);
+  return same({ ...saved, temperature: { min: ts.min, max: ts.max } }, draft);
+}
+
+/**
+ * The limit numbers left empty, by the id of their field. An empty number is never sent: the service would put its
+ * own in its place (the widest range, the ceiling as the default), which is not what the person saw.
+ */
+export function emptyLimitNumbers(limits: RangedLimits): Record<string, string> {
+  const out: Record<string, string> = {};
+  const need = (id: string, v: number | undefined) => {
+    if (v === undefined || Number.isNaN(v)) out[id] = 'Enter a number.';
+  };
+  if (limits.temperature) (need('lim-temp-min', limits.temperature.min), need('lim-temp-max', limits.temperature.max));
+  if (limits.budget) (need('lim-budget-default', limits.budget.defaultUsd), need('lim-budget-ceiling', limits.budget.ceilingUsd));
+  return out;
+}
+
+/**
+ * The range the "Callers may set temperature" switch starts with: 0 to 1, reaching up to the agent's own temperature
+ * when that is higher, so the range always holds the temperature the agent keeps while Default is empty.
+ */
+export function startingTemperatureRange(own: unknown): { min: number; max: number } {
+  return { min: 0, max: typeof own === 'number' && own > 1 ? own : 1 };
+}
+
 /** `spec` with each field of `fields` written at its home; `fields` uses the agent page's draft names. */
 export function specWithFields(spec: AgentSpec, fields: AgentPatch): AgentSpec {
   const out: Spec = { ...(spec as unknown as Spec) };
@@ -144,10 +190,14 @@ export function specWithFields(spec: AgentSpec, fields: AgentPatch): AgentSpec {
         conversationBudget: kept,
       }),
     );
-    // The caller's range stays with the limits; the default temperature is the agent's own model setting.
+    // The switch writes only the caller's range, so on and off again leaves the agent as it was. A default is the
+    // agent's own model setting, stored when the person typed one: a draft holds a default only when the agent has a
+    // temperature of its own or the person typed a number (`draftLimits`). Switching off never takes the agent's
+    // temperature away.
     if (l.temperature) {
       limits.temperature = { min: l.temperature.min, max: l.temperature.max };
-      settings.temperature = l.temperature.default;
+      const typed = l.temperature.default;
+      if (typeof typed === 'number' && !Number.isNaN(typed) && typed !== obj(out.modelSettings).temperature) settings.temperature = typed;
     }
     limitsChanged = true;
   }

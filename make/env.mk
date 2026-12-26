@@ -208,7 +208,7 @@ PAR_LOWERED = $(if $(filter-out $(PAR_ASKED),$(PAR_WORKERS)),$(info $(if $(PAR),
 PAR_RUN = $(if $(PAR),$(if $(filter $(notdir $(CURDIR)),$(PAR_SUITES)),,$(error PAR=: $(notdir $(CURDIR)) has not been proven safe in parallel; run it without PAR)))$(PAR_ONE)$(if $(PAR_WORKERS),$(PAR_LOWERED)--workers $(PAR_WORKERS))
 # The pytest arguments, which a suite's test recipe puts after `pytest` (not PYTEST_ADDOPTS: a test that starts pytest
 # itself would inherit them). CI's PYTEST_ADDOPTS sets only the report (ci.yml), which a nested pytest may inherit.
-PYTEST_PAR = $(if $(PAR_WORKERS),-n $(PAR_WORKERS) --dist loadfile)
+PYTEST_PAR = $(if $(PAR_WORKERS),-n $(PAR_WORKERS) --dist loadfile --max-worker-restart 0)
 TEST_DB = uv run --project $(ROOT) python $(ROOT)/scripts/test_db.py $(OPS_TEST_DATABASE_URL) --service $(notdir $(CURDIR)) $(PAR_RUN) && OPS_DATABASE_URL=$(OPS_TEST_DATABASE_URL)
 export OPS_INFRA
 # AUTH=platform (the default): agents and tools verify platform-service tokens and the console signs people in through

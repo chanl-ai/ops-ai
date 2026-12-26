@@ -38,6 +38,7 @@ from ops_storage.azure_blob import AzureBlobConfig, AzureBlobObjectStore
 from ops_storage.base import ObjectStore, UploadRejectedError
 from ops_storage.local import LocalObjectStore
 from ops_storage.s3 import S3Config, S3ObjectStore
+from ops_store import hang_watch
 from ops_store.testing import DATABASES, NO_SQL_SERVER, postgresql_only, sql_server_schema
 
 if TYPE_CHECKING:
@@ -98,6 +99,7 @@ def _query(url: str) -> dict[str, str]:
 
 def pytest_configure(config: pytest.Config) -> None:
     use_worker_database()
+    hang_watch.register(config)
     isolate_from_stack()
     config.addinivalue_line("markers", "postgresql_only(why): runs on PostgreSQL only, for the reason given")
 

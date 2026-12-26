@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "A caller temperature limit saves once and stays saved", "description": "With Callers may set temperature on and Default empty, the agent page kept saving and Publish stayed off. It now saves once.", "tag": "fix"}

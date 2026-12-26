@@ -13,9 +13,14 @@ step with ci.yml). A job with no twin (SQL Server, release proof, the maintainer
 
 `--out` writes the result as JSON (per job: status, seconds, failing test ids, log, the last lines of a red one, led by
 the message of a Node process that ran out of heap), so a caller reads that file and never the logs. `--job` takes job
-names or table labels, `--rerun` takes the red jobs of an earlier report (the others are carried over into the new
-one), `--shard I --shards N` runs every Nth planned job, and `--uc` adds `make usecase-test` runs as jobs of their own,
+names or table labels, `--rerun` takes the red jobs of an earlier report, the pick and the SQL Server job among them
+(the others are carried over into the new one; a red label no job of the plan has fails the run),
+`--shard I --shards N` runs every Nth planned job, and `--uc` adds `make usecase-test` runs as jobs of their own,
 so the branch tester, the epic driver and the release script share this one runner.
+
+A run that is not `--full` ends with `N of M test files not run`: M is every test file of the tree, N the ones no
+job of this run ran (`tests_run` reads each job: the pick, a service's suite or part, a repo part's recipe, a
+command's own pytest, node or pnpm call). A job it cannot read counts as running none.
 
 Each job gets its own test database (OPS_TEST_DATABASE_URL plus a suffix, made from the migrated template by
 scripts/test_db.py) and its own service ports (the stack's ports plus 100 per job slot), so two jobs never share rows,
@@ -42,6 +47,7 @@ from typing import Any
 import atomic_json
 import ci_steps
 import impacted_tests
+import test_shard
 
 ROOT = Path(__file__).resolve().parents[1]
 # Jobs that are not checks of the change: the plan itself, the joins (ready reads GitHub), the bot's commit of the
@@ -181,6 +187,10 @@ def build_jobs(
     return sorted(jobs, key=lambda j: (not any(h in j.label for h in HEAVY), j.skipped != ""))
 
 
+def impacted_job(base: str) -> Job:
+    return Job("impacted", "impacted tests", commands=[f"make -s test-impacted BASE={base}"])
+
+
 def apply_impacted(jobs: list[Job], changed: list[str], base: str) -> tuple[list[Job], str]:
     """Swap the whole-service and whole-package test jobs for the tests the change touches (`make test-impacted`).
 
@@ -199,7 +209,7 @@ def apply_impacted(jobs: list[Job], changed: list[str], base: str) -> tuple[list
     if not (py or node):
         return kept, "ci-local: no test is affected by this change; policy checks only" + tail
     members = sorted({impacted_tests.member_of(t) or "scripts/tests" for t in py} | {cwd for cwd, _ in node})
-    kept.append(Job("impacted", "impacted tests", commands=[f"make -s test-impacted BASE={base}"]))
+    kept.append(impacted_job(base))
     return kept, f"ci-local: impacted tests only, in {', '.join(members)}" + tail
 
 
@@ -240,6 +250,81 @@ def usecase_jobs(items: list[str]) -> list[Job]:
             )
         )
     return jobs
+
+
+def recipe(target: str) -> str:
+    """The shell text of one make target's recipe, read from the fragments, without make's own calls."""
+    for fragment in sorted((ROOT / "make").glob("*.mk")):
+        lines = fragment.read_text(encoding="utf-8").splitlines()
+        heads = [i for i, line in enumerate(lines) if line.split(" ", 1)[0] == f"{target}:"]
+        if not heads:
+            continue
+        rest = lines[heads[0] + 1 :]
+        body = "\n".join(rest[: next((i for i, line in enumerate(rest) if not line.startswith("\t")), len(rest))])
+        text = re.sub(r"\$\(call pool_job,\$@,(.*)\)$", r"\1", body, flags=re.MULTILINE).replace("$$", "$")
+        while (bare := re.sub(r"\$\([^()]*\)", "", text)) != text:
+            text = bare
+        return text
+    return ""
+
+
+def shell_tests(text: str, cwd: str = "") -> set[str]:
+    """The test files a shell text runs: pytest on a folder (its `cd`) or on named paths, `node --test` on globs, and
+    a pnpm script, read from the package.json of its `--filter` or `-C` (the root's with neither)."""
+    loop = re.compile(r"for (\w+) in ([^;]+); do (.*?); done")
+    text = loop.sub(lambda m: "; ".join(m[3].replace("$" + m[1], v) for v in m[2].split()), text)
+    every = impacted_tests.every_test()
+    ran: set[str] = set()
+    for group in re.split(r"[;()\n]", text):
+        here = cwd
+        for words in (segment.replace("'", "").replace('"', "").split() for segment in group.split("&&")):
+            if words[:1] == ["cd"] and len(words) == 2:
+                here = os.path.normpath(os.path.join(here, words[1]))
+            elif "pytest" in words:
+                given = words[len(words) - words[::-1].index("pytest") :]
+                paths = [a for a in given if not a.startswith("-") and (ROOT / here / a).exists()] or [""] * bool(here)
+                for full in (os.path.normpath(os.path.join(here, a)) for a in paths):
+                    ran |= {t for t in every if t == full or t.startswith(full + "/")}
+            elif words[:2] == ["node", "--test"]:
+                ran |= {str(f.relative_to(ROOT)) for glob in words[2:] for f in (ROOT / here).glob(glob)}
+            elif words[:1] == ["pnpm"]:
+                where = {w: words[i + 1] for i, w in enumerate(words[:-1]) if w in ("--filter", "-C")}
+                for manifest in (
+                    ROOT.glob("*/*/package.json") if "--filter" in where else [ROOT / here / "package.json"]
+                ):
+                    package = json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else {}
+                    if where.get("--filter") in (None, package.get("name")):
+                        script = package.get("scripts", {}).get(words[-1], "")
+                        ran |= shell_tests(script, str(manifest.parent.relative_to(ROOT)).removeprefix("."))
+    return ran
+
+
+def tests_run(jobs: list[Job], changed: list[str]) -> set[str]:
+    """The test files the given jobs run. An impacted job runs the pick. A planned service job runs every test file
+    of its services (`verify`) or the files of its part of a split suite (`test i/n`, as scripts/test_shard.py); a
+    repo job runs its part of the script tests, a pool's recipe or `sdk-verify`'s; any other job runs what its own
+    commands name (`shell_tests`)."""
+    ran: set[str] = set()
+    for job in jobs:
+        part = job.env.get("PART", "")
+        split = test_shard.part(part.split(" ")[-1])
+        if job.name == "impacted":
+            py, node, _ = impacted_tests.pick(changed)
+            ran |= set(py) | impacted_tests.node_files(node)
+        elif job.name == "service":
+            for service in job.env.get("SERVICE", "").split():
+                if part == "verify":
+                    ran |= {t for t in impacted_tests.every_test() if t.startswith(f"services/{service}/")}
+                elif part.startswith("test ") and split:
+                    files = test_shard.shards(ROOT / "services" / service / "tests", split[1])[split[0] - 1]
+                    ran |= {str(f.relative_to(ROOT)) for f in files}
+        elif job.name == "repo" and part.startswith("scripts ") and split:
+            ran |= {str(f.relative_to(ROOT)) for f in test_shard.shards(ROOT / "scripts/tests", split[1])[split[0] - 1]}
+        elif job.name == "repo":
+            ran |= shell_tests(recipe("sdk-verify" if part == "sdk" else part))
+        else:
+            ran |= shell_tests("\n".join(job.commands))
+    return ran
 
 
 def shard_of(jobs: list[Job], shard: int, shards: int) -> list[Job]:
@@ -410,9 +495,22 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--full", action="store_true")
     args = ap.parse_args(argv)
 
-    base = subprocess.run(
-        ["git", "merge-base", args.base, "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True
-    ).stdout.strip()
+    fork = subprocess.run(
+        ["git", "merge-base", args.base, "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False
+    )
+    try:
+        if fork.returncode:
+            raise impacted_tests.UnknownBaseError(args.base)
+        # One list of changed files, the pick's own: a moved file counts where it was and where it went.
+        changed = impacted_tests.changed_files(args.base)
+    except impacted_tests.UnknownBaseError:
+        print(
+            f"ci-local: base {args.base!r} is not in this repository or shares no history with HEAD; fetch it or "
+            "name another with --base",
+            file=sys.stderr,
+        )
+        return 2
+    base = fork.stdout.strip()
     env = {**os.environ, **({"CI_FULL": "true"} if args.full else {})}
     plan_text = subprocess.run(
         ["bash", "scripts/ci-plan.sh", base], cwd=ROOT, env=env, capture_output=True, text=True, check=True
@@ -427,17 +525,23 @@ def main(argv: list[str]) -> int:
         ucs = [label.removeprefix("usecase: ") for label in only if label.startswith("usecase: ")]
         if not only:
             print(f"ci-local: nothing failed in {args.rerun}")
-    jobs = [] if args.rerun and not only else build_jobs(workflow, listed, plan, only)
-    changed = subprocess.run(
-        ["git", "diff", "--name-only", base, "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True
-    ).stdout.split()
+    jobs = build_jobs(workflow, listed, plan, None if args.rerun else only)
     if not (args.full or args.rerun or only):
         jobs, note = apply_impacted(jobs, changed, args.base)
         print(note)
     store = mssql_job(changed)
-    if store and not args.rerun and (not only or store.name in only or store.label in only):
+    if store and (args.rerun or not only or store.name in only or store.label in only):
         jobs.append(store)
     jobs += [j for j in usecase_jobs(ucs) if not only or j.name in only or j.label in only]
+    if args.rerun:
+        # Every job a run of this change can hold, the pick among them: the red ones run again.
+        red = only or set()
+        jobs.append(impacted_job(args.base))
+        jobs = [j for j in jobs if j.label in red]
+        lost = sorted(red - {j.label for j in jobs})
+        if lost:
+            print(f"ci-local: {', '.join(lost)} failed in {args.rerun} and no job of this plan has that label")
+            return 1
     jobs = shard_of(jobs, args.shard, args.shards)
     print(f"ci-local: plan from {args.base} ({base[:9]}): full={plan['full']} services={plan['services']}")
     if args.plan:
@@ -451,6 +555,11 @@ def main(argv: list[str]) -> int:
     results = run_all(jobs, args.jobs, logdir, base)
     wall = time.monotonic() - started
     print(table(results, wall))
+    every = impacted_tests.every_test()
+    left = len(every) - len(tests_run(jobs, changed) & set(every))
+    if left and not args.full:
+        # The last word of the table: a green run has not run the test files its jobs left out.
+        print(f"ci-local: {left} of {len(every)} test files not run: not proof that the change is safe")
     if args.out:
         everything = results + [carried(e) for e in earlier if e["label"] not in {r.job.label for r in results}]
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True)
