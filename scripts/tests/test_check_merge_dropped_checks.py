@@ -1,0 +1,78 @@
+"""scripts/check_merge_dropped_checks.py warns when a merge commit loses a named use case check. By failure mode: a
+check one side added is gone from the merge and nothing says so; a check one side deleted on purpose is reported as
+lost; a check put back by a later commit is still reported. It never fails the run."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "check_merge_dropped_checks.py"
+API = "docs/usecases/area/scripts/test-uc-1-api.py"
+UI = "docs/usecases/area/scripts/test-uc-1-ui.mjs"
+
+
+def git(repo: Path, *args: str) -> str:
+    who = ["-c", "user.name=t", "-c", "user.email=t@example.test"]
+    done = subprocess.run(["git", "-C", str(repo), *who, *args], capture_output=True, text=True, check=True)
+    return done.stdout.strip()
+
+
+def commit(repo: Path, api: list[str], ui: list[str]) -> None:
+    for path, lines in ((API, [f'check("{n}", ok)' for n in api]), (UI, [f"S.check('{n}', ok);" for n in ui])):
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text("\n".join(lines) + "\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "x")
+
+
+def merged(repo: Path, ours: tuple[list[str], list[str]], theirs: tuple[list[str], list[str]]) -> str:
+    """A repo whose `base` holds checks 1 and 2 in each script, with `ours` and `theirs` committed on two sides of it
+    and HEAD left in a merge of them that is not committed yet."""
+    git(repo, "init", "-q", "-b", "main")
+    commit(repo, ["1 opens", "2 saves"], ["1 shows", "2 closes"])
+    base = git(repo, "rev-parse", "HEAD")
+    git(repo, "checkout", "-q", "-b", "side")
+    commit(repo, *theirs)
+    git(repo, "checkout", "-q", "main")
+    commit(repo, *ours)
+    merge = ["git", "-C", str(repo), "merge", "-q", "--no-commit", "--no-ff", "side"]
+    subprocess.run(merge, capture_output=True, check=False)  # a conflict is what the caller resolves
+    return base
+
+
+def said(repo: Path, base: str) -> str:
+    run = [sys.executable, str(SCRIPT), "--root", str(repo), "--base", base]
+    done = subprocess.run(run, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+def test_a_check_one_side_added_and_the_merge_lacks_is_named(tmp_path: Path) -> None:
+    base = merged(
+        tmp_path,
+        (["1 opens", "2 saves", "3 ours"], ["1 shows", "2 closes"]),
+        (["1 opens", "2 saves"], ["1 shows", "2 closes", "3 reads at 390"]),
+    )
+    commit(tmp_path, ["1 opens", "2 saves"], ["1 shows", "2 closes"])  # the resolution keeps the base's lines
+
+    out = said(tmp_path, base)
+
+    assert 'drops check "3 ours" from test-uc-1-api.py' in out, out
+    assert 'drops check "3 reads at 390" from test-uc-1-ui.mjs' in out, out
+
+
+def test_a_check_one_side_removed_is_not_reported(tmp_path: Path) -> None:
+    base = merged(tmp_path, (["1 opens", "2 saves"], ["1 shows", "2 closes"]), (["1 opens"], ["2 closes"]))
+    commit(tmp_path, ["1 opens"], ["2 closes"])
+
+    assert "drops check" not in said(tmp_path, base)
+
+
+def test_a_check_put_back_after_the_merge_is_not_reported(tmp_path: Path) -> None:
+    base = merged(tmp_path, (["1 opens", "2 saves"], ["1 shows", "2 closes"]), (["1 opens", "2 saves", "3 kept"], []))
+    commit(tmp_path, ["1 opens", "2 saves"], [])
+    commit(tmp_path, ["1 opens", "2 saves", "3 kept"], [])
+
+    assert "drops check" not in said(tmp_path, base)

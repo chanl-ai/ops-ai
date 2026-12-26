@@ -34,7 +34,7 @@ CHECKS = \
   ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
   downgrades owner-fills migration-heads migration-parents token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
   release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-deployed \
-  staging-hold-tests staging-order-tests staging-batch-tests quarantine quarantine-self-test ci-usecases-self-test usecase-stories pr-flow-self-test pr-flow-tests lane-self-test md-images md-images-self-test usecase-runner risk-lab \
+  staging-hold-tests staging-order-tests staging-batch-tests quarantine quarantine-self-test ci-usecases-self-test usecase-stories merge-dropped-checks pr-flow-self-test pr-flow-tests lane-self-test md-images md-images-self-test usecase-runner risk-lab \
   network-retries gateway-route ci-cache-settings docs-impact
 
 # Access decided outside can(), the exceptions each lane may still hold, and the trailer a new line needs.
@@ -163,6 +163,9 @@ check-paths.migration-heads = /migrations/versions/.*\.py$$|^scripts/check_migra
 # and skips every revision now placed before it. Compared with the change's own base ($BASE_SHA in CI, else origin/develop).
 check-run.migration-parents = $(PY) scripts/check_migration_parents.py
 check-paths.migration-parents = /migrations/versions/.*\.py$$|^scripts/(check_migration_parents|check_migration_heads|ci-own-base)\.(py|sh)$$
+# A merge commit that lost a named use case check one of its parents had. It warns and never fails.
+check-run.merge-dropped-checks = $(PY) scripts/check_merge_dropped_checks.py
+check-paths.merge-dropped-checks = ^docs/usecases/.*\.(py|mjs|js|ts)$$|^scripts/(check_merge_dropped_checks\.py|ci-own-base\.sh)$$
 # A use-case script that writes outside the one output root (evidenceDir / evidence_dir, or a temp dir).
 check-run.usecase-outputs = $(PY) scripts/check_usecase_outputs.py
 check-paths.usecase-outputs = ^docs/usecases/.*\.(mjs|js|ts|py|sh)$$|^scripts/check_usecase_outputs\.py$$
