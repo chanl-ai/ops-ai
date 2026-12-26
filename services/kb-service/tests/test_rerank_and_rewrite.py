@@ -2,7 +2,8 @@
 the order or the limit, passages the reranker scored 0 filling the list given to the answer model, a passage longer
 than the reranker reads dropped for a score made on its opening alone, a reranker that fails taking the search down
 with it, a rewritten question that is not the one searched or not shown, the agents' search route skipping the steps
-the Playground runs, and a rewrite mode that is not built being saved."""
+the Playground runs, an answer declined because its passage names the subject in other words, and a rewrite mode that
+is not built being saved."""
 
 from __future__ import annotations
 
@@ -420,6 +421,12 @@ def test_a_subject_named_in_other_words_than_its_passage_is_not_absent() -> None
         ("Who leads the human resources team?", "Escalations HR leads the escalation process"),
         ("Who owns the customer relationship management platform?", "Tools The CRM is owned by sales operations"),
         ("What is the fleet service\u2019s van rule?", "Fleet service The fleet services vans are inspected"),
+        # A title that is a file name writes its words between hyphens.
+        (
+            "Who owns the time to recover the Credit decision engine target for the small business lending portal?",
+            "sb-lending-service-levels.xlsx Service levels Measure | Target | Owner Time to recover the Credit "
+            "decision engine | fifteen minutes | Marcus Bell",
+        ),
     ]
     assert [(q, names_absent(q, [passage])) for q, passage in cases] == [(q, []) for q, _ in cases]
 
