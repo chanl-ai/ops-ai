@@ -1,6 +1,6 @@
 # A masking team never reads a real number from a document
 
-Status: draft for review.
+Status: current.
 
 A team that masks personal data (the `aiStepsMaskPersonalData` policy, on until the team turns it off) reads a file's
 text with every phone number, social security number and account number shown as a placeholder: in the page text, in
