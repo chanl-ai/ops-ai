@@ -18,10 +18,9 @@ from ops_identity.fastapi import DEV_TEAM
 from ops_kb.files import KnowledgeFiles
 from ops_kb.store import KnowledgeStore
 from ops_kb.store.knowledge import kb_items
-from ops_store import isolation
 from ops_store.team_scope import acting_as
 
-from .conftest import kb_client, sync_run
+from .conftest import kb_client, sync_run, written
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_cleaning import html_file, source_in
@@ -232,6 +231,11 @@ HANDBOOK = b"""<html><head><title>Carrier handbook</title></head><body>
 </body></html>"""
 
 
+async def _attached(engine: AsyncEngine, tenant: str, item_id: str, *, to: str) -> None:
+    mine = (kb_items.c.tenant_id == tenant, kb_items.c.id == item_id)
+    await written(engine, tenant, "test: make an attachment", sa.update(kb_items).where(*mine).values(parent_id=to))
+
+
 async def test_an_attachment_retired_with_its_document_frees_the_copy_left_out_for_it(
     engine: AsyncEngine, tenant: str, client: httpx.AsyncClient, searches: bool
 ) -> None:
@@ -249,10 +253,7 @@ async def test_an_attachment_retired_with_its_document_frees_the_copy_left_out_f
     handbook, attached = by_title["Carrier handbook"], by_title["Depot opening"]
     left_out = await _only_item(client, first["id"])
     assert left_out.get("duplicateOf") == attached["id"], left_out
-    with isolation.tenant_wide("test: make an attachment", tenant_id=tenant):
-        async with engine.begin() as c:
-            mine = (kb_items.c.tenant_id == tenant, kb_items.c.id == attached["id"])
-            await c.execute(sa.update(kb_items).where(*mine).values(parent_id=handbook["id"]))
+    await _attached(engine, tenant, attached["id"], to=handbook["id"])
 
     data(await client.put(f"/v1/items/{handbook['id']}/retired"))
     freed = await _only_item(client, first["id"])
@@ -276,10 +277,7 @@ async def test_an_attachment_retired_with_its_document_has_the_copy_skipped_for_
     await html_file(client, skips["id"], "depot.html", DEPOT)
     await sync_run(client, skips["id"])
     assert (await _only_item(client, skips["id"]))["status"] == "skipped"
-    with isolation.tenant_wide("test: make an attachment", tenant_id=tenant):
-        async with isolation.isolated_tx(engine) as c:
-            mine = (kb_items.c.tenant_id == tenant, kb_items.c.id == by_title["Depot opening"]["id"])
-            await c.execute(sa.update(kb_items).where(*mine).values(parent_id=by_title["Carrier handbook"]["id"]))
+    await _attached(engine, tenant, by_title["Depot opening"]["id"], to=by_title["Carrier handbook"]["id"])
 
     data(await client.put(f"/v1/items/{by_title['Carrier handbook']['id']}/retired"))
     again = await _indexed_again(client, skips["id"])

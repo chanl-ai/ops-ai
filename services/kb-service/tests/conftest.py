@@ -38,6 +38,7 @@ from ops_kb.store import knowledge
 from ops_service_kit.contract import response_checker
 from ops_service_kit.settings import Settings
 from ops_service_kit.testdb import isolate_from_stack, refusal, unanswered_endpoints, use_worker_database
+from ops_store import isolation
 from ops_store.testing import DATABASES, NO_SQL_SERVER, postgresql_only, sql_server_schema
 
 from .readings_fake import LocalReadings
@@ -145,6 +146,17 @@ async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
             for table in reversed(TENANT_TABLES):
                 await c.execute(table.delete().where(table.c.tenant_id.in_(made)))
     await engine.dispose()
+
+
+async def written(engine: AsyncEngine, tenant: str, reason: str, *updates: sa.Update) -> None:
+    """Runs updates the API cannot make, in the tenant's scope as the store's own writes run, and checks that each one
+    matched a row. SQL Server's row filter hides every row from a connection that carries no session context, so an
+    update on `engine.begin()` there matches nothing and raises nothing, so a test starts from the wrong state."""
+    with isolation.tenant_wide(reason, tenant_id=tenant):
+        async with isolation.isolated_tx(engine) as c:
+            for update in updates:
+                done = await c.execute(update)
+                assert done.rowcount > 0, f"{reason}: no row matched"
 
 
 # Each client's file store, so a test can put bytes in it the way the console uploads to Files before adding the id.

@@ -15,10 +15,9 @@ from ops_kb import usage
 from ops_kb.files import KnowledgeFiles
 from ops_kb.store import KnowledgeStore
 from ops_kb.store.knowledge import kb_items, kb_usage_since
-from ops_store import isolation
 from ops_store.team_scope import acting_as
 
-from .conftest import kb_client
+from .conftest import kb_client, written
 from .test_bases_and_sources import data
 from .test_rerank_and_rewrite import base_with_pages, query
 
@@ -34,20 +33,14 @@ async def test_unused_waits_90_days_of_counting_and_a_search_clears_it(
         await usage.settled()
         old = datetime.now(UTC) - timedelta(days=200)
 
-        async def age(*statements: sa.Update) -> None:
-            with isolation.tenant_wide("test: age the rows", tenant_id=tenant):
-                async with engine.begin() as c:
-                    for statement in statements:
-                        await c.execute(statement)
-
         async def unused() -> int:
             return len(data(await client.get(documents, params={"unused": "true"}))["data"])
 
         items = sa.update(kb_items).where(kb_items.c.tenant_id == tenant)
-        await age(items.values(created_at=old, last_used_at=None))
+        await written(engine, tenant, "test: age the documents", items.values(created_at=old, last_used_at=None))
         assert await unused() == 0, "counting started today, so nothing is unused yet"
         since = sa.update(kb_usage_since).where(kb_usage_since.c.tenant_id == tenant)
-        await age(since.values(started_at=old))
+        await written(engine, tenant, "test: age the start of counting", since.values(started_at=old))
         total = await unused()
         assert total > 0
         await query(client, kb_id, "domestic wire")
@@ -62,10 +55,9 @@ async def test_restore_brings_back_only_the_attachments_retired_with_the_documen
         kb_id = await base_with_pages(client)
         documents = f"/v1/knowledge-bases/{kb_id}/documents"
         parent, child = [d["id"] for d in data(await client.get(documents))["data"]][:2]
-        with isolation.tenant_wide("test: make an attachment", tenant_id=tenant):
-            async with engine.begin() as c:
-                mine = (kb_items.c.tenant_id == tenant, kb_items.c.id == child)
-                await c.execute(sa.update(kb_items).where(*mine).values(parent_id=parent))
+        mine = (kb_items.c.tenant_id == tenant, kb_items.c.id == child)
+        attach = sa.update(kb_items).where(*mine).values(parent_id=parent)
+        await written(engine, tenant, "test: make an attachment", attach)
 
         async def retired_after_the_parent_round_trip() -> set[str]:
             data(await client.put(f"/v1/items/{parent}/retired", json={}))
