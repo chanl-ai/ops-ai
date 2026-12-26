@@ -72,7 +72,7 @@ ahead of the demo's: asked "Is it done?", the model answers from the line about 
 | 24 | After step 5, ask in a new chat and close the connection while the reply waits | The kept reply names its one run and is not an error |
 | 25 | Ask in a new chat, restart the agents service while the reply waits, then start a worker | The cut reply keeps its call, still running and naming its run; that run ends with the summary, no second run is made, and the chat gets a reply that is not an error |
 | 26 | After step 12, ask in a new chat, kill the agents service while the reply waits, start it again and reload; then start a worker and stay on the page | The card says running and links the run made before the kill, then says success; the plan's step is done, and no second run is made |
-| 27 | After step 21, let the team show personal data in full, then ask the purchasing agent, which masks it, for the store contact, open the card and follow "Open run" | The card's result shows `[email]`; the run's own page shows the address |
+| 27 | After step 21, let the team show personal data in full, then ask the purchasing agent, which masks it, for the store contact, open the card and follow "Open run" | The card's result reads Hidden where the address was; the run's own page shows the address |
 
 ## Acceptance layers
 

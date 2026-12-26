@@ -380,7 +380,7 @@ await withUiStack(
       const inCard = await contactCard.getByTestId('chat-run-result').locator('pre').innerText({ timeout: 15_000 }).catch(() => '');
       await later.goto(new URL((await toRun.getAttribute('href', { timeout: 5_000 }).catch(() => null)) ?? '/', consoleUrl).href, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const onPage = await later.getByText(EMAIL).first().waitFor({ timeout: 60_000 }).then(() => true, () => false);
-      check("27 the card keeps to the agent's masking where the team shows real values, and the run's own page shows the value", /\[email\]/.test(inCard) && !inCard.includes(EMAIL) && onPage, { inCard, onPage });
+      check("27 the card keeps to the agent's masking where the team shows real values, and the run's own page shows the value", /"contact": "Hidden"/.test(inCard) && !inCard.includes(EMAIL) && onPage, { inCard, onPage });
 
       check('no page errors', errors.length === 0, errors);
     } finally {
