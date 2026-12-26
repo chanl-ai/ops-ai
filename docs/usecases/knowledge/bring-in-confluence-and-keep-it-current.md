@@ -4,15 +4,15 @@ Status: draft for review.
 
 In this example we will connect a Confluence site on a local stack with no Atlassian account, bring one space and its
 attachments into a knowledge base, and watch an edit, a deleted page, a revoked API token, a "slow down" answer and
-one failed fetch reach the answers. The site is a fake that starts with the stack and holds a small sample; the plugin
+one failed fetch reach the answers, then keep one page out with a rule and let it back in. The site is a fake that starts with the stack and holds a small sample; the plugin
 that reads it is the real one.
 
 | Use case | |
 |---|---|
 | Id | `uc-1312` |
 | Area | Knowledge |
-| Runs | an API script for every step, and a console script for steps 1 to 4 |
-| Run it | `make usecase-test UC=uc-1312 LAYER=api`, `make usecase-test UC=uc-1312 LAYER=ui` |
+| Runs | an API script for steps 1 to 8b, an SDK script for steps 7b to 9, and a console script for steps 1 to 4 |
+| Run it | `make usecase-test UC=uc-1312 LAYER=api`, and the same with `LAYER=sdk` or `LAYER=ui` |
 
 ## Who is in it
 
@@ -48,6 +48,10 @@ the folders Fees, Travel and Opening hours are parent pages, and the eight pages
 | 6b | Turn Confluence on again with the account's new API token, sync | The same connection tests as ok, the run ends as success and the source is healthy |
 | 7 | `make fake-apps APP=confluence DO=slow-down`, then sync | The run says it waits, then ends as success with no second request |
 | 7b | `make fake-apps APP=confluence DO=fail PAGE="Holiday closures"`, add a source on "Store operations" and sync | The other two pages are indexed and the run names "Holiday closures" as the one that failed |
+| 7c | `make fake-apps DO=reset`, so the page answers again, then sync | The run ends as success, having fetched only "Holiday closures" |
+| 8 | Put an exclude rule on the title "Holiday closures" and sync, then take the rule off and sync | The page leaves the list, then is back; the second sync reads no other page |
+| 8b | Save the same rules again and sync | No page is read and none is removed |
+| 9 | List the kinds a source can be | The website kind says how deep, how many pages and how fast a site is read when nothing is set, and the most each takes |
 
 Confluence does not report a deleted page among its changes, so the sync finds one by listing the whole space, which
 it does once a day. The script moves the source's last complete listing back a day in its own database instead of
@@ -65,5 +69,6 @@ before the edit and 30 after it, with one page fetched.
 |---|---|
 | Services the run starts | the fake apps as the stack runs them (`python -m fake_apps`), tools service with the built-in plugins, and the knowledge, files and documents services; no model is called |
 | API script | `docs/usecases/kb-service/scripts/test-uc-1312-api.py` |
+| SDK script | `docs/usecases/kb-service/scripts/test-uc-1312-sdk.py`: steps 7b to 9 with the Python SDK |
 | Console script | `docs/usecases/kb-service/scripts/test-uc-1312-ui.mjs`: steps 1 to 4 in a headless browser at 1440 and 390 wide. The team admin fills the Connect form in Apps with the address, email and API token, runs the test and the app's page says Connected; then, as a builder, Add source's picker offers and saves the one space, the Items tab lists what the sync indexed, the Playground quotes the fee in a chunk before and after the edit, and the document opened from the Documents tab links to the page in Confluence |
 | The fakes | `services/tools-service/scripts/fake_apps/`; the script changes them through their control route, as `make fake-apps` does |
