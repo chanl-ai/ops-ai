@@ -30,62 +30,81 @@ def _named(node: ast.expr) -> str:
     return node.id if isinstance(node, ast.Name) else getattr(node, "attr", "")
 
 
-def _service_mints(tree: ast.AST) -> list[tuple[int, str]]:
-    """Each use of the product's service mint under any name, and each test mint (called, or wrapped in `partial`)
-    given a life that is not TEST_TOKEN_TTL_S, as (line, what)."""
-    found: dict[int, str] = {}
-    helpers = {TEST_MINT}
+def _is_test_life(ttl: ast.expr) -> bool:
+    return _named(ttl) == "TEST_TOKEN_TTL_S"
+
+
+def _mints(tree: ast.AST, mint: str) -> list[tuple[ast.Call, list[ast.expr], dict[str | None, ast.expr]]]:
+    """Each call of `mint` under any name it is imported as, and each `partial` wrapping it, on the wall clock (no
+    `now`): the call, the mint's own positional arguments and its keywords."""
+    names = {mint}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
-            for name in node.names:
-                if name.name == PRODUCT_MINT:
-                    found.setdefault(node.lineno, PRODUCT)
-                if name.name == TEST_MINT:
-                    helpers.add(name.asname or name.name)
-        elif (isinstance(node, ast.Name) and node.id == PRODUCT_MINT) or (
-            isinstance(node, ast.Attribute) and node.attr == PRODUCT_MINT
-        ):
-            found.setdefault(node.lineno, PRODUCT)
+            names |= {name.asname or name.name for name in node.names if name.name == mint}
+    found: list[tuple[ast.Call, list[ast.expr], dict[str | None, ast.expr]]] = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
-        wrapped = _named(node.func) == "partial" and node.args and _named(node.args[0]) in helpers
-        if _named(node.func) not in helpers and not wrapped:
+        wrapped = _named(node.func) == "partial" and bool(node.args) and _named(node.args[0]) in names
+        if _named(node.func) not in names and not wrapped:
             continue
         kw = {k.arg: k.value for k in node.keywords}
-        ttl = kw.get("ttl_s")
-        if ttl is None or "now" in kw or (isinstance(ttl, ast.Name) and ttl.id == "TEST_TOKEN_TTL_S"):
+        if "now" not in kw:
+            found.append((node, node.args[1:] if wrapped else node.args, kw))
+    return found
+
+
+def _service_mints(tree: ast.AST) -> list[tuple[int, str]]:
+    """Each use of the product's service mint under any name, and each test mint given a life that is not
+    TEST_TOKEN_TTL_S, as (line, what)."""
+    found: dict[int, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            used = any(name.name == PRODUCT_MINT for name in node.names)
+        elif isinstance(node, ast.Name | ast.Attribute):
+            used = _named(node) == PRODUCT_MINT
+        else:
             continue
-        found.setdefault(node.lineno, f"ttl_s={ast.unparse(ttl)}")
+        if used:
+            found.setdefault(node.lineno, PRODUCT)
+    for node, _, kw in _mints(tree, TEST_MINT):
+        ttl = kw.get("ttl_s")
+        if ttl is not None and not _is_test_life(ttl):
+            found.setdefault(node.lineno, f"ttl_s={ast.unparse(ttl)}: {SERVICE_LIFE}")
+    return sorted(found.items())
+
+
+def _person_mints(tree: ast.AST) -> list[tuple[int, str]]:
+    """Each person's token minted outside a test function (at import, or in a helper a module may call at import)
+    whose life is a number under TEST_TOKEN_TTL_S or a name other than it, as (line, what)."""
+    inside_tests = {
+        id(n)
+        for f in ast.walk(tree)
+        if isinstance(f, ast.FunctionDef | ast.AsyncFunctionDef) and f.name.startswith("test_")
+        for n in ast.walk(f)
+    }
+    found: dict[int, str] = {}
+    for mint in sorted(MINTS):
+        for node, args, kw in _mints(tree, mint):
+            ttl = kw.get("ttl_s")
+            if ttl is None or id(node) in inside_tests or _is_test_life(ttl):
+                continue
+            if any(isinstance(a, ast.Name) and a.id in APPROVAL_KEYS for a in args):
+                continue
+            if isinstance(ttl, ast.Constant) and isinstance(ttl.value, int) and ttl.value >= TEST_TOKEN_TTL_S:
+                continue
+            found.setdefault(node.lineno, f"ttl_s={ast.unparse(ttl)}: {PERSON_LIFE}")
     return sorted(found.items())
 
 
 def offences(root: Path) -> list[str]:
-    """Each service token a test file mints short (`_service_mints`), and each other mint outside a test function (at
-    import, or in a helper a module may call at import) whose literal lifetime is shorter than TEST_TOKEN_TTL_S and that
-    does not fix the clock with `now`."""
+    """Each service token a test file mints short (`_service_mints`) and each person's token minted short outside a
+    test function (`_person_mints`), as `file:line: what: the cure`."""
     found: list[str] = []
     for path in sorted(root.rglob("*.py")):
         tree = ast.parse(path.read_text(), filename=str(path))
         where = path.relative_to(ROOT if path.is_relative_to(ROOT) else root.parent)
-        listed = dict(_service_mints(tree))
-        inside_tests = {
-            id(n)
-            for f in ast.walk(tree)
-            if isinstance(f, ast.FunctionDef | ast.AsyncFunctionDef) and f.name.startswith("test_")
-            for n in ast.walk(f)
-        }
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call) or id(node) in inside_tests or _named(node.func) not in MINTS:
-                continue
-            if any(isinstance(a, ast.Name) and a.id in APPROVAL_KEYS for a in node.args):
-                continue
-            kw = {k.arg: k.value for k in node.keywords}
-            ttl = kw.get("ttl_s")
-            if "now" in kw or not isinstance(ttl, ast.Constant) or not isinstance(ttl.value, int):
-                continue
-            if ttl.value < TEST_TOKEN_TTL_S:
-                listed.setdefault(node.lineno, f"ttl_s={ttl.value}")
+        listed = dict(_person_mints(tree)) | dict(_service_mints(tree))
         found += [f"{where}:{line}: {what}" for line, what in sorted(listed.items())]
     return found
 
