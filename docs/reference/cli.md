@@ -43,6 +43,19 @@ review like code.
 | `--json` | Machine-readable output | Text for people |
 | `--quiet` | Print only what a script needs | Off |
 
+Each option works before the verb and after it, in every area: `opsai workflows --profile staging list` and
+`opsai workflows list --profile staging` do the same. Given in both places with different values, the one after the
+verb wins. `--as ROLE` (a local stack only) follows the same rule.
+
+A list prints one short line per row, and `(none)` when it is empty. `--json` prints the whole answer as the API gave
+it, on one line, so a script reads `--json` and never the text:
+
+| Command | Text | `--json` |
+|---|---|---|
+| `opsai agents list` | Id, name, role and version of each agent | Every agent in full, with its instructions |
+| `opsai workflows types` | Id, label and group of each step type | Every step type with its parameters |
+| `opsai people me` | Your name and email, then one line per team with your role | The same, with your permissions, policies and flags |
+
 Profiles are kept in `~/.config/ops-ai/config.json`, readable only by you, and `OPS_CONFIG` names another file. An API
 key in `OPS_API_KEY` is used when there is no saved session. If a saved sign-in exists, the Python command sends its token ahead of the key, so point `OPS_CONFIG` at a file that holds `{}` when a script must act as the key.
 
