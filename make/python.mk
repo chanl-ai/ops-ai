@@ -125,7 +125,7 @@ pool-runner:
 	@$(call pool_job,$@,OPS_TEST_DATABASE_URL=$(call db_for,runner) $(MAKE) -k -C services/runner-service verify)
 pool-pyright:
 	@$(call pool_job,$@,uv run python scripts/check_tests_typecheck.py packages)
-# Both names: a test that connects reads OPS_TEST_DATABASE_URL, whose base name (ops_test) no pool job creates.
+# Both names: the hang watch's tests read OPS_TEST_DATABASE_URL, whose base database no pool job creates.
 pool-store:
 	@$(call pool_job,$@,uv run python scripts/test_db.py $(call db_for,store) && cd packages/ops_store && OPS_TEST_DATABASE_URL=$(call db_for,store) OPS_DATABASE_URL=$(call db_for,store) uv run pytest)
 pool-engine:

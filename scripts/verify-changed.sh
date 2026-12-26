@@ -69,7 +69,7 @@ job() {
 package_tests() {
   local p=$1 pdb=${db:+${db}_$(basename "$1")}
   # Chained: set -e does not apply inside a function run as an if condition.
-  { [ -z "$pdb" ] || uv run --quiet python scripts/test_db.py "$pdb"; } && cd "$p" && OPS_DATABASE_URL=$pdb uv run pytest -q
+  { [ -z "$pdb" ] || uv run --quiet python scripts/test_db.py "$pdb"; } && cd "$p" && OPS_TEST_DATABASE_URL=$pdb OPS_DATABASE_URL=$pdb uv run pytest -q
 }
 service_verify() {
   local s=$1 sdb=${db:+${db}_${1%-service}}
