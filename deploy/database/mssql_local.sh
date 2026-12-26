@@ -119,8 +119,9 @@ case "${1:-}" in
     else pw=$(docker exec "$SERVER" printenv MSSQL_SA_PASSWORD); fi
     addr=${OPS_MSSQL_ADDR:-host.docker.internal,$PORT}
     db=ops_test_mssql_$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')
-    # Tests that start their own OPA (ops_service_kit.opa_server) need docker, which the client container has not: this
-    # run starts one on the host instead and hands it over as OPS_INFRA=external, never the stack's shared OPA.
+    # Tests that start their own OPA (ops_service_kit.opa_server) need docker or an `opa` program, and the client
+    # container has neither: this run starts one on the host instead and hands it over as OPS_INFRA=external, never the
+    # stack's shared OPA.
     extra=()
     if grep -rqs "opa_server" "$ROOT/$member/tests"; then
       cid=$(docker run -d --rm -p 127.0.0.1::8181 -v "$ROOT/services/tools-service/policy:/policy:ro" \
