@@ -59,7 +59,7 @@ its answering passage is kept and that two bases asked together both return pass
 
 | Layer | Script | State |
 |---|---|---|
-| api | `kb-service/scripts/test-uc-1240-api.py` | draft: steps 1b, 2, 4 and 6 fail until search replies `noAnswer`, keeps each lane's first passage of a document and takes a source filter |
+| api | `kb-service/scripts/test-uc-1240-api.py` | draft: steps 4 and 6 fail until search keeps each lane's first passage of a document and takes a source filter |
 
 ## Non-vacuous check
 
@@ -70,7 +70,6 @@ neither value can be a constant. Step 6 pairs its two searches: the second retur
 
 | Gap | State |
 |---|---|
-| `noAnswer` on the search reply | not built; the query route and the agent already decline |
 | The first passage of each lane kept before a document's others | not built; a document's two passages by words leave out the one that answers in other words |
 | A source filter on one search | not built; `collection`, `filters` and `limit` narrow one search today |
 | Search on SQL Server | one test of the service, not this use case: search names the lanes that did not run |
