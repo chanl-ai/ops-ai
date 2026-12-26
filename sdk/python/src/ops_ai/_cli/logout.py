@@ -1,6 +1,6 @@
-"""`opsai logout`: ends a saved profile's sign-in at its own address and removes that profile's tokens. A lapsed access
-token is renewed first, so the sign-in ends on the server too. The profile keeps its address and team. No token is
-printed."""
+"""`opsai logout`: ends a saved profile's sign-in at its own address and removes that profile's tokens. The sign-in is
+renewed first, so it ends on the server even when the saved access token has lapsed. The profile keeps its address and
+team. No token is printed."""
 
 from __future__ import annotations
 
@@ -74,12 +74,13 @@ class _StillSignedIn(Exception):
 
 
 def _end(name: str, saved: dict[str, Any], token: str, held: Callable[[], bool]) -> bool:
-    """Ends the sign-in on the server, renewing a lapsed access token once. False when the server says it is already
-    over (the renewal is refused), or there is no refresh token to renew with; raises when it may still be open."""
-    if _sign_out(saved, token):
-        return True
+    """Ends the sign-in on the server: renews it once with the saved refresh token, keeps the new pair, then signs out
+    with the new access token. The saved access token is never sent first: whether it has lapsed cannot be known here,
+    and a refused sign-out would leave the sign-in open. False when the server says the sign-in is already over (the
+    renewal is refused); raises when it may still be open. A profile with no refresh token signs out with what it
+    has."""
     if not saved.get("refreshToken"):
-        return False
+        return _sign_out(saved, token)
     ops = OpsAI.from_login(name, timeout=TIMEOUT_S)
     try:
         session = ops.config.session
