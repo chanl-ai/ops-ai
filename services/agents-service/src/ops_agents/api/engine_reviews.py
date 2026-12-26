@@ -912,11 +912,12 @@ ON_TIMEOUT = {"expire": "Expires: takes the timeout path", "wait": "Stays open, 
 
 def review_deadline(payload: ReviewPayload, workspace_hours: float, now: datetime) -> Deadline:
     """The step's deadline as the row and sheet show it: its own slaHours, else the workspace's review deadline,
-    counted from when it opened. A step paused before deadlines were recorded has no openedAt and no countdown."""
+    counted from when it opened. A step paused before deadlines were recorded has no openedAt and no countdown, nor
+    has one whose hours end past the last calendar date."""
     own = payload.get("slaHours")
     # float() as before: a number or a numeric string, and it refuses anything else.
     hours = float(cast(Any, own)) if own is not None else workspace_hours
-    sla = f"{hours:g}h" + ("" if own is not None else " (workspace)")
+    sla = _hours_words(hours) + ("" if own is not None else " (workspace)")
     opened = payload.get("openedAt")
     out: Deadline = {
         "sla": sla,
@@ -925,15 +926,27 @@ def review_deadline(payload: ReviewPayload, workspace_hours: float, now: datetim
         "minutes": None,
     }
     if isinstance(opened, str) and opened:
-        due = datetime.fromisoformat(opened.replace("Z", "+00:00")) + timedelta(hours=hours)
+        try:
+            due = datetime.fromisoformat(opened.replace("Z", "+00:00")) + timedelta(hours=hours)
+        except OverflowError:
+            return out
         out["dueAt"] = due.isoformat(timespec="milliseconds").replace("+00:00", "Z")
         out["minutes"] = math.floor((due - now).total_seconds() / 60)
     return out
 
 
+# The point from which `:g` writes an exponent.
+HOURS_WRITTEN_OUT = 1_000_000
+
+
+def _hours_words(hours: float) -> str:
+    """Hours as the task's policy names them, never as an exponent."""
+    return f"{hours:g}h" if hours < HOURS_WRITTEN_OUT else f"over {HOURS_WRITTEN_OUT:,}h"
+
+
 def _limit_words(seconds: float) -> str:
     """A step's time limit as the task's policy names it: hours from one hour up, else minutes."""
-    return f"{seconds / 3600:g}h" if seconds >= 3600 else f"{seconds / 60:g}m"
+    return _hours_words(seconds / 3600) if seconds >= 3600 else f"{seconds / 60:g}m"
 
 
 def question_deadline(payload: ReviewPayload, due: str | None, now: datetime) -> Deadline:
