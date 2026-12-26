@@ -42,6 +42,7 @@ from ops_service_kit.ids import canonical_json, new_id
 from ops_service_kit.logging import get_logger
 
 from .common import (
+    FILE_TOOLS,
     GraphDeps,
     PendingApproval,
     agent_grants,
@@ -441,9 +442,10 @@ SEVERAL_FILES_MATCH = "Several files match this name. Ask for the file by its id
 
 
 def _files_withheld(out: Any, tool: str) -> bool:
-    """Whether a failure lists the files a name matched. The case is read by people who may not open the team's
-    files, so it is told neither which files nor how many: their names and ids go to the service's log."""
-    listed: Any = cast(Json, out).get("files") if isinstance(out, dict) else None
+    """Whether a file tool's failure lists the files a name matched; another tool's `files` are its own answer and
+    its sentence is kept. The case is read by people who may not open the team's files, so it is told neither which
+    files nor how many: their names and ids go to the service's log."""
+    listed: Any = cast(Json, out).get("files") if tool in FILE_TOOLS and isinstance(out, dict) else None
     entries: list[Any] = cast(list[Any], listed) if isinstance(listed, list) else []
     if not entries:
         return False
