@@ -119,10 +119,19 @@ def stopped_by_up(run: Path, env: dict[str, str]) -> list[str]:
     )
     found = [
         function(f)
-        for f in ("pidfile", "pid_env", "migrations_of", "setting_of", "settings_why", "stop_stale")
+        for f in (
+            "unit_of",
+            "pidfile",
+            "pid_env",
+            "migrations_of",
+            "setting_of",
+            "settings_why",
+            "stop_other_mode",
+            "stop_stale",
+        )
         if re.search(rf"^{f}\(\)", STACK, flags=re.M)
     ]
-    script = f"set -euo pipefail\nRUN_DIR={run}\nCHECKED=(agents files console)\n" + stubs + "".join(found)
+    script = f"set -euo pipefail\nRUN_DIR={run}\nMONO=0\nCHECKED=(agents files console)\n" + stubs + "".join(found)
     done = subprocess.run(
         ["bash", "-c", script + "stop_stale\n"],
         env={**os.environ, **env},
