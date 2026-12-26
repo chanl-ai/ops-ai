@@ -101,10 +101,15 @@ Every command reads its address and sign-in from your profile ([Install the comm
 `opsai workflows export` writes `base` in the file: the version and digest it was read at. `apply` and `save-copy` send
 it, so a change someone else saved since is never written over.
 
+YAML needs PyYAML, which [installing the command line](install-cli.md) does not add. Without it, `export` stops with
+`YAML needs PyYAML`, and `apply`, `validate`, `plan` and `save-copy` say the same of a YAML file that holds `base`. Add
+it (`uv tool install ./sdk/python --with pyyaml`, or `python -m pip install --user pyyaml`), or keep the file as JSON
+with `opsai workflows export <id> --format json`.
+
 | When | What happens |
 |---|---|
 | You apply the file | The command writes the new version and digest into `base` and changes nothing else in the file, so you can edit it and apply it again. If the file cannot be written, the version is still stored, the command exits 0, and one line says what to set `base` to |
-| You pipe the file in | It is compared the same way. There is no file to write the new `base` in, so export again before the next edit |
+| You pipe the file in (`cat workflow.yaml \| opsai workflows apply /dev/stdin`) | It is compared the same way. There is no file to write the new `base` in, so export again before the next edit |
 | You save it as a working copy | `base` also keeps `copy`, the digest of that copy, for your next `save-copy` |
 | Someone saved a newer version since | Nothing is stored and the command exits 3. Export to another file and carry your change over, or remove `base` to replace the newest version. Exporting over the file you edited loses your change |
 | Someone has unpublished changes in the console | The apply goes ahead. Their working copy is kept as outdated: it was made on an older version |
