@@ -222,6 +222,9 @@ try {
         await shoot(page, 'uc-779-knowledge-step-2', async () => kbLibs.waitFor(), wide);
 
         // The list's loading, empty and error states, by intercepting its one GET.
+        // They are what a first visit shows. The console saves a list it read (IndexedDB 'ops-console') and a reload shows
+        // that copy: a failed read then keeps the rows and says so in a toast. So each load from here starts without it.
+        await page.addInitScript(() => void indexedDB.deleteDatabase('ops-console'));
         let held;
         await page.route((u) => isList(u.href), (route) => (route.request().method() === 'GET' ? (held = route) : route.continue()));
         await page.goto(watches, { waitUntil: 'domcontentloaded', timeout: 120_000 });
