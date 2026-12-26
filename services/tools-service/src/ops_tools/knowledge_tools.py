@@ -153,7 +153,10 @@ class KnowledgeSearch:
         # Each searched base's answer settings by id, which the kernel applies to the answer written from the passages:
         # an uncited answer withheld and replaced by the base's own no-answer message.
         answers = {"answers": found["answers"]} if found.get("answers") else {}
-        out = {"passages": passages, "searched": [names[i] for i in ids], **rerank, **answers}
+        # A search lane that did not run and why (its model was down), so a trace explains a thin result.
+        skipped = cast(Json, found.get("lanes") or {}).get("skipped")
+        lanes = {"skippedLanes": skipped} if skipped else {}
+        out = {"passages": passages, "searched": [names[i] for i in ids], **lanes, **rerank, **answers}
         said = [*([missing] if unknown else []), *([NOTHING_ANSWERS] if found.get("noAnswer") is True else [])]
         note = {"note": " ".join(said)} if said else {}
         return ToolOutcome(True, {**out, **note, **({"refused": refused} if refused else {})})
