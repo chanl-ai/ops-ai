@@ -54,6 +54,7 @@ from ops_service_kit.testdb import isolate_from_stack, refusal, unanswered_endpo
 from ops_signin.dns import TxtResolver
 from ops_signin.fake_idp import FakeDns, self_signed
 from ops_signin.fake_idp import create_app as create_idp
+from ops_store import hang_watch
 from ops_store.dialect import dialect_of
 from ops_store.testing import DATABASES, NO_SQL_SERVER, postgresql_only, sql_server_schema
 
@@ -126,6 +127,7 @@ BOTH_DATABASES = frozenset(
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "postgresql_only(why): runs on PostgreSQL only, for the reason given")
     use_worker_database()
+    hang_watch.register(config)
     isolate_from_stack()
     # The app asks agents-service what a team still runs; a test that needs an answer passes its own `usage`, and the
     # rest get an address nothing answers on.

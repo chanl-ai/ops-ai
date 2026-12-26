@@ -71,7 +71,7 @@ at 1440 and 390 wide. Steps 21-26 were added after 20 and run inside the walk: 2
 | 15 | James opens `leave.md` | The Source section names the watch and `… › Policies › leave.md` |
 | 16 | Ravi opens Watched folders | The row shows with its failed file; no Watch a folder and no row menu; a direct add and Check now are 403 |
 | 17 | James opens Add source on a knowledge base and picks SharePoint | Step 2 shows the name, the sites and libraries pickers, Include and Exclude, and no preview (the SharePoint source declares none) |
-| 18 | The list's GET is held, emptied and refused | The skeleton, "No watched folders yet" with Watch a folder, and "Couldn’t load watched folders" with Try again |
+| 18 | The list's GET is refused on a later visit, then held, emptied and refused on a first visit | On the later visit the saved rows stay and "Couldn’t refresh this list" says so; on a first visit the skeleton, "No watched folders yet" with Watch a folder, and "Couldn’t load watched folders" with Try again |
 | 19 | The list's GET answers the watch as checking, then refused for its sign-in, then refused as unreachable, then partial with `fetch_failed` | Checking on the row; "refused the sign-in" with Reconnect; "could not be reached" with no Reconnect; "Partial" with "some files could not be fetched" and no green tick |
 | 20 | Every screen | No sideways scroll and no page or console errors (the refused request's own console line is not counted) |
 | 21 | James reads step 2 of Watch a folder | No developer text: no ids and no "page path" |

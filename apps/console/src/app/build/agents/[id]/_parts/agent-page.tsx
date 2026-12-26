@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import {
   type AgentDraft,
   changedSections,
+  limitErrors,
   draftOf,
   followLimits,
   followPins,
@@ -242,7 +243,8 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const briefDirty = briefEdit !== null && !sameValue(briefEdit, agent.brief ?? null);
   const purposeMissing = mode === 'brief' && briefDirty && !briefEdit!.purpose.trim();
   const errors = { name: draft.name.trim() ? undefined : 'The agent needs a name.', role: mode === 'full' && !draft.role.trim() ? 'Describe the job in one line.' : undefined };
-  const valid = !errors.name && !errors.role && !purposeMissing;
+  // A limit number left empty is a field error under its field, and nothing saves until it holds a number.
+  const valid = !errors.name && !errors.role && !purposeMissing && Object.keys(limitErrors(draft)).length === 0;
   const sections = changedSections(saved, draft);
   const dirty = sections.length > 0 || briefDirty;
   const [attach, setAttach] = React.useState<AttachFilter | null>(null);

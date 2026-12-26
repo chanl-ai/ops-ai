@@ -24,7 +24,7 @@ const STACK = [
 ] as const;
 
 const READ = [
-  'OPS_PORT_OFFSET', 'OPS_INFRA', 'OPS_DATABASE_URL', 'OPS_PG_PORT', 'OPS_USECASE_DB', 'OPS_CONSOLE_PORT',
+  'OPS_PORT_OFFSET', 'OPS_INFRA', 'OPS_DATABASE_URL', 'OPS_PG_PORT', 'OPS_USECASE_DB', 'OPS_CONSOLE_PORT', 'OPS_CONVERTER_PORT',
   ...SIDE_PORTS.map(([, name]) => name),
   ...STACK.map(([, name]) => name),
 ];
@@ -71,6 +71,14 @@ test('pgUrl on this machine uses OPS_PG_PORT and, with no database named, the ru
   assert.equal(withEnv({ OPS_PG_PORT: '5577' }, () => pgUrl('ops_one')), 'postgresql://ops:ops@localhost:5577/ops_one');
   assert.equal(withEnv({}, () => pgUrl()), 'postgresql://ops:ops@localhost:5477/ops_usecase');
   assert.equal(withEnv({ OPS_USECASE_DB: 'ops_usecase_7' }, () => pgUrl()), 'postgresql://ops:ops@localhost:5477/ops_usecase_7');
+});
+
+test('pgUrl counts an empty OPS_PG_PORT as not set: the default port plus the offset', () => {
+  assert.equal(withEnv({ OPS_PG_PORT: '', OPS_PORT_OFFSET: '100' }, () => pgUrl('ops_one')), 'postgresql://ops:ops@localhost:5577/ops_one');
+});
+
+test('stackUrl takes a named converter port over the offset', () => {
+  assert.equal(withEnv({ OPS_PORT_OFFSET: '100', OPS_CONVERTER_PORT: '9780' }, () => stackUrl('converter')), 'http://127.0.0.1:9780');
 });
 
 test('stackUrl adds the offset to each service\'s port, takes the variable first, and puts the console on localhost', () => {

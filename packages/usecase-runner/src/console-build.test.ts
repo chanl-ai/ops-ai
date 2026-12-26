@@ -97,15 +97,19 @@ interface Claim {
   release: () => void;
 }
 
+/** One run of the race. It answers `true` or `false`, or how it ended when it did neither. */
 function claimer(lock: string, at: number): Claim {
-  const child = spawn(process.execPath, ['--input-type=module', '-e', CLAIMER, lock, String(at)], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, ['--input-type=module', '-e', CLAIMER, lock, String(at)], { stdio: 'pipe' });
   const answer = new Promise<string>((done) => {
     let out = '';
+    let err = '';
+    child.stderr.on('data', (b) => (err += b));
     child.stdout.on('data', (b) => {
       out += b;
       if (out === 'true' || out === 'false') done(out);
     });
-    child.on('exit', () => done(out));
+    child.on('error', (e) => done(`did not start: ${e.message}`));
+    child.on('close', (code, signal) => done(`exit code ${code}, signal ${signal}, printed ${JSON.stringify(out)}, error output: ${err.trim() || 'none'}`));
   });
   return { answer, release: () => child.stdin.end() };
 }
@@ -122,7 +126,7 @@ test('of several live runs racing for one stale lock, exactly one takes it', { t
     const won = await Promise.all(claims.map((c) => c.answer));
     for (const c of claims) c.release();
     // A run whose fresh lock another moved aside dies writing its owner file and prints nothing.
-    assert.ok(won.every((w) => w === 'true' || w === 'false'), `trial ${i}: a run crashed: ${JSON.stringify(won)}`);
+    assert.ok(won.every((w) => w === 'true' || w === 'false'), `trial ${i}: a run did not answer:\n${won.join('\n')}`);
     assert.equal(won.filter((w) => w === 'true').length, 1, `trial ${i}: ${won.join(' ')}`);
   }
   rmSync(dir, { recursive: true, force: true });
