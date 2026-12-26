@@ -320,7 +320,8 @@ def refuse(exc: BaseException, *, refused: int | None = None) -> int:
         # A function the sandbox could not run is refused input, as a bad spec file is.
         sys.stderr.write(f"{exc}\n")
         return 2
-    sys.stderr.write(f"{exc}\n")
+    # An error raised with no text (a timeout, often) is named by its class, never printed as a blank line.
+    sys.stderr.write(f"{str(exc) or type(exc).__name__}\n")
     return 1 if isinstance(exc, ValueError) else 2
 
 
