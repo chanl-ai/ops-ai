@@ -132,25 +132,10 @@ def free_mb() -> int | None:
     return int(total) * percent // 100 // 2**20 if percent is not None and total.isdigit() else None
 
 
-def live_stacks(home: Path) -> list[str]:
-    """`default` or `offset N` for each stack folder of the main checkout's .run that holds a live pid."""
-    run = home / ".run"
-    found: list[str] = []
-    for folder in [run, *sorted(run.glob("offset-*"))]:
-        for pidfile in sorted(folder.glob("*.pid")):
-            try:
-                os.kill(int(pidfile.read_text().strip()), 0)
-            except PermissionError:
-                pass
-            except (OSError, ValueError, OverflowError):
-                continue
-            found.append("default" if folder == run else f"offset {folder.name.removeprefix('offset-')}")
-            break
-    return found
-
-
 def note(tree: Path) -> int:
-    live = live_stacks(stack_home(tree))
+    # The same reading as the refusal of a third stack: a pid file whose number another process took over is no stack.
+    stacks = running_stacks(stack_home(tree), Path(os.devnull))
+    live = ["default" if offset == "0" else f"offset {offset}" for _, offset in stacks]
     if live:
         free = free_mb()
         memory = f"{free} MB free" if free is not None else "free memory unknown"

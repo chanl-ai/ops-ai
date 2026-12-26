@@ -1126,7 +1126,7 @@ TEST_HANG_SECONDS = 300.0
 
 
 def hang_watch_env(*, worker: bool) -> tuple[float, Path, str | None]:
-    """What a test run's hang watch reads: the limit for one test in seconds (OPS_TEST_HANG_SECONDS), the folder of
+    """What a test run's hang watch reads: one test's limit in seconds (OPS_TEST_HANG_SECONDS; 0 is off), the folder of
     this run under OPS_TEST_HANG_DIR (the system's temporary folder without it), and the test database's URL. The
     first process of a run names the folder and exports it as OPS_TEST_HANG_RUN, so its pytest-xdist workers, which
     pass `worker`, write beside it; a pytest started by a test is a first process again. Here because this module is
