@@ -69,6 +69,8 @@ Each decision is tied to exactly what the reviewer saw, and it counts only once.
 - A deadline that passes marks the task overdue or sends the run down its timeout path. A timeout never approves.
 - A workflow asks a person with a **Human review** step, or an **Ask** step for a free-text answer. Another system can open
   a task through the API and read the decision back.
+- An **Ask** step shows in Human Tasks as a **Question**. Its deadline is the step's own time limit, not the workspace's
+  review hours; a step with no limit shows no deadline.
 
 - **Reads never wait.** An agent that only reads data is never paused. Until a team turns approvals on, writes run at
   once as well.
