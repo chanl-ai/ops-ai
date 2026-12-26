@@ -382,9 +382,9 @@ def pick(changed: list[str], root: Path = ROOT) -> tuple[dict[str, list[str]], l
         if f in text:
             add(f, "changed itself")
             # A test file other tests import (shared cases, helpers) breaks them with it.
-            # By any path that ends in it (`test_x`, `tests.api.test_x`) or from beside it (`.test_x`, `..test_x`).
+            # By any path that ends in it, from the root or relative (`tests.api.test_x`, `.test_x`, `..api.test_x`).
             parts = Path(f).with_suffix("").parts
-            names = [".".join(parts[i:]) for i in range(len(parts))] + [f".{parts[-1]}", f"..{parts[-1]}"]
+            names = [dots + ".".join(parts[i:]) for i in range(len(parts)) for dots in ("", ".", "..", "...")]
             for t in {t for name in names for t in importers(name, text)} - {f}:
                 add(t, f"imports {f}")
             continue

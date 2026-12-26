@@ -533,21 +533,16 @@ def main(argv: list[str]) -> int:
     if store and (args.rerun or not only or store.name in only or store.label in only):
         jobs.append(store)
     jobs += [j for j in usecase_jobs(ucs) if not only or j.name in only or j.label in only]
-    counted = jobs
     if args.rerun:
-        # Every job a run of this change can hold, the pick among them: the red ones run again, and the count is
-        # of those and the ones the report holds as passed.
-        red, passed = only or set(), {e["label"] for e in earlier if e["status"] == "passed"}
+        # Every job a run of this change can hold, the pick among them: the red ones run again.
+        red = only or set()
         jobs.append(impacted_job(args.base))
-        counted = [j for j in jobs if j.label in red | passed]
         jobs = [j for j in jobs if j.label in red]
         lost = sorted(red - {j.label for j in jobs})
         if lost:
             print(f"ci-local: {', '.join(lost)} failed in {args.rerun} and no job of this plan has that label")
             return 1
     jobs = shard_of(jobs, args.shard, args.shards)
-    if not args.rerun:
-        counted = jobs
     print(f"ci-local: plan from {args.base} ({base[:9]}): full={plan['full']} services={plan['services']}")
     if args.plan:
         for j in jobs:
@@ -561,7 +556,7 @@ def main(argv: list[str]) -> int:
     wall = time.monotonic() - started
     print(table(results, wall))
     every = impacted_tests.every_test()
-    left = len(every) - len(tests_run(counted, changed) & set(every))
+    left = len(every) - len(tests_run(jobs, changed) & set(every))
     if left and not args.full:
         # The last word of the table: a green run has not run the test files its jobs left out.
         print(f"ci-local: {left} of {len(every)} test files not run: not proof that the change is safe")
