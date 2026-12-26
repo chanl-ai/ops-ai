@@ -185,7 +185,9 @@ exec postgres -D $BOX/pg -k $BOX/pg-run -c listen_addresses=127.0.0.1 -c port=54
   PGPASSWORD=ops psql -h 127.0.0.1 -U ops -d postgres -tAc "select 1 from pg_database where datname='ops_runtime'" | grep -q 1 \
     || PGPASSWORD=ops createdb -h 127.0.0.1 -U ops ops_runtime
 fi
-define_service opa "exec opa run --server --watch --addr 0.0.0.0:8181 --log-level error $REPO/services/tools-service/policy"
+# The version line makes a changed program restart the service; define_service compares only the script.
+define_service opa "# opa $OPA_VERSION
+exec opa run --server --watch --addr 0.0.0.0:8181 --log-level error $REPO/services/tools-service/policy"
 define_service mailpit "export MP_SMTP_AUTH_ACCEPT_ANY=1 MP_SMTP_AUTH_ALLOW_INSECURE=1
 exec mailpit"
 define_service greenmail "exec java -Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled -jar $BIN/greenmail.jar"

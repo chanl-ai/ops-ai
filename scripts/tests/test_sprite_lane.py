@@ -509,7 +509,7 @@ def test_setup_checks_out_the_commit_it_is_given_not_the_branch_tip(tmp_path: Pa
     """Runs box-setup.sh's checkout step in a box clone of a local origin whose branch has moved on from the commit the
     gate passed (the generated-commit job pushes to a pull request's branch): with SHA set, the box ends up on it."""
     setup = (ROOT / "scripts" / "box-setup.sh").read_text()
-    body = setup[setup.index("# ---- the checkout") : setup.index('step "install"')]
+    body = setup[setup.index("# ---- the checkout") : setup.index('step "opa"')]
     branch = "feat/x-thing"
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     ident = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false")
