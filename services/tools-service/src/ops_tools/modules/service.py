@@ -120,7 +120,7 @@ from .policy import (
     stricter_answer,
     tool_mode,
 )
-from .review_events import ACCESS_REQUESTED, access_event, policy_changed_event
+from .review_events import ACCESS_REQUESTED, access_event, access_revoked_event, policy_changed_event
 from .reviews import ReviewOpener
 from .schemas import (
     ApprovalRequestIn,
@@ -411,6 +411,7 @@ class Rights(TypedDict):
     canEdit: bool
     canDelete: bool
     canPublish: bool
+    canRevoke: bool
 
 
 class ModuleDetail(ModuleRow):
@@ -428,6 +429,7 @@ class ModuleDetail(ModuleRow):
     runContexts: list[RunContext]
     canDelete: NotRequired[bool]
     canPublish: NotRequired[bool]
+    canRevoke: NotRequired[bool]
     # Set only on a save during a review that applied its stricter approval and refused the rest.
     notSaved: NotRequired[NotSavedView]
 
@@ -1338,6 +1340,8 @@ class ModuleService:
             "canEdit": self._may(who, m, "edit"),
             "canDelete": self._may(who, m, "delete"),
             "canPublish": self._may(who, m, "publish"),
+            # Revoking a tool approval, open or granted (`revoke_approvals`).
+            "canRevoke": self._may(who, m, "decide"),
         }
 
     def _may(self, who: Caller, m: Aggregate, action: str) -> bool:
@@ -1393,11 +1397,8 @@ class ModuleService:
         }
         if who is not None:
             rights = self._rights(who, m)
-            detail["canEdit"], detail["canDelete"], detail["canPublish"] = (
-                rights["canEdit"],
-                rights["canDelete"],
-                rights["canPublish"],
-            )
+            detail["canEdit"], detail["canDelete"] = rights["canEdit"], rights["canDelete"]
+            detail["canPublish"], detail["canRevoke"] = rights["canPublish"], rights["canRevoke"]
         return detail
 
     async def _with_answers(
@@ -2262,11 +2263,27 @@ class ModuleService:
     async def remove(self, who: Caller, module_id: str) -> None:
         _can(who, "tools", "delete", what="tools")
         m = await self._changeable(who, module_id, "delete")
-        holders = self._holders(m)
-        if holders:
+
+        def refusal(holders: list[str]) -> str:
             verb, them = ("holds an approval", "it") if len(holders) == 1 else ("hold approvals", "them")
-            raise Conflict(f"{', '.join(holders)} {verb} for this module. Revoke {them} first.")
-        await self.store.delete(who.tenant_id, module_id)
+            return f"{', '.join(holders)} {verb} for this module. Revoke {them} first."
+
+        await self._delete(who.tenant_id, m, refusal)
+
+    async def _delete(self, tenant_id: str, m: Aggregate, refusal: Callable[[list[str]], str]) -> None:
+        """Deletes the module, reporting its open requests as revoked so their tasks close. A module a workflow holds
+        an approval for stays, refused as `refusal` says it. Holders and requests are both read from the module as the
+        delete's own transaction holds it."""
+
+        def closing(held: Aggregate) -> list[ServiceEvent]:
+            if holders := self._holders(held):
+                raise Conflict(refusal(holders))
+            return [access_revoked_event(held, a) for a in held["approvals"] if _waits_on_a_task(a)]
+
+        try:
+            await self.store.delete(tenant_id, m["id"], closing=closing)
+        except StaleModuleError as e:
+            raise Conflict("Someone else changed this module while you were removing it. Reload and try again.") from e
 
     async def bulk_remove(self, who: Caller, ids: list[str]) -> BulkOutcome:
         _can(who, "tools", "delete", what="tools")
@@ -2289,12 +2306,13 @@ class ModuleService:
             except Forbidden as e:
                 out["skipped"].append({"id": module_id, "reason": e.message})
                 continue
-            holders = self._holders(m)
-            if holders:
-                reason = f"Approved for {holders[0] if len(holders) == 1 else f'{len(holders)} workflows'}"
-                out["skipped"].append({"id": module_id, "reason": reason})
+            try:
+                await self._delete(
+                    who.tenant_id, m, lambda h: f"Approved for {h[0] if len(h) == 1 else f'{len(h)} workflows'}"
+                )
+            except Conflict as e:
+                out["skipped"].append({"id": module_id, "reason": e.message})
                 continue
-            await self.store.delete(who.tenant_id, module_id)
             out["updated"].append(module_id)
         return out
 
@@ -3351,6 +3369,7 @@ class ModuleService:
         if not reason.strip():
             raise ValidationFailed("Give a reason.")
         out: BulkOutcome = {"updated": [], "skipped": []}
+        closed: list[ServiceEvent] = []
         for approval_id in ids:
             a = next((x for x in m["approvals"] if x["id"] == approval_id), None)
             if a is None:
@@ -3362,10 +3381,12 @@ class ModuleService:
                     {"id": approval_id, "reason": "Already expired" if s == "expired" else f"Already {s}"}
                 )
                 continue
+            if s == "requested" and _waits_on_a_task(a):
+                closed.append(access_revoked_event(m, a))
             a.update(status="revoked", reason=reason.strip(), decided_by=who.name, decided_at=self.clock())
             out["updated"].append(approval_id)
         if out["updated"]:
-            await self._save(m, touch=False)
+            await self._save(m, touch=False, events=closed)
         return out
 
     # ── Test console ──────────────────────────────────────────────────────
@@ -3823,6 +3844,11 @@ class ModuleService:
             m["egress_hosts"] = [*m["egress_hosts"], host]
         await self._append(who, m, fresh)
         return await self._detail(await self._save(m), who.team, who)
+
+
+def _waits_on_a_task(a: Approval) -> bool:
+    """An open request run as a workflow has a task waiting; an older one names its review (TAR-)."""
+    return a["status"] == "requested" and str(a["review_id"]).startswith(f"{ACCESS_REQUESTED}:")
 
 
 def _review_open(m: Aggregate) -> bool:

@@ -27,3 +27,19 @@ async def test_a_viewer_may_not_change_a_module_and_an_admin_may(
     assert [owned[f] for f in flags] == [True, True, True], owned
     edit = await c.patch(url, json={"description": "Changed"}, headers=viewer)
     assert edit.status_code == 403, "the flag says what the route does"
+
+
+async def test_who_decides_requests_may_revoke_them_without_editing_the_module(
+    tools: tuple[httpx.AsyncClient, dict[str, dict[str, str]]],  # noqa: F811
+    tenant: str,
+) -> None:
+    c, people = tools
+    viewer = person(tenant, "Vera Lane", {"team_platform": "viewer"})
+    reviewer = person(tenant, "Nils Holt", {"team_platform": "approver"})
+    module: dict[str, Any] = (await c.get("/v1/tool-modules", headers=people["ana"])).json()["data"]["data"][0]
+    url = f"/v1/tool-modules/{module['id']}"
+    seen = {who: (await c.get(url, headers=h)).json()["data"] for who, h in (("v", viewer), ("r", reviewer))}
+    assert [(seen[w]["canRevoke"], seen[w]["canEdit"]) for w in ("v", "r")] == [(False, False), (True, False)]
+    body = {"ids": ["apr_none"], "reason": "No longer used"}
+    codes = [(await c.post(f"{url}/approvals/revoke", json=body, headers=h)).status_code for h in (viewer, reviewer)]
+    assert codes == [403, 200], "the flag says what the route does"
