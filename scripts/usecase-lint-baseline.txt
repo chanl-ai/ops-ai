@@ -250,69 +250,69 @@ target docs/usecases/tools-service/scripts/test-uc-995-api.py: needs a service t
 check docs/usecases/agents-service/scripts/test-uc-085-ui.mjs: quarantined; its isVisible-to-waitFor change lands with the quarantine lift
 target docs/usecases/documents-service/scripts/test-uc-1320-api.py: needs its own scripted model and two teams' policies, which the runner's target does not offer yet (client and scratch); moves in its section's batch
 # Rows still marked draft although a run could take them. A row leaves when it is set current or deleted.
-draft uc-1002: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-1004: no run takes its code tabs while it is draft; set it current once every layer it lists passes
-draft uc-1006: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-1007: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-1008: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-1010: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-1012: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-1014: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-564: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-581: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-583: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-584: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-588: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-607: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-609: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-615: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-616: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-617: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-618: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-620: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-625: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-626: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-627: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-628: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-629: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-731: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-751: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-764: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-766: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-767: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-768: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-769: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-772: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-781: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-952: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-953: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-954: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-955: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-959: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-960: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-961: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-965: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-966: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-980: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-981: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-982: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-983: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-984: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-985: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-986: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-987: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-988: no run takes its code tabs while it is draft; set it current once every layer it lists passes
-draft uc-989: no run takes its code tabs while it is draft; set it current once every layer it lists passes
-draft uc-990: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-991: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-993: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-994: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-996: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-997: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-998: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-999: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-agents-1: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-agents-2: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-agents-3: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-agents-7: no run takes its script while it is draft; set it current once every layer it lists passes
-draft uc-agents-8: no run takes its script while it is draft; set it current once every layer it lists passes
+draft uc-1002: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1004: CI and the nightly leave out its code tabs while it is draft; set it current once every layer it lists passes
+draft uc-1006: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1007: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1008: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1010: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1012: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1014: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-564: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-581: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-583: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-584: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-588: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-607: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-609: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-615: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-616: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-617: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-618: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-620: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-625: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-626: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-627: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-628: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-629: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-731: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-751: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-764: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-766: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-767: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-768: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-769: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-772: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-781: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-952: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-953: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-954: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-955: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-959: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-960: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-961: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-965: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-966: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-980: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-981: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-982: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-983: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-984: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-985: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-986: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-987: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-988: CI and the nightly leave out its code tabs while it is draft; set it current once every layer it lists passes
+draft uc-989: CI and the nightly leave out its code tabs while it is draft; set it current once every layer it lists passes
+draft uc-990: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-991: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-993: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-994: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-996: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-997: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-998: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-999: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-agents-1: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-agents-2: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-agents-3: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-agents-7: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-agents-8: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
