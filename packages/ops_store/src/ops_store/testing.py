@@ -25,7 +25,6 @@ from __future__ import annotations
 import asyncio
 import importlib
 import io
-import math
 import re
 import sys
 import time
@@ -175,13 +174,16 @@ async def lock_awaited(
     this raises, naming which, and from the task's own error when it had one."""
     waiters = sa.text(_LOCK_WAITERS[engine.dialect.name])
     asked = {"table": table} if engine.dialect.name == "postgresql" else {}
+    give_up = time.monotonic() + within_s
     async with engine.connect() as c:
-        for _ in range(math.ceil(within_s / POLL_S) + 1):
+        while True:
             if (await c.execute(waiters, asked)).scalar_one():
                 return
             if by is not None and by.done():
                 error = None if by.cancelled() else by.exception()
                 raise AssertionError(f"the task ended before it waited for a lock on {table}: {error!r}") from error
+            if time.monotonic() >= give_up:
+                break
             await c.rollback()
             await asyncio.sleep(POLL_S)
     raise AssertionError(f"no session waited for a lock on {table} within {within_s:g} s")
