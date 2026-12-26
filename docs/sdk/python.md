@@ -80,7 +80,8 @@ Several programs can use one saved sign-in at once, in Python, TypeScript or `op
 file, each takes the lock file `config.json.lock` beside it, and reads the pair another program saved before it spends
 the refresh token. Where no lock file can be made, or no file can be moved over the saved one (one file mounted on its
 own), the file is written in place. A running program never changes person: after someone else signs in to its profile,
-its next renewal raises `Unauthorized` with the code `sign_in_changed`. `opsai logout` ends a profile's sign-in on the
+its next renewal raises `Unauthorized` with the code `sign_in_changed`. A profile saved by an earlier `opsai` does not say
+who signed in, so any new sign-in to it stops a running program the same way: start the program again. `opsai logout` ends a profile's sign-in on the
 server and removes its tokens. Sharing a saved sign-in was not tried on Windows.
 
 To act as a person instead of a key, `OpsAI.sign_in(email, password, team=...)` returns a client that renews its session
