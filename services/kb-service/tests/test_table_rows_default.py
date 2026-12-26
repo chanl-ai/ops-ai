@@ -1,9 +1,10 @@
 """Table rows as the default split of a file source, by failure mode: items built before they recorded their settings
 that are never rebuilt once the default gains `table_rows`, a base that saved the old default pinning new sources to it,
 the switch back to the old split, and the knowledge schedule that moves existing sources over: one that never upgrades
-a source saved with the old steps, starts a run on every pass for an item that cannot be rebuilt, starts every rebuild
-at once, or leaves a document card naming the pieces the rows replaced; two rebuilds whose writes deadlock; and one
-that cannot tell a person's choice of steps from the old default, so a rollback or a choice is undone on the next pass.
+a source saved with the old steps, starts a run on every pass for an item that cannot be rebuilt, queues every
+rebuild of a team at once, or leaves a document card naming the pieces the rows replaced; two rebuilds whose writes
+deadlock; and one that cannot tell a person's choice of steps from the old default, so a rollback or a choice is undone
+on the next pass.
 The schedule is driven as its background process runs it (`keep_syncing`), one pass at a time, over a real store."""
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ from ops_kb.store.knowledge import (
     kb_bases,
     kb_items,
     kb_jobs,
+    kb_runs,
     kb_sources,
     outbox_relay,
 )
@@ -152,7 +154,7 @@ async def fee_source(client: httpx.AsyncClient, kb_id: str, name: str = "Fee pag
 
 class OneTenantStore(KnowledgeStore):
     """The store the schedule visits one tenant of. A pass visits every tenant holding a source, and the sources other
-    tests left in the database are stale too: the cap of two rebuilds would hand them out before the test's own."""
+    tests left in the database are stale too: their rebuilds would run before the test's own."""
 
     def __init__(self, engine: AsyncEngine, tenant: str) -> None:
         super().__init__(engine)
@@ -385,39 +387,43 @@ async def test_a_source_whose_items_cannot_be_rebuilt_starts_no_run_on_the_passe
     assert no_file_runs == [] and no_file_steps == [*WITH_ROWS, "card"], (no_file_runs, no_file_steps)
 
 
-async def test_the_schedule_never_runs_more_than_two_rebuilds_at_once(
+async def test_the_schedule_queues_one_rebuild_of_a_team_at_a_time_on_two_servers(
     engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every source of every tenant is stale after a deploy, and each rebuild splits and embeds its documents: started
-    together they would hold a process's database connections and the model's calls. The rest wait for a later pass."""
+    """Every source is stale after a deploy. Queued together, a team's rebuilds would hold up the syncs it asks for
+    after them. Two servers' passes at the same moment queue one for the team, and the next follows once it ended;
+    another team's rebuild does not wait for it."""
     intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    fraud = {"X-Team-Id": "team_fraud"}
     async with kb_client(engine, tenant, files=intake) as client:
         kb_id = await base(client, "Wire fees")
-        mine = [await fee_source(client, kb_id, f"Fee pages {n}") for n in range(3)]
-        for src in mine:
-            await _as_first_built(engine, tenant, src["id"])
-        gate = asyncio.Event()
-        embed_now = KnowledgeService.embed_now
+        mine = [(await fee_source(client, kb_id, f"Fee pages {n}"))["id"] for n in range(3)]
+        made = {"name": "Fraud fees", "owner": "maya@harborpine.example"}
+        theirs = data(await client.post("/v1/knowledge-bases", json=made, headers=fraud), 201)["id"]
+        page = {"title": "Fees", "text": "## Fees\n\n| Item | Fee |\n| --- | --- |\n| Wire | 30 |\n| Card | 5 |"}
+        added = await client.post(f"/v1/knowledge-bases/{theirs}/pages", json=page, headers=fraud)
+        assert added.is_success, added.text
+        [other] = [s["id"] for s in data(await client.get("/v1/sources", headers=fraud))["data"]]
+    for source_id in (*mine, other):
+        await _as_first_built(engine, tenant, source_id)
 
-        async def held_embed(self: KnowledgeService, tenant_id: str) -> int:
-            if tenant_id == tenant:
-                await gate.wait()
-            return await embed_now(self, tenant_id)
+    async def rebuilds() -> list[str]:
+        r = kb_runs
+        q = sa.select(r.c.source_id).where(r.c.tenant_id == tenant, r.c.trigger == "settings").order_by(r.c.started_at)
+        with isolation.tenant_wide("test: the rebuilds queued", tenant_id=tenant):
+            async with isolation.isolated_tx(engine) as c:
+                return [str(i) for i in (await c.execute(q)).scalars()]
 
-        monkeypatch.setattr(KnowledgeService, "embed_now", held_embed)
-        service = beat_service(engine, tenant, intake)
-        await one_pass(service, monkeypatch)
-        async with background.supervisor():
-            worker = job_worker(service)
-            claimed = [await worker.pump(), await worker.pump()]
-            stale = [s["id"] for s in mine if data(await client.get(f"/v1/sources/{s['id']}"))["reindexNeeded"]]
-            gate.set()
-            await worker.drain()
-        await settled(service)
-        left = [s["id"] for s in mine if data(await client.get(f"/v1/sources/{s['id']}"))["reindexNeeded"]]
-        runs = {i: data(await client.get(f"/v1/sources/{i}/runs"))["data"] for i in left}
-    assert claimed == [2, 0] and len(stale) >= 1, (claimed, stale)
-    assert left == [], f"the rebuilds that waited were started by a later pass; runs of those left: {runs}"
+    servers = [beat_service(engine, tenant, intake) for _ in range(2)]
+    seen: list[tuple[int, int]] = []
+    for _ in range(3):
+        await asyncio.gather(*(schedule.rebuild_stale(s) for s in servers))
+        ran = await rebuilds()
+        seen.append((sum(i in mine for i in ran), ran.count(other)))
+        await settled(servers[0])
+    async with kb_client(engine, tenant, files=intake) as client:
+        left = [i for i in mine if data(await client.get(f"/v1/sources/{i}"))["reindexNeeded"]]
+    assert (seen, left) == ([(1, 1), (2, 1), (3, 1)], []), (seen, left)
 
 
 async def test_a_card_kept_for_the_same_text_points_its_claims_at_the_rows_that_replaced_the_table(
