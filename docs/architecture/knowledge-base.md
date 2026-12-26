@@ -101,7 +101,7 @@ other four in its `settings` column (kb_0024); null reads as the defaults.
 
 | Section | Holds | Default | Who reads it |
 |---|---|---|---|
-| `retrieval` | Mode, weight, rerank, rewrite and its instruction and model, passages returned, keyword and meaning floors; the scope (`scopeCollections`, `scopeSourceIds`), `tagsInclude`, `tagsExclude`, `includeUntagged`, metadata `filters` | Hybrid, 0.6, 8 passages, floors 0.5 and 0.38, no scope | The search: both lanes keep each base's passages within its scope (`store/fulltext.py` `scope_sql`) |
+| `retrieval` | Mode, weight, rerank, rewrite and its instruction and model, passages returned and passages per document, keyword and meaning floors, the higher floors at which a passage answers, the lowest rank score; the scope (`scopeCollections`, `scopeSourceIds`), `tagsInclude`, `tagsExclude`, `includeUntagged`, metadata `filters` | Hybrid, 0.6, 8 passages, 3 per document, floors 0.5 and 0.38, answer floors 0.65 and 0.45, lowest rank score 1, no scope | The search: both lanes keep each base's passages within its scope (`store/fulltext.py` `scope_sql`) |
 | `answer` | `shape` (`answer_with_citations` or `chunks`), `withholdUncited`, `declineOtherSubjects`, `noAnswerMessage` | An answer with citations, withheld when uncited; a question naming a subject no cited passage mentions declined (`declineOtherSubjects`, `query_steps.py` `names_absent`; it reads English nouns, so a base in another language turns it off) | The query route: with `answer_with_citations` a chat model (the base's `queryModel`, else the environment's `kb_query_alias`) writes the answer from the passages, held to the kernel's rule (`BaseAnswer.withheld`); when no model can, the passages come back as `chunks` with `answerSkipped` (`no_query_model`, `timeout`, `model_unavailable: <code>`, where `provider_unreachable` reads as an unreachable provider and `provider_timeout`, `models_timeout` and `timeout` as a slow one, `unreadable_answer`). The agents kernel, from `answers` in each search answer |
 | `sync` | `changes` (`apply` or `review`), `removedAtSource` (`remove` or `keep`), `staleAfterDays`, `notifyOnFailure` | Apply, remove, 365 days, notify | Syncs of every source the base reads; served as `automation` (`act` or `suggest`). `staleAfterDays` is served, not yet read by freshness, so Settings does not show it |
 | `access` | `mcp.enabled`, `mcp.toolName` | Off, `search_<slug>` | Nothing yet; the MCP search tool is not built, so Settings does not show either field |
@@ -260,14 +260,15 @@ caller's `limit` only caps it (`service.py:2850-2866`).
 | Meaning lane | The question embedded with the environment's model, compared by cosine similarity in pgvector with an iterative HNSW scan | Floor 0.38 (0.45 precise, 0.30 raw) | Yes |
 | Fusion | Reciprocal rank, k = 60, weighted toward meaning; a lane that returned nothing is not fused | Weight 0.6 | Yes |
 | Units to passages | A matching child, question or FAQ unit returns its passage once, naming the unit that matched | Always | Yes |
-| Limit | Passages per answer; at most 2 from one item | 8 | Yes |
+| Limit | Passages per answer, and passages of one document (`chunksPerDocument`, 1 to 5) | 8 and 3 | Yes |
 | Lanes reported | Lanes asked, run and skipped with the reason (`no_embedding_model`, `no_vector_store`, `no_vectors`, `no_candidates`, `embedding_unavailable`, `no_full_text`); `/health` counts units not embedded | Always | Yes |
 | Rewrite | A model rewrites the question with the base's instruction; before and after returned | Off | Yes, with an instruction; templates with variables not built |
 | Rerank | A model scores the top 20 fused passages from 0 to 10, on the query route only (the search route's callers wait 5 s and scoring took 3 to 4 s); past 6 s the fused order stands | On | Yes |
 | Filters | Collection, source, tags in and out, untagged, metadata conditions (`is`, `is_not`, `one_of`, `before`, `after`, `exists`, compared as text, by code point; an empty `one_of` matches nothing), in both lanes, per base; a request may add one collection; later from conversation variables | None | Yes |
 | Freshness and trust | A verified item raised a little; an item from a source failing 7 days or more lowered a little; nothing excluded | On | No |
 
-Several bases in one search use every lane any asks for, the lowest thresholds, the mean weight and the largest limit.
+Several bases in one search each keep their own lanes, floors, weight and limits; the call returns at most its `limit`,
+else the largest base's.
 Rerank and rewrite run through models-service on the base's `queryModel` alias or the environment's `kb_query_alias`
 (`bank-standard`); a step whose model cannot answer leaves the search as it would have been and says why, so a search
 never fails because a model did.
