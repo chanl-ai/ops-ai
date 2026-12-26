@@ -1,10 +1,13 @@
 """Who may write knowledge, by failure mode: a viewer or reviewer creating a knowledge base or a source, a
 viewer named as a knowledge base's or source's owner changing it, and a builder of the team refused knowledge someone
-else owns (knowledge is shared by the team). Builders and admins of the owning team write;
+else owns (knowledge is shared by the team); and a refusal whose sentence says the
+verb twice. Builders and admins of the owning team write;
 reviewers decide reviews and viewers read (roles-and-permissions.md), whatever the owner field names. Tokens are
 minted and verified as platform-service's are, so the role comes from the token's roles map."""
 
 from __future__ import annotations
+
+from typing import Any
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -66,3 +69,36 @@ async def test_a_builder_of_the_team_changes_knowledge_someone_else_owns(engine:
         data(await james.post(f"/v1/knowledge-bases/{kb['id']}/sources", json={"sourceIds": [src["id"]]}))
         data(await james.post("/v1/sources", json={**SOURCE, "name": "Linked", "kbIds": [kb["id"]]}), 201)
         assert (await james.delete(f"/v1/sources/{src['id']}")).status_code == 204
+
+
+async def test_a_refused_change_says_in_plain_words_what_the_role_may_not_do(engine: AsyncEngine, tenant: str) -> None:
+    """Each kind of change a viewer is refused, with the whole sentence: the check adds the verb itself, so a caller
+    that gives it one more reads "cannot delete to delete Holiday hours"."""
+    async with _signed_in(engine, tenant, "james@harborpine.example", TEAM, {TEAM: "builder"}) as james:
+        kb = data(await james.post("/v1/knowledge-bases", json={"name": "Travel", "owner": RAVI}), 201)["id"]
+        page = {"title": "Holiday hours", "text": "# Holiday hours\n\nBranches close at 13:00."}
+        item = data(await james.post(f"/v1/knowledge-bases/{kb}/pages", json=page), 201)["id"]
+        src = data(await james.post("/v1/sources", json={**SOURCE, "type": "push"}), 201)["id"]
+    app = {"plugin": "opsai.web", "source": "site"}
+    site: dict[str, Any] = {"config": {"plugin": "opsai.web", "source": "site", "values": {}}}
+    bulk = {"ids": [item], "action": "retire"}
+    asked: dict[str, tuple[str, str, Any]] = {
+        "create a knowledge base": ("POST", "/v1/knowledge-bases", {"name": "Fees", "owner": RAVI}),
+        "edit Travel": ("PATCH", f"/v1/knowledge-bases/{kb}", {"name": "Trips"}),
+        "delete Travel": ("DELETE", f"/v1/knowledge-bases/{kb}", None),
+        "create a source": ("POST", "/v1/sources", SOURCE),
+        "create a source, so it cannot preview one": ("POST", "/v1/sources/preview", site),
+        "create a source, so it cannot pick what one takes in": ("POST", "/v1/sources/scopes", app),
+        "edit Branch PDFs": ("PATCH", f"/v1/sources/{src}", {"name": "Branch files"}),
+        "delete Branch PDFs": ("DELETE", f"/v1/sources/{src}", None),
+        "edit holiday_hours.md": ("POST", f"/v1/items/{item}/verify", {"verified": True}),
+        "edit these documents": ("POST", "/v1/items/bulk", bulk),
+        "edit these questions": ("GET", f"/v1/knowledge-bases/{kb}/unanswered", None),
+        "delete holiday_hours.md": ("DELETE", f"/v1/items/{item}", None),
+    }
+    said: dict[str, str] = {}
+    async with _signed_in(engine, tenant, RAVI, TEAM, {TEAM: "viewer"}) as ravi:
+        for refused, (method, path, body) in asked.items():
+            r = await ravi.request(method, path, json=body)
+            said[refused] = f"{r.status_code} {r.json()['error']['message']}"
+    assert said == {a: f"403 Your role cannot {a}; a Builder or Admin can." for a in asked}, said

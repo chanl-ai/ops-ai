@@ -409,14 +409,15 @@ class Who:
     credentials: dict[str, str] = field(default_factory=dict[str, str])
 
     def require_builder(
-        self, team_id: str | None, action: str, step: str = "edit", protection: str | None = None
+        self, team_id: str | None, what: str, step: str = "edit", protection: str | None = None
     ) -> None:
         """`can(knowledge, step)` in the team that owns the record, or the team the request acts in for a create or
-        a record no team owns: 403 `role_required` naming the area and action otherwise. Knowledge is shared by its
+        a record no team owns: 403 `role_required` naming the action and `what` otherwise. `what` is the thing alone:
+        the check says the step before it ("Your role cannot delete Holiday hours"). Knowledge is shared by its
         team, so the grid gives every builder and admin of the team `knowledge.edit` on all of it."""
         if self.caller is None:
             return
-        can(self.caller, "knowledge", step, team=team_id or self.team_id, what=f"to {action}", protection=protection)
+        can(self.caller, "knowledge", step, team=team_id or self.team_id, what=what, protection=protection)
 
     def reads(self, team_id: str | None) -> bool:
         """Whether a person may read the team's knowledge (knowledge.view, what search asks). A service and the seed
@@ -1240,7 +1241,7 @@ class KnowledgeService:
         }
 
     async def create_base(self, who: Who, i: BaseInput) -> BaseView:
-        who.require_builder(who.team_id, "create a knowledge base", "create")
+        who.require_builder(who.team_id, "a knowledge base", "create")
         if who.team_id is None:
             raise ValidationFailed("A knowledge base is made in one team; this call names none.", code="team_required")
         name = str(i.get("name") or "").strip()
@@ -1310,9 +1311,7 @@ class KnowledgeService:
         Knowledge is shared by the team; `owner` names who answers for the content, not
         who may change it. Viewers and reviewers get 403; the decision is `can()`'s. A system record is
         changed by the provisioning service only."""
-        who.require_builder(
-            team_id, f"{'delete' if step == 'delete' else 'change'} {what}", step, protection=protection
-        )
+        who.require_builder(team_id, what, step, protection=protection)
 
     def _rights(self, who: Who, team_id: str | None, what: str, protection: str | None) -> Rights:
         """`canEdit`, `canDelete` and `canPublish` for a detail response, from the check the write routes run,
@@ -1533,7 +1532,7 @@ class KnowledgeService:
         }
 
     async def create_source(self, who: Who, i: SourceInput) -> CreatedSourceView:
-        who.require_builder(who.team_id, "create a source", "create")
+        who.require_builder(who.team_id, "a source", "create")
         kind = str(i.get("type") or "")
         if kind not in SOURCE_TYPES_IN_PHASE:
             raise ValidationFailed(
@@ -1687,7 +1686,7 @@ class KnowledgeService:
     async def preview_source(self, who: Who, i: PreviewIn) -> SourcePreview:
         """A plugin source's preview before it is made: its settings checked as a create checks them, then the
         plugin's preview tool asked what they would take in."""
-        who.require_builder(who.team_id, "preview a source", "create")
+        who.require_builder(who.team_id, "a source, so it cannot preview one", "create")
         cfg = await source_config(self.tools, who, i.config)
         tool = cfg.get("previewTool")
         if not tool or self.tools is None:
@@ -1710,7 +1709,7 @@ class KnowledgeService:
     async def source_scopes(self, who: Who, i: ScopesIn) -> ScopesPage:
         """A plugin source's pickers: its scopes tool asked, as the team's connection, for what matches `query` (or
         what `parent` holds). Refused for a kind of source that has no pickers."""
-        who.require_builder(who.team_id, "pick what a source takes in", "create")
+        who.require_builder(who.team_id, "a source, so it cannot pick what one takes in", "create")
         found = await declared_source(self.tools, who, i.plugin, i.source)
         if self.tools is None:
             raise ValidationFailed(f"{found.title} has nothing to pick.", code="scopes_unavailable")
