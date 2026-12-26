@@ -95,6 +95,20 @@ def test_the_database_port_follows_the_offset_unless_the_infrastructure_is_share
     assert harness.pg_url("ops_one", "postgresql") == "postgresql://ops:ops@localhost:6477/ops_one"
 
 
+def test_an_empty_database_port_falls_back_to_the_default_plus_the_offset(bare_env: pytest.MonkeyPatch) -> None:
+    """A variable exported with no value names no port."""
+    bare_env.setenv("OPS_PG_PORT", "")
+    bare_env.setenv("OPS_PORT_OFFSET", "100")
+    assert harness.pg_url("ops_one", "postgresql") == "postgresql://ops:ops@localhost:5577/ops_one"
+
+
+def test_a_named_converter_port_is_taken_over_the_offset(bare_env: pytest.MonkeyPatch) -> None:
+    bare_env.delenv("OPS_DOCUMENTS_CONVERTER_URL", raising=False)
+    bare_env.setenv("OPS_PORT_OFFSET", "100")
+    bare_env.setenv("OPS_CONVERTER_PORT", "9780")
+    assert harness.converter_url() == "http://127.0.0.1:9780"
+
+
 @pytest.mark.parametrize(("name", "var", "base"), SIDE_PORTS)
 def test_side_port_moves_by_a_tenth_of_the_offset(bare_env: pytest.MonkeyPatch, name: str, var: str, base: int) -> None:
     assert harness.side_port(name) == base

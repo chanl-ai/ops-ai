@@ -183,36 +183,6 @@
       "card": "Quarantined use cases whose api script crashes or errors pass or are deleted with a reason"
     },
     {
-      "id": "uc-792:ui",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap; see its card",
-      "issue": 802,
-      "added": "2026-12-03",
-      "card": "Quarantined ui use cases whose assertions may be stale against the decided rules are checked against the rules, then the script or the product is fixed",
-      "keep_when_touched": true
-    },
-    {
-      "id": "uc-957:ui",
-      "owner": "ops-builder",
-      "expires": "2027-01-05",
-      "reason": "needs the converter worker, which CI does not start; passes locally with make converter-up; still red 2026-12-23, extended to the 30-day cap; see its card",
-      "issue": 768,
-      "added": "2026-12-06",
-      "card": "The nightly gives quarantined use cases what they need or they are deleted with a reason",
-      "keep_when_touched": true
-    },
-    {
-      "id": "uc-957:api",
-      "owner": "ops-builder",
-      "expires": "2027-01-05",
-      "reason": "needs the converter worker, which CI does not start; passes locally with make converter-up; still red 2026-12-23, extended to the 30-day cap; see its card",
-      "issue": 768,
-      "added": "2026-12-06",
-      "card": "The nightly gives quarantined use cases what they need or they are deleted with a reason",
-      "keep_when_touched": true
-    },
-    {
       "id": "uc-084:ui",
       "owner": "release-mgr",
       "expires": "2027-01-14",
