@@ -225,10 +225,59 @@ def _wraps(above: _Segment, line: _Segment) -> bool:
     return round(line.size, 1) == round(above.size, 1) and next_line and not _NUMBERED.match(line.text)
 
 
+#: The thickest a drawn line between two rows is, and the shortest piece of one, in points.
+RULE_THICK = 2.0
+RULE_SHORT = 20.0
+
+
+def _ruled(page: Any, taken: list[Rect]) -> list[Any]:
+    """Tables drawn with lines between the rows and none between the columns, which pdfplumber's line search does not
+    find. A web page printed to PDF draws each row's line in one piece per column, so the pieces' ends are the column
+    edges: three or more such lines with the same ends are a table of two or more rows."""
+    pieces: dict[float, set[tuple[float, float]]] = {}
+    marks = [*cast(list[dict[str, Any]], page.rects), *cast(list[dict[str, Any]], page.lines)]
+    for mark in marks:
+        x0, x1, top, bottom = (float(mark[k]) for k in ("x0", "x1", "top", "bottom"))
+        if bottom - top <= RULE_THICK and x1 - x0 >= RULE_SHORT:
+            pieces.setdefault(round(top), set()).add((round(x0), round(x1)))
+    by_edges: dict[tuple[float, ...], list[float]] = {}
+    for top, parts in pieces.items():
+        ordered = sorted(parts)
+        joined = all(a[1] == b[0] for a, b in pairwise(ordered))
+        if len(ordered) >= 2 and joined:
+            by_edges.setdefault((ordered[0][0], *(p[1] for p in ordered)), []).append(top)
+    out: list[Any] = []
+    for edges, tops in by_edges.items():
+        if len(tops) < 3:
+            continue
+        tops.sort()
+        # A line of text that crosses the last rule stands below the table, not in its last row.
+        crossing = [
+            float(w["top"])
+            for w in cast(list[dict[str, Any]], page.extract_words())
+            if float(w["top"]) < tops[-1] < float(w["bottom"]) and edges[0] - 1 <= float(w["x0"]) < edges[-1]
+        ]
+        rows = [*tops[:-1], min([tops[-1], *crossing])]
+        box = (edges[0], rows[0], edges[-1], rows[-1])
+        if any(box[0] < t[2] and t[0] < box[2] and box[1] < t[3] and t[1] < box[3] for t in taken):
+            continue
+        settings = {
+            "vertical_strategy": "explicit",
+            "horizontal_strategy": "explicit",
+            "explicit_vertical_lines": list(edges),
+            "explicit_horizontal_lines": rows,
+        }
+        out.extend(cast(list[Any], page.find_tables(settings)))
+    return out
+
+
 def _tables(page: Any, number: int) -> list[_Table]:
     width, height = float(page.width), float(page.height)
     out: list[_Table] = []
-    for t_index, found in enumerate(page.find_tables()):
+    drawn = cast(list[Any], page.find_tables())
+    for t_index, found in enumerate(
+        [*drawn, *_ruled(page, [cast(Rect, tuple(float(v) for v in t.bbox)) for t in drawn])]
+    ):
         texts = cast(list[list[str | None]], found.extract())
         cells: list[Cell] = []
         header_row: int | None = None

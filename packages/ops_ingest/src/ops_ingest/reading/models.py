@@ -23,8 +23,8 @@ READER_VERSION = "reading-7"
 #: scan, whose reading did not change and costs money, keeps the reading it has.
 CHANGED_IN: dict[str, frozenset[str]] = {
     "reading-8": frozenset({"text/html", "application/xhtml+xml", "text/markdown", "text/plain"}),
-    # Letters drawn twice on a PDF page are read once.
-    "reading-9": frozenset({"application/pdf"}),
+    # Letters drawn twice on a PDF page are read once, and a table with lines between its rows only is read as a table.
+    "reading-10": frozenset({"application/pdf"}),
 }
 
 
