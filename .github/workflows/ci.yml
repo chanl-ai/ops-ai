@@ -431,9 +431,10 @@ jobs:
     # A full plan's checks outside the services: the rest of python-verify (its other suites and repo-wide checks),
     # sdk-verify and changelog-verify; with the service, console and docs jobs, everything `make verify` runs. One job
     # per entry of the plan's repo_jobs (a suite, the check list, the script tests, the SDK checks) side by side: in one
-    # job they took 31 minutes. Not on a pull request: the merge queue and develop pushes run it (heavy).
+    # job they took 31 minutes. A full plan's entries do not run on a pull request: the merge queue and develop pushes
+    # run them (heavy). A narrow plan's one entry, sdk, runs on both.
     needs: plan
-    if: needs.plan.outputs.full == 'true' && needs.plan.outputs.heavy == 'true'
+    if: needs.plan.outputs.repo_jobs != '[]' && (needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -569,6 +570,8 @@ jobs:
           failed=0
           (cd "services/$SERVICE" && OPS_DATABASE_URL=$OPS_TEST_DATABASE_URL uv run pytest -vv -rs -p no:cacheprovider "${picked[@]}") > "$log" 2>&1 || failed=1
           grep -E " (FAILED|ERROR)|^(FAILED|ERROR|SKIPPED)|^E  " "$log" | head -60 || true
+          # A run its hang watch ended (ops_store.hang_watch): the test each worker was in and what the database waited for.
+          grep -E "^(hang|database|machine): |^pid [0-9]+ \|" "$log" | head -320 || true
           pg=$(grep " PASSED" "$log" | grep -c "postgresql" || true)
           ms=$(grep " PASSED" "$log" | grep -c "mssql" || true)
           result=$(tail -1 "$log")
