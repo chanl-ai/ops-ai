@@ -1,9 +1,10 @@
 // uc-959 a test chat streams typed events and a turn can be stopped, ui layer:
-// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9 and 11. Headless Chromium against the console
+// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9, 11 and 12. Headless Chromium against the console
 // with platform sign-in, on the scripted model. Maya's chat draws the turn's plan with its steps' states, a helper the
 // agent asked with a link to that helper's own steps, and a divider where the conversation was handed to another agent.
 // Stop on a running turn calls the run's cancel route once, however often it is pressed, and the reply ends stopped
-// with no tool step after it. A reply with nothing to say for two minutes goes on while the server's keep-alives arrive.
+// with no tool step after it. A reply with nothing to say for two minutes goes on while the server's keep-alives arrive,
+// and a stopped one the server is slow to end does not keep the page waiting.
 import { approvePublishRequest, asRole, check, chromium, consoleSignIn, evidenceDir, finish, replyDone, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -128,11 +129,13 @@ await withUiStack(
         toolCalls: stored?.toolCalls?.length ?? 0,
       });
       // 11 Two minutes with no word of the reply, while the server's keep-alives go on arriving, in a window whose clock
-      // the script moves on: 70 seconds, a wait for a keep-alive, 70 seconds more.
+      // the script moves on: three jumps of 70 seconds, with a wait for a keep-alive between them. A token lasts 15
+      // minutes, so Maya's is renewed first.
+      Object.assign(M, await as(MAYA));
       const quietPage = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);
       await quietPage.clock.install();
       const quiet = await thread('ag_fraud');
-      const QUESTION = 'What can you help me with? (hold 45 seconds)';
+      const QUESTION = 'What can you help me with? (hold 75 seconds)';
       let posts = 0;
       quietPage.on('request', (r) => (posts += r.method() === 'POST' && MESSAGES.test(r.url()) ? 1 : 0));
       await quietPage.goto(`${consoleUrl}/chat/${quiet}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -147,17 +150,30 @@ await withUiStack(
       await quietPage.waitForTimeout(2_000);
       await quietPage.clock.fastForward(70_000);
       // The service sends a keep-alive every 15 seconds.
-      await quietPage.waitForTimeout(17_000);
-      await quietPage.clock.fastForward(70_000);
+      for (let jump = 0; jump < 2; jump += 1) {
+        await quietPage.waitForTimeout(17_000);
+        await quietPage.clock.fastForward(70_000);
+      }
       await quietPage.waitForTimeout(2_000);
       const goesOn = await quietStop.isVisible();
       const offered = await quietPage.getByText(/No reply after/).count();
       await quietPage.screenshot({ path: join(SHOTS, 'quiet.png') });
       let reply;
-      for (const end = Date.now() + 90_000; Date.now() < end && !(reply?.role === 'assistant' && reply.content); await quietPage.waitForTimeout(500)) reply = await last(quiet);
+      for (const end = Date.now() + 120_000; Date.now() < end && !(reply?.role === 'assistant' && reply.content); await quietPage.waitForTimeout(500)) reply = await last(quiet);
       const shown = !!reply?.content && (await seen(quietPage.getByRole('log').getByText(reply.content, { exact: true }), 30_000));
       check('11 a reply that says nothing for two minutes while the server keeps its connection alive goes on, and arrives, with nothing offered to send again', started && goesOn && offered === 0 && shown && posts === 1, { started, goesOn, offered, shown, posts });
       await quietPage.context().close();
+
+      // 12 Stop on a reply whose model call goes on for 40 seconds more: the page does not wait for the server to end it.
+      cancels.length = 0;
+      const slow = await thread('ag_fraud');
+      await say(slow, 'What can you help me with? (hold 40 seconds)');
+      await stop.waitFor({ timeout: 60_000 });
+      await stop.click();
+      const waits = await seen(stopping, 5_000);
+      const letGo = await seen(page.getByRole('button', { name: 'Send', exact: true }), 20_000);
+      const stillStopping = await stopping.count();
+      check('12 a stopped reply the server has not ended after 15 seconds no longer keeps the page on Stopping', waits && letGo && stillStopping === 0 && cancels.length === 1, { waits, letGo, stillStopping, cancels: cancels.length });
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();
