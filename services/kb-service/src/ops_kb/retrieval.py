@@ -9,7 +9,7 @@ by one lane only keeps that lane's part. A child, question or FAQ unit returns t
 by its best unit, at most the base's `chunksPerDocument` from one item: counted in the final order, so a search that
 reranks is fused with a wider cap (POOL_PER_ITEM) and its caller applies the base's own to the ranked list (`kept`).
 Every result says which lanes were asked, which ran and why one did not (no vectors yet, the embedding model down, no
-embedding model in this stack)."""
+embedding model in this stack), and whether any of its passages answers the question (`none_answers`)."""
 
 from __future__ import annotations
 
@@ -40,6 +40,12 @@ PER_ITEM = 3
 # scored, few enough that other documents' pieces are scored beside it and the list is not all one document's. It is
 # also the most `chunksPerDocument` may be: a reranked search has no more pieces of a document to return.
 POOL_PER_ITEM = 5
+# The least lane score at which a passage answers the question; one between a lane's own floor and this is a weak match.
+# Keyword, over the same questions: 81 of the 83 had a passage at 0.65, and none of 10 on another subject had one.
+# Meaning: 0.45 kept 92% of the answering pieces and withheld 92% of the unanswerable questions
+# (docs/services/kb-service/experiments/meaning-threshold.md).
+ANSWER_FLOOR = 0.65
+ANSWER_MEANING_FLOOR = 0.45
 
 
 @dataclass(frozen=True)
@@ -148,7 +154,7 @@ def _holds(value: JsonValue, op: str, wanted: str) -> bool:
 @dataclass(frozen=True)
 class BaseRule:
     """What one base asks of a search: its lanes, each lane's floor, its weight toward meaning, its piece limit, the
-    most pieces of one document and the lowest rerank score it returns."""
+    most pieces of one document, the lane scores at which a passage answers and the lowest rerank score it returns."""
 
     lanes: tuple[Lane, ...]
     threshold: float
@@ -156,6 +162,8 @@ class BaseRule:
     weight: float
     limit: int
     per_item: int = PER_ITEM
+    answer_threshold: float = ANSWER_FLOOR
+    answer_meaning_threshold: float = ANSWER_MEANING_FLOOR
     rerank_threshold: float = RERANK_FLOOR
 
 
@@ -204,6 +212,13 @@ class Search:
         """The most pieces of one of base `kb_id`'s documents in one search."""
         return self.rule(kb_id).per_item if self.per_item is None else self.per_item
 
+    def answers(self, p: Passage) -> bool:
+        """Whether a lane scored the passage at its base's answer floor or above; a lane that did not find it says
+        nothing."""
+        own = self.rule(p.kb_id)
+        floors: dict[Lane, float] = {"keyword": own.answer_threshold, "meaning": own.answer_meaning_threshold}
+        return any(lane in p.lanes and p.lanes[lane] >= floor for lane, floor in floors.items())
+
     def pool(self, size: int) -> Search:
         """These settings fused for a reranker: `size` pieces, at most POOL_PER_ITEM of one document, with the bases'
         own limits left for the ranked list (`kept`)."""
@@ -236,6 +251,8 @@ class Found:
     # The optional steps around the lanes (query_steps.py), as the answer shows them; None when not asked for.
     rewrite: RewriteTrace | None = None
     rerank: RerankTrace | None = None
+    # None of the passages answers the question (`none_answers`), set once the search's last step has run.
+    no_answer: bool = False
 
     def lanes_out(self) -> LanesOut:
         return {
@@ -355,3 +372,17 @@ def kept(passages: Sequence[Passage], how: Search) -> list[Passage]:
         given[p.kb_id] = given.get(p.kb_id, 0) + 1
         out.append(p)
     return out
+
+
+def none_answers(found: Found, how: Search) -> bool:
+    """Whether none of the passages found answers the question. After a rerank: none was scored its base's lowest rank
+    score or more. Without one: none reaches an answer floor of its own base (`Search.answers`)."""
+    judged = found.rerank is not None and found.rerank["ran"]
+
+    def answers(p: Passage) -> bool:
+        # A piece the reranker's reply left out has no score: its lanes speak for it.
+        if judged and p.reranked is not None:
+            return p.reranked >= how.rule(p.kb_id).rerank_threshold
+        return how.answers(p)
+
+    return not any(answers(p) for p in found.passages)

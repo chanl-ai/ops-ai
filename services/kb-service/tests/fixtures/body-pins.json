@@ -242,6 +242,8 @@
         ],
         "protection": null,
         "retrieval": {
+          "answerMeaningThreshold": 0.45,
+          "answerThreshold": 0.65,
           "chunkLimit": 8,
           "chunksPerDocument": 3,
           "filters": {
@@ -365,6 +367,8 @@
         ],
         "protection": null,
         "retrieval": {
+          "answerMeaningThreshold": 0.45,
+          "answerThreshold": 0.65,
           "chunkLimit": 8,
           "chunksPerDocument": 3,
           "filters": {
@@ -786,6 +790,8 @@
         ],
         "protection": null,
         "retrieval": {
+          "answerMeaningThreshold": 0.45,
+          "answerThreshold": 0.65,
           "chunkLimit": 8,
           "chunksPerDocument": 3,
           "filters": {
@@ -904,6 +910,8 @@
         ],
         "protection": null,
         "retrieval": {
+          "answerMeaningThreshold": 0.45,
+          "answerThreshold": 0.65,
           "chunkLimit": 8,
           "chunksPerDocument": 3,
           "filters": {

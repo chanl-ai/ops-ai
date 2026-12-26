@@ -53,6 +53,9 @@ class RetrievalSettings(_Section):
     chunks_per_document: int = Field(ge=1, le=POOL_PER_ITEM, description=CHUNKS_PER_DOCUMENT)
     threshold: float = Field(ge=0, le=1)
     meaning_threshold: float = Field(ge=0, le=1)
+    # The higher floor of each lane: when no passage reaches either, a search without a rerank says `noAnswer`.
+    answer_threshold: float = Field(ge=0, le=1)
+    answer_meaning_threshold: float = Field(ge=0, le=1)
     # The lowest score of a rerank, of 10, a passage is returned with.
     rerank_threshold: float = Field(ge=0, le=RERANK_MAX)
     rewrite: str
@@ -1093,6 +1096,10 @@ class SearchCost(Out):
 
 class SearchOut(Out):
     passages: list[PassageOut]
+    # None of the passages answers the question: the reranker scored none its base's `rerankThreshold` or more, or,
+    # without a rerank, none reaches an answer floor of its base (`answerThreshold`, `answerMeaningThreshold`). They are
+    # returned all the same.
+    no_answer: bool
     lanes: Lanes
     cost: SearchCost
     rewrite: RewriteOut | None = None

@@ -94,6 +94,8 @@ from .readings import (
 )
 from .repeats import lines_of, repeated, without
 from .retrieval import (
+    ANSWER_FLOOR,
+    ANSWER_MEANING_FLOOR,
     PER_ITEM,
     BaseRule,
     Found,
@@ -103,6 +105,7 @@ from .retrieval import (
     Scope,
     Search,
     kept,
+    none_answers,
 )
 from .schemas import (
     AccessSettings,
@@ -226,6 +229,8 @@ class Retrieval(TypedDict):
     chunksPerDocument: Number
     threshold: Number
     meaningThreshold: Number
+    answerThreshold: Number
+    answerMeaningThreshold: Number
     rerankThreshold: Number
     rewrite: JsonValue
     rewriteInstructions: JsonValue
@@ -311,6 +316,8 @@ DEFAULT_RETRIEVAL: Retrieval = {
     "chunksPerDocument": PER_ITEM,
     "threshold": 0.5,
     "meaningThreshold": 0.38,
+    "answerThreshold": ANSWER_FLOOR,
+    "answerMeaningThreshold": ANSWER_MEANING_FLOOR,
     "rerankThreshold": RERANK_FLOOR,
     "rewrite": "off",
     "rewriteInstructions": "",
@@ -370,7 +377,14 @@ PRESETS: dict[str, dict[str, Json]] = {
         "answer": {"shape": "answer_with_citations", "withholdUncited": True},
     },
     "precise": {
-        "retrieval": {"chunkLimit": 5, "threshold": 0.65, "meaningThreshold": 0.45},
+        # Its floors are the defaults' answer floors, so its own answer floors sit above them.
+        "retrieval": {
+            "chunkLimit": 5,
+            "threshold": 0.65,
+            "meaningThreshold": 0.45,
+            "answerThreshold": 0.75,
+            "answerMeaningThreshold": 0.5,
+        },
         "answer": {"shape": "answer_with_citations", "withholdUncited": True},
     },
     "raw": {
@@ -3441,10 +3455,10 @@ class KnowledgeService:
         deadline_ms: int | None = None,
     ) -> Json:
         """Passages for `question` across `kb_ids` in the caller's tenant, best first, by the bases' own retrieval
-        settings; empty when nothing reaches the threshold. Unknown ids are refused, never silently searched as empty,
-        and a base a person may not read is unknown to them; a retired base is skipped, so an agent that still names it
-        answers from its other bases. `limit`, when given, caps the pieces below what the bases allow, and
-        `deadline_ms`, the caller's remaining wait, shortens the search's own."""
+        settings; empty when nothing reaches the threshold, with `noAnswer` true when none of them answers. Unknown ids
+        are refused, never silently searched as empty, and a base a person may not read is unknown to them; a retired
+        base is skipped, so an agent that still names it answers from its other bases. `limit`, when given, caps the
+        pieces below what the bases allow, and `deadline_ms`, the caller's remaining wait, shortens the search's own."""
         tenant = who.tenant_id
         readable = {b.id: b for b in await self.readable_bases(who)}
         retired = await self.store.retired(tenant, [k for k in kb_ids if k not in readable])
@@ -3499,6 +3513,7 @@ class KnowledgeService:
             found = await self._reranked(tenant, found, judged, steps.rerank_alias, how, by=by)
             if found.rerank is not None and found.rerank["ran"]:
                 found.rerank["limits"] = "query" if within_s is None else "agent"
+        found = dataclasses.replace(found, no_answer=none_answers(found, how))
         await usage.record(self.store, tenant, [p.item_id for p in found.passages])
         if not found.passages:
             from . import questions  # noqa: PLC0415 - questions.py builds on this module
@@ -3698,8 +3713,9 @@ class KnowledgeService:
                 }
                 for n, p in enumerate(passages)
             ],
-            **cast(FoundParts, {"noAnswer": True} if not passages or declined else {}),
-            **cast(FoundParts, found_out(found).model_dump(by_alias=True, exclude_unset=True)),
+            # A written answer says itself whether the passages held it; without one the search's own signal stands.
+            **cast(FoundParts, {"noAnswer": True} if declined or (shape == "chunks" and found.no_answer) else {}),
+            **cast(FoundParts, found_out(found).model_dump(by_alias=True, exclude_unset=True, exclude={"no_answer"})),
             "retrievalMs": retrieval_ms,
             "synthesisMs": synthesis_ms,
             "shape": shape,
@@ -5625,6 +5641,8 @@ def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search
             float(r["hybridWeight"]),
             int(r["chunkLimit"]),
             int(r["chunksPerDocument"]),
+            float(r["answerThreshold"]),
+            float(r["answerMeaningThreshold"]),
             float(r["rerankThreshold"]),
         )
         for b, r in zip(bases, settings, strict=True)
@@ -5691,6 +5709,7 @@ def found_out(found: Found) -> SearchOut:
     return SearchOut.model_validate(
         {
             "passages": [passage_out(p) for p in found.passages],
+            "noAnswer": found.no_answer,
             "lanes": found.lanes_out(),
             "cost": {"embeddingTokens": found.embedding_tokens},
             **({"rewrite": found.rewrite} if found.rewrite is not None else {}),
@@ -6274,7 +6293,8 @@ class ChunkView(TypedDict):
 
 
 class FoundParts(TypedDict, total=False):
-    """`SearchOut` dumped with `exclude_unset`: the passages, lanes and cost, and a rewrite or rerank when asked."""
+    """`SearchOut` dumped with `exclude_unset` and without its `noAnswer`: the passages, lanes and cost, and a rewrite
+    or rerank when asked."""
 
     passages: list[Json]
     lanes: Json
