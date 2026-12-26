@@ -385,6 +385,9 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1307 | kb-service | Try a search with other options before saving them | api, ui | `knowledge/try-a-search-with-other-options.md` |
 | uc-1306 | kb-service | Add data in four ways without leaving the page | api, ui | `knowledge/add-data-in-four-ways.md` |
 | uc-1400 | kb-service | See how far a sync is, what failed and try it again | api, ui | `knowledge/sync-progress-and-failures.md` |
+| uc-1304 | kb-service | An app that starts with the stack syncs, changes and loses a page | api | `knowledge/an-app-on-the-stack-syncs-changes-and-loses-a-page.md` |
+| uc-1312 | kb-service | Bring in Confluence and keep it current | api, ui | `knowledge/bring-in-confluence-and-keep-it-current.md` |
+| uc-1313 | kb-service | Bring in Zendesk and keep it current | api, ui | `knowledge/bring-in-zendesk-and-keep-it-current.md` |
 | uc-kb-1 | kb-service | A sync survives a stopped server | api, ui | `kb-service/a-sync-survives-a-stopped-worker.md` |
 | uc-kb-2 | kb-service | Verify, flag and outdate a document | api, cli, ui | `kb-service/keep-a-document-trusted.md` |
 | uc-kb-3 | kb-service | Retire, restore and export documents | api, cli, ui | `kb-service/clean-up-a-bases-documents.md` |
@@ -412,6 +415,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1310 | knowledge | See a failed job and try it again from one page | api, sdk, cli, ui | `knowledge/see-a-failed-job-and-try-it-again.md` |
 | uc-1014 | agents-service | A person reads more of a chat at once, and on a phone finds its controls in the more menu | ui | `agents-service/chat-gives-the-conversation-the-screen.md` |
 | uc-agents-8 | agents-service | An agent names its owner | api, ui | `agents-service/an-agent-names-its-owner.md` |
-| uc-1304 | kb-service | An app that starts with the stack syncs, changes and loses a page | api | `knowledge/an-app-on-the-stack-syncs-changes-and-loses-a-page.md` |
-| uc-1312 | kb-service | Bring in Confluence and keep it current | api, ui | `knowledge/bring-in-confluence-and-keep-it-current.md` |
-| uc-1313 | kb-service | Bring in Zendesk and keep it current | api, ui | `knowledge/bring-in-zendesk-and-keep-it-current.md` |
+| uc-1401 | kb-service | Choose chunks, and say when nothing answers | api, sdk, cli | `kb-service/set-how-a-search-chooses-chunks.md` |
