@@ -72,6 +72,8 @@ async def test_built_in_plugins_stay_off_for_an_existing_team_and_start_on_for_a
     off = "Salesforce is off for this team; a team admin turns it on."
     # A team from before the change has no binding row: its built-in apps stay off until an admin turns them on.
     assert await host.off_reason(tenant, "team_old", salesforce) == off
+    # Website reading is part of the product, so it has no switch to be off by.
+    assert await host.off_reason(tenant, "team_old", host.plugins["opsai.web"]) is None
     provision = team_created_handlers(store, TeamDefaults(engine), host)[TEAM_CREATED].act
     await provision(tenant, "team_new", {})
     assert await host.off_reason(tenant, "team_new", salesforce) is None

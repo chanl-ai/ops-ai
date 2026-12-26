@@ -983,8 +983,9 @@ class Apps:
             cards = [c for c in cards if c["id"] in only]
         if listed:
             # A content pack (templates only) has no tools and no sign-in, so it is no app a person connects: the Apps
-            # list leaves it out, and its templates are reached where templates are.
-            cards = [c for c in cards if not self._is_pack(c)]
+            # list leaves it out, and its templates are reached where templates are. Website reading is part of the
+            # product, so it is no app either.
+            cards = [c for c in cards if not self._is_pack(c) and not self._always_on(c)]
         stated = await self._app_states(who, cards, by_id, person, facts)
         return sorted(stated, key=lambda c: str(c["name"]).lower())
 
@@ -999,8 +1000,14 @@ class Apps:
         another set rebuilds every team's rows."""
         plugins = (
             [
-                # Whether it is a pack decides whether the list holds it at all.
-                (pid, p.manifest.title, p.manifest.display.category, not p.manifest.endpoint)
+                # Whether it is a pack or always on decides whether the list holds it at all.
+                (
+                    pid,
+                    p.manifest.title,
+                    p.manifest.display.category,
+                    not p.manifest.endpoint,
+                    self.plugins.always_on(p),
+                )
                 for pid, p in sorted(self.plugins.plugins.items())
             ]
             if self.plugins is not None
@@ -1174,6 +1181,10 @@ class Apps:
                 }
             )
         return stated
+
+    def _always_on(self, card: CardDraft) -> bool:
+        held = self.plugins.plugins.get(str(card.get("pluginId"))) if self.plugins is not None else None
+        return self.plugins is not None and held is not None and self.plugins.always_on(held)
 
     def _is_pack(self, card: CardDraft) -> bool:
         """Whether a plugin card is a template pack: no endpoint and no app it runs on, so it reaches no system and

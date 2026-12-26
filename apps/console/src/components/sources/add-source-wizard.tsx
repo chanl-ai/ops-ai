@@ -247,7 +247,7 @@ export function AddSourceWizard({
         onOpenChange={close}
         size="lg"
         title={website ? 'Website or sitemap' : 'Connect an app'}
-        description={website ? `The pages of a site, read into ${kb.name}.` : `A website, an app your team uses, or your own systems, feeding ${kb.name}.`}
+        description={website ? `The pages of a site, read into ${kb.name}.` : `An app your team uses, or your own systems, feeding ${kb.name}.`}
         headerExtra={website ? undefined : <Stepper steps={STEPS} current={step} className="pt-3" testId="add-source-stepper" />}
         footer={footer}
         bodyRef={bodyRef}

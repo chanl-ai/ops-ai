@@ -36,8 +36,8 @@ function Applies({ kb, type }: { kb: KnowledgeBaseDetail; type: 'file' | 'text' 
 
 /**
  * The knowledge base's one "Add data source" menu and the dialog each of its items opens, titled like the item:
- * Upload files (files or a folder), Write a page, Connect an app (a website, an app or a push source) and Use an
- * existing source; which are offered is `addChoices` (Connect an app follows its switch). The Documents and Sources tabs both render `menu` and `dialogs`; `addFiles` opens Upload files
+ * Upload files (files or a folder), Write a page, Website or sitemap, Connect an app (an app or a push source)
+ * and Use an existing source; which are offered is `addChoices` (Connect an app follows its switch). The Documents and Sources tabs both render `menu` and `dialogs`; `addFiles` opens Upload files
  * with files dropped on the page.
  */
 export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d: DocumentRow) => void; sourceCreated?: (s: Source) => void }) {

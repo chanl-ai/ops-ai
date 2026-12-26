@@ -24,7 +24,7 @@ export const addChoices = (connectApp: boolean = CONNECT_APP_SHOWN) => CHOICES.f
 
 /** The empty Sources tab's words and first action, which name a website or an app only when one can be added. */
 export function emptySources(connectApp: boolean = CONNECT_APP_SHOWN): { description: string; action: { label: string; opens: Choice } } {
-  if (connectApp) return { description: 'Add a website, connect an app, or upload files.', action: { label: 'Add a website or app', opens: 'apps' } };
+  if (connectApp) return { description: 'Upload files, add a website, or connect an app.', action: { label: 'Connect an app', opens: 'apps' } };
   return { description: 'Upload files, write a page, or attach a source the team already has.', action: { label: 'Upload files', opens: 'files' } };
 }
 
