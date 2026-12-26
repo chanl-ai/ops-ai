@@ -1,7 +1,8 @@
 """A test run that hangs ends itself and says what it waited for (ops_store.hang_watch), by failure mode: a hung
 test holds the whole run until an outer limit kills it with no word on which test it was; the report names the test
-but not the lock it waited on, or prints a statement's values; under pytest-xdist only one worker is named and the
-path of the report is lost above the crash output; a healthy run is ended or leaves a report behind.
+but not the lock it waited on, or holds a statement's text; under pytest-xdist only one worker is named, the hung test
+starts again on a new worker, or the path of the report is lost above the crash output; a healthy run is ended, also
+when its tests move the clock, or leaves a report behind.
 Each case starts a real pytest in a folder of its own, whose test holds a lock on a table of the test database and
 waits on it for ever."""
 
@@ -27,6 +28,7 @@ LIMIT = 3  # seconds one test of the started run may take
 OUTER = 60  # seconds before the started run is killed: only a run that did not end itself gets here
 PATH_LINE = "hang: what the tests and the database waited for: "
 SECRET_TEXT, SECRET_NUMBER = "secret-value-123", "987654"
+ROOT = Path(__file__).resolve().parents[3]
 
 CONFTEST = """\
 from ops_store import hang_watch
@@ -37,23 +39,22 @@ def pytest_configure(config):
 """
 
 # One connection locks the table and keeps its transaction open; a second reads the table and waits for the lock.
-# Both write their database pids to a file first, so the report can be read by pid.
+# Both write their database pids to a file first, so the report can be read by pid. start_on_a_locked_table fills in
+# the names in angle brackets.
 WAITS_ON_A_LOCK = """\
 import asyncio
-import os
 
 import asyncpg
 
 
 async def wait_for_ever():
-    url, table = os.environ["HANG_WATCH_URL"], os.environ["HANG_WATCH_TABLE"]
-    holder, waiter = await asyncpg.connect(url), await asyncpg.connect(url)
+    holder, waiter = await asyncpg.connect("<url>"), await asyncpg.connect("<url>")
     await holder.execute("BEGIN")
-    await holder.execute("LOCK TABLE " + table + " IN ACCESS EXCLUSIVE MODE")
+    await holder.execute("LOCK TABLE <table> IN ACCESS EXCLUSIVE MODE")
     pids = [await c.fetchval("SELECT pg_backend_pid()") for c in (holder, waiter)]
-    with open(os.environ["HANG_WATCH_PIDS"], "w") as f:
+    with open("<pids>", "w") as f:
         f.write(f"{pids[0]} {pids[1]}")
-    await waiter.fetch("SELECT * FROM " + table + " WHERE note = 'SECRET_TEXT' AND n = SECRET_NUMBER")
+    await waiter.fetch("SELECT * FROM <table> WHERE note = 'SECRET_TEXT' AND n = SECRET_NUMBER")
 
 
 def test_waits_for_a_locked_table():
@@ -78,6 +79,27 @@ import pytest
 @pytest.mark.parametrize("k", [1, 2, 3])
 def test_ends_in_time(k):
     time.sleep(1.2)
+"""
+
+# Each reading of the clock is 20 days after the one before, from the first test's set-up to the last one's teardown.
+MOVES_THE_CLOCK = """\
+import itertools
+import time
+
+import pytest
+
+
+@pytest.fixture(scope="module", autouse=True)
+def moved_clock():
+    now, days = time.time(), itertools.count(20, 20)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(time, "time", lambda: now + next(days) * 86400)
+        yield
+
+
+@pytest.mark.parametrize("k", [1, 2])
+def test_ends_in_time_on_a_moved_clock(k):
+    time.sleep(0.5)
 """
 
 
@@ -139,7 +161,7 @@ async def _drop(url: str, table: str) -> None:
         await conn.close()
 
 
-def start(folder: Path, files: dict[str, str], *args: str, combined: bool = False, **env: str) -> Run:
+def start(folder: Path, files: dict[str, str], *args: str, combined: bool = False) -> Run:
     """A pytest of its own in `folder`, with the hang watch registered and a limit of LIMIT seconds for one test.
     `combined` reads stdout and stderr as one stream, in the order the run wrote them."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -155,8 +177,6 @@ def start(folder: Path, files: dict[str, str], *args: str, combined: bool = Fals
             **inherited,
             "OPS_TEST_HANG_SECONDS": str(LIMIT),
             "OPS_TEST_HANG_DIR": str(hang_dir),
-            "HANG_WATCH_PIDS": str(pids_file),
-            **env,
         },
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT if combined else subprocess.PIPE,
@@ -187,10 +207,22 @@ def start_on_a_locked_table(folder: Path, files: dict[str, str], *args: str, com
     url = database_url()
     table = "hang_watch_" + "".join(chr(ord("a") + int(c, 16)) for c in uuid.uuid4().hex[:12])  # letters only
     asyncio.run(_create(url, table))
+    values = {"<url>": url, "<table>": table, "<pids>": str(folder / "pids")}
+    for name, value in values.items():
+        files = {file: text.replace(name, value) for file, text in files.items()}
     try:
-        return start(folder, files, *args, combined=combined, HANG_WATCH_URL=url, HANG_WATCH_TABLE=table)
+        return start(folder, files, *args, combined=combined)
     finally:
         asyncio.run(_drop(url, table))
+
+
+def make_worker_arguments() -> list[str]:
+    """What `make test PAR=2` puts between `pytest` and the test files (PYTEST_PAR in make/env.mk)."""
+    make = ["make", "-n", "-C", str(ROOT / "services/files-service"), "test", "PAR=2", "PAR_MAX=2", "T="]
+    printed = subprocess.run(make, capture_output=True, text=True, check=False)
+    found = re.search(r"uv run pytest (-n 2 .*)$", printed.stdout, re.M)
+    assert found is not None, printed.stdout + printed.stderr
+    return found[1].split()
 
 
 def last_line(text: str) -> str:
@@ -217,9 +249,12 @@ def test_a_hung_test_ends_the_run_naming_the_test_and_the_report_path_last(hung_
     assert report is not None, f"no hang.txt under {hung_run.hang_dir}\n{hung_run.shown}"
     path_line = PATH_LINE + str(report.resolve())
     assert path_line in (last_line(hung_run.err), last_line(hung_run.out)), hung_run.shown
+    printed = (hung_run.out + hung_run.err).split(path_line)[0].splitlines()
+    unprinted = [ln for ln in report.read_text().splitlines() if ln not in printed]
+    assert unprinted == [], f"lines of the report the run did not print before its path\n{hung_run.shown}"
 
 
-def test_the_report_names_the_lock_waited_on_and_its_holder_without_the_statement_values(hung_run: Run) -> None:
+def test_the_report_names_the_lock_its_table_and_its_holder_and_never_a_statement(hung_run: Run) -> None:
     report = hung_run.report()
     assert hung_run.pids is not None, "the test never reached its lock\n" + hung_run.shown
     holder, waiter = (str(p) for p in hung_run.pids)
@@ -228,10 +263,12 @@ def test_the_report_names_the_lock_waited_on_and_its_holder_without_the_statemen
     waiting = [ln for ln in lines if "Lock" in ln and waiter in words(ln)]
     assert len(waiting) == 1, f"one row for the waiting connection {waiter} with its Lock wait event\n{report}"
     assert holder in words(waiting[0]), f"the waiting row names the connection that blocks it ({holder})\n{report}"
-    assert re.search(r"SELECT \* FROM hang_watch_[a-z]+", waiting[0]), f"the statement's first words\n{report}"
+    assert {"Lock", "AccessShareLock"} <= words(waiting[0]), f"the wait's type and the lock's mode\n{report}"
+    assert re.search(r"\bhang_watch_[a-z]+\b", waiting[0]), f"the table the lock is on\n{report}"
     holding = [ln for ln in lines if ln not in waiting and holder in words(ln) and "idle in transaction" in ln]
     assert len(holding) == 1, f"one row for the connection {holder} holding the lock\n{report}"
-    assert SECRET_TEXT not in report and SECRET_NUMBER not in report, f"a statement's value is in the report\n{report}"
+    statement = [text for text in ("SELECT", "LOCK TABLE", SECRET_TEXT, SECRET_NUMBER) if text in report]
+    assert statement == [], f"a statement's text is in the report\n{report}"
     assert re.search(r"\b\d+ MB\b", report), f"the machine's free memory in MB\n{report}"
     assert re.search(r"load", report, re.I), f"the machine's load average\n{report}"
 
@@ -239,13 +276,14 @@ def test_the_report_names_the_lock_waited_on_and_its_holder_without_the_statemen
 def test_under_workers_every_worker_and_its_test_is_named_and_the_report_path_is_the_last_line(
     tmp_path: Path,
 ) -> None:
-    # --max-worker-restart 0: a worker that ended itself is not replaced, so the run ends after the first one.
     run = start_on_a_locked_table(
         tmp_path,
         {"test_lock.py": WAITS_ON_A_LOCK, "test_sleep.py": SLEEPS},
-        *("-n", "2", "--dist", "loadfile", "--max-worker-restart", "0"),
+        *make_worker_arguments(),
         combined=True,
     )
+    named = set(re.findall(r"^hang: (gw\d+) was in ", run.out, re.M))
+    assert named == {"gw0", "gw1"}, f"the two workers and none started in their place\n{run.shown}"
     report = run.report()
     in_test = {
         nodeid: worker
@@ -266,5 +304,12 @@ def test_a_run_whose_tests_each_end_in_time_is_left_alone_and_leaves_no_report(t
     run = start(tmp_path, {"test_healthy.py": HEALTHY})
     assert run.code == 0, run.shown
     assert "3 passed" in run.out, run.shown
+    assert "hang:" not in run.out + run.err, run.shown
+    assert run.reports() == []
+
+
+def test_a_healthy_run_whose_tests_move_the_clock_is_not_taken_for_a_hang(tmp_path: Path) -> None:
+    run = start(tmp_path, {"test_clock.py": MOVES_THE_CLOCK})
+    assert run.code == 0, run.shown
     assert "hang:" not in run.out + run.err, run.shown
     assert run.reports() == []

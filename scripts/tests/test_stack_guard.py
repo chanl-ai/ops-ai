@@ -130,13 +130,18 @@ def pid_file(tree: Path, folder: str, content: str) -> Path:
     """`tree` is not a git checkout, so it is its own main checkout and its .run is the one read."""
     d = tree / folder
     d.mkdir(parents=True, exist_ok=True)
-    (d / "x.pid").write_text(content)
+    (d / "console.pid").write_text(content)
     return tree
 
 
 @pytest.mark.parametrize(("folder", "named"), [(".run", "default"), (".run/offset-3", "offset 3")])
 def test_note_says_in_one_line_which_stack_runs_and_the_free_memory(tmp_path: Path, folder: str, named: str) -> None:
-    said = note(pid_file(tmp_path, folder, str(os.getpid())))
+    console = subprocess.Popen(["bash", "-c", "exec -a next-dev sleep 120"])
+    try:
+        said = note(pid_file(tmp_path, folder, str(console.pid)))
+    finally:
+        console.kill()
+        console.wait()
     assert said.returncode == 0, said.stdout + said.stderr
     lines = said.stdout.splitlines()
     assert len(lines) == 1 and lines[0].startswith("make test: a stack is running"), said.stdout + said.stderr
@@ -145,8 +150,10 @@ def test_note_says_in_one_line_which_stack_runs_and_the_free_memory(tmp_path: Pa
     assert other not in lines[0], "only the stack that runs is named"
 
 
-@pytest.mark.parametrize("content", [str(2**22 + 12345), "not a pid", "", None])
-def test_note_prints_nothing_when_no_pid_file_holds_a_live_pid(tmp_path: Path, content: str | None) -> None:
+@pytest.mark.parametrize(
+    "content", [str(2**22 + 12345), "not a pid", pytest.param(str(os.getpid()), id="another process"), None]
+)
+def test_note_prints_nothing_when_no_console_pid_is_a_live_stack(tmp_path: Path, content: str | None) -> None:
     tree = tmp_path if content is None else pid_file(pid_file(tmp_path, ".run", content), ".run/offset-3", content)
     said = note(tree)
     assert (said.returncode, said.stdout) == (0, ""), said.stdout + said.stderr
