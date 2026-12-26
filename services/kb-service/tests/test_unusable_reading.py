@@ -72,16 +72,24 @@ async def test_the_reason_names_what_reads_the_file_again(engine: AsyncEngine, t
 
 
 class Unreadable(LocalReadings):
-    """documents-service that cannot read a page about fees."""
+    """documents-service that cannot read a page about fees, and keeps that it could not."""
 
-    async def reading(
-        self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None
-    ) -> dict[str, Any]:
-        answer = await super().reading(tenant, team, file_id, ocr=ocr, pictures=pictures)
+    @staticmethod
+    def _seen(answer: dict[str, Any]) -> dict[str, Any]:
         if "charge of up to" not in str(answer.get("pages")):
             return answer
         error = {"code": "unreadable_file", "message": "damaged"}
         return {k: v for k, v in answer.items() if k != "pages"} | {"status": "failed", "error": error}
+
+    async def reading(
+        self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None
+    ) -> dict[str, Any]:
+        return self._seen(await super().reading(tenant, team, file_id, ocr=ocr, pictures=pictures))
+
+    async def reading_now(
+        self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None
+    ) -> dict[str, Any]:
+        return self._seen(await super().reading_now(tenant, team, file_id, ocr=ocr, pictures=pictures))
 
 
 @pytest.mark.parametrize("sent", ["fetched by its tag", "in the listing"])
