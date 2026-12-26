@@ -28,6 +28,8 @@ export interface ToolRow {
   usedBy: { agents: ToolRef[]; workflows: ToolRef[] };
   /** The tool set an app's or custom tool belongs to; its page is /tools/{moduleId}/operations/{name}. */
   moduleId?: string | null;
+  /** The tool's JSON Schema, as the app or module declared it. */
+  inputSchema?: Record<string, unknown> | null;
 }
 
 export type ToolRowFilters = { app?: string[]; kind?: string[]; status?: string[] };

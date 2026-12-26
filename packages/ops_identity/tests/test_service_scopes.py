@@ -8,8 +8,9 @@ every service builds them."""
 import httpx
 from fastapi import FastAPI
 
-from ops_identity import Auth, CurrentCaller, CurrentPrincipal, CurrentService, install_auth, mint_service_token
+from ops_identity import Auth, CurrentCaller, CurrentPrincipal, CurrentService, install_auth
 from ops_identity.service_keys import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_service_kit.http import install_error_handlers
 from ops_service_kit.settings import Settings
 
@@ -37,8 +38,14 @@ def app() -> FastAPI:
 
 
 def token(service: str, scopes: list[str], team: str | None = "team_ops") -> dict[str, str]:
-    t = mint_service_token(
-        dev_service_signer(), service=service, audience="files", tenant_id="ten_a", scopes=scopes, team_id=team
+    t = service_token(
+        dev_service_signer(),
+        service=service,
+        audience="files",
+        tenant_id="ten_a",
+        scopes=scopes,
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {t}"}
 

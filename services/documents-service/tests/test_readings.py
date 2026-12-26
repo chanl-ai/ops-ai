@@ -26,7 +26,8 @@ from ops_documents.store import ReadingsStore, documents_relay
 from ops_documents.store.extractions import service_outbox
 from ops_documents.store.readings import ReadingRow
 from ops_files_client.testing import FakeFilesService
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_ingest.reading import READER_VERSION, ReadingError, open_file, read
 from ops_store import isolation
 
@@ -53,13 +54,14 @@ def content_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def token(tenant: str, *scopes: str, team: str = "team_ops") -> dict[str, str]:
-    t = mint_service_token(
+    t = service_token(
         dev_service_signer(),
         service="agents",
         audience="documents",
         tenant_id=tenant,
         scopes=list(scopes),
         team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {t}"}
 

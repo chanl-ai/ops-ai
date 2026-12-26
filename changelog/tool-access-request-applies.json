@@ -1,6 +1,6 @@
 {
   "date": "2026-12-25",
   "title": "Access requests from other teams take effect",
-  "description": "Tool access decisions now apply when the asker is outside the deciding team, waiting requests included. Revoking an open request removes its task.",
+  "description": "Tool access decisions now apply for askers outside the deciding team. Revoking an open request or removing its module removes its task.",
   "tag": "fix"
 }

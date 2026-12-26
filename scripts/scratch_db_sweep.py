@@ -78,7 +78,8 @@ async def drop(c: Any, name: str) -> bool:
     return True
 
 
-async def sweep(url: str, dry_run: bool, now: float | None = None) -> list[str]:
+async def sweep(url: str, dry_run: bool, now: float | None = None, only: str = "") -> list[str]:
+    """Drops the finished runs' databases whose name starts with `only`: all of them by default."""
     c: Any = await asyncpg.connect(url)  # pyright: ignore[reportUnknownMemberType]
     dropped: list[str] = []
     now = time.time() if now is None else now
@@ -90,7 +91,7 @@ async def sweep(url: str, dry_run: bool, now: float | None = None) -> list[str]:
         )
         for r in rows:
             name, sessions = str(r["datname"]), int(r["sessions"])
-            if sessions or name.startswith(RUNNER_OWNED):
+            if sessions or name.startswith(RUNNER_OWNED) or not name.startswith(only):
                 continue
             m = WITH_PID.match(name)
             if (m and alive(int(m.group("pid")))) or not (m or LEGACY.match(name)):

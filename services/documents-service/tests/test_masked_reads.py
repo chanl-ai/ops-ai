@@ -21,7 +21,8 @@ from typing import Any, cast
 import httpx
 
 from ops_documents.extraction import PlatformMasking
-from ops_identity import ServiceUnreachable, dev_service_signer, mint_service_token
+from ops_identity import ServiceUnreachable, dev_service_signer
+from ops_identity.testing import service_token
 
 from .conftest import OPS, Make, Service
 from .test_structured_extraction import leaf, read, row
@@ -262,7 +263,7 @@ async def test_a_service_token_reads_real_values_and_page_markdown_though_the_te
     s = make(models, None, second_opinion=False)
     s.extractor.page_image_policy = Allow()
     fid = await s.stored(scan_pdf(), name="return.pdf", mime=PDF)
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(), service="agents", audience="documents", tenant_id=s.tenant, scopes=["documents:view"],
         team_id="team_ops",
     )  # fmt: skip
@@ -289,7 +290,7 @@ async def test_a_service_token_reads_real_values_on_one_extraction_and_on_its_ow
     make: Make,
 ) -> None:
     s = personal_data_service(make)
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(), service="agents", audience="documents", tenant_id=s.tenant,
         scopes=["documents:view", "documents:run"], team_id="team_ops",
     )  # fmt: skip

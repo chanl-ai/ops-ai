@@ -191,7 +191,7 @@ stateDiagram-v2
 | waiting | `requires_approval`, `ask_customer`, `handoff`, `wait` (a workflow timer) | The run's waiting field names the review key or timer |
 | succeeded | `end_turn` (agent), `end` (workflow End node) | Output is checked against the output schema when one was given |
 | failed | `budget_exhausted` (turns, tool calls, cost, deadline), `guardrail`, `output_invalid`, `write_not_replayed`, `agent_paused`, `error` | A failed run keeps its events and partial usage |
-| cancelled | `by_user`, `by_parent`, `review_withdrawn` | Cancelling a waiting run withdraws its open review |
+| cancelled | `by_user`, `by_parent`, `review_withdrawn`, `request_revoked` | Cancelling a waiting run withdraws its open review |
 
 **Review.** The decision is recorded first, then the Reviews service calls the producer's resume endpoint with the
 review key until the producer acknowledges. The resume is idempotent on that key, so a repeated delivery continues the

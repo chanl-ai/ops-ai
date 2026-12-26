@@ -21,7 +21,8 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_access import Access, EffectiveAnswer
-from ops_identity import Principal, dev_service_signer, mint_service_token
+from ops_identity import Principal, dev_service_signer
+from ops_identity.testing import service_token
 from ops_policy import mint
 from ops_tools.modules.policy import WriteApprovals, approves_own_writes
 from ops_tools.modules.seed import load
@@ -184,9 +185,7 @@ async def test_the_approval_rules_are_read_for_the_asking_team(
     team (or the token is refused). The rules are read for that team, never for the app's team or for none, which here
     would let the write run unapproved."""
     asking = "team_lending"
-    service = mint_service_token(
-        dev_service_signer(), service="agents", audience="tools", tenant_id=tenant, team_id=asking
-    )
+    service = service_token(dev_service_signer(), service="agents", audience="tools", tenant_id=tenant, team_id=asking)
     claims = {
         "sub": "usr_dana", "email": "dana@bank.test", "name": "Dana", "tenant_id": tenant, "team_id": asking,
         "kind": "acting_for", "act": {"sub": "service:agents"}, "aud": "tools",

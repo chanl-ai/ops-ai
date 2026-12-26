@@ -24,7 +24,8 @@ from ops_documents.extraction import ModelsService
 from ops_documents.store.extractions import service_outbox
 from ops_extract.floor import FloorUnreadError
 from ops_files_client import FilesRefused
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import service_token
 from ops_pii import mask
 from ops_store import background
 
@@ -183,7 +184,7 @@ async def test_only_a_service_purges_and_only_a_deleted_files_reads_of_its_team(
         done = (await extract(c, fid)).json()["data"]
 
         def token(*scopes: str, team: str = "team_ops") -> dict[str, str]:
-            t = mint_service_token(
+            t = service_token(
                 dev_service_signer(),
                 service="agents",
                 audience="documents",
