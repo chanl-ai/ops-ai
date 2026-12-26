@@ -4241,6 +4241,8 @@ class ChatThreadInput(TypedDict, closed=True):
 
 
 class DefinitionInput(TypedDict, closed=True):
+    baseDigest: NotRequired[str | None]
+    baseVersion: NotRequired[int | None]
     definition: NotRequired[dict[str, JsonValue] | None]
     yaml: NotRequired[str | None]
 
@@ -4248,6 +4250,7 @@ class DefinitionInput(TypedDict, closed=True):
 class DefinitionPublished(TypedDict, closed=True):
     created: bool
     digest: str
+    replacedVersion: NotRequired[int | None]
     version: int
     warnings: NotRequired[list[DefinitionWarning]]
     workflowId: str
