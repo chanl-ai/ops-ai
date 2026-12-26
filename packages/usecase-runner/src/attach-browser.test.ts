@@ -269,7 +269,8 @@ ${LISTED_IN(chromeUrl, title)}${ending}
       );
       const ended = await script.exited;
       assert.match(ended.out, /^LISTED true$/m, `the script that ${how} never had its page in the running Chrome\n${ended.out}`);
-      assert.notEqual(ended.code, 0, ended.out);
+      // Exactly 1: a script ended by a signal has no code at all, which is not 0 either.
+      assert.equal(ended.code, 1, ended.out);
       assert.equal((await fetch(`${chromeUrl}/json/version`)).ok, true, `the running Chrome stopped answering after a script that ${how}`);
       const gone = await until(async () => !(await listedTabs(chromeUrl)).some((listed) => listed.title === title), 3000);
       assert.equal(gone, true, `the page of a script that ${how} is still open in the running Chrome`);
