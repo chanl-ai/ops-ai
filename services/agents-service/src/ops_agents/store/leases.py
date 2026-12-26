@@ -25,12 +25,15 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ops_checkpointer import LeaseSupersededError
+from ops_service_kit.logging import get_logger
 from ops_store import Guarantee
 from ops_store.dialect import db_epoch, insert_ignore, lock_key, locked
 from ops_store.schema import system
 
 from .base import metadata
 from .tenancy import THREAD_LEASES, RuntimeStore
+
+log = get_logger(__name__)
 
 thread_leases = sa.Table(
     "thread_leases",
@@ -241,7 +244,8 @@ class Leases(RuntimeStore):
 
 
 class Heartbeat:
-    """Renews a lease in the background while a run executes; `lost` is set if another owner took it over."""
+    """Renews a lease in the background while a run executes; `lost` is set if another owner took it over. A renewal
+    that raises (a database blip) is tried again at the next beat."""
 
     def __init__(self, leases: Leases, thread_id: str, run_id: str) -> None:
         self._leases, self._thread_id, self._run_id = leases, thread_id, run_id
@@ -251,7 +255,12 @@ class Heartbeat:
     async def _loop(self) -> None:
         while True:
             await asyncio.sleep(self._leases.ttl / 3)
-            if not await self._leases.heartbeat(self._thread_id, self._run_id):
+            try:
+                held = await self._leases.heartbeat(self._thread_id, self._run_id)
+            except Exception as e:
+                log.warning("lease_renew_failed", thread=self._thread_id, run=self._run_id, error=type(e).__name__)
+                continue
+            if not held:
                 self.lost.set()
                 return
 

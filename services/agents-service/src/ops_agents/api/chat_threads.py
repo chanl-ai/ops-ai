@@ -610,7 +610,7 @@ def _names_unknown_run(runs: dict[str, list[RunRow]], events: dict[str, list[Eve
     return False
 
 
-async def _left_running(rt: Runtime, thread_id: str, run_id: str) -> bool:
+async def left_running(rt: Runtime, thread_id: str, run_id: str) -> bool:
     """Whether a run stored as running is one nobody writes any more: its process died, and its lease on the
     conversation lapsed or went to a later run. The next message is taken then, as `Leases.acquire` takes it. A run
     still being written holds a live lease until it has ended, so a run without one is read once more: one that ended
@@ -696,7 +696,7 @@ async def _thread_messages(
             runs = [closed if closed is not None and r.id == run.id else r for r in runs]
         if not builder.ended and run.status != "running":
             reply.stopped = True  # the client left mid-reply, or the process died before the run ended
-        elif not builder.ended and not await _left_running(rt, thread_id, run.id):
+        elif not builder.ended and not await left_running(rt, thread_id, run.id):
             # Still being written. A reader follows the run's frames; a run continued after its process died writes
             # none under this id, so a stream that closes with no ending frame means read the thread again.
             reply.running = True
