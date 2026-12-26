@@ -2095,15 +2095,17 @@ class KnowledgeStore(Store):
         new: bool,
         change: ChangeWrite | None = None,
         only_if: str | None = None,
+        only_file: str | None = None,
         late: bool = False,
     ) -> int | None:
         """Writes one version of an item with its chunks, and withdraws the previous version's chunks, in one
         transaction: a reader sees the old version or the new one, never both, and the change row lands with the
         version it records. Returns the version it replaced. An existing item is written only while it is at the
-        version this one follows, and with `only_if` while it still has that status; otherwise ItemSettled is raised
-        and nothing is written, so of two writers that read one version the second learns it. `late` moves the counts
-        of the run that left it reading, as `update_item` does. What the passages take from their source is read here,
-        not taken from `chunks`: the source may have been saved since the caller read it."""
+        version this one follows, with `only_if` while it still has that status, and with `only_file` while that is
+        its newest file; otherwise ItemSettled is raised and nothing is written, so of two writers that read one
+        version the second learns it. `late` moves the counts of the run that left it reading, as `update_item` does.
+        What the passages take from their source is read here, not taken from `chunks`: the source may have been saved
+        since the caller read it."""
         async with self.tx() as c:
             # The document, its version, chunks and change take its source's team.
             team = await self._team_of(c, kb_sources, tenant, str(item["source_id"]))
@@ -2120,6 +2122,8 @@ class KnowledgeStore(Store):
                 guard = [kb_items.c.version == version["version"] - 1]
                 if only_if is not None:
                     guard.append(kb_items.c.status == only_if)
+                if only_file is not None:
+                    guard.append(kb_items.c.file_id == only_file)
                 # Its key columns never change. Named even so, `source_id` makes SQL Server read the source's row to
                 # check the foreign key after the document's row is taken.
                 kept = {k: v for k, v in item.items() if k not in ("tenant_id", "id", "source_id")}
@@ -3307,8 +3311,9 @@ class KnowledgeStore(Store):
             await conn.execute(sa.insert(kb_changes), [{**r, "tenant_id": tenant, "team_id": team} for r in rows])
 
     async def hold_change(self, tenant: str, draft: DraftWrite) -> bool:
-        """Adds a sync's change that waits for a decision, in place of the ones still waiting on its item; False, with
-        nothing written, when the item left the version the change starts from. The waiting changes are taken before
+        """Adds a sync's change that waits for a decision, in place of the ones still waiting on its item; False,
+        with no change added, when the item left the version the change starts from; the ones that waited are closed all
+        the same, since they start from the version that went too. The waiting changes are taken before
         the item, as an approval takes them, so of the two at once the second waits and sees what the first wrote."""
         c, i = kb_changes, kb_items
         item = (i.c.tenant_id == tenant, i.c.id == draft["item_id"], team_visible(i))

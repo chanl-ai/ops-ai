@@ -584,6 +584,15 @@ def approval(kb: httpx.AsyncClient, change_id: str) -> Any:
     return lambda: asyncio.create_task(approve(), context=contextvars.Context())
 
 
+async def readings_end(service: KnowledgeService, tenant: str) -> None:
+    """The readings the tenant's documents wait on end, as documents-service tells kb-service."""
+    with isolation.tenant_wide("test: the documents waiting for a reading", tenant_id=tenant):
+        waiting = [(i.team_id, i.file_id) for i in await service.store.reading_items(tenant)]
+    for team, file_id in waiting:
+        with isolation.scope(tenant, team):
+            await service.finish_reading(Who(tenant, "knowledge schedule", team), file_id)
+
+
 async def days_answered(kb: httpx.AsyncClient, base: dict[str, Any]) -> list[str]:
     """The days of interest each answer about the charge gives."""
     found = await search(kb, base["id"], "early repayment charge days interest")
@@ -680,14 +689,44 @@ async def test_a_page_still_being_read_when_an_earlier_change_is_approved_is_ind
         between = await days_answered(kb, base)
         readings.down = False
         service = tool_service(engine, tmp_path, web, readings)
-        with isolation.tenant_wide("test: the documents waiting for a reading", tenant_id=tenant):
-            waiting = [(i.team_id, i.file_id) for i in await service.store.reading_items(tenant)]
-        for team, file_id in waiting:
-            with isolation.scope(tenant, team):
-                await service.finish_reading(Who(tenant, "knowledge schedule", team), file_id)
+        await readings_end(service, tenant)
         offered = [(c["fromVersion"], c["toVersion"]) for c in await waiting_changes(kb)]
     seen = (run["counts"].get("reading"), approved, between, offered)
     assert seen == (1, ["approved"], ["65"], [("v2", "v3")]), seen
+
+
+async def test_a_file_that_takes_the_place_of_one_being_read_as_a_change_is_approved_is_not_lost(
+    engine: AsyncEngine, tenant: str, web: WebPlugin, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One text waits for its reading when the change held before it is approved, and a sync puts a newer text in its
+    place between the approval's look and its write; both only wait to be read. The page goes on waiting for the
+    newest text, whose reading is offered when it ends."""
+    readings = LocalReadings(KnowledgeFiles(tmp_path))
+    plain, ran = KnowledgeStore.index_version, list[str]()
+    async with serving(engine, tenant, web, tmp_path, readings) as kb:
+        src, base, held = await held_page(kb, web)
+        web.pages[FEES] = fee_page(71)
+        readings.down = True
+        await sync_run(kb, src["id"])
+
+        async def newer() -> None:
+            web.pages[FEES] = fee_page(75)
+            ran.append((await sync_run(kb, src["id"]))["status"])
+
+        async def index_version(self: KnowledgeStore, *a: Any, **k: Any) -> Any:
+            if not ran:
+                await asyncio.create_task(newer(), context=contextvars.Context())
+            return await plain(self, *a, **k)
+
+        monkeypatch.setattr(KnowledgeStore, "index_version", index_version)
+        approved = await approval(kb, held["id"])()
+        monkeypatch.undo()
+        between = await days_answered(kb, base)
+        readings.down = False
+        await readings_end(tool_service(engine, tmp_path, web, readings), tenant)
+        offered = [(c["fromVersion"], c["toVersion"], "75 days" in c["after"]) for c in await waiting_changes(kb)]
+    seen = (ran, approved, between, offered)
+    assert seen == (["success"], ["approved"], ["65"], [("v2", "v3", True)]), seen
 
 
 @pytest.mark.parametrize("gone", ["deleted_by_a_person", "left_the_site"])

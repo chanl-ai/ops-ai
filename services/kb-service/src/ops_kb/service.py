@@ -3542,7 +3542,7 @@ class KnowledgeService:
                     await self._decide(who, change.id, {**decided, "status": "approved"})
                     await self.store.index_version(
                         who.tenant_id, held["item"], held["version"], held["chunks"], new=False, change=None,
-                        only_if=now.status,
+                        only_if=now.status, only_file=now.file_id,
                     )  # fmt: skip
                     if newer is not None:
                         await self.store.update_item(who.tenant_id, now.id, newer)
