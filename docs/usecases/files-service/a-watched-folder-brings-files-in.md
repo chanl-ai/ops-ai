@@ -77,7 +77,7 @@ at 1440 and 390 wide. Steps 21-26 were added after 20 and run inside the walk: 2
 | 21 | James reads step 2 of Watch a folder | No developer text: no ids and no "page path" |
 | 22 | James reads the new row before the first check | It names the app by its display name, SharePoint, and says "Not checked yet" |
 | 23 | James reads the row after the check | The failed file sits in the In Files cell with its next step ("Split it or make it smaller") and a help link; there is no Needs attention column |
-| 24 | James follows the failed file's help link | It opens the guide page on watching a folder at its Failed files section; the page is in the guide index and the docs navigation |
+| 24 | James reads the failed file's help link | It points to the Failed files section of the guide page on watching a folder; the page is in the guide index and the docs navigation |
 | 25 | James reads the row at 390 wide | The last check and the failed file show, with no sideways scroll |
 | 26 | James opens the row menu and presses Stop watching | The menu has Stop watching and no Delete; the dialog says the files already in Files stay there; the row goes and `leave.md` is still in Files (200) |
 
