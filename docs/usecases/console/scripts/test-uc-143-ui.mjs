@@ -1,10 +1,21 @@
 // uc-143 Access › Tool access lists every workflow's tool access, ui layer: docs/usecases/console/tool-access.md
 //. James asks for a workflow's access to his published module through the API; the console then lists it.
-import { AGENTS_PORT, PLATFORM_PORT, TOOLS_PORT, approveToolReview, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { PLATFORM_PORT, TOOLS_PORT, approveToolReview, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { saveAndPublish } from '../../lib/workflow_ui.mjs';
 
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const TAG = Math.random().toString(36).slice(2, 6);
 const HOST = `statements-${TAG}.bank.example`;
+const workflow = (id, name) => `
+schemaVersion: 2
+id: ${id}
+name: ${name}
+nodes:
+  - {id: start, type: ops.trigger.request, typeVersion: 1, name: Request}
+  - {id: done, type: ops.flow.end, typeVersion: 1, name: Done, parameters: {outcome: done}}
+connections:
+  - {from: {node: start, port: payload}, to: {node: done, port: in}}
+`;
 const armed = (p) => (p.catch(() => undefined), p);
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
 const as = (token, team) => ({ Authorization: `Bearer ${token}`, 'X-Team-Id': team, 'Content-Type': 'application/json' });
@@ -32,11 +43,15 @@ await withUiStack(
     await fetch(`${tools}/v1/tool-modules/${id}/operations`, { method: 'POST', headers: J, body: JSON.stringify({ name: op, description: '', access: 'read', method: 'GET', url: `https://${HOST}/v1/x` }) });
     const reviewed = (await (await fetch(`${tools}/v1/tool-modules/${id}/reviews`, { method: 'POST', headers: J, body: JSON.stringify({ note: 'uc-143' }) })).json()).data;
     await approveToolReview(id, N, J);
-    const workflows = (await (await fetch(`http://127.0.0.1:${AGENTS_PORT}/v1/workflows?pageSize=50`, { headers: J })).json()).data;
-    const wf = (workflows.data ?? workflows)[0];
+    // His team's own published workflow, made here: the list also holds workflows no team owns, and access to a module
+    // is refused for one of those.
+    const name = `Statement disputes ${TAG}`;
+    const wf = { name, ...(await saveAndPublish(J, workflow(`uc143_${TAG}`, name))) };
+    if (!wf.live) throw new Error(`setup: the workflow did not go live: ${wf.saved.status} ${JSON.stringify(wf.saved.data).slice(0, 400)}`);
     const asked = await fetch(`${tools}/v1/tool-modules/${id}/approvals`, { method: 'POST', headers: J, body: JSON.stringify({ workflowId: wf.id, environment: 'test', operations: [op], expiresInDays: 30, justification: 'Statements for disputes' }) });
-    const approval = (await asked.json()).data;
-    if (asked.status !== 201) throw new Error(`setup: the approval request answered ${asked.status}`);
+    const answer = await asked.text();
+    if (asked.status !== 201) throw new Error(`setup: the approval request answered ${asked.status}: ${answer.slice(0, 400)}`);
+    const approval = JSON.parse(answer).data;
     const counts = (await (await fetch(`${tools}/v1/tool-modules/grants?view=all`, { headers: J })).json()).data.facets.view;
 
     const browser = await chromium.launch();

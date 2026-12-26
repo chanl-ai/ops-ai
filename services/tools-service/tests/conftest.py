@@ -3,7 +3,6 @@ works in its own tenant, so tests never see each other's modules."""
 
 from __future__ import annotations
 
-import faulthandler
 import json
 import os
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
@@ -32,7 +31,7 @@ from ops_service_kit.logging import quiet_request_logs
 from ops_service_kit.settings import Settings
 from ops_service_kit.testapps import released_apps
 from ops_service_kit.testdb import isolate_from_stack, refusal, use_worker_database
-from ops_store import background, isolation
+from ops_store import background, hang_watch, isolation
 from ops_store.database import open_database
 from ops_store.testing import DATABASES, NO_SQL_SERVER, postgresql_only, sql_server_schema
 from ops_tools.app import create_gateway_app
@@ -112,7 +111,7 @@ quiet_request_logs()
 
 def pytest_configure(config: pytest.Config) -> None:
     use_worker_database()
-    _hang_out.append(os.fdopen(os.dup(2), "w"))
+    hang_watch.register(config)
     isolate_from_stack()
     # Before any fixture or migration: the test database only, never the live one (ops_service_kit.testdb).
     if (why := refusal(Settings().database_url, os.environ.get("OPS_TEST_DATABASE_URL"))) is not None:
@@ -129,22 +128,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         for nodeid, why in dropped:
             if terminal is not None:
                 terminal.write_line(f"postgresql only: {nodeid}: {why}")
-
-
-# A test that waits forever on a child process or a socket held QA's whole run for over an hour on 409d50d9 (a
-# forkserver and its resource tracker alive, verify-head's timeout never reached). Past this many seconds the run prints
-# every thread's stack, which names the test, and exits non-zero.
-HANG_SECONDS = float(os.environ.get("OPS_TEST_HANG_SECONDS", "300"))
-# The run's own stderr, copied in pytest_configure while capture is off: a dump into a test's capture would vanish
-# with the exit.
-_hang_out: list[Any] = []
-
-
-@pytest.fixture(autouse=True)
-def _fail_fast_when_hung() -> Iterator[None]:
-    faulthandler.dump_traceback_later(HANG_SECONDS, exit=True, file=_hang_out[0])
-    yield
-    faulthandler.cancel_dump_traceback_later()
 
 
 @pytest.fixture(autouse=True)

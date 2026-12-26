@@ -238,7 +238,7 @@ await withUiStack(
         await maya.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
         await maya.goto(`${consoleUrl}/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         const locked = maya.getByTestId('locked-agents-publish');
-        // The page has a second locked button, Edit owner and class: this ⓘ is the one beside Publish.
+        // The page has a second locked button, Edit beside the owner: this ⓘ is the one beside Publish.
         const why = locked.locator('..').getByTestId('locked-why');
         if (
           !(await locked.waitFor({ timeout: 45_000 }).then(

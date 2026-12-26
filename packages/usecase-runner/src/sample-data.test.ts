@@ -9,7 +9,14 @@ import { test } from 'node:test';
 
 const HARNESS = join(import.meta.dirname, 'harness.ts');
 
-function runScript(body: string): { code: number | null; out: string } {
+// The longest one script may take: a browser start, one page and 300 ms of waiting.
+const SCRIPT_LIMIT_MS = 60_000;
+
+/**
+ * Runs one ui script to its end. A script stopped at the limit is not a result: a browser stopped while it starts
+ * exits 1 and prints nothing, which reads as a failed check with an empty message, so it is thrown as what it is.
+ */
+function runScript(body: string, limitMs = SCRIPT_LIMIT_MS): { code: number | null; out: string } {
   const dir = mkdtempSync(join(tmpdir(), 'uc-sample-'));
   const file = join(dir, 'script.ts');
   writeFileSync(
@@ -25,8 +32,13 @@ await browser.close();
 finish();
 `,
   );
-  const r = spawnSync(process.execPath, [file], { encoding: 'utf8', timeout: 60_000 });
-  return { code: r.status, out: `${r.stdout}${r.stderr}` };
+  const r = spawnSync(process.execPath, [file], { encoding: 'utf8', timeout: limitMs });
+  const out = `${r.stdout}${r.stderr}`;
+  if (r.error) {
+    const why = (r.error as NodeJS.ErrnoException).code === 'ETIMEDOUT' ? `was stopped at its limit of ${limitMs} ms` : `did not run (${r.error.message})`;
+    throw new Error(`the script ${why}: no check failed, the browser or the machine was too slow; exit ${r.status ?? r.signal}, output: ${out.trim() || 'none'}`);
+  }
+  return { code: r.status, out };
 }
 
 test('a page that reads mock data fails the run, and a declared one does not', () => {
@@ -46,4 +58,8 @@ test('a page declared with expectSampleDataOn covers that page only, not the pag
   assert.match(exact.out, /FAIL the page draws no sample data: \/build\/channels\/mcp: connect\.get/);
   const own = runScript("expectSampleDataOn('/build/channels/mcp');");
   assert.equal(own.code, 0, own.out);
+});
+
+test('a script stopped at its limit is reported as stopped, never as a check that failed', () => {
+  assert.throws(() => runScript('', 1), /the script was stopped at its limit of 1 ms: no check failed/);
 });

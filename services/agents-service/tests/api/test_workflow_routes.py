@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable, Generator
+from collections.abc import AsyncIterator, Callable, Generator
 from contextlib import contextmanager
 from typing import Any
 
@@ -161,7 +161,8 @@ async def test_each_workflow_route_checks_out_the_connections_it_should(client: 
 
 
 class _WatchedRun:
-    """A compiled test-run graph that notes what the request holds each time it runs the model."""
+    """A compiled test-run graph that notes what the request holds each time it runs the model, and each time it
+    reads the run's saved states for the step that failed."""
 
     def __init__(self, inner: Any, held: Callable[[], int], seen: list[int]) -> None:
         self.inner, self.held, self.seen = inner, held, seen
@@ -172,6 +173,11 @@ class _WatchedRun:
 
     async def aget_state(self, config: Any) -> Any:
         return await self.inner.aget_state(config)
+
+    async def aget_state_history(self, config: Any) -> AsyncIterator[Any]:
+        self.seen.append(self.held())
+        async for saved in self.inner.aget_state_history(config):
+            yield saved
 
 
 async def test_no_connection_is_held_while_a_workflow_route_asks_another_party(

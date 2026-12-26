@@ -40,7 +40,7 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_service_kit.settings import migrating
 from ops_service_kit.testdb import migration_refusal
@@ -96,13 +96,17 @@ async def send_all(relay: Relay, *, batch: int = SEND_BATCH) -> int:
     that ran earlier in the same database leave theirs in it, so the test would pass alone and fail behind them.
 
     It works in passes of `batch` events until none is due, counting the events still due and not the delivered
-    ones, so a pass whose events all fail does not end it. A failed event waits its backoff and is not due again; a
-    pass that delivers nothing and leaves as many due as before would never end, and raises instead.
+    ones, so a pass whose events all fail does not end it. The relay's clock is read once and held for the whole
+    hand-off, so a failed event, whose wait is drawn from zero up, is not due again while it lasts, and events that
+    keep arriving do not keep it going. A pass that delivers nothing and leaves as many due as before (a wait of
+    exactly zero) would never end, and raises instead.
 
     It takes every event of the outbox, whoever wrote it, so it needs a database no other test process uses at the
     same time: each worker of a parallel run has its own, and a test on a database another process shares would send
     that process's events too."""
     kept, relay.batch = relay.batch, batch
+    clock, now = relay.clock, relay.clock()
+    relay.clock = lambda: now
     delivered = 0
     try:
         due = await relay.due()
@@ -118,7 +122,7 @@ async def send_all(relay: Relay, *, batch: int = SEND_BATCH) -> int:
             due = left
         return delivered
     finally:
-        relay.batch = kept
+        relay.batch, relay.clock = kept, clock
 
 
 async def loop_reports_failure(
@@ -145,6 +149,39 @@ async def loop_reports_failure(
     raise AssertionError(
         f"{key} did not report a failed pass on /health/background within {wait:g} s of the trip; its row: {row}"
     )
+
+
+# How long a test waits for another session to reach a table's lock, and how often it looks.
+LOCK_WAIT_MAX_S = 30.0
+# SQL Server's view names the sessions held up, not the table: any blocked request of this database counts there.
+_LOCK_WAITERS = {
+    "postgresql": "SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation"
+    " JOIN pg_database d ON d.oid = l.database"
+    " WHERE c.relname = :table AND d.datname = current_database() AND NOT l.granted",
+    "mssql": "SELECT count(*) FROM sys.dm_exec_requests WHERE blocking_session_id <> 0 AND database_id = db_id()",
+}
+
+
+async def lock_awaited(
+    engine: AsyncEngine, table: str, *, by: asyncio.Future[Any] | None = None, within_s: float = LOCK_WAIT_MAX_S
+) -> None:
+    """Returns once another session of this database waits for a lock on `table` (on SQL Server, on any table). A test
+    that races a migration against a lock it holds waits for this, never for a fixed time: on a slow machine the
+    migration has not reached the table when the time is up, and the test then proves nothing or fails by chance.
+    `by` is the task that should reach the lock; when it ends before waiting, or nothing waits within `within_s`,
+    this raises, naming which, and from the task's own error when it had one."""
+    waiters = sa.text(_LOCK_WAITERS[engine.dialect.name])
+    asked = {"table": table} if engine.dialect.name == "postgresql" else {}
+    async with engine.connect() as c:
+        for _ in range(math.ceil(within_s / POLL_S) + 1):
+            if (await c.execute(waiters, asked)).scalar_one():
+                return
+            if by is not None and by.done():
+                error = None if by.cancelled() else by.exception()
+                raise AssertionError(f"the task ended before it waited for a lock on {table}: {error!r}") from error
+            await c.rollback()
+            await asyncio.sleep(POLL_S)
+    raise AssertionError(f"no session waited for a lock on {table} within {within_s:g} s")
 
 
 # Both databases --------------------------------------------------------------------------------------------------
