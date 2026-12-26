@@ -158,8 +158,8 @@ function applyFrame(t: LiveTurn, ev: ChatStreamEvent): LiveTurn {
   return t;
 }
 
-// The longest a reply may go without any event (text, status, tool) before the page says it failed: tool calls
-// and checks send status events, so only a stalled turn reaches this.
+// The longest a reply's stream may bring nothing, neither an event nor the server's keep-alive, before the page gives
+// the connection up.
 const REPLY_IDLE_MS = 120_000;
 const NOT_ARRIVED = 'The connection dropped before the message arrived. Send it again.';
 const NOT_WRITTEN = 'The reply stopped before anything of it was written. Send it again.';
@@ -211,7 +211,7 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
     }
   } catch (e) {
     if (e instanceof IdleTimeout) {
-      // The server went quiet without ending the reply: say so and offer to send again, rather than "Thinking" forever.
+      // The connection went silent without ending the reply: say so and offer to send again, rather than "Thinking" forever.
       ctrl.abort();
       patch(threadId, (t) => ({ ...t, streaming: false, failed: { message: `No reply after ${Math.round(REPLY_IDLE_MS / 60_000)} minutes. The agent may be busy; send it again.`, input } }));
       await qc.invalidateQueries({ queryKey: ['chat'] });

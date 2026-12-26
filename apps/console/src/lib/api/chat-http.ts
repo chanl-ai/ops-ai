@@ -18,10 +18,14 @@ type ChatFrame = components['schemas']['ChatFrame'];
 
 /**
  * A conversation's reply from the thread stream: each `chat.<type>` envelope's frame, once. `seen` holds the log rows
- * already yielded, so a replay of the same run id after a dropped stream repeats none of them.
+ * already yielded, so a replay of the same run id after a dropped stream repeats none of them. A keep-alive is null.
  */
-async function* chatFrames(res: Response, seen: { has(seq: number): boolean; add(seq: number): unknown }): AsyncIterable<ChatStreamEvent> {
+async function* chatFrames(res: Response, seen: { has(seq: number): boolean; add(seq: number): unknown }): AsyncIterable<ChatStreamEvent | null> {
   for await (const e of readSse(res) as AsyncIterable<unknown>) {
+    if (e === null) {
+      yield null;
+      continue;
+    }
     const env = e as Partial<ChatFrame>;
     if (typeof env.event !== 'string' || !env.event.startsWith('chat.') || !env.data || typeof env.seq !== 'number') continue;
     if (seen.has(env.seq)) continue;
