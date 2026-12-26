@@ -1006,43 +1006,45 @@ await withUiStack(
         stored: await asked(late),
       });
 
-      // 30 The same after two silent minutes: the message is passed on and its stream left unanswered, in a window whose
-      // clock the script moves on.
+      // 30 Two minutes with no word of the reply on the page that sent the message, while the server's keep-alives go on
+      // arriving, in a window whose clock the script moves on: 70 seconds, a wait for a keep-alive, 70 seconds more.
       const window3 = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);
       await window3.clock.install();
       const mute = await thread('ag_fraud');
-      const held = [];
-      await window3.route(MESSAGES, (route) => {
-        if (route.request().method() !== 'POST') return route.continue();
-        held.push(route);
-        if (held.length > 1) return route.continue();
-        route.fetch().catch(() => undefined);
-      });
+      const MUTE = `${HELP} (hold 45 seconds)`;
+      let mutePosts = 0;
+      window3.on('request', (r) => (mutePosts += r.method() === 'POST' && MESSAGES.test(r.url()) ? 1 : 0));
       await window3.goto(`${consoleUrl}/chat/${mute}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const box3 = window3.getByRole('textbox', { name: 'Message' });
       await box3.waitFor({ timeout: 120_000 });
-      await box3.fill(HELP);
+      await box3.fill(MUTE);
       await window3.getByRole('button', { name: 'Send', exact: true }).click();
-      const muteDone = await answered(mute);
-      await window3.clock.fastForward(121_000);
-      const offeredMute = await seen(window3.getByText(/No reply after 2 minutes/), 15_000);
-      await window3.getByRole('button', { name: 'Retry', exact: true }).click({ timeout: 5_000 }).catch(() => undefined);
-      const alertGone = await waitFor(async () => (await window3.getByTestId('send-failed').count()) === 0, 15_000);
-      await answered(mute);
+      const muteRuns = await waitFor(async () => (await last(mute))?.running === true, 30_000);
       await window3.waitForTimeout(2_000);
+      await window3.clock.fastForward(70_000);
+      // The service sends a keep-alive every 15 seconds.
+      await window3.waitForTimeout(17_000);
+      await window3.clock.fastForward(70_000);
+      await window3.waitForTimeout(2_000);
+      const muteOffered = (await window3.getByTestId('send-failed').count()) + (await window3.getByRole('button', { name: 'Retry', exact: true }).count());
+      const muteStop = await window3.getByRole('button', { name: 'Stop', exact: true }).count();
+      const muteStillRuns = (await last(mute))?.running === true;
+      await window3.screenshot({ path: join(SHOTS, 'quiet-sender.png') });
+      const muteDone = await answered(mute);
       const log3 = window3.getByRole('log');
       const muteText = (await last(mute))?.content ?? '';
-      const muteReplies = muteText ? await log3.getByText(muteText, { exact: true }).count() : 0;
-      const muteQuestions = await log3.getByText(HELP, { exact: true }).count();
+      const muteShown = !!muteText && (await waitFor(async () => (await log3.getByText(muteText, { exact: true }).count()) === 1, 30_000));
+      const muteQuestions = await log3.getByText(MUTE, { exact: true }).count();
       const muteStored = await asked(mute);
-      await held[0]?.abort().catch(() => undefined);
       await window3.context().close();
-      check('30 Retry after two silent minutes reads the conversation first too: the reply that was written meanwhile is shown once and nothing is sent again', muteDone && offeredMute && alertGone && held.length === 1 && muteReplies === 1 && muteQuestions === 1 && muteStored === 1, {
+      check('30 a reply that says nothing for two minutes while the server keeps its connection alive goes on in the page that asked for it, and arrives whole, with nothing offered to send again', muteRuns && muteOffered === 0 && muteStop === 1 && muteStillRuns && muteDone && muteShown && mutePosts === 1 && muteQuestions === 1 && muteStored === 1, {
+        muteRuns,
+        offered: muteOffered,
+        stop: muteStop,
+        muteStillRuns,
         muteDone,
-        offeredMute,
-        alertGone,
-        posts: held.length,
-        replies: muteReplies,
+        muteShown,
+        posts: mutePosts,
         questions: muteQuestions,
         stored: muteStored,
       });
