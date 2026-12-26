@@ -40,7 +40,16 @@ opsai people me
 ```
 
 `opsai login` asks for your password and saves the address, your team and the session in a profile, which every later
-command and the Python client read. The session renews itself, and no token is ever printed.
+command and the Python client read. The session renews itself, and no token is ever printed. Several programs can use the
+same profile at once.
+
+```bash
+opsai logout
+```
+
+`opsai logout` ends the sign-in of the current profile, or of `--profile NAME`, on the server and removes its tokens. The
+profile keeps its address and team. While `OPS_TOKEN` or `OPS_API_KEY` is set, later commands still use it, and
+`opsai logout` says so. Sharing a saved sign-in was not tried on Windows.
 
 | Setting | What it does | Default |
 |---|---|---|

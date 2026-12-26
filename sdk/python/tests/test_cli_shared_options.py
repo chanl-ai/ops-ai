@@ -49,7 +49,7 @@ VERBS: dict[str, tuple[str, list[str]]] = {
     "audit": ("audit", ["export"]),
     "risk": ("risk", ["lines", "list"]),
 }
-LEFT_OUT = {"login", "plugin", "test-data"}
+LEFT_OUT = {"login", "logout", "plugin", "test-data"}
 
 BEFORE = ["--profile", "p_before", "--team", "team_before", "--base-url", "https://before.test"]
 AFTER = ["--profile", "p_after", "--team", "team_after", "--base-url", "https://after.test"]

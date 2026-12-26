@@ -16,6 +16,7 @@ Not released yet. Upgrade from 1.0.0 or later.
 
 - Both SDKs use only the credential and address you pass, so a script acts as the key or person you chose and never as one the environment or a saved login happened to hold.
 - `OpsAI.from_login()` in Python and `OpsAI.fromLogin()` in TypeScript read the sign-in `opsai login` saved, by profile name or the current one.
+- Programs sharing one saved sign-in no longer sign each other out. `opsai logout` ends it on the server and removes its tokens.
 - `opsai` takes `--profile`, `--team`, `--base-url`, `--json` and `--quiet` before or after the verb in every area; the one after the verb wins.
 
 **Breaking changes and required actions**
