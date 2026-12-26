@@ -565,7 +565,7 @@ export function LimitsSection({ draft, set, models, tools, toolIds, collections 
               <div className="grid grid-cols-3 gap-2">
                 {(['min', 'default', 'max'] as const).map((k) => (
                   <FormField key={k} id={`lim-temp-${k}`} label={k === 'default' ? 'Default' : k === 'min' ? 'Lowest' : 'Highest'} hint={k === 'default' ? defaultTemperatureHint(t.default, draft.modelSettings.temperature) : undefined} error={empty[`lim-temp-${k}`]}>
-                    <Input id={`lim-temp-${k}`} type="number" step="0.1" min={0} max={2} value={t[k] === undefined || Number.isNaN(t[k]) ? '' : t[k]} onChange={(e) => put({ temperature: withTemperature(t, k, e.target.value) })} className="bg-background" />
+                    <Input id={`lim-temp-${k}`} type="number" step="0.1" min={0} max={2} value={t[k] === undefined || Number.isNaN(t[k]) ? '' : t[k]} onChange={(e) => put({ temperature: withTemperature(t, k, e.target.value) })} className="bg-background" aria-invalid={!!empty[`lim-temp-${k}`]} />
                   </FormField>
                 ))}
               </div>
@@ -579,10 +579,10 @@ export function LimitsSection({ draft, set, models, tools, toolIds, collections 
             {b && (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <FormField id="lim-budget-default" label="Default (USD)" error={empty['lim-budget-default']}>
-                  <Input id="lim-budget-default" type="number" step="0.05" min={0} value={Number.isNaN(b.defaultUsd) ? '' : b.defaultUsd} onChange={(e) => put({ budget: { ...b, defaultUsd: num(e.target.value) } })} className="bg-background" />
+                  <Input id="lim-budget-default" type="number" step="0.05" min={0} value={Number.isNaN(b.defaultUsd) ? '' : b.defaultUsd} onChange={(e) => put({ budget: { ...b, defaultUsd: num(e.target.value) } })} className="bg-background" aria-invalid={!!empty['lim-budget-default']} />
                 </FormField>
                 <FormField id="lim-budget-ceiling" label="Ceiling (USD)" hint="Callers may only lower it." error={empty['lim-budget-ceiling']}>
-                  <Input id="lim-budget-ceiling" type="number" step="0.05" min={0} value={Number.isNaN(b.ceilingUsd) ? '' : b.ceilingUsd} onChange={(e) => put({ budget: { ...b, ceilingUsd: num(e.target.value) } })} className="bg-background" />
+                  <Input id="lim-budget-ceiling" type="number" step="0.05" min={0} value={Number.isNaN(b.ceilingUsd) ? '' : b.ceilingUsd} onChange={(e) => put({ budget: { ...b, ceilingUsd: num(e.target.value) } })} className="bg-background" aria-invalid={!!empty['lim-budget-ceiling']} />
                 </FormField>
               </div>
             )}

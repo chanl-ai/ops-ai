@@ -22,7 +22,8 @@ export function keptEditsByGroup<T extends object>(readBefore: T, edited: T, new
   for (const k of Object.keys(edited) as (keyof T)[]) {
     const [before, mine, theirs] = [readBefore[k], edited[k], newer[k]];
     if (!group(before) || !group(mine) || !group(theirs)) continue;
-    const carried: Record<string, unknown> = keptEdits(before, mine, theirs);
+    // A setting the person took out of the group (a model setting reset) stays out, whatever the newer copy holds.
+    const carried: Record<string, unknown> = withoutRemoved(before, mine, keptEdits(before, mine, theirs));
     // A setting that is itself a group in all three copies (a range of lowest, default and highest) is carried key by
     // key too: the key the person changed keeps their value, one they took out stays out, and a key they left alone
     // takes the newer copy's, such as the default the service puts beside a saved range.

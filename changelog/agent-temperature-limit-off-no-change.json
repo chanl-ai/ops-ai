@@ -1,1 +1,1 @@
-{"date": "2026-12-25", "title": "Temperature limit on and off again is no change", "description": "Switching Callers may set temperature on and off again leaves an agent's model settings as they were, so no change is listed.", "tag": "fix"}
+{"date": "2026-12-25", "title": "Temperature limit on and off again is no change", "description": "Callers may set temperature now starts with an empty Default, so switching it on and off again leaves an agent's model settings as they were.", "tag": "fix"}
