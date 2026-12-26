@@ -47,8 +47,9 @@ Each option works before the verb and after it, in every area: `opsai workflows 
 `opsai workflows list --profile staging` do the same. Given in both places with different values, the one after the
 verb wins. `--as ROLE` (a local stack only) follows the same rule.
 
-A list prints one short line per row, and `(none)` when it is empty. `--json` prints the whole answer as the API gave
-it, on one line, so a script reads `--json` and never the text:
+A list prints one short line per row, and `(none)` when it is empty; `templates list`, `egress list`,
+`resources list`, `agents tool-options` and `agents references` print the whole answer either way. `--json` prints
+the whole answer as the API gave it, on one line, so a script reads `--json` and never the text:
 
 | Command | Text | `--json` |
 |---|---|---|
