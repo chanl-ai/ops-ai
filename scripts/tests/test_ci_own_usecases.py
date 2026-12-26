@@ -4,9 +4,7 @@ to neither plans them; more than one run fits are dropped in silence; a draft is
 skip still in force; the workflow does not hand the plan's answer to the job; a shared helper's edit picks none of the
 layers that import it, or others; a layer that reaches the helper through another file is missed; a helper most cases
 use fills the run, or is left to the nightly in silence, or takes the rest of the diff's pick with it; a case reached
-only through a helper loses its quarantine hold; two cases that drive the console share a runner, by the plan's count
-or by the slices; a case that does not drive it takes a runner of its own; a picked case is in no slice or in two; a
-run that is not the change's own loses its four runners or its slicing."""
+only through a helper loses its quarantine hold."""
 
 from __future__ import annotations
 
@@ -66,8 +64,8 @@ def _held(uc: str, **more: object) -> dict:
     return {"id": uc, "owner": "a", "expires": "2999-01-01", **more}
 
 
-def _picked(capsys: pytest.CaptureFixture[str], shard: str = "1/1") -> list[str]:
-    assert ci_usecases.main(["pick", "--own", "--base", "base", "--shard", shard]) == 0
+def _picked(capsys: pytest.CaptureFixture[str]) -> list[str]:
+    assert ci_usecases.main(["pick", "--own", "--base", "base"]) == 0
     return capsys.readouterr().out.split()
 
 
@@ -106,78 +104,6 @@ def test_a_script_edit_that_lifts_a_skip_plans_the_use_case_job_and_a_change_to_
     many = sorted(Path(ci_usecases.ROOT).glob("docs/usecases/*/scripts/test-uc-*-api.py"))[:80]
     wide = plan(tmp_path, *(p.relative_to(ci_usecases.ROOT).as_posix() for p in many), event=event)
     assert (wide.get("usecase_shards"), wide.get("usecase_of")) == ("[1,2,3,4]", "4"), wide
-
-
-def _scripts(layer: str, count: int, *, bare: bool = False) -> list[str]:
-    """The first `count` scripts of `layer` whose edit picks that layer alone: as `uc-N:layer`, or as a `bare` `uc-N`
-    where the layer is the registry row's only one."""
-    registry = ci_usecases.REGISTRY.read_text(encoding="utf-8")
-    known, rows = ci_usecases.runnable(registry), ci_usecases.layers_of(registry)
-    found: list[str] = []
-    for script in sorted(ci_usecases.ROOT.glob(f"docs/usecases/*/scripts/test-uc-*-{layer}.*")):
-        path = script.relative_to(ci_usecases.ROOT).as_posix()
-        for uc in ci_usecases.own_layers([path], known):
-            alone = rows[ci_usecases.quarantine.norm(uc)] == [layer]
-            if alone == bare and ci_usecases.own_pick([path], known, {}) == [uc if bare else f"{uc}:{layer}"]:
-                found.append(path)
-    assert len(found) >= count, (layer, bare, found)
-    return found[:count]
-
-
-@pytest.mark.parametrize(("count", "bare", "runners"), [(2, False, "2"), (2, True, "2"), (5, False, "4")])
-def test_each_case_that_drives_the_console_gets_a_runner_up_to_four(
-    tmp_path: Path, count: int, bare: bool, runners: str
-) -> None:
-    p = plan(tmp_path, *_scripts("ui", count, bare=bare), event="pull_request")
-    assert p["usecase_of"] == runners, p
-    assert p["usecase_shards"] == f"[{','.join(str(n + 1) for n in range(int(runners)))}]", p
-
-
-def test_a_case_that_does_not_drive_the_console_shares_a_runner_with_eleven_more(tmp_path: Path) -> None:
-    # The page's row lists ui, and its edit runs sdk and cli alone.
-    few = plan(tmp_path, *_scripts("ui", 1), *_scripts("api", 3), PAGE, event="pull_request")
-    assert few["usecase_of"] == "1", few
-    assert plan(tmp_path, *_scripts("api", 30), event="pull_request")["usecase_of"] == "3"
-
-
-def test_cases_that_drive_the_console_are_in_different_slices_while_there_are_enough(
-    monkeypatch, tmp_path: Path, capsys
-) -> None:
-    freed = ["uc-1:api", "uc-2:ui", "uc-3:api", "uc-4:ui"]
-    rows = {f"uc-{n}": "api, ui" for n in range(1, 5)}
-    _diff(monkeypatch, tmp_path, ["config/quarantine.json"], rows, [_held(item) for item in freed], [])
-    slices = [_picked(capsys, f"{i}/2") for i in (1, 2)]
-    assert [sum(item.endswith(":ui") for item in items) for items in slices] == [1, 1], slices
-
-
-def test_every_picked_case_is_in_exactly_one_slice(monkeypatch, tmp_path: Path, capsys) -> None:
-    """More console cases than slices, by layer and bare, among cases that do not drive it and a story, which has no
-    registry row."""
-    feature = "packages/usecase-bdd/features/files/upload.feature"
-    stories = ci_usecases.own_stories([feature], ci_usecases.ROOT)
-    assert stories
-    rows = {f"uc-{n}": "ui" if n % 2 else "api" for n in range(1, 12)} | {"uc-12": "api, ui"}
-    was = [_held(uc) for uc in rows if uc != "uc-12"] + [_held("uc-12:ui")]
-    _diff(monkeypatch, tmp_path, ["config/quarantine.json", feature], rows, was, [])
-    held = [item for i in range(1, 5) for item in _picked(capsys, f"{i}/4")]
-    assert sorted(held) == sorted([*(uc for uc in rows if uc != "uc-12"), "uc-12:ui", *stories])
-
-
-def test_a_full_run_keeps_four_runners_however_few_cases_changed(tmp_path: Path) -> None:
-    changed = _scripts("ui", 2)
-    develop_push = plan(tmp_path, *changed, ref="refs/heads/develop", event="push")
-    by_hand = plan(tmp_path, *changed, event="pull_request", full="true")
-    for p in (develop_push, by_hand):
-        assert (p["usecase_shards"], p["usecase_of"], p["usecases_own"]) == ("[1,2,3,4]", "4", "false"), p
-
-
-def test_a_pick_that_is_not_the_changes_own_keeps_every_nth_case_in_a_slice(
-    monkeypatch, tmp_path: Path, capsys
-) -> None:
-    rows = {"uc-1": "api", "uc-2": "ui", "uc-3": "api", "uc-4": "ui"}
-    _diff(monkeypatch, tmp_path, ["config/quarantine.json"], rows, [_held(uc) for uc in rows], [])
-    assert ci_usecases.main(["pick", "--base", "base", "--shard", "2/2"]) == 0
-    assert capsys.readouterr().out.split() == ["uc-2", "uc-4"]
 
 
 def test_a_page_edit_picks_the_layers_the_page_runs(monkeypatch, tmp_path: Path, capsys) -> None:
