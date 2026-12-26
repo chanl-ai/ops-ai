@@ -167,6 +167,7 @@ from .store.knowledge import (
     RunWrite,
     SourceChanges,
     SourceRow,
+    TeamBusy,
     TextCopy,
     UnitWrite,
     VersionWrite,
@@ -1899,8 +1900,10 @@ class KnowledgeService:
         trigger: str,
         total: int | None = None,
         options: dict[str, JsonValue] | None = None,
+        alone: bool = False,
     ) -> str:
-        """The id of the run queued for the source: a new one with its job, or the one of this kind already waiting."""
+        """The id of the run queued for the source: a new one with its job, or the one of this kind already waiting.
+        `alone` is as for the store's `queue_run`."""
         counts = {} if total is None else {"total": total, "checked": 0, "rebuilt": 0}
         run: RunWrite = {
             "tenant_id": who.tenant_id,
@@ -1915,7 +1918,7 @@ class KnowledgeService:
             "log": [],
             "started_by": who.email,
         }
-        run_id = await self.store.queue_run(run, kind=kind, options=options or {}, jobs=self.jobs)
+        run_id = await self.store.queue_run(run, kind=kind, options=options or {}, jobs=self.jobs, alone=alone)
         self._claim_now()
         return run_id
 
@@ -2083,6 +2086,16 @@ class KnowledgeService:
         if done:
             await self.store.change_addresses(who.tenant_id, source_id, done=done)
 
+    async def _drop_replaced_address(self, who: Who, s: SourceRow, item: ItemRow, file_id: str) -> None:
+        """Lets go of the web address that came with a change still held for review, once `file_id` takes its place
+        with no address: approving the newer text does not approve that address. `s` is the source before the write."""
+        held = newest_files(s).get(item.path)
+        url = json_object(dict(s.config or {}).get("addresses") or {}).get(item.path)
+        if not url or held is None or held == file_id:
+            return
+        if await self.store.holds_file(who.tenant_id, item.id, held):
+            await self.store.change_addresses(who.tenant_id, s.id, done={item.path: str(url)})
+
     async def _drop_address(self, who: Who, rejected: ChangeRow) -> None:
         """Lets go of the web address that waited for a change now rejected; one sent since with another file stays."""
         item = HELD_VERSION.validate_python(_from_json_safe(detail_of(rejected)["held"]))["item"]
@@ -2213,14 +2226,15 @@ class KnowledgeService:
             return 0
 
     async def start_rebuild(
-        self, who: Who, s: SourceRow, *, cards: bool = False, reread: bool = True
+        self, who: Who, s: SourceRow, *, cards: bool = False, reread: bool = True, alone: bool = False
     ) -> RunView | None:
         """Rebuilds, in the background, every item of the source built under other settings: split again from its
         stored reading, or read again when the OCR mode or the reader changed (not with `reread` False, which the
         schedule asks so that it rebuilds only what was split under other steps). Nothing is fetched from where the
         item came from. The job holds the source's lease, so no sync runs beside it, and stops between two items when
         cancelled. `cards` adds the indexed items that have no card for their text, for a card step just approved: the
-        card is not part of the settings key, so only this call finds them. None when no item needs it."""
+        card is not part of the settings key, so only this call finds them. `alone` is the schedule's: refused while
+        another rebuild it started for the team waits or runs. None when no item needs it."""
         tenant, source_id = who.tenant_id, str(s.id)
         stale = [
             i
@@ -2232,8 +2246,9 @@ class KnowledgeService:
         if not stale:
             return None
         run_id = await self.queue_run(
-            who, s, "rebuild", trigger="settings", total=len(stale), options={"cards": cards, "reread": reread}
-        )
+            who, s, "rebuild", trigger="settings", total=len(stale), options={"cards": cards, "reread": reread},
+            alone=alone,
+        )  # fmt: skip
         return _run((await self.store.runs(tenant, run_id=run_id))[0])
 
     async def _lacks_card(self, tenant: str, item: ItemRow) -> bool:
@@ -3011,9 +3026,26 @@ class KnowledgeService:
                 extra=fetched,
                 title_given=origin.title, allowed=origin.allowed, late=settle,
             )  # fmt: skip
+            if settled.set_aside and not settle and existing is not None:
+                now = await self._approved_since(who, existing, found.digest)
+                if now is not None:
+                    # Its source is not asked for this file again. Each round takes another decision by a person.
+                    done = await self._read_file(
+                        who, s, now, name=name, found=found, rebuild=False, origin=origin, run=run
+                    )
+                    if not done.set_aside:
+                        await self._let_go_unused(who, s, [now.file_id])
+                    return done
         if not settled.set_aside:
             await self._keep_rendition(who, s, existing, settled.id, answer.renditionId)
         return settled
+
+    async def _approved_since(self, who: Who, read: ItemRow, digest: str) -> ItemRow | None:
+        """The item at the version made since it was `read`, when that version is not of the file being indexed
+        (`digest`); None when there is none. A sync holds its source, so only a decision on an earlier file or an
+        earlier file's late reading can come in between, and the file being indexed is the newest."""
+        now = next(iter(await self.store.items(who.tenant_id, item_id=read.id)), None)
+        return now if now is not None and now.version != read.version and now.digest != digest else None
 
     async def _reading_shown(self, who: Who, s: SourceRow, file_id: str) -> dict[str, JsonValue]:
         """The file's reading for a look at a document, never asked for. documents-service keeps a reading under the
@@ -3325,7 +3357,7 @@ class KnowledgeService:
             )  # fmt: skip
         except ItemSettled:
             # Another worker settled it, or a version was approved since this read: that one stands, with its picture.
-            # A newer file is found again by the next sync.
+            # `_read_file` indexes a newer file again, on that version.
             assert existing is not None
             return replace(settled_row(existing, {}, unchanged=True), set_aside=True)
         if existing is not None and existing.answering_file_id not in (existing.file_id, file_id):
@@ -3401,13 +3433,7 @@ class KnowledgeService:
 
     async def _offered(self, who: Who, existing: ItemRow, digest: str) -> bool:
         """Whether a change to this content (`digest`) already waits for a decision on the item, or was rejected."""
-        return any(
-            c.origin == "sync"
-            and c.item_id == existing.id
-            and c.status in ("pending", "rejected")
-            and detail_of(c).get("digest") == digest
-            for c in await self.store.changes(who.tenant_id)
-        )
+        return await self.store.sync_change_of(who.tenant_id, existing.id, digest, ("pending", "rejected"))
 
     async def _hold(  # noqa: PLR0917 - one call site, every argument a different part of the version
         self,
@@ -3423,11 +3449,9 @@ class KnowledgeService:
     ) -> Settled:
         """A changed version a base feeding this source reviews: kept in Changes as a pending change with the version
         built, while search keeps serving the current one. Approving it indexes the version as built. The caller asks
-        `_offered` first, so the same content is not held twice."""
+        `_offered` first, so the same content is not held twice. A version approved since `existing` was read leaves
+        nothing held: the change would start from a version that no longer answers, and could not be approved."""
         digest = str(item.get("content_digest"))
-        for c in await self.store.changes(who.tenant_id):
-            if c.item_id == existing.id and c.origin == "sync" and c.status == "pending":
-                await self.store.update_change(who.tenant_id, str(c.id), {"status": "superseded"})
         held_version = HeldVersion(item=item, version=version_row, chunks=chunks)
         detail: dict[str, JsonValue] = {"digest": digest, "held": _json_safe(held_version)}
         # Written with the drafts' insert: one change row, waiting for a decision.
@@ -3446,7 +3470,8 @@ class KnowledgeService:
             "status": "pending",
             "detail": detail,
         }
-        await self.store.add_drafts(who.tenant_id, [draft])
+        if not await self.store.hold_change(who.tenant_id, draft):
+            return replace(settled_row(existing, {}, unchanged=True), set_aside=True)
         return await self._put_back(who, s, existing, late=late)
 
     async def _put_back(self, who: Who, s: SourceRow, existing: ItemRow, *, late: bool) -> Settled:
@@ -3490,20 +3515,32 @@ class KnowledgeService:
         (`decided`) in the same transaction; False when the document moved on since (its version is no longer the one
         the change started from), and nothing is written."""
         held = HELD_VERSION.validate_python(_from_json_safe(detail_of(change)["held"]))
-        current = await self.store.items(who.tenant_id, source_ids=[change.source_id])
-        now = next((i for i in current if i.id == change.item_id), None)
-        if now is None or now.version != change.from_version:
-            return False
         [s] = await self.store.sources(who.tenant_id, [change.source_id])
-        try:
-            async with isolation.request_transaction():
-                # First: a second decision waits on this row and then finds it decided, before anything is indexed.
-                await self._decide(who, change.id, {**decided, "status": "approved"})
-                await self.store.index_version(
-                    who.tenant_id, held["item"], held["version"], held["chunks"], new=False, change=None,
-                )  # fmt: skip
-        except ItemSettled:
-            return False
+        while True:
+            now = next(iter(await self.store.items(who.tenant_id, item_id=change.item_id)), None)
+            if now is None or now.version != change.from_version:
+                return False
+            # A newer file being read, or that failed, stays the item's newest: its source is not asked for it again.
+            newer: ItemChanges | None = None
+            if now.status in NEWEST_NOT_INDEXED and now.file_id != held["item"]["file_id"]:
+                newer = {
+                    "status": now.status, "file_id": now.file_id, "digest": now.digest, "mime": now.mime,
+                    "size": now.size, "error_class": now.error_class, "error": now.error,
+                }  # fmt: skip
+            try:
+                async with isolation.request_transaction():
+                    # First: a second decision waits on this row and then finds it decided, before anything is indexed.
+                    await self._decide(who, change.id, {**decided, "status": "approved"})
+                    await self.store.index_version(
+                        who.tenant_id, held["item"], held["version"], held["chunks"], new=False, change=None,
+                        only_if=now.status,
+                    )  # fmt: skip
+                    if newer is not None:
+                        await self.store.update_item(who.tenant_id, now.id, newer)
+                break
+            except ItemSettled:
+                # A sync took a newer file, or settled one, since the item was read: nothing was written, so look again.
+                continue
         try:
             await self._let_go_unused(who, s, [now.answering_file_id])
             await self._keep_rendition(who, s, now, now.id, await self._rendition_of(who, s, held["item"]["file_id"]))
@@ -4143,7 +4180,7 @@ class KnowledgeService:
         its config whole from the row it read and would erase a mark written beside it, so a source a run holds waits
         for the next pass. None when no run started: no item split under other steps keeps a file to rebuild from (one
         fetched before fetched content was kept is rebuilt at its next sync, so a run for it would end the same and
-        start again), or a run holds the source."""
+        start again), a run holds the source, or another server's pass has just queued a rebuild of the team."""
         tenant, source_id = who.tenant_id, str(s.id)
         lease = await self.take_lease(tenant, source_id)
         if lease is None:
@@ -4171,7 +4208,10 @@ class KnowledgeService:
         items = await self.store.items(tenant, source_ids=[source_id])
         if not any(i.file_id for i in self.stale_items(s, items, reread=False)):
             return None
-        return await self.start_rebuild(who, s, reread=False)
+        try:
+            return await self.start_rebuild(who, s, reread=False, alone=True)
+        except TeamBusy:
+            return None
 
     async def estimate_ai_steps(self, who: Who, source_id: str) -> AiEstimateView:
         """The chosen AI steps' calls and tokens, from a preview split of up to ESTIMATE_SAMPLE indexed items with a
@@ -4871,6 +4911,8 @@ class KnowledgeService:
         # Kept before the read, so a write that waits, fails or is cancelled still gives its document the address.
         if url := str(i.get("url") or "").strip():
             await self.store.change_addresses(who.tenant_id, source_id, keep={name: url})
+        elif before is not None:
+            await self._drop_replaced_address(who, s, before, stored_file["fileId"])
         same = before is not None and before.digest == stored_file["digest"] and before.status == "indexed"
         log: list[str] = []
         # The indexed content sent again after a refused newer version is the newest again: the sync takes the note
@@ -4906,7 +4948,8 @@ class KnowledgeService:
         if url:
             # A run saves it itself; content sent again starts none.
             await self.save_addresses(who, source_id)
-            item = item.model_copy(update={"url": url})
+            # As stored: the address of text held for review waits with it.
+            [item] = await self.store.items(who.tenant_id, item_id=item.id)
         outcome = "unchanged" if same else "created" if before is None else "updated"
         copies, flags = await self._copies(who, [item]), await self._open_flags(who, [item])
         named = await self._item_people(who, [item], flags, {found.id: found})

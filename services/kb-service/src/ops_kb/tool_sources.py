@@ -422,6 +422,8 @@ class _KnowledgeState:
         self.service, self.tenant, self.source_id, self.cfg, self.known = service, tenant, source_id, cfg, known
         # The removed addresses as the run found them, to tell which it adds or drops itself.
         self.found = dict(an_object(cfg.get("tombstones") or {}, "tombstones"))
+        # The items the app says are at the version listed, which another version was approved over since.
+        self.approved_over: set[str] = set()
 
     def held(self, item_id: str) -> Held | None:
         i = self.known.get(item_id)
@@ -449,7 +451,9 @@ class _KnowledgeState:
         self.found = removed
 
     async def mark(self, item_id: str, marker: str) -> None:
-        await self.service.store.update_item(self.tenant, self.known[item_id].id, {"marker": marker})
+        i = self.known[item_id]
+        if not await self.service.store.update_item(self.tenant, i.id, {"marker": marker}, version=i.version):
+            self.approved_over.add(item_id)
 
     async def gone(self, item_id: str, count: int) -> None:
         await self.service.store.update_item(self.tenant, self.known[item_id].id, {"gone_count": count})
@@ -639,6 +643,26 @@ async def sync_tool_source(
             return False
 
         done = await fetcher.fetch_changed(place, counts, listing.errors, log, on_listed=listed, on_fetched=fetched)
+        for r in [r for r in listing.changed if str(r["id"]) in state.approved_over]:
+            item_id = str(r["id"])
+            known.update({i.path: i for i in await service.store.items(tenant, item_id=known[item_id].id)})
+            # Sent the tag of the version that answers now, so the app sends the text it holds.
+            got = await fetcher.fetch(item_id)
+            if got.ok:
+                item = an_object(got.output, "fetched item")
+                if item.get("unchanged") is not True:
+                    counts["unchanged"] -= 1
+                    await fetched(r, item)
+            elif not got.stopped:
+                # Kept with no try used, for the next sync to fetch.
+                place.failed_fetches[item_id] = {
+                    "marker": str(r["marker"]),
+                    "tries": 0,
+                    "at": started.isoformat(),
+                    "reason": (got.message or got.code)[:300],
+                    "row": {k: v for k, v in r.items() if k not in ("content", "marker")},
+                }
+                done.unsettled.append(item_id)
         # An attachment whose fetch failed on an earlier run and whose page this run did not fetch is tried here.
         for kid_id, kept in [(k, json_object(v)) for k, v in place.failed_fetches.items()]:
             parent = kept.get("parent")
@@ -838,9 +862,10 @@ async def _put(
         kept: ItemChanges = {"marker": marker}
         if (fields := _fields_of(item)) != ex.fields:
             kept["fields"] = fields
-        await service.store.update_item(tenant, ex.id, kept)
-        counts["unchanged"] += 1
-        return True
+        if await service.store.update_item(tenant, ex.id, kept, version=ex.version):
+            counts["unchanged"] += 1
+            return True
+        # Another version was approved since the run listed the page: the bytes just fetched are newer than it.
     extra: ItemFetched = {
         "marker": marker,
         "parent_id": None,

@@ -68,6 +68,9 @@ BOTH_DATABASES = frozenset(
         "test_copy_on_a_base_page.py",
         "test_what_answers.py",
         "test_cleaning.py",
+        "test_rebuild.py",
+        "test_repeats_lease.py",
+        "test_unusable_reading.py",
     }
 )
 

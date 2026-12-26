@@ -874,6 +874,30 @@ async def test_the_address_of_a_change_held_for_review_follows_the_decision(
     assert seen == ["https://bank.example/fees"] * 2 + [after] * 3, seen
 
 
+async def test_newer_text_sent_with_no_address_does_not_take_the_one_a_held_change_came_with(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """New text and its new address are held for review. The write answers the address the document is read at, as a
+    read of it does. Newer text sent with no address replaces the held change: approving it leaves the address as it
+    was, since nobody approved the text the new address came with."""
+    files = _files(tmp_path)
+    fees, new = "https://bank.example/fees", "https://bank.example/new-fees"
+    async with server(engine, tenant, files, Gate(files)) as c:
+        src = data(await c.post("/v1/sources", json={"type": "push", "name": "Pushed"}), 201)["id"]
+        base = {"name": "Fees", "owner": "james@harborpine.example", "sourceIds": [src], "sync": {"changes": "review"}}
+        data(await c.post("/v1/knowledge-bases", json=base), 201)
+        answered: list[str | None] = []
+        for sent in ({"url": fees}, {"url": new}, {}):
+            item = {"name": "wire.md", "text": f"The wire fee is {25 + 5 * len(answered)} dollars.", **sent}
+            wrote = await c.post(f"/v1/sources/{src}/items", json=item)
+            assert wrote.is_success, wrote.text
+            answered.append(wrote.json()["data"]["item"]["url"])
+        [held] = data(await c.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+        data(await c.post("/v1/knowledge-changes/decide", json={"ids": [held["id"]], "decision": "approve"}))
+        after = (await addresses(c, src))["wire.md"][1]
+    assert (answered, after) == ([fees] * 3, fees), (answered, after)
+
+
 async def test_a_reading_that_ends_after_its_run_brings_the_documents_new_address(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:

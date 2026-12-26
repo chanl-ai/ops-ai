@@ -9,6 +9,7 @@ set."""
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import sys
 import time
 from collections.abc import AsyncIterator
@@ -58,6 +59,8 @@ class WebPlugin:
             f"{SITE}/lending/fees": html("Fees", "An early repayment charge of up to 58 days interest may apply."),
         }
         self.refused: dict[str, str] = {}
+        # A page saved again with nothing changed in it: the listing gives it this later time.
+        self.saved_again: dict[str, str] = {}
         self.inline: set[str] = set()
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.at_once = 0
@@ -102,6 +105,7 @@ class WebPlugin:
             for url, body in self.pages.items():
                 # A page with no sitemap date: its listing time moves with its text, as a sitemap's lastmod would.
                 row: dict[str, Any] = {"id": url, "title": url, "url": url, "updated_at": f"2026-11-09T{len(body):06d}"}
+                row["updated_at"] = self.saved_again.get(url, row["updated_at"])
                 if url in self.refused:
                     row["skipped"] = self.refused[url]
                 elif url in self.inline:
@@ -132,12 +136,14 @@ def web() -> WebPlugin:
     return WebPlugin()
 
 
-def serving(engine: AsyncEngine, tenant: str, plugin: WebPlugin, tmp_path: Any) -> Serving:
+def serving(
+    engine: AsyncEngine, tenant: str, plugin: WebPlugin, tmp_path: Any, readings: LocalReadings | None = None
+) -> Serving:
     """kb-service reading its tool sources through `plugin`."""
     auth = Auth.for_dev(Settings(), audience="kb", name="james", email="james@harborpine.example", tenant_id=tenant)
     files = KnowledgeFiles(tmp_path)
     app = create_kb_app(engine, auth=auth, files=files, agents=StaticAgents(), tools=plugin,  # type: ignore[arg-type]
-                        readings=LocalReadings(files))  # fmt: skip
+                        readings=readings or LocalReadings(files))  # fmt: skip
     return Serving(app, base_url="http://kb")
 
 
@@ -322,11 +328,13 @@ async def test_a_page_whose_text_did_not_change_keeps_its_version_whatever_its_b
     assert item["version"] == "v1" and again["counts"]["unchanged"] >= 1, (item["version"], again["counts"])
 
 
-def tool_service(engine: AsyncEngine, tmp_path: Any, web: WebPlugin) -> KnowledgeService:
+def tool_service(
+    engine: AsyncEngine, tmp_path: Any, web: WebPlugin, readings: LocalReadings | None = None
+) -> KnowledgeService:
     """The service the schedule runs, reading its tool sources through `web`."""
     files = KnowledgeFiles(tmp_path)
     return KnowledgeService(KnowledgeStore(engine), files, HybridRetriever(engine), StaticAgents(), tools=web,  # type: ignore[arg-type]
-                            readings=LocalReadings(files))  # fmt: skip
+                            readings=readings or LocalReadings(files))  # fmt: skip
 
 
 async def beat(engine: AsyncEngine, tmp_path: Any, web: WebPlugin, tenant: str, source_id: str) -> bool:
@@ -539,6 +547,147 @@ async def test_an_address_let_back_in_beside_a_sync_stays_let_in_when_that_sync_
     removed = cast(dict[str, Any], after.config)["tombstones"]
     assert gone not in removed, removed
     assert web.got(), "the sync ran and saved its place"
+
+
+FEES = f"{SITE}/lending/fees"
+
+
+def fee_page(days: int) -> str:
+    """The fees page as the site serves it once the charge is `days` days of interest."""
+    return html("Fees", f"An early repayment charge of up to {days} days interest may apply{' now' * (days % 9)}.")
+
+
+async def held_page(kb: httpx.AsyncClient, web: WebPlugin) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """A site read into a base that reviews changes, its fees page changed to 65 days since: the source, the base and
+    the change that waits for a decision."""
+    src, base = await site_source(kb)
+    data(await kb.patch(f"/v1/knowledge-bases/{base['id']}", json={"sync": {"changes": "review"}}))
+    await sync_run(kb, src["id"])
+    web.pages[FEES] = fee_page(65)
+    await sync_run(kb, src["id"])
+    [held] = await waiting_changes(kb)
+    return src, base, held
+
+
+async def waiting_changes(kb: httpx.AsyncClient) -> list[dict[str, Any]]:
+    return data(await kb.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+
+
+def approval(kb: httpx.AsyncClient, change_id: str) -> Any:
+    """Approves the change as another caller's request does: in a context of its own, so it shares no transaction with
+    the sync it lands in."""
+
+    async def approve() -> list[str]:
+        body = {"ids": [change_id], "decision": "approve"}
+        return [c["status"] for c in data(await kb.post("/v1/knowledge-changes/decide", json=body))]
+
+    return lambda: asyncio.create_task(approve(), context=contextvars.Context())
+
+
+async def days_answered(kb: httpx.AsyncClient, base: dict[str, Any]) -> list[str]:
+    """The days of interest each answer about the charge gives."""
+    found = await search(kb, base["id"], "early repayment charge days interest")
+    return [d for p in found for d in ("58", "65", "71") if f"{d} days" in p["text"]]
+
+
+async def test_a_page_fetched_while_an_earlier_change_is_approved_becomes_the_next_version(
+    kb: httpx.AsyncClient, web: WebPlugin
+) -> None:
+    """The site's newest text is being fetched, to be applied, when the change held before it is approved. The newest
+    text is indexed over the approved one in the same run: the app is not asked for that page again."""
+    src, base, held = await held_page(kb, web)
+    data(await kb.patch(f"/v1/knowledge-bases/{base['id']}", json={"sync": {"changes": "apply"}}))
+    web.pages[FEES] = fee_page(71)
+    approved = during_a_fetch(web, approval(kb, held["id"]))
+    run = await sync_run(kb, src["id"])
+    seen = (approved, run["status"], run["counts"]["upserted"], await days_answered(kb, base))
+    assert seen == ([["approved"]], "success", 1, ["71"]), seen
+
+
+async def test_a_page_held_while_an_earlier_change_is_approved_waits_against_the_approved_version(
+    kb: httpx.AsyncClient, web: WebPlugin
+) -> None:
+    """In a base that reviews changes the newest text is being fetched when the change held before it is approved. The
+    newest text waits for a decision against the version just approved, so approving it makes it answer."""
+    src, base, held = await held_page(kb, web)
+    web.pages[FEES] = fee_page(71)
+    approved = during_a_fetch(web, approval(kb, held["id"]))
+    run = await sync_run(kb, src["id"])
+    waiting = await waiting_changes(kb)
+    before = await days_answered(kb, base)
+    assert (approved, run["status"], before) == ([["approved"]], "success", ["65"]), (approved, run, before)
+    assert [(c["fromVersion"], c["toVersion"]) for c in waiting] == [("v2", "v3")], waiting
+    decided = await approval(kb, waiting[0]["id"])()
+    assert (decided, await days_answered(kb, base)) == (["approved"], ["71"]), decided
+
+
+@pytest.mark.parametrize("bytes_", ["the same", "others"])
+async def test_a_page_served_as_before_while_a_change_is_approved_is_offered_again(
+    kb: httpx.AsyncClient, web: WebPlugin, bytes_: str
+) -> None:
+    """The site puts its first text back, with the same bytes or others, and the change held meanwhile is approved
+    while that page is fetched. The first text waits for a decision again; taken for the version that answers, it was
+    never offered."""
+    src, base, held = await held_page(kb, web)
+    web.pages[FEES] = WebPlugin().pages[FEES] + ("" if bytes_ == "the same" else "<!-- served again -->")
+    web.saved_again[FEES] = "2026-12-01T09:00:00"
+    approved = during_a_fetch(web, approval(kb, held["id"]))
+    await sync_run(kb, src["id"])
+    waiting = [(c["fromVersion"], c["toVersion"]) for c in await waiting_changes(kb)]
+    seen = (approved, await days_answered(kb, base), waiting)
+    assert seen == ([["approved"]], ["65"], [("v2", "v3")]), seen
+
+
+async def test_a_page_that_cannot_be_fetched_again_after_an_approval_is_fetched_by_the_next_sync(
+    kb: httpx.AsyncClient, web: WebPlugin
+) -> None:
+    """The site says a page is unchanged while a change of it is approved, and cannot be reached when the page is
+    asked for again. The run does not end as a success, and the next sync offers the page's text."""
+    src, _, held = await held_page(kb, web)
+    web.pages[FEES] = WebPlugin().pages[FEES]
+    web.saved_again[FEES] = "2026-12-01T09:00:00"
+    during_a_fetch(web, approval(kb, held["id"]))
+    fetch, asked = web.call, list[str]()
+
+    async def call(tenant_id: str, team_id: str, tool: str, args: dict[str, Any], *, act: str) -> Answer:
+        if tool == GET:
+            asked.append(str(args["id"]))
+            if len(asked) == 2:
+                return Answer(False, code="UNAVAILABLE", message="The site did not answer.")
+        return await fetch(tenant_id, team_id, tool, args, act=act)
+
+    web.call = call  # type: ignore[method-assign]
+    first = (await sync_run(kb, src["id"]))["status"]
+    between = await waiting_changes(kb)
+    second = (await sync_run(kb, src["id"]))["status"]
+    offered = [(c["fromVersion"], c["toVersion"]) for c in await waiting_changes(kb)]
+    seen = (first, between, second, offered, asked)
+    assert seen == ("partial", [], "success", [("v2", "v3")], [FEES] * 3), seen
+
+
+async def test_a_page_still_being_read_when_an_earlier_change_is_approved_is_indexed_after_it(
+    engine: AsyncEngine, tenant: str, web: WebPlugin, tmp_path: Any
+) -> None:
+    """The newest text waits for its reading when the change held before it is approved. The approved text answers and
+    the page goes on waiting; the reading that ends later is offered against the approved version."""
+    readings = LocalReadings(KnowledgeFiles(tmp_path))
+    async with serving(engine, tenant, web, tmp_path, readings) as kb:
+        src, base, held = await held_page(kb, web)
+        web.pages[FEES] = fee_page(71)
+        readings.down = True
+        run = await sync_run(kb, src["id"])
+        approved = await approval(kb, held["id"])()
+        between = await days_answered(kb, base)
+        readings.down = False
+        service = tool_service(engine, tmp_path, web, readings)
+        with isolation.tenant_wide("test: the documents waiting for a reading", tenant_id=tenant):
+            waiting = [(i.team_id, i.file_id) for i in await service.store.reading_items(tenant)]
+        for team, file_id in waiting:
+            with isolation.scope(tenant, team):
+                await service.finish_reading(Who(tenant, "knowledge schedule", team), file_id)
+        offered = [(c["fromVersion"], c["toVersion"]) for c in await waiting_changes(kb)]
+    seen = (run["counts"].get("reading"), approved, between, offered)
+    assert seen == (1, ["approved"], ["65"], [("v2", "v3")]), seen
 
 
 @pytest.mark.parametrize("gone", ["deleted_by_a_person", "left_the_site"])

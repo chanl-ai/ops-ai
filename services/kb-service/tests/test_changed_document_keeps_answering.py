@@ -845,20 +845,20 @@ async def test_a_change_decided_as_a_sync_replaces_it_keeps_its_decision(
     async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
         _, src, held, _ = await _held_rate_change(client, fake, files, tenant)
         data(await add(client, src["id"], await stored(fake, files, tenant, "rates.pdf", THIRD_RATES)))
-        plain, decided = KnowledgeStore.update_change, list[int]()
+        plain, decided = KnowledgeStore.hold_change, list[int]()
 
         async def decide() -> httpx.Response:
             return await client.post("/v1/knowledge-changes/decide", json={"ids": [held["id"]], "decision": decision})
 
-        async def update_change(self: KnowledgeStore, tenant_id: str, change_id: str, values: Any) -> Any:
-            if not decided and values.get("status") == "superseded":
+        async def hold_change(self: KnowledgeStore, tenant_id: str, draft: Any) -> Any:
+            if not decided:
                 decided.append(0)
                 # Another caller's request: its own context, so it shares no transaction with the sync.
                 answer = await asyncio.create_task(decide(), context=contextvars.Context())
                 decided[0] = answer.status_code
-            return await plain(self, tenant_id, change_id, values)
+            return await plain(self, tenant_id, draft)
 
-        monkeypatch.setattr(KnowledgeStore, "update_change", update_change)
+        monkeypatch.setattr(KnowledgeStore, "hold_change", hold_change)
         await sync_run(client, src["id"])
         monkeypatch.undo()
         status = data(await client.get(f"/v1/knowledge-changes/{held['id']}"))["status"]
@@ -1038,7 +1038,7 @@ async def test_a_file_indexed_as_an_earlier_change_is_approved_becomes_the_versi
     engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A sync splits a third file, numbered after the version it listed, while a held change is approved and takes
-    that number. The sync ends well and leaves the approved version, and the next one makes the file version 3."""
+    that number. The same sync makes the file version 3, and the next one finds nothing new."""
     fake = FakeFilesService()
     files = fake.client()
     intake = FilesServiceIntake(files)
@@ -1062,7 +1062,7 @@ async def test_a_file_indexed_as_an_earlier_change_is_approved_becomes_the_versi
         item = await only_item(client, src["id"])
         text = " ".join(c["text"] for c in data(await client.get(f"/v1/items/{item['id']}"))["detail"]["chunks"])
     seen = (decided, first, between, second, item["version"], "6.42" in text)
-    assert seen == ([["approved"]], ("success", []), "v2", "success", "v3", True), seen
+    assert seen == ([["approved"]], ("success", []), "v3", "success", "v3", True), seen
 
 
 async def test_an_approval_that_meets_a_version_written_since_it_looked_is_recorded_as_superseded(
