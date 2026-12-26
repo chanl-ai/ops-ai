@@ -70,7 +70,7 @@ async def test_the_workspace_purge_reports_a_failed_pass(platform: Platform) -> 
     try:
         async with _running(_every("workspace_lifecycle", purge.once)):
             trip = _gone_under(lifecycle, gone)
-            await loop_reports_failure(platform.public, "workspace_lifecycle", trip, within_s=5.0)
+            await loop_reports_failure(platform.public, "workspace_lifecycle", trip)
     finally:
         await gone.dispose()
 
@@ -89,6 +89,6 @@ async def test_the_certificate_watch_reports_a_failed_pass(platform: Platform) -
     gone = create_async_engine("sqlite+aiosqlite://")
     try:
         async with _running(_every("signin_watch", watch.once)):
-            await loop_reports_failure(platform.public, "signin_watch", _gone_under(store, gone), within_s=5.0)
+            await loop_reports_failure(platform.public, "signin_watch", _gone_under(store, gone))
     finally:
         await gone.dispose()
