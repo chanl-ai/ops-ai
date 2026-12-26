@@ -15,12 +15,15 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import json
 import os
 import shutil
 import signal
 import socket
 import subprocess
+import tempfile
 import time
+import uuid
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -56,7 +59,7 @@ def start() -> tuple[str, str]:
     try:
         bound = subprocess.run(["docker", "port", cid, "8181/tcp"], capture_output=True, text=True, check=True).stdout
         url = f"http://127.0.0.1:{bound.splitlines()[0].rsplit(':', 1)[1]}"
-        if _healthy(url, within_s=10):
+        if _answers(url, "/health"):
             return cid, url
         raise RuntimeError(f"OPA container {cid[:12]} did not become healthy")
     except BaseException:
@@ -64,12 +67,17 @@ def start() -> tuple[str, str]:
         raise
 
 
-def _healthy(url: str, *, within_s: float, running: Callable[[], bool] = lambda: True) -> bool:
-    """Whether OPA answers its health check within the time, while it runs."""
-    until = time.monotonic() + within_s
+# How long an OPA may take to answer: under load a cold one, and several started at once, took more than 10 s.
+START_S = 90.0
+
+
+def _answers(url: str, path: str, says: str | None = None, *, running: Callable[[], bool] = lambda: True) -> bool:
+    """Whether OPA answers on `path` in time, while it runs: with 200, or with the document `says`."""
+    until = time.monotonic() + START_S
     while running() and time.monotonic() < until:
-        with contextlib.suppress(httpx.HTTPError):
-            if httpx.get(f"{url}/health", timeout=1).status_code == 200:
+        with contextlib.suppress(httpx.HTTPError, ValueError):
+            answer = httpx.get(f"{url}{path}", timeout=1)
+            if answer.status_code == 200 and (says is None or answer.json() == {"result": says}):
                 return True
         time.sleep(0.1)
     return False
@@ -79,9 +87,9 @@ def _healthy(url: str, *, within_s: float, running: Callable[[], bool] = lambda:
 PROCESS = "pid:"
 
 
-# Runs OPA and ends it when the test process ($0) is gone, however that ended: a killed run and a run ended by its
-# hang limit leave no time to stop it.
-_UNTIL_ITS_PARENT_GOES = '"$@" & opa=$!; while kill -0 "$0" 2>/dev/null; do sleep 1; done; kill "$opa"'
+# Ends OPA ($1) when the test process ($0) is gone, however that ended: a killed run and a run ended by its hang limit
+# leave no time to stop it. Beside OPA and not around it, so that OPA's own end is seen at once.
+_END_WITH_THE_TEST_PROCESS = 'while kill -0 "$0" && kill -0 "$1"; do sleep 1; done 2>/dev/null; kill "$1" 2>/dev/null'
 
 
 def _own_process(program: str) -> tuple[str, str]:
@@ -90,21 +98,33 @@ def _own_process(program: str) -> tuple[str, str]:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     url = f"http://127.0.0.1:{port}"
-    # OPA otherwise asks GitHub for its latest version at start.
-    opa = [program, "run", "--server", "--addr", f"127.0.0.1:{port}", "--log-level", "error", "--skip-version-check"]
-    opa.append(str(POLICY_DIR))
-    process = subprocess.Popen(
-        ["sh", "-c", _UNTIL_ITS_PARENT_GOES, str(os.getpid()), *opa],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
-    handle = f"{PROCESS}{process.pid}"
-    # Longer than for a container: every worker of a run starts its own at once, and only one that ended is given up on.
-    if _healthy(url, within_s=90, running=lambda: process.poll() is None):
-        return handle, url
-    stop(handle)
-    raise RuntimeError(f"OPA process {process.pid} did not become healthy on {url}")
+    # Only this OPA holds the value: with the port taken in between, another server answers there, a health check too.
+    started_for = uuid.uuid4().hex
+    with tempfile.TemporaryDirectory() as folder, (Path(folder) / "errors").open("w+") as errors:
+        own = Path(folder) / "own.json"
+        own.write_text(json.dumps({"started_for": started_for}))
+        # OPA otherwise asks GitHub for its latest version at start.
+        opa = [program, "run", "--server", "--addr", f"127.0.0.1:{port}", "--log-level", "error"]
+        process = subprocess.Popen(
+            [*opa, "--skip-version-check", str(POLICY_DIR), str(own)],
+            stdout=subprocess.DEVNULL,
+            stderr=errors,
+            start_new_session=True,
+        )
+        subprocess.Popen(
+            ["sh", "-c", _END_WITH_THE_TEST_PROCESS, str(os.getpid()), str(process.pid)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        handle = f"{PROCESS}{process.pid}"
+        if _answers(url, "/v1/data/started_for", started_for, running=lambda: process.poll() is None):
+            return handle, url
+        ended = "" if process.returncode is None else f" and ended with exit code {process.returncode}"
+        stop(handle)
+        errors.seek(0)
+        said = errors.read().strip().splitlines()[-5:]
+    raise RuntimeError("\n".join([f"OPA process {process.pid} did not answer on {url}{ended}", *said]))
 
 
 def stop(cid: str) -> None:
