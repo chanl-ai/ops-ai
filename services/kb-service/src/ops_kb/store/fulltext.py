@@ -174,7 +174,9 @@ def _condition(field: str, op: str, value: str, bind: Callable[[str], str], list
     return f"{field} = {bind(value)}"
 
 
-# What a hit carries: the piece, its document and the file of the version that answers.
+# What a hit carries: the piece, its document and the file of the version that answers. `q.terms` are already stems, as
+# the units' words are, so each is cast to a query as it stands: to_tsquery would stem it again ("early" is `earli`,
+# then `ear`) or split it at a hyphen, and match no unit.
 _COLUMNS = """\
         SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page,
                c.page_end, c.position, c.text,
@@ -184,11 +186,11 @@ _COLUMNS = """\
                (i.verified AND (i.review_by IS NULL OR i.review_by >= CURRENT_DATE)) AS boosted,
                (i.review_by IS NOT NULL AND i.review_by < CURRENT_DATE) AS review_overdue,
                i.content_digest, COALESCE(i.processed_at, i.created_at) AS settled_at,
-               (SELECT count(*) FROM unnest(q.terms) t WHERE u.tsv @@ to_tsquery('english', quote_literal(t)))
+               (SELECT count(*) FROM unnest(q.terms) t WHERE u.tsv @@ CAST(quote_literal(t) AS tsquery))
                    AS shared,
                cardinality(q.terms) AS total,
-               ts_rank_cd(u.tsv, to_tsquery('english', array_to_string(
-                   array(SELECT quote_literal(t) FROM unnest(q.terms) t), ' | '))) AS rank
+               ts_rank_cd(u.tsv, CAST(array_to_string(
+                   array(SELECT quote_literal(t) FROM unnest(q.terms) t), ' | ') AS tsquery)) AS rank
 """
 # Every index unit of a live piece of a document that answers (`knowledge.ANSWERS`) in a source the knowledge base
 # reads, scored against the question's lexemes. A piece is returned by its best unit (its own text, a child, a
@@ -206,8 +208,8 @@ _SEARCH = """
         JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id
         WHERE u.tenant_id = :tenant AND l.kb_id IN :kb_ids AND {scope}
           AND cardinality(q.terms) > 0
-          AND u.tsv @@ to_tsquery('english', array_to_string(
-              array(SELECT quote_literal(t) FROM unnest(q.terms) t), ' | '))
+          AND u.tsv @@ CAST(array_to_string(
+              array(SELECT quote_literal(t) FROM unnest(q.terms) t), ' | ') AS tsquery)
     )
     SELECT * FROM (
         SELECT * FROM hits
