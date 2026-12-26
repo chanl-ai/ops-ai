@@ -55,7 +55,8 @@ export function selectColumn<T>(label: (row: T) => string, canSelect: (row: T) =
     ),
     enableSorting: false,
     enableHiding: false,
-    // A fixed width, so the name column pinned beside it on a phone starts where it ends.
-    meta: { className: 'w-10' },
+    // A fixed width, so the name column pinned beside it on a phone starts where it ends. The minimum keeps it in a
+    // table with many columns, which shrinks a plain width to the 16px box and lets the 24px target spill.
+    meta: { className: 'w-10 min-w-10' },
   };
 }
