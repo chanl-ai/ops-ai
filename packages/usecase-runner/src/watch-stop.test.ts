@@ -123,6 +123,8 @@ test('a kept run stopped after its terminal is gone cleans up, drops its databas
     const stopped = Date.now();
     wrapper.kill('SIGHUP');
     await until(() => wrapper.exitCode !== null || wrapper.signalCode !== null, 45_000);
+    // The wrapper's grace is a limit, not a wait: a run that has cleaned up and ended frees its slot at once.
+    assert.ok(Date.now() - stopped < 15_000, `the slot wrapper waited ${Date.now() - stopped} ms for a run that had ended`);
     const seen = marks(file);
     await until(() => !alive(seen.get('script')) && !alive(seen.get('runner')), 10_000);
     const after = marks(file);
