@@ -13,8 +13,8 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import ActingForPerson, ServiceUnreachable, dev_service_signer, mint_service_token, principal_of
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import ActingForPerson, ServiceUnreachable, dev_service_signer, principal_of
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import input_hash
 from ops_policy.approval import Binding
 from ops_policy.approval import mint_approval as mint
@@ -65,7 +65,7 @@ async def apply_access(
     # A run's call names the run's team in agents-service's token, as the worker sets it (worker.py set_team).
     headers = service_headers(tenant)
     if team:
-        team_token = mint_service_token(
+        team_token = service_token(
             dev_service_signer(),
             service="agents",
             audience="tools",

@@ -9,8 +9,8 @@ from typing import Any
 from httpx import AsyncClient
 
 from ops_agents.api.agent_registry import SEED_TEAM
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 
 from ..saves import save_agent
 
@@ -20,7 +20,7 @@ URL = "/v1/knowledge-usage"
 def service(
     tenant: str | None = "local", team: str | None = None, scopes: tuple[str, ...] = ("agents:view",)
 ) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="kb",
         audience="agents",

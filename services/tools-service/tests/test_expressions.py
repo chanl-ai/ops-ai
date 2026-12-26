@@ -11,8 +11,8 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from ops_identity import Auth, dev_service_signer, install_auth, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import Auth, dev_service_signer, install_auth
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_service_kit.http import install_error_handlers
 from ops_service_kit.settings import Settings
 from ops_tools.expression_routes import expressions_router
@@ -22,7 +22,7 @@ LEVY = {"levy": {"amount": 3250.0, "served": "2026-10-16"}, "balance": 1800}
 
 
 def _service(scopes: list[str]) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="agents",
         audience="tools",

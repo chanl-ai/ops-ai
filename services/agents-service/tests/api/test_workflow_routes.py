@@ -19,8 +19,8 @@ from sqlalchemy.pool import Pool
 
 from ops_agents.api.routers import workflows
 from ops_agents.graphs.definition import compile_definition
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 
 from .test_reply_pins import FIXTURES, answer, compare
 from .test_workflow_registry import EMAIL
@@ -73,7 +73,7 @@ PINNED: list[tuple[str, str, str, Any]] = [
 async def _send(client: AsyncClient, method: str, path: str, body: Any, wid: str) -> Any:
     url = path.replace("{wid}", wid)
     if body is TOOLS:
-        token = mint_service_token(
+        token = service_token(
             dev_service_signer(),
             service="tools",
             audience="agents",

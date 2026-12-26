@@ -13,8 +13,8 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, mint_service_token, service_verifiers
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, service_verifiers
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_service_kit.settings import Settings
 from ops_tools.modules.seed import load
 from ops_tools.store.modules import ModuleStore
@@ -40,7 +40,7 @@ TEMPLATE = {"templateId": "banking/core", "protection": "system"}
 
 
 def provisioner(tenant: str, scopes: list[str] = SCOPES) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="platform",
         audience="tools",

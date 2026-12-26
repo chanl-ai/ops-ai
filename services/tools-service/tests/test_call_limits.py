@@ -12,8 +12,8 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import mint
 from ops_service_kit.settings import Settings
 from ops_tools.store.modules import ModuleStore
@@ -37,7 +37,7 @@ def per_caller_limit(monkeypatch: pytest.MonkeyPatch) -> int:
 async def as_person(g: Gateway, sub: str, step: str) -> httpx.Response:
     """get_account as agents-service calls it for a run a person started: its own token in the module's team and
     the acting-for token, self-signed as a dev stack's are."""
-    service = mint_service_token(
+    service = service_token(
         dev_service_signer(), service="agents", audience="tools", tenant_id=g.tenant, scopes=["tools:view"],
         team_id="team_platform",
         ttl_s=TEST_TOKEN_TTL_S,

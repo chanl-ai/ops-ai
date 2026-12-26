@@ -28,8 +28,8 @@ from ops_access import (
     require_provisioner,
 )
 from ops_access.catalogue import in_catalogue
-from ops_identity import Identity, Principal, ServiceAuth, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import Identity, Principal, ServiceAuth
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import Ed25519Signer, mint
 from ops_service_kit.errors import Forbidden
 
@@ -203,7 +203,7 @@ async def test_a_service_needs_the_scope_its_token_lists() -> None:
         verifiers={SERVICES.kid: (SERVICES.verifier("kb"), "agents")},
         scopes={"agents": ["knowledge:view"]},
     )
-    token = mint_service_token(
+    token = service_token(
         SERVICES, service="agents", audience="kb", tenant_id="ten_a", scopes=["knowledge:view"], team_id="team_a"
     )
     svc = await auth.principal(authorization=f"Bearer {token}")
@@ -252,9 +252,7 @@ async def test_a_service_token_with_no_team_acts_on_no_teams_record() -> None:
         verifiers={SERVICES.kid: (SERVICES.verifier("files"), None)},
         scopes={"scanner": ["files:decide"]},
     )
-    token = mint_service_token(
-        SERVICES, service="scanner", audience="files", tenant_id="ten_a", scopes=["files:decide"]
-    )
+    token = service_token(SERVICES, service="scanner", audience="files", tenant_id="ten_a", scopes=["files:decide"])
     scanner = await auth.principal(authorization=f"Bearer {token}")
     assert scanner.team_id is None
     assert ACCESS.can(scanner, "files", "decide") == "all"
@@ -267,7 +265,7 @@ async def _provisioner(scopes: list[str]) -> Principal:
         verifiers={SERVICES.kid: (SERVICES.verifier("agents"), "platform")},
         scopes={"platform": ["agents:provision", "agents:edit", "agents:delete"]},
     )
-    token = mint_service_token(
+    token = service_token(
         SERVICES,
         service="platform",
         audience="agents",

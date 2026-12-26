@@ -19,9 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_agents.activities.tool_directory import OperationRef
 from ops_agents.api.acting_for import CallPeople
 from ops_engine.worker import Worker
-from ops_identity import ActingForTokens, dev_service_signer, mint_service_token
+from ops_identity import ActingForTokens, dev_service_signer
 from ops_identity.acting_for import refused
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 
 from ..conftest import signed_in
 from .conftest import Gateway
@@ -36,7 +36,7 @@ TEAM = {"X-Team-Id": "team_ops"}
 
 
 def tools_service() -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="tools",
         audience="agents",

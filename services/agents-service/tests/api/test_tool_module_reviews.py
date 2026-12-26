@@ -17,8 +17,8 @@ from sqlalchemy.pool import StaticPool
 from ops_agents.api.app import create_app
 from ops_agents.store.base import metadata
 from ops_engine.store import metadata as engine_metadata
-from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, mint_service_token, service_verifiers
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, service_verifiers
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_service_kit.settings import Settings
 from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model
 from tests.engine.test_lifecycle_rights import BUILDER, TENANT, introspect, jwks, person
@@ -36,7 +36,7 @@ BODY = {
 
 
 def service(name: str, team: str | None = None, scopes: list[str] | None = None) -> str:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service=name,
         audience="agents",
@@ -175,7 +175,7 @@ async def test_tools_service_alone_opens_a_tool_module_review_on_a_persons_behal
     asked = {**BODY, "requestedBy": "james@harborpine.example"}
 
     def token(name: str, scopes: list[str]) -> dict[str, str]:
-        minted = mint_service_token(
+        minted = service_token(
             dev_service_signer(), service=name, audience="agents", tenant_id=TENANT, team_id="team_ops", scopes=scopes
         )
         return {"Authorization": f"Bearer {minted}"}

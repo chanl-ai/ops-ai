@@ -12,22 +12,60 @@ from ops_identity.testing import TEST_TOKEN_TTL_S
 
 ROOT = Path(__file__).resolve().parents[2]
 TESTS = [*sorted((ROOT / "services").glob("*/tests")), *sorted((ROOT / "packages").glob("*/tests"))]
-MINTS = {"mint", "mint_service_token"}
-# The mints with a lifetime of their own when a call gives none: the product's, in seconds, too short for a helper
-# whose token is still in use when a loaded machine has stalled the test for a minute.
-DEFAULTS = {"mint_service_token": 60}
+MINTS = {"mint"}
+# The product's service mint gives a token 60 seconds. A test mints through ops_identity.testing.service_token, whose
+# life is TEST_TOKEN_TTL_S: a token minted inside a test is still in use many awaited steps later.
+PRODUCT_MINT = "mint_service_token"
+TEST_MINT = "service_token"
+PRODUCT = "the product's mint_service_token (60 s)"
 # Review approval tokens (tools-service) are minted inside the test that sends them, and their lifetime is the
 # behaviour under test.
 APPROVAL_KEYS = {"REVIEW_KEY"}
 
 
+def _named(node: ast.expr) -> str:
+    return node.id if isinstance(node, ast.Name) else getattr(node, "attr", "")
+
+
+def _service_mints(tree: ast.AST) -> list[tuple[int, str]]:
+    """Each use of the product's service mint under any name, and each test mint (called, or wrapped in `partial`)
+    given a life that is not TEST_TOKEN_TTL_S, as (line, what)."""
+    found: dict[int, str] = {}
+    helpers = {TEST_MINT}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for name in node.names:
+                if name.name == PRODUCT_MINT:
+                    found.setdefault(node.lineno, PRODUCT)
+                if name.name == TEST_MINT:
+                    helpers.add(name.asname or name.name)
+        elif (isinstance(node, ast.Name) and node.id == PRODUCT_MINT) or (
+            isinstance(node, ast.Attribute) and node.attr == PRODUCT_MINT
+        ):
+            found.setdefault(node.lineno, PRODUCT)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        wrapped = _named(node.func) == "partial" and node.args and _named(node.args[0]) in helpers
+        if _named(node.func) not in helpers and not wrapped:
+            continue
+        kw = {k.arg: k.value for k in node.keywords}
+        ttl = kw.get("ttl_s")
+        if ttl is None or "now" in kw or (isinstance(ttl, ast.Name) and ttl.id == "TEST_TOKEN_TTL_S"):
+            continue
+        found.setdefault(node.lineno, f"ttl_s={ast.unparse(ttl)}")
+    return sorted(found.items())
+
+
 def offences(root: Path) -> list[str]:
-    """Each mint outside a test function (at import, or in a helper a module may call at import) whose literal
-    lifetime is shorter than TEST_TOKEN_TTL_S and that does not fix the clock with `now`. A token minted inside the test
-    that sends it is used at once."""
+    """Each service token a test file mints short (`_service_mints`), and each other mint outside a test function (at
+    import, or in a helper a module may call at import) whose literal lifetime is shorter than TEST_TOKEN_TTL_S and that
+    does not fix the clock with `now`."""
     found: list[str] = []
     for path in sorted(root.rglob("*.py")):
         tree = ast.parse(path.read_text(), filename=str(path))
+        where = path.relative_to(ROOT if path.is_relative_to(ROOT) else root.parent)
+        listed = dict(_service_mints(tree))
         inside_tests = {
             id(n)
             for f in ast.walk(tree)
@@ -35,23 +73,17 @@ def offences(root: Path) -> list[str]:
             for n in ast.walk(f)
         }
         for node in ast.walk(tree):
-            if not isinstance(node, ast.Call) or id(node) in inside_tests:
-                continue
-            name = node.func.id if isinstance(node.func, ast.Name) else getattr(node.func, "attr", "")
-            if name not in MINTS:
+            if not isinstance(node, ast.Call) or id(node) in inside_tests or _named(node.func) not in MINTS:
                 continue
             if any(isinstance(a, ast.Name) and a.id in APPROVAL_KEYS for a in node.args):
                 continue
             kw = {k.arg: k.value for k in node.keywords}
             ttl = kw.get("ttl_s")
-            where = path.relative_to(ROOT if path.is_relative_to(ROOT) else root.parent)
-            if ttl is None and name in DEFAULTS and "now" not in kw:
-                found.append(f"{where}:{node.lineno}: no ttl_s, so {DEFAULTS[name]} s")
-                continue
             if "now" in kw or not isinstance(ttl, ast.Constant) or not isinstance(ttl.value, int):
                 continue
             if ttl.value < TEST_TOKEN_TTL_S:
-                found.append(f"{where}:{node.lineno}: ttl_s={ttl.value}")
+                listed.setdefault(node.lineno, f"ttl_s={ttl.value}")
+        found += [f"{where}:{line}: {what}" for line, what in sorted(listed.items())]
     return found
 
 
@@ -65,13 +97,51 @@ def test_the_scan_finds_a_short_lived_token_on_the_wall_clock(tmp_path: Path) ->
     assert offences(tmp_path) == [f"{tmp_path.name}/test_x.py:1: ttl_s=300"]
 
 
-def test_the_scan_finds_a_helper_that_leaves_a_service_token_its_sixty_seconds(tmp_path: Path) -> None:
+def test_the_scan_finds_the_products_mint_in_a_helper_and_inside_a_test(tmp_path: Path) -> None:
     (tmp_path / "test_y.py").write_text(
         "def headers(t):\n    return mint_service_token(KEY, service='agents', audience='tools', tenant_id=t)\n"
-        "def lasting(t):\n    return mint_service_token(KEY, service='agents', ttl_s=TEST_TOKEN_TTL_S)\n"
-        "def test_sent_at_once():\n    mint_service_token(KEY, service='agents', audience='tools', tenant_id='t')\n"
+        "def test_sent_after_many_steps():\n    mint_service_token(KEY, service='agents', ttl_s=TEST_TOKEN_TTL_S)\n"
+        "def lasting(t):\n    return service_token(KEY, service='agents', audience='tools', tenant_id=t)\n"
     )
-    assert offences(tmp_path) == [f"{tmp_path.name}/test_y.py:2: no ttl_s, so 60 s"]
+    assert offences(tmp_path) == [f"{tmp_path.name}/test_y.py:{n}: {PRODUCT}" for n in (2, 4)]
+
+
+def test_the_scan_finds_the_products_mint_under_another_name(tmp_path: Path) -> None:
+    (tmp_path / "test_alias.py").write_text(
+        "from ops_identity import mint_service_token as issue\n"
+        "import ops_identity as identity\n"
+        "def test_a():\n    issue(KEY, service='agents')\n"
+        "def test_b():\n    identity.mint_service_token(KEY, service='agents')\n"
+    )
+    assert offences(tmp_path) == [f"{tmp_path.name}/test_alias.py:{n}: {PRODUCT}" for n in (1, 6)]
+
+
+def test_the_scan_finds_a_short_life_wrapped_in_partial(tmp_path: Path) -> None:
+    (tmp_path / "test_partial.py").write_text(
+        "from functools import partial\n"
+        "import functools\n"
+        "from ops_identity.testing import service_token as token\n"
+        "short = partial(token, KEY, ttl_s=60)\n"
+        "brief = functools.partial(token, KEY, service='agents', ttl_s=LIFE)\n"
+        "fine = partial(token, KEY, service='agents')\n"
+    )
+    found = offences(tmp_path)
+    assert found == [f"{tmp_path.name}/test_partial.py:4: ttl_s=60", f"{tmp_path.name}/test_partial.py:5: ttl_s=LIFE"]
+
+
+def test_the_scan_finds_a_service_token_life_that_is_not_the_test_life(tmp_path: Path) -> None:
+    (tmp_path / "test_life.py").write_text(
+        "def test_x():\n"
+        "    service_token(KEY, service='agents', ttl_s=600)\n"
+        "    service_token(KEY, service='agents', ttl_s=LIFE)\n"
+        "    service_token(KEY, service='agents', ttl_s=TEST_TOKEN_TTL_S)\n"
+        "    service_token(KEY, service='agents')\n"
+        "    mint(claims, KEY, ttl_s=1, now=1000)\n"
+    )
+    assert offences(tmp_path) == [
+        f"{tmp_path.name}/test_life.py:2: ttl_s=600",
+        f"{tmp_path.name}/test_life.py:3: ttl_s=LIFE",
+    ]
 
 
 def test_no_test_mints_a_short_lived_token_on_the_wall_clock() -> None:
