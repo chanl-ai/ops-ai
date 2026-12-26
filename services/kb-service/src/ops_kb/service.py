@@ -87,6 +87,7 @@ from .readings import (
     ReadingAnswer,
     Readings,
     never_read_again,
+    older_reader,
     page_readers,
     parsed_of,
     read_with,
@@ -2048,7 +2049,10 @@ class KnowledgeService:
                 run = _run(run_row(done))
         finally:
             await lease.release()
-        await self.settle_repeats(who, str(s.id))
+        s = await self.settle_repeats(who, str(s.id))
+        if any(self.read_by_older_reader(i) for i in await self.store.items(who.tenant_id, source_ids=[str(s.id)])):
+            # A page that did not change is not fetched, so it is read again from its snapshot, in the background.
+            await self.start_rebuild(who, s)
         return run
 
     async def settle_repeats(self, who: Who, source_id: str, *, rebuild: bool = True) -> SourceRow:
@@ -2118,16 +2122,18 @@ class KnowledgeService:
         self, who: Who, s: SourceRow, *, cards: bool = False, reread: bool = True
     ) -> RunView | None:
         """Rebuilds, in the background, every item of the source built under other settings: split again from its
-        stored reading, or read again when the OCR mode changed (not with `reread` False, which the schedule asks so
-        that it rebuilds only what was split under other steps). Nothing is fetched from where the item came from. The
-        job holds the source's lease, so no sync runs beside it, and stops between two items when cancelled. `cards`
-        adds the indexed items that have no card for their text, for a card step just approved: the card is not part
-        of the settings key, so only this call finds them. None when no item needs it."""
+        stored reading, or read again when the OCR mode or the reader changed (not with `reread` False, which the
+        schedule asks so that it rebuilds only what was split under other steps). Nothing is fetched from where the
+        item came from. The job holds the source's lease, so no sync runs beside it, and stops between two items when
+        cancelled. `cards` adds the indexed items that have no card for their text, for a card step just approved: the
+        card is not part of the settings key, so only this call finds them. None when no item needs it."""
         tenant, source_id = who.tenant_id, str(s.id)
         stale = [
             i
             for i in await self.store.items(tenant, source_ids=[source_id])
-            if self.built_under_other_settings(s, i, reread=reread) or (cards and await self._lacks_card(tenant, i))
+            if self.built_under_other_settings(s, i, reread=reread)
+            or (reread and self.read_by_older_reader(i))
+            or (cards and await self._lacks_card(tenant, i))
         ]
         if not stale:
             return None
@@ -2169,7 +2175,9 @@ class KnowledgeService:
         stale = [
             i
             for i in await self.store.items(tenant, source_ids=[source_id])
-            if self.built_under_other_settings(s, i, reread=reread) or (cards and await self._lacks_card(tenant, i))
+            if self.built_under_other_settings(s, i, reread=reread)
+            or (reread and self.read_by_older_reader(i))
+            or (cards and await self._lacks_card(tenant, i))
         ]
         done_before = run.counts.get("rebuilt", 0)
         counts = {
@@ -2369,7 +2377,9 @@ class KnowledgeService:
             unread = existing is not None and (existing.status == "reading" or existing.error_class == "scan")
             same = existing is not None and existing.digest == found.digest and not unread
             stale = existing is not None and (
-                self.built_under_other_settings(s, existing) or self.titled_by_placeholder(s, existing, name)
+                self.built_under_other_settings(s, existing)
+                or self.read_by_older_reader(existing)
+                or self.titled_by_placeholder(s, existing, name)
             )
             if same and existing is not None and not (stale or full or (retry and existing.status == "failed")):
                 counts["unchanged"] += 1
@@ -2774,6 +2784,12 @@ class KnowledgeService:
         are not today's once table rows are a default. `reread` False leaves out a file read under another OCR mode."""
         return bool(self.stale_items(s, [item], reread=reread))
 
+    @staticmethod
+    def read_by_older_reader(item: ItemRow) -> bool:
+        """Whether an indexed item with a file to read again holds an older reader's text. Kept apart from
+        `built_under_other_settings`, which is what a page says of the source's settings."""
+        return item.status == "indexed" and bool(item.file_id) and older_reader(item.read_with, item.path, item.mime)
+
     def stale_items(self, s: SourceRow, items: Iterable[ItemRow], *, reread: bool = True) -> list[ItemRow]:
         """The indexed `items` built under other settings than the source has (`built_under_other_settings`), with the
         source's settings and key worked out once: the schedule asks this of every item of every source each pass. With
@@ -3070,7 +3086,9 @@ class KnowledgeService:
         ):
             # The same text after cleaning (a page with no change signal, served with a new timestamp or token): no new
             # version. It keeps the snapshot just read and its markers, so the next run compares against them.
-            kept: ItemChanges = {"file_id": file_id, "digest": digest, "size": size, "page_readers": readers}
+            kept: ItemChanges = {
+                "file_id": file_id, "digest": digest, "size": size, "page_readers": readers, "read_with": read_with,
+            }  # fmt: skip
             fetched = extra or {}
             if "fields" in fetched and fetched["fields"] != existing.fields:
                 kept["fields"] = fetched["fields"]

@@ -14,7 +14,15 @@ from pydantic import BaseModel
 
 from ops_documents_client import READING_PENDING, DocumentsClient
 from ops_ingest import ParsedDocument
-from ops_ingest.reading import FileFacts, Page, Reading, ReadingSettings, to_parsed_document
+from ops_ingest.reading import (
+    FileFacts,
+    Page,
+    Reading,
+    ReadingSettings,
+    to_parsed_document,
+    version_for,
+    version_number,
+)
 from ops_service_kit.http import JsonValue
 
 __all__ = ["READING_PENDING", "DocumentsReadings", "ReadingAnswer", "Readings", "parsed_of", "read_with"]
@@ -91,6 +99,13 @@ def read_with(answer: ReadingAnswer) -> str:
     """How an item was read: the reader version and its settings, so a change to either reads it again."""
     settings = answer.settings
     return f"{answer.readerVersion}:{settings.ocr if settings else None}:{settings.language if settings else None}"
+
+
+def older_reader(read_with: str | None, name: str, mime: str) -> bool:
+    """Whether an item kept as read with `read_with` was read before the reader last changed how a file of this name
+    and type is read. An item that names no reader version is not one: what read it is not known."""
+    kept, todays_own = version_number((read_with or "").split(":")[0]), version_number(version_for(name, mime))
+    return kept is not None and todays_own is not None and kept < todays_own
 
 
 def page_readers(answer: ReadingAnswer) -> dict[str, str]:
