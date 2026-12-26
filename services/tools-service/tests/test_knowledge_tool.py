@@ -2,7 +2,8 @@
 knowledge base named by its name is not found; kb-service's outage reaches the agent as a crash or as no results; the
 bases' answer settings kb-service sent are dropped; a call's collection, conditions and count never reach kb-service,
 or a count kb-service refuses is sent on; kb-service saying that nothing answers never reaches the agent, nor does a
-lane its search skipped; and an install does not serve it. kb-service is faked on the two routes the tool calls."""
+lane its search skipped; the agent is told nothing answers when part of the search did not run; and an install does not
+serve it. kb-service is faked on the two routes the tool calls."""
 
 from __future__ import annotations
 
@@ -194,6 +195,23 @@ async def test_a_lane_kb_service_skipped_is_named_with_its_reason() -> None:
     assert partial.ok and partial.output.get("skippedLanes") == skipped, partial.output
     whole = await FakeKb().tool().run(asked, tenant=TENANT, team=OPS)
     assert whole.ok and "skippedLanes" not in whole.output, whole.output
+
+
+async def test_nothing_answers_is_not_said_of_a_search_that_ran_only_in_part() -> None:
+    """With a lane skipped, weak passages do not show that the bases hold no answer: the lane left out may hold it."""
+    skipped = [{"lane": "meaning", "reason": "embedding_unavailable: provider_unavailable"}]
+    asked: Json = {"query": "q", "collections": ["Card policies"]}
+
+    async def note(*, no_answer: bool, skipped: list[dict[str, str]]) -> str:
+        out = await FakeKb(no_answer=no_answer, skipped=skipped).tool().run(asked, tenant=TENANT, team=OPS)
+        assert out.ok, out.output
+        return str(out.output.get("note", ""))
+
+    nothing = "Nothing in the knowledge bases answers"
+    assert nothing in await note(no_answer=True, skipped=[])
+    partial = await note(no_answer=True, skipped=skipped)
+    assert "did not run" in partial and nothing not in partial, partial
+    assert await note(no_answer=False, skipped=skipped) == ""
 
 
 @pytest.mark.parametrize("limit", [0, 21])
