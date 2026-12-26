@@ -15,7 +15,7 @@ from ops_ai._agents import _is_spec, agent_file
 from ops_ai._io import dump_definition, load_data, load_definition
 from ops_ai.errors import BadRequest, StaleBase
 
-from .common import client, emit, parser, refuse, verb_options
+from .common import client, emit, parser, refuse, table, verb_options
 
 KINDS = ("tool", "knowledge", "skill", "agent", "workflow")
 
@@ -156,7 +156,7 @@ def _dispatch(ns: argparse.Namespace) -> int:
     ops = client(ns)
     agents = ops.agents
     if ns.verb == "list":
-        return emit(ns, list(agents.list(search=ns.search)))
+        return table(ns, agents.list(search=ns.search), "id", "name", "role", "version")
     if ns.verb in ("validate", "apply"):
         source = ns.file or ns.definition
         if not source:

@@ -142,7 +142,8 @@ await withUiStack(
 
       // The header keeps one order and one save wording, and saves with the keyboard.
       await go(james, `/build/agents/${draft.id}`, 'save-state');
-      const order = await james.getByTestId('page-header').locator('button, [data-testid="save-state"]').evaluateAll((els) => els.map((e) => (e.getAttribute('data-testid') === 'save-state' ? 'state' : (e.getAttribute('aria-label') || e.innerText || '').trim())).filter(Boolean));
+      // A label is what a person sees; the aria-label stands in only for a button that shows no text.
+      const order = await james.getByTestId('page-header').locator('button, [data-testid="save-state"]').evaluateAll((els) => els.map((e) => (e.getAttribute('data-testid') === 'save-state' ? 'state' : (e.innerText.trim() || e.getAttribute('aria-label') || '').trim())).filter(Boolean));
       const want = ['state', 'Save', 'Test', 'Publish', 'More actions'];
       const at = want.map((w) => order.indexOf(w));
       note('16 the header reads save state, Save, Test, Publish, menu in that order', at.every((i) => i >= 0) && at.every((v, k) => k === 0 || v > at[k - 1]), order);

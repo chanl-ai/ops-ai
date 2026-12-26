@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { PLATFORM_PORT, AGENTS_PORT, ROOT, TOOLS_PORT, check, chromium, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { PLATFORM_PORT, AGENTS_PORT, ROOT, TOOLS_PORT, check, chromium, evidenceDir, finish, withUiStack, sidePort } from '@ops-ai/usecase-runner/harness';
 
 const SHOTS = evidenceDir('567', 'uc');
 mkdirSync(SHOTS, { recursive: true });
@@ -66,7 +66,7 @@ m["From"], m["To"], m["Subject"] = "clerk@court.example", sys.argv[1], sys.argv[
 m.set_content("Please hold the account.")
 with smtplib.SMTP("127.0.0.1", int(sys.argv[3])) as s:
     s.send_message(m)
-`, ADDRESS, subject, process.env.OPS_GREENMAIL_SMTP_PORT ?? '3025'], { cwd: `${ROOT}/services/agents-service`, stdio: 'pipe' });
+`, ADDRESS, subject, String(sidePort('greenmail-smtp'))], { cwd: `${ROOT}/services/agents-service`, stdio: 'pipe' });
 
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD }) })).json()).data.token;
 const json = async (r) => {

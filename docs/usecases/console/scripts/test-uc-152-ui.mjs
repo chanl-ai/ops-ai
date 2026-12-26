@@ -131,11 +131,13 @@ await withUiStack(
       // My memory: its own entry in the settings sidebar (the account tabs are gone), the memory list on it, and no Preview
       // badge (agents-service serves it).
       await sam.goto(`${consoleUrl}/settings/account/memory`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await sam.getByTestId('account-memory').waitFor({ timeout: 120_000 });
-      await sam.waitForTimeout(500);
+      // The box is there before its list is: loading placeholders hold no text, so the list itself (its rows, or that
+      // nothing is remembered yet) is waited for.
+      const remembered = sam.getByTestId('account-memory').getByTestId('memory-list');
+      const listed = await remembered.waitFor({ timeout: 60_000 }).then(() => true, () => false);
       const memory = {
         tab: await sam.getByRole('link', { name: 'My memory', exact: true }).count(),
-        body: (await sam.getByTestId('account-memory').innerText()).trim().length > 0,
+        body: listed && (await remembered.innerText()).trim().length > 0,
         preview: await sam.getByTestId('page-header').getByTestId('preview-badge').count(),
       };
       check('My memory is in the settings sidebar, lists what agents remember and carries no Preview badge', memory.tab > 0 && memory.body && memory.preview === 0, memory);
