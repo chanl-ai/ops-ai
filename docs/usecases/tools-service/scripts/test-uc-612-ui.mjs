@@ -11,7 +11,7 @@ import { PASSWORD, PRIYA } from '../../lib/workflow_ui.mjs';
 
 // No service answers ⌘K's search and recent items yet, so the palette draws them from sample data wherever it opens.
 // It opens on an address with no page of its own, so declaring that one address hides no page's sample data; the entries
-// checked here are the console's own actions.
+// checked here are the console's own actions, by the start of their name: a sample record may mention MCP further on.
 const PALETTE_PAGE = '/uc-612-palette';
 expectSampleDataOn(PALETTE_PAGE);
 
@@ -67,7 +67,7 @@ async function walk(consoleUrl, step, shows, without) {
 }
 
 delete process.env.OPS_FLAGS;
-const off = await withUiStack((url) => walk(url, 'off', /Connect a system/, { what: /MCP/, name: '1 with no flags, ⌘K does not offer MCP links' }), { platform: true, tools: {} });
+const off = await withUiStack((url) => walk(url, 'off', /Connect a system/, { what: /^MCP/, name: '1 with no flags, ⌘K does not offer MCP links' }), { platform: true, tools: {} });
 check('1 with no flags, Channels has no MCP tab or card', off.seen.tab === 0 && off.seen.card === 0, off.seen);
 check('1 with no flags, the Connect channel menu does not name MCP as coming soon', !/MCP/.test(off.seen.soon), off.seen.soon);
 check('1 with no flags, /channels/mcp is not found', off.seen.notFound === 1, off.seen);
