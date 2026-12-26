@@ -108,6 +108,7 @@ from .schemas import (
     ScopesIn,
     ScopesPage,
     SearchOut,
+    SkippedSource,
     SourceDefaults,
     SourceHealth,
     SourcePreview,
@@ -254,6 +255,20 @@ class Sync(TypedDict):
     notifyOnFailure: bool
     leaveOutOutdated: bool
     keepUnansweredQuestions: bool
+
+
+# Why a refresh skipped a source the caller may not see: its id alone is told, with no name and no state.
+UNSEEN_SOURCE = "You cannot see this source, so it was not synced."
+
+# The sync rules a source's page shows, each decided by the bases it feeds.
+type SharedRule = Literal["changes", "removedAtSource", "staleAfterDays", "notifyOnFailure"]
+SHARED_RULES: tuple[SharedRule, ...] = ("changes", "removedAtSource", "staleAfterDays", "notifyOnFailure")
+
+
+class RuleInForceView(TypedDict):
+    value: str | Number | bool
+    bases: list[Json]
+    setInAnotherBase: bool
 
 
 class Mcp(TypedDict, total=False):
@@ -436,6 +451,37 @@ def _read_under(item: ItemRow, source: SourceRow, version: str, key: str) -> boo
 
 def _iso(v: datetime | None) -> str | None:
     return v.astimezone(UTC).isoformat() if v else None
+
+
+def strictest(rules: Sequence[Sync]) -> Sync:
+    """One rule from the bases that share a source: when they differ the strictest wins (review over apply, keep over
+    remove, the fewest days to stale, notify when any base asks)."""
+    if not rules:
+        return {**DEFAULT_SETTINGS["sync"]}
+    return {
+        "changes": "review" if any(r["changes"] == "review" for r in rules) else "apply",
+        "removedAtSource": "keep" if any(r["removedAtSource"] == "keep" for r in rules) else "remove",
+        "staleAfterDays": min(int(r["staleAfterDays"]) for r in rules),
+        "notifyOnFailure": any(bool(r["notifyOnFailure"]) for r in rules),
+        "leaveOutOutdated": any(bool(r["leaveOutOutdated"]) for r in rules),
+        "keepUnansweredQuestions": any(bool(r["keepUnansweredQuestions"]) for r in rules),
+    }
+
+
+def rules_in_force(who: Who, feeding: list[tuple[BaseRow, Sync]]) -> dict[SharedRule, RuleInForceView]:
+    """Each shared rule as syncs apply it, with the bases that set it: only those the caller may read are named, and
+    when none of them may be, the rule says it is set in another base."""
+    force = strictest([rule for _, rule in feeding])
+    found: dict[SharedRule, RuleInForceView] = {}
+    for key in SHARED_RULES:
+        setting = [b for b, rule in feeding if rule[key] == force[key]]
+        named = sorted((b for b in setting if who.reads(b.team_id)), key=lambda b: (b.name.lower(), b.id))
+        found[key] = {
+            "value": force[key],
+            "bases": [{"id": b.id, "name": b.name} for b in named],
+            "setInAnotherBase": bool(setting) and not named,
+        }
+    return found
 
 
 def _slug(name: str) -> str:
@@ -1346,22 +1392,14 @@ class KnowledgeService:
         split = narrow.an_object(settings_of(b, table_rows=self.table_rows)["sourceDefaults"], "sourceDefaults")
         return {k: v for k, v in split.items() if default.get(k) != v}
 
-    async def sync_rules(self, tenant: str, source_id: str) -> Sync:
-        """How syncs of a source treat what they find, from the bases it feeds: when they differ the strictest wins
-        (review over apply, keep over remove, the fewest days to stale, notify when any base asks)."""
+    async def _feeding_rules(self, tenant: str, source_id: str) -> list[tuple[BaseRow, Sync]]:
+        """Each base the source feeds, with that base's own sync rules."""
         by_kb, _ = await self._joined(tenant)
-        bases = {b.id: b for b in await self.store.bases(tenant)}
-        rules = [settings_of(bases[k])["sync"] for k, srcs in by_kb.items() if source_id in srcs and k in bases]
-        if not rules:
-            return {**DEFAULT_SETTINGS["sync"]}
-        return {
-            "changes": "review" if any(r["changes"] == "review" for r in rules) else "apply",
-            "removedAtSource": "keep" if any(r["removedAtSource"] == "keep" for r in rules) else "remove",
-            "staleAfterDays": min(int(r["staleAfterDays"]) for r in rules),
-            "notifyOnFailure": any(bool(r["notifyOnFailure"]) for r in rules),
-            "leaveOutOutdated": any(bool(r["leaveOutOutdated"]) for r in rules),
-            "keepUnansweredQuestions": any(bool(r["keepUnansweredQuestions"]) for r in rules),
-        }
+        return [(b, settings_of(b)["sync"]) for b in await self.store.bases(tenant) if source_id in by_kb.get(b.id, [])]
+
+    async def sync_rules(self, tenant: str, source_id: str) -> Sync:
+        """How syncs of a source treat what they find, from the bases it feeds (`strictest`)."""
+        return strictest([rule for _, rule in await self._feeding_rules(tenant, source_id)])
 
     async def _known_sources(self, who: Who, source_ids: list[str]) -> None:
         found = {s.id for s in await self.store.sources(who.tenant_id, source_ids)}
@@ -1420,7 +1458,8 @@ class KnowledgeService:
         counts = {str(x.id): self._count_of(x) for x in found}
         recent = [_run(r) for r in (await self.store.runs(who.tenant_id, source_id=source_id))[:5]]
         items = await self.store.items(who.tenant_id, source_ids=[source_id])
-        rules = await self.sync_rules(who.tenant_id, source_id)
+        feeding = await self._feeding_rules(who.tenant_id, source_id)
+        rules = strictest([rule for _, rule in feeding])
         copies = await self._copies(who, items, source_id=source_id)
         return {
             **self._source(s, by_source.get(source_id, [])),
@@ -1428,6 +1467,7 @@ class KnowledgeService:
             "deletedAtSource": rules["removedAtSource"],
             "staleAfterDays": rules["staleAfterDays"],
             "notifyOnFailure": rules["notifyOnFailure"],
+            "syncRules": rules_in_force(who, feeding),
             "readers": [
                 {
                     "id": b.id,
@@ -4181,27 +4221,33 @@ class KnowledgeService:
             b, by_kb.get(kb_id, []), await self._counts(who.tenant_id), named=await self._owner_names(who, [b.owner])
         )
 
-    async def refresh(self, who: Who, kb_id: str, *, retry: bool = False) -> list[RunView]:
+    async def refresh(self, who: Who, kb_id: str, *, retry: bool = False) -> tuple[list[RunView], list[SkippedSource]]:
         """Queues a sync of every source the knowledge base reads that can sync now (the knowledge base's owner keeps
-        what it serves current, whoever owns each source) and answers their runs, `queued`; `retry` rebuilds only the
-        failed documents."""
+        what it serves current, whoever owns each source) and answers their runs, `queued`, and the sources skipped,
+        each with the reason; `retry` rebuilds only the failed documents."""
         await self._changeable(who, kb_id)
         by_kb, _ = await self._joined(who.tenant_id)
+        linked = by_kb.get(kb_id, [])
         runs: list[RunView] = []
+        seen: set[str] = set()
+        skipped: list[SkippedSource] = []
         failed: ApiError | None = None
-        for s in await self.store.sources(who.tenant_id, by_kb.get(kb_id, [])):
+        for s in await self.store.sources(who.tenant_id, linked):
+            seen.add(s.id)
             try:
                 await self._syncable(who, s)
                 runs.append(await self._queued(who, s, "retry" if retry else "manual"))
-            except Conflict:
+            except Conflict as e:
                 # Paused, waiting on a host's approval or with no tools to read by: the others still sync.
-                continue
+                skipped.append(SkippedSource(source_id=s.id, name=s.name, reason=e.message))
             except ApiError as e:
                 # One source that cannot be queued does not keep the ones after it from syncing.
                 failed = failed or e
         if failed is not None:
             raise failed
-        return runs
+        unseen = [i for i in linked if i not in seen]
+        skipped += [SkippedSource(source_id=i, name=None, reason=UNSEEN_SOURCE) for i in unseen]
+        return runs, skipped
 
     # ── Item review and lookups ──────────────────────────────────────────
 
@@ -6150,6 +6196,7 @@ class LastRun(TypedDict, total=False):
 class SourceDetailView(SourceView, Rights, LastRun):
     """A source's detail page, keys in the order sent; `SourceDetail` in schemas.py documents the same fields."""
 
+    syncRules: dict[SharedRule, RuleInForceView]
     readers: list[ReaderView]
     recentRuns: list[RunView]
     running: RunView | None

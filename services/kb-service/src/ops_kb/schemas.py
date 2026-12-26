@@ -9,7 +9,7 @@ from typing import Annotated, Literal, cast
 from pydantic import Field, StringConstraints, model_validator
 
 from ops_service_kit.errors import ValidationFailed
-from ops_service_kit.http import In, Json, JsonValue, ListResult, Out
+from ops_service_kit.http import Envelope, In, Json, JsonValue, ListResult, Out
 from ops_service_kit.names import Name
 
 # `Json` types a body's section, patch or stage settings: keys checked as a whole by the service (settings sections,
@@ -444,6 +444,20 @@ class SyncRun(Out):
     retry_reason: str | None = None
 
 
+class SkippedSource(Out):
+    """A source of the base that a refresh did not sync, and why. A source the caller may not see has no `name`."""
+
+    source_id: str
+    name: str | None
+    reason: str
+
+
+class RefreshRuns(Envelope[list[SyncRun]]):
+    """A refresh's reply: the run of each source it synced and, beside them, the sources it skipped."""
+
+    skipped: list[SkippedSource]
+
+
 class FileSourceConfig(Out):
     file_ids: list[str]
 
@@ -603,7 +617,25 @@ class Reader(Out):
     health: str
 
 
+class RuleInForce(Out):
+    """A sync rule as syncs of the source apply it. Bases that share a source share one rule per document, the
+    strictest: `bases` are the ones that set it, of those the caller may read; `setInAnotherBase` when it is set only
+    in a base the caller may not read."""
+
+    value: bool | int | str
+    bases: list[NamedRef]
+    set_in_another_base: bool
+
+
+class SyncRulesInForce(Out):
+    changes: RuleInForce
+    removed_at_source: RuleInForce
+    stale_after_days: RuleInForce
+    notify_on_failure: RuleInForce
+
+
 class SourceDetail(Source):
+    sync_rules: SyncRulesInForce
     readers: list[Reader]
     last_run_duration_sec: float | None = None
     running: SyncRun | None = None

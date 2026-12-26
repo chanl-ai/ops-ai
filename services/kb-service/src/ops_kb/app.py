@@ -102,6 +102,7 @@ from .schemas import (
     PluginSource,
     PreviewIn,
     QueryIn,
+    RefreshRuns,
     RetireIn,
     ReviewByIn,
     ScopesIn,
@@ -671,24 +672,26 @@ def create_kb_app(
     @kbs.post(
         "/{kb_id}/refresh",
         name="refresh",
-        response_model=Envelope[list[SyncRun]],
-        responses={202: {"model": Envelope[list[SyncRun]]}},
+        response_model=RefreshRuns,
+        responses={202: {"model": RefreshRuns}},
     )
     async def refresh_knowledge_base(kb_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Syncs every source of the base. Answers once all have ended, with their counts; one still going after 25 s
-        makes the answer 202, its run `queued`."""
-        runs = await service.waited(who, await service.refresh(who, kb_id))
-        return ok(runs, _sync_status(runs))
+        makes the answer 202, its run `queued`. `skipped` lists each source that could not sync now, with the reason."""
+        queued, skipped = await service.refresh(who, kb_id)
+        runs = await service.waited(who, queued)
+        return ok(runs, _sync_status(runs), beside={"skipped": [s.model_dump(by_alias=True) for s in skipped]})
 
     @kbs.post(
         "/{kb_id}/retry-failed",
-        response_model=Envelope[list[SyncRun]],
-        responses={202: {"model": Envelope[list[SyncRun]]}},
+        response_model=RefreshRuns,
+        responses={202: {"model": RefreshRuns}},
     )
     async def retry_failed(kb_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Reads the base's failed documents again. Answers as Refresh does."""
-        runs = await service.waited(who, await service.refresh(who, kb_id, retry=True))
-        return ok(runs, _sync_status(runs))
+        queued, skipped = await service.refresh(who, kb_id, retry=True)
+        runs = await service.waited(who, queued)
+        return ok(runs, _sync_status(runs), beside={"skipped": [s.model_dump(by_alias=True) for s in skipped]})
 
     @kbs.delete("/{kb_id}", name="remove", status_code=204, response_class=Response)
     async def remove_knowledge_base(kb_id: str, who: Caller) -> Response:  # pyright: ignore[reportUnusedFunction]
