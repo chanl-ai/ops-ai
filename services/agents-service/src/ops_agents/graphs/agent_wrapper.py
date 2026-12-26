@@ -334,6 +334,7 @@ def build(
             earlier_reads=reads,
             carried_plan=open_plan,
             carried_run=_carried_run(source),
+            handed_to=a.id if h is not None and h.count else None,
             earlier_runs=await _chat_runs(deps, _sent_before(source), open_plan),
             withheld=await _withheld(deps, a),
             user_turn=message,

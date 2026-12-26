@@ -63,9 +63,10 @@ with `chat_step`.
 
 The attempt's id is new each time the record changes and leaves the skill on a step that starts a workflow: another
 start of the skill, another customer, a step tried again or gone back to. So a run passes or fails only the attempt it
-belongs to, once. The id is on the record before the call is made, so a reply that fails after the run was written still
-knows it. A step whose call meets an open run with the same input takes that run over (`RunStore.set_chat_step`, inside
-the transaction that found it); a call no skill step makes leaves the run as it is.
+belongs to, once. An agent the conversation is handed to in the same reply names its own attempts. The id is on the
+record before the call is made, so a reply that fails after the run was written still knows it. A step whose call meets
+an open run with the same input takes that run over (`RunStore.set_chat_step`, inside the transaction that found it); a
+call no skill step makes leaves the run as it is.
 
 | Known limit | Effect |
 |---|---|

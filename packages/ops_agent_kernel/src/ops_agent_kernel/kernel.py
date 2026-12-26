@@ -339,6 +339,8 @@ class _TurnState:
         if (steps.target(self.run) or "").startswith(WORKFLOW_TOOL_PREFIX):
             self.attempts_named += 1
             made = f"{self.req.run_id}:{self.req.turn_id}:{self.attempts_named}"
+            if self.req.handed_to is not None:
+                made += f":{self.req.handed_to}"
             r.attempt_id = f"att_{hashlib.sha256(made.encode()).hexdigest()[:24]}"
 
     def of_this_attempt(self, rec: ToolCallRecord) -> bool:
