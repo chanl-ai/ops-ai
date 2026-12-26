@@ -69,7 +69,7 @@ TABS = {"Python", "TypeScript", "CLI", "MCP"}
 # The layer each tab of a page runs as (packages/usecase-runner/src/page.ts, LAYER_TABS).
 TAB_LAYER = {"Python": "sdk", "TypeScript": "sdk", "CLI": "cli", "MCP": "mcp"}
 # The commit the list of draft rows began at: every `draft` row added after it is a rise.
-DRAFTS_BEGAN = "@BEGAN@"
+DRAFTS_BEGAN = "d829d8172f76f217e138833229549240e4c4fa6b"
 MAX_TAB_LINES = 40
 PLACEHOLDER = re.compile(r"\b(foo|bar|baz|test\d+|asdf|lorem|dummy|my_?agent|myagent)\b", re.IGNORECASE)
 HARNESS = re.compile(
