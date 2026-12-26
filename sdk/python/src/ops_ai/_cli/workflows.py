@@ -11,7 +11,7 @@ from typing import Any
 
 from ops_ai._io import BASE, COPY, definition_in, dump_definition, keep_base, load_definition, read_definition
 from ops_ai._workflows import PLANNED, WorkflowCheck
-from ops_ai.errors import StaleBase
+from ops_ai.errors import RunFailed, StaleBase
 
 from .common import _field, client, emit, parser, payload, refuse, short, table  # pyright: ignore[reportPrivateUsage]
 
@@ -199,8 +199,8 @@ def _dispatch(ns: argparse.Namespace) -> int:
         mode = "live" if ns.live else "test"
         if ns.event:
             started = wf.send_test_email(ns.id, ns.event, mode=mode)
-            return emit(ns, ops.runs.wait(started["runId"]) if ns.wait else started)
-        return emit(ns, wf.run(ns.id, input=payload(ns.input), mode=mode, wait=ns.wait))
+            return _ran(ns, ops.runs.wait(started["runId"]) if ns.wait else started)
+        return _ran(ns, wf.run(ns.id, input=payload(ns.input), mode=mode, wait=ns.wait))
     if ns.verb == "send-test-email":
         return emit(ns, wf.send_test_email(ns.id, ns.event))
     if ns.verb == "list":
@@ -249,6 +249,13 @@ def _dispatch(ns: argparse.Namespace) -> int:
     if ns.verb == "decide":
         return emit(ns, ops.tasks.decide(ns.task_id, ns.choice, **(payload(ns.fields) or {})))
     return 2
+
+
+def _ran(ns: argparse.Namespace, run: dict[str, Any]) -> int:
+    """Prints the run. One that ended failed also says why on stderr and exits by the failure's kind, as
+    `opsai runs start --wait` does, so a script that reads the run cannot take it for a success."""
+    code = emit(ns, run)
+    return refuse(RunFailed(run)) if run.get("status") == "failed" else code
 
 
 def _keep(path: Any, base: dict[str, Any]) -> None:

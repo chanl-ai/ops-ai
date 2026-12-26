@@ -1,7 +1,7 @@
-"""uc-workflows-2, cli layer: docs/usecases/agents-service/a-builder-reads-why-a-test-run-failed.md, steps 7 and 8.
+"""uc-workflows-2, cli layer: docs/usecases/agents-service/a-builder-reads-why-a-test-run-failed.md, steps 7 to 9.
 A builder applies the workflow from a file and test-runs it with `opsai runs start --wait`, signed in as their dev
 role the way `make api` signs in (`opsai --as`): the command exits with the status for the failure's kind and prints
-one line saying why, and `opsai runs show` returns the same failure. Platform sign-in, agents-service and a workflow
+one line saying why, `opsai runs show` returns the same failure, and `opsai workflows run --wait` exits the same way. Platform sign-in, agents-service and a workflow
 worker. No tool or model is called."""
 
 from __future__ import annotations
@@ -50,6 +50,18 @@ def main() -> None:
             and not leaks(message)
             and failure.get("details") == DETAILS,
             {"exit": shown_code, "runs": len(rows), "failure": failure or shown},
+        )
+
+        ran_code, ran = ops_cli(
+            "builder", "workflows", "run", WID, "--input", json.dumps(INPUT), "--wait", options_first=True
+        )
+        ended: dict[str, Any] = ran if isinstance(ran, dict) else {}
+        check(
+            "9 `opsai workflows run --wait` prints the failed run and exits with the refused status, as step 7 does",
+            ran_code == EXIT
+            and ended.get("status") == "failed"
+            and {k: (ended.get("failure") or {}).get(k) for k in EXPECTED} == EXPECTED,
+            {"exit": ran_code, "run": {k: ended.get(k) for k in ("status", "outcome", "failure")} if ended else ran},
         )
     finish()
 
