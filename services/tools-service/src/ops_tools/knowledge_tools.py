@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from ops_agent_kernel.ports import ToolOutcome
+from ops_contracts.knowledge_answer import search_note
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_service_kit.http import Json
 
@@ -29,11 +30,6 @@ LIMIT_MIN, LIMIT_MAX = 1, 20
 BAD_LIMIT = f"limit is a whole number from {LIMIT_MIN} to {LIMIT_MAX}."
 # kb-service's answer to a search it will not run as asked (a filter it does not know), which the caller can correct.
 REFUSED_AS_ASKED = (400, 422)
-# What the agent is told when kb-service says none of the passages answers the question (its search's `noAnswer`).
-NOTHING_ANSWERS = (
-    "Nothing in the knowledge bases answers this question. Any passages listed are weak matches: do not answer from "
-    "them."
-)
 
 
 @dataclass(frozen=True)
@@ -154,9 +150,11 @@ class KnowledgeSearch:
         # an uncited answer withheld and replaced by the base's own no-answer message.
         answers = {"answers": found["answers"]} if found.get("answers") else {}
         # A search lane that did not run and why (its model was down), so a trace explains a thin result.
-        skipped = cast(Json, found.get("lanes") or {}).get("skipped")
+        skipped = cast(list[Json], cast(Json, found.get("lanes") or {}).get("skipped") or [])
         lanes = {"skippedLanes": skipped} if skipped else {}
         out = {"passages": passages, "searched": [names[i] for i in ids], **lanes, **rerank, **answers}
-        said = [*([missing] if unknown else []), *([NOTHING_ANSWERS] if found.get("noAnswer") is True else [])]
+        # Told when none of the passages answers the question, or that a part of the search is missing.
+        weak = search_note(found.get("noAnswer") is True, skipped)
+        said = [*([missing] if unknown else []), *([weak] if weak else [])]
         note = {"note": " ".join(said)} if said else {}
         return ToolOutcome(True, {**out, **note, **({"refused": refused} if refused else {})})
