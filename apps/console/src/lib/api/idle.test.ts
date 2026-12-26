@@ -23,8 +23,19 @@ test('a stream that goes quiet past the limit ends with IdleTimeout', async () =
   assert.deepEqual(seen, [0, 1]);
 });
 
-test('a stream that keeps sending within the limit is not cut off', async () => {
+test('a stream that keeps sending within the limit, events or keep-alives, is not cut off', async () => {
   const seen: number[] = [];
   for await (const ev of withIdleTimeout(events([20, 20, 20, 20]), 50)) seen.push(ev);
   assert.deepEqual(seen, [0, 1, 2, 3]);
+
+  // Longer than the limit with nothing but keep-alives, which are not passed on.
+  const quiet: number[] = [];
+  const keptAlive = async function* (): AsyncIterable<number | null> {
+    for (const ev of [0, null, null, null, null, 1]) {
+      await sleep(20);
+      yield ev;
+    }
+  };
+  for await (const ev of withIdleTimeout(keptAlive(), 50)) quiet.push(ev);
+  assert.deepEqual(quiet, [0, 1]);
 });
