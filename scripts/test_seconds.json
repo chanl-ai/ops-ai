@@ -77,6 +77,7 @@
   "typed-boundaries": 19.0,
   "typed-boundaries-commits": 5.0,
   "usecase-deployed": 1.0,
+  "usecase-drafts-commits": 1.0,
   "usecase-lint": 1.0,
   "usecase-lint-self-test": 1.0,
   "usecase-outputs": 2.0,

@@ -51,8 +51,8 @@ import usecase_batch  # noqa: E402
 
 REGISTRY = ROOT / "docs/usecases/README.md"
 ROW = re.compile(r"^\|\s*(uc-[a-z0-9]+(?:-[a-z0-9]+)*)\s*\|[^|]*\|[^|]*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|")
-# Rows the runner has nothing to run for: a page is documentation, draft has no script yet, and machine runs only
-# through its own target on a paid machine (uc-565: `make uc-sql-server`), so a hosted runner has nothing to run it on.
+# Rows the runner does not run: a page is documentation, draft waits for its first run (check_usecases.py holds which
+# rows may), and machine runs only through its own target on a paid machine (uc-565: `make uc-sql-server`).
 NOT_RUN = ("retired", "superseded", "draft", "page", "machine")
 
 
