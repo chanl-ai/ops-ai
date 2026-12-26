@@ -1,70 +1,27 @@
 // uc-1312 bring in Confluence and keep it current, ui layer:
 // docs/usecases/knowledge/bring-in-confluence-and-keep-it-current.md, steps 1 to 4. The fake apps run as a dev stack
-// runs them (`python -m fake_apps`, holding the sample space), and the built-in Confluence plugin runs in the stack's
-// tools-service against the fake site. Security allows the fakes' addresses through the API, as the api layer proved
-// it; then Priya, the team admin, fills the Connect form in Apps with the site's address, email and API token, and
-// James, a builder, uses Add source's picker, Sync now and the Playground. The edit at the site is made through the
-// fakes' control route, as `make fake-apps APP=confluence DO=edit` makes it.
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { KB_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, chromium, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
+// runs them, and the built-in Confluence plugin runs in the stack's tools-service against the fake site. Security
+// allows the fakes' addresses through the API, as the api layer proved it. Confluence starts off for the team: Priya,
+// the team admin, turns it on inside Add data source > Connect an app with the site's address, email and API token,
+// and goes on to pick a space and create the source without leaving the base. James, a builder, then reads the
+// items, asks the Playground and syncs. The edit at the site is made through the fakes' control route, as
+// `make fake-apps APP=confluence DO=edit` makes it.
+import { KB_PORT, PLATFORM_PORT, TOOLS_PORT, check, chromium, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
+
+import { allowFakes, startFakes } from '../../lib/stack_fakes.mjs';
 
 const kb = `http://127.0.0.1:${KB_PORT}`;
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const PRIYA = 'p.shah@harborpine.example';
 const JAMES = 'j.richardson@harborpine.example';
-const APP = 'plugin:opsai.confluence';
+const PLUGIN = 'opsai.confluence';
+const APP_NAME = 'Confluence';
 const FAKE = 'confluence';
 const TAG = Math.random().toString(36).slice(2, 6);
 const armed = (p) => (p.catch(() => undefined), p);
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
-const freePort = () => new Promise((resolve, reject) => {
-  const s = createServer();
-  s.once('error', reject);
-  s.listen(0, '127.0.0.1', () => {
-    const { port } = s.address();
-    s.close(() => resolve(port));
-  });
-});
 
-/** The fake apps, started as the stack starts them; resolves with what their control route says of them and a way to change an app. */
-async function startFakes() {
-  const folder = mkdtempSync(join(tmpdir(), 'uc-1312-'));
-  const [port, controlPort] = [await freePort(), await freePort()];
-  const child = spawn('uv', ['run', '--quiet', '--directory', join(ROOT, 'services/agents-service'), 'python', '-m', 'fake_apps', folder], {
-    stdio: ['ignore', 'inherit', 'inherit'],
-    env: { ...process.env, PYTHONPATH: join(ROOT, 'services/tools-service/scripts'), FAKE_APPS_PORT: String(port), FAKE_APPS_CONTROL_PORT: String(controlPort) },
-  });
-  let exited = null;
-  child.once('exit', (code) => (exited = code ?? 1));
-  const control = `http://127.0.0.1:${controlPort}`;
-  const stop = () => {
-    child.kill('SIGTERM');
-    rmSync(folder, { recursive: true, force: true });
-  };
-  for (let i = 0; i < 240; i++) {
-    if (exited !== null) break;
-    const up = await fetch(`${control}/health`).then((r) => r.status === 200, () => false);
-    if (up) {
-      return {
-        stop,
-        info: await (await fetch(`${control}/info`)).json(),
-        /** One change at the site: what the fakes said. */
-        change: async (what) => (await fetch(`${control}/control`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: FAKE, do: what }) })).json(),
-        /** The calls Confluence answered and the ones it refused for their credential. */
-        asked: async () => (await fetch(`${control}/asked?app=${FAKE}`)).json(),
-      };
-    }
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  stop();
-  throw new Error(`the fake apps did not start${exited === null ? '' : ` (exit ${exited})`}`);
-}
-
-const fakes = await startFakes();
+const fakes = await startFakes(FAKE);
 // The site's address, an account's email and its API token: what `make fake-apps` prints for a person to enter.
 const site = fakes.info[FAKE];
 const siteHost = new URL(site.siteUrl).hostname;
@@ -95,62 +52,54 @@ async function fitsAt390(page, shown) {
 try {
   await withUiStack(
     async (consoleUrl) => {
-      // The team's set-up before anyone opens Apps: Security allows the fakes' names and their private range.
-      const security = { 'Content-Type': 'application/json', Authorization: `Bearer ${await tokenFor('s.adeyemi@harborpine.example')}`, 'X-Team-Id': 'team_security' };
-      const note = 'fake SharePoint, Confluence and Zendesk';
-      const allowed = [];
-      for (const value of fakes.info.hosts) allowed.push((await fetch(`${tools}/v1/egress/hosts`, { method: 'POST', headers: security, body: JSON.stringify({ value, note }) })).status);
-      allowed.push((await fetch(`${tools}/v1/egress/ranges`, { method: 'POST', headers: security, body: JSON.stringify({ value: fakes.info.range, note }) })).status);
+      // The team's set-up before anyone connects: Security allows the fakes' names and their private range.
+      const allowed = await allowFakes(fakes.info, { Authorization: `Bearer ${await tokenFor('s.adeyemi@harborpine.example')}`, 'X-Team-Id': 'team_security' });
 
       const browser = await chromium.launch();
       const errors = [];
       try {
-        // Step 1: the team admin fills the Connect form with the address, email and API token, and tests it.
+        // Step 1: from a base, Connect an app shows Confluence off; the admin turns it on with the address, email and
+        // API token. The form closes on a passing test and the same dialog goes on to Set it up.
         const admin = await signedIn(browser, consoleUrl, PRIYA, errors);
-        await admin.goto(`${consoleUrl}/data/connectors/${encodeURIComponent(APP)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await admin.getByTestId('app-connect').click({ timeout: 120_000 });
+        await admin.goto(`${consoleUrl}/data/knowledge`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await admin.getByRole('button', { name: 'New knowledge base' }).first().click({ timeout: 120_000 });
+        await admin.getByLabel('Name').fill(`Loan policies ${TAG}`);
+        const made = armed(admin.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/knowledge-bases'), { timeout: 60_000 }));
+        await admin.getByTestId('kb-create').click();
+        const kbId = (await (await made).json()).data.id;
+        await admin.waitForURL(`**/knowledge/${kbId}**`, { timeout: 60_000 });
+        await admin.getByTestId('kb-add-source').first().click({ timeout: 60_000 });
+        await admin.getByTestId('kb-add-apps').click();
+        const add = admin.getByTestId('add-source-wizard');
+        await add.getByTestId('connect-app-search').fill(APP_NAME, { timeout: 60_000 });
+        const row = add.locator(`[data-testid^="connect-app-row-${PLUGIN}/"]`);
+        await row.waitFor({ timeout: 60_000 });
+        const offRow = (await row.innerText()).replace(/\s+/g, ' ');
+        await row.getByRole('button', { name: 'Turn on' }).click();
         const form = admin.getByTestId('connect-dialog');
         await form.getByLabel(/Confluence address/).first().fill(site.siteUrl, { timeout: 60_000 });
         await form.locator('#account-username').fill(site.email);
         await form.locator('#account-password').fill(site.token);
         const saving = armed(admin.waitForResponse((r) => r.request().method() === 'PUT' && /\/v1\/apps\/[^/]+\/team$/.test(new URL(r.url()).pathname), { timeout: 60_000 }));
         const testing = armed(admin.waitForResponse((r) => r.request().method() === 'POST' && /\/accounts\/[^/]+\/test$/.test(new URL(r.url()).pathname), { timeout: 60_000 }));
-        await form.getByTestId('account-test').click();
+        await form.getByTestId('connect-submit').click();
         const saved = await saving;
         const health = (await (await testing).json()).data?.health;
-        // The app's page says how the account stands.
-        await admin.goto(`${consoleUrl}/data/connectors/${encodeURIComponent(APP)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        const badge = admin.getByTestId('app-status').first();
-        await admin.locator('[data-testid="app-status"][data-state="connected"]').first().waitFor({ timeout: 60_000 }).catch(() => undefined);
-        const state = await badge.getAttribute('data-state');
-        const said = (await badge.innerText()).trim();
+        const app = add.getByTestId('add-source-app');
+        await app.waitFor({ timeout: 60_000 }).catch(() => undefined);
+        const said = (await app.innerText({ timeout: 5_000 }).catch(() => '')).replace(/\s+/g, ' ');
         const seen = await fakes.asked();
         const refused = seen.refused.filter((r) => r.startsWith(siteHost));
         check(
-          '1 Confluence connected from the form with the address, email and API token says Connected, and the site saw the team\'s credential on every call',
-          allowed.every((s) => [200, 201, 409].includes(s)) && saved.status() === 200 && health?.status === 'ok' && state === 'connected' && said.includes('Connected') && seen.asked.length > 0 && refused.length === 0,
-          { allowed, saved: saved.status(), health, state, said, called: seen.asked.map((a) => a.path), refused },
+          '1 Confluence, off for the team, is turned on inside Connect an app with the address, email and API token, the site takes the credential, and the dialog goes on to Set it up on the same base',
+          allowed.every((s) => [200, 201, 409].includes(s)) && /Not turned on/.test(offRow) && saved.status() === 200 && health?.status === 'ok' && /connected/.test(said) && new URL(admin.url()).pathname === `/data/knowledge/${kbId}` && seen.asked.length > 0 && refused.length === 0,
+          { allowed, offRow, saved: saved.status(), health, said, url: admin.url(), called: seen.asked.map((a) => a.path), refused },
         );
-        await shootBothWidths(admin, 'knowledge', 'uc-1312-connected', async () => badge.waitFor({ timeout: 60_000 }));
-        const badgeNarrow = await fitsAt390(admin, badge);
-        check('1 at 390 wide the app page still says Connected inside the screen', badgeNarrow.ok && (await badge.getAttribute('data-state')) === 'connected', badgeNarrow.box);
-        await admin.context().close();
-
-        const page = await signedIn(browser, consoleUrl, JAMES, errors);
-        await page.goto(`${consoleUrl}/data/knowledge`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await page.getByRole('button', { name: 'New knowledge base' }).first().click({ timeout: 120_000 });
-        await page.getByLabel('Name').fill(`Loan policies ${TAG}`);
-        const made = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/knowledge-bases'), { timeout: 60_000 }));
-        await page.getByTestId('kb-create').click();
-        const kbId = (await (await made).json()).data.id;
-        await page.waitForURL(`**/knowledge/${kbId}**`, { timeout: 60_000 });
+        await shootBothWidths(admin, 'knowledge', 'uc-1312-connected', async () => app.waitFor({ timeout: 60_000 }));
+        const appNarrow = await fitsAt390(admin, app);
+        check('1 at 390 wide the dialog says Confluence is connected inside the screen', appNarrow.ok, appNarrow.box);
 
         // Step 2: the spaces picker searched, the one space picked, and what Create and sync saves.
-        await page.getByTestId('kb-add-source').click({ timeout: 60_000 });
-        await page.getByTestId('kb-add-apps').click();
-        const add = page.getByTestId('add-source-wizard');
-        await add.getByTestId('add-source-kind-spaces').click({ timeout: 60_000 });
-        await add.getByTestId('add-source-next').click();
         await add.getByTestId('add-source-name').fill(`Loan policies ${TAG}`);
         const spaces = add.getByTestId('as-spaces-picker');
         const option = (name) => spaces.getByTestId('as-spaces-option').filter({ hasText: name });
@@ -160,14 +109,13 @@ try {
         await option('Store operations').waitFor({ state: 'detached', timeout: 60_000 });
         await option('Loan policies').waitFor({ timeout: 60_000 });
         const offered = await spaces.getByTestId('as-spaces-option').allInnerTexts();
-        await shootBothWidths(page, 'knowledge', 'uc-1312-spaces-picker', async () => option('Loan policies').waitFor({ timeout: 60_000 }));
-        const optionNarrow = await fitsAt390(page, option('Loan policies'));
+        await shootBothWidths(admin, 'knowledge', 'uc-1312-spaces-picker', async () => option('Loan policies').waitFor({ timeout: 60_000 }));
+        const optionNarrow = await fitsAt390(admin, option('Loan policies'));
         const offeredNarrow = await spaces.getByTestId('as-spaces-option').allInnerTexts();
         await option('Loan policies').click();
         await spaces.getByText(/^1 picked/).waitFor({ timeout: 60_000 });
         await add.locator('#as-attachments').click();
-        await add.getByTestId('add-source-next').click();
-        const creating = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/sources'), { timeout: 60_000 }));
+        const creating = armed(admin.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/sources'), { timeout: 60_000 }));
         await add.getByTestId('add-source-create').click({ timeout: 60_000 });
         const created = await creating;
         const source = created ? (await created.json()).data : undefined;
@@ -181,6 +129,9 @@ try {
           { offered, status: created?.status(), sent: picked, kept },
         );
         check('2 at 390 wide the picker offers the one space inside the screen', optionNarrow.ok && offeredNarrow.length === 1 && offeredNarrow[0].includes('Loan policies'), { offered: offeredNarrow, box: optionNarrow.box });
+
+        await admin.context().close();
+        const page = await signedIn(browser, consoleUrl, JAMES, errors);
 
         // A run still queued or running has not read every item, so the list is read once the runs have ended.
         const runsEnded = async () => {

@@ -344,7 +344,7 @@ command line, run `opsai kb delete-document <id>` with the id `opsai kb document
 | File | Files uploaded to the base, including scans, read by OCR | built |
 | Text | Pages written in the console or with `opsai kb add-text`; the same title saves a new version | built |
 | Push | Items another system sends one at a time with `opsai kb push`, each with an optional link that search cites | built |
-| Website, SharePoint, Confluence | Pages read through an installed plugin, picked in **Add source** | built, not yet run against a customer's own tenant |
+| Website, SharePoint, Confluence, Zendesk | Pages read through an installed plugin, picked in **Add data source** | built, not yet run against a customer's own tenant |
 
 ### Add files and folders
 
@@ -365,6 +365,23 @@ opsai kb add-file <kb-id> ./handbook
 | A link to a file or folder inside the same folder | Nothing more. The file it points at is sent once, under its own path |
 
 The lines about what was left out go to the error stream, so `--json` still prints the service's reply alone.
+
+### Connect an app
+
+Connect an app reads a space, a library or a help centre into a base and keeps it current. In the console, open the
+base and choose **Add data source > Connect an app**. Every app that offers knowledge is listed with its state and its
+next step:
+
+| The app is | Who | Do this |
+|---|---|---|
+| Not turned on for the team | An admin of the team's apps | **Turn on**. Confluence asks for its address, an account's email and an API token. For SharePoint or Zendesk, press **Sign in the team login** next and sign in on the page that opens |
+| Without a sign-in set up | An admin of the team's apps | **Add an auth config** with the client id and secret from the app |
+| On, with no account signed in | An admin of the team's apps | **Sign in** |
+| Connected | Anyone who may add a source | **Choose** |
+
+Each step is done in the dialog, and once the app is connected the dialog goes on to **Set it up**. Name the source,
+pick what it reads, such as one space, choose a schedule, and press **Create and sync**. The first sync starts at once
+and shows on the base's **Sources** tab. Anyone else sees **Ask an admin** on an app that is not connected.
 
 ### Push an item with its link
 

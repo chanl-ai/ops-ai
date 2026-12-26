@@ -77,6 +77,7 @@ export function ConnectWindow({
   credential,
   taken = [],
   personal = false,
+  stay = false,
   open,
   onOpenChange,
 }: {
@@ -88,6 +89,8 @@ export function ConnectWindow({
   /** Connects the caller's own account only (My accounts, or someone who may not add team accounts): Team account
    * is off and not shown. */
   personal?: boolean;
+  /** Closes where it was opened instead of going to the app's page: a step inside another task, as Connect an app. */
+  stay?: boolean;
   /** The app's account names already used, so the name it suggests is free. */
   taken?: string[];
   open: boolean;
@@ -204,7 +207,7 @@ export function ConnectWindow({
       onOpenChange(false);
       // Connected once access is allowed; the first test runs after, and a failure shows on the account's row.
       test.mutate({ appId: card.id, accountId: m.connectionId });
-      router.push(appHref(card));
+      if (!stay) router.push(appHref(card));
     },
     onClosed: () => {
       setWaiting(false);
@@ -399,7 +402,7 @@ export function ConnectWindow({
       onOpenChange={(o) => (o ? onOpenChange(o) : void cancel())}
       size="md"
       title={turningOn ? `Turn on ${card.name} for ${current?.name ?? 'your team'}` : ownOnly ? `Connect your ${card.name} account` : `Connect a ${card.name} account`}
-      description={turningOn ? `Saves the team’s setting. Nobody is asked to sign in now; people connect their own ${card.name} account from Connectors › Mine.` : `Pick how Ops AI signs in, then sign in to ${card.name}.`}
+      description={turningOn ? whose === 'team' ? `Saves the team’s setting, then offers to sign in the ${card.name} login everyone in the team uses.` : `Saves the team’s setting. Nobody is asked to sign in now; people connect their own ${card.name} account from Connectors › Mine.` : `Pick how Ops AI signs in, then sign in to ${card.name}.`}
       data-testid="connect-window"
       footer={
         done ? (
@@ -415,7 +418,7 @@ export function ConnectWindow({
                 {waiting ? 'Connecting…' : closedOn ? 'Try again' : done.whose === 'person' ? 'Sign in with my login' : 'Sign in the team login'}
               </LoadingButton>
             )}
-            <Button onClick={() => (onOpenChange(false), router.push(appHref(card)))} data-testid="connect-window-done">
+            <Button onClick={() => (onOpenChange(false), stay || router.push(appHref(card)))} data-testid="connect-window-done">
               Done
             </Button>
           </>

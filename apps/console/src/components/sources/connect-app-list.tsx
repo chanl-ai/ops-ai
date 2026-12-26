@@ -193,7 +193,7 @@ export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (k
       )}
       {connecting &&
         (connectsInWindow(connecting, all) && all ? (
-          <ConnectWindow card={connecting} kinds={all} open onOpenChange={closeConnect} />
+          <ConnectWindow card={connecting} kinds={all} stay open onOpenChange={closeConnect} />
         ) : (
           target && <ConnectSystemDialog target={target} mode="connect" open onOpenChange={closeConnect} />
         ))}
