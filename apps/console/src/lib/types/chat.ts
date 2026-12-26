@@ -249,6 +249,8 @@ export interface ChatMessage {
   stopped?: boolean;
   /** The reply failed part-way; the text so far is kept. */
   error?: string;
+  /** Set by the page when it lost sight of the reply, so it cannot say how it ended: its own words, shown as they are. */
+  pageError?: { title: string; text: string };
   /** Why the model endpoint refused the reply, e.g. `rate_limited`; kept so a reload reads the same as the stream. */
   errorCode?: string;
   /** The failure's kind and whether trying again can help, from the stream's error event (the one error model). */

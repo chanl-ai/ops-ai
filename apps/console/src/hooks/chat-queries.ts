@@ -341,7 +341,7 @@ export function useLiveTurn(threadId: string | undefined) {
 
 /** New connections a dropped stream gets before the page says so; a frame read starts the count again. */
 const REJOIN_TRIES = 3;
-const DROPPED = 'The connection dropped before the reply finished. Reload the page to see how it ended.';
+const DROPPED = { title: 'The answer stopped part-way', text: 'The connection dropped before the reply finished. Reload the page to see how it ended.' };
 const runningReply = (thread: ChatThread | undefined) => thread?.messages?.findLast((m) => m.role === 'assistant' && !!m.running && !!m.runId);
 /** Per followed reply: closes its connection and has the thread read again, keeping the turn as it is. */
 const rereads = new WeakMap<AbortController, () => void>();
@@ -413,7 +413,7 @@ async function rejoin(qc: QueryClient, threadId: string, running: ChatMessage) {
       if (dropped) {
         if (tries >= REJOIN_TRIES) {
           // Nobody typed anything here, so there is nothing to send or run again: the text so far stays, with why.
-          draft = { ...draft, assistant: { ...shown(), running: undefined, error: DROPPED, errorRetryable: false, canRetry: false } };
+          draft = { ...draft, assistant: { ...shown(), running: undefined, error: DROPPED.text, pageError: DROPPED, errorRetryable: false, canRetry: false } };
           stored = draft.assistant;
           return show({ streaming: false });
         }
@@ -518,7 +518,7 @@ function cancelRun(threadId: string, runId: string) {
 
 /** The longest the page waits for a stopped reply to end: half a minute more than the service lets a reply take. */
 const STOP_LIMIT_MS = 150_000;
-const NOT_CONFIRMED = 'The reply has not confirmed that it stopped. Reload the page to see how it ended.';
+const NOT_CONFIRMED = { title: 'Stop is not confirmed', text: 'The reply has not confirmed that it stopped. Reload the page to see how it ended.' };
 const stopLimits: Record<string, ReturnType<typeof setTimeout>> = {};
 /**
  * Ends the wait for a stop nobody confirms, whatever the page is waiting on: a stream that brings only keep-alives, a
@@ -531,7 +531,7 @@ function limitStop(threadId: string) {
     const ctrl = controllers[threadId];
     // Given up first, so the wait that is closed here does not clear what the page says.
     delete controllers[threadId];
-    patch(threadId, (t) => ({ ...t, streaming: false, stopping: undefined, lost: undefined, assistant: { ...t.assistant, running: undefined, error: NOT_CONFIRMED, errorRetryable: false, canRetry: false } }));
+    patch(threadId, (t) => ({ ...t, streaming: false, stopping: undefined, lost: undefined, assistant: { ...t.assistant, running: undefined, error: NOT_CONFIRMED.text, pageError: NOT_CONFIRMED, errorRetryable: false, canRetry: false } }));
     ctrl?.abort();
   }, STOP_LIMIT_MS);
 }

@@ -412,7 +412,7 @@ await withUiStack(
         };
         await page.screenshot({ path: join(SHOTS, 'connection-dropped.png') });
         await page.unroute(FOLLOW);
-        check('16 a rejoined reply whose connection keeps dropping is tried three times more, then the page stops saying it is working and says the answer stopped part-way, with nothing offered to send or run again', dropping.running && saidWorking && gaveUp && tries === 4 && !triedOn && droppedReply?.running === true && told.retry === 0 && told.sendAgain === 0 && told.stillWorking === 0 && told.stop === 0, {
+        check('16 a rejoined reply whose connection keeps dropping is tried three times more, then the page stops saying it is working and says the answer stopped part-way, with nothing offered to send or run again', dropping.running && saidWorking && gaveUp && tries === 4 && !triedOn && droppedReply?.running === true && told.why === 1 && told.retry === 0 && told.sendAgain === 0 && told.stillWorking === 0 && told.stop === 0, {
           running: dropping.running,
           saidWorking,
           gaveUp,
