@@ -79,6 +79,8 @@ def layers_of(registry: str) -> dict[str, list[str]]:
 # Use cases one pull request run may pick: 45 minutes on three slots fits about this many; a wider pick (a diff that
 # touches shared code) is cut to this many and the rest is left to the nightly, which runs every one.
 MAX_PICK = 40
+# A shared helper that more use cases than one runner takes (scripts/ci-plan.sh) reach is left to the nightly.
+MAX_HELPER_PICK = 12
 PAGE_ID = re.compile(r"^\|\s*Id\s*\|\s*`(uc-[a-z0-9]+(?:-[a-z0-9]+)*)`", re.MULTILINE)
 
 
@@ -146,6 +148,63 @@ def own_layers(paths: list[str], known: list[str], root: Path = ROOT) -> dict[st
             for uc in PAGE_ID.findall((root / path).read_text(encoding="utf-8")):
                 touch(uc, page_run)
     return {uc: found[uc] for uc in known if uc in found}
+
+
+PY_IMPORT = re.compile(r"^\s*(?:from|import)\s+(\w+)", re.MULTILINE)
+JS_IMPORT = re.compile(r"""^\s*(?:import|export)\b[^'";]*['"](\.{1,2}/[^'"]+)['"]""", re.MULTILINE)
+
+
+def importers(root: Path) -> dict[Path, set[Path]]:
+    """Each Python or JavaScript file under docs/usecases with the files there that import it. A Python module is one
+    beside its importer or in docs/usecases/lib, the two folders a script's imports are read from."""
+    base = root / "docs/usecases"
+    found: dict[Path, set[Path]] = {}
+    for file in base.rglob("*"):
+        if file.suffix == ".py":
+            names = PY_IMPORT.findall(file.read_text(encoding="utf-8", errors="replace"))
+            read = [folder / f"{name}.py" for name in names for folder in (file.parent, base / "lib")]
+        elif file.suffix == ".mjs":
+            text = file.read_text(encoding="utf-8", errors="replace")
+            read = [Path(os.path.normpath(file.parent / name)) for name in JS_IMPORT.findall(text)]
+        else:
+            continue
+        for module in read:
+            found.setdefault(module, set()).add(file)
+    return found
+
+
+def helper_layers(paths: list[str], known: list[str], root: Path) -> dict[str, set[str] | None]:
+    """The layers whose script reads a changed module under docs/usecases that is no layer script itself, straight or
+    through another module. A module more than MAX_HELPER_PICK use cases read picks none, and one line says so."""
+    modules = [
+        root / p
+        for p in paths
+        if p.startswith("docs/usecases/") and p.endswith((".py", ".mjs")) and not LAYER_SCRIPT.match(Path(p).name)
+    ]
+    if not modules:
+        return {}
+    readers = importers(root)
+    picked: dict[str, set[str] | None] = {}
+    for module in modules:
+        seen: set[Path] = set()
+        todo = [module]
+        while todo:
+            new = readers.get(todo.pop(), set()) - seen
+            seen |= new
+            todo += new
+        reached: dict[str, set[str] | None] = {}
+        for script in filter(None, (LAYER_SCRIPT.match(file.name) for file in seen)):
+            if script.group(1) in known:
+                reached = merge_own(reached, {script.group(1): {script.group(2)}})
+        if len(reached) > MAX_HELPER_PICK:
+            print(
+                f"ci_usecases: {module.relative_to(root)} is read by {len(reached)} use cases, more than the "
+                f"{MAX_HELPER_PICK} a pull request runs for one helper: the nightly runs them",
+                file=sys.stderr,
+            )
+        else:
+            picked = merge_own(picked, reached)
+    return picked
 
 
 def own_cases(paths: list[str], known: list[str], root: Path = ROOT) -> list[str]:
@@ -266,10 +325,11 @@ def cap(
 
 def own_pick(paths: list[str], known: list[str], freed: dict[str, set[str] | None]) -> list[str]:
     """What a pull request has to show passing before it merges: the use cases it frees from the skip list and the ones
-    whose script, page or story it edits, as `uc` or, when only some of its layers, `uc:layer`. Nothing the file map
-    or a shared step reaches."""
+    whose script, page, story or shared helper it edits, as `uc` or, when only some of its layers, `uc:layer`. Nothing
+    the file map or a shared step reaches."""
     stories = own_stories([p for p in paths if p.startswith(f"{STORIES}features/")], ROOT)
     own = merge_own(merge_own(own_layers(paths, known), freed), dict.fromkeys(stories))
+    own = merge_own(own, helper_layers(paths, known, ROOT))
     rows = layers_of(REGISTRY.read_text(encoding="utf-8"))
     items: list[str] = []
     for uc in sorted(own, key=_order):
