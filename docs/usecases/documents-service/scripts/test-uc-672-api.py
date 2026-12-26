@@ -13,10 +13,13 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from usecase_harness import in_team, ROOT, check, data, finish, kb, put_in_files, until
+from usecase_harness import in_team, ROOT, check, data, finish, kb, put_in_files, service_headers, until
 
 FIXTURES = ROOT / "packages" / "ops_ingest" / "tests" / "fixtures"
 OPS = in_team("team_ops")
+# A service reading for the team, as the knowledge index does: it is handed the values as read, where a person in a
+# team that masks personal data (every team, until it turns that off) reads a phone, an email and an account masked.
+AS_SERVICE = service_headers("documents", scopes=["documents:view", "documents:run"], team="team_ops")
 RUN = int(time.time())
 
 
@@ -67,18 +70,36 @@ def main() -> None:
         documents.post("/v1/documents/readings", json={"fileId": ids["half_scan.pdf"]})
         half = (reading(documents, ids["half_scan.pdf"]).get("pages") or [{}])[0]
         wanted = ["+1 415 555 0142", "m.okonkwo@example.org", "2026-02-19"]
+        personal = wanted[:2]
+        indexed = data(documents.get(f"/v1/documents/readings/{ids['half_scan.pdf']}", headers=AS_SERVICE))
+        index_text = (indexed.get("pages") or [{}])[0].get("text", "")
         check(
-            "3 a half-scanned page reads as mixed, with the values only in its picture",
-            half.get("source") == "mixed" and all(v in half.get("text", "") for v in wanted),
-            {"source": half.get("source"), "missing": [v for v in wanted if v not in half.get("text", "")]},
+            "3 a half-scanned page reads as mixed, with the values only in its picture; a person reads the phone and "
+            "email masked, a service reads them",
+            half.get("source") == "mixed"
+            and all(v in index_text for v in wanted)
+            and wanted[2] in half.get("text", "")
+            and not any(v in str(half) for v in personal),
+            {
+                "source": half.get("source"),
+                "missing": [v for v in wanted if v not in index_text],
+                "shown to a person": [v for v in personal if v in str(half)],
+            },
         )
 
+        def typed(r: httpx.Response) -> dict[str, Any]:
+            return {f["name"]: f["value"] for p in data(r).get("pages") or [] for f in p.get("formFields") or []}
+
         form = documents.post("/v1/documents/readings", json={"fileId": ids["form.pdf"]})
-        fields = {f["name"]: f["value"] for p in data(form).get("pages") or [] for f in p.get("formFields") or []}
+        fields = typed(form)
+        real = typed(documents.get(f"/v1/documents/readings/{ids['form.pdf']}", headers=AS_SERVICE))
         check(
-            "4 a filled form reads at once with its typed values",
-            form.status_code == 200 and len(fields) == 8 and fields.get("policy_number") == "PL-90385217",
-            {"status": form.status_code, "fields": fields},
+            "4 a filled form reads at once with its typed values; a person reads the policy number masked",
+            form.status_code == 200
+            and len(fields) == 8
+            and real.get("policy_number") == "PL-90385217"
+            and "90385217" not in str(fields),
+            {"status": form.status_code, "fields": fields, "as a service": real.get("policy_number")},
         )
 
         again = documents.post("/v1/documents/readings", json={"fileId": ids["scanned.pdf"], "ocr": "auto"})

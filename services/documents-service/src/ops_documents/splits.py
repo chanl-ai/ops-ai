@@ -34,7 +34,7 @@ from typing import Any, Protocol, cast
 import pdfplumber
 
 from ops_documents.errors import InvalidRequestError, StateError
-from ops_documents.extraction import ALIAS, REFUSALS, Extractor, Usage, page_list, sha
+from ops_documents.extraction import ALIAS, REFUSALS, Extractor, Usage, page_list, reply_logged, sha
 from ops_documents.files import Files, Who
 from ops_documents.pending import Pending
 from ops_documents.readings import READING_PROCESS
@@ -296,7 +296,7 @@ class Splits:
             try:
                 await self._split(split)
             except Exception as e:
-                log.warning("split failed", extra={"split": split.id, "error": f"{type(e).__name__}: {e}"[:300]})
+                log.warning("split failed", extra={"split": split.id, "error": type(e).__name__})
                 async with isolation.request_transaction():
                     await self.store.finish(split, at=self.clock(), error_code="failed", error=FAILED)
 
@@ -339,9 +339,9 @@ class Splits:
                 problem = self._problem(answer, asked, pages.count)
             tokens = (usage.input_tokens, usage.output_tokens)
             if problem is not None:
-                # The model's own text stays in the log: a stored error is shown to people and is one line per code.
-                log.warning("split answer refused", extra={"split": split.id, "problem": problem[:300]})
-                await self._fail(split, "partition_invalid", UNSPLIT, tokens=tokens)
+                code = "partition_invalid"
+                log.warning("split answer refused", extra={"split": split.id, **reply_logged(code, problem)})
+                await self._fail(split, code, UNSPLIT, tokens=tokens)
                 return
         except ModelCallError as e:
             code, message = REFUSALS.get(e.code or "", ("model_unavailable", "The model could not answer. Try again."))
@@ -440,7 +440,7 @@ class Splits:
                 async with isolation.request_transaction():
                     await self.store.asked(seg.id, str(answer["id"]))
             except Exception as e:
-                log.warning("segment read failed", extra={"segment": seg.id, "error": f"{type(e).__name__}: {e}"[:300]})
+                log.warning("segment read failed", extra={"segment": seg.id, "error": type(e).__name__})
                 async with isolation.request_transaction():
                     await self.store.mark(seg.id, "failed")
 
