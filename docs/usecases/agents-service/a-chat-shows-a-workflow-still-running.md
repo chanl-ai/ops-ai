@@ -22,6 +22,7 @@ failed.
 | S10 | A reader who may not open the run is told so, and the plan does not draw its step as being worked | ui | 22 | 22 |
 | S11 | Asking a second time while the run goes on starts no second run | api | 23 | 23 |
 | S12 | A lost connection, or a restart of the service, while the reply waits neither loses the run nor starts it twice | api | 24-25 | 25 |
+| S13 | The card of a reply that the service never finished links its run and follows it to its end | ui | 26 | 26 |
 
 ## Preconditions
 
@@ -67,7 +68,8 @@ ahead of the demo's: asked "Is it done?", the model answers from the line about 
 | 22 | After step 18, answer the reads of that run with a 403 and reload; then let the reads through and reload | The card says "You cannot open this run."; the plan's step has no spinner and its icon reads State unknown |
 | 23 | After step 3, ask the same question in the same chat | The call is answered with the first run, and no run is added |
 | 24 | After step 5, ask in a new chat and close the connection while the reply waits | The kept reply names its one run and is not an error |
-| 25 | Ask in a new chat, restart the agents service while the reply waits, then start a worker | The run made before the restart ends with the summary, no second run is made, and the chat gets a reply that is not an error |
+| 25 | Ask in a new chat, restart the agents service while the reply waits, then start a worker | The cut reply keeps its call, still running and naming its run; that run ends with the summary, no second run is made, and the chat gets a reply that is not an error |
+| 26 | After step 12, ask in a new chat, kill the agents service while the reply waits, start it again and reload; then start a worker and stay on the page | The card says running and links the run made before the kill, then says success; the plan's step is done, and no second run is made |
 
 ## Acceptance layers
 
@@ -101,9 +103,11 @@ refused run leaves its step being worked: in `stepsByRuns` (`apps/console/src/li
 stored when one of its runs may not be opened, and the step spins again. `23 asked a second time in the same chat while
 the run goes on, the call is answered with that run` fails when a call does not look for the chat's open run first. `24 a
 reply whose connection was lost while it waited is kept, names its one run and is not an error` fails when the reply ends
-with the person's connection. `25 after a restart of the service while the reply waits, its one run still ends with the
-summary and the chat gets a reply that is not an error` fails when the run belongs to the process that started it, or when
-the reply that is taken over starts it again.
+with the person's connection. `25 a reply cut by a restart of the
+service keeps its call, naming its one run, which ends with the summary, and the chat gets a reply that is not an error`
+fails when the run's id is written only once the call ends, or when the run belongs to the process that started it.
+`26 the card of a reply cut by a kill of the service links its run and says success once the run ends, without a reload`
+fails for the same missing id: the chat then draws no card and its plan spins.
 
 ## Not shown by this use case
 
@@ -113,5 +117,5 @@ the reply that is taken over starts it again.
 | An open card reads its run less often over time, stops after an hour and says to reload | It takes an hour of an open page |
 | A call that repeats the one that started the run draws no second card | The scripted reply makes the call once |
 
-Known gap: a reply that a worker takes over after a restart acts for no person, so it is offered no workflow. It then
-says that it cannot run the summary, though the run it started goes on; step 25 does not check its words.
+Known limit: a reply that a worker takes over after a restart acts for no person, so it is offered no workflow and says
+that it cannot run one, though the run already started goes on.

@@ -800,6 +800,9 @@ export interface Stack {
    * with none waits in the queue. Every worker still running stops with the stack.
    */
   startWorker(env?: Record<string, string>): Promise<EngineWorker>;
+  /** Kills the agents service, so whatever it was doing is cut where it stands, and starts a new process on the same
+   * address and database. */
+  restartAgents(): Promise<void>;
 }
 
 export interface EngineWorker {
@@ -1049,7 +1052,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
   // On staging nothing is started: the console is the deployed one, and the script signs in as a role account (uiTarget).
   if (process.env[BASE_URL_VAR]) {
     pythonLib(['guard', process.argv[1] ?? '']);
-    return body(process.env[BASE_URL_VAR].replace(/\/+$/, ''), { startWorker: async () => ({ stop: async () => undefined }) } as unknown as Stack);
+    return body(process.env[BASE_URL_VAR].replace(/\/+$/, ''), { startWorker: async () => ({ stop: async () => undefined }), restartAgents: async () => undefined } as unknown as Stack);
   }
   const { options, signedInAs } = resolveStack(given);
   let forgetSignIn: (() => void) | undefined;
@@ -1084,7 +1087,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
     modelsRoute.OPS_AGENTS_SEED_FILE = 'seed/chat_agents.json';
   }
   let agentsEnv: NodeJS.ProcessEnv = {};
-  const agents = await serve(
+  const startAgents = () => serve(
     'agents',
     AGENTS_PORT,
     [
@@ -1118,6 +1121,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
     `http://127.0.0.1:${AGENTS_PORT}/health`,
     90_000,
   );
+  let agents = await startAgents();
   let consoleProc: ChildProcess | undefined;
   let embedProc: ChildProcess | undefined;
   let embedTsconfig: string | undefined;
@@ -1135,6 +1139,10 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
   let opa: { url: string; stop: () => void } | undefined;
   const workers: ChildProcess[] = [];
   const stack: Stack = {
+    restartAgents: async () => {
+      signalGroup(agents.pid!, 'SIGKILL');
+      agents = await startAgents();
+    },
     startWorker: async (extra = {}) => {
       mkdirSync(LOG_DIR, { recursive: true });
       const logPath = join(LOG_DIR, `worker-${AGENTS_PORT}-${workers.length + 1}.log`);

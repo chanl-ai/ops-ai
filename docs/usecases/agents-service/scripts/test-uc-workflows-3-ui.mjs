@@ -148,10 +148,14 @@ await withUiStack(
         await page.getByRole('button', { name: 'Send', exact: true }).click();
         await replyDone(await sent, 200_000);
       };
-      const ask = async (agentId = AGENT, text = ASK) => {
+      const newChat = async (agentId) => {
         const created = await (await fetch(`${agents}/chat/threads`, { method: 'POST', headers: J, body: JSON.stringify({ agentId, kbIds: [] }) })).json();
         if (!created.data) throw new Error(`setup: ${JSON.stringify(created).slice(0, 300)}`);
         await page.goto(`${consoleUrl}/chat/${created.data.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        return created.data.id;
+      };
+      const ask = async (agentId = AGENT, text = ASK) => {
+        await newChat(agentId);
         await send(text);
       };
       const runIdOnCard = async (title = CARD) => {
@@ -247,6 +251,35 @@ await withUiStack(
       check('16 the badge names the state of the run in words: queued, then finished, and cancelled for the cancelled run', badges.queued === 'Queued' && badges.finished === 'Finished' && badges.cancelled === 'Cancelled', badges);
       const stopped = await plansOnce(page, noneDone);
       check('15 the one plan of a cancelled run shows its step as failed, not being worked and not done', noneDone(stopped), { state: failed, now: stopped });
+
+      // The service is killed while the reply waits for its run, so the reply never writes how its call ended. Opened
+      // again, the chat has the call as it stood; a worker then ends the run and takes up the reply the kill left.
+      const runIds = async () => (await (await fetch(`${agents}/v1/runs?workflowId=customer_summary`, { headers: J })).json()).data.data.map((r) => r.id);
+      const known = await runIds();
+      const cutId = await newChat(AGENT);
+      const box = page.getByRole('textbox', { name: 'Message' });
+      await box.waitFor({ timeout: 120_000 });
+      await box.fill(ASK);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      let left;
+      for (const until = Date.now() + 60_000; !left && Date.now() < until; await new Promise((r) => setTimeout(r, 250))) left = (await runIds()).find((id) => !known.includes(id));
+      if (!left) throw new Error('setup: the reply started no run');
+      const shownWhileWaiting = { state: await stateOf(page, 'running', 10_000), runId: await runIdOnCard() };
+      await stack.restartAgents();
+      const cutReply = (await (await fetch(`${agents}/chat/threads/${cutId}`, { headers: J })).json()).data.messages.at(-1);
+      const cut = cutReply.toolCalls?.find((c) => c.name === 'workflow__customer_summary')?.status === 'running';
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const reopened = { state: await stateOf(page, 'running'), runId: await runIdOnCard() };
+      const after = await stack.startWorker();
+      const followed = await stateOf(page, 'success', 90_000);
+      const cutPlan = await plansOnce(page, allDone);
+      const onceEach = (await runIds()).filter((id) => !known.includes(id));
+      await after.stop();
+      check(
+        '26 the card of a reply cut by a kill of the service links its run and says success once the run ends, without a reload',
+        cut && shownWhileWaiting.runId === left && reopened.state === 'running' && reopened.runId === left && followed === 'success' && allDone(cutPlan) && onceEach.length === 1,
+        { cut, left, shownWhileWaiting, reopened, followed, plan: cutPlan, runs: onceEach },
+      );
 
       // An agent with a workflow that stops at a review, both made and published as a builder does. Another run of it
       // waits before the chat's and one after, so the chat's task is not the only one, nor both first and last.

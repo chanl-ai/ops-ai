@@ -73,6 +73,10 @@ def main() -> None:
 
             return until(kept, seconds) or {}
 
+        def cut_reply(tid: str) -> dict[str, Any]:
+            """The chat's first reply: the one the restart cut."""
+            return next(m for m in data(api.get(f"/chat/threads/{tid}", headers=MAYA))["messages"] if m["role"] != "user")
+
         def named(kept: dict[str, Any]) -> list[str]:
             """The runs a kept reply names, in its card, its plan or its words."""
             return sorted(set(RUN_ID.findall(json.dumps(kept))))
@@ -159,14 +163,17 @@ def main() -> None:
         with engine_worker("uc-workflows-3", WORKER):
             kept = reply(cut, 150)
             run = run_of(left)
+        first = cut_reply(cut)
         check(
-            "25 after a restart of the service while the reply waits, its one run still ends with the summary and the "
-            "chat gets a reply that is not an error",
-            run.get("outcome") == "summarised"
+            "25 a reply cut by a restart of the service keeps its call, naming its one run, which ends with the "
+            "summary, and the chat gets a reply that is not an error",
+            [c["status"] for c in first["toolCalls"] if c["name"] == TOOL] == ["running"]
+            and named(first) == [left]
+            and run.get("outcome") == "summarised"
             and run_ids() - known == {left}
             and bool(kept.get("content"))
             and not kept.get("error"),
-            {"run": run.get("status"), "made": sorted(run_ids() - known), "kept": kept},
+            {"run": run.get("status"), "made": sorted(run_ids() - known), "cut": first, "kept": kept},
         )
     finish()
 
