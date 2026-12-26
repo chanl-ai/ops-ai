@@ -3674,6 +3674,7 @@ class KnowledgeService:
         read_by = await self._read_by(who, passages, items, sources)
         w = await self._answer_from(who.tenant_id, question, passages, b)
         answer, shape, synthesis_ms, skipped, declined = w.answer, w.shape, w.synthesis_ms, w.skipped, w.declined
+        cites = set(cited_numbers(answer)) if shape == "answer_with_citations" and not declined else set[int]()
         return {
             "id": new_id("qry"),
             "question": question,
@@ -3685,6 +3686,7 @@ class KnowledgeService:
             else [
                 {
                     "n": n + 1,
+                    "cited": n + 1 in cites,
                     "documentId": p.item_id,
                     "title": p.title,
                     "section": p.section,
@@ -3708,6 +3710,7 @@ class KnowledgeService:
                     "location": _location(p.section, p.page),
                     "text": p.text,
                     "rejected": declined,
+                    "cited": n + 1 in cites,
                     "version": f"v{p.version}",
                     **cast(ChunkView, {"readBy": r} if (r := read_by.get((p.item_id, p.page or 1))) else {}),
                 }
@@ -3774,10 +3777,18 @@ class KnowledgeService:
         unlisted = written and any(n < 1 or n > len(passages) for n in cited_numbers(answer))
         if not passages or (unlisted and not no_answer):
             answer, no_answer = settings_of(bases[0])["answer"]["noAnswerMessage"] or NO_ANSWER, True
+        cites = set(cited_numbers(answer)) if written else set[int]()
         # A declined answer cites nothing: the pieces that matched did not support it.
         citations: list[JsonValue] = []
         for n, p in enumerate([] if no_answer else passages, 1):
-            cited: Json = {"n": n, "kbId": p.kb_id, "documentId": p.item_id, "title": p.title, "section": p.section}
+            cited: Json = {
+                "n": n,
+                "cited": n in cites,
+                "kbId": p.kb_id,
+                "documentId": p.item_id,
+                "title": p.title,
+                "section": p.section,
+            }
             if p.page:
                 cited["page"] = p.page
             if (piece := piece_parts(p.position).get("pieceNumber")) is not None:
@@ -6271,6 +6282,7 @@ def piece_parts(position: int | None) -> CitationParts:
 
 class CitationView(CitationParts):
     n: int
+    cited: bool
     documentId: str
     title: str
     section: str
@@ -6288,6 +6300,7 @@ class ChunkView(TypedDict):
     location: str
     text: str
     rejected: bool
+    cited: bool
     version: str
     readBy: NotRequired[str]
 

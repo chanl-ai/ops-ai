@@ -1112,9 +1112,11 @@ class SearchOut(Out):
 
 
 class PlaygroundCitation(Out):
-    """A passage the answer cites, numbered as the answer cites it."""
+    """A passage the answer was written from, numbered as the answer cites it."""
 
     n: int
+    # The written answer cites this passage, as [n].
+    cited: bool
     document_id: str
     title: str
     section: str
@@ -1142,6 +1144,8 @@ class PlaygroundChunk(Out):
     location: str
     text: str
     rejected: bool
+    # The written answer cites this piece.
+    cited: bool
     read_by: str | None = None
     version: str
 
@@ -1175,9 +1179,11 @@ class AnswersIn(In):
 
 
 class BasesCitation(Out):
-    """A passage the answer cites, numbered as the answer cites it, with the base it came from."""
+    """A passage the answer was written from, numbered as the answer cites it, with the base it came from."""
 
     n: int
+    # The written answer cites this passage, as [n].
+    cited: bool
     kb_id: str
     document_id: str
     title: str

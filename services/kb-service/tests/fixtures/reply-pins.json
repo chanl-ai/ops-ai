@@ -2525,6 +2525,7 @@
         "chunks": [
           {
             "chunkId": "<chk>",
+            "cited": false,
             "documentId": "<itm>",
             "documentTitle": "Mortgage Hardship Policy",
             "lanes": {
@@ -2541,6 +2542,7 @@
         ],
         "citations": [
           {
+            "cited": false,
             "documentId": "<itm>",
             "n": 1,
             "page": 1,
