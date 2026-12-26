@@ -37,7 +37,9 @@ def _yaml_load(text: str) -> Any:
     try:
         return yaml.safe_load(text)
     except yaml.YAMLError as e:
-        raise ValueError(str(e).splitlines()[0]) from e
+        said = [(e.context, e.context_mark), (e.problem, e.problem_mark)] if isinstance(e, yaml.MarkedYAMLError) else []
+        parts = [f"{what} (line {at.line + 1}, column {at.column + 1})" if at else what for what, at in said if what]
+        raise ValueError(": ".join(parts) or str(e).splitlines()[0]) from e
 
 
 def _yaml_dump(data: Any) -> str:

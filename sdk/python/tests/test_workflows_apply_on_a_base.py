@@ -350,7 +350,10 @@ def test_cli_says_what_is_wrong_with_a_yaml_file_in_one_line(
     file = tmp_path / "workflow.yaml"
     file.write_text("id: a\nname: [x\n")
     assert main(["workflows", "plan", str(file)]) == 1
-    assert capsys.readouterr().err.splitlines() == ["while parsing a flow sequence"]
+    assert capsys.readouterr().err.splitlines() == [
+        "while parsing a flow sequence (line 2, column 7): "
+        "expected ',' or ']', but got '<stream end>' (line 3, column 1)"
+    ]
 
 
 @pytest.mark.parametrize(
