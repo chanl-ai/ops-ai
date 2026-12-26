@@ -2211,10 +2211,14 @@ class KnowledgeService:
                     done = await self._read_file(
                         who, s, item, name=item.path, found=found, rebuild=True, origin=origin, run=run_id
                     )
-                    outcome = {"indexed": "rebuilt", "reading": "reading"}.get(done.status, "failed")
+                    outcome = {"indexed": "rebuilt", "reading": "reading", "skipped": "skipped"}.get(
+                        done.status, "failed"
+                    )
                     counts[outcome] += 1
                     if outcome == "failed":
                         errors.append(parse_error(done))
+                    elif outcome == "skipped":
+                        log.append(f"{done.title}: left out, as the same text is already in another document")
                 await self.store.update_run(tenant, run_id, {"counts": dict(counts)})
             # What follows the last item is not that item's failure.
             at, phase = None, "finish"
