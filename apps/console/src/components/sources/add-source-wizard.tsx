@@ -39,7 +39,7 @@ const listed = (words: string[]) => (words.length < 3 ? words.join(' and ') : `$
 function costLine(calls: ReturnType<typeof firstSyncCalls>, model: string, ai: AiSwitches): string {
   const perPassage = ai.questions || ai.drafts;
   if (!calls) return `${perPassage ? 'One model call per chunk for each step turned on' : 'One model call per page for its card'}${perPassage && ai.cards ? ', and one per page for its card' : ''}, on ${model}. How many there are is known after the first sync.`;
-  const range = perPassage ? `about ${count(calls.low)} to ${count(calls.high)} model calls on ${model}, one per passage for each step turned on, at ${PIECES_LOW} to ${PIECES_HIGH} passages a page` : '';
+  const range = perPassage ? `about ${count(calls.low)} to ${count(calls.high)} model calls on ${model}, one per chunk for each step turned on, at ${PIECES_LOW} to ${PIECES_HIGH} chunks a page` : '';
   const cards = calls.cards ? `${plural(calls.cards, 'call')} ${perPassage ? '' : `on ${model} `}for the cards, one per page` : '';
   return `First sync: ${[range, cards].filter(Boolean).join(', and ')}.`;
 }
@@ -327,7 +327,7 @@ export function AddSourceWizard({
             {summary && (
               <p className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground" data-testid="add-source-summary">
                 {summary}
-                {kind.site ? ' The site must be approved before anything is read.' : ''}
+                {kind.site ? ' A site the team has not used before may need an admin’s approval before anything is read.' : ''}
               </p>
             )}
           </div>

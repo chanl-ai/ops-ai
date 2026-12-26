@@ -507,7 +507,7 @@ def preview_site(ctx: Context, source: dict[str, Any]) -> dict[str, Any]:
         if r["id"].endswith("#capped"):
             continue
         outcome, will = (r["skipped"], False) if "skipped" in r else ("Will fetch", True)
-        if will and checked < JS_CHECK and not source.get("render") and fetch.time_left():
+        if will and checked < JS_CHECK and fetch.time_left():
             checked += 1
             try:
                 answer = fetch.get(r["id"])

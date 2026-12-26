@@ -389,7 +389,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
                 </Select>
               )} />
             </FormField>
-            <SwitchField control={control} name="sync.notifyOnFailure" id="set-notify" label="Tell the owner when a sync fails" description="An email and a Human Tasks item to the base’s owner after a failing sync." />
+            <SwitchField control={control} name="sync.notifyOnFailure" id="set-notify" label="Raise an event when syncs keep failing" description="After two failed syncs in a row, an event names the source and its owner. A workflow can act on it; no message is sent without one." />
           </div>
         </SettingsSection>
 

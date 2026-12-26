@@ -121,6 +121,8 @@ export default function SourcePage() {
                 <PenLine className="size-4" /> Add page
               </Button>
             )}
+            {/* A pushed source fetches nothing, so it offers no sync or schedule; Delete is in its Settings. */}
+            {s.type !== 'push' && (
             <div className="flex items-center">
             <LoadingButton className="rounded-r-none" isLoading={sync.isPending} disabled={syncBlocked} onClick={() => startSync(undefined, `Syncing ${s.name}…`)}>
               <RefreshCw className="size-4" /> {running ? 'Syncing…' : 'Sync now'}
@@ -145,6 +147,7 @@ export default function SourcePage() {
               </DropdownMenuContent>
             </DropdownMenu>
             </div>
+            )}
           </div>
           )
         }

@@ -9,8 +9,9 @@ export const KNOWN: Record<string, { label: string; hint?: string; placeholder?:
   include: { label: 'Include', hint: 'Rules match the address of each page, starting with /.', placeholder: 'e.g. /claims/**' },
   exclude: { label: 'Exclude', hint: 'Exclude wins. Rules match where each page is kept, starting with /.', placeholder: 'e.g. /claims/archive/**' },
   rate: { label: 'Speed', hint: 'Pages per second for this site. robots.txt can only make it slower.' },
-  render: { label: 'Render JavaScript', hint: 'Loads pages in a browser first. 5 to 10 times slower.' },
 };
+/** Inputs the website plugin still accepts and does nothing with: no page is loaded in a browser, so none is offered. */
+export const NOT_OFFERED = new Set(['render']);
 export const PATTERNS = new Set(['include', 'exclude']);
 
 export const label = (name: string) => KNOWN[name]?.label ?? name.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());

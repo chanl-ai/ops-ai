@@ -141,8 +141,8 @@ export function SourceHistoryTab({ source, onSync }: { source: SourceDetail; onS
             icon={History}
             noun="sync runs"
             filtered={list.isFiltered}
-            description="The first sync runs when the source is added, then on its schedule. Each run is recorded here."
-            createLabel={!canEdit || source.status === 'revoked' || source.status === 'draft' ? undefined : 'Sync now'}
+            description={source.type === 'push' ? 'Items pushed to this source are indexed as they arrive, so it has no syncs of its own.' : 'The first sync runs when the source is added, then on its schedule. Each run is recorded here.'}
+            createLabel={!canEdit || source.type === 'push' || source.waitingHosts.length > 0 || source.status === 'revoked' || source.status === 'draft' ? undefined : 'Sync now'}
             onCreate={onSync}
           />
         }

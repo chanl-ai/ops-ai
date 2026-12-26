@@ -68,7 +68,7 @@ const SPLITTERS: { value: IngestStrategy; label: string; hint: string }[] = [
 
 /** What the backend refuses in a split, said before the save is sent. */
 function splitError(i: IngestSettings) {
-  if (!Number.isInteger(i.size) || i.size < MIN_SIZE || i.size > MAX_SIZE) return { size: `Passage size is ${MIN_SIZE} to ${count(MAX_SIZE)} tokens.` };
+  if (!Number.isInteger(i.size) || i.size < MIN_SIZE || i.size > MAX_SIZE) return { size: `Chunk size is ${MIN_SIZE} to ${count(MAX_SIZE)} tokens.` };
   if (!Number.isInteger(i.overlap) || i.overlap < 0 || i.overlap >= i.size) return { overlap: 'Overlap is zero or more and smaller than the chunk size.' };
   if (i.strategies.includes('parent_child') && !(i.childSize > 0 && i.childSize < i.size)) return { childSize: 'Child chunks are smaller than the chunk size.' };
   return {};

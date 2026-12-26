@@ -4,7 +4,7 @@ import { Plus, Trash2 } from 'lucide-react';
 
 import { FormField } from '@/components/shared/form-field';
 import { ScopePicker } from '@/components/sources/scope-picker';
-import { KNOWN, label, PATTERNS } from '@/components/sources/source-values';
+import { KNOWN, label, NOT_OFFERED, PATTERNS } from '@/components/sources/source-values';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -39,7 +39,7 @@ export function SourceValuesForm({
   onNames?: (input: string, names: Record<string, string>) => void;
 }) {
   const set = (name: string, v: unknown) => onChange({ ...values, [name]: v });
-  const names = Object.keys(inputs).filter((n) => !only || only.includes(n));
+  const names = Object.keys(inputs).filter((n) => !NOT_OFFERED.has(n) && (!only || only.includes(n)));
   return (
     <div className="flex flex-col gap-4">
       {names.map((name) => {

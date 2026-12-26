@@ -31,7 +31,7 @@ export type Added =
   | { what: 'files'; into: string; added: number; notAdded: string[]; run: FilesRun | null }
   | { what: 'base'; name: string; files?: { added: number; notAdded: string[]; run: FilesRun }; addError?: string }
   | { what: 'page'; title: string; outcome: 'created' | 'updated' | 'unchanged' | 'queued'; status?: ItemStatus; error?: string | null }
-  | { what: 'source'; name: string; pushed: boolean; syncing: boolean; approval: { state: 'approved' } | { state: 'waiting'; reason: string } | { state: 'none' } };
+  | { what: 'source'; name: string; pushed: boolean; syncing: boolean; /** Hosts an admin has yet to approve; nothing is read until then. */ waitingHosts?: string[]; approval: { state: 'approved' } | { state: 'waiting'; reason: string } | { state: 'none' } };
 
 export interface AddMessage {
   tone: 'success' | 'info' | 'warning' | 'error';
@@ -63,6 +63,7 @@ export function addMessage(a: Added): AddMessage {
   if (a.what === 'source') {
     const title = `${a.name} created`;
     if (a.pushed) return { tone: 'success', title, description: 'Waiting for items: it has no sync of its own.' };
+    if (a.waitingHosts?.length) return { tone: 'info', title, description: `Nothing is read until an admin approves ${a.waitingHosts.join(', ')}. The first sync runs then.` };
     if (!a.syncing) return { tone: 'info', title, description: 'No sync has started: press Sync now on the source.' };
     if (a.approval.state === 'waiting') return { tone: 'warning', title, description: `The first sync is under way. Its AI steps are waiting for approval: ${a.approval.reason}` };
     return { tone: 'success', title, description: a.approval.state === 'approved' ? 'The first sync is under way, with its AI steps approved.' : 'The first sync is under way.' };

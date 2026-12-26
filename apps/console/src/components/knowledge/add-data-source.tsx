@@ -116,7 +116,7 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         onOpenSource={(s) => router.push(`/data/sources/${s.id}`)}
         onCreated={(s, approval, syncing) => {
           on?.sourceCreated?.(s);
-          toastAdded({ what: 'source', name: s.name, pushed: false, syncing, approval }, { label: 'View source', onClick: () => router.push(`/data/sources/${s.id}`) });
+          toastAdded({ what: 'source', name: s.name, pushed: false, syncing, waitingHosts: s.waitingHosts.map((w) => w.host), approval }, { label: 'View source', onClick: () => router.push(`/data/sources/${s.id}`) });
         }}
       />
       {offers('apps') && (
@@ -127,7 +127,7 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
           onOpenSource={(s) => router.push(`/data/sources/${s.id}`)}
           onCreated={(s, approval, syncing) => {
             on?.sourceCreated?.(s);
-            toastAdded({ what: 'source', name: s.name, pushed: s.kind === 'push', syncing, approval }, { label: 'View source', onClick: () => router.push(`/data/sources/${s.id}`) });
+            toastAdded({ what: 'source', name: s.name, pushed: s.kind === 'push', syncing, waitingHosts: s.waitingHosts.map((w) => w.host), approval }, { label: 'View source', onClick: () => router.push(`/data/sources/${s.id}`) });
           }}
         />
       )}
