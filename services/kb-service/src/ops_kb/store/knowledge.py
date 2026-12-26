@@ -36,7 +36,7 @@ from ops_store.audit import AUDIT_EVENT, AUDIT_ROUTE
 from ops_store.audit import record as record_audit
 from ops_store.background import DbHeartbeats, heartbeats_table
 from ops_store.database import open_database, reachable
-from ops_store.dialect import Vector, db_after, db_epoch, db_now, in_one_trip, insert_ignore, locked
+from ops_store.dialect import Vector, db_after, db_epoch, db_now, in_one_trip, insert_ignore, lock_key, locked
 from ops_store.jobs import CLAIMED, DONE, FAILED, QUEUED, Job, Jobs, jobs_table
 from ops_store.listing import LISTED, ListPage, list_page
 from ops_store.outbox import Event, KbChanged, Poster, Relay, outbox_table, relay
@@ -633,6 +633,10 @@ def outbox_relay(engine: AsyncEngine, targets: Mapping[str, Poster]) -> Relay:
 
 class ItemSettled(Exception):
     """The item left the status a write was guarded on: another worker settled it first."""
+
+
+class TeamBusy(Exception):
+    """A rebuild the schedule started for the team still waits or runs, so another is not queued beside it."""
 
 
 class UnitWrite(TypedDict):
@@ -2739,9 +2743,12 @@ class KnowledgeStore(Store):
             HELD.set(None)
         return cast(RunWrite, {**row, "log": values["log"]})
 
-    async def queue_run(self, run: RunWrite, *, kind: str, options: dict[str, JsonValue], jobs: Jobs) -> str:
+    async def queue_run(
+        self, run: RunWrite, *, kind: str, options: dict[str, JsonValue], jobs: Jobs, alone: bool = False
+    ) -> str:
         """Writes the run `queued` with its job in one transaction and returns its id; while the source has a queued run
-        of this kind, that run's id, with what this ask adds to it (a full sync, the cards)."""
+        of this kind, that run's id, with what this ask adds to it (a full sync, the cards). With `alone`, TeamBusy
+        while another run of this kind by the same starter (the schedule) waits or runs in the source's team."""
         tenant, source_id = str(run["tenant_id"]), str(run["source_id"])
         r = kb_runs
         waiting = sa.select(r.c.id, r.c.trigger, r.c.job_options).where(
@@ -2768,6 +2775,11 @@ class KnowledgeStore(Store):
                         )
                         return str(found.id)
                     team = await self._team_of(c, kb_sources, tenant, source_id)
+                    if alone:
+                        # Two servers' passes take turns here, so the second sees the run the first queued.
+                        await lock_key(c, f"kb-{kind}:{tenant}:{team}")
+                        if (await c.execute(self._others(tenant, kind, str(run["started_by"])).limit(1))).first():
+                            raise TeamBusy(str(team))
                     await c.execute(
                         sa.insert(r).values(**run, team_id=team, job_kind=kind, job_options=options, queued_at=db_now())
                     )
@@ -2778,6 +2790,19 @@ class KnowledgeStore(Store):
                 if last:
                     raise
         raise AssertionError("unreachable")
+
+    def _others(self, tenant: str, kind: str, by: str) -> sa.Select[str]:
+        """The teams with a `kind` run started `by` that waits or runs."""
+        r = kb_runs
+        return (
+            sa.select(r.c.team_id)
+            .where(r.c.tenant_id == tenant, r.c.job_kind == kind, r.c.started_by == by, r.c.status.in_(WAITING))
+            .where(team_visible(r))
+        )
+
+    async def teams_running(self, tenant: str, *, kind: str, by: str) -> set[str]:
+        async with self.tx() as c:
+            return {str(t) for t in (await c.execute(self._others(tenant, kind, by).distinct())).scalars()}
 
     async def queue_daily(self, tenant: str, team: str, *, kind: str, since: float, jobs: Jobs) -> bool:
         """Queues the team's `kind` job unless it already ran since `since` (the start of the day, in epoch seconds):

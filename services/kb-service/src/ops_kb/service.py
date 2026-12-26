@@ -167,6 +167,7 @@ from .store.knowledge import (
     RunWrite,
     SourceChanges,
     SourceRow,
+    TeamBusy,
     TextCopy,
     UnitWrite,
     VersionWrite,
@@ -1864,8 +1865,10 @@ class KnowledgeService:
         trigger: str,
         total: int | None = None,
         options: dict[str, JsonValue] | None = None,
+        alone: bool = False,
     ) -> str:
-        """The id of the run queued for the source: a new one with its job, or the one of this kind already waiting."""
+        """The id of the run queued for the source: a new one with its job, or the one of this kind already waiting.
+        `alone` is as for the store's `queue_run`; a run it refuses is a Conflict."""
         counts = {} if total is None else {"total": total, "checked": 0, "rebuilt": 0}
         run: RunWrite = {
             "tenant_id": who.tenant_id,
@@ -1880,7 +1883,10 @@ class KnowledgeService:
             "log": [],
             "started_by": who.email,
         }
-        run_id = await self.store.queue_run(run, kind=kind, options=options or {}, jobs=self.jobs)
+        try:
+            run_id = await self.store.queue_run(run, kind=kind, options=options or {}, jobs=self.jobs, alone=alone)
+        except TeamBusy as e:
+            raise Conflict(f"{s.name} waits for the team's rebuild in progress to end.", code="team_rebuilding") from e
         self._claim_now()
         return run_id
 
@@ -2177,14 +2183,15 @@ class KnowledgeService:
             return 0
 
     async def start_rebuild(
-        self, who: Who, s: SourceRow, *, cards: bool = False, reread: bool = True
+        self, who: Who, s: SourceRow, *, cards: bool = False, reread: bool = True, alone: bool = False
     ) -> RunView | None:
         """Rebuilds, in the background, every item of the source built under other settings: split again from its
         stored reading, or read again when the OCR mode or the reader changed (not with `reread` False, which the
         schedule asks so that it rebuilds only what was split under other steps). Nothing is fetched from where the
         item came from. The job holds the source's lease, so no sync runs beside it, and stops between two items when
         cancelled. `cards` adds the indexed items that have no card for their text, for a card step just approved: the
-        card is not part of the settings key, so only this call finds them. None when no item needs it."""
+        card is not part of the settings key, so only this call finds them. `alone` is the schedule's: refused while
+        another rebuild it started for the team waits or runs. None when no item needs it."""
         tenant, source_id = who.tenant_id, str(s.id)
         stale = [
             i
@@ -2196,8 +2203,9 @@ class KnowledgeService:
         if not stale:
             return None
         run_id = await self.queue_run(
-            who, s, "rebuild", trigger="settings", total=len(stale), options={"cards": cards, "reread": reread}
-        )
+            who, s, "rebuild", trigger="settings", total=len(stale), options={"cards": cards, "reread": reread},
+            alone=alone,
+        )  # fmt: skip
         return _run((await self.store.runs(tenant, run_id=run_id))[0])
 
     async def _lacks_card(self, tenant: str, item: ItemRow) -> bool:
@@ -4125,7 +4133,7 @@ class KnowledgeService:
         items = await self.store.items(tenant, source_ids=[source_id])
         if not any(i.file_id for i in self.stale_items(s, items, reread=False)):
             return None
-        return await self.start_rebuild(who, s, reread=False)
+        return await self.start_rebuild(who, s, reread=False, alone=True)
 
     async def estimate_ai_steps(self, who: Who, source_id: str) -> AiEstimateView:
         """The chosen AI steps' calls and tokens, from a preview split of up to ESTIMATE_SAMPLE indexed items with a
