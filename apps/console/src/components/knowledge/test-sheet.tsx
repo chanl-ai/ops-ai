@@ -224,7 +224,7 @@ function TestPanel({ kb, initial = '', canSave, collection }: { kb: KnowledgeBas
         {answered && !sameAnswer(t.answer?.reply, r.answer) && <WrittenAnswer result={r} onOpen={document.open} />}
         {!r.noAnswer && r.answerSkipped && (
           <Alert data-testid="pg-answer-skipped">
-            <AlertDescription>No answer was written, so the passages are shown: {stepReason(r.answerSkipped)}.</AlertDescription>
+            <AlertDescription>No answer was written, so the chunks are shown: {stepReason(r.answerSkipped)}.</AlertDescription>
           </Alert>
         )}
         {testOptions.meaningDown(lanes) && (

@@ -1194,6 +1194,8 @@ export interface components {
         };
         /** AddedFile */
         AddedFile: {
+            /** Alreadyheld */
+            alreadyHeld?: boolean | null;
             /** Beside */
             beside?: string | null;
             /** Fileid */

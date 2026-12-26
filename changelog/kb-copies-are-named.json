@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Adding a copy names the document it matches",
+  "description": "Adding a file whose content is already in a knowledge base now says which document holds it, instead of counting it as skipped.",
+  "tag": "fix"
+}

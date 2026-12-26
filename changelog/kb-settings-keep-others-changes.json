@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Knowledge base settings keep other people's changes",
+  "description": "Saving sends only what you changed and stops if someone changed the same setting. Every metadata condition is shown and can be edited.",
+  "tag": "fix"
+}

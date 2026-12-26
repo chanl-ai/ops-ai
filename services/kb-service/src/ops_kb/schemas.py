@@ -1450,6 +1450,8 @@ class AddedFile(Out):
     replaced: bool
     # A document held under this file's base name alone, from an add without its folder. It stays and still answers.
     beside: str | None = None
+    # The source held this content before the add, as the document `name`: no second document is made.
+    already_held: bool | None = None
 
 
 class CreatedSource(Source):

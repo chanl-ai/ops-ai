@@ -137,8 +137,8 @@ export function SourceItemsTab({ source, onSync }: { source: SourceDetail; onSyn
             icon={FileSearch}
             noun="items"
             filtered={list.isFiltered}
-            description="Items are the documents, pages or rows this source fetched. None exist until the first sync runs."
-            createLabel={source.status === 'revoked' || source.status === 'draft' ? undefined : 'Sync now'}
+            description="Items are the documents, pages or rows this source fetched. None exist until the first sync runs or an item is added."
+            createLabel={source.canEdit === false || source.type === 'push' || source.waitingHosts.length > 0 || source.status === 'revoked' || source.status === 'draft' ? undefined : 'Sync now'}
             onCreate={onSync}
           />
         }

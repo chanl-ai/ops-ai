@@ -1798,7 +1798,10 @@ class KnowledgeService:
         added: list[AddedFileView] = []
         for file_id, filed in used:
             name = await self.store.add_file(who.tenant_id, source_id, file_id, as_names.get(file_id, filed))
-            added.append(_added(file_id, name, names))
+            one = _added(file_id, name, names)
+            if file_id in held:
+                one["alreadyHeld"] = True
+            added.append(one)
         return added
 
     async def sync(self, who: Who, source_id: str, *, full: bool = False, retry: bool = False) -> RunView:
@@ -2479,6 +2482,9 @@ class KnowledgeService:
             elif item.status == "reading":
                 counts["reading"] += 1
                 log.append(f"{name}: being read (scanned pages take a while); it is indexed when the reading ends")
+            elif item.status == "skipped":
+                counts["skipped"] += 1
+                log.append(f"{name}: left out, as the same text is already in another document")
             else:
                 counts["upserted"] += 1
         if not await lease.holds():
@@ -6409,6 +6415,7 @@ class AddedFileView(TypedDict):
     name: str
     replaced: bool
     beside: NotRequired[str]
+    alreadyHeld: NotRequired[bool]
 
 
 class CreatedSourceView(SourceView):
