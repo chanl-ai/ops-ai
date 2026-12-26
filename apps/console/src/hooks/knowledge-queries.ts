@@ -166,6 +166,9 @@ export const useCreateKb = () =>
     ({ input, fileIds = [], names }: { input: KnowledgeBaseInput; fileIds?: string[]; names?: Record<string, string> }) => createBaseWithFiles(api.knowledge.kbs, input, fileIds, names),
     ['lookups', 'files'],
   );
+/** Adds files to a base named at the time of the call: the bases list retries the files a new base was refused. */
+export const useAddFilesTo = () =>
+  useWrite(({ id, fileIds, names }: { id: string; fileIds: string[]; names?: Record<string, string> }) => api.knowledge.kbs.addDocuments(id, fileIds, names), ['files']);
 export const useUpdateKb = (id: string) => useWrite((p: KnowledgeBasePatch) => api.knowledge.kbs.update(id, p), ['lookups']);
 export const useDeleteKb = () => useDelete((id) => api.knowledge.kbs.remove(id), kk.kb, ['lookups']);
 export const useRefreshKb = () => useWrite((id: string) => api.knowledge.kbs.refresh(id), [], SYNC_ASKED);

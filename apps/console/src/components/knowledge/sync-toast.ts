@@ -94,10 +94,13 @@ export function addMessage(a: Added): AddMessage {
   return { tone: failed || a.notAdded.length ? 'warning' : 'success', title: `Added ${plural(a.added, 'file')} to ${a.into}`, description: [counts && `${counts}.`, which, notAdded].filter(Boolean).join(' ') };
 }
 
+/** How long a message with a button stays: long enough to read it and reach the button. */
+export const ACTION_TOAST_MS = 20_000;
+
 /** Shows an add's message as one toast, with an optional action. */
 export function toastAdded(a: Added, action?: { label: string; onClick: () => void }): void {
   const m = addMessage(a);
-  toast[m.tone](m.title, { description: m.description || undefined, action });
+  toast[m.tone](m.title, { description: m.description || undefined, action, duration: action && ACTION_TOAST_MS });
 }
 
 /**
