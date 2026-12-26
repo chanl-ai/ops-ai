@@ -24,6 +24,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from ops_models.store.tables import SPEND_KEPT_IDLE_S
+from ops_store.testing import lock_awaited
 
 from .conftest import past_the_call_log_policy
 
@@ -170,7 +171,8 @@ def test_a_call_an_old_pod_is_writing_during_the_move_still_counts_toward_the_ca
             async with past_the_call_log_policy(c):
                 await c.execute(sa.text(INSERT), {**row, "cost": Decimal("0.40")})
             migrating = asyncio.ensure_future(asyncio.to_thread(command.upgrade, cfg, "head"))
-            await asyncio.sleep(1.0)  # the migration has started and reaches the log
+            # The commit comes only once the migration waits for the log's lock, however long it took to get there.
+            await lock_awaited(engine, "model_call_log", by=migrating)
             await c.commit()
             await asyncio.wait_for(migrating, 60)
         await engine.dispose()

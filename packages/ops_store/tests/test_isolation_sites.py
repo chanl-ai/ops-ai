@@ -459,8 +459,9 @@ OWNED: dict[str, int] = {
     "caught packages/ops_store/src/ops_store/conformance.py": 1,
     # /health's probe: one statement naming no table, False on any failure (`database.reachable`).
     "raw packages/ops_store/src/ops_store/database.py": 1,
-    # prove_chain's schema read in a migration test: reflection of a test database the chain just migrated.
-    "raw packages/ops_store/src/ops_store/testing.py": 1,
+    # prove_chain's schema read in a migration test: reflection of a test database the chain just migrated; and
+    # lock_awaited's read of the database's own lock views, which hold no tenant's rows.
+    "raw packages/ops_store/src/ops_store/testing.py": 2,
     # A hung test run's report: one read of pg_stat_activity, which holds no tenant's rows.
     "raw packages/ops_store/src/ops_store/hang_watch.py": 1,
     "broad packages/ops_store/src/ops_store/database.py": 1,
