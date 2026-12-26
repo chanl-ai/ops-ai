@@ -33,6 +33,10 @@ Every change made in the console is a change nobody can diff, repeat on staging 
 as a file and applied with `opsai agents apply` or `opsai workflows apply` can live in version control and go through
 review like code.
 
+`opsai workflows export` writes `base` in the file: the version and digest it was read at. `opsai workflows apply` sends
+them, and when someone saved a newer draft since, it stores nothing and exits 3; export again and repeat your change.
+A file without `base` is not compared, so it replaces the newest draft.
+
 ## Options every command takes
 
 | Option | What it does | Default |

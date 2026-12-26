@@ -83,7 +83,7 @@ Every command reads its address and sign-in from your profile ([Install the comm
 | Step | Command | What it does |
 |---|---|---|
 | Check | `opsai workflows validate workflow.yaml` | Lists every problem, each with its path, code, message and a suggestion |
-| Save a draft | `opsai workflows apply workflow.yaml` | Creates or updates the draft |
+| Save a draft | `opsai workflows apply workflow.yaml` | Creates or updates the draft. A file written by `opsai workflows export` carries `base`, the version it was exported at: when a newer draft was saved since, nothing is stored and the command exits 3; export again. A file without `base` is not compared |
 | Save a working copy | `opsai workflows save-copy <id> workflow.yaml` | Saves it as the workflow's working copy, problems and all, and makes no version; refused with `stale_base` when someone saved since you read it |
 | See what changed | `opsai workflows diff <id> --from live --to working-copy` | Each step added, removed, changed (with its settings) or moved |
 | Publish | `opsai workflows publish <id> --note "Ready"` | Requests the publish of the newest draft; a second person reviews it unless the team's publish policy says otherwise. With `--working-copy` it makes the next version from the working copy and requests its publish in one call, refused before any version is made while `publish-preview` lists a blocker |
