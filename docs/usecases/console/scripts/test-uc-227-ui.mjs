@@ -172,7 +172,7 @@ await withUiStack(
         check('6 at 400 px the file page does not scroll sideways', Object.values(widths).every((w) => w <= 400), widths);
       });
 
-      await step('7 beside the PDF each field is one line with its quote under it, the guessed one marked Check', async () => {
+      await step('7 beside the PDF each field is one line with its quote hidden, the guessed one marked Check', async () => {
         await page.goto(fileUrl, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByTestId('document-viewer').getByTestId('viewer-page-1').locator('img').waitFor({ timeout: 60_000 });
         const list = page.getByTestId('file-field-list');
@@ -182,12 +182,13 @@ await withUiStack(
           const value = el.querySelector('span.truncate:not(.uppercase)');
           return value ? Math.round(value.getBoundingClientRect().height / parseFloat(getComputedStyle(value).lineHeight || '20')) : -1;
         });
+        // The type has a social security number field and James's team hides personal data, so he reads no quote.
         const quoteTitle = await caseRow.locator('p[title]').getAttribute('title');
         const garnishee = await list.getByTestId('side-field-garnishee').getAttribute('data-needs-review');
         const agency = await list.getByTestId('side-field-issuing_agency').innerText();
         await page.waitForTimeout(2500);
         await page.screenshot({ path: join(SHOTS, 'file-preview-1280.png') });
-        check('7 beside the PDF each field is one line with its quote under it, the guessed one marked Check', caseLines === 1 && quoteTitle === 'SYN-2026-0012' && garnishee === 'true' && agency.includes('Not on the page') && !agency.includes('%'), { caseLines, quoteTitle, garnishee, agency });
+        check('7 beside the PDF each field is one line with its quote hidden, the guessed one marked Check', caseLines === 1 && quoteTitle === '••••' && garnishee === 'true' && agency.includes('Not on the page') && !agency.includes('%'), { caseLines, quoteTitle, garnishee, agency });
       });
 
       await step('8 a field and its box on the page select each other; a value not on the page has no box', async () => {
