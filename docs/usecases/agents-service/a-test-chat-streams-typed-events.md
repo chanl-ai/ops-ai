@@ -48,6 +48,12 @@ scripted model and the seeded fraud assistant (`ag_fraud`).
 | S18 | A person who reloads after pressing Stop sees the reply is stopping | ui | 20 | 20 |
 | S19 | A person whose reply says nothing for two minutes still sees it finish | ui | 21 | 21 |
 | S20 | A person's Stop reaches the run that takes a reply over | ui | 22 | 22 |
+| S21 | A person whose connection drops during the reply they asked for sees it finish once the connection is back | ui | 23 | 23 |
+| S22 | A person offered to send a message again knows it never arrived | ui | 24 | 24 |
+| S23 | A person who sends again a message that did arrive sees its reply, and their question once | ui | 25 | 25 |
+| S24 | A person who sends from a tab that did not know of a running reply sees that reply, and can send their message when it ends | ui | 26 | 26 |
+| S25 | A person whose reply was cut off by a service restart can use the chat again | ui | 27 | 27 |
+| S26 | A person with the chat open sees a recovered reply arrive though it read as ended for a while | ui | 28 | 28 |
 
 ## Preconditions
 
@@ -81,8 +87,14 @@ scripted model and the seeded fraud assistant (`ag_fraud`).
 | 20 | Maya asks for the wire hold again with the model call held 45 seconds, reloads, presses Stop, and reloads again while the held model call keeps the reply running | The cancel answers 200 and the conversation names the reply `running` and `stopping`. After the reload the line beside the button reads "Stopping…" and the button is disabled, with the reply still running; no second cancel in the next 3 seconds; the reply reads "Stopped." and is stored with `stopped: true` |
 | 21 | Maya asks again with a 40 second hold and opens the conversation in a second window whose clock the script controls; the browser leaves that window's first follow unanswered, and the clock is moved on 121 seconds | The window reads the conversation again and sends a second follow; the line still reads "Still working" and nothing offers to send again; the reply's text arrives once with no error |
 | 22 | Maya asks for the wire hold again with the model call held 30 seconds, reloads, and presses Stop. The browser stands in for a service whose process died: it answers that cancel itself, closes the first run's stream with no last frame, and has the conversation read name the reply under a second run, whose requests go to the run really writing it | One follow of each run, both from `after=0`; one cancel of each run; the button still reads "Stopping…" after the move; once the held call returns, the reply reads "Stopped." and is stored with `stopped: true` |
+| 23 | Maya asks again with a 50 second hold; while the reply runs its connection is cut and the browser goes offline, and it comes back four seconds after the page noticed | Offline, the page reads "The connection is lost. Waiting for it to come back…" with no Retry; once back, one read of the conversation, then "Still working", and the reply's text arrives once with no further reload; the question shows once and one message was sent |
+| 24 | In a new chat Maya types a question, the browser goes offline, and she presses Send; three seconds later it comes back, and she presses Retry | Offline, the same words and no Retry; once back, "The connection dropped before the message arrived. Send it again." with Retry, and the conversation holds no message. After Retry the reply arrives, the question shows once and is stored once |
+| 25 | In a new chat Maya asks with a 40 second hold; the browser passes the message on, drops its connection, and answers the read that follows as it was before the message. She presses Retry | The service answers Retry with 409 `run_active`; the page reads the conversation and shows "Still working"; the reply's text arrives once, and the question shows once and is stored once |
+| 26 | Maya opens a new chat in a second tab, then asks in the first tab with a 40 second hold. The second tab still shows an empty chat; she sends another question there, and presses Retry when it is offered | The second tab's message is refused with 409 `run_active`; that tab reads the conversation once and shows the first question once, "Still working" and Stop. When the reply ends it reads "Another reply was being written when you sent it. Send it again."; after Retry both questions are stored and the second shows once |
+| 27 | Maya asks again with a 60 second hold; the agents service is killed while the reply runs and started again 20 seconds later, past the reply's 15 second lease, with no worker to take the reply over. She reloads the page and sends another question | The page reads "The reply stopped before anything of it was written. Send it again." with Retry, the question shows once, and there is no "Still working" and no Stop, before or after the reload; the conversation names no reply as running; the next question is answered |
+| 28 | Maya asks again with a 50 second hold and reloads; the browser leaves the running reply out of the conversation reads for a few seconds, as the service answers between a reply's process dying and another run taking it over | The question shows with no reply and Send is there; the page reads the conversation again by itself every five seconds, for at most 40 seconds; once it names the reply as running, "Still working" shows and the reply arrives whole with no further reload, the question once |
 | Open | A message sent while a rejoined reply runs keeps its own turn | No step: the composer offers only Stop while a reply runs, so nothing can be sent from the screen then |
-| Open | A reply whose process really died is taken over by another run | Step 22 has the browser stand in for it: no public route ends a run's process. The service's half is `services/agents-service/tests/api/test_chat_running_reply.py` and `tests/engine/test_chat_turns.py` |
+| Open | A reply whose process really died is taken over by another run | Step 22 has the browser stand in for it, and step 27 kills the service with no worker beside it. The service's half is `services/agents-service/tests/api/test_chat_running_reply.py` and `tests/engine/test_chat_turns.py` |
 | Open | A turn held at a tool call is stopped and starts no further call | Covered by `services/agents-service/tests/engine/test_turn_stop.py`: no public route holds a scripted call open |
 
 ## Acceptance layers
@@ -116,3 +128,9 @@ Steps 16 to 22 prove behaviour built before them. Each was seen red once with th
 | 20 | The page ignores `stopping` on the reply it joins: the line reads "Still working" and Stop can be pressed |
 | 21 | A silent follow is left open: one follow and no read |
 | 22 | A Stop already pressed is not asked of the run that takes the reply over: one cancel, and the reply ends unstopped |
+
+Steps 23 to 28 failed before their fixes. In step 23 the page offered Retry as soon as its stream broke and never
+looked at the conversation again. In step 24 it offered Retry while still offline. In step 25 the refused Retry left
+the error on the page with the question shown twice. In step 26 the second tab kept the refusal and showed no reply and
+no Stop until a reload. In step 27 the dead reply read as running for good, so the page offered only Stop. In step 28
+the page showed the question alone until a reload.

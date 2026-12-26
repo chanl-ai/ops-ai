@@ -800,6 +800,9 @@ export interface Stack {
    * with none waits in the queue. Every worker still running stops with the stack.
    */
   startWorker(env?: Record<string, string>): Promise<EngineWorker>;
+  /** Kills the agents service as a crash does (SIGKILL), leaves it down for `downMs`, and starts it again on the same
+   * database and port; resolves once it answers. For a use case that proves what a restart mid-way leaves behind. */
+  crashAgents(downMs: number): Promise<void>;
 }
 
 export interface EngineWorker {
@@ -1084,7 +1087,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
     modelsRoute.OPS_AGENTS_SEED_FILE = 'seed/chat_agents.json';
   }
   let agentsEnv: NodeJS.ProcessEnv = {};
-  const agents = await serve(
+  const startAgents = () => serve(
     'agents',
     AGENTS_PORT,
     [
@@ -1118,6 +1121,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
     `http://127.0.0.1:${AGENTS_PORT}/health`,
     90_000,
   );
+  let agents = await startAgents();
   let consoleProc: ChildProcess | undefined;
   let embedProc: ChildProcess | undefined;
   let embedTsconfig: string | undefined;
@@ -1135,6 +1139,11 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
   let opa: { url: string; stop: () => void } | undefined;
   const workers: ChildProcess[] = [];
   const stack: Stack = {
+    crashAgents: async (downMs) => {
+      signalGroup(agents.pid!, 'SIGKILL');
+      await new Promise((r) => setTimeout(r, downMs));
+      agents = await startAgents();
+    },
     startWorker: async (extra = {}) => {
       mkdirSync(LOG_DIR, { recursive: true });
       const logPath = join(LOG_DIR, `worker-${AGENTS_PORT}-${workers.length + 1}.log`);

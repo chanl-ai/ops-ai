@@ -1,5 +1,5 @@
 // uc-959 a test chat streams typed events and a turn can be stopped, ui layer:
-// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9 and 11 to 22. Headless Chromium against the console
+// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9 and 11 to 28. Headless Chromium against the console
 // with platform sign-in, on the scripted model. Maya's chat draws the turn's plan with its steps' states, a helper the
 // agent asked with a link to that helper's own steps, and a divider where the conversation was handed to another agent.
 // Stop on a running turn calls the run's cancel route once, however often it is pressed, and the reply ends stopped
@@ -8,13 +8,16 @@
 // hands is asked again, and a person who leaves chat between two connections of that reply leaves none behind.
 // Steps 16 to 22 are what goes wrong around such a reply: its connection keeps dropping, the server closes its stream,
 // a second tab opens it, the cancel fails, the page is reloaded after Stop, it goes quiet for two minutes, and another
-// run takes it over.
+// run takes it over. Steps 23 to 28 are the page that sent the message: its connection drops during the reply or
+// before the message arrives, Retry is refused because the reply is being written, a second tab did not know of it,
+// the service itself is killed mid-reply and started again, and another run recovers a reply that read as ended.
 import { approvePublishRequest, asRole, check, chromium, consoleSignIn, evidenceDir, finish, replyDone, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { createServer, request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { MAYA, PASSWORD, PRIYA, agents, as } from '../../lib/workflow_ui.mjs';
 
-// UC_959_STEPS=rejoin runs steps 11 to 15 alone, to look at a reply joined again without the steps around them.
+// UC_959_STEPS=rejoin runs steps 11 to 15 and 23 to 28 alone, to look at a reply joined again without the steps around them.
 const REJOIN_ONLY = process.env.UC_959_STEPS === 'rejoin';
 const SHOTS = evidenceDir('uc-959', 'ui');
 mkdirSync(SHOTS, { recursive: true });
@@ -36,7 +39,7 @@ const DROPPED = 'The connection dropped before the reply finished. Reload the pa
 const STOPPED = /Stopped\. The answer above is what arrived before you stopped it\./;
 
 await withUiStack(
-  async (consoleUrl) => {
+  async (consoleUrl, stack) => {
     const M = await as(MAYA);
     const A = await as(PRIYA);
     const call = async (path, init = {}, h = M) => {
@@ -677,6 +680,258 @@ await withUiStack(
         });
         await endReply(moving.tid);
       }
+
+      // 23 to 28: the page that sent the message. The browser's own offline switch drops its connection.
+      const net = page.context();
+      const LOST = page.getByText('The connection is lost. Waiting for it to come back…');
+      const notSent = page.getByTestId('send-failed');
+      const retry = page.getByRole('button', { name: 'Retry', exact: true });
+      const reads = [];
+      page.on('requestfinished', (r) => r.method() === 'GET' && READ.test(r.url()) && reads.push(r.url()));
+      const asked = async (tid) => ((await call(`/v1/chat/threads/${tid}`)).body.data?.messages ?? []).filter((m) => m.role === 'user').length;
+      const HELP = 'What can you help me with?';
+
+      // 23 Offline during the reply: the page says so and offers nothing, then joins the reply it lost. The switch refuses
+      // new requests but leaves an open stream alone, so the message goes through a relay here that is cut with it.
+      const relayed = new Set();
+      const relay = createServer((req, res) => {
+        const up = httpRequest(`${agents}${req.url}`, { method: req.method, headers: { ...req.headers, host: new URL(agents).host } }, (r) => (res.writeHead(r.statusCode, r.headers), r.pipe(res)));
+        up.on('error', () => res.destroy());
+        res.on('close', () => up.destroy());
+        relayed.add(res);
+        req.pipe(up);
+      });
+      await new Promise((r) => relay.listen(0, '127.0.0.1', r));
+      await page.route(MESSAGES, (route) => {
+        const url = new URL(route.request().url());
+        return route.request().method() === 'POST' ? route.continue({ url: `http://127.0.0.1:${relay.address().port}${url.pathname}${url.search}` }) : route.continue();
+      });
+      const cut = await begin(50);
+      await mark();
+      const sendsBefore = sends.length;
+      await net.setOffline(true);
+      for (const res of relayed) res.destroy();
+      const saysLost = await seen(LOST, 5_000);
+      await page.waitForTimeout(4_000);
+      const offeredOffline = (await notSent.count()) + (await retry.count());
+      await page.screenshot({ path: join(SHOTS, 'offline.png') });
+      const stillOut = cut.running && (await last(cut.tid))?.running === true;
+      const readsBefore = reads.length;
+      await net.setOffline(false);
+      const joinedBack = await seen(working, 15_000);
+      const readsBack = reads.length - readsBefore;
+      const afterCut = await ended(cut.tid);
+      await page.unroute(MESSAGES);
+      relay.close();
+      const cutQuestions = await talk.getByText(`${HELP} (hold 50 seconds)`, { exact: true }).count();
+      check('23 a page that loses its connection during the reply it asked for says so and offers no Retry, and once back reads the conversation once, joins the reply and shows it whole, the question once', stillOut && relayed.size === 1 && saysLost && offeredOffline === 0 && joinedBack && readsBack === 1 && whole(afterCut) && cutQuestions === 1 && sends.length === sendsBefore && (await asked(cut.tid)) === 1, {
+        stillOut,
+        cut: relayed.size,
+        saysLost,
+        offeredOffline,
+        joinedBack,
+        readsBack,
+        ...afterCut,
+        questions: cutQuestions,
+        sent: sends.length - sendsBefore,
+      });
+
+      // 24 Offline before the message leaves: nothing was stored, which only the read made once back can say.
+      const unsent = await thread('ag_fraud');
+      await page.goto(`${consoleUrl}/chat/${unsent}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await box.waitFor({ timeout: 120_000 });
+      await page.getByText('No messages yet. Ask something below.').waitFor({ timeout: 60_000 });
+      await mark();
+      await box.fill(HELP);
+      await net.setOffline(true);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      const unsentLost = await seen(LOST, 5_000);
+      await page.waitForTimeout(3_000);
+      const unsentOffered = (await notSent.count()) + (await retry.count());
+      await net.setOffline(false);
+      const offeredBack = await seen(notSent.getByText('The connection dropped before the message arrived. Send it again.'), 15_000);
+      const storedNone = (await asked(unsent)) === 0;
+      await page.screenshot({ path: join(SHOTS, 'not-arrived.png') });
+      await retry.click({ timeout: 5_000 }).catch(() => undefined);
+      const afterRetry = await ended(unsent);
+      const unsentQuestions = await talk.getByText(HELP, { exact: true }).count();
+      check('24 a message sent with the connection gone is offered to send again only once the page is back and the conversation does not hold it, and Retry sends it once', unsentLost && unsentOffered === 0 && offeredBack && storedNone && whole(afterRetry) && unsentQuestions === 1 && (await asked(unsent)) === 1, {
+        unsentLost,
+        unsentOffered,
+        offeredBack,
+        storedNone,
+        ...afterRetry,
+        questions: unsentQuestions,
+      });
+
+      // 25 The message arrives though its connection drops, and the read that follows is answered from before it was
+      // stored, so Retry is offered: the service refuses it, a reply to that very message being written.
+      const twice = await thread('ag_fraud');
+      await page.goto(`${consoleUrl}/chat/${twice}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await box.waitFor({ timeout: 120_000 });
+      await page.getByText('No messages yet. Ask something below.').waitFor({ timeout: 60_000 });
+      await mark();
+      const REFUSED = `${HELP} (hold 40 seconds)`;
+      const answers = [];
+      let early = true;
+      await page.route(MESSAGES, async (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        if (answers.length === 0 && early) {
+          route.fetch().catch(() => undefined);
+          await waitFor(async () => (await last(twice))?.running === true, 30_000);
+          return route.abort('connectionreset');
+        }
+        return route.continue();
+      });
+      const seeAnswer = (r) => r.request().method() === 'POST' && MESSAGES.test(r.url()) && answers.push(r.status());
+      page.on('response', seeAnswer);
+      await page.route(READ, async (route) => {
+        if (!early || route.request().method() !== 'GET') return route.continue();
+        const answer = await route.fetch();
+        const body = await answer.json();
+        if (body.data?.messages) body.data.messages = [];
+        return route.fulfill({ response: answer, json: body });
+      });
+      await box.fill(REFUSED);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      const offeredEarly = await seen(retry, 45_000);
+      early = false;
+      await retry.click({ timeout: 5_000 }).catch(() => undefined);
+      const joinedOwn = await seen(working, 15_000);
+      const ownStillRuns = (await last(twice))?.running === true;
+      const refusedQuestions = await talk.getByText(REFUSED, { exact: true }).count();
+      await page.screenshot({ path: join(SHOTS, 'retry-refused.png') });
+      await page.unroute(MESSAGES);
+      await page.unroute(READ);
+      page.off('response', seeAnswer);
+      const afterRefusal = await ended(twice);
+      check('25 a Retry refused because the reply to that message is being written joins that reply, and the question shows once throughout', offeredEarly && answers.join() === '409' && joinedOwn && ownStillRuns && refusedQuestions === 1 && whole(afterRefusal) && (await talk.getByText(REFUSED, { exact: true }).count()) === 1 && (await asked(twice)) === 1, {
+        offeredEarly,
+        answers,
+        joinedOwn,
+        ownStillRuns,
+        questions: refusedQuestions,
+        ...afterRefusal,
+      });
+
+      // 26 A second tab opened before the first message was sent still shows an empty conversation. What is sent there
+      // is refused, and that refusal has the tab read the conversation and join the reply it did not know of.
+      const shared = await thread('ag_fraud');
+      const other = await page.context().newPage();
+      const otherReads = [];
+      other.on('pageerror', (e) => errors.push(`second tab: ${e.message}`));
+      other.on('requestfinished', (r) => r.method() === 'GET' && READ.test(r.url()) && otherReads.push(r.url()));
+      const otherAnswers = [];
+      other.on('response', (r) => r.request().method() === 'POST' && MESSAGES.test(r.url()) && otherAnswers.push(r.status()));
+      await other.goto(`${consoleUrl}/chat/${shared}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const empty = other.getByText('No messages yet. Ask something below.');
+      await empty.waitFor({ timeout: 120_000 });
+      const FIRST = `${HELP} (hold 40 seconds)`;
+      const SECOND = 'What do you need from me to hold a wire?';
+      say(shared, FIRST).catch(() => undefined);
+      const sharedRuns = await waitFor(async () => (await last(shared))?.running === true, 60_000);
+      const stillEmpty = await empty.isVisible();
+      const otherBox = other.getByRole('textbox', { name: 'Message' });
+      const otherLog = other.getByRole('log');
+      const readsFirst = otherReads.length;
+      await otherBox.fill(SECOND);
+      await other.getByRole('button', { name: 'Send', exact: true }).click();
+      const otherJoined = (await seen(other.getByText('Still working'), 15_000)) && (await other.getByRole('button', { name: 'Stop' }).isVisible());
+      const otherRead = otherReads.length - readsFirst;
+      const otherToast = await seen(other.getByText('A reply is already being written in this conversation.'), 5_000);
+      const otherRunning = (await last(shared))?.running === true;
+      const firstShown = await otherLog.getByText(FIRST, { exact: true }).count();
+      await other.screenshot({ path: join(SHOTS, 'second-tab-refused.png') });
+      const otherOffered = await seen(other.getByTestId('send-failed').getByText('Another reply was being written when you sent it. Send it again.'), 90_000);
+      const firstReply = (await last(shared))?.content ?? '';
+      const firstReplyShown = firstReply ? await otherLog.getByText(firstReply, { exact: true }).count() : 0;
+      await other.getByRole('button', { name: 'Retry', exact: true }).click({ timeout: 5_000 }).catch(() => undefined);
+      const secondAnswered = await waitFor(async () => { const m = await last(shared); return (await asked(shared)) === 2 && m?.role === 'assistant' && !m.running && !!m.content; }, 90_000);
+      const secondShown = (await seen(otherLog.getByText(SECOND, { exact: true }), 10_000)) ? await otherLog.getByText(SECOND, { exact: true }).count() : 0;
+      await other.close();
+      check('26 a message sent from a tab that did not know of the running reply is refused, and that tab then reads the conversation once, shows the reply with Stop, and offers the message again when it ends', sharedRuns && stillEmpty && otherAnswers[0] === 409 && otherJoined && otherRunning && otherRead === 1 && otherToast && firstShown === 1 && otherOffered && firstReplyShown === 1 && secondAnswered && secondShown === 1, {
+        sharedRuns,
+        stillEmpty,
+        answers: otherAnswers,
+        otherJoined,
+        otherRunning,
+        reads: otherRead,
+        otherToast,
+        firstShown,
+        otherOffered,
+        firstReplyShown,
+        secondAnswered,
+        secondShown,
+      });
+
+      // 27 The service dies mid-reply and is started again after the dead reply's lease has lapsed (15 seconds). Nothing
+      // of the reply was written, so the page offers the question again instead of waiting for a reply nobody writes.
+      const crashed = await begin(60);
+      await mark();
+      const crashedRun = (await last(crashed.tid))?.runId;
+      await stack.crashAgents(20_000);
+      const offeredAfter = await seen(notSent.getByText('The reply stopped before anything of it was written. Send it again.'), 40_000);
+      const deadRunning = ((await call(`/v1/chat/threads/${crashed.tid}`)).body.data?.messages ?? []).some((m) => m.running);
+      const deadStop = await call(`/v1/threads/${crashed.tid}/runs/${crashedRun}/cancel`, { method: 'POST' });
+      const waitingOn = (await working.count()) + (await stop.count()) + (await stopping.count());
+      const crashedOnce = await talk.getByText(`${HELP} (hold 60 seconds)`, { exact: true }).count();
+      await page.screenshot({ path: join(SHOTS, 'service-restarted.png') });
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const reloadedBox = await box.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      await talk.getByText(`${HELP} (hold 60 seconds)`, { exact: true }).waitFor({ timeout: 60_000 });
+      const waitingReloaded = (await working.count()) + (await stop.count()) + (await stopping.count());
+      await mark();
+      // While a reply reads as running there is no Send, only Stop.
+      await box.fill(HELP);
+      const sendable = await page.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 10_000 }).then(() => true, () => false);
+      const nextAnswered = sendable ? await ended(crashed.tid) : { done: false };
+      check('27 a service killed mid-reply and started again leaves a chat that can be used: the page offers the question again and waits for nothing, also after a reload, and the next message is answered', crashed.running && offeredAfter && !deadRunning && waitingOn === 0 && crashedOnce === 1 && reloadedBox && waitingReloaded === 0 && whole(nextAnswered), {
+        running: crashed.running,
+        offeredAfter,
+        deadRunning,
+        deadStop: deadStop.status,
+        waitingOn,
+        questions: crashedOnce,
+        reloadedBox,
+        waitingReloaded,
+        sendable,
+        ...nextAnswered,
+      });
+      await endReply(crashed.tid);
+
+      // 28 A reply whose process died reads as ended until another run takes it over. The browser stands in for that
+      // gap: the reads leave the running reply out, then name it again. The open page finds it without a reload.
+      const gap = await begin(50);
+      let inGap = true;
+      let gapReads = 0;
+      await page.route(READ, async (route) => {
+        if (!inGap || route.request().method() !== 'GET') return route.continue();
+        gapReads += 1;
+        const answer = await route.fetch();
+        const body = await answer.json();
+        if (body.data?.messages) body.data.messages = body.data.messages.filter((m) => !m.running);
+        return route.fulfill({ response: answer, json: body });
+      });
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const gapQuestion = talk.getByText(`${HELP} (hold 50 seconds)`, { exact: true });
+      await gapQuestion.waitFor({ timeout: 60_000 });
+      await mark();
+      const sendInGap = (await seen(page.getByRole('button', { name: 'Send', exact: true }), 5_000)) && (await working.count()) === 0;
+      const lookedAgain = await waitFor(() => gapReads > 1, 10_000);
+      inGap = false;
+      const foundIt = await seen(working, 15_000);
+      const gapRuns = (await last(gap.tid))?.running === true;
+      const recoveredReply = await ended(gap.tid);
+      await page.unroute(READ);
+      check('28 an open page whose reply read as ended while no run wrote it shows the reply another run goes on with, without a reload', gap.running && sendInGap && lookedAgain && foundIt && gapRuns && whole(recoveredReply) && (await gapQuestion.count()) === 1, {
+        running: gap.running,
+        sendInGap,
+        lookedAgain,
+        foundIt,
+        gapRuns,
+        ...recoveredReply,
+        questions: await gapQuestion.count(),
+      });
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();
