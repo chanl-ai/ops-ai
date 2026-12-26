@@ -149,28 +149,32 @@ async def loop_reports_failure(
 
 # How long a test waits for another session to reach a table's lock, and how often it looks.
 LOCK_WAIT_MAX_S = 30.0
-_LOCK_WAITERS = sa.text(
-    "SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation JOIN pg_database d ON d.oid = l.database"
-    " WHERE c.relname = :table AND d.datname = current_database() AND NOT l.granted"
-)
+# SQL Server's view names the sessions held up, not the table: any blocked request of this database counts there.
+_LOCK_WAITERS = {
+    "postgresql": "SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation"
+    " JOIN pg_database d ON d.oid = l.database"
+    " WHERE c.relname = :table AND d.datname = current_database() AND NOT l.granted",
+    "mssql": "SELECT count(*) FROM sys.dm_exec_requests WHERE blocking_session_id <> 0 AND database_id = db_id()",
+}
 
 
 async def lock_awaited(
     engine: AsyncEngine, table: str, *, by: asyncio.Future[Any] | None = None, within_s: float = LOCK_WAIT_MAX_S
 ) -> None:
-    """Returns once another session of this database waits for a lock on `table` (PostgreSQL's pg_locks, a request
-    not granted). A test that races a migration against a lock it holds waits for this, never for a fixed time: on a
-    slow machine the migration has not reached the table when the time is up, and the test then proves nothing or
-    fails by chance. `by` is the task that should reach the lock; when it ends before waiting, or nothing waits
-    within `within_s`, this raises, naming which. PostgreSQL only."""
-    if engine.dialect.name != "postgresql":
-        raise NotImplementedError("lock_awaited reads pg_locks; on another database the test keeps its own wait")
+    """Returns once another session of this database waits for a lock on `table` (on SQL Server, on any table). A test
+    that races a migration against a lock it holds waits for this, never for a fixed time: on a slow machine the
+    migration has not reached the table when the time is up, and the test then proves nothing or fails by chance.
+    `by` is the task that should reach the lock; when it ends before waiting, or nothing waits within `within_s`,
+    this raises, naming which, and from the task's own error when it had one."""
+    waiters = sa.text(_LOCK_WAITERS[engine.dialect.name])
+    asked = {"table": table} if engine.dialect.name == "postgresql" else {}
     async with engine.connect() as c:
         for _ in range(math.ceil(within_s / POLL_S) + 1):
-            if (await c.execute(_LOCK_WAITERS, {"table": table})).scalar_one():
+            if (await c.execute(waiters, asked)).scalar_one():
                 return
             if by is not None and by.done():
-                raise AssertionError(f"the task ended before it waited for a lock on {table}")
+                error = None if by.cancelled() else by.exception()
+                raise AssertionError(f"the task ended before it waited for a lock on {table}: {error!r}") from error
             await c.rollback()
             await asyncio.sleep(POLL_S)
     raise AssertionError(f"no session waited for a lock on {table} within {within_s:g} s")
