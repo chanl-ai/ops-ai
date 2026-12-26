@@ -611,13 +611,14 @@ def _names_unknown_run(runs: dict[str, list[RunRow]], events: dict[str, list[Eve
 
 
 async def _left_running(rt: Runtime, thread_id: str, run_id: str) -> bool:
-    """Whether a run stored as running is one nobody writes any more: its process died, and a later run took the
-    conversation's lease without recording it. A run still being written holds the lease, lapsed or not, until it has
-    ended, so a run without it is read once more: one that ended since the first read was running at that read."""
+    """Whether a run stored as running is one nobody writes any more: its process died, and its lease on the
+    conversation lapsed or went to a later run. The next message is taken then, as `Leases.acquire` takes it. A run
+    still being written holds a live lease until it has ended, so a run without one is read once more: one that ended
+    since the first read was running at that read."""
     if rt.leases is None:
         return False
     held = await rt.leases.held(thread_id)
-    if held is not None and held.run_id == run_id:
+    if held is not None and held.run_id == run_id and not held.lapsed:
         return False
     now = await graph_store(rt).run(run_id)
     return now is not None and now.status == "running"
@@ -702,7 +703,7 @@ async def _thread_messages(
             if stop_of(await graph_store(rt).meta(thread_id), run.id) is not None:
                 reply.stopping = True
         elif not builder.ended:
-            reply.stopped = True  # its process died and the conversation went on without it
+            reply.stopped = True  # its process died; a run that recovers it writes a reply of its own
         # A reply a person stopped is kept though it said nothing, so the thread shows where it stopped.
         stopped_by_person = bool(reply.stopped and builder.ended)
         shown = reply.content or reply.tool_calls or reply.widgets or reply.error or reply.budget or stopped_by_person

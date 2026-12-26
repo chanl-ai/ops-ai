@@ -1,1 +1,1 @@
-{"date": "2026-12-26", "title": "A chat says which reply is still being written", "description": "A conversation read through the API marks the reply still being written as running, and as stopping once a stop was asked for.", "tag": "improved"}
+{"date": "2026-12-26", "title": "A chat says which reply is still being written", "description": "A conversation read through the API marks the reply being written as running or stopping. A reply whose service died reads as stopped.", "tag": "improved"}

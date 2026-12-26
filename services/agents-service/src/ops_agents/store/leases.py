@@ -64,6 +64,11 @@ class LeaseInfo:
     # Seconds since it was taken, by the database's clock.
     age: float = 0.0
 
+    @property
+    def lapsed(self) -> bool:
+        """Whether its owner had stopped renewing it when it was read, by the clock `acquire` takes it over on."""
+        return self.expires_at < self.acquired_at + self.age
+
 
 class LeaseHeldError(Exception):
     def __init__(self, held: LeaseInfo) -> None:
