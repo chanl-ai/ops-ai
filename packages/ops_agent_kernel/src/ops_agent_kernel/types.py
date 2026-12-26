@@ -307,11 +307,15 @@ class BaseAnswer:
 
 
 class KnowledgeFound(list[Passage]):
-    """A knowledge search's passages, best first, with each searched base's answer settings by id in search order. A
-    plain list of passages is a search whose bases set no answer rule."""
+    """A knowledge search's passages, best first, with each searched base's answer settings by id in search order, and
+    what the model is told beside them when none answers (`ops_contracts.knowledge_answer.search_note`). A plain list
+    of passages is a search whose bases set no answer rule."""
 
-    def __init__(self, passages: list[Passage], answers: dict[str, BaseAnswer] | None = None) -> None:
+    def __init__(
+        self, passages: list[Passage], answers: dict[str, BaseAnswer] | None = None, *, note: str = ""
+    ) -> None:
         super().__init__(passages)
+        self.note = note
         self.answers: dict[str, BaseAnswer] = dict(answers or {})
 
 

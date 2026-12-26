@@ -1211,7 +1211,10 @@ class BasesAnswer(Out):
     citations: list[BasesCitation]
     # The bases read, in the order asked: a further base the caller may not read, or one deleted, is left out.
     read: list[str]
+    # No answer was found in the passages: a written one was declined, or none was written and none of the passages
+    # answers the question. Passages listed with it are weak matches.
     no_answer: bool | None = None
+    lanes: Lanes
     shape: str
     # Why no answer was written though the first base asks for one; the citations are then the passages that matched.
     answer_skipped: str | None = None

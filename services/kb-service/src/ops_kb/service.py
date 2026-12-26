@@ -3801,7 +3801,9 @@ class KnowledgeService:
             "answer": answer,
             "read": [b.id for b in bases],
             "citations": citations,
-            **({"noAnswer": True} if no_answer else {}),
+            # A written answer says itself whether the passages held it; without one the search's own signal stands.
+            **({"noAnswer": True} if no_answer or (not written and found.no_answer) else {}),
+            "lanes": cast(Json, found.lanes_out()),
             "shape": w.shape,
             **({"answerSkipped": w.skipped} if w.skipped else {}),
             "retrievalMs": retrieval_ms,
