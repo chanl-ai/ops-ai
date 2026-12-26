@@ -47,8 +47,9 @@ same profile at once.
 opsai logout
 ```
 
-`opsai logout` ends the sign-in of the current profile, or of `--profile NAME`, and removes its tokens. The profile
-keeps its address and team.
+`opsai logout` ends the sign-in of the current profile, or of `--profile NAME`, on the server and removes its tokens. The
+profile keeps its address and team. While `OPS_TOKEN` or `OPS_API_KEY` is set, later commands still use it, and
+`opsai logout` says so. Sharing a saved sign-in was not tried on Windows.
 
 | Setting | What it does | Default |
 |---|---|---|

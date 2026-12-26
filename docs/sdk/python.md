@@ -78,7 +78,10 @@ no mark raises `MissingCredential`, which names both fixes.
 
 Several programs can use one saved sign-in at once, in Python, TypeScript or `opsai`. To renew the session or save the
 file, each takes the lock file `config.json.lock` beside it, and reads the pair another program saved before it spends
-the refresh token. `opsai logout` ends a profile's sign-in and removes its tokens.
+the refresh token. Where no lock file can be made, or no file can be moved over the saved one (one file mounted on its
+own), the file is written in place. A running program never changes person: after someone else signs in to its profile,
+its next renewal raises `Unauthorized` with the code `sign_in_changed`. `opsai logout` ends a profile's sign-in on the
+server and removes its tokens. Sharing a saved sign-in was not tried on Windows.
 
 To act as a person instead of a key, `OpsAI.sign_in(email, password, team=...)` returns a client that renews its session
 on its own, and `ops.with_team("team_lending")` returns a client for the same credential in another team.
