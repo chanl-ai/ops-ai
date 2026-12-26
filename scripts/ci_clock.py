@@ -4,6 +4,10 @@
   ci_clock.py due               ci.yml's plan on a push to develop: prints true when this run is to be the full one,
                                 that is when the last full run started over FULL_EVERY ago, ended red, cannot be found
                                 or read, or this run is a re-run; false plans nothing. The reason goes to stderr.
+  ci_clock.py since             ci.yml's plan on a full run: prints usecase_base=, the commit of the last green full run
+                                before this one, and usecase_owed=, the use cases red on a full run since. The
+                                use case job picks from that commit; an empty base is said on stderr and the job
+                                then picks from the newest push only.
   ci_clock.py report --result R ci.yml's develop-report: prints the merges since the last green full run and the failed
                                 jobs, and keeps the one issue `develop is red`.
   ci_clock.py start             `make ci-full-run`: re-runs the newest develop commit's push run, which makes it the
@@ -20,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Iterator, Mapping
@@ -35,6 +40,9 @@ REPO = os.environ.get("GITHUB_REPOSITORY") or "{owner}/{repo}"
 RUNS = f"repos/{REPO}/actions/workflows/ci.yml/runs?branch=develop&event=push&per_page=100"
 RED = ("failure", "cancelled", "timed_out")
 UNREAD = (OSError, ValueError, KeyError, subprocess.TimeoutExpired)
+# The lines of a use case job's log: what its shard picked, and how each one ended (scripts/ci_usecases.py).
+PICKED = re.compile(r"use cases: ((?:uc|story)-[\w:-]+(?:[ \t]+(?:uc|story)-[\w:-]+)*)[ \t]*$", re.MULTILINE)
+ENDED = re.compile(r"\b(PASSED|QUARANTINED|FAILED) +((?:uc|story)-[\w-]+)(?::[a-z]+)? +\d+s ")
 
 Read = Callable[[str], dict[str, Any]]
 Issues = Callable[[list[str]], str]  # `gh <args>`, its output
@@ -45,6 +53,14 @@ def gh(path: str) -> dict[str, Any]:
     if done.returncode:
         raise OSError(done.stderr.strip())
     return json.loads(done.stdout)
+
+
+def gh_log(job: int) -> str:
+    path = f"repos/{REPO}/actions/jobs/{job}/logs"
+    done = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=60, check=False)
+    if done.returncode:
+        raise OSError(done.stderr.strip())
+    return done.stdout
 
 
 def gh_rerun(run: int) -> None:
@@ -106,6 +122,44 @@ def due(read: Read, current: int, attempt: int, now: datetime) -> tuple[bool, st
     if verdict == "red":
         return True, f"the last full run, of {run['head_sha'][:8]}, is red"
     return False, f"a full run of {run['head_sha'][:8]} started {now - started(run)} ago ({verdict})"
+
+
+def owed_by(read: Read, log: Callable[[int], str], run: int) -> set[str]:
+    """The use cases a run's red shards picked and did not see pass: one that failed, and one cut off before it
+    ended."""
+    owed: set[str] = set()
+    for job in read(f"repos/{REPO}/actions/runs/{run}/jobs?per_page=100")["jobs"]:
+        if job["name"].startswith("usecases (") and job.get("conclusion") not in ("success", "skipped"):
+            text = log(job["id"])
+            ends = ENDED.findall(text)
+            picked = {uc.partition(":")[0] for line in PICKED.findall(text) for uc in line.split()}
+            owed |= picked - {uc for end, uc in ends if end != "FAILED"}
+            owed |= {uc for end, uc in ends if end == "FAILED"}
+    return owed
+
+
+def since(read: Read, log: Callable[[int], str], current: int) -> tuple[str, list[str], str]:
+    """(the commit of the last green full run before this one, the use cases red on a full run since, what could not
+    be read or why there is no such commit). Runs made after this one are left out: a re-run of an older commit's run
+    would otherwise compare with a newer commit."""
+    owed: set[str] = set()
+    notes: list[str] = []
+    try:
+        runs: list[dict[str, Any]] = read(RUNS)["workflow_runs"]
+        made = next((r["created_at"] for r in runs if r["id"] == current), "")
+        earlier = [r for r in runs if not made or r["created_at"] <= made]
+        for run, verdict in full_runs(read, earlier, current):
+            if verdict == "success":
+                return run["head_sha"], sorted(owed), "; ".join(notes)
+            if verdict == "red":
+                try:
+                    owed |= owed_by(read, log, run["id"])
+                except UNREAD as error:
+                    notes.append(f"the use cases of the red run of {run['head_sha'][:8]} could not be read ({error})")
+        notes.append("no green full run among the last 100 runs of develop")
+    except UNREAD as error:
+        notes.append(f"the full runs could not be read ({error})")
+    return "", sorted(owed), "; ".join(notes)
 
 
 def report(read: Read, current: int, result: str, merges: Callable[[str], list[str]]) -> str:
@@ -188,7 +242,7 @@ def merged_since(since: str) -> list[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    ap.add_argument("command", choices=["due", "report", "start"])
+    ap.add_argument("command", choices=["due", "since", "report", "start"])
     ap.add_argument("--result", default="")
     args = ap.parse_args()
     current, now = int(os.environ.get("GITHUB_RUN_ID") or 0), datetime.now(UTC)
@@ -196,6 +250,12 @@ def main() -> int:
         owed, why = due(gh, current, int(os.environ.get("GITHUB_RUN_ATTEMPT") or 1), now)
         print(f"ci_clock: {'a full run' if owed else 'nothing to run'}: {why}", file=sys.stderr)
         print("true" if owed else "false")
+        return 0
+    if args.command == "since":
+        base, owed, why = since(gh, gh_log, current)
+        said = f"picking from {base[:8]}, the last green full run" if base else "picking from the newest push only"
+        print(f"ci_clock: use cases: {said}{': ' if why else ''}{why}", file=sys.stderr)
+        print(f"usecase_base={base}\nusecase_owed={' '.join(owed)}")
         return 0
     if args.command == "report":
         print(track(gh, gh_cli, current, args.result, merges=merged_since))

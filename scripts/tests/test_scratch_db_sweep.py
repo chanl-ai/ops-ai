@@ -35,6 +35,9 @@ def load() -> ModuleType:
 
 
 sweep = load()
+# What this process's databases start with. A sweep here with the clock ahead looks at nothing else: on a shared server
+# another run's quiet database would count as finished and be dropped.
+OWN = f"ops_test_r{DEAD}_{os.getpid():x}"
 
 
 async def exists(name: str) -> bool:
@@ -68,28 +71,36 @@ def make(made: list[str], name: str) -> str:
 
 
 def test_a_run_still_writing_keeps_its_database_when_the_pid_in_its_name_is_gone(made: list[str]) -> None:
-    name = make(made, f"ops_test_r{DEAD}_{os.getpid():x}a")
-    asyncio.run(sweep.sweep(ADMIN, dry_run=False))
+    name = make(made, f"{OWN}a")
+    asyncio.run(sweep.sweep(ADMIN, dry_run=False, only=OWN))
     assert asyncio.run(exists(name)), "a database written in the last hour was dropped"
 
 
 def test_a_finished_runs_database_is_dropped_once_it_has_been_quiet(made: list[str]) -> None:
-    name = make(made, f"ops_test_r{DEAD}_{os.getpid():x}b")
+    name = make(made, f"{OWN}b")
     worker = make(made, f"{name}_gw3")  # a parallel run's worker copy (scripts/test_db.py --workers)
-    asyncio.run(sweep.sweep(ADMIN, dry_run=False, now=time.time() + 2 * sweep.QUIET_S))
+    asyncio.run(sweep.sweep(ADMIN, dry_run=False, now=time.time() + 2 * sweep.QUIET_S, only=OWN))
     assert not asyncio.run(exists(name))
     assert not asyncio.run(exists(worker)), "a finished parallel run's worker copy was left behind"
+
+
+def test_a_sweep_told_where_to_look_leaves_every_other_runs_database(made: list[str]) -> None:
+    mine = make(made, f"{OWN}d")
+    # Stands in for another run's database: dead pid, no session, quiet by the clock the sweep is given.
+    other = make(made, f"{OWN}e")
+    asyncio.run(sweep.sweep(ADMIN, dry_run=False, now=time.time() + 2 * sweep.QUIET_S, only=f"{OWN}d"))
+    assert (asyncio.run(exists(mine)), asyncio.run(exists(other))) == (False, True)
 
 
 def test_the_qa_runners_database_is_never_touched(made: list[str]) -> None:
     name = make(made, f"ops_test_head_{DEAD}")
     sibling = make(made, f"ops_test_head_{DEAD}_conformance")
-    asyncio.run(sweep.sweep(ADMIN, dry_run=False, now=time.time() + 2 * sweep.QUIET_S))
+    asyncio.run(sweep.sweep(ADMIN, dry_run=False, now=time.time() + 2 * sweep.QUIET_S, only=name))
     assert asyncio.run(exists(name)) and asyncio.run(exists(sibling))
 
 
 def test_a_session_that_connects_after_the_look_is_not_killed(made: list[str]) -> None:
-    name = make(made, f"ops_test_r{DEAD}_{os.getpid():x}c")
+    name = make(made, f"{OWN}c")
 
     async def run() -> tuple[bool, int]:
         held = await asyncpg.connect(ADMIN.replace("/postgres", f"/{name}"))

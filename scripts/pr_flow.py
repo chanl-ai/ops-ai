@@ -1263,7 +1263,8 @@ def repeated_jobs(run: str, names: set[str], batch: set[int]) -> set[str] | None
     group run of ci.yml that ended green or red (a cancelled one is the queue rebuilding its group, a running one has no
     result) and started after the newest pause issue was closed, so that closing the issue starts the count again.
     One job red in two groups in a row is not one pull request's red. `batch` is the pull request of `run` and the ones
-    ahead of it in its batch: their runs carry the same red once per entry, not another group's. None when gh cannot
+    ahead of it in its batch: their runs carry the same red once per entry, not another group's. A job named i/n is the
+    same job whatever n is: n follows the seconds table (scripts/test_shard.py). None when gh cannot
     give the listing, the closed pause or the earlier run's jobs: the caller does not know whether the red repeats."""
     if not names:
         return set()
@@ -1305,7 +1306,8 @@ def repeated_jobs(run: str, names: set[str], batch: set[int]) -> set[str] | None
         last = max(before, key=lambda r: int(r["databaseId"]))
         if last["conclusion"] == "success":
             return set()
-        return names & {name for name, _ in red_jobs(str(last["databaseId"]))}
+        earlier = {re.sub(r"/\d+$", "", name) for name, _ in red_jobs(str(last["databaseId"]))}
+        return {name for name in names if re.sub(r"/\d+$", "", name) in earlier}
     except (SystemExit, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
         return None
 

@@ -56,6 +56,7 @@ scripts are reached through a make target; run them that way so ports and env ma
 
 ## Known traps
 
+- A use case red on a full run of develop went green without running again => the use case job compared with the push before, so it picked from the newest merge only; a full run compares with the last green full run and carries its reds (`ci_clock.py since`, `test_full_run_picks.py`)
 - A setting changed for `make up` and the running service kept the old value, or a seed's upload answered 403 on a cloud box => a service reads its settings once, so a setting that must reach a running one is compared in `settings_why` (`stack.sh`, `test_stack_alive.py`; a test starts a Python process, since macOS hides a system binary's environment); a script sends upload bytes through `own_upload.py`, never to the ticket's address as it comes (`test_sample_team.py`)
 
 - `make agent-ui-walk` named a `form-enter` or `member-write` finding on a page that was right => a check judges what an element is, not its words: Enter adds a line in a textarea, so only single-line fields need a form, and a button that is itself a list row (`data-slot="item"`) opens a record. Give each such exemption a self-test case that still names a real write button beside it
