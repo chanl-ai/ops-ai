@@ -5,7 +5,7 @@ import { test } from 'node:test';
 
 import type { Review } from '@/lib/types/domain';
 
-import { decisionToast } from './decision-toast.ts';
+import { closedTaskToast, decisionToast } from './decision-toast.ts';
 
 const base = { id: 'pr_1', title: 'Publish Statements v0.1.0', workflowName: 'Statements' } as Review;
 
@@ -18,4 +18,12 @@ test('a tool module publish names the module and version, and resumes nothing', 
 test('only a paused step says the run resumed', () => {
   assert.doesNotMatch(decisionToast(base, 'approved').description, /resum/i);
   assert.match(decisionToast({ ...base, origin: { kind: 'workflow' } }, 'approved').description, /resumed/);
+});
+
+test('a revoked request closes its task with its own message', () => {
+  assert.deepEqual(closedTaskToast({ status: 409, code: 'request_revoked' }), {
+    title: 'This request was revoked',
+    description: 'Nothing was decided and no access was granted; the next task is open.',
+  });
+  assert.equal(closedTaskToast({ status: 409, code: 'conflict' }), null);
 });
