@@ -6,12 +6,13 @@
 # dropped because a green result exists, each with the URL of the run that stored it).
 # A push to rc/* or hotfix/* (GITHUB_REF) is always a full plan with release=true: the impact plan once skipped
 # jobs on such a push and let a failure reach develop untested. ci.yml then also runs `checks` and release-proof.
-# A push to develop is always a full plan (release=false), whatever its paths and whether or not the merge queue's run
-# tested the commit: the queue and a pull request plan by path, so a change that only another suite catches (a service
-# change that breaks a script test) is first checked here, before staging deploys it. Only a pull request or queue group
-# that changes nothing against its base (CI_TRIVIAL) plans nothing.
-# heavy=false on a pull request (unless CI_FULL=true): the slow jobs (repo, release-proof) then wait for the merge queue and develop pushes, which run them before anything reaches develop.
-# usecases=false and mssql=false on a pull request and a queue group (unless CI_FULL=true): the use-case shards and the SQL Server copies (store-mssql) run on a push to develop, in the nightly (use cases) and by hand.
+# A push to develop is a full plan (release=false) or none, whatever its paths: the queue and a pull request plan by
+# path, so a change that only another suite catches (a service change that breaks a script test) is first checked here,
+# before staging deploys it. scripts/ci_clock.py says which (CI_NOT_DUE=true plans nothing): the full one goes by the
+# clock, not by every merge. Besides that, only a pull request or queue group that changes nothing against its base
+# (CI_TRIVIAL) plans nothing.
+# heavy=false on a pull request (unless CI_FULL=true): the slow jobs (repo, release-proof) then wait for the merge queue, which runs them before anything reaches develop, and full runs of develop.
+# usecases=false and mssql=false on a pull request and a queue group (unless CI_FULL=true): the use-case shards and the SQL Server copies (store-mssql) run on a full run of develop, in the nightly (use cases) and by hand.
 # The repo job's checks part is `make checks`, so a full plan with heavy=false runs it as ci.yml's `checks` job instead: that job's `if` reads full and heavy, and exactly one of the two runs the list on any plan, except a push to rc/* or hotfix/* (release=true), where the `checks` job's release term and the repo job's checks part both run it.
 # repo_jobs is the repo job's matrix: one entry per suite of the full plan outside the services, plus the check list,
 # the script tests and the SDK/changelog checks, so they run side by side.
@@ -24,6 +25,7 @@ cd "$(git rev-parse --show-toplevel)"
 # for a pull request or a queue group, so a pull request that changes nothing is green in about a minute.
 trivial=false
 case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_TRIVIAL:-}" = true ] && trivial=true ;; esac
+[ "${GITHUB_EVENT_NAME:-}/${GITHUB_REF:-}/${CI_NOT_DUE:-}" != push/refs/heads/develop/true ] || trivial=true
 if [ "$trivial" = true ] && [ "${CI_FULL:-}" != true ]; then
   for k in full heavy release console docs scripts code checklist mssql store usecases; do echo "$k=false"; done
   for k in repo_jobs services packages service_jobs mssql_jobs; do echo "$k=[]"; done
@@ -77,7 +79,7 @@ fi
 # The long suites run as test shards (scripts/test_shard.py) beside one job for their lint, types and gates. A shard
 # stays under about 12 minutes of tests; fewer, longer shards pay the checkout, setup and database container once each
 # (measured 2026-11: 45 to 60 seconds of every job against 300 for a shard's tests).
-declare -A SHARDS=([agents-service]=4 [kb-service]=2 [platform-service]=3 [tools-service]=4)
+declare -A SHARDS=([agents-service]=5 [kb-service]=2 [platform-service]=2 [tools-service]=4)
 # These share one job (one checkout, setup and database), run one after the other with a result line each, about 7
 # minutes together (measured 2026-12: models 5, files 1.5, runner under 1). documents-service takes 6 to 9 alone.
 SHORT=(files-service models-service runner-service)
@@ -118,8 +120,12 @@ fi
 # The script tests read ci.yml (test_ci_plan.py), so a workflow change runs them too; they also hold the parity and
 # guard tests of docs/usecases/lib (test_usecase_deployed_guard.py), and they copy files out of deploy/fly and
 # deploy/images (test_stg_prototype.py takes staging/apps.py and the chain list), so a change there runs them too: one
-# of deploy/fly/staging/apps.py alone merged with the script tests skipped and broke develop.
-echo "scripts=$(flag '^(scripts/|\.github/workflows/|docs/usecases/lib/|deploy/(fly|images)/)')"
+# of deploy/fly/staging/apps.py alone merged with the script tests skipped and broke develop. They also drive the hooks,
+# the actions, the make files and the SQL Server runners (deploy/database/mssql_), and read the config files named here
+# from the repository itself.
+read='quarantine\.json|review-levels\.txt|docs-public-paths\.txt|ci-cache-settings\.json'
+scripts=$(flag "^(scripts/|\.github/|\.githooks/|make/|Makefile\$|docs/usecases/lib/|deploy/(fly|images)/|deploy/database/mssql_|config/($read)\$)")
+echo "scripts=$scripts"
 # code=false for a change of documents only (markdown or docs/): the code jobs skip, while the checks job (checklist
 # below), the leak scan and the docs job still run. A use-case script or the harness under docs/usecases is code: the checks job lints
 # it and runs make checks' usecase-outputs rule, which the docs job does not.
@@ -131,8 +137,8 @@ if [ "$full" = true ] || grep -vqE '(\.md$|^docs/)' <<<"$changed" \
 if grep -qE '.' <<<"$changed" || [ "$full" = true ]; then echo "checklist=true"; else echo "checklist=false"; fi
 # The four use-case shards and the SQL Server copies are the heaviest jobs, so a pull request and a queue group plan
 # neither, whatever changed (CI_FULL=true, a pull request titled [ci full] or labelled ci:full, asks for both by hand).
-# A push to develop (a full plan) and the nightly's own use-case run still run them, so a red there first shows on the
-# develop push, which holds the staging deploy. golden-ddl (the store key below) and the service tests stay on the queue.
+# A full run of develop and the nightly's own use-case run still run them, so a red there first shows on that run,
+# which holds the staging deploy. golden-ddl (the store key below) and the service tests stay on the queue.
 light=false
 case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_FULL:-}" = true ] || light=true ;; esac
 if [ "$light" = true ]; then echo "usecases=false"; else echo "usecases=true"; fi

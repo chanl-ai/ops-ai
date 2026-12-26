@@ -96,7 +96,7 @@ export function ChatListColumn() {
   if (isMobile || folded) {
     return (
       <>
-        <nav aria-label="Chats" className="flex w-11 shrink-0 flex-col items-center gap-1 border-r border-t py-2" data-testid="chat-list-strip">
+        <nav aria-label="Chats" className="flex w-11 shrink-0 flex-col items-center gap-1 border-r py-2" data-testid="chat-list-strip">
           <IconAction label="Show chats" onClick={() => (isMobile ? setSheetOpen(true) : setFolded(false))} data-testid="chat-list-open">
             <PanelLeftOpen className="size-4" />
           </IconAction>
@@ -117,7 +117,7 @@ export function ChatListColumn() {
     );
   }
   return (
-    <Sidebar collapsible="none" className="w-64 shrink-0 border-r border-t" aria-label="Chats" data-testid="chat-list-column">
+    <Sidebar collapsible="none" className="w-64 shrink-0 border-r" aria-label="Chats" data-testid="chat-list-column">
       <ChatList
         fold={
           <IconAction label="Hide chats" onClick={() => setFolded(true)} data-testid="chat-list-fold">

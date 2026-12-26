@@ -73,7 +73,7 @@ from .memory_retention import PlatformRetention, expire_forever
 from .metering import CountingModels
 from .model_aliases import HttpModelAliases, ModelAliases, StaticModelAliases
 from .ops_tools import OpsReads, catch_up_assistants, team_created_handlers
-from .people_names import PlatformPeopleNames
+from .people_names import PlatformPeopleNames, PlatformTeamPeople
 from .platform_policies import PlatformPolicies
 from .read_caches import ChatReads
 from .review_sla import PlatformReviewSla
@@ -362,6 +362,7 @@ async def open_runtime(
         rt.policies = PlatformPolicies(platform)
         rt.team_names = PlatformTeamNames(platform)
         rt.people_names = PlatformPeopleNames(platform)
+        rt.team_people = PlatformTeamPeople(platform)
     rt.gateway = gateway_client is not None
     rt.model_aliases = (
         HttpModelAliases(service_client(settings, models_http, "models"))

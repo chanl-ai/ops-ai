@@ -39,6 +39,8 @@ RULE = {"name": "No investment advice", "topics": ["investment advice"], "messag
 LEFT_OUT = {
     "apiVersion": "one fixed word; a save with another is refused",
     "id": "names the agent the save is for; it never differs between two versions of one agent",
+    "governance": "the agent's owner, sponsor and data class, kept on the agent and never in a version: they "
+    "change through PUT /governance, each with an audit entry, and a save ignores the block",
 }
 
 
@@ -257,6 +259,12 @@ DEFAULTS: dict[str, Any] = {
     "agents": [],
     "hooks": {},
     "output": {},
+    # No save reads the block, so one naming other people and another class changes nothing.
+    "governance": {
+        "owner": "someone.else@harborpine.example",
+        "sponsor": "someone.new@harborpine.example",
+        "dataClass": "restricted",
+    },
 }
 # The fields with no default to write out, each with the reason.
 NO_DEFAULT = {

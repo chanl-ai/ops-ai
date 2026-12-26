@@ -4,6 +4,7 @@ the first team's, `--no-levy` leaves the levy story to staging's walk, and the f
 from __future__ import annotations
 
 import json
+import re
 import stat
 import subprocess
 import sys
@@ -151,6 +152,47 @@ def test_a_team_secret_is_posted_to_the_tools_api_for_that_team(monkeypatch: pyt
     assert sample_team.FAILED == []
 
 
+def test_a_team_secret_past_the_first_page_is_found_and_not_made_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The secrets list answers one page. A team with more secrets than a page holds still has its own found, by
+    name, so the installer does not post a secret that is already there."""
+    posted: list[str] = []
+    others = [{"name": f"OTHER_KEY_{n:02}"} for n in range(20)]
+
+    class Tools:
+        def get(self, path: str, **kwargs: object) -> httpx.Response:
+            asked = httpx.URL(path).params.merge(kwargs.get("params"))  # pyright: ignore[reportArgumentType]
+            rows = [{"name": "BANK_API_KEY"}] if asked.get("search") == "BANK_API_KEY" else others
+            page = {
+                "page": 1,
+                "pageSize": 20,
+                "total": 21,
+                "totalPages": 2,
+                "hasNext": len(rows) == 20,
+                "hasPrev": False,
+            }
+            return httpx.Response(200, json={"success": True, "data": {"data": rows, "pagination": page}})
+
+        def post(self, path: str, **_: object) -> httpx.Response:
+            posted.append(path)
+            return httpx.Response(201, json={"success": True, "data": {"name": "BANK_API_KEY"}})
+
+    class Platform:
+        def get(self, _path: str, **_: object) -> httpx.Response:
+            return httpx.Response(200, json={"success": True, "data": {"securityTeam": "team_security"}})
+
+    class Admin:
+        def __init__(self) -> None:
+            self.urls = {"platform": "http://platform", "tools": "http://tools"}
+            self.email, self.password = "admin@example.com", "x"
+
+        def __call__(self, service: str) -> object:
+            return {"platform": Platform(), "tools": Tools()}[service]
+
+    monkeypatch.setattr(sample_team, "sign_in", lambda *_a, **_k: Admin())  # pyright: ignore[reportUnknownLambdaType]
+    sample_team.ensure_team_secret(Admin(), "team_demo", "BANK_API_KEY", "dev-bank-key")  # pyright: ignore[reportArgumentType]
+    assert posted == []
+
+
 def test_a_named_team_has_its_own_skill_names_and_mailbox_and_its_agents_pin_them() -> None:
     """A skill's slug and a mailbox address are unique in the workspace, so a second team that reused the first team's
     was refused at its skills (name_taken) and its mailbox (address_taken)."""
@@ -161,3 +203,33 @@ def test_a_named_team_has_its_own_skill_names_and_mailbox_and_its_agents_pin_the
     assert not skills & first[0] and team["mailbox"]["address"] == f"probe-team-{first[1]}"
     pinned = {n for a in team["agents"] for n in a["skills"]} | {n for a in team["agents"] for n in a["guardrails"]}
     assert pinned <= skills | {g["name"] for g in team["guardrails"]}
+
+
+def test_an_upload_goes_to_the_address_the_seed_already_calls_unless_it_is_signed_storage() -> None:
+    """On a cloud box files-service builds its ticket on the public address, whose gate refused the stack's own seed
+    ("Open this box from its link"). The content route goes where the ticket was asked for; a signed address is not
+    files-service's and is used as given."""
+    sent: list[str] = []
+    ticket = ["https://box.example/api/files/v1/files/uploads/file_1/content", "https://store.example/c/f?sig=s"]
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.method == "PUT":
+            sent.append(str(request.url))
+            return httpx.Response(403 if request.url.host == "box.example" else 204)
+        if request.url.path.endswith("/complete"):
+            return httpx.Response(200, json={"success": True, "data": {"file": {"id": "file_1"}}})
+        return httpx.Response(200, json={"success": True, "data": {"fileId": "file_1", "uploadUrl": ticket.pop(0)}})
+
+    with httpx.Client(base_url="http://127.0.0.1:8750", transport=httpx.MockTransport(answer)) as files:
+        for body in (b"one", b"two"):
+            sample_team.upload(lambda _: files, "a.txt", body, "text/plain", "knowledge")  # pyright: ignore[reportArgumentType]
+    assert sent == ["http://127.0.0.1:8750/v1/files/uploads/file_1/content", "https://store.example/c/f?sig=s"]
+
+
+def test_no_script_of_the_stack_sends_bytes_to_a_ticket_address_as_it_comes() -> None:
+    """Every seed and use case helper has the same public-address fault. The use case scripts that upload on their
+    own are not covered."""
+    root = Path(__file__).resolve().parents[2]
+    files = [*root.glob("scripts/*.py"), *root.glob("services/*/scripts/*.py"), *root.glob("docs/usecases/lib/*.py")]
+    raw = re.compile(r"\.put\(\s*\w+\[\"uploadUrl\"\]")
+    assert [str(f.relative_to(root)) for f in files if raw.search(f.read_text())] == []

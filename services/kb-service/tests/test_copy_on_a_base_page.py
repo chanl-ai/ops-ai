@@ -3,6 +3,8 @@ copy outside a base's scope takes no part, and one search over two bases gives a
 
 from __future__ import annotations
 
+import contextlib
+from collections.abc import Generator
 from typing import Any
 
 import httpx
@@ -89,24 +91,27 @@ def rows_visited(plan: dict[str, Any]) -> int:
     return max(1, round(read)) * round(plan["Actual Loops"]) + sum(rows_visited(p) for p in plan.get("Plans", []))
 
 
-async def test_a_sources_copies_are_read_without_pairing_every_text_with_every_document(
-    engine: AsyncEngine, tenant: str
-) -> None:
-    """With other accounts in the tables the planner expects about one row for this one, so a join on the digests
-    reads every document once for every text."""
+async def seeded_among_other_accounts(
+    engine: AsyncEngine, tenant: str, shared: int, retrieval: dict[str, Any] | None = None
+) -> tuple[str, str, list[str]]:
+    """A source of `DOCUMENTS` documents, each with one piece, feeding one base, among other accounts' copies of the
+    same rows. The first `shared` documents hold their text two by two; every other text is one document's. The source,
+    the base and the documents."""
     store = KnowledgeStore(engine)
     source, base = source_row(tenant, "team_ops", "Site"), base_row(tenant, "team_ops", "Claims")
+    base["retrieval"] = retrieval or {}
     with isolation.scope(tenant, "team_ops"):
         await store.create_source(source, [])
         await store.create_base(base, [source["id"]])
     # Numbered ids, so each other account holds the same documents on every run.
     items: list[dict[str, Any]] = [
-        item_row(source["id"], f"Page {n}") | {"id": f"item_{n:012d}", "content_digest": f"text-{n}", "chunk_count": 1}
+        item_row(source["id"], f"Page {n}")
+        | {"id": f"item_{n:012d}", "content_digest": f"text-{n // 2 if n < shared else n}", "chunk_count": 1}
         for n in range(DOCUMENTS)
     ]
     await insert_rows(engine, tenant, "team_ops", kb_items, *items)
     piece = {"version": 1, "position": 0, "title": "Page", "section": "", "tokens": 1, "text": "Claims."}
-    pieces = [piece | {"id": f"chk_{i['id'][5:]}", "item_id": i["id"]} for i in items]
+    pieces = [piece | {"id": f"chk_{i['id'][5:]}", "item_id": i["id"], "metadata": {"region": "uk"}} for i in items]
     await insert_rows(engine, tenant, "team_ops", kb_chunks, *pieces)
     async with engine.begin() as c:
         for table in (kb_bases, kb_sources, kb_base_sources, kb_items, kb_chunks):
@@ -123,21 +128,95 @@ async def test_a_sources_copies_are_read_without_pairing_every_text_with_every_d
                 {"own": tenant, "others": OTHER_ACCOUNTS},
             )
         await c.execute(sa.text("ANALYZE kb_bases, kb_sources, kb_base_sources, kb_items, kb_chunks"))
+    return source["id"], base["id"], [i["id"] for i in items]
 
+
+@contextlib.contextmanager
+def ran_with(engine: AsyncEngine, word: str) -> Generator[list[tuple[str, Any]]]:
+    """The statements holding `word` that `engine` runs inside the block, with their parameters."""
     ran: list[tuple[str, Any]] = []
 
     def keep(_conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: bool) -> None:
-        if "content_digest" in statement:
+        if word in statement:
             ran.append((statement, parameters))
 
-    with isolation.scope(tenant, "team_ops"):
-        event.listen(engine.sync_engine, "before_cursor_execute", keep)
-        found = await store.text_copies(tenant, source_id=source["id"])
+    event.listen(engine.sync_engine, "before_cursor_execute", keep)
+    try:
+        yield ran
+    finally:
         event.remove(engine.sync_engine, "before_cursor_execute", keep)
-        [(statement, parameters)] = ran
-        async with store.tx() as c:
+
+
+async def visited(engine: AsyncEngine, tenant: str, statement: str, parameters: Any) -> int:
+    with isolation.scope(tenant, "team_ops"):
+        async with KnowledgeStore(engine).tx() as c:
             explained = await c.exec_driver_sql(f"EXPLAIN (ANALYZE, FORMAT JSON) {statement}", parameters)
             [plan] = explained.scalar_one()
+    return rows_visited(plan["Plan"])
 
-    assert len(found) == DOCUMENTS
-    assert rows_visited(plan["Plan"]) < 20 * DOCUMENTS, plan
+
+async def test_a_sources_copies_are_read_without_pairing_every_text_with_every_document(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """With other accounts in the tables the planner expects about one row for this one, so a join on the digests
+    reads every document once for every text. A text one document holds is no copy of anything and is not returned."""
+    store = KnowledgeStore(engine)
+    source, _, items = await seeded_among_other_accounts(engine, tenant, shared=40)
+
+    with isolation.scope(tenant, "team_ops"), ran_with(engine, "content_digest") as ran:
+        found = await store.text_copies(tenant, source_id=source)
+    [(statement, parameters)] = ran
+
+    assert sorted(c.id for c in found) == items[:40]
+    assert await visited(engine, tenant, statement, parameters) < 20 * DOCUMENTS
+    with isolation.scope(tenant, "team_ops"):
+        named = await store.text_copies(tenant, item_ids=[items[0], items[-1]])
+    assert sorted(c.id for c in named) == items[:2]
+
+
+SOURCES, BASES, TEXTS, SHARED = 20, 10, 40, 20
+
+
+async def test_a_sources_copies_are_read_in_step_with_the_answer_for_an_account_the_statistics_do_not_know(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """Statistics taken before an account wrote its rows leave the planner expecting about one of each, so it rescans
+    whatever it joins once per row. Every base here reads every source, which makes each rescan a long one."""
+    await seeded_among_other_accounts(engine, f"other-{tenant}", shared=0)
+    store = KnowledgeStore(engine)
+    sources = [source_row(tenant, "team_ops", f"Site {n}") for n in range(SOURCES)]
+    bases = [base_row(tenant, "team_ops", f"Desk {n}") for n in range(BASES)]
+    with isolation.scope(tenant, "team_ops"):
+        for source in sources:
+            await store.create_source(source, [])
+        for base in bases:
+            await store.create_base(base, [s["id"] for s in sources])
+    items: list[dict[str, Any]] = [
+        item_row(source["id"], f"Page {n}")
+        | {"content_digest": f"same-{n}" if at < 2 and n < SHARED else f"own-{at}-{n}", "chunk_count": 1}
+        for at, source in enumerate(sources)
+        for n in range(TEXTS)
+    ]
+    await insert_rows(engine, tenant, "team_ops", kb_items, *items)
+
+    with isolation.scope(tenant, "team_ops"), ran_with(engine, "kb_") as ran:
+        found = await store.text_copies(tenant, source_id=sources[0]["id"])
+
+    assert len(found) == 2 * SHARED * BASES
+    read = {"kb_items" in statement: await visited(engine, tenant, statement, p) for statement, p in ran}
+    assert read[True] < 5 * (len(items) + len(found)), read
+    # Who reads what can still be rescanned once per link, never once per document.
+    assert sum(read.values()) - read[True] < 2 * SOURCES * BASES * (SOURCES + BASES), read
+
+
+async def test_a_base_with_a_condition_reads_only_the_pieces_of_the_documents_it_compares(
+    engine: AsyncEngine, tenant: str, client: httpx.AsyncClient
+) -> None:
+    by_region = {"filters": {"conditions": [{"key": "region", "op": "exists"}]}}
+    _, base, _ = await seeded_among_other_accounts(engine, tenant, shared=2, retrieval=by_region)
+
+    with ran_with(engine, "kb_chunks.metadata") as ran:
+        data(await client.get(f"/v1/knowledge-bases/{base}/documents"))
+
+    assert ran, "the page judged the base's condition"
+    assert sum([await visited(engine, tenant, *one) for one in ran]) < 40

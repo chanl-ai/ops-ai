@@ -18,7 +18,7 @@ export { requireStagingOrigin } from './deployed.ts';
 // The local addresses a script asks for instead of building one from a literal port.
 export { pgUrl, sidePort, stackUrl } from './addresses.ts';
 
-import { chromium as playwrightChromium, type Browser, type BrowserContext } from 'playwright';
+import { chromium as playwrightChromium, type Browser, type BrowserContext, type Page } from 'playwright';
 
 /** The tree the runner was invoked from (OPS_USECASE_ROOT, set by the runner), else the one this package sits in. */
 export const ROOT = process.env.OPS_USECASE_ROOT ?? resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
@@ -446,12 +446,31 @@ async function signInContext(context: BrowserContext): Promise<BrowserContext> {
   return context;
 }
 
+/** The pages a script opened itself, per browser, oldest first. */
+const ownPages = new WeakMap<Browser, Page[]>();
+
+/**
+ * The page the script opened last through this browser and has not closed, for what a failing script prints. Never
+ * `browser.contexts()[0].pages()[0]`: in a Chrome the run is attached to, that is a tab somebody else has open.
+ */
+export function ownPage(browser: Browser): Page | undefined {
+  return (ownPages.get(browser) ?? []).findLast((page) => !page.isClosed());
+}
+
 function watchBrowser(browser: Browser): Browser {
   const newContext = browser.newContext.bind(browser);
   const newPage = browser.newPage.bind(browser);
-  browser.newContext = async (...args) => signInContext(watchContext(await newContext(...args)));
+  const opened: Page[] = [];
+  const own = (page: Page) => void (opened.includes(page) || opened.push(page));
+  ownPages.set(browser, opened);
+  browser.newContext = async (...args) => {
+    const context = await newContext(...args);
+    context.on('page', own);
+    return signInContext(watchContext(context));
+  };
   browser.newPage = async (...args) => {
     const page = await newPage(...args);
+    own(page);
     await signInContext(watchContext(page.context()));
     return page;
   };
@@ -488,10 +507,21 @@ function signBareFetches(role: string): () => void {
   };
 }
 
-/** Playwright's Chromium, with every browser it launches watched for pages that draw sample data. */
+/**
+ * Playwright's Chromium, with every browser it launches watched for pages that draw sample data. When
+ * OPS_USECASE_CHROME_URL holds the DevTools address of a Chrome that is already running (http://127.0.0.1:9222),
+ * `launch` connects to that one instead of starting another, and closing the browser leaves it running.
+ */
 export const chromium: typeof playwrightChromium = new Proxy(playwrightChromium, {
   get(target, key) {
-    if (key === 'launch') return async (...args: Parameters<typeof target.launch>) => watchBrowser(await target.launch(...args));
+    if (key === 'launch')
+      return async (...args: Parameters<typeof target.launch>) => {
+        const running = process.env.OPS_USECASE_CHROME_URL;
+        if (!running) return watchBrowser(await target.launch(...args));
+        // noDefaults: the tabs already open keep their theme and their downloads folder. slowMo: a watched run can
+        // still be slowed (WALK_SLOW_MS, VIDEO_SLOWMO).
+        return watchBrowser(await target.connectOverCDP(running, { noDefaults: true, slowMo: args[0]?.slowMo }));
+      };
     if (key === 'launchPersistentContext')
       return async (...args: Parameters<typeof target.launchPersistentContext>) => signInContext(watchContext(await target.launchPersistentContext(...args)));
     const value: unknown = Reflect.get(target, key, target);

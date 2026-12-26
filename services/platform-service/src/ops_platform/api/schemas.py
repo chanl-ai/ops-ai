@@ -990,6 +990,8 @@ class PolicyOut(Out):
     choices: list[PolicyChoice] | None = None
     # A fact no value of the policy changes.
     note: str | None = None
+    # What a switch means while it is on, shown only while On is chosen.
+    on_note: str | None = None
 
 
 class DevSignInIn(In):

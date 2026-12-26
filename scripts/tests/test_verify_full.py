@@ -22,9 +22,9 @@ def step(job: dict, name: str) -> dict:
 
 
 def run_step(run: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    # GitHub runs a step with bash -e -o pipefail.
+    # GitHub runs a step that names no shell with `bash -e`, without pipefail.
     return subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", run],
+        ["bash", "-e", "-c", run],
         cwd=ROOT,
         env={**os.environ, **env},
         capture_output=True,
@@ -86,6 +86,36 @@ def test_a_part_of_the_full_run_runs_as_it_does_in_ci() -> None:
     for job in ("service", "repo"):
         theirs = next(s for s in CI["jobs"][job]["steps"] if 'case "$PART" in' in s.get("run", ""))
         assert any(s.get("run") == theirs["run"] for s in part), job
+
+
+def runs(condition: str, entry: dict) -> bool:
+    """A step's `if:` for one matrix entry. It reads only the entry, in the few operators these steps use.
+    `eval` with no builtins: the text is this repository's own workflow."""
+    python = condition.removeprefix("${{").removesuffix("}}").replace("!=", " __ne__ ").replace("!", " not ")
+    python = python.replace("__ne__", "!=").replace("&&", " and ").replace("||", " or ")
+    python = python.replace("matrix.service", "service").replace("matrix.part", "part").strip()
+    return bool(eval(python, {"__builtins__": {}}, {"service": entry.get("service", ""), "part": entry["part"]}))
+
+
+def test_every_job_of_the_full_run_runs_exactly_one_part(planned: list[dict]) -> None:
+    """A job whose conditions match no step succeeds having run nothing."""
+    parts = [
+        s
+        for s in JOBS["part"]["steps"]
+        if s.get("name") in ("The service's part", "The repo's part", "Console and docs")
+    ]
+    assert len(parts) == 3
+    for entry in planned:
+        ran = [s["name"] for s in parts if runs(s["if"], entry)]
+        assert len(ran) == 1, (entry, ran)
+    assert step(JOBS["part"], "Console and docs")["run"] == "make console-verify docs-verify"
+
+
+def test_no_failure_in_the_full_run_is_forgiven() -> None:
+    for name, job in JOBS.items():
+        assert "continue-on-error" not in job, name
+        for each in job["steps"]:
+            assert "continue-on-error" not in each, (name, each.get("name"))
 
 
 @pytest.mark.parametrize(

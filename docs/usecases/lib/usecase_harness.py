@@ -33,6 +33,9 @@ from deployed_guard import MODEL_ROUTE, STAGING_HOST_VAR, host_refusal, script_r
 from ops_service_kit.opa_server import opa_server
 from ops_signin.fake_idp import self_signed
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+from own_upload import own_upload_url  # noqa: E402
+
 
 def _exit_on(signum: int, _frame: object) -> None:
     raise SystemExit(128 + signum)
@@ -652,7 +655,7 @@ def put_in_files(
         run = getattr(f, "run", None)
         if run is not None:
             run.track(f, f"/v1/files/{ticket['fileId']}")
-        put = f.put(ticket["uploadUrl"], headers={"Content-Type": mime, **(ticket.get("headers") or {})}, content=body)
+        put = f.put(own_upload_url(ticket["uploadUrl"]), headers={"Content-Type": mime, **(ticket.get("headers") or {})}, content=body)
         if put.status_code >= 300:
             raise SystemExit(f"FAIL put {name} in Files: {put.status_code} {put.text[:300]}")
         return str(data(f.post(f"/v1/files/uploads/{ticket['fileId']}/complete"))["file"]["id"])

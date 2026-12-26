@@ -55,7 +55,9 @@ _IN_ONE_TRIP = "ops_in_one_trip"
 def in_one_trip[S: sa.Executable](statement: S) -> S:
     """`statement`, run with a list of parameters, sent to the database once for the whole list. It stays one execution
     per parameter set, in the list's order, so it takes its row locks in that order. SQL Server's driver otherwise
-    makes a round trip for each set; PostgreSQL's already sends them together."""
+    makes a round trip for each set; PostgreSQL's already sends them together.
+
+    Short keys only: a batch with long text, NULLs, dates and JSON fails on SQL Server with HY104."""
     return statement.execution_options(**{_IN_ONE_TRIP: True})
 
 

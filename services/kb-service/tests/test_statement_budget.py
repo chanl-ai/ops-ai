@@ -20,7 +20,7 @@ from ops_kb.agents import StaticAgents, Usage
 from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
 from ops_kb.store import KnowledgeStore
-from ops_kb.store.knowledge import engine_for, kb_changes, kb_items, kb_runs
+from ops_kb.store.knowledge import engine_for, kb_changes, kb_chunks, kb_items, kb_runs
 from ops_service_kit.request_timing import current
 from ops_service_kit.settings import Settings
 from ops_service_kit.testing import Seeded, SeedTeam, StatementBudget, budget_check
@@ -117,11 +117,16 @@ def seed_team(database_url: str, app: FastAPI) -> SeedTeam:
         first = sources[0]["id"]
         runs = await insert_rows(store.engine, tenant, "team_ops", kb_runs, *(run_row(first) for _ in range(n)))
         # A digest, as every indexed document has one: its page asks which copy of the text answers.
+        # One text two by two, with a live piece each, so the read for copies returns rows on both databases.
         made = [
-            item_row(first, f"Policy {i}", "failed" if i == 0 else "indexed") | {"content_digest": f"text-{i}"}
+            item_row(first, f"Policy {i}", "failed" if i == 0 else "indexed")
+            | {"content_digest": f"text-{i // 2}", "chunk_count": 1}
             for i in range(n)
         ]
         items = await insert_rows(store.engine, tenant, "team_ops", kb_items, *made)
+        piece = {"version": 1, "position": 0, "title": "Policy", "section": "", "tokens": 1, "text": "Claims."}
+        pieces = [piece | {"id": f"chk_{uuid4().hex[:12]}", "item_id": item_id} for item_id in items]
+        await insert_rows(store.engine, tenant, "team_ops", kb_chunks, *pieces)
         changes = [_change(first, items[0], i) for i in range(n)]
         changed = await insert_rows(store.engine, tenant, "team_ops", kb_changes, *changes)
         await store.engine.dispose()

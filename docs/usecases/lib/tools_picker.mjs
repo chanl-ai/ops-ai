@@ -65,12 +65,16 @@ export async function removeStaleTools(page) {
   const rows = page.getByTestId('agent-tools-rows');
   await rows.waitFor({ timeout: 60_000 });
   for (let n = 0; n < 12; n++) {
-    const remove = rows.getByRole('button', { name: /Remove/ }).first();
-    if (!(await remove.waitFor({ timeout: n === 0 ? 8_000 : 2_000 }).then(() => true, () => false))) return;
+    const first = rows.getByRole('button', { name: /^Remove / }).first();
+    if (!(await first.waitFor({ timeout: n === 0 ? 8_000 : 2_000 }).then(() => true, () => false))) return;
+    // The row is named by its tool ("Remove <id>"), so the removal is followed by that name and not by its place.
+    const name = await first.getAttribute('aria-label');
     // Each removal saves the draft; the next one is sent from the version that save made, so it waits for the answer.
     const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/spec'), { timeout: 30_000 });
-    await remove.click();
+    await first.click();
     await saved;
-    await page.waitForTimeout(1_000);
+    // The row goes only when the page has read the agent again. A second press on a row still drawn changes nothing
+    // and sends no save (apps/console/src/lib/agent-tools.ts, `toolChange`), so the next removal waits for it to go.
+    await rows.getByRole('button', { name, exact: true }).waitFor({ state: 'detached', timeout: 30_000 });
   }
 }

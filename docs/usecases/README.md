@@ -146,7 +146,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-061 | console | Tool results draw as widgets by shape through chat | ui | passing |
 | uc-072 | console | A banker decides a drafted write inside the chat | ui | passing |
 | uc-075 | console | A department's PDFs become a cited answer through the console on kb-service | ui | passing |
-| uc-078 | console | The advisor's helper answers about a customer and compares products | api, ui | api passing |
+| uc-078 | console | The advisor's helper answers about a customer and compares products | api, ui | passing |
 | uc-079 | console | The branch policy agent answers from the manual or says it does not know | api, ui | passing |
 | uc-084 | agents-service | An agent finds a workflow with search_tools and runs it; its agent step answers by schema | api, ui | passing |
 | uc-081 | agents-service | Basic workflow nodes run through the queue, and a worker killed after the tool step leaves the tool called once | api, ui | passing |
@@ -477,3 +477,5 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | draft |
 | uc-1011 | kb-service | Add Word forms and macro-enabled Office files | sdk | current |
 | uc-1012 | agents-service | Fair run turns | api | draft |
+| uc-1014 | agents-service | Chat gives the conversation the screen, on a laptop and on a phone | ui | draft |
+| uc-agents-8 | agents-service | An agent names its owner, sponsor and data class, and a team can require an owner to publish | api, ui | draft |

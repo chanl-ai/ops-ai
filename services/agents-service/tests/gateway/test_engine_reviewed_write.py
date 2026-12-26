@@ -32,7 +32,7 @@ from ops_engine.store import RunStore
 from ops_engine.worker import Worker, WorkerHost
 from ops_identity import ActingForTokens, ServiceClient, dev_service_signer
 from ops_service_kit.settings import Settings
-from tests.conftest import FakeGraphModels, fixture_knowledge, scripted_model, signed_in, with_sign_in
+from tests.conftest import FakeGraphModels, emptied, fixture_knowledge, scripted_model, signed_in, with_sign_in
 
 from .conftest import REVIEW_KEY, SEED, Gateway
 
@@ -90,6 +90,8 @@ def definition(wid: str, *, reviewed: bool) -> dict[str, Any]:
 
 @pytest.fixture
 async def stack(engine: AsyncEngine, gateway: Gateway) -> AsyncIterator[tuple[httpx.AsyncClient, Worker]]:
+    # `finish` stops after 50 rows and the oldest go first, so runs other tests left queued would use them up.
+    await emptied(engine)
     settings = Settings(database_url=str(engine.url), seed_dir=SEED, review_key=SecretStr(REVIEW_KEY))
     app: FastAPI = create_app(
         settings,
@@ -153,7 +155,7 @@ async def start(client: httpx.AsyncClient, d: dict[str, Any], text: str) -> str:
 
 
 async def finish(worker: Worker, client: httpx.AsyncClient, run_id: str) -> dict[str, Any]:
-    """Works the queue until this run stops; other tests' leftovers on the shared database are worked too."""
+    """Works the queue until it is empty; `stack` started it empty."""
     for _ in range(50):
         if not await worker.work_once():
             break
