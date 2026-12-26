@@ -97,14 +97,19 @@ export async function test(
       }
     : (run: (env: NodeJS.ProcessEnv) => Promise<Outcome>) => run(env);
   // A run stopped with Ctrl-C, a kill or a closed terminal still drops the database it made; the sweep catches a run killed harder.
+  let stopping: Promise<number> | undefined;
   const stop = (signal: NodeJS.Signals) => {
-    // A kept run's script got the signal too (run.ts): it stops its stack, and the database is dropped after it.
-    if (env[KEEP_VAR] === '1') return;
-    void (current ? deps.drop(root, env, current) : Promise.resolve(true)).finally(() => process.exit({ SIGHUP: 129, SIGINT: 130 }[signal as string] ?? 143));
+    const code = { SIGHUP: 129, SIGINT: 130 }[signal as string] ?? 143;
+    // The drop is forced and starts at the stop, whatever still holds the database.
+    const dropped = current ? deps.drop(root, env, current) : Promise.resolve(true);
+    // A kept run's script got the signal too (run.ts) and stops its own stack; the runner ends when it has.
+    if (env[KEEP_VAR] === '1') stopping ??= dropped.then(() => code, () => code);
+    else void dropped.finally(() => process.exit(code));
   };
   for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) process.on(signal, stop);
   if (!deployed) console.log(`database ${ownedDb ? 'one per use case, each dropped after it' : env.OPS_USECASE_DB}; ports agents ${env.OPS_USECASE_AGENTS_PORT}, tools ${env.OPS_USECASE_TOOLS_PORT}, models ${env.OPS_USECASE_MODELS_PORT}, kb ${env.OPS_USECASE_KB_PORT}, files ${env.OPS_USECASE_FILES_PORT}, fake openai ${env.OPS_USECASE_FAKE_OPENAI_PORT}, platform ${env.OPS_USECASE_PLATFORM_PORT}, console ${env.OPS_USECASE_CONSOLE_PORT}`);
   const code = await runAll(root, targets, layerArg, databaseFor, base);
+  if (stopping) return await stopping;
   return code === EXIT.ok && dropFailed ? EXIT.failed : code;
 }
 

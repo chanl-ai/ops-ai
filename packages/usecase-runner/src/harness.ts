@@ -12,7 +12,7 @@ import { ensureConsoleBuild, materializeConsoleBuild, processAlive } from './con
 import { caseDir } from './evidence.ts';
 import { BASE_URL_VAR, pgUrl } from './isolation.ts';
 import { commandFor } from './run.ts';
-import { CHROME_URL_VAR, isHolding, keepFrom, keeping, portBusy } from './watch.ts';
+import { CHROME_URL_VAR, endingOnStop, isHolding, keepFrom, keeping, portBusy } from './watch.ts';
 export { requireStagingOrigin } from './deployed.ts';
 
 import { chromium as playwrightChromium, type Browser, type BrowserContext, type Page } from 'playwright';
@@ -302,7 +302,27 @@ export async function asRole(role: string, team?: string): Promise<Record<string
   return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(acting ? { 'X-Team-Id': acting } : {}) };
 }
 
+/** The person the script last signed in to the console as: a kept run's command line signs in as them. */
+let lastSignIn: { email: string; password: string } | undefined;
+
+/**
+ * The command line for a kept stack: `opsai` signed in as the script's person on this stack's own ports (the names
+ * sdk/python's command line reads), with the password read from a file only this user can read (never printed) and
+ * removed when the hold ends. Undefined when the script signed nobody in.
+ */
+function keptCommandLine(): { line: string; forget: () => void } | undefined {
+  if (!lastSignIn) return undefined;
+  mkdirSync(LOG_DIR, { recursive: true });
+  const file = join(LOG_DIR, `watch-sign-in-${CONSOLE_PORT}`);
+  writeFileSync(file, `${lastSignIn.password}\n`, { mode: 0o600 });
+  const ports = { PLATFORM: PLATFORM_PORT, AGENTS: AGENTS_PORT, TOOLS: TOOLS_PORT, KB: KB_PORT, FILES: FILES_PORT, DOCUMENTS: DOCUMENTS_PORT, MODELS: MODELS_PORT };
+  const named = Object.entries(ports).map(([name, port]) => `OPS_${name}_PORT=${port}`).join(' ');
+  const line = `command line: ${named} OPS_PLATFORM_DEMO_PASSWORD="$(cat ${file})" uv run opsai agents list --as ${lastSignIn.email}`;
+  return { line, forget: () => rmSync(file, { force: true }) };
+}
+
 export async function consoleSignIn(browser: import('playwright').Browser, consoleUrl: string, email: string, password: string, errors: string[]): Promise<import('playwright').Page> {
+  lastSignIn = { email, password };
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
   page.on('pageerror', (e) => errors.push(`${email}: ${e.message}`));
   await page.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -1017,13 +1037,19 @@ export function uiTarget(role: string, local: { email: string; password: string;
   };
 }
 
-export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>, given: StackOptions = {}): Promise<T> {
+export function withUiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>, given: StackOptions = {}): Promise<T> {
+  // A kept run that a person stopped ends here, once this stack is down (watch.ts).
+  return endingOnStop(() => uiStack(body, given));
+}
+
+async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>, given: StackOptions): Promise<T> {
   // On staging nothing is started: the console is the deployed one, and the script signs in as a role account (uiTarget).
   if (process.env[BASE_URL_VAR]) {
     pythonLib(['guard', process.argv[1] ?? '']);
     return body(process.env[BASE_URL_VAR].replace(/\/+$/, ''), { startWorker: async () => ({ stop: async () => undefined }) } as unknown as Stack);
   }
   const { options, signedInAs } = resolveStack(given);
+  let forgetSignIn: (() => void) | undefined;
   const stackStart = Date.now();
   const env = stackEnv(process.env);
   const consoleUrl = `http://localhost:${CONSOLE_PORT}`;
@@ -1427,7 +1453,11 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       unsignFetches = signBareFetches(signedInAs);
     }
     const kept = keepFrom(process.env);
-    const links = [`app: ${consoleUrl}`, ...(process.env[CHROME_URL_VAR] ? [`Chrome: ${process.env[CHROME_URL_VAR]}`] : [])];
+    const links = () => {
+      const cli = keptCommandLine();
+      forgetSignIn = cli?.forget;
+      return [`app: ${consoleUrl}`, ...(process.env[CHROME_URL_VAR] ? [`Chrome: ${process.env[CHROME_URL_VAR]}`] : []), ...(cli ? [cli.line] : [])];
+    };
     return await keeping(
       (defer) => {
         deferClose = kept.keep ? defer : undefined;
@@ -1436,6 +1466,7 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       { ...kept, signals: process, say: console.log, links },
     );
   } finally {
+    forgetSignIn?.();
     deferClose = undefined;
     signedInRole = null;
     unsignFetches?.();

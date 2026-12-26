@@ -89,7 +89,7 @@ export async function watchRefusal(env: NodeJS.ProcessEnv, deps: WatchDeps = WAT
   }
   if (held.length) {
     const offset = env.OPS_PORT_OFFSET && env.OPS_PORT_OFFSET !== '0' ? ` OPS_PORT_OFFSET=${env.OPS_PORT_OFFSET}` : '';
-    return ['refused: the ports a watched run listens on are in use, so nothing was started:', ...held, 'This command stops the stack that holds them (the run never stops it itself):', `  make down${offset}`].join('\n');
+    return ['refused: the ports a watched run listens on are in use, so nothing was started:', ...held, 'This command stops the stack that holds them and leaves its database running (the run never stops it itself):', `  make down KEEP_DB=1${offset}`].join('\n');
   }
   const chrome = env[CHROME_URL_VAR];
   if (!chrome) return `refused: ${CHROME_URL_VAR} is not set; make usecase-watch sets it`;
@@ -103,8 +103,56 @@ export async function watchRefusal(env: NodeJS.ProcessEnv, deps: WatchDeps = WAT
   return undefined;
 }
 
+function lockHolder(lock: string): number | undefined {
+  try {
+    const pid = Number(readFileSync(lock, 'utf8').trim());
+    if (!Number.isInteger(pid) || pid <= 0) return undefined;
+    process.kill(pid, 0);
+    return pid;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Makes the lock for `pid`, only when no file is there (`wx`), so of two runs starting at the same moment one fails.
+ * Returns the process id of the live run that holds it, or undefined when `pid` now does. A lock a dead run left is
+ * removed once and taken.
+ */
+export function takeLock(lock: string, pid: number): number | undefined {
+  mkdirSync(dirname(lock), { recursive: true });
+  for (let i = 0; i < 2; i++) {
+    try {
+      writeFileSync(lock, `${pid}\n`, { flag: 'wx' });
+      return undefined;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      const holder = lockHolder(lock);
+      if (holder !== undefined && holder !== pid) return holder;
+      if (holder === pid) return undefined;
+      rmSync(lock, { force: true });
+    }
+  }
+  return lockHolder(lock);
+}
+
+/** Removes the lock only while it names `pid`: a run never removes another run's. */
+export function releaseLock(lock: string, pid: number): void {
+  try {
+    if (Number(readFileSync(lock, 'utf8').trim()) === pid) rmSync(lock, { force: true });
+  } catch {
+    // no lock
+  }
+}
+
+/** A terminal that went away fails every later write (EIO, EPIPE); a kept run still has its clean-up to do. */
+export function outliveLostOutput(): void {
+  for (const stream of [process.stdout, process.stderr]) if (!stream.listenerCount('error')) stream.on('error', () => undefined);
+}
+
 /** The checks, then the run; the lock names this process while the run goes and is removed when it ends. */
 export async function watch(env: NodeJS.ProcessEnv, deps: WatchDeps, run: () => Promise<number>, say: (line: string) => void = console.error): Promise<number> {
+  outliveLostOutput();
   const refusal = await watchRefusal(env, deps);
   if (refusal) {
     say(refusal);
@@ -112,16 +160,15 @@ export async function watch(env: NodeJS.ProcessEnv, deps: WatchDeps, run: () => 
   }
   const lock = env[LOCK_VAR];
   const unlock = () => {
-    if (lock) rmSync(lock, { force: true });
+    if (lock) releaseLock(lock, process.pid);
   };
   if (lock) {
-    try {
-      mkdirSync(dirname(lock), { recursive: true });
-      writeFileSync(lock, `${process.pid}\n`);
-      process.once('exit', unlock);
-    } catch {
-      // a folder that cannot be written: the port check still refuses a second run once the first one listens
+    const holder = takeLock(lock, process.pid);
+    if (holder !== undefined) {
+      say([`refused: a watched run is going (pid ${holder}) on these ports. This command stops it:`, `  kill -INT ${holder}`].join('\n'));
+      return EXIT.usage;
     }
+    process.once('exit', unlock);
   }
   try {
     return await run();
@@ -136,12 +183,31 @@ export interface Keeping {
   /** Where the interrupt, a lost session and a stop arrive: the process. */
   signals: Pick<NodeJS.EventEmitter, 'on' | 'off'>;
   say: (line: string) => void;
-  /** What to print when the hold starts: the links a person opens. */
-  links?: string[];
+  /** What to print when the hold starts: the links a person opens and the command line for this stack. */
+  links?: () => string[];
 }
 
 let holding = false;
 let heldUntil = 0;
+let stoppedBy: NodeJS.Signals | undefined;
+const SIGNAL_EXIT: Record<string, number> = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
+
+/** The signal that ended a kept run's hold, when one did. */
+export function stopped(): NodeJS.Signals | undefined {
+  return stoppedBy;
+}
+
+/**
+ * Runs a stack with its own clean-up (`run` ends only when that is done), then exits when a stop ended its hold: a
+ * script with several stacks must not start the next one after a person stopped the run.
+ */
+export async function endingOnStop<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } finally {
+    if (stoppedBy) process.exit(SIGNAL_EXIT[stoppedBy] ?? 143);
+  }
+}
 /** A Ctrl-C reaches a kept script twice, from the terminal and passed on by the runner; the second is the same one. */
 const SAME_SIGNAL_MS = 1_000;
 /** Whether a kept run is waiting or has just been ended: the harness's own signal handling leaves that signal to it. */
@@ -182,9 +248,18 @@ export async function keeping<T>(body: (defer: (close: () => Promise<void>) => v
   } catch (error) {
     result = { error };
   }
+  // What a person reads; a terminal that is gone fails the write, and the clean-up below still has to run.
+  const say = (line: string) => {
+    try {
+      how.say(line);
+    } catch {
+      // nobody is reading
+    }
+  };
   if (how.keep) {
-    for (const line of how.links ?? []) how.say(line);
-    how.say(`kept: the stack, its database and the page stay for ${Math.round(how.limitMs / 60_000)} minutes at most; Ctrl-C ends it sooner`);
+    outliveLostOutput();
+    for (const line of how.links?.() ?? []) say(line);
+    say(`kept: the stack, its database and the page stay for ${Math.round(how.limitMs / 60_000)} minutes at most; Ctrl-C ends it sooner`);
     holding = true;
     const ended = await new Promise<string>((done) => {
       const timer = setTimeout(() => finish('the limit'), how.limitMs);
@@ -194,11 +269,18 @@ export async function keeping<T>(body: (defer: (close: () => Promise<void>) => v
         for (const [signal, handler] of handlers) how.signals.off(signal, handler);
         done(why);
       }
+      // The same stop arrives more than once (the terminal, the runner passing it on, the slot wrapper). These stay
+      // for the rest of the process: taking the last listener of a signal away gives it back its default action
+      // for a moment, and a second copy landing then ended the script in the middle of its clean-up.
+      for (const signal of END_SIGNALS) how.signals.on(signal, () => undefined);
       for (const [signal, handler] of handlers) how.signals.on(signal, handler);
     });
     holding = false;
-    if (ended !== 'the limit') heldUntil = Date.now();
-    how.say(`ended by ${ended}: closing the kept page and stopping its stack`);
+    if (ended !== 'the limit') {
+      heldUntil = Date.now();
+      stoppedBy = ended as NodeJS.Signals;
+    }
+    say(`ended by ${ended}: closing the kept page and stopping its stack`);
   }
   await release();
   if ('error' in result) throw result.error;

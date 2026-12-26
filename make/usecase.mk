@@ -38,10 +38,15 @@ usecase-test: ## Run use cases: make usecase-test UC=<id> LAYER=api|sdk|cli|ui (
 # port mapping a person already has carries it. Every stack port make/env.mk defines is handed to the runner under its
 # own name (OPS_AGENTS_PORT as OPS_USECASE_AGENTS_PORT); there is no list of ports here. The runner refuses while
 # anything holds one of them (packages/usecase-runner/src/watch.ts) and never stops a stack itself.
+# A stopped kept run closes its page, stops its stack (up to 10 s for a wrapper that ignores the stop) and drops its
+# database before the slot wrapper may kill it (scripts/at-most.py).
+USECASE_KEEP_GRACE_S ?= 30
 usecase-watch-ports = $(foreach v,$(filter-out OPS_USECASE_%,$(filter OPS_%_PORT,$(.VARIABLES))),$(patsubst OPS_%,OPS_USECASE_%,$(v))='$($(v))')
 usecase-watch: ## Watch one ui use case from another machine: its own stack on the standing stack's ports, in the Chrome already running at OPS_USECASE_CHROME_URL (default http://127.0.0.1:<3022 + offset>): make usecase-watch UC=<id> LAYER=ui [KEEP=1 holds stack, database and page until Ctrl-C, 30 minutes at most]
+	@$(call files_only_refuse,box-uc)
 	@$(usecase-watch-ports) OPS_USECASE_CHROME_URL="$${OPS_USECASE_CHROME_URL:-http://127.0.0.1:$(call port,3022)}" \
 	  OPS_USECASE_KEEP='$(filter 1,$(KEEP))' OPS_USECASE_WATCH_LOCK='$(OPS_RUN_DIR)/usecase-watch.pid' \
+	  $(if $(filter 1,$(KEEP)),OPS_SLOT_GRACE_S=$(USECASE_KEEP_GRACE_S)) \
 	  $(usecase-test-run) watch --uc '$(UC)' --layer "$${LAYER:-ui}"
 
 usecase-batch: ## Run a list of use cases in parallel, USECASE_SLOTS at a time: make usecase-batch UCS="uc-013:ui uc-607:api uc-590" (id or id:layer; one log each under .logs/usecases/batch/)

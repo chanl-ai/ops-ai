@@ -39,9 +39,12 @@ build pointed at them. Package rules: [../CLAUDE.md](../CLAUDE.md); repo-wide ru
   fresh stack listens on the standing stack's ports at this `OPS_PORT_OFFSET` (read from `make/env.mk`), in the
   Chrome at `OPS_USECASE_CHROME_URL` (default `http://127.0.0.1:<3022 + offset>`). It refuses before starting
   anything while those ports are held, a watched run is going or the Chrome does not answer, and prints the command
-  that frees them; it never stops a stack itself (`src/watch.ts`). `KEEP=1` holds the stack, its database and the
-  page after a pass or a failure, prints the app and Chrome links, and ends on Ctrl-C, a lost session or after 30
-  minutes, removing what any run removes. A use case's identity provider has no standing port and takes a free one.
+  that frees them (`make down KEEP_DB=1` for a stack); it never stops a stack itself (`src/watch.ts`). `KEEP=1`
+  holds the stack, its database and the page after a pass or a failure, and prints the app link, the Chrome link and
+  an `opsai` command line for that stack whose password is read from a file. It ends on Ctrl-C, a lost session or
+  after 30 minutes: the script cleans up and exits (a stopped run reads `script exited 130`), the database drop
+  starts at the stop, and the slot wrapper waits `USECASE_KEEP_GRACE_S` for it. A use case's identity provider has
+  no standing port and takes a free one.
 
 Called by `scripts/usecase.mjs` and every `docs/usecases/*/scripts/*.mjs` script.
 
