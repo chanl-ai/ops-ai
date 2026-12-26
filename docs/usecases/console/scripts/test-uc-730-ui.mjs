@@ -6,6 +6,7 @@
 import { PLATFORM_PORT, TOOLS_PORT, approveToolReview, check, chromium, finish, consoleSignIn, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
+const platform = `http://127.0.0.1:${PLATFORM_PORT}`;
 const TAG = Math.random().toString(36).slice(2, 6);
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
 const as = async (email, team) => ({ Authorization: `Bearer ${await tokenFor(email)}`, 'X-Team-Id': team, 'Content-Type': 'application/json' });
@@ -54,7 +55,9 @@ await withUiStack(async (consoleUrl, stack) => {
       check('2 Ask the person is chosen first', (await person.isChecked()) === true);
       check('2 no reviewer role is asked while the person answers', (await page.getByRole('combobox', { name: 'Reviewer role' }).count()) === 0);
       await page.getByRole('radio', { name: /Ask a reviewer/i }).click();
-      await page.getByRole('combobox', { name: 'Reviewer role' }).waitFor();
+      const role = page.getByRole('combobox', { name: 'Reviewer role' });
+      await role.first().waitFor().catch(() => {});
+      check('2 the reviewer role is asked once a reviewer answers', (await role.count()) === 1);
     });
 
     await step('3 Advanced holds Test accounts never ask, on until a team saves it off', async () => {
@@ -113,7 +116,9 @@ await withUiStack(async (consoleUrl, stack) => {
       check('4 the approval rows moved to Approvals', old === 0, old);
     });
 
-    // Runs before step 5: that step saves the switch on with a reviewer answering, which changes how the card is held.
+    // Steps 7 and 8 run on the team's defaults (nothing saved), so they come before step 5: it saves the switch on with a
+    // reviewer answering, which changes how the card is held.
+    let held = null;
     await step('7 A test run of a write on a live account shows the approval card; no refuses it, yes runs it', async () => {
       // A published Operations module with one write, on the fake bank, and no account of its own: a live account.
       const S = await as('s.adeyemi@harborpine.example', 'team_security');
@@ -142,6 +147,7 @@ await withUiStack(async (consoleUrl, stack) => {
         return (await answered).json();
       };
       const first = await run();
+      held = { id, body: runs[0] };
       check('7 the first run is held for the person, nothing sent', first.data?.denyReason === 'approval_token_missing', first.data);
       const card = panel.getByTestId('ask-first-card');
       await card.waitFor({ timeout: 15_000 }).catch(async (e) => {
@@ -161,6 +167,22 @@ await withUiStack(async (consoleUrl, stack) => {
       const answer = await yes;
       // The fake bank answers this route 401 (no key on a blank module); what matters is that the gateway sent the write.
       check('7 Allow sends the write to the app', answer.data?.decision === 'allow' && answer.data?.stubbed === false && answer.data?.reachedHost === stack.bank.host && answer.data?.request?.method === 'POST', answer.data);
+    });
+
+    await step('8 Under the defaults, a tester who may approve their own requests and one who decides nothing are both asked first', async () => {
+      if (!held?.body) throw new Error('step 7 made no test run to repeat');
+      // Lena is a chat user, who may not run tools; a custom role lets her, and nothing more.
+      const W = await as('w.kamau@harborpine.example', 'team_ops');
+      const permissions = ['view', 'run'].map((action) => ({ area: 'tools', action, scope: 'all' }));
+      const role = await json(await fetch(`${platform}/v1/roles`, { method: 'POST', headers: W, body: JSON.stringify({ name: `Tool tester ${TAG}`, description: 'Runs tools in tests', permissions }) }));
+      const gave = await fetch(`${platform}/v1/roles/${role.id}/holders`, { method: 'POST', headers: W, body: JSON.stringify({ kind: 'person', id: 'usr_chat' }) });
+      if (gave.status !== 201) throw new Error(`setup: the tester role was not given: ${gave.status} ${(await gave.text()).slice(0, 200)}`);
+      const unconfirmed = { ...held.body, confirmed: undefined };
+      for (const [who, email] of [['Priya, who holds Approvals · decide', 'p.shah@harborpine.example'], ['Lena, who decides nothing', 'l.brandt@harborpine.example']]) {
+        const r = await fetch(`${tools}/v1/tool-modules/${held.id}/test`, { method: 'POST', headers: await as(email, 'team_ops'), body: JSON.stringify(unconfirmed) });
+        const out = r.ok ? (await r.json()).data : { status: r.status, body: (await r.text()).slice(0, 300) };
+        check(`8 ${who}: the live-account test run waits for their yes, nothing sent`, out?.decision === 'deny' && out?.denyReason === 'approval_token_missing', out);
+      }
     });
 
     await step('5 A saved reviewer role survives a reload', async () => {
