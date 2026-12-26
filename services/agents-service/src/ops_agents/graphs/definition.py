@@ -421,7 +421,7 @@ def _account_ids(c: Mapping[str, JsonValue]) -> list[str]:
 def _failure(outcome: ToolOutcome, tool: str) -> Json:
     """What a failed call tells the case: the gateway's error (code, status, side, message) or a refusal's text.
     A file tool answers its sentence as `error` itself, with the code beside it; when a name matched several files
-    the case is told how many, never which."""
+    the case is told only that, in one fixed sentence."""
     out = outcome.output
     said: Any = error_of(out)
     if isinstance(said, str):
@@ -432,26 +432,25 @@ def _failure(outcome: ToolOutcome, tool: str) -> Json:
         "tool": tool,
         "status": err.get("status"),
         "code": err.get("code"),
-        "message": message + _withheld(out, tool),
+        "message": SEVERAL_FILES_MATCH if _files_withheld(out, tool) else message,
     }
 
 
-def _withheld(out: Any, tool: str) -> str:
-    """How many files a name matched, for a failure that asks to name one by its id; else nothing. The case is read
-    by people who may not open the team's files, so it names no file and no id: those go to the service's log. Only
-    a file listed with both a name and an id counts."""
+# What the case is told when a name matched several files: no count, no file name and no id.
+SEVERAL_FILES_MATCH = "Several files match this name. Ask for the file by its id."
+
+
+def _files_withheld(out: Any, tool: str) -> bool:
+    """Whether a failure lists the files a name matched. The case is read by people who may not open the team's
+    files, so it is told neither which files nor how many: their names and ids go to the service's log."""
     listed: Any = cast(Json, out).get("files") if isinstance(out, dict) else None
     entries: list[Any] = cast(list[Any], listed) if isinstance(listed, list) else []
+    if not entries:
+        return False
     whole = [cast(Json, f) for f in entries if isinstance(f, dict)]
     files = [{"fileId": str(f["fileId"]), "name": str(f["name"])} for f in whole if f.get("fileId") and f.get("name")]
-    if not files:
-        return ""
     log.info("tool_failure_files_withheld", tool=tool, files=files)
-    matched = "1 file matches and is" if len(files) == 1 else f"{len(files)} files match and are"
-    # The tool's search stopped at its limit (`more`), so the count is the least there can be.
-    if cast(Json, out).get("more") is True:
-        matched = f"At least {matched}"
-    return f" {matched} not named here, since people who may not open them can read this."
+    return True
 
 
 async def attachment_text(deps: GraphDeps, attachment: Mapping[str, JsonValue]) -> str:

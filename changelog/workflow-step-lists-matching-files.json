@@ -1,1 +1,1 @@
-{"date": "2026-12-25", "title": "A name matching several files says how many", "description": "When a workflow step names a file and several match, the message says how many, or at least how many, and asks for its id.", "tag": "fix"}
+{"date": "2026-12-25", "title": "A name matching several files asks for the file's id", "description": "When several files match the name a workflow step asks for, the message says so and asks for the file's id.", "tag": "fix"}

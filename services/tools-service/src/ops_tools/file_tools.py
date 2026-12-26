@@ -132,8 +132,9 @@ class FileTools:
             )
         try:
             matches = await self.files.find(tenant, team, ref, limit=MATCHES)
-            # The search read as many files as it may: more of that name may lie past them.
-            stopped = len(matches) >= MATCHES
+            # More files of that name may exist than are listed: the search read as many as it may, or a person is
+            # behind the call, whose reply must not differ by the files held back from them.
+            stopped = person is not None or len(matches) >= MATCHES
             if person is not None:
                 details = await self._details(tenant, team, matches)
                 matches = [f for f in details if f is not None and _may_read(person, f, team)]
@@ -157,7 +158,7 @@ class FileTools:
             "files": listed,
         }
         if stopped:
-            # So whoever counts the files listed says "at least": the list is the newest of that name, not all.
+            # The list is not every file of that name.
             several["more"] = True
         return ToolOutcome(False, several)
 
