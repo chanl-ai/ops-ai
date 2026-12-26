@@ -44,6 +44,26 @@ const STEP_MS = 1200;
 
 const OWNERS = ['Financial Crime Ops', 'Compliance', 'Fraud Strategy', 'Fraud Operations', 'Model Risk', 'Card Services', 'Lending Ops', 'Retail Product', 'Branch Network', 'Customer Care', 'James Richardson'];
 
+/** Each sync rule as the service applies it to a source several bases read: the strictest wins, with the bases that set it. */
+function rulesInForce(readers: Pick<KnowledgeBase, 'id' | 'name' | 'sync'>[]): SourceDetail['syncRules'] {
+  const rules = readers.length ? readers.map((k) => k.sync) : [defaultSync];
+  const inForce = <T>(value: T, has: (k: Pick<KnowledgeBase, 'sync'>) => boolean) => ({
+    value,
+    bases: readers.filter(has).map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
+    setInAnotherBase: false,
+  });
+  const changes = rules.some((r) => r.changes === 'review') ? 'review' : 'apply';
+  const removedAtSource = rules.some((r) => r.removedAtSource === 'keep') ? 'keep' : 'remove';
+  const staleAfterDays = Math.min(...rules.map((r) => r.staleAfterDays));
+  const notifyOnFailure = rules.some((r) => r.notifyOnFailure);
+  return {
+    changes: inForce(changes, (k) => k.sync.changes === changes),
+    removedAtSource: inForce(removedAtSource, (k) => k.sync.removedAtSource === removedAtSource),
+    staleAfterDays: inForce(staleAfterDays, (k) => k.sync.staleAfterDays === staleAfterDays),
+    notifyOnFailure: inForce(notifyOnFailure, (k) => k.sync.notifyOnFailure === notifyOnFailure),
+  };
+}
+
 /**
  * In-memory knowledge backend. Index refreshes and sync runs advance in the background on every request, so a
  * page that polls while a job runs sees it progress and finish.
@@ -603,6 +623,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
             itemCount: items.filter((i) => i.sourceId === sid).length,
             reindexNeeded: s.status !== 'draft' && settingsDigest({ ...s }) !== s.indexedSettingsDigest,
             requiredMetadata: Array.from(new Set(kbs.filter((k) => k.sources.some((l) => l.sourceId === sid)).flatMap((k) => k.metadataProfile.required))).filter((k) => !['owner', 'effective_date', 'version'].includes(k)),
+            syncRules: rulesInForce(kbs.filter((k) => k.sources.some((l) => l.sourceId === sid))),
             aiStepsWaiting: waitingSteps({ ...s }),
             approval: s.ingest.approval.status === 'pending' ? approvalView(sourceOr404(sid)) : undefined,
             governance: {
