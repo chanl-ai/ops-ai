@@ -1,8 +1,8 @@
 // uc-392 a tool signs in with a bearer token from its connection, ui layer: docs/usecases/tools-service/connections-bearer.md.
 // Priya, an Operations admin, presses Test on a bearer app page's Keys row: the live account's token works and never
-// shows; a token the bank does not know fails with its 401. Apps are set up through the API (connection_ui.mjs).
+// shows; after its token is replaced with one the bank does not know, Test fails with the bank's 401. Apps are set up through the API (connection_ui.mjs).
 import { check, chromium, consoleSignIn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
-import { CONNECTION_STACK, allowBank, connection, testTeamAccount } from '../../lib/connection_ui.mjs';
+import { CONNECTION_STACK, allowBank, connection, replaceKeys, testTeamAccount } from '../../lib/connection_ui.mjs';
 import { PASSWORD, PRIYA, as } from '../../lib/workflow_ui.mjs';
 
 const RUN = Math.random().toString(36).slice(2, 6);
@@ -14,7 +14,10 @@ await withUiStack(
     const P = await as(PRIYA);
     const at = { baseUrl: `https://${stack.bank.host}`, testPath: '/auth/bearer' };
     const right = await connection(P, `uc392 bearer ${RUN}`, 'bearer', { sandbox: bearer('test-bearer-token'), live: bearer('prod-bearer-token') }, at);
-    const wrong = await connection(P, `uc392 wrong ${RUN}`, 'bearer', { live: bearer('not-the-token') }, at);
+    // A key account offers Test now only once a test of it has passed (ops_tools/connections/records.py,
+    // account_state), so the second app works first and its token is replaced afterwards, as api step 2 replaces one.
+    const wrong = await connection(P, `uc392 wrong ${RUN}`, 'bearer', { live: bearer('prod-bearer-token') }, at);
+    await replaceKeys(P, wrong, bearer('not-the-token'), at);
 
     const browser = await chromium.launch();
     const errors = [];

@@ -33,7 +33,7 @@ there.
 | 2 | Replace the test token with one the bank does not know, call again | The call fails with the bank's 401 |
 | 3 | Read the Secrets list; rotate one of the connection's secrets there | Both parts are listed with the connection's id and no value; 409 `connection_secret` |
 | 4 | In the console as an Operations admin, open the app's page and press Test on Settings › Keys | Working, 200, with the team account; neither token on the page |
-| 5 | The same on an app whose live token the bank does not know | Failed, 401 |
+| 5 | The same on a working app whose live token was then replaced with one the bank does not know (a key account offers Test now only once a test of it has passed) | Failed, 401 |
 
 The ui layer sets its apps up through the API, as the api layer does, and tests each on its app page.
 

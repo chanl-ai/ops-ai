@@ -62,6 +62,16 @@ export async function connection(headers, name, kind, accounts, at) {
 }
 
 /**
+ * Saves new keys on an account that is already set up, as its api layer replaces a token: the account is read again
+ * first, because a test since its setup moved its revision. The account's last test result stays as it was.
+ */
+export async function replaceKeys(headers, account, body, at) {
+  const now = await send('GET', accountPath(account), headers);
+  if (now.status !== 200) throw new Error(`reading ${account.name}: ${now.status}`);
+  return keys(headers, now.data, body, at, `${account.name}'s new keys`);
+}
+
+/**
  * Opens the app's page and runs Test now from the Accounts tab's row menu: the team's default account, or with
  * `{ own: true }` the caller's own sign-in. Answers the test's status from the service's answer and what the page said
  * of it (the toast: whether it works, the HTTP status, the reason and whose sign-in it used).
