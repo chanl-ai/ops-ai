@@ -1,6 +1,6 @@
 # Pull request and merge queue checks that release, QA and builder sessions repeat all day (scripts/pr_status.py).
 # Read-only except `queue` and `relabel`. Each call checks once and never waits.
-.PHONY: pr-state pr-gate qa-preflight queue-why queue relabel same-patch prs-since stg-has
+.PHONY: pr-state pr-gate qa-preflight queue-why queue relabel same-patch prs-since stg-has stg-sha
 
 ##@ Pull requests
 
@@ -16,10 +16,10 @@ qa-preflight: ## Same as pr-gate (PR=)
 queue-why: ## Why a PR left the merge queue: removal reason, queue commit, each failed check run on it with its first error line (PR=)
 	@python3 $(ROOT)/scripts/pr_status.py queue-why "$$PR"
 
-queue: ## Label reviewed and enqueue one PR, once; refuses unless head is SHA, no hold label and ci-ok is green (PR= SHA=)
+queue: ## Label reviewed and enqueue one PR, once (a reviewed label older than the head is lifted and given again when a verdict names SHA); refuses unless head is SHA, no hold label, ci-ok is green and the head has a review PASS (PR= SHA=)
 	@python3 $(ROOT)/scripts/pr_status.py queue "$$PR" "$$SHA"
 
-relabel: ## Remove a stale reviewed label when the head moved after it was set; prints the head (PR=)
+relabel: ## Remove a reviewed label the head moved past, unless only develop was merged in; prints the head (PR=)
 	@python3 $(ROOT)/scripts/pr_status.py relabel "$$PR"
 
 same-patch: ## Print same or different for two commits by git patch-id --stable (A= B=)
@@ -30,3 +30,6 @@ prs-since: ## One line per PR updated since TIME (UTC): merged or open, labels, 
 
 stg-has: ## Whether staging's deployed image sha includes a merged PR's merge commit (PR=); reads STG_APP via fly image show
 	@python3 $(ROOT)/scripts/pr_status.py stg-has "$$PR"
+
+stg-sha: ## The commit staging runs, on one line with no PR number (the tag of the image fly reports for STG_APP)
+	@python3 $(ROOT)/scripts/pr_status.py stg-sha

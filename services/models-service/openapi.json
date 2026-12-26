@@ -1086,6 +1086,20 @@
         "additionalProperties": true,
         "description": "OpenAI's chat completion request. Fields this service does not read (temperature, tool_choice and the rest) are\nkept and forwarded to the provider.",
         "properties": {
+          "extra_body": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Body"
+          },
           "messages": {
             "items": {
               "additionalProperties": true,
@@ -5639,6 +5653,24 @@
             }
           },
           {
+            "description": "Seconds the caller will still wait for the answer. A provider that cannot be connected to is answered `provider_unreachable` inside it, and no retry or connect wait runs past it; a request the provider already has is not cut off by it. Only shortens a call: a value above the service's own deadline, zero, negative or not a number is ignored.",
+            "in": "header",
+            "name": "x-call-deadline-s",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Seconds the caller will still wait for the answer. A provider that cannot be connected to is answered `provider_unreachable` inside it, and no retry or connect wait runs past it; a request the provider already has is not cut off by it. Only shortens a call: a value above the service's own deadline, zero, negative or not a number is ignored.",
+              "title": "X-Call-Deadline-S"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -5765,7 +5797,7 @@
                 }
               }
             },
-            "description": "The provider could not be reached (`provider_unreachable`), refused the account's key (`provider_auth_failed`), refused the request as sent (`provider_bad_request`) or failed (`provider_error`)"
+            "description": "The provider could not be reached (`provider_unreachable`), refused the account's key (`provider_auth_failed`), does not have the model (`model_not_found`), refused the request as sent (`provider_bad_request`) or failed (`provider_error`)"
           },
           "503": {
             "content": {
@@ -5888,6 +5920,24 @@
                 }
               ],
               "title": "X-Budget-Id"
+            }
+          },
+          {
+            "description": "Seconds the caller will still wait for the answer. A provider that cannot be connected to is answered `provider_unreachable` inside it, and no retry or connect wait runs past it; a request the provider already has is not cut off by it. Only shortens a call: a value above the service's own deadline, zero, negative or not a number is ignored.",
+            "in": "header",
+            "name": "x-call-deadline-s",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Seconds the caller will still wait for the answer. A provider that cannot be connected to is answered `provider_unreachable` inside it, and no retry or connect wait runs past it; a request the provider already has is not cut off by it. Only shortens a call: a value above the service's own deadline, zero, negative or not a number is ignored.",
+              "title": "X-Call-Deadline-S"
             }
           },
           {
@@ -6016,7 +6066,7 @@
                 }
               }
             },
-            "description": "The provider could not be reached (`provider_unreachable`), refused the account's key (`provider_auth_failed`), refused the request as sent (`provider_bad_request`) or failed (`provider_error`)"
+            "description": "The provider could not be reached (`provider_unreachable`), refused the account's key (`provider_auth_failed`), does not have the model (`model_not_found`), refused the request as sent (`provider_bad_request`) or failed (`provider_error`)"
           },
           "503": {
             "content": {

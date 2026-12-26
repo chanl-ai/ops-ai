@@ -32,6 +32,10 @@ class CheckAsked(TypedDict, closed=True):
     status: Literal["asked"]
 
 
+class CheckIn(TypedDict, closed=True):
+    by: NotRequired[str | None]
+
+
 class CredentialInput(TypedDict, closed=True):
     kind: Literal["aws_access_key", "azure_service_principal"]
     values: dict[str, str]
@@ -99,7 +103,7 @@ class FailedFile(TypedDict, closed=True):
 class FileData(TypedDict, closed=True):
     extractionId: str
     fieldsToCheck: int
-    path: Literal["template", "model"]
+    path: Literal["template", "model", "form"]
     readAt: str
     templateId: str | None
     typeId: str | None
@@ -110,7 +114,7 @@ class FileData(TypedDict, closed=True):
 class FileDataIn(TypedDict, closed=True):
     extractionId: str
     fieldsToCheck: int
-    path: Literal["template", "model"]
+    path: Literal["template", "model", "form"]
     readAt: str
     templateId: NotRequired[str | None]
     typeId: NotRequired[str | None]
@@ -155,6 +159,7 @@ class FileSource(TypedDict, closed=True):
     changedAt: str | None
     path: str | None
     removedAt: str | None
+    wasPath: NotRequired[str | None]
     watchId: str | None
     watchName: str | None
 
@@ -469,6 +474,12 @@ class UploadTicket(TypedDict, closed=True):
     uploadUrl: str
 
 
+class UsedBy(TypedDict, closed=True):
+    live: bool
+    name: str
+    workflowId: str
+
+
 class WatchChange(TypedDict, closed=True):
     name: NotRequired[str | None]
     names: NotRequired[dict[str, dict[str, str]] | None]
@@ -480,6 +491,8 @@ class WatchEventView(TypedDict, closed=True):
     code: NotRequired[str | None]
     fileId: str | None
     kind: str
+    linkedFileId: NotRequired[str | None]
+    linkedPath: NotRequired[str | None]
     number: int
     path: str | None
     reason: str | None
@@ -512,10 +525,12 @@ class WatchView(TypedDict, closed=True):
     inUse: bool
     lastCheck: LastCheck | None
     lastCheckAt: str | None
+    lastEvent: int
     name: str
     plugin: str
     source: str
     updatedAt: str
+    usedBy: list[UsedBy]
     values: dict[str, JsonValue]
 
 

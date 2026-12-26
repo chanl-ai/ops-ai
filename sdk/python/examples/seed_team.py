@@ -129,7 +129,7 @@ def main() -> int:
     reviewer_email = f"sdk.reviewer.{stamp}@example.test"
     invited = lead.raw.platform.members_invite({"emails": [reviewer_email], "role": "approver"})
     token = invited["invites"][0]["token"]
-    with OpsAI(**conn) as anonymous:
+    with OpsAI.anonymous(**conn) as anonymous:
         anonymous.raw.platform.invites_accept(token, {"name": "SDK Reviewer", "password": a.password})
     reviewer = OpsAI.sign_in(reviewer_email, a.password, team=team["id"], **conn)
     say("second person", f"{reviewer_email}, approver")

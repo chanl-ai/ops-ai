@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { settingDefaultLabel } from '@/lib/setting-default-label';
 
 type Params = Record<string, unknown>;
 
@@ -236,7 +237,7 @@ function EnumSelect({ id, schema, value, onChange, testId, disabled }: { id: str
   // A saved value the choices do not list (a path) stays shown as itself.
   const listed = schemaChoices(schema);
   const options = typeof value === 'string' && value && !listed.some((o) => o.value === value) ? [...listed, { value, label: value }] : listed;
-  const fallback = schema.default !== undefined ? `Default (${String(schema.default)})` : 'Not set';
+  const fallback = schema.default !== undefined ? `Default (${settingDefaultLabel(schema.default, listed.map((o) => ({ value: o.value, title: o.label })))})` : 'Not set';
   return (
     <Select value={typeof value === 'string' ? value : NONE} onValueChange={(v) => onChange(v === NONE ? undefined : v)} disabled={disabled}>
       <SelectTrigger id={id} className="w-full" data-field={id} data-testid={testId}>

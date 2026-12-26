@@ -68,6 +68,25 @@ your question.
 Before the assistant changes anything in an app, it reads the change back to you, and it makes the change only after you
 choose **Save**. Until you do, nothing in the app has changed.
 
+### Retry a failed reply
+
+If a reply stops because of a temporary problem, such as a busy model or an app that could not be reached, the failed
+reply shows a **Retry** button. When you press it, the reply runs again from the step that failed. Answers the model
+already gave are reused, and a change already made in an app is not made a second time, so you are not charged again
+for those calls. The conversation shows your question once, and the new reply replaces the failed one.
+
+**Retry** appears only on the latest reply. It does not appear when the same failure would happen again, for example
+when a key was refused. A reply that came after you approved a change, or after you agreed to go on past a spent budget,
+cannot be resumed from the failed step. For those, **Retry** asks your question again from the start, and every model
+call is made and charged again. If you press **Retry** and a newer message has been sent in the meantime, it is refused
+with a message saying why, and the failed reply stays as it was.
+
+One more case is charged again. If the agent read the same thing from an app twice within five minutes, on your own
+sign-in and in the same process, the model call after that second read is made and charged again.
+
+You retry a reply in the console. The command line has no chat retry, and the SDKs reach it only through their raw
+operation `threads_messages_retry`, which is `POST /v1/threads/{thread_id}/messages/{message_id}/retry`.
+
 ### Follow-up questions
 
 - For 5 minutes, a chat reuses what it has already read from an app with your own sign-in, so follow-up questions are
@@ -84,6 +103,31 @@ characters for that turn. This works for scanned pages, partly scanned pages, im
 including the typed values in a form's fields. Scans are read by OCR, so a long scan can take a moment before the
 assistant answers. If a file is longer than the limit, or could not be read, the reply tells you so in plain words.
 
+You can attach a file you uploaded or one a teammate shared in the team's files. You cannot attach a file that
+belongs to a knowledge base unless your role holds **knowledge.view**, the permission a knowledge search needs. The
+chat refuses a knowledge file you name on a new message. If one was attached earlier in the thread, the agent is told it
+could not read it. A Chat user can always open the files they attached themselves
+([Who opens a file](teams-and-access.md#who-opens-a-file)).
+
+### Choose the knowledge a chat searches
+
+If your role holds **knowledge.view**, the chat's header shows an **Add knowledge** button (**Knowledge** once a
+knowledge base is chosen). It opens the bases the agent was given, and the bases you tick are the ones the next answer
+searches.
+
+If your role does not hold **knowledge.view**, such as a Chat user, the button is not there. The chat searches the
+bases its agent holds, and you cannot choose among them or see which ones they are. Their ids and names are left out of
+the chat, its settings, its filters, its run details and its events, although the agent still searches them.
+
+A request that names a knowledge base is refused with the message that your role cannot view knowledge bases, so a
+person without the permission cannot steer which bases the chat searches. A request that names none is allowed. A chat
+opened from an [embedded widget](../console/embedding-the-chat.md) with a public key is not checked this way, because
+the widget's own key decides what it may use.
+
+### Roles that cannot chat
+
+A person whose role cannot chat can still read their earlier conversations, but a new message from them is refused.
+
 ### No matching source
 
 If no knowledge passage matched your question, the reply still keeps its lists and paragraphs, and a note appears under
@@ -92,8 +136,13 @@ to you or a plan.
 
 The assistant states facts about your organisation (policies, processes, timelines, fees, products, teams, customers)
 only when your knowledge or a tool result in the chat supports them. When neither does, it tells you it does not have
-that information and suggests what it can do instead. If a reply that draws on knowledge is missing its source numbers,
-a check adds them. That check does not replace a correct answer with "nothing found".
+that information and suggests what it can do instead.
+
+If a reply that draws on knowledge is missing its source numbers, the chat adds them, and it never replaces a correct
+answer with "nothing found". A reply that answers and also names a gap keeps its source numbers. A reply that says the
+knowledge does not hold the answer shows no source numbers, whatever the base's settings. If
+the base has its own no-answer message, the chat says that message in full. Any other reply that says the knowledge
+cannot answer is shortened to what is missing.
 
 ### Choose apps and accounts
 
@@ -105,7 +154,7 @@ a check adds them. That check does not replace a correct answer with "nothing fo
   The one you pick becomes the default for any call that does not name an account.
 - If your team has turned an app off, you see a card with **Ask an admin**.
 
-You manage your sign-ins on **Apps › Mine** ([Apps](apps.md#your-own-sign-ins)).
+You manage your sign-ins on **My connections** ([Apps](apps.md#your-own-sign-ins)).
 
 ## Expected result
 

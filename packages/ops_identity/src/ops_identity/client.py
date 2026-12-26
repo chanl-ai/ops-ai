@@ -163,16 +163,17 @@ class ServiceClient:
 
     async def post_bytes(
         self, path: str, content: bytes, *, params: Mapping[str, str] | None = None, signed: bool = True
-    ) -> tuple[int, bytes]:
-        """Bytes to a callee that answers bytes, not the envelope (the converter worker): its status and body. Never
-        tried again, as a write. ServiceUnreachable when it does not answer. `signed=False` sends no token, for a
-        worker that holds no keys and so has nothing to check one with."""
+    ) -> tuple[int, bytes, str | None]:
+        """Bytes to a callee that answers bytes, not the envelope (the converter worker): its status, body and
+        Retry-After header (None when absent), since a busy worker names its wait there. Never tried again, as a
+        write. ServiceUnreachable when it does not answer. `signed=False` sends no token, for a worker that holds no
+        keys and so has nothing to check one with."""
         headers = self.headers() if signed else {}
         try:
             r = await self.http.post(path, params=dict(params or {}), content=content, headers=headers)
         except httpx.TransportError as e:
             raise ServiceUnreachable(f"{self.audience} did not answer: {type(e).__name__}") from e
-        return r.status_code, r.content
+        return r.status_code, r.content, r.headers.get("Retry-After")
 
     async def get(self, path: str, **kw: Any) -> Any:
         return await self.request("GET", path, **kw)
@@ -205,6 +206,18 @@ class ServiceClient:
             if not following or not page.get(items_field, True):
                 return
             cursor = str(following)
+
+
+async def own_request_answer(platform: ServiceClient, *, tenant: str, team: str, email: str) -> Json | None:
+    """platform-service's access check (POST /v1/access/check, the caller's `access:view` token for `tenant` and the
+    deciding `team`) for the person with `email` deciding a request they asked for, read now rather than from a token
+    minted earlier. The answer as sent (`allowed`, `refusedBy`), so each caller reads it its own way; None when the
+    check could not be made, which every caller treats as not their own to decide."""
+    body = {"email": email, "area": "reviews", "action": "decide", "requestedBy": email}
+    try:
+        return json_object(await platform.post("/v1/access/check", body, tenant=tenant, team=team))
+    except (ServiceCallError, ServiceUnreachable):
+        return None
 
 
 def _data(audience: str, r: httpx.Response) -> Any:

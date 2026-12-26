@@ -61,7 +61,7 @@ async def asking(
             app.router.lifespan_context(app),
             httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tools", event_hooks=hooks) as c,
         ):
-            yield Api(c, tenant)
+            yield Api(c, tenant, engine)
 
 
 async def _op(api: Api, name: str) -> dict[str, Any]:
@@ -80,8 +80,10 @@ def _changes(detail: dict[str, Any], name: str) -> list[dict[str, Any]]:
     return [c for c in detail["pendingChanges"] if c["operation"] == name and c["kind"] == "settings"]
 
 
-async def _grantable(api: Api) -> dict[str, dict[str, Any]]:
-    r = await api.client.get("/v1/grantable-operations", headers=service_headers(api.tenant))
+async def _grantable(api: Api, engine: AsyncEngine) -> dict[str, dict[str, Any]]:
+    core = await ModuleStore(engine).get(api.tenant, MOD.lstrip("/"))
+    assert core
+    r = await api.client.get("/v1/grantable-operations", headers=service_headers(api.tenant, team=core["team_id"]))
     assert r.status_code == 200, r.text
     return {str(o["name"]): o for o in r.json()["data"]}
 
@@ -92,26 +94,34 @@ async def _publish_and_decide(api: Api) -> httpx.Response:
     return await api.decide(MOD)
 
 
-async def test_a_loosening_is_staged_major_and_a_stricter_answer_minor(asking: Api) -> None:
-    await _set(asking, "update_address", {"approvalMode": None})  # the seed gives a declared wait "reviewer"
+async def _published_as(api: Api, name: str, body: dict[str, Any]) -> None:
+    """Leaves the tool published with `body` applied: a loosening goes through Security, so it is decided here."""
+    await _set(api, name, body)
+    await _publish_and_decide(api)
+
+
+async def test_a_loosening_is_staged_major_and_a_stricter_answer_applies_at_once(asking: Api) -> None:
+    loose = await _set(asking, "update_address", {"approvalMode": None})  # the seed gives a declared wait "reviewer"
+    assert [c["major"] for c in _changes(loose, "update_address")] == [True], loose["pendingChanges"]
+    await _publish_and_decide(asking)
     strict = await _set(asking, "update_address", {"approvalMode": "reviewer"})
-    assert [c["major"] for c in _changes(strict, "update_address")] == [False], strict["pendingChanges"]
+    assert strict["pendingChanges"] == [], "a stricter answer is nothing for Security to review"
+    assert (await _op(asking, "update_address"))["approvalMode"] == "reviewer"
     quiet = await _set(asking, "update_address", {"approvalMode": "none"})
-    assert [c["major"] for c in _changes(quiet, "update_address")][-1] is True, quiet["pendingChanges"]
-    person = await _set(asking, "update_address", {"approvalMode": "person"})
-    assert [c["major"] for c in _changes(person, "update_address")][-1] is True, person["pendingChanges"]
-    assert (await _op(asking, "update_address"))["approvalMode"] == "person"
+    assert [c["major"] for c in _changes(quiet, "update_address")] == [True], quiet["pendingChanges"]
 
 
-async def test_a_loosened_tool_waits_for_security_before_calls_see_it(asking: Api) -> None:
+async def test_a_loosened_tool_waits_for_security_before_calls_see_it(asking: Api, engine: AsyncEngine) -> None:
     await _set(asking, "update_address", {"approvalMode": "none"})
     # Staged only: calls still see the published tool, which follows the team and waits.
-    assert (await _grantable(asking))["update_address"]["answer"] == "reviewer"
+    assert (await _grantable(asking, engine))["update_address"]["answer"] == "reviewer"
     published = await asking.call("POST", f"{MOD}/versions", json={"note": "Run at once"})
     assert published.json()["data"]["versions"][0]["status"] == "in_review", published.text[:300]
-    assert (await _grantable(asking))["update_address"]["answer"] == "reviewer", "not live before Security decides"
+    assert (await _grantable(asking, engine))["update_address"]["answer"] == "reviewer", (
+        "not live before Security decides"
+    )
     assert (await asking.decide(MOD)).status_code == 200
-    mine = (await _grantable(asking))["update_address"]
+    mine = (await _grantable(asking, engine))["update_address"]
     assert (mine["answer"], mine["source"], mine["requiresApproval"]) == ("none", "tool", False), mine
 
 
@@ -119,7 +129,7 @@ async def test_the_gateway_follows_the_tools_mode_over_a_team_that_asks(asking: 
 
     async def call(tool: str, args: dict[str, Any], key: str) -> httpx.Response:
         body = {"tool": tool, "input": args, "key": key, "runContext": {"act": "test"}}
-        return await asking.client.post("/v1/calls", json=body, headers=service_headers(asking.tenant))
+        return await asking.client.post("/v1/calls", json=body, headers=await asking.run_headers(tool))
 
     waits = await call("update_address", ADDRESS, "m0")
     assert waits.status_code == 403 and "needs an approval token" in waits.text, "the team asks a reviewer"
@@ -144,7 +154,11 @@ async def test_an_admin_loosens_a_tool_whose_default_asks_first_and_the_write_ru
     body = {"tool": "update_address", "input": ADDRESS, "runContext": {"act": "test"}}
 
     async def call(key: str) -> httpx.Response:
-        return await asking.client.post("/v1/calls", json={**body, "key": key}, headers=service_headers(asking.tenant))
+        return await asking.client.post(
+            "/v1/calls",
+            json={**body, "key": key},
+            headers=await asking.run_headers("update_address"),
+        )
 
     waits = await call("p0")
     assert waits.status_code == 403 and "needs an approval token" in waits.text, waits.text
@@ -154,14 +168,16 @@ async def test_an_admin_loosens_a_tool_whose_default_asks_first_and_the_write_ru
     assert (await _op(asking, "update_address"))["approvalMode"] == "reviewer", "the row is not edited"
 
 
-async def test_the_older_requires_approval_flag_is_stored_as_the_answer_the_log_describes(asking: Api) -> None:
-    """A caller that still sends requiresApproval must not get a "waits" log line the resolver never honours."""
-    await _set(asking, "update_address", {"approvalMode": None})
+async def test_the_older_requires_approval_flag_is_stored_as_the_answer_it_means(asking: Api) -> None:
+    """A caller that still sends requiresApproval gets the answer the resolver honours: true asks a reviewer at once,
+    false hands the answer back to the app, which Security reviews."""
+    await _published_as(asking, "update_address", {"approvalMode": None})
     saved = await _set(asking, "update_address", {"requiresApproval": True})
     assert (await _op(asking, "update_address"))["approvalMode"] == "reviewer"
-    assert [c["detail"] for c in _changes(saved, "update_address")] == ["Approval follows the app → asks a reviewer"]
-    await _set(asking, "update_address", {"requiresApproval": False})
+    assert saved["pendingChanges"] == [], "true is a stricter answer, so it applies at once"
+    loosened = await _set(asking, "update_address", {"requiresApproval": False})
     assert (await _op(asking, "update_address"))["approvalMode"] is None
+    assert [c["major"] for c in _changes(loosened, "update_address")] == [True], loosened["pendingChanges"]
 
 
 async def test_changing_a_tools_answer_tells_agents_to_drop_its_kept_tool_list(

@@ -96,6 +96,36 @@ def test_apply_updates_an_existing_agent_by_name_on_its_spec() -> None:
     assert not any(s.startswith("PATCH") for s in sent), sent
 
 
+def test_update_heads_a_brief_section_saved_without_a_name_by_its_label_in_the_workspace_list() -> None:
+    def handler(r: httpx.Request) -> httpx.Response:
+        if r.url.path.endswith("/v1/agent-instruction-sections"):
+            return ok({"sections": [{"id": "tone", "label": "Voice"}]})
+        if r.url.path.endswith("/ag_3/spec") and r.method == "GET":
+            return ok({"version": 1, "digest": "d1", "spec": {"name": "Desk", "role": "r"}})
+        if r.url.path.endswith("/ag_3/spec") and r.method == "PUT":
+            body = json.loads(r.content)
+            sections = body["spec"]["brief"]["sections"]
+            assert [(s["kind"], s["heading"]) for s in sections] == [
+                ("purpose", "Purpose"),
+                ("tone", "Voice"),
+                ("escalation", "escalation"),
+                ("custom", "Freeze wording"),
+            ]
+            return ok({"version": 2, "digest": "d2", "spec": body["spec"]})
+        return httpx.Response(404, json={"success": False, "error": {"code": "not_found", "message": r.url.path}})
+
+    brief = {
+        "purpose": "Freezes accounts.",
+        "sections": [
+            {"kind": "tone", "text": "Calm."},
+            {"kind": "escalation", "text": "Say a person will call."},
+            {"kind": "custom", "name": "Freeze wording", "text": "Say freeze."},
+        ],
+    }
+    saved = client(handler).agents.update("ag_3", {"brief": brief}, base={"version": 1, "digest": "d1"})
+    assert saved["version"] == 2
+
+
 def test_collect_chat_keeps_citations_and_tool_calls() -> None:
     events = [
         {"event": "tool_call", "data": {"name": "search_customers", "input": {"query": "ada@example.test"}}},
@@ -170,6 +200,17 @@ def test_cli_eval_exits_by_the_runs_gate_so_ci_stops_on_a_blocked_check(
     out = capsys.readouterr()
     if answer == "blocked":
         assert "Does not name the fee." in out.out and "BLOCKED" in out.out and "cost: $0.0123" in out.out
+
+
+def test_cli_eval_of_an_agent_with_no_cases_says_so_and_still_exits_2(monkeypatch: Any, capsys: Any) -> None:
+    def handler(r: httpx.Request) -> httpx.Response:
+        body = {"success": False, "error": {"code": "empty_cases", "message": "cases must not be empty."}}
+        return httpx.Response(422, json=body)
+
+    monkeypatch.setattr("ops_ai._cli.agents.client", lambda ns: client(handler))
+    assert main(["agents", "eval", "ag_1"]) == 2
+    err = capsys.readouterr().err
+    assert "no eval cases yet" in err and "--cases" in err and "must not be empty" not in err
 
 
 @pytest.mark.parametrize(

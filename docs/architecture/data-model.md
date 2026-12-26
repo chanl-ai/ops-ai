@@ -80,6 +80,8 @@ erDiagram
     string id PK
     string user_id FK
     string refresh_hash UK
+    string prev_refresh_hash
+    string rotated_at
     string expires_at
     string revoked_at
   }
@@ -101,7 +103,7 @@ erDiagram
 | `users` | A person in a tenant | built |
 | `members` | A person's role in one team; also holds pending invites. An invitation to an email that already has an account is accepted only by that person, signed in as themselves; the check runs inside the same transaction as the acceptance, and the unique email per organisation refuses a second account made at the same moment | built |
 | `api_keys` | A team's key for system access, stored as a hash with read or write scope | built |
-| `sessions` | A signed-in browser session and its refresh token hash | built |
+| `sessions` | A signed-in browser session, its refresh token hash and the one it replaced (accepted for a short window after the rotation) | built |
 | `audit_entries` | Who did what, to which record, with the request id | built |
 
 ## Agents and runs
@@ -303,6 +305,7 @@ erDiagram
 
 | Table | Holds | Status |
 |---|---|---|
+| `run_batches, run_batch_rows` | A batch of top-level runs of one workflow: the rows of an uploaded spreadsheet (`origin` `upload`), or the new and changed files of one check of a watched folder (`check`, naming its watch and check time; `file_id` is null and `file_name` holds the label). A row's `item_key` is `<batch>:<row>` for a spreadsheet and a digest of the file and version for a check; `ux_run_batch_rows_item` (tenant, workflow, item key) guarantees one row per file version per workflow, so two collectors of one check or two overlapping checks never write a version twice. A row is `pending`, then `started`; a file removed at the source or too large is written `removed` or `failed` with `failure_code` and `reason`, and never started. A check's batch, rows and the trigger's `poll_cursors` row commit in one transaction, the cursor moved by compare-and-set (`store/check_batches.write_check`; agents 20261125_1000) | built (store); the trigger that writes check batches is not built |
 | `engine_definitions` | Workflow definitions by version. Each version has a stage: draft, live, paused or superseded. A draft goes live when its publish review is approved. `archived_at` and `archived_by` are set on every version of an archived workflow, which starts no run (migration 0070) `ix_engine_definitions_live` (tenant_id, workflow_id) WHERE stage = 'live', on PostgreSQL and SQL Server alike, serves service event listeners and the mailbox listener (0071). `mailbox` is the address the version's Email received trigger names (`definitions.watched_mailbox`, filled for every version by 0118), so the Channels list joins a mailbox to the live workflows that read it. | built |
 | `engine_runs` | One run of a workflow version, with status and outcome. A run another run's step started has `created_by` = `run:<parent id>`, which is how a parent finds the runs it waits on. Indexes: `ix_engine_runs_parent_status` (tenant_id, created_by, status) finds a parent's unfinished runs, `ix_engine_runs_team_created` (tenant_id, team_id, created_at) and `ix_engine_runs_team_status_created` (tenant_id, team_id, status, created_at) serve the runs list (migrations 0065 and 0066; 0066 replaced `ix_engine_runs_created_by`) `ix_engine_runs_workflow_created` (tenant_id, workflow_id, created_at) serves the runs list filtered by one workflow (migration 0071). | built |
 | `engine_steps` | The step journal: one row per node, iteration and attempt. Gains pack id, version, hash and an output reference | built |
@@ -489,7 +492,7 @@ erDiagram
 | `module_egress_hosts, egress_hosts, egress_ranges, egress_audit` | The hosts and address ranges a module may reach, and each check made | built |
 | `gateway_calls, gateway_fences` | Every call with its verified caller and outcome, the kind of run (test or live) and the account it used, the route that took it (the API or MCP) and the name an MCP client gives itself, reconciled by key; fences reject stale approvals | built |
 | `connections, app_credentials, connection_audit` | An app's accounts, one row each: how the platform signs in to one system, its credentials bound to the system's address, and whether it is a sandbox account (which test runs use); a team's own OAuth client, kept once; secret parts are rows of `tool_secrets` | built |
-| `app_cards` | Each team's app cards (plugins, accounts and built-in apps) as rows, so the Apps list pages, searches and sorts in SQL. Rebuilt from the plugins, bindings and accounts when the team's stamp differs from the install's; held to its team by the database (0084) | built |
+| `app_cards` | Each team's app cards (plugins, accounts and built-in apps) as rows, so the Connected apps list pages, searches and sorts in SQL. Rebuilt from the plugins, bindings and accounts when the team's stamp differs from the install's; held to its team by the database (0084) | built |
 | `tool_discoveries, tool_discovery_operations` | What a discovery found in a source, kept 24 hours for the person who asked and the module it is for, so the add-module picker pages and searches it in SQL. Each operation's name, description, access, method, path, group and input only, never its headers; a new discovery deletes the team's expired ones; held to its team by the database | built |
 | `connection_tokens, oauth_states` | Encrypted OAuth tokens, stored against the rotation they replaced, and sign-ins in progress | built |
 | `operation_mocks` | An operation's mock answers in test, which a test call gets before anything is sent | built |

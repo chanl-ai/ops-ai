@@ -8,14 +8,18 @@ Needs `gh` signed in with read access to the repository; `PR_REPO` overrides the
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import functools
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
+from types import ModuleType
 from urllib.parse import quote
 
 REPO = os.environ.get("PR_REPO", "chanl-ai/ops-ai")
@@ -71,9 +75,9 @@ def check_runs(sha: str) -> list[dict]:
 
 
 def ci_ok(sha: str) -> str:
-    runs = api(f"repos/{REPO}/commits/{sha}/check-runs?check_name=ci-ok&filter=all")["check_runs"]
-    runs = sorted(runs, key=lambda c: c["started_at"] or "")
-    return (runs[-1]["conclusion"] or runs[-1]["status"]) if runs else "none"
+    """The ci-ok state of a head (pr_flow.ci_ok, the reader the box gate shares); `unreadable` when gh cannot say."""
+    with merge_queue_gate() as gate:
+        return gate.ci_ok(sha, REPO) or "unreadable"
 
 
 def behind(sha: str) -> int:
@@ -191,7 +195,7 @@ def cmd_queue(args: list[str]) -> None:
         sys.exit("queue: set PR=<number> SHA=<head sha you reviewed>")
     n, sha = number(args[0]), hexsha(args[1])
     pr = prs([n])[n]
-    why = None
+    why, stale = None, False
     if pr["state"] != "OPEN":
         why = f"PR is {'merged' if pr['mergedAt'] else pr['state'].lower()}"
     elif pr["isDraft"]:
@@ -202,18 +206,31 @@ def cmd_queue(args: list[str]) -> None:
         why = "hold label is set"
     elif (ok := ci_ok(pr["headRefOid"])) != "success":
         why = f"ci-ok on {sha[:9]} is {ok}"
+    else:
+        # The label's age is judged before the verdict, so a refusal for both says what the queue's ready job would say.
+        stale, why = stale_label(n, pr)
+        why = why or review_verdict(n)
     if why:
         sys.exit(f"queue: refused #{n}: {why}")
     full = pr["headRefOid"]
+    if stale:
+        lifted = remove_label(n, "reviewed")
+        give_label(n)
+        print(f"queue: #{n} reviewed was older than the head; {lifted}, then given again")
     # expectedHeadOid makes GitHub refuse the enqueue if the head moved after the guards.
     mutation = (
         f'mutation{{enqueuePullRequest(input:{{pullRequestId:"{pr["id"]}",expectedHeadOid:"{full}"}})'
         "{mergeQueueEntry{position state}}}"
     )
     out = json.loads(run("gh", "api", "graphql", "-f", f"query={mutation}"))
-    run("gh", "api", "-X", "POST", f"repos/{REPO}/issues/{n}/labels", "-f", "labels[]=reviewed")
+    give_label(n)
     entry = out["data"]["enqueuePullRequest"]["mergeQueueEntry"]
     print(f"queue: #{n} enqueued at {full[:9]} and labelled reviewed: pos {entry['position']} {entry['state']}")
+
+
+def give_label(n: int) -> None:
+    """Add `reviewed`. A label that is already on makes no new `labeled` event, so this cannot refresh a stale one."""
+    run("gh", "api", "-X", "POST", f"repos/{REPO}/issues/{n}/labels", "-f", "labels[]=reviewed")
 
 
 def remove_label(n: int, name: str) -> str:
@@ -230,6 +247,88 @@ def remove_label(n: int, name: str) -> str:
     if "(HTTP 404)" in r.stderr:
         return f"{name} was already gone (404)"
     sys.exit(f"relabel: could not remove {name} from #{n}: {(r.stderr or r.stdout).strip()[:200]}")
+
+
+@contextlib.contextmanager
+def merge_queue_gate() -> Iterator[ModuleType]:
+    """The gate the merge queue applies (pr_flow), which reads the repository from GITHUB_REPOSITORY; PR_REPO is this
+    script's own override of it. `make queue` and `make relabel` judge with it, so they agree with the queue."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import pr_flow  # noqa: PLC0415 - beside this file; imported here so the script loads without it on the path
+
+    prior = os.environ.get("GITHUB_REPOSITORY")
+    os.environ["GITHUB_REPOSITORY"] = REPO
+    try:
+        yield pr_flow
+    finally:
+        if prior is None:
+            del os.environ["GITHUB_REPOSITORY"]
+        else:
+            os.environ["GITHUB_REPOSITORY"] = prior
+
+
+def review_carried(pr: dict, label_at: str) -> tuple[bool, str]:
+    """Whether the review given at `label_at` still covers the pull request's head, decided by the gate the merge queue
+    applies (pr_flow.carried_over). Anything unreadable says no."""
+    try:
+        with merge_queue_gate() as gate:
+            reviewed = gate.reviewed_head(gate.pushes(pr["headRefName"]), label_at)
+            if reviewed is None:
+                return False, "no push of the branch is known from before the label"
+            subprocess.run(["git", "fetch", "--quiet", "origin", "develop"], capture_output=True, cwd=ROOT, check=False)
+            return gate.carried_over(reviewed, pr["headRefOid"], "origin/develop", cwd=str(ROOT))
+    except (SystemExit, ValueError, KeyError, OSError) as err:
+        return False, f"the review could not be compared ({err})"
+
+
+def review_verdict(n: int) -> str:
+    """Why the review verdicts on pull request `n` would not clear it for the merge queue, from the gate the queue
+    applies (pr_flow.verdict_reasons); empty when they clear it. Anything unreadable says no."""
+    try:
+        with merge_queue_gate() as gate:
+            pr, events, _pushed = gate.review_facts(n)
+            subprocess.run(["git", "fetch", "--quiet", "origin", "develop"], capture_output=True, cwd=ROOT, check=False)
+            return "; ".join(gate.verdict_reasons(pr, events, "origin/develop", cwd=str(ROOT)))
+    except (SystemExit, ValueError, KeyError, TypeError, OSError) as err:
+        return f"the review verdict could not be read ({err})"
+
+
+STALE_LABEL_FIX = (
+    "a person re-adds `reviewed` after the last push, once a review passes at the head "
+    "(make queue does this itself when a pass names the head)"
+)
+
+
+def stale_label(n: int, pr: dict) -> tuple[bool, str]:
+    """(whether the queue would drop pull request `n` for a `reviewed` label older than its head, why the label may not
+    be given again). The age rule is the queue's own (pr_flow.review_problems, which lets a label stand across a push
+    that only merged develop in), and a refusal repeats its words. A label is given again only on a verdict line that
+    names the head itself: the queue's verdict rule also stretches an earlier commit's pass over a develop merge, but
+    the label, given before that commit was reviewed, is not stretched with it. Anything unreadable refuses."""
+    try:
+        with merge_queue_gate() as gate:
+            facts, events, pushed = gate.review_facts(n)
+            who = functools.cache(gate.permission_of)
+
+            def carried(label_at: str) -> tuple[bool, str]:
+                return review_carried(pr, label_at)
+
+            # With the head's push time blanked no label is too old, so the reasons left are all the others.
+            others = gate.review_problems(facts, events, "", who, carried)
+            aged = [why for why in gate.review_problems(facts, events, pushed, who, carried) if why not in others]
+            if not aged:
+                return False, ""
+
+            def names_head(sha: str) -> tuple[bool, str]:
+                return facts["head_sha"].startswith(sha), f"{sha} is not the head"
+
+            problems = gate.verdict_reasons(facts, events, "origin/develop", cwd=str(ROOT), covers=names_head)
+            if problems:
+                said = "; ".join([*aged, f"no review verdict names the head {facts['head_sha'][:9]}", *problems])
+                return True, f"{said}. Fix: {STALE_LABEL_FIX}"
+            return True, ""
+    except (SystemExit, ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as err:
+        return True, f"the reviewed label could not be checked against the head ({err})"
 
 
 def cmd_relabel(args: list[str]) -> None:
@@ -250,8 +349,12 @@ def cmd_relabel(args: list[str]) -> None:
     labelled = [e["createdAt"] for e in d["timelineItems"]["nodes"] if e["label"]["name"] == "reviewed"]
     pushed = d["commits"]["nodes"][0]["commit"]["committedDate"]
     if labelled and pushed > labelled[-1]:
+        kept, why = review_carried(d, labelled[-1])
+        if kept:
+            print(f"relabel: #{n} head moved after the label but only develop was merged in; label kept; head {head}")
+            return
         did = remove_label(n, "reviewed")
-        print(f"relabel: #{n} head moved after the label ({pushed} > {labelled[-1]}); {did}; head {head}")
+        print(f"relabel: #{n} head moved after the label ({pushed} > {labelled[-1]}); {why}; {did}; head {head}")
     else:
         print(f"relabel: #{n} reviewed label is current; head {head}")
 
@@ -304,6 +407,24 @@ def cmd_prs_since(args: list[str]) -> None:
         print(f"no PR updated since {t}")
 
 
+def staging_sha(cmd: str) -> str:
+    """The commit staging runs: the tag of the image fly reports for STG_APP."""
+    img = run("bash", "-c", f'. {ROOT}/deploy/fly/stg_env.sh && fly image show -a "$STG_APP" --json')
+    info = json.loads(img)
+    info = info[0] if isinstance(info, list) else info
+    stg = info.get("Tag") or info.get("tag") or ""
+    if not re.fullmatch(r"[0-9a-f]{7,40}", stg):
+        sys.exit(f"{cmd}: staging image tag {stg!r} is not a commit sha")
+    return stg
+
+
+def cmd_stg_sha(args: list[str]) -> None:
+    """Staging's deployed commit on one line; the pm hub reads it from here and keeps no copy of the read."""
+    if args:
+        sys.exit("stg-sha: takes no arguments")
+    print(staging_sha("stg-sha"))
+
+
 def cmd_stg_has(args: list[str]) -> None:
     if len(args) != 1:
         sys.exit("stg-has: set PR=<number>")
@@ -312,12 +433,7 @@ def cmd_stg_has(args: list[str]) -> None:
     merge = (pr["mergeCommit"] or {}).get("oid")
     if not merge:
         sys.exit(f"stg-has: #{n} is not merged ({pr['state'].lower()}); no merge commit")
-    img = run("bash", "-c", f'. {ROOT}/deploy/fly/stg_env.sh && fly image show -a "$STG_APP" --json')
-    info = json.loads(img)
-    info = info[0] if isinstance(info, list) else info
-    stg = info.get("Tag") or info.get("tag") or ""
-    if not re.fullmatch(r"[0-9a-f]{7,40}", stg):
-        sys.exit(f"stg-has: staging image tag {stg!r} is not a commit sha")
+    stg = staging_sha("stg-has")
     run("git", "fetch", "-q", "origin", "develop", check=False)
     inc = subprocess.run(["git", "merge-base", "--is-ancestor", merge, stg], cwd=ROOT, check=False)
     if inc.returncode not in (0, 1):
@@ -334,6 +450,7 @@ COMMANDS = {
     "same-patch": cmd_same_patch,
     "prs-since": cmd_prs_since,
     "stg-has": cmd_stg_has,
+    "stg-sha": cmd_stg_sha,
 }
 
 if __name__ == "__main__":

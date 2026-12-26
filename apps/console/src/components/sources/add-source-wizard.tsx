@@ -3,6 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { ExternalLink } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { SourceKindIcon } from '@/components/knowledge/knowledge-meta';
 import { PageFields } from '@/components/knowledge/page-fields';
@@ -24,6 +25,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useApproveAiSteps, useCreateSource, usePutSourceItem, useSourceKinds } from '@/hooks/knowledge-queries';
+import { addedSummary, folderNames } from '@/lib/added-files';
 import { type AiSwitches, aiDefaults, createInput, firstSyncCalls, kindsToConnect, kindUnavailable, PIECES_HIGH, PIECES_LOW } from '@/lib/add-source';
 import { appPageHref } from '@/lib/app-links';
 import { count, plural } from '@/lib/format';
@@ -165,7 +167,7 @@ export function AddSourceWizard({
     if (!kind) return;
     setError(undefined);
     try {
-      const s = await create.mutateAsync({ input: createInput({ kind, name, values, schedule, ai, fileIds }), sync: !written, kbIds: [kb.id] });
+      const s = await create.mutateAsync({ input: createInput({ kind, name, values, schedule, ai, fileIds, names: folderNames(uploads) }), sync: !written, kbIds: [kb.id] });
       if (kind.type === 'text') await putItem.mutateAsync({ id: s.id, input: { name: `${slug(page.title)}.md`, title: page.title.trim(), text: page.text } });
       let approval: AiApproval = { state: 'none' };
       if (ai.questions || ai.drafts) {
@@ -176,6 +178,9 @@ export function AddSourceWizard({
           approval = { state: 'waiting', reason: (e as Error).message };
         }
       }
+      const said = addedSummary(s.files ?? [], kb.name);
+      const notes = [said.replaced, said.beside].filter(Boolean).join(' ');
+      if (notes) toast.info(notes);
       onOpenChange(false);
       onCreated(s, approval);
     } catch (e) {
@@ -301,7 +306,7 @@ export function AddSourceWizard({
             {kind.type === 'file' ? (
               <div className="flex flex-col gap-4">
                 <FormField id="as-files" label="Files" error={attempted ? filesError : undefined} hint="Each upload goes to Files first; picked files are read from there.">
-                  <FileUpload id="as-files" purpose="knowledge_source" multiple onChange={setUploads} title="Upload new files" testId="add-source-upload" />
+                  <FileUpload id="as-files" purpose="knowledge_source" multiple onChange={setUploads} title="Upload new files" testId="add-source-upload" folder />
                 </FormField>
                 <div className="flex flex-col gap-1.5">
                   <p className="text-sm font-medium">Or pick from Files</p>
@@ -352,22 +357,22 @@ export function AddSourceWizard({
                 <SchedulePicker id="as-schedule" value={schedule} onChange={setSchedule} />
               </Section>
             )}
-            <Section title="Questions and FAQs" description="Both call a model at each sync, for changed pieces only.">
+            <Section title="Questions and FAQs" description="Both call a model at each sync, for changed passages only.">
               <div className="flex flex-col gap-4">
-                <AiSwitch id="as-faq" label="Likely questions" hint="A model writes questions each piece answers. They are searched; the piece is returned and cited. No review." checked={ai.questions} onChange={(v) => setAi({ ...ai, questions: v })} />
+                <AiSwitch id="as-faq" label="Likely questions" hint="A model writes questions each passage answers. They are searched; the passage is returned and cited. No review." checked={ai.questions} onChange={(v) => setAi({ ...ai, questions: v })} />
                 <AiSwitch id="as-faq-pairs" label="FAQ drafts" hint="A model drafts question-and-answer pairs. Each waits in Changes for a person to approve, and cites its passage." checked={ai.drafts} onChange={(v) => setAi({ ...ai, drafts: v })} />
                 {(ai.questions || ai.drafts) && (
                   <div className="rounded-md border bg-muted/30 p-3 text-sm" data-testid="add-source-cost">
                     <p className="font-medium">Cost basis</p>
                     {calls ? (
                       <p className="mt-1 text-muted-foreground">
-                        First sync: about {count(calls.low)} to {count(calls.high)} model calls on {kind.defaults.ingest.model}. That is one call per piece for each step turned on, at {PIECES_LOW} to {PIECES_HIGH} pieces {units === 1 ? 'for the' : 'for each of the'} {plural(units ?? 0, kind.type === 'file' ? 'file' : 'page')}{' '}
-                        {kind.type === 'file' ? 'chosen' : 'the preview will fetch'}. A longer {kind.type === 'file' ? 'file' : 'page'} splits into more pieces.
+                        First sync: about {count(calls.low)} to {count(calls.high)} model calls on {kind.defaults.ingest.model}. That is one call per passage for each step turned on, at {PIECES_LOW} to {PIECES_HIGH} passages {units === 1 ? 'for the' : 'for each of the'} {plural(units ?? 0, kind.type === 'file' ? 'file' : 'page')}{' '}
+                        {kind.type === 'file' ? 'chosen' : 'the preview will fetch'}. A longer {kind.type === 'file' ? 'file' : 'page'} splits into more passages.
                       </p>
                     ) : (
-                      <p className="mt-1 text-muted-foreground">One model call per piece for each step turned on, on {kind.defaults.ingest.model}. How many pieces there are is known after the first sync.</p>
+                      <p className="mt-1 text-muted-foreground">One model call per passage for each step turned on, on {kind.defaults.ingest.model}. How many passages there are is known after the first sync.</p>
                     )}
-                    <p className="mt-1 text-muted-foreground">Later syncs ask only for pieces whose text changed. The price per call is the model alias’s and is not shown here.</p>
+                    <p className="mt-1 text-muted-foreground">Later syncs ask only for passages whose text changed. The price per call is the model alias’s and is not shown here.</p>
                     <p className="mt-1 text-muted-foreground">Creating the source asks the knowledge owner’s approval. Until it is given, syncs run without these steps.</p>
                   </div>
                 )}
@@ -381,7 +386,7 @@ export function AddSourceWizard({
                     'Cleaning',
                     [kind.defaults.cleaning.furniture && 'page furniture', kind.defaults.cleaning.mainContent && 'main content only', kind.defaults.cleaning.siteRepeats && 'lines repeated across the site'].filter(Boolean).join(', ') || 'Nothing removed',
                   ],
-                  ['Splitting', `${PRESET_LABEL[kind.defaults.ingest.preset] ?? kind.defaults.ingest.preset} · ${count(kind.defaults.ingest.size)}-token pieces, overlap ${count(kind.defaults.ingest.overlap)}`],
+                  ['Splitting', `${PRESET_LABEL[kind.defaults.ingest.preset] ?? kind.defaults.ingest.preset} · ${count(kind.defaults.ingest.size)}-token passages, overlap ${count(kind.defaults.ingest.overlap)}`],
                   ['Rules', kind.defaults.rules.length ? plural(kind.defaults.rules.length, 'rule') : 'None'],
                   ['Metadata', kind.defaults.metadataMapping.length ? kind.defaults.metadataMapping.map((m) => m.key).join(', ') : 'None mapped'],
                 ]}

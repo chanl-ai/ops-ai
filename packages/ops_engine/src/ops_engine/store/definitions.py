@@ -502,9 +502,10 @@ class DefinitionStore:
             .subquery()
         )
         # A Human Task is a journaled step of the Human review node type; a step that failed to open one has status
-        # "error". A task is open while its step waits and its run still does (a cancelled run keeps its row).
+        # "error". A task is open while its step waits and its run still does (cancel marks a waiting step withdrawn).
         s = engine_steps
-        reached = sa.case((r.c.created_at >= since, r.c.id)) if since else sa.null()
+        # The cast gives the NULL a type: SQL Server refuses to count an untyped one.
+        reached = sa.case((r.c.created_at >= since, r.c.id)) if since else sa.cast(sa.null(), r.c.id.type)
         is_open = sa.and_(s.c.status == "waiting", r.c.status == "waiting")
         humans = (
             sa.select(

@@ -13,9 +13,16 @@ class AccessMembers(TypedDict, closed=True):
     principals: list[str]
 
 
+class AddDocumentsIn(TypedDict, closed=True):
+    fileIds: list[str]
+    names: NotRequired[dict[str, str] | None]
+
+
 class AddedFile(TypedDict, closed=True):
+    beside: NotRequired[str | None]
     fileId: str
     name: str
+    replaced: bool
 
 
 class AiApprovalIn(TypedDict, closed=True):
@@ -23,9 +30,15 @@ class AiApprovalIn(TypedDict, closed=True):
 
 
 class AnswerSettings(TypedDict, closed=True):
+    declineOtherSubjects: NotRequired[bool]
     noAnswerMessage: str
     shape: Literal["answer_with_citations", "chunks"]
     withholdUncited: bool
+
+
+class AnswersIn(TypedDict, closed=True):
+    kbIds: list[str]
+    question: str
 
 
 class AttachIn(TypedDict, closed=True):
@@ -46,6 +59,25 @@ class BackgroundProcessOut(TypedDict, closed=True):
     state: Literal["running", "late", "stopped", "not_reported"]
     title: str
     waiting: int | None
+
+
+class BasesCitation(TypedDict, closed=True):
+    documentId: str
+    kbId: str
+    n: int
+    page: NotRequired[int | None]
+    pieceNumber: NotRequired[int | None]
+    section: str
+    snippet: str
+    title: str
+    version: str
+
+
+class CardClaim(TypedDict, closed=True):
+    page: int | None
+    pieceId: str
+    quote: NotRequired[str]
+    text: str
 
 
 class ChangeCitation(TypedDict, closed=True):
@@ -128,6 +160,7 @@ class FaqDraft(TypedDict, closed=True):
 
 class FileIdsIn(TypedDict, closed=True):
     fileIds: list[str]
+    names: NotRequired[dict[str, str] | None]
 
 
 class FileSourceConfig(TypedDict, closed=True):
@@ -209,6 +242,7 @@ class Item(TypedDict, closed=True):
     mimeType: str
     modifiedAt: str
     owner: str
+    ownerName: str
     pageCount: NotRequired[int | None]
     path: str
     processedAt: NotRequired[str | None]
@@ -225,6 +259,17 @@ class Item(TypedDict, closed=True):
     version: str
     versionStatus: str
     warning: NotRequired[str | None]
+
+
+class ItemCard(TypedDict, closed=True):
+    author: str
+    claims: list[CardClaim]
+    date: str
+    itemId: str
+    reason: str | None
+    status: Literal["done", "none"]
+    summary: str
+    type: str
 
 
 class ItemRevision(TypedDict, closed=True):
@@ -373,6 +418,7 @@ class PlaygroundChunk(TypedDict, closed=True):
     documentTitle: str
     lanes: dict[str, float]
     location: str
+    readBy: NotRequired[str | None]
     rejected: bool
     score: float
     sourceName: str
@@ -385,6 +431,7 @@ class PlaygroundCitation(TypedDict, closed=True):
     n: int
     page: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
+    readBy: NotRequired[str | None]
     section: str
     snippet: str
     title: str
@@ -585,6 +632,7 @@ class SourceDefaults(TypedDict, closed=True):
 
 class SourceHealth(TypedDict, closed=True):
     daysFailing: int
+    degraded: bool
     failedRuns: int
     failingSince: NotRequired[str | None]
     lastGoodSyncAt: NotRequired[str | None]
@@ -602,6 +650,7 @@ class SourceIn(TypedDict, closed=True):
     kbIds: NotRequired[list[str]]
     metadataMapping: NotRequired[list[dict[str, JsonValue]] | None]
     name: str
+    names: NotRequired[dict[str, str] | None]
     owner: NotRequired[str | None]
     parsing: NotRequired[dict[str, JsonValue] | None]
     rules: NotRequired[list[dict[str, JsonValue]] | None]
@@ -796,6 +845,59 @@ class BackgroundHealthOut(TypedDict, closed=True):
     processes: list[BackgroundProcessOut]
 
 
+class BasesAnswer(TypedDict, closed=True):
+    answer: str
+    answerSkipped: NotRequired[str | None]
+    citations: list[BasesCitation]
+    id: str
+    noAnswer: NotRequired[bool | None]
+    question: str
+    read: list[str]
+    retrievalMs: int
+    shape: str
+    synthesisMs: int
+
+
+class CreatedSource(TypedDict, closed=True):
+    aiCeiling: NotRequired[float]
+    aiStepsWaiting: list[str]
+    cleaning: SourceCleaning
+    collection: str
+    config: ToolSourceConfig | FileSourceConfig
+    createdAt: str
+    deletedAtSource: str
+    files: NotRequired[list[AddedFile]]
+    health: SourceHealth
+    id: str
+    ingest: SourceIngest
+    itemsFailed: int
+    itemsIndexed: int
+    itemsPending: int
+    kind: str
+    kindLabel: str
+    lastRunStatus: NotRequired[str | None]
+    lastSyncAt: NotRequired[str | None]
+    metadataMapping: list[SourceMetadataMapping]
+    name: str
+    nextSyncAt: NotRequired[str | None]
+    notifyOnFailure: bool
+    owner: str
+    parsing: SourceParsing
+    permissions: SourcePermissions
+    rebuild: NotRequired[SyncRun | None]
+    rules: list[SourceRule]
+    schedule: ScheduleManual | ScheduleHourly | ScheduleDaily | ScheduleWeekly
+    scopeSummary: str
+    sensitivity: str
+    staleAfterDays: int
+    status: str
+    tags: list[str]
+    titleFrom: str
+    type: str
+    usedByKbIds: list[str]
+    waitingHosts: list[WaitingHost]
+
+
 class DocumentRow(TypedDict, closed=True):
     acl: list[str]
     chunkCount: int
@@ -817,6 +919,7 @@ class DocumentRow(TypedDict, closed=True):
     mimeType: str
     modifiedAt: str
     owner: str
+    ownerName: str
     pageCount: NotRequired[int | None]
     path: str
     processedAt: NotRequired[str | None]
@@ -846,8 +949,23 @@ class EnvelopeAiEstimate(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeBasesAnswer(TypedDict, closed=True):
+    data: BasesAnswer
+    success: Literal[True]
+
+
+class EnvelopeCreatedSource(TypedDict, closed=True):
+    data: CreatedSource
+    success: Literal[True]
+
+
 class EnvelopeEventOut(TypedDict, closed=True):
     data: EventOut
+    success: Literal[True]
+
+
+class EnvelopeItemCard(TypedDict, closed=True):
+    data: ItemCard
     success: Literal[True]
 
 
@@ -974,6 +1092,7 @@ class KnowledgeBase(TypedDict, closed=True):
     metadataProfile: MetadataProfile
     name: str
     owner: str
+    ownerName: str
     precedence: list[PrecedenceRule]
     protection: NotRequired[Literal["system", "managed"] | None]
     retrieval: RetrievalSettings
@@ -1006,6 +1125,7 @@ class KnowledgeBaseRow(TypedDict, closed=True):
     metadataProfile: MetadataProfile
     name: str
     owner: str
+    ownerName: str
     precedence: list[PrecedenceRule]
     protection: NotRequired[Literal["system", "managed"] | None]
     retrieval: RetrievalSettings
@@ -1383,6 +1503,7 @@ class ItemWithDetail(TypedDict, closed=True):
     mimeType: str
     modifiedAt: str
     owner: str
+    ownerName: str
     pageCount: NotRequired[int | None]
     path: str
     processedAt: NotRequired[str | None]
@@ -1441,6 +1562,7 @@ class KnowledgeBaseDetail(TypedDict, closed=True):
     metadataProfile: MetadataProfile
     name: str
     owner: str
+    ownerName: str
     precedence: list[PrecedenceRule]
     protection: NotRequired[Literal["system", "managed"] | None]
     retrieval: RetrievalSettings

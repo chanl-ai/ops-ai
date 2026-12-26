@@ -37,11 +37,11 @@ export const aiApproved = (src: Pick<Source, 'ingest' | 'metadataMapping'>) => a
 export function validateIngest(i: IngestSettings) {
   const splitters = i.strategies.filter((s) => SPLITTERS.includes(s));
   if (splitters.length > 1) throw new ApiError('Choose one way to split the text: structure, fixed size or topic.', 422);
-  if (i.strategies.includes('parent_child') && i.strategies.includes('fixed')) throw new ApiError('Parent and child chunks need sections, so they work with structure or topic splitting, not fixed size.', 422);
+  if (i.strategies.includes('parent_child') && i.strategies.includes('fixed')) throw new ApiError('Parent and child passages need sections, so they work with structure or topic splitting, not fixed size.', 422);
   if (i.strategies.includes('table_rows') && i.columns.length && !i.columns.some((c) => c.role === 'searchable')) throw new ApiError('Mark at least one table column as searchable.', 422);
   if (i.strategies.includes('table_rows') && i.columns.filter((c) => c.key).length > 1) throw new ApiError('A table has one key column.', 422);
-  if (i.size < 100 || i.size > 2000) throw new ApiError('Chunk size is 100 to 2,000 tokens.', 422);
-  if (i.overlap < 0 || i.overlap >= i.size) throw new ApiError('Overlap is 0 and less than the chunk size.', 422);
+  if (i.size < 100 || i.size > 2000) throw new ApiError('Passage size is 100 to 2,000 tokens.', 422);
+  if (i.overlap < 0 || i.overlap >= i.size) throw new ApiError('Overlap is 0 and less than the passage size.', 422);
 }
 
 // ---- splitting -------------------------------------------------------------
@@ -116,11 +116,12 @@ export function splitDocument(doc: SeedDocument, ingest: IngestSettings, parsing
     sections.push({ path: ['Table'], text });
     notes.push(parsing.tables ? 'The table is split as text, so a lookup cannot match its fields. Use table rows for this document.' : 'Table extraction is off, so the table is flattened to text without column names.');
   }
-  if (has('table_rows') && !doc.table) notes.push('This document has no table, so table rows does not apply to it.');
+  const splitter = SPLITTERS.find((s) => has(s));
+  // Table rows is a default step beside the text splitter, so only a source that splits nothing else says it found no table.
+  if (has('table_rows') && !doc.table && !splitter) notes.push('This document has no table, so table rows does not apply to it.');
 
   // Split the text.
   let pieces: Piece[] = [];
-  const splitter = SPLITTERS.find((s) => has(s));
   if (!splitter && !rowsAsChunks) notes.push('No splitting step chosen, so the text is split by structure.');
   if (splitter === 'fixed') {
     const words = sections.flatMap((s) => s.text.split(/\s+/).map((w) => ({ w, s })));
@@ -192,8 +193,8 @@ export function splitDocument(doc: SeedDocument, ingest: IngestSettings, parsing
     const ignored = cols.filter((c) => c.role === 'ignored').map((c) => c.name);
     notes.push(`${doc.table.rows.length} rows became records keyed by ${key.name}.${ignored.length ? ` Ignored: ${ignored.join(', ')}.` : ''}`);
   }
-  if (has('parent_child')) notes.push('Small child chunks are indexed; a match returns the whole parent section.');
-  if (has('context_headers')) notes.push('Each chunk starts with the document title and section path.');
+  if (has('parent_child')) notes.push('Small child passages are indexed; a match returns the whole parent section.');
+  if (has('context_headers')) notes.push('Each passage starts with the document title and section path.');
 
   const questions = chunks.reduce((n, c) => n + (c.questions?.length ?? 0), 0);
   return {

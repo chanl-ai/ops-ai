@@ -14,7 +14,7 @@ Owns no lookup: rules that need a record (a tool, a helper, a skill) are in `ops
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal, cast
 
@@ -23,6 +23,7 @@ from pydantic import Field, ValidationError, model_validator
 from ops_agent_kernel.layout import LayoutError, check_schema
 from ops_agent_kernel.prompt_writer import DEFAULT_HEADINGS, Brief, BriefSection, Heading, head, section_problem
 from ops_agents.domain.evals import spec_case
+from ops_contracts.agent_settings import DOCUMENT_KEY, DOCUMENT_ONLY
 from ops_service_kit.http import In, Json, JsonList, JsonValue
 from ops_service_kit.ids import canonical_json
 from ops_service_kit.names import Name, Name80
@@ -32,8 +33,8 @@ API_VERSION: Final = "ops.ai/v2"
 # their defaults; the helper and case caps are also the schema's maxItems.
 SPEC_MAX_BYTES: Final = 262_144
 OUTPUT_SCHEMA_MAX_BYTES: Final = 32 * 1024
-# The key of a stored version that holds the document as written and the per-field digests.
-DOCUMENT_KEY: Final = "specDocument"
+# An agent's own per-turn cap on search_tools, present and load_skill; 0 is an agent that never discovers.
+DISCOVERY_CAP_MAX: Final = 20
 # What a version saved without a cap runs on (api/agent_registry.py PLATFORM_MODEL_CALLS).
 DEFAULT_STEPS: Final = 50
 
@@ -103,6 +104,19 @@ class Widgets(In):
     pins: list[WidgetRef] = Field(default_factory=list[WidgetRef])
     compose: bool = False
     per_turn: int | None = Field(default=None, ge=0, le=10)
+
+
+class ToolUse(In):
+    """How the agent uses its tools: `pinned` tools are offered on every turn and must be among `toolIds` (else
+    `pin_not_granted`); `discoveryCap` is its own per-turn cap on search_tools, present and load_skill, 0 to 20 (else
+    `discovery_cap_out_of_range`), unset for the install's; `knowledgeSearch` unset is on when it has bases."""
+
+    pinned: list[ToolId] | None = Field(default=None, max_length=200)
+    discovery_cap: int | None = None
+    knowledge_search: bool | None = None
+
+    def unset(self) -> bool:
+        return not self.pinned and self.discovery_cap is None and self.knowledge_search is None
 
 
 class Budget(In):
@@ -323,6 +337,7 @@ class AgentSpec(In):
     ) = Field(default=None, max_length=12)
     channels: list[Literal["voice", "chat", "email", "api"]] | None = None
     tool_ids: list[ToolId] | None = Field(default=None, max_length=200)
+    tools: ToolUse | None = None
     collections: list[Annotated[str, Field(pattern=r"^kb_[a-z0-9_]+$")]] | None = None
     all_team_knowledge_bases: bool = False
     skills: list[Annotated[str, Field(pattern=r"^sk_[a-z0-9_]+$")] | SkillRef] | None = Field(
@@ -433,6 +448,55 @@ def modes_available(spec: AgentSpec) -> set[str]:
     return out
 
 
+def _tool_use_problems(spec: AgentSpec) -> list[Problem]:
+    """A pin only keeps a granted tool offered, so it never grants one; the cap is 0 to DISCOVERY_CAP_MAX."""
+    use = spec.tools
+    if use is None:
+        return []
+    granted = set(spec.tool_ids or [])
+    out = [
+        Problem(pointer("tools", "pinned", i), "pin_not_granted", f"Grant {t} before pinning it.")
+        for i, t in enumerate(use.pinned or [])
+        if t not in granted
+    ]
+    cap = use.discovery_cap
+    if cap is not None and not 0 <= cap <= DISCOVERY_CAP_MAX:
+        out.append(
+            Problem(
+                "/tools/discoveryCap",
+                "discovery_cap_out_of_range",
+                f"The discovery cap is {cap}; set 0 to {DISCOVERY_CAP_MAX}, or leave it out for the install's.",
+            )
+        )
+    return out
+
+
+def pins_following_grants(
+    pins: Iterable[object], tool_ids: Iterable[object], *, held: Iterable[object] | None = None
+) -> list[str]:
+    """The pins whose tool is still granted: a pin follows its grant, so one whose tool is no longer in `tool_ids`
+    offers nothing and is left out. With `held` (the grants of the version being saved over) only a pin whose tool
+    `held` had and `tool_ids` lacks is left out, so a pin on a tool that was never granted stays for
+    `pin_not_granted` to refuse. The readers and writers that keep pins in step with grants go through here;
+    `_tool_use_problems` builds its own granted set because it refuses pins instead of filtering them."""
+    granted = {str(t) for t in tool_ids}
+    taken = None if held is None else {str(t) for t in held} - granted
+    return [str(p) for p in pins if (str(p) in granted if taken is None else str(p) not in taken)]
+
+
+def without_removed_pins(raw: Json, held_tool_ids: list[str]) -> Json:
+    """`raw` without the pins on tools the saved version granted and this save takes away: removing a grant removes
+    its pin, while a pin on a tool never granted is still refused (`pin_not_granted`)."""
+    use = raw.get("tools")
+    if not isinstance(use, dict) or not isinstance(pinned := use.get("pinned"), list):
+        return raw
+    granted = raw.get("toolIds")
+    kept = pins_following_grants(pinned, granted if isinstance(granted, list) else [], held=held_tool_ids)
+    if kept == pinned:
+        return raw
+    return {**raw, "tools": {**use, "pinned": cast(JsonValue, kept)}}
+
+
 def document_problems(spec: AgentSpec) -> list[Problem]:
     """Rules 2, 6, 8, 12, 13 (the ceiling against the default), 14 (the fallback against the model) and 15: what the
     document breaks on its own."""
@@ -453,6 +517,7 @@ def document_problems(spec: AgentSpec) -> list[Problem]:
                     f"A helper used as a tool needs loop kind auto or supervisor, not {kind}.",
                 )
             )
+    out.extend(_tool_use_problems(spec))
     if kind == "long_running":
         if spec.sandbox is None:
             out.append(Problem("/loop", "sandbox_required", "A long-running loop needs a sandbox."))
@@ -601,6 +666,7 @@ def to_stored(
     brief editor and the runtime read it; in brief mode the role and the instructions are written from it in
     `headings`' order, as a save from the brief editor writes them."""
     loop = spec.loop if not isinstance(spec.loop, LoopWorkflow) else None
+    labels = {h.id: h.label for h in headings if h.kind == "menu"}
     conversation = spec.limits.conversation_budget if spec.limits is not None else None
     # The fallback and the thinking level are not model knobs: each has its own stored key the runtime reads.
     settings = {k: v for k, v in (spec.model_settings or {}).items() if k not in ("fallback", "thinking")}
@@ -647,9 +713,14 @@ def to_stored(
         "thinking": str((spec.model_settings or {}).get("thinking") or "default"),
         "parallelReads": loop.parallel_reads if loop is not None else True,
     }
+    if spec.tools is not None and not spec.tools.unset():
+        out["tools"] = {
+            "pinned": list(spec.tools.pinned or []),
+            "discoveryCap": spec.tools.discovery_cap,
+            "knowledgeSearch": spec.tools.knowledge_search,
+        }
     if (brief := stored_brief(spec)) is not None:
         # A menu section is stored under the list's label, as the brief editor's save stores it.
-        labels = {h.id: h.label for h in headings if h.kind == "menu"}
         brief = brief.model_copy(
             update={"sections": [s.model_copy(update={"name": labels.get(s.kind, s.name)}) for s in brief.sections]}
         )
@@ -662,7 +733,7 @@ def to_stored(
         out["promptMode"] = spec.prompt_mode
     doc = written(raw)
     out[DOCUMENT_KEY] = {"written": doc, "digests": {}}
-    canon = canonical(out)
+    canon = canonical(out, labels)
     out[DOCUMENT_KEY] = {"written": doc, "digests": {f: _digest(canon.get(f)) for f in FIELDS}}
     return out
 
@@ -721,6 +792,7 @@ FIELDS: Final = (
     "modelSettings",
     "channels",
     "toolIds",
+    "tools",
     "collections",
     "allTeamKnowledgeBases",
     "skills",
@@ -739,8 +811,6 @@ FIELDS: Final = (
     "output",
     "evals",
 )
-# Kept only in the document: today's version has no key for them.
-DOCUMENT_ONLY: Final = frozenset({"agents", "sandbox", "hooks", "output", "evals"})
 
 
 def _digest(value: JsonValue) -> str:
@@ -774,7 +844,7 @@ def eval_set(stored: Mapping[str, JsonValue]) -> EvalSet | None:
     return EvalSet(cases=cases, pass_rate=float(rate) if isinstance(rate, int | float) else None)
 
 
-def canonical(stored: Mapping[str, JsonValue]) -> Json:
+def canonical(stored: Mapping[str, JsonValue], labels: Mapping[str, str] | None = None) -> Json:
     """Each document field as today's stored keys give it; a field with no stored value is left out."""
     doc, _ = _doc(stored)
     caps = cast(Json, stored.get("guardrails") or {})
@@ -826,6 +896,17 @@ def canonical(stored: Mapping[str, JsonValue]) -> Json:
         out["limits"] = {**cast(Json, out.get("limits") or {}), "conversationBudget": budget}
     if (loop := _loop_of(doc, caps, patterns)) is not None:
         out["loop"] = loop
+    # Only what is set: an agent that never set them reads back with no `tools`, as it was saved.
+    # A pin whose grant another path dropped (a grant route drops stale ones) is left out, so the next save is not
+    # refused for it.
+    held = cast(Json, stored.get("tools") or {})
+    pinned: JsonValue = cast(
+        JsonValue,
+        pins_following_grants(cast(list[str], held.get("pinned") or []), cast(list[str], stored.get("toolIds") or [])),
+    )
+    use: Json = {k: v for k, v in {**held, "pinned": pinned}.items() if v not in (None, [])}
+    if use:
+        out["tools"] = use
     for key in DOCUMENT_ONLY:
         if key in doc:
             out[key] = doc[key]
@@ -833,7 +914,7 @@ def canonical(stored: Mapping[str, JsonValue]) -> Json:
         out["promptMode"] = stored["promptMode"]
     if stored.get("promptMode") == "brief" and isinstance(stored.get("brief"), dict):
         # In brief mode the prompt is written from the brief, so the document gives the brief and not its text.
-        out["brief"] = spec_brief(cast(Json, stored["brief"]), str(stored.get("role") or ""))
+        out["brief"] = spec_brief(cast(Json, stored["brief"]), str(stored.get("role") or ""), labels)
         out.pop("instructions", None)
     return out
 
@@ -844,9 +925,10 @@ _FIXED_TITLES: Final = {h.id: h.label for h in DEFAULT_HEADINGS if h.kind == "fi
 _BRIEF_KEYS: Final = {"how_to_answer": "howToAnswer", "hand_off": "handOff"}
 
 
-def spec_brief(stored: Json, role: str) -> Json:
+def spec_brief(stored: Json, role: str, labels: Mapping[str, str] | None = None) -> Json:
     """A stored brief as the document's sections, the inverse of `stored_brief`: each fixed heading that holds text,
-    in the brief's order, then the added sections. The purpose is left out when it is the role."""
+    in the brief's order, then the added sections. The purpose is left out when it is the role. A section stored
+    without a name (older saves) is headed by `labels`, the workspace list's label for its kind, as the SDKs head it."""
     sections: list[JsonValue] = []
     for kind in ("purpose", "goal", "how_to_answer", "hand_off", "examples", "never", "success"):
         # The stored brief is written by alias (howToAnswer, handOff).
@@ -856,7 +938,8 @@ def spec_brief(stored: Json, role: str) -> Json:
             sections.append({"kind": kind, "heading": _FIXED_TITLES[kind], "text": text})
     for added in cast(list[Json], stored.get("sections") or []):
         kind = str(added.get("kind") or "custom")
-        sections.append({"kind": kind, "heading": str(added.get("name") or kind), "text": str(added.get("text") or "")})
+        heading = str(added.get("name") or (labels or {}).get(kind) or kind)
+        sections.append({"kind": kind, "heading": heading, "text": str(added.get("text") or "")})
     return {"sections": sections}
 
 
@@ -903,11 +986,11 @@ def _loop_of(doc: Json, caps: Json, patterns: Json) -> Json | None:
     return loop
 
 
-def exported(stored: Mapping[str, JsonValue], agent_id: str) -> Json:
+def exported(stored: Mapping[str, JsonValue], agent_id: str, labels: Mapping[str, str] | None = None) -> Json:
     """The document for a stored version: each field as written while the stored keys still say what they said at the
-    save, else as the stored keys give it now."""
+    save, else as the stored keys give it now. `labels` is the workspace list's menu labels by section id."""
     doc, digests = _doc(stored)
-    canon = canonical(stored)
+    canon = canonical(stored, labels)
     out: Json = {"apiVersion": API_VERSION, "id": agent_id}
     for field in FIELDS:
         now = canon.get(field)

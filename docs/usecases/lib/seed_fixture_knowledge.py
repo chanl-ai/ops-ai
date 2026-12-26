@@ -10,7 +10,6 @@ synced. Both harnesses run it.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import sys
@@ -18,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from usecase_harness import put_in_files
 
 FIXTURES = Path(__file__).resolve().parents[3] / "services" / "agents-service" / "tests" / "fixtures" / "seed"
 # platform-service's dev seed (James Richardson, builder); the password is the dev seed's.
@@ -40,14 +40,6 @@ def ok(r: httpx.Response) -> Any:
     return r.json()["data"] if r.content else None
 
 
-def put_in_files(files: httpx.Client, name: str, body: bytes) -> str:
-    """The console's upload: a ticket, the bytes, then complete; returns the file id."""
-    meta = {"name": name, "size": len(body), "mime": "text/markdown", "purpose": "knowledge_source"}
-    ticket = ok(files.post("/v1/files/uploads", json={**meta, "digest": hashlib.sha256(body).hexdigest()}))
-    ok(files.put(ticket["uploadUrl"], headers=ticket.get("headers") or {}, content=body))
-    return str(ok(files.post(f"/v1/files/uploads/{ticket['fileId']}/complete"))["file"]["id"])
-
-
 def seed(kb: httpx.Client, files: httpx.Client, owner: str) -> dict[str, int]:
     bases = json.loads((FIXTURES / "knowledge_bases.json").read_text())
     passages = json.loads((FIXTURES / "passages.json").read_text())
@@ -67,7 +59,10 @@ def seed(kb: httpx.Client, files: httpx.Client, owner: str) -> dict[str, int]:
         )
         ids = [
             put_in_files(
-                files, f"{p['document_id']}.md", f"# {p['title']}\n\n## {p['section']}\n\n{p['text']}\n".encode()
+                files,
+                f"{p['document_id']}.md",
+                f"# {p['title']}\n\n## {p['section']}\n\n{p['text']}\n".encode(),
+                mime="text/markdown",
             )
             for p in passages
             if p["kb_id"] == base["id"]

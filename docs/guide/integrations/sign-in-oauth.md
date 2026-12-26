@@ -11,9 +11,9 @@ scheduled run that needs a person's login is refused the first time it runs.
 ## Connect an account
 
 <!-- site: steps -->
-1. **Turn the app on.** A team admin opens **Data Gateway › Apps** and presses **Turn on**. Saving the app's settings
+1. **Turn the app on.** A team admin opens **Data Gateway › Connected apps** and presses **Turn on**. Saving the app's settings
    never starts a sign-in.
-2. **Sign in.** Press **Sign in the team login**, or **Sign in with my login** on the app's page or in **My apps**.
+2. **Sign in.** Press **Sign in the team login**, or **Sign in with my login** on the app's page or in **My connections**.
 3. **Allow access** on the app's own sign-in page. The page lists what Ops AI asks for, in the app's words.
 4. **Check the result.** The app reads **Connected** once the test after the sign-in passes, and the account's row shows
    who signed in.

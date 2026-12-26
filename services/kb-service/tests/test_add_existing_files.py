@@ -6,14 +6,18 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+import pytest
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_files_client import FilesClient
 from ops_kb.files import FilesServiceIntake
+from ops_kb.store.knowledge import kb_item_versions, kb_items
+from ops_store import isolation
 
 from .conftest import kb_client
 from .files_fake import FakeFilesService
-from .pdfs import HARDSHIP, RATES
+from .pdfs import DAMAGED_PDF, HARDSHIP, RATES, policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import POLICIES, data
 from .test_sync import file_source
@@ -45,7 +49,8 @@ async def test_a_clean_file_from_files_is_added_once_referenced_and_indexed(engi
         added = data(await add(client, src["id"], fid, fid))
         data(await add(client, src["id"], fid))
         row = data(await client.get(f"/v1/sources/{src['id']}"))
-        assert added == [{"fileId": fid, "name": "rates.pdf"}] and row["config"]["fileIds"] == [fid], (added, row)
+        expected = [{"fileId": fid, "name": "rates.pdf", "replaced": False}]
+        assert added == expected and row["config"]["fileIds"] == [fid], (added, row)
         # Files keeps a file a base reads: the reference blocks deleting it there.
         assert fake.files[fid]["referenceCount"] == 1, fake.files[fid]
         run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
@@ -223,3 +228,44 @@ async def test_a_deleted_base_takes_its_pages_source(client: httpx.AsyncClient) 
     assert [s["name"] for s in data(await client.get("/v1/sources"))["data"]] == ["Travel pages"]
     assert (await client.delete(f"/v1/knowledge-bases/{kb['id']}")).status_code == 204
     assert data(await client.get("/v1/sources"))["data"] == []
+
+
+CHANGED_RATES = policy_pdf("Rate Sheet", [("1 Fixed rates", "The five-year fixed mortgage rate is now 5.19 percent.")])
+
+
+@pytest.mark.parametrize("recorded", ["version recorded", "no version recorded"])
+async def test_a_damaged_new_file_leaves_the_answering_one_named_on_the_list_and_the_text(
+    engine: AsyncEngine, tenant: str, recorded: str
+) -> None:
+    """A newer file under the same name that cannot be read: the document's list row and its text keep naming the file
+    that answers, which Files goes on holding, until a readable file takes its place. Read from the list and the text,
+    not search, so it holds on both databases, and for a document stored with no version recorded."""
+    fake = FakeFilesService()
+    files = fake.client()
+    async with kb_client(engine, tenant, files=FilesServiceIntake(files)) as client:
+        src = await file_source(client)
+
+        async def saved(body: bytes) -> tuple[str, dict[str, Any], dict[str, Any]]:
+            """Adds `body` as rates.pdf and syncs: the file's id, then the document's list row and its text."""
+            fid = await stored(fake, files, tenant, "rates.pdf", body)
+            data(await add(client, src["id"], fid))
+            data(await client.post(f"/v1/sources/{src['id']}/sync"))
+            [item] = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
+            return fid, item, data(await client.get(f"/v1/items/{item['id']}/text"))
+
+        first, item, _ = await saved(RATES)
+        if recorded.startswith("no"):
+            with isolation.tenant_wide("test: a document an earlier release stored", tenant_id=tenant):
+                async with isolation.isolated_tx(engine) as conn:
+                    v, i = kb_item_versions, kb_items
+                    gone = await conn.execute(sa.delete(v).where(v.c.tenant_id == tenant, v.c.item_id == item["id"]))
+                    zero = await conn.execute(sa.update(i).where(i.c.tenant_id == tenant).values(version=0))
+                    assert (gone.rowcount, zero.rowcount) == (1, 1)
+        bad, failed, text = await saved(DAMAGED_PDF)
+        seen = (failed["status"], failed["fileId"], text["fileId"], failed["chunkCount"] > 0)
+        assert seen == ("failed", first, first, True), (seen, first, bad)
+        assert "4.89" in str(text["sections"]), text
+        held = (fake.files[first]["referenceCount"], fake.files[bad]["referenceCount"])
+        good, now, text = await saved(CHANGED_RATES)
+        after = (now["status"], now["fileId"], "5.19" in str(text["sections"]), fake.files[first]["referenceCount"])
+    assert (held, after) == ((1, 1), ("indexed", good, True, 0)), (held, after, now)

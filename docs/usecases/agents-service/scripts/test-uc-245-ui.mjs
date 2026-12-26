@@ -104,6 +104,7 @@ await withUiStack(
     // A new workspace publishes at once; the workflows here must wait for another person, so review is on for
     // workflows first, before anyone signs in (a policy change refuses older tokens).
     await publishReviewOn({ workflows: 'always' });
+    // The requester may decide their own request by default; this use case is about a second person, so the team turns the rule on.
     const S = as(await tokenFor(SAM), 'team_security');
     const J = as(await tokenFor(JAMES));
     const P = as(await tokenFor(PRIYA));

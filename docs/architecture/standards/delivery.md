@@ -16,7 +16,7 @@ Why: every change is reviewed and attributable (SOC 2 CC8.1).
 Pattern (`scripts/git-rules.py`): refuses stash, hard reset, clean, skipped hooks, force push and a push to the trunk,
 as a Claude Code hook; `make git-rules` self-tests it.
 
-The installed launcher refuses a commit or push when the checkout has no `.githooks/<hook>`. A local hook can still be edited or bypassed, so CI is the backstop for every check a hook runs.
+The installed launcher refuses a commit when the checkout has no `.githooks/<hook>`. The pre-push launcher runs `origin/develop`'s `.githooks/pre-push`, not the branch's copy, so a branch cut before a check existed is still gated; it refuses the push when `origin/develop` or its copy cannot be read, and runs the branch's own copy only while develop has never had one. A local hook can still be edited or bypassed, so CI is the backstop for every check a hook runs.
 
 Check: `scripts/git-rules.py`; `.githooks/` installed by `scripts/install-hooks.sh`; branch protection on the trunk.
 
@@ -38,9 +38,15 @@ one elsewhere (scripts, tests, docs) is printed only.
 
 Pattern (`.github/workflows/ci.yml`): `ci-ok` is the one required job; `scripts/ci-plan.sh` picks what runs from the changed
 paths: a documents-only change (markdown or `docs/`) runs the docs job and the leak scan; a service's jobs run when
-it, its packages or a shared package changes; the console job on `apps/` or `sdk/`; `store-mssql` on any change
-under `services/`, `packages/` or `deploy/database/`. A skipped job counts as passed in
-`ci-ok`. `[ci full]` in the pull request title, or the `ci:full` label, runs every job.
+it, its packages or a shared package changes; the console job on `apps/` or `sdk/`; `store-mssql` and the use-case
+shards on a push to develop only (a pull request and the merge queue plan neither); `golden-ddl` (the SQL Server DDL golden test) on a pull request that
+changes a service's `store/` or `migrations/`, `packages/ops_store`, `deploy/database/`, the engine's store, the
+checkpointer's tables or `deploy/images/chains` (what compiles into a golden file); the check list (`make checks`,
+which holds the import contracts and the gateway route test under the image's Caddy) runs in the `checks` job on a
+pull request whose plan is narrow or full and not heavy, and in the `repo` job's checks part on a heavy plan, so any
+plan runs it in one job (a push to `rc/*` or `hotfix/*` runs both); the script tests run when `scripts/`, a workflow,
+`deploy/fly` or `deploy/images` changes. A skipped job counts
+as passed in `ci-ok`. `[ci full]` in the pull request title, or the `ci:full` label, runs every job.
 
 Before a pull request is pushed, the tests of the files it touches pass (`make test`, which selects from `origin/develop`); the hosted run gates, and the merge queue runs the heavy jobs. `make ci-local FULL=1` reproduces a red heavy job locally.
 
@@ -57,7 +63,7 @@ Why: separation of duties for change management (SOC 2 CC8.1).
 
 Today: branch protection requires zero reviews on both trunks.
 
-Check: no check yet. Needed: branch protection requiring one approving review.
+Check: `pr_flow.py` (the queue's `ready` job) refuses a pull request whose newest review verdict on its head is `changes`, whose newest pass is weaker than its paths need (`config/review-levels.txt`), or that has none (`scripts/tests/test_pr_flow.py`, which also fails when a file that `.github/CODEOWNERS` gives to the gate owners is not a strong path). Not checked: that the verdict's author is not the change's author, and branch protection still requires zero reviews.
 
 ## DL4 Every merge reaches staging under the real migrations
 
@@ -67,13 +73,19 @@ Why: staging tests the real combination before people do.
 
 Today (`.github/workflows/deploy-staging.yml`): ci.yml's `staging` job calls it after `ci-ok` on every push to
 develop and on every push to a `hotfix/*` branch (`!cancelled()` keeps it from being skipped when the plan skipped a job), and it runs by hand for any ref; `make release-rc` runs it for a candidate's tag. A develop push is skipped while any `rc/*` or hotfix branch exists on origin, so a candidate under test is not overwritten.
+A push's deploy starts after that push's own full run, and runs finish out of order, so a deploy of a commit that staging already runs or has passed is skipped (`scripts/staging_order.py`; a hand-started run is exempt).
 `deploy/fly/stg_deploy.sh` does everything the rule asks; a failed check after the machine changed rolls back to the
 release before. Not yet run on GitHub.
 
-Pattern (`deploy/fly/stg_deploy.sh:1`): build from `git archive`, migrate as the release command, apply grants, check
-processes, OCR, plugins, a signed-in request, then the click walk.
+Pattern (`deploy/fly/stg_deploy.sh:1`): refuse before the build an app that lacks a variable `processes.toml` names
+(`deploy/fly/check_staging_env.py`, planted failure in `scripts/tests/test_check_staging_env.py`), build from
+`git archive`, migrate as the release command, apply grants, check processes, OCR, plugins, that models-service knows each model key the services present (`deploy/fly/check_model_keys.py`,
+planted failure in `scripts/tests/test_check_model_keys.py`), a signed-in request, then the click walk.
 
-Check: `.github/workflows/deploy-staging.yml` running `make stg-deploy`; `make stg-health`; the use cases' api scripts
+Check: `.github/workflows/deploy-staging.yml` running `make stg-deploy`; `make stg-health`; `deploy/fly/check_model_keys.py`
+(`scripts/tests/test_check_model_keys.py`, `scripts/tests/test_stg_model_keys.py`); `deploy/fly/check_staging_env.py`
+(`scripts/tests/test_check_staging_env.py`, the refusal wired in `scripts/tests/test_stg_deploy.py`); `scripts/tests/test_staging_order.py`
+(an older commit is not deployed over a newer one); the use cases' api scripts
 run against the deployed host with `OPS_USECASE_BASE_URL=https://<host>` (`docs/usecases/README.md`). Needed: the first
 run after merge, which proves the `staging` environment's secrets and the rollback.
 
@@ -104,7 +116,8 @@ Today: the upgrade from the previous schema runs inside `make stg-deploy` and, o
 
 Pattern (`make db-scripts-proof`): a release's baseline and the upgrade from `FROM=<tag>`, in `dist/db/<tag>`.
 
-Check: `deploy/database/tests/test_runtime_logins.py` (down and up per chain from empty), `test_mssql_ddl.py`,
+Check: `deploy/database/tests/test_runtime_logins.py` (down and up per chain from empty), `test_mssql_ddl.py`
+(`.github/workflows/ci.yml` job `golden-ddl`, on a pull request that changes a store, a migration or `deploy/database/`),
 `test_model_parity.py`; `.github/workflows/ci.yml` job `release-proof`, required through `ci-ok`.
 
 ## DL7 Commits and What's new explain themselves

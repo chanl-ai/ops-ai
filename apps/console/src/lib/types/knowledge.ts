@@ -66,6 +66,8 @@ export interface SourceHealth {
   failedRuns: number;
   /** Addresses removed for answering gone twice. */
   tombstoned: number;
+  /** Any of the source's documents failed to index; `state` stays as it was, so a source can be healthy and degraded at once. */
+  degraded?: boolean;
 }
 
 export interface Rule {
@@ -118,7 +120,8 @@ type SourceViewOnly = {
   cursor?: string;
 };
 
-export type Source = Narrow<Reply<'sources_create'>, SourceNarrow> & SourceViewOnly;
+// `files` comes back from the create alone.
+export type Source = Narrow<Omit<Reply<'sources_create'>, 'files'>, SourceNarrow> & SourceViewOnly & Partial<Pick<Reply<'sources_create'>, 'files'>>;
 
 /** A source row as lists show it: knowledge base names and the running flag come joined from the API. */
 export type SourceRow = Narrow<Reply<'sources_list'>['data'][number], SourceNarrow> & SourceViewOnly;
@@ -204,6 +207,7 @@ export interface ItemDetail {
 }
 
 /** What was read from an item's file, by section, each block with its places on the page (GET /v1/items/{id}/text). */
+export type ItemCard = Reply<'items_get_card'>;
 export type ItemText = Reply<'items_get_text'>;
 export type ItemTextBlock = ItemText['sections'][number]['blocks'][number];
 
@@ -292,6 +296,7 @@ export interface AnswerSettings {
   shape: 'answer_with_citations' | 'chunks';
   /** An answer citing none of the base's pieces is replaced by `noAnswerMessage`. */
   withholdUncited: boolean;
+  declineOtherSubjects: boolean;
   noAnswerMessage: string;
 }
 
@@ -402,6 +407,8 @@ export interface Citation {
   page?: number;
   /** The cited piece counted from 1, as the document's pieces tab numbers it; absent for attached files and older answers. */
   pieceNumber?: number | null;
+  /** How the cited page was read: text, ocr (text read from the page) or model; absent when the reading is not at hand. */
+  readBy?: string | null;
   version: string;
   snippet: string;
   /** Set when the passage is from a file attached in the conversation: the citation opens it in Files. */
@@ -415,6 +422,8 @@ export interface Citation {
   /** As-of answers: the date the cited version was in force, and whether a later version has replaced it since. */
   inForceOn?: string;
   supersededToday?: boolean;
+  /** False when the reader may not open the cited document (no knowledge.view, as a chat user): Open document is hidden. */
+  mayOpenDocument?: boolean | null;
 }
 
 export interface ScoredChunk {
@@ -426,6 +435,7 @@ export interface ScoredChunk {
   location: string;
   text: string;
   rejected: boolean;
+  readBy?: string | null;
   version: string;
 }
 
@@ -509,6 +519,8 @@ export type SourceInput = Pick<Source, 'type' | 'name'> &
     ingest?: Partial<IngestSettings>;
     /** File sources: ids from the Files API. The source never receives bytes; it reads each file from storage. */
     fileIds?: string[];
+    /** The name to keep a file's document under, by file id: its path inside an added folder. */
+    names?: Record<string, string>;
   };
 
 /** What a save may change. `values` are a website or app source's own settings, checked against what its plugin declares. */

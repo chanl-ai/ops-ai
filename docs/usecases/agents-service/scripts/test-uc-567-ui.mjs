@@ -121,8 +121,9 @@ await withUiStack(
       const retryShown = await page.getByTestId('run-retry').isVisible().catch(() => false);
       const cancelShown = await page.getByTestId('run-cancel').isVisible().catch(() => false);
       const failedAlert = await page.getByText('The run failed').count();
+      const fromFailed = await page.locator('[title="Retry from the failed step"]').count();
       await page.screenshot({ path: join(SHOTS, 'stuck-1280.png'), fullPage: true });
-      check('3 the run page shows Stuck with its reason, Retry and Cancel, and does not call it failed', /stuck/i.test(pill) && /stopped 7 times (after|while running) Look up the customer/.test(reason) && retryShown && cancelShown && failedAlert === 0, { pill, reason, retryShown, cancelShown, failedAlert });
+      check('3 the run page shows Stuck with its reason, Retry and Cancel, and does not call it failed', /stuck/i.test(pill) && /stopped 7 times (after|while running) Look up the customer/.test(reason) && retryShown && cancelShown && failedAlert === 0 && fromFailed === 0, { pill, reason, retryShown, cancelShown, failedAlert, fromFailed });
 
       // 4. At 375 px the header wraps: no sideways scroll, both buttons on screen.
       await page.setViewportSize({ width: 375, height: 800 });

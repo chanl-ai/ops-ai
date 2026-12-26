@@ -259,8 +259,8 @@ def workspace_step_up(me: Principal) -> bool:
 
 def require_not_own(me: Principal, requested_by: Iterable[str | None], *, team: str | None, what: str) -> None:
     """Separation of duties on a decision, decided by `can`: whoever asked for, saved or started what `me`
-    decides does not decide it while the team's two-person rule is on (requesterMayDecide off), unless `me` is an Admin
-    of the team; `can` holds that one rule. Runs after the role check; `team` is
+    decides does not decide it unless `me` holds Approvals · decide in the team (Admin by default);
+    `can` holds that one rule. Runs after the role check; `team` is
     a team the decision's role is held in, or None for one of the caller's reviewing teams. A workflow's own principal
     (`workflow:<id>`) asking is refused whatever the policy: no person holds that identity, so only a forged one could
     decide with it."""
@@ -330,6 +330,12 @@ def require_team_account_use(me: Principal, *, team_id: str, what: str) -> None:
     """connections.run: a person who may use the team's own account of an app, as Run as the team account does in place
     of their own; admins hold it by default."""
     can(caller_of(me), "connections", "run", team=team_id, what=what)
+
+
+def person_email(me: Principal) -> str:
+    """The email of the person calling; empty for an API key or a service, whatever email its record holds."""
+    service = me.identity is not None and me.identity.kind == "service"
+    return "" if me.is_key or service else me.email
 
 
 def started_by(me: Principal) -> str:

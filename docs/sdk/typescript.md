@@ -55,13 +55,20 @@ on `wait`, a failed run comes back as an ordinary object, and code that only che
 
 ## Connect to your install
 
-The options `baseUrl`, `apiKey` and `team` fall back to `OPS_BASE_URL`, `OPS_API_KEY` and `OPS_TEAM`. On an install with
-no proxy in front, pass `services: { agents: '<address>', ... }` with each area's own address. Calls time out after 30
-seconds, and `timeoutMs` and `maxRetries` change that.
+`new OpsAI({ apiKey, baseUrl, team })` uses only the options you pass. It reads no `OPS_*` variables, and with no
+credential it throws `MissingCredential`. Code that keeps its key in the environment reads it itself:
+`new OpsAI({ apiKey: process.env.OPS_API_KEY, baseUrl: process.env.OPS_BASE_URL })`. On an install with no proxy in
+front, pass `services: { agents: '<address>', ... }` with each area's own address. Calls time out after 30 seconds, and
+`timeoutMs` and `maxRetries` change that.
 
-`new OpsAI({ profile: 'builder' })` reads the sign-in `opsai login` saved under that name, and without `profile` it reads
-the current one. Options you pass win over `OPS_BASE_URL`, `OPS_API_KEY` and `OPS_TEAM`, which win over the saved
-profile. When you pass an `apiKey`, it is sent ahead of a saved sign-in's token. The Python SDK does the opposite.
+`OpsAI.fromLogin('builder')` reads the sign-in `opsai login` saved under that name, and `OpsAI.fromLogin()` reads the
+current one (Node only). A `baseUrl` or `team` passed as its second argument wins over the saved one. When a saved
+login holds both an API key and a person's token, the token is sent and the key is not, as in the Python SDK.
+
+`OpsAI.anonymous(baseUrl)` sends no credential and no team, for the routes that need none, such as sign-in. On a local
+dev stack, a saved profile marked `"anonymous": true` holds no key or token and sends only its team. `fromLogin`
+refuses it when any address it reaches is not `127.0.0.1`, `localhost` or `::1`. A profile with no key, no token and
+no mark throws `MissingCredential`, which names both fixes.
 
 To act as a person instead of a key, `await OpsAI.signIn(email, password, { team })` returns a client that renews its
 session, and `ops.withTeam('team_lending')` returns a client for the same credential in another team.
@@ -79,8 +86,9 @@ that Python takes as keywords go in an object.
 | Tool setup | `tools.importOpenapi(module, specUrl, operations)`, `tools.createModule(name, displayName)`, `tools.decideReview(review, decision)`, `tools.runModule(module, tool, input)` |
 | Team setup | `secrets.create(name, value)`, `egress.allowHost(host)`, `policies.set(key, value)` |
 | Watched folders | `files.watches.add(name, { plugin, source, values })`, `files.watches.check(id, { wait })`, `files.watches.events(id, { after })` |
+| Workflow batches | `workflows.batches(workflowId, { sortOrder })`, `workflows.getBatch(batchId)`, `workflows.retryBatch(batchId)`, `workflows.batchCsv(batchId)` |
 | Agents | `agents.grantTools(id, toolIds)`, `agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)`, `agents.spec(id)`, `agents.validateSpec(spec)`, `agents.diff(id, spec, against)`, `agents.saveSpec(id, spec, base)` (throws `StaleBase`), `agents.applySpec(spec)`, `agents.export(id)`, `agents.draft(description)`, `agents.trySpec(spec, say)`, `agents.loops()`, `agents.eval(id, cases)` |
-| Tasks and runs | `tasks.approve(task, { password })`, `runs.redrive(runId)`, `runs.bulk(action, filter)` |
+| Tasks and runs | `tasks.approve(task, { password })`, `runs.redrive(runId)` (on the version the run started on), `runs.bulk(action, filter)` |
 | Files | `files.upload(name, content, { mime, purpose })` |
 
 The TypeScript client has a few gaps compared with the Python one. It has no `models` attribute, no `apps.giveAssistant`
@@ -92,6 +100,7 @@ and no `usage.every`. `workflows` has no `resume`, `batch`, `schedule` or `test`
 | `agents` | `apply` of a plain definition creates a new agent each time in TypeScript, so call it once and keep the id, then change a draft with `update(id, fields)`. A `brief` in `fields` with one field per heading (`purpose`, `goal`, `howToAnswer`, `handOff`, `examples`, `never`, `success`) is saved as the spec's sections. A definition with `apiVersion: ops.ai/v2` is created, or saved on the agent with the same id or name |
 | `caseTypes`, `taskTypes` | The Python names are `case_types` and `task_types` |
 | `knowledge.push(sourceId, name, { title, text })` | The item goes in as an object |
+| `knowledge.text(itemId, page?)`, `knowledge.card(itemId)` | An item's text one page at a time, and its document card. The page is a positional argument, as in `text(itemId, 3)`, not a keyword ([Read the text from code](../guide/knowledge.md#read-the-text-from-code)) |
 | `workflows.run(id, { input, mode, wait })` | Defaults to a test run; `wait: true` waits for the run |
 
 ## Listing with filters and pages
@@ -141,6 +150,77 @@ naming the field) for a rule under the install's shortest interval or a trigger 
 `dueAt`.
 
 Moving from 0.1.0: see [Upgrading to 1.0.0](upgrading.md#upgrade-to-100).
+
+## Correct a document read
+
+A read of a document type with groups and lists is corrected one leaf, cell or row at a time. Each call names the
+`revision` it was made against and answers the extraction with a new one; a stale revision throws `Conflict` (409) and
+writes nothing, so a repeated add adds one row. After each call the type's checks and the verdict are worked out again,
+with no model call, and the original stays in `corrections`.
+
+```ts
+import { Conflict } from '@chanl-ai/ops-ai';
+
+const docs = ops.raw.documents;
+const path = { extraction_id: extractionId };
+let read: any = await docs.documents_get_extraction({ path });
+const rev: number = read.revision;
+// A cell: the path goes in the body, the field it is under in the address.
+read = await docs.documents_correct_field({ path: { ...path, key: 'line_items' }, body: { path: 'line_items[0].amount', value: '5.50', revision: rev } });
+// A row the reader missed, at index 4 (the list's length adds it last).
+read = await docs.documents_add_row({ path, body: { list: 'line_items', index: 4, cells: { description: 'Fee', amount: '-1.00' }, revision: read.revision } });
+// Leaves checked and found right; a group's or list's path confirms everything under it.
+read = await docs.documents_confirm_fields({ path, body: { paths: ['invoice'], revision: read.revision } });
+try {
+  await docs.documents_remove_row({ path, body: { list: 'line_items', index: 1, revision: rev } });
+} catch (e) {
+  if (!(e instanceof Conflict)) throw e;
+  read = await docs.documents_get_extraction({ path }); // someone changed it: read it again before removing
+}
+console.log(read.summary.checksFailed, read.corrections.map((c: any) => [c.field, c.action]));
+```
+
+A path that names nothing, a column the list does not have, or a row index past the end throws `BadRequest`; another
+team's extraction throws `NotFound`. Correcting needs the `documents.edit` permission in the extraction's team.
+
+## Split a document packet
+
+Call `documents_start_split` to split a file that holds several documents. The call answers at once with a queued
+split, so call `documents_get_split` until its `status` is `done` or `failed`. `typeIds` lists the document types the
+split may name; leave it out to allow every type your team has. To change the layout, call `documents_move_pages` with
+the whole new layout and the `revision` you read. If the revision is stale, the call throws `Conflict` (409) and
+writes nothing. To read one document again, call `documents_read_segment` with the split's id and the document's `id`
+from `segments`.
+
+```ts
+const docs = ops.raw.documents;
+let split: any = await docs.documents_start_split({ body: { fileId, typeIds: ['bank_statement', 'pay_stub', 'w2'] } });
+while (['queued', 'running'].includes(split.status)) {
+  await new Promise((r) => setTimeout(r, 2000));
+  split = await docs.documents_get_split({ path: { split_id: split.id } });
+}
+if (split.status === 'failed') throw new Error(split.error.code);
+split = await docs.documents_move_pages({
+  path: { split_id: split.id },
+  body: {
+    revision: split.revision,
+    segments: [
+      { typeId: 'bank_statement', pages: [1, 2, 3, 4] },
+      { typeId: 'pay_stub', pages: [5, 6] },
+      { typeId: 'w2', pages: [7] },
+    ],
+  },
+});
+console.log(split.segments.map((s: any) => [s.typeId, s.pages, s.readState]));
+split = await docs.documents_read_segment({ path: { split_id: split.id, segment_id: split.segments[0].id } });
+```
+
+The layout is the one for the seven-page example packet in the guide. A layout that leaves a page out, repeats one or
+names a type your team does not have is refused with 422 and `partition_invalid`.
+
+Starting a split needs `documents.run`, showing one needs `documents.view`, and moving pages or reading a document
+needs `documents.edit`, each in the file's team. [Split a document packet](../guide/use-cases/split-a-document-packet.md)
+has the fields of a row, the `split.finished` event and the limits.
 
 ## When a call is refused
 

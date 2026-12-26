@@ -30,7 +30,9 @@ const FIELD_TYPES: DocumentFieldType[] = [
   "text",
   "number",
   "money",
+  "rate",
   "date",
+  "boolean",
   "enum",
 ];
 const ID = /^[a-z][a-z0-9_]{2,63}$/;
@@ -104,7 +106,7 @@ const V2_FIELDS: DocumentField[] = [
   ...V1_FIELDS.slice(4),
 ];
 
-type StoredType = Omit<DocumentType, "canEdit" | "latestVersion">;
+type StoredType = Omit<DocumentType, "canEdit" | "latestVersion" | "hiddenSamples">;
 interface StoredTest {
   run: DocumentTypeTestRun;
   startAt: number;
@@ -127,11 +129,11 @@ const fold = (v: unknown) =>
     .replace(/[‘’“”]/g, "'")
     .replace(/\s+/g, " ")
     .trim();
-/** Numbers and money compare by value, so "12,850.00" read for an expected 12850 is a match; text compares folded. */
+/** Numbers, money and rates compare by value, so "12,850.00" read for an expected 12850 is a match; text compares folded. */
 const matches = (f: DocumentField, expected: unknown, got: unknown) =>
   got == null
     ? expected == null
-    : f.type === "number" || f.type === "money"
+    : f.type === "number" || f.type === "money" || f.type === "rate"
       ? num(expected) === num(got)
       : fold(expected) === fold(got);
 
@@ -271,6 +273,8 @@ export function createDocumentTypesMock(
   const view = (t: StoredType): DocumentType => ({
     ...t,
     latestVersion: t.versions[0].version,
+    // The mock person may read every sample's file.
+    hiddenSamples: 0,
     canEdit: true,
   });
   const find = (typeId: string) => {
@@ -347,7 +351,9 @@ export function createDocumentTypesMock(
         st.run.result = result(t, v);
       } else {
         st.run.status = "failed";
-        st.run.error = "The document type or version no longer exists.";
+        // As the service serves a failed run: the code in `error`, its fixed words in `errorMessage`.
+        st.run.error = "failed";
+        st.run.errorMessage = "The test run did not finish. Try it again.";
       }
     }
     return st.run;
@@ -535,6 +541,7 @@ export function createDocumentTypesMock(
           samples: Math.min(t.samples.length, MAX_TEST_SAMPLES),
           askedBy: me,
           askedAt: new Date(now).toISOString(),
+          hiddenSamples: 0,
         };
         tests.set(run.id, {
           run,

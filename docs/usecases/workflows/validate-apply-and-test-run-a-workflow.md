@@ -109,7 +109,7 @@ from ops_ai.errors import BadRequest
 import pytest
 from pathlib import Path
 
-ops = OpsAI(profile="builder")
+ops = OpsAI.from_login("builder")
 ```
 
 ```ts tab="TypeScript"
@@ -119,7 +119,7 @@ import { parse } from 'yaml';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
 // The TypeScript SDK takes the definition as an object; the script reads the YAML with its own parser.
-const ops = new OpsAI({ profile: 'builder' });
+const ops = OpsAI.fromLogin('builder');
 const definition = parse(readFileSync('workflow.yaml', 'utf8'));
 ```
 

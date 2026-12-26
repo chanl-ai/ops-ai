@@ -65,10 +65,8 @@ async def test_dev_names_the_second_person_and_never_overrides_an_explicit_team(
 
 async def test_the_dev_caller_carries_the_configured_policies_as_a_token_would() -> None:
     assert (await get(app_with(Auth.from_settings(settings(), audience="tools")))).json()["policies"] == {}
-    strict = Auth.from_settings(settings(dev_policies={"requesterMayDecide": False}), audience="tools")
-    assert (await get(app_with(strict), **{"X-Dev-User": "dana@bank.test"})).json()["policies"] == {
-        "requesterMayDecide": False
-    }
+    strict = Auth.from_settings(settings(dev_policies={"stepUp": True}), audience="tools")
+    assert (await get(app_with(strict), **{"X-Dev-User": "dana@bank.test"})).json()["policies"] == {"stepUp": True}
 
 
 async def test_the_services_hook_runs_for_each_request() -> None:

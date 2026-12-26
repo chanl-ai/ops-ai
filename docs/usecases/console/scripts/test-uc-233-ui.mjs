@@ -100,6 +100,8 @@ await withUiStack(
       await step('2 an uploaded file reaches the run as its id and name', async () => {
         await dialog.locator('input[type="file"]').first().setInputFiles(PDF);
         await dialog.getByText('TEST012.pdf').first().waitFor({ timeout: 60_000 });
+        // The upload is held by the Form tab, which the JSON tab unmounts: opening JSON before it finishes loses the file.
+        await dialog.getByText(/Uploaded · scan clean|Already stored in your team/).first().waitFor({ timeout: 120_000 });
         // The JSON tab shows the same input once the upload has its id.
         let input = {};
         for (let i = 0; i < 60; i++) {
@@ -130,6 +132,37 @@ await withUiStack(
         const linked = await link.waitFor({ timeout: 60_000 }).then(() => true, () => false);
         const href = linked ? await link.getAttribute('href') : null;
         check('2b the run page links the file by its name', linked && href === `/data/files?file=${input.files?.[0]?.fileId}`, { linked, href });
+      });
+      // Fails when: switching to the JSON tab while an upload is in flight unmounts the Form tab (run-input-form.tsx has
+      // no forceMount on its Form TabsContent), so useFileUpload drops the complete reply and the run starts without the file.
+      await step('2c a file whose upload finishes while the JSON tab is open still reaches the run input', async () => {
+        await page.goto(`${consoleUrl}/workflows/definitions/${WID}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('definition-start-run').click({ timeout: 120_000 });
+        await dialog.waitFor();
+        await dialog.getByTestId('run-files-files').waitFor();
+        // The complete call is held at the network edge until the tabs have been switched.
+        let release;
+        const gate = new Promise((r) => (release = r));
+        let held;
+        const heldSeen = new Promise((r) => (held = r));
+        await page.route(/\/uploads\/[^/]+\/complete$/, async (route) => {
+          held();
+          await gate;
+          await route.continue();
+        });
+        await dialog.locator('input[type="file"]').first().setInputFiles(PDF);
+        await heldSeen;
+        await dialog.getByTestId('run-input-json-tab').click();
+        await dialog.getByTestId('definition-run-input').waitFor();
+        await dialog.getByTestId('run-input-form-tab').click();
+        const completed = page.waitForResponse((r) => /\/uploads\/[^/]+\/complete$/.test(r.url()), { timeout: 60_000 });
+        release();
+        await completed;
+        await page.waitForTimeout(3000);
+        await dialog.getByTestId('run-input-json-tab').click();
+        const input = JSON.parse((await dialog.getByTestId('definition-run-input').inputValue()) || '{}');
+        await page.unroute(/\/uploads\/[^/]+\/complete$/);
+        check('2c a file whose upload finishes while the JSON tab is open still reaches the run input', /^fil_/.test(input.files?.[0]?.fileId ?? '') && input.files?.[0]?.name === 'TEST012.pdf', { input });
       });
       check('no page errors', errors.length === 0, errors.slice(0, 3));
     } finally {

@@ -23,15 +23,15 @@ from ops_service_kit.http import Json
 from ops_store import Guarantee
 from ops_store.dialect import claim as claim_rows
 from ops_store.dialect import lock_key
+from ops_store.jobs import MAX_LAPSES
 from ops_store.team_scope import any_team
 
 from .clock import db_now, now_iso
 from .tables import ENGINE_BUILD, engine_runs, engine_work
 from .tx import CLAIM_WORK, Transactions
 
-# A row whose claim lapsed more often than this is not claimed again: its run kills the worker that takes it, and the
-# run reconciler marks it Stuck with that reason.
-MAX_LAPSES = 5
+# MAX_LAPSES (ops_store.jobs, one limit for every queue): a row whose claim lapsed more often is not claimed again; its
+# run kills the worker that takes it, and the run reconciler marks it Stuck with that reason.
 # Keys a claim passes over when each fills while it waits for its lock, before it gives up until the next poll.
 CAP_TRIES = 3
 # Rows a claim reads before it locks one; another claim holding them all at once is what makes it come back empty.
@@ -134,7 +134,8 @@ class WorkQueue:
     async def open_key(self, dedupe_key: str) -> bool:
         """Whether the acting tenant's row under `dedupe_key` is claimed under a lease that has not lapsed: a chat
         reply's process still closing, or a worker that took it over. A queued or lapsed row counts as closed, so an
-        install with no worker to take it does not hold the row open for ever."""
+        install with no worker to take it does not hold the row open for ever. `open_of` does not fit: it reads every
+        tenant by run id and counts a queued row, for the sweeper; a retry asks about one key in its own tenant."""
         w = engine_work
         async with self.tx.tenant_tx() as c:
             q = sa.select(w.c.id).where(
@@ -316,6 +317,17 @@ class WorkQueue:
                 .one()
             )
         return dict(row), created
+
+    async def withdraw(self, dedupe_key: str) -> None:
+        """Takes back a row whose decision was refused after it was written: it turns `refused`, so no reader of
+        decisions counts it and no worker claims it. The tenant's role may not delete from this table."""
+        w = engine_work
+        async with self.tx.tenant_tx() as c:
+            await c.execute(
+                w.update()
+                .where(w.c.tenant_id == self.tx.tenant(), w.c.dedupe_key == dedupe_key)
+                .values(kind="refused", status="done", payload=None)
+            )
 
 
 _RETURNED = (

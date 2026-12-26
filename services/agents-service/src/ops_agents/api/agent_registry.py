@@ -28,22 +28,25 @@ from ops_agents.activities.catalog import (
     SpecLoop,
     WidgetPinRule,
 )
+from ops_contracts.agent_settings import DOCUMENT_KEY
 from ops_service_kit.errors import Conflict, NotFound, Unprocessable
-from ops_service_kit.http import Json, JsonValue
+from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import json_list, json_object
 from ops_store import isolation
 
 from ..app import agent_brief
-from ..domain.agent_spec import DOCUMENT_KEY
+from ..domain.agent_spec import pins_following_grants
 from ..store.agent_registry import (
     AgentRegistry,
     AgentRow,
     AgentVersionRow,
     PublishRequestRow,
+    changes_between,
 )
 from ..store.graphs import GraphStore
 from ..store.tenancy import SERVE_PUBLISHED
+from ..store.versioned import change_list
 from .auth import Principal, caller_of
 from .deps import Runtime
 from .review_text import requester
@@ -237,6 +240,28 @@ def memory_of(spec: Json) -> AgentMemory:
     return cast(AgentMemory, {"enabled": True, "kinds": ["fact", "preference", "episode"], **held})
 
 
+class ToolUse(TypedDict):
+    """How the agent uses its tools (the spec's `tools`): tools offered on every turn, its own per-turn cap on
+    search_tools, present and load_skill (None takes the install's), and whether it may search its knowledge (None is
+    on when it has bases)."""
+
+    pinned: list[str]
+    discoveryCap: int | None
+    knowledgeSearch: bool | None
+
+
+def tool_use_of(spec: Json) -> ToolUse:
+    """The stored `tools` settings, each unset value as None; a version saved before them has none. A pin whose
+    grant is gone (dropped as stale by a grant route) is left out: it offers nothing."""
+    held = json_object(spec.get("tools"))
+    cap, search = held.get("discoveryCap"), held.get("knowledgeSearch")
+    return {
+        "pinned": pins_following_grants(json_list(held.get("pinned")), json_list(spec.get("toolIds"))),
+        "discoveryCap": cap if isinstance(cap, int) and not isinstance(cap, bool) else None,
+        "knowledgeSearch": search if isinstance(search, bool) else None,
+    }
+
+
 def definition_of(agent_id: str, version: int, spec: Json) -> AgentDefinition:
     """The catalogue definition the runtime serves for one version."""
     s = cast(AgentSpec, spec)
@@ -254,15 +279,23 @@ def definition_of(agent_id: str, version: int, spec: Json) -> AgentDefinition:
     widget_settings = s.get("widgets") or {}
     caps = s.get("guardrails") or {}
     document = json_object(json_object(spec.get(DOCUMENT_KEY)).get("written"))
+    use = tool_use_of(spec)
+    granted = list(s.get("toolIds") or [])
+    knowledge_off = use["knowledgeSearch"] is False
     return AgentDefinition(
         id=agent_id,
         name=s["name"],
         role=s["role"],
         version=version,
         instructions=fragments,
-        tools=list(s.get("toolIds") or []),
-        default_kb_ids=list(s.get("collections") or []),
-        all_team_knowledge=bool(s.get("allTeamKnowledgeBases")),
+        tools=granted,
+        pinned_tools=use["pinned"],
+        max_builtin_calls=use["discoveryCap"],
+        knowledge_search=use["knowledgeSearch"],
+        # Knowledge search off is no knowledge at all: chat, test, engine and workflow turns all read the bases from
+        # here, so none of them searches a base or cites one. The stored collections are kept for the page.
+        default_kb_ids=[] if knowledge_off else list(s.get("collections") or []),
+        all_team_knowledge=not knowledge_off and bool(s.get("allTeamKnowledgeBases")),
         accounts={str(k): str(v) for k, v in dict(s.get("accounts") or {}).items()},
         suggestions=list(s.get("suggestions") or []),
         max_tool_calls=_cap(s, "maxToolCallsPerTurn", None),
@@ -273,7 +306,10 @@ def definition_of(agent_id: str, version: int, spec: Json) -> AgentDefinition:
         guardrails=[GuardrailRule.model_validate(p) for p in s.get("guardrailPins") or []],
         skills=[SkillPinRule.model_validate(p) for p in s.get("skillPins") or []],
         model_alias=s.get("model") or None,
-        limits=limits_of(spec),
+        # Off also leaves a chat nothing to pick or override into: a thread's bases must be among these.
+        limits=limits_of(spec).model_copy(update={"allowed_knowledge_base_ids": []})
+        if knowledge_off
+        else limits_of(spec),
         widgets=[WidgetPinRule.model_validate(p) for p in s.get("widgetPins") or []],
         compose=bool(widget_settings.get("compose", False)),
         widgets_per_turn=widget_settings.get("perTurn"),
@@ -301,8 +337,11 @@ def model_settings_of(spec: Json) -> dict[str, float | int | str]:
     return {str(k): v for k, v in held.items() if isinstance(v, int | float | str) and not isinstance(v, bool)}
 
 
-def agent_review_body(agent_id: str, spec: Json, row: AgentRow, v: AgentVersionRow, *, note: str, by: str) -> Json:
-    """The body of an `agent_publish` review for version `v`."""
+def agent_review_body(
+    agent_id: str, spec: Json, row: AgentRow, v: AgentVersionRow, *, live: Json | None, note: str, by: str
+) -> Json:
+    """The body of an `agent_publish` review for version `v`; `live` is the spec of the published version, None
+    when there is none. The changes are listed against `live`: the version before `v` may be a rejected draft."""
     s = cast(AgentSpec, spec)
     return {
         "agentId": agent_id,
@@ -319,7 +358,7 @@ def agent_review_body(agent_id: str, spec: Json, row: AgentRow, v: AgentVersionR
         "published": None,
         "failing": 0,
         "blockers": [],
-        "changes": v.changes,
+        "changes": cast(JsonList, change_list(None if live is None else changes_between(live, spec))),
         # The reviewer approves what callers may change along with the agent itself.
         "limits": wire_limits(limits_of(spec)),
         # And sees each pinned guardrail with its switch: one off is not checked once this version is live.
@@ -374,7 +413,7 @@ async def seed_agent_version(
             go_live(rt, agent_id, n, spec)
         return
     v = await reg.version(agent_id, n)
-    body = {**agent_review_body(agent_id, spec, row, v, note=note, by=by), **decision.record()}
+    body = {**agent_review_body(agent_id, spec, row, v, live=live, note=note, by=by), **decision.record()}
     await reg.open_request("agent", agent_id, n, note=note, by=by, body=body, approved=False)
 
 
@@ -552,6 +591,19 @@ async def tasks_24h(rt: Runtime) -> dict[str, int]:
     return out
 
 
+def rejected_versions(requests: list[PublishRequestRow], versions: list[AgentVersionRow]) -> set[int]:
+    """The versions a reviewer turned down, counting only requests made since the copy was last saved. A discard keeps
+    the decided requests of the draft it drops, and the next draft takes that number again, so an older request is
+    not that draft's. The same cut `publish_requested` makes when a save decides between rewriting and opening the
+    next version."""
+    saved = {int(v.version): v.saved_at for v in versions}
+    return {
+        int(r.version)
+        for r in requests
+        if r.status == "rejected" and int(r.version) in saved and r.created_at >= saved[int(r.version)]
+    }
+
+
 def version_state(row: AgentRow, v: int, pending: PublishRequestRow | None, rejected: set[int]) -> str:
     if v in rejected:
         return "rejected"
@@ -628,6 +680,8 @@ class AgentView(TypedDict):
     brief: Json | None
     promptMode: str | None
     patterns: Json
+    # tool_use_of's settings; the agents route adds `discoveryCapDefault`, the install's cap, on every reply.
+    tools: Json
     modelSettings: dict[str, float | int | str]
     uses: agent_brief.Uses
     controls: Json
@@ -699,6 +753,7 @@ def agent_view(row: Mapping[str, JsonValue], spec: Json, tasks: int) -> AgentVie
             "brief": s.get("brief"),
             "promptMode": agent_brief.mode_of(spec),
             "patterns": agent_brief.patterns_of(spec).model_dump(by_alias=True),
+            "tools": cast(Json, tool_use_of(spec)),
             "modelSettings": model_settings_of(spec),
             "uses": agent_brief.uses_of(spec),
             "controls": CONTROLS,

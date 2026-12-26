@@ -78,7 +78,7 @@ export default function ModulePage() {
   // offered and a link to it opens Operations.
   const mayReadCalls = useNavAllows()(TOOL_CALL_LOG) === true;
   const tab: Tab = asked === 'activity' && !mayReadCalls ? 'operations' : asked;
-  const teamCanBuild = useCanBuild();
+  const teamCanBuild = useCanBuild('tools');
   const query = useToolModule(id);
   const activity = useModuleActivity(id, tab === 'activity');
   const me = useCurrentPerson().ids;
@@ -266,7 +266,7 @@ export default function ModulePage() {
               {m.status === 'in_review' && (
                 <Alert>
                   <ShieldCheck className="size-4" />
-                  <AlertTitle>Security is reviewing v{m.version}</AlertTitle>
+                  <AlertTitle>A version is waiting for Security’s review</AlertTitle>
                   <AlertDescription>Workflows can request it now; approvals take effect once the review is approved.</AlertDescription>
                 </Alert>
               )}
@@ -284,7 +284,7 @@ export default function ModulePage() {
                   <AlertDescription className="flex flex-col items-start gap-2">
                     <p>
                       {m.connection && m.connection.status !== 'healthy' && m.connection.status !== 'expiring'
-                        ? `Its app ${m.connection.name} is ${m.connection.status === 'revoked' ? 'revoked' : m.connection.status === 'error' ? 'failing to sign in' : 'expired'}. Calls fail into the workflow’s human step until it is fixed in Apps.`
+                        ? `Its app ${m.connection.name} is ${m.connection.status === 'revoked' ? 'revoked' : m.connection.status === 'error' ? 'failing to sign in' : 'expired'}. Calls fail into the workflow’s human step until it is fixed in Connected apps.`
                         : 'Calls fail into the workflow’s human step until the app responds.'}
                     </p>
                     {m.connection && (
@@ -305,6 +305,7 @@ export default function ModulePage() {
                     <OperationsTable
                       operations={m.operations}
                       stagedCalls={stagedCalls}
+                      staged={m.pendingChanges}
                       hrefOf={(o) => `/data/tools/${m.id}/operations/${encodeURIComponent(o.name)}`}
                       onOpen={(o) => router.push(`/data/tools/${m.id}/operations/${encodeURIComponent(o.name)}`)}
                       toggling={updateOp.isPending}
@@ -337,6 +338,7 @@ export default function ModulePage() {
                       approvals={m.approvals}
                       operations={m.operations}
                       me={me}
+                      canRevoke={m.canRevoke}
                       busy={decide.isPending || revoke.isPending}
                       onRevoke={setRevoking}
                       onDecide={(a, decision) => (decision === 'rejected' ? setRejecting(a) : setApproving(a))}
@@ -583,7 +585,7 @@ export default function ModulePage() {
             open={!!revoking}
             onOpenChange={(o) => !o && setRevoking(null)}
             title={`Revoke ${revoking?.workflowName ?? ''}?`}
-            description={`Calls to ${revoking ? plural(revoking.operations.length, 'operation') : 'these operations'} are refused from now; a run mid-call finishes that call. The workflow falls into its human step.`}
+            description={revoking?.status === 'requested' ? 'The request is withdrawn and the person has to ask again.' : `Calls to ${revoking ? plural(revoking.operations.length, 'operation') : 'these operations'} are refused from now; a run mid-call finishes that call. The workflow falls into its human step.`}
             reasons={REVOKE}
             confirmLabel="Revoke"
             destructive

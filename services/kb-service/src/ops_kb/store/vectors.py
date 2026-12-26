@@ -10,7 +10,7 @@ from typing import TypedDict
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_store.dialect import vector_distance_sql, vector_search_setup, vector_text
+from ops_store.dialect import upsert, vector_distance_sql, vector_search_setup, vector_text
 from ops_store.store import Store
 from ops_store.team_scope import team_visible
 
@@ -27,13 +27,17 @@ def _search_sql(width: int, scope: str = "TRUE") -> sa.TextClause:
     return sa.text(
         f"""
         SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
-               u.kind AS unit_kind, u.text AS unit_text, i.file_id, i.url, i.verified,
+               u.kind AS unit_kind, u.text AS unit_text, i.url, i.verified,
+               CASE WHEN cv.file_id = '' THEN NULL WHEN i.status = 'indexed' THEN i.file_id ELSE cv.file_id END
+                   AS file_id,
                1 - {distance} AS similarity
         FROM kb_unit_vectors v
         JOIN kb_units u ON u.tenant_id = v.tenant_id AND u.id = v.unit_id
         JOIN kb_chunks c ON c.tenant_id = u.tenant_id AND c.id = u.chunk_id AND c.withdrawn_at IS NULL
-        JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id AND i.status = 'indexed'
+        JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id
+             AND i.status IN ('indexed', 'reading', 'failed')
              AND i.duplicate_of IS NULL
+        LEFT JOIN kb_item_versions cv ON cv.tenant_id = i.tenant_id AND cv.item_id = i.id AND cv.status = 'current'
         JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
         JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id
         WHERE v.tenant_id = :tenant AND l.kb_id IN :kb_ids AND v.model = :model AND v.width = :width AND {scope}
@@ -152,25 +156,24 @@ class PgVectorStore(Store):
                     )
                 )
             }
-            await conn.execute(sa.delete(v).where(v.c.tenant_id == tenant, v.c.unit_id.in_(ids), team_visible(v)))
-            await conn.execute(
-                sa.insert(v),
-                [
-                    {
-                        "tenant_id": tenant,
-                        "team_id": teams[str(r["unit_id"])],
-                        "unit_id": r["unit_id"],
-                        "chunk_id": r["chunk_id"],
-                        "item_id": r["item_id"],
-                        "model": model,
-                        "width": width,
-                        "embedding": vector_text(r["vector"]),
-                        "embedded_at": now,
-                    }
-                    for r in rows
-                    if str(r["unit_id"]) in teams
-                ],
-            )
+            # An upsert: two runs embedding the same pending units at once would both delete, then both insert, and
+            # the second insert hit the primary key. The last writer's vector stands. Both runs still pay to embed the
+            # same units; a claim on pending units, so one run takes them, is a separate change.
+            for r in rows:
+                if str(r["unit_id"]) not in teams:
+                    continue
+                row = {
+                    "tenant_id": tenant,
+                    "team_id": teams[str(r["unit_id"])],
+                    "unit_id": r["unit_id"],
+                    "chunk_id": r["chunk_id"],
+                    "item_id": r["item_id"],
+                    "model": model,
+                    "width": width,
+                    "embedding": vector_text(r["vector"]),
+                    "embedded_at": now,
+                }
+                await conn.execute(upsert(conn, v, row, keys=("tenant_id", "unit_id")))
 
     async def stored_model(self, tenant: str, *, width: int) -> str:
         """The model of one of the tenant's vectors at `width`, "" with none: what a process that has not heard from
@@ -189,7 +192,8 @@ class PgVectorStore(Store):
                    count(DISTINCT CASE WHEN v.model = :model AND v.width = :width THEN v.unit_id END) AS embedded
             FROM kb_units u
             JOIN kb_chunks c ON c.tenant_id = u.tenant_id AND c.id = u.chunk_id AND c.withdrawn_at IS NULL
-            JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id AND i.status = 'indexed'
+            JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id
+                 AND i.status IN ('indexed', 'reading', 'failed')
             JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
             LEFT JOIN kb_unit_vectors v ON v.tenant_id = u.tenant_id AND v.unit_id = u.id
             WHERE u.tenant_id = :tenant AND l.kb_id IN :kb_ids

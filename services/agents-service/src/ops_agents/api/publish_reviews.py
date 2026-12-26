@@ -219,7 +219,7 @@ async def subject_team(rt: Runtime, req: PublishRequestRow) -> str | None:
     if kind == "widget":
         return await widgets(rt).owner_team(subject)
     if kind == deployment_reviews.KIND:
-        return await deployment_reviews.team(rt, req)
+        return deployment_reviews.team(req)
     if kind == tool_module_reviews.KIND:
         return await tool_module_reviews.team(rt, req)
     if kind == tool_access_reviews.KIND:
@@ -227,7 +227,8 @@ async def subject_team(rt: Runtime, req: PublishRequestRow) -> str | None:
     if kind == egress_host_reviews.KIND:
         return await egress_host_reviews.team(rt)
     if kind == engine_lifecycle.KIND:
-        row = await engine_lifecycle.definitions(rt).serving(subject)
+        # The requested version, as `_owners` reads it: before a first publish no version serves the workflow.
+        row = await engine_lifecycle.definitions(rt).row(subject, int(req.version))
         return (row.team_id if row is not None else None) or None
     return await workflow_registry(rt).owner_team(subject)
 
@@ -244,13 +245,13 @@ async def require_publish_reviewer(rt: Runtime, req: PublishRequestRow, approver
 
 async def require_publish_decider(rt: Runtime, req: PublishRequestRow, approver: Principal) -> None:
     """Who decides a publish: a reviewer or admin of the owning team, and not who asked for it or saved the version
-    while requesterMayDecide is off."""
+    unless they hold Approvals decide in the owning team."""
     await require_publish_reviewer(rt, req, review_teams(approver))
     await require_not_asker(rt, req, approver)
 
 
 async def require_not_asker(rt: Runtime, req: PublishRequestRow, approver: Principal) -> None:
-    """Who asked for the publish or saved the version does not decide it while requesterMayDecide is off."""
+    """Who asked for the publish or saved the version does not decide it unless they hold Approvals decide."""
     # A saver named as anything but a string is refused rather than read as nobody.
     named = req.body.get("savedBy") if req.kind in SAVED_KINDS else None
     saved = None if named is None else narrow.required(req.body, "savedBy", str)

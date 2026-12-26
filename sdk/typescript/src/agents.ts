@@ -1,6 +1,7 @@
 /** Agent lifecycle, chat and test over the generated agents operations. */
 /* Agents talks to raw.agents only, so this file does not import the client. */
 
+import { AmbiguousName } from './errors.js';
 import type { components } from './generated/agents.js';
 import { eachPage, eachRow, pageItems } from './transport.js';
 
@@ -42,8 +43,8 @@ const BRIEF_SECTIONS = [
   ['success', 'success', 'Success checks'],
 ] as const;
 
-/** An agent's brief (one field per heading, lists one item a line) as the spec's sections, as the service converts a stored brief. */
-function briefSections(brief: Record<string, unknown>) {
+/** An agent's brief (one field per heading, lists one item a line) as the spec's sections, as the service converts a stored brief. A section with no name is headed by its label in the workspace's list (`labels`, id to label), as the brief editor heads it. */
+function briefSections(brief: Record<string, unknown>, labels: Record<string, string> = {}) {
   const sections: { kind: string; heading: string; text: string }[] = [];
   for (const [field, kind, heading] of BRIEF_SECTIONS) {
     const value = brief[field];
@@ -52,7 +53,7 @@ function briefSections(brief: Record<string, unknown>) {
   }
   for (const added of (brief.sections as Record<string, unknown>[] | undefined) ?? []) {
     const kind = String(added.kind ?? 'custom');
-    sections.push({ kind, heading: String(added.name ?? kind), text: String(added.text ?? '') });
+    sections.push({ kind, heading: String(added.name || labels[kind] || kind), text: String(added.text ?? '') });
   }
   return { sections };
 }
@@ -99,7 +100,12 @@ export class Agents {
     const view = await this.spec(id);
     const brief = change.brief as Record<string, unknown> | undefined;
     const spec: Record<string, unknown> = { ...view.spec, ...change };
-    if (brief && typeof brief === 'object' && BRIEF_SECTIONS.some(([field]) => field in brief)) spec.brief = briefSections(brief);
+    if (brief && typeof brief === 'object' && BRIEF_SECTIONS.some(([field]) => field in brief)) {
+      const unnamed = ((brief.sections as Record<string, unknown>[] | undefined) ?? []).some((s) => !s.name && s.kind && s.kind !== 'custom');
+      const listing = unnamed ? await this.instructionSections() : undefined;
+      const labels = Object.fromEntries(((listing?.sections as { id?: string; label?: string }[] | undefined) ?? []).filter((s) => s.id && s.label).map((s) => [s.id, s.label]));
+      spec.brief = briefSections(brief, labels);
+    }
     if (brief && !('instructions' in change)) {
       // A spec holds instructions or a brief; a brief given writes the instructions from it.
       delete spec.instructions;
@@ -250,18 +256,39 @@ export class Agents {
     return (await this.spec(id)).spec;
   }
 
-  /** Creates the agent from `spec`, or saves it on the agent with its id (else its name) based on the copy read here.
-   * A spec that changes nothing saves nothing. Answers `action` (created, saved or unchanged), `agentId` and `version`. */
-  async applySpec(spec: Record<string, unknown>, note = '') {
+  /** Every agent with exactly this name, as `list` shows it; an empty array when none. A name is not unique, so no one
+   * of them is picked: choose by id. */
+  async find(name: string): Promise<any[]> {
+    const matches: any[] = [];
+    for await (const row of this.list({ search: name, pageSize: 50 })) if ((row as { name?: string }).name === name) matches.push(row);
+    return matches;
+  }
+
+  /** The one agent with this name, undefined when there is none; two or more throw AmbiguousName. A failed lookup
+   * throws its error, so nothing is created on a guess. */
+  private async only(name: string): Promise<any | undefined> {
+    const matches = await this.find(name);
+    if (matches.length > 1) throw new AmbiguousName(name, matches);
+    return matches[0];
+  }
+
+  /** Deletes the agent. */
+  delete(id: string) {
+    return this.raw.agents.agents_delete({ path: { agent_id: id } });
+  }
+
+  /** Creates the agent from `spec`, or saves it on the agent with the `id` given, else the spec's own id, else the one
+   * agent with its name, based on the copy read here. Two agents with the name throw AmbiguousName. A spec that changes
+   * nothing saves nothing. Answers `action` (created, saved or unchanged), `agentId` and `version`. */
+  async applySpec(spec: Record<string, unknown>, options: string | { note?: string; id?: string } = {}) {
+    const { note = '', id } = typeof options === 'string' ? { note: options } : options;
+    const wanted = id ?? (typeof spec.id === 'string' ? spec.id : undefined);
     let current: (Read & { agentId: string }) | undefined;
-    if (typeof spec.id === 'string') current = await this.spec(spec.id).catch((e: { status?: number }) => (e?.status === 404 ? undefined : Promise.reject(e)));
-    if (!current && typeof spec.name === 'string') {
-      for await (const row of this.list({ search: spec.name, pageSize: 50 })) {
-        if ((row as { name?: string }).name === spec.name) {
-          current = await this.spec(String((row as { id: string }).id));
-          break;
-        }
-      }
+    // An id the caller names must exist; one the spec carries may be another team's or stale, so the name is tried next.
+    if (wanted) current = await this.spec(wanted).catch((e: { status?: number }) => (e?.status === 404 && !id ? undefined : Promise.reject(e)));
+    if (!current && typeof spec.name === 'string' && spec.name) {
+      const named = await this.only(spec.name);
+      if (named) current = await this.spec(String(named.id));
     }
     if (!current) {
       const made = await this.raw.agents.agents_create({ body: { spec } as never });
@@ -341,4 +368,77 @@ export class Agents {
   trace(id: string, limit = 20) {
     return this.raw.agents.agents_recent_runs({ path: { agent_id: id }, query: { limit } });
   }
+}
+
+/** What an agent answered: `String(reply)` and template strings give the reply text, with the rest of the turn beside it. */
+export class Reply {
+  readonly threadId: string;
+  readonly text: string;
+  readonly toolCalls: Record<string, any>[];
+  readonly events: unknown[];
+
+  constructor(turn: { threadId: string; reply: string; toolCalls?: Record<string, any>[]; events?: unknown[] }) {
+    this.threadId = turn.threadId;
+    this.text = turn.reply;
+    this.toolCalls = turn.toolCalls ?? [];
+    this.events = turn.events ?? [];
+  }
+
+  /** The reply text, as `chat` returns it in `reply`. */
+  get reply(): string {
+    return this.text;
+  }
+
+  toString(): string {
+    return this.text;
+  }
+}
+
+/** One agent as a handle, from `ops.agent(id)`. `await agent('question')` asks it and keeps the conversation: every call
+ * after the first goes to the same thread, so it remembers what was said. `reset()` starts a new thread. */
+export interface AgentHandle {
+  (message: string): Promise<Reply>;
+  readonly id: string;
+  /** The thread the next question goes to; undefined until the first one is asked. */
+  threadId: string | undefined;
+  /** Asks the published agent. `threadId` continues another thread, which is then this handle's thread. */
+  chat(message: string, options?: { threadId?: string }): Promise<Reply>;
+  /** The next question starts a new thread. */
+  reset(): void;
+  get(): Promise<any>;
+  /** The agent as a spec document, with the `version` and `digest` a save names as its base. */
+  spec(version?: number): Promise<any>;
+  export(): Promise<any>;
+  update(fields: Record<string, unknown>, base?: Read): Promise<any>;
+  /** Saves `spec` on this agent, whatever name the spec gives (a rename). */
+  applySpec(spec: Record<string, unknown>, note?: string): ReturnType<Agents['applySpec']>;
+  diff(spec: Record<string, unknown>, against?: 'draft' | 'live'): Promise<any>;
+  /** Asks to publish the draft (or `version`). A team that reviews publishes holds the request for a reviewer. */
+  publish(note?: string, version?: number): Promise<any>;
+  delete(): Promise<any>;
+}
+
+export function agentHandle(agents: Agents, id: string): AgentHandle {
+  const ask = async (message: string, options: { threadId?: string } = {}) => {
+    const turn = await agents.chat(id, message, options.threadId ?? handle.threadId);
+    handle.threadId = turn.threadId;
+    return new Reply(turn);
+  };
+  const handle: AgentHandle = Object.assign((message: string) => ask(message), {
+    id,
+    threadId: undefined as string | undefined,
+    chat: ask,
+    reset: () => {
+      handle.threadId = undefined;
+    },
+    get: () => agents.get(id),
+    spec: (version?: number) => agents.spec(id, version),
+    export: () => agents.export(id),
+    update: (fields: Record<string, unknown>, base?: Read) => agents.update(id, fields, base),
+    applySpec: (spec: Record<string, unknown>, note = '') => agents.applySpec(spec, { note, id }),
+    diff: (spec: Record<string, unknown>, against: 'draft' | 'live' = 'draft') => agents.diff(id, spec, against),
+    publish: (note = '', version?: number) => agents.publish(id, note, version),
+    delete: () => agents.delete(id),
+  });
+  return handle;
 }

@@ -34,7 +34,7 @@ agents-service makes them, with platform-service's acting-for token when a perso
 | 3 | Priya turns the person-key desk on for person sign-in; James saves his key; a run James started reads a record; Priya lists Usage | The header-key call's runAs is the team; the person-key call's is James, by his email |
 | 4 | Priya lists `GET /v1/executions?moduleId=<the desk's module>` | Only the header-key desk's calls |
 | 5 | Through the SDK Priya calls `ops.usage.list()` | The same rows as the API |
-| 6 | The console steps (Usage under Apps and on the app page, the As column) | Written by the console builder with tasks U1 and U6 |
+| 6 | The console steps (Usage under Connected apps and on the app page, the As column) | Written by the console builder with tasks U1 and U6 |
 
 ## Acceptance layers
 

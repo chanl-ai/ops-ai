@@ -11,7 +11,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from usecase_harness import ROOT, check, finish, kb, put_in_files, until
+import httpx
+from usecase_harness import ROOT, check, finish, in_team, kb, put_in_files, until
 
 sys.path.insert(0, str(ROOT / "sdk" / "python" / "src"))
 from ops_ai import OpsAI
@@ -23,7 +24,9 @@ SCAN = ROOT / "packages" / "ops_ingest" / "tests" / "fixtures" / "scanned.pdf"
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="uc-672-sdk-") as tmp, kb(Path(tmp)) as k:
         fid = put_in_files(k.files_url, "scanned.pdf", SCAN.read_bytes())
-        client = OpsAI(base_url="http://127.0.0.1", services={"documents": k.documents_url}, team="team_ops")
+        # The stack under test names the person by the team header alone, so each client carries it in its own http client.
+        in_ops = httpx.Client(headers=in_team("team_ops"), timeout=60)
+        client = OpsAI.anonymous("http://127.0.0.1", services={"documents": k.documents_url}, http=in_ops)
         asked: dict[str, Any] = client.raw.documents.documents_ask_reading({"fileId": fid, "ocr": "auto"})
         done = (
             until(
@@ -42,7 +45,7 @@ def main() -> None:
         # 2. Files listed one row a page come back whole: the helper follows every page, whatever the size.
         for n in range(2):
             put_in_files(k.files_url, f"extra-{n}.pdf", SCAN.read_bytes() + bytes([n]))
-        files = OpsAI(base_url="http://127.0.0.1", services={"files": k.files_url}, team="team_ops").raw.files
+        files = OpsAI.anonymous("http://127.0.0.1", services={"files": k.files_url}, http=in_ops).raw.files
         small = every_page(files.files_list, page_size=1)
         whole = every_page(files.files_list)
         check(

@@ -116,8 +116,11 @@ target docs/usecases/agents-service/scripts/test-uc-961-api.py: not on the runne
 target docs/usecases/agents-service/scripts/test-uc-962-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-963-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-964-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/agents-service/scripts/test-uc-968-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-966-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-agents-2-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/agents-service/scripts/test-uc-agents-3-api.py: posts a chat message, so the model answers; local only until a deployed run can skip that step
+target docs/usecases/agents-service/scripts/test-uc-agents-6-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-workflows-1-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-workflows-2-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/console/scripts/test-uc-058-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
@@ -132,6 +135,10 @@ target docs/usecases/console/scripts/test-uc-607-api.py: not on the runner's tar
 target docs/usecases/console/scripts/test-uc-722-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/documents-service/scripts/test-uc-250-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/documents-service/scripts/test-uc-672-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/documents-service/scripts/test-uc-1002-api.py: needs its own scripted model and models-service's call log, which the runner's target does not offer yet (client and scratch); moves in its section's batch
+target docs/usecases/documents-service/scripts/test-uc-997-api.py: asks the model on its split and reads, so it stays local-only; its proof moves to a box run
+target docs/usecases/documents-service/scripts/test-uc-998-api.py: starts a run, so the model answers; local only until a deployed run can skip that step
+target docs/usecases/documents-service/scripts/test-uc-999-api.py: not on the runner's target yet (client and scratch); it starts its own models-service with a fake model whose reply ends early, which the target stack has no rule for; moves when the target's fake model can end a reply
 target docs/usecases/files-service/scripts/test-uc-093-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/files-service/scripts/test-uc-094-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/files-service/scripts/test-uc-331-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
@@ -143,6 +150,9 @@ target docs/usecases/kb-service/scripts/test-uc-677-api.py: not on the runner's 
 target docs/usecases/kb-service/scripts/test-uc-678-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/kb-service/scripts/test-uc-956-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/kb-service/scripts/test-uc-957-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/kb-service/scripts/test-uc-984-api.py: queries a knowledge base, which reranks through the model, so it stays local-only; its proof moves to a box run
+target docs/usecases/kb-service/scripts/test-uc-985-api.py: asserts the model's written answer to a knowledge base query, so it stays local-only; its proof moves to a box run
+target docs/usecases/kb-service/scripts/test-uc-994-api.py: not on the runner's target yet (client and scratch); it starts its own models-service with a fake model that writes the card; moves in its section's batch
 target docs/usecases/models-service/scripts/test-uc-060-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/models-service/scripts/test-uc-605-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/models-service/scripts/test-uc-791-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
@@ -154,6 +164,7 @@ target docs/usecases/platform-service/scripts/test-uc-021-api.py: not on the run
 target docs/usecases/platform-service/scripts/test-uc-023-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/platform-service/scripts/test-uc-025-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/platform-service/scripts/test-uc-026-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/platform-service/scripts/test-uc-1007-api.py: starts the eight services in platform sign-in and makes API keys, which the runner's target (client and scratch) offers neither of; the probe it runs refuses any stack but the run's own throwaway one
 target docs/usecases/platform-service/scripts/test-uc-118-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/platform-service/scripts/test-uc-160-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/platform-service/scripts/test-uc-161-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
@@ -175,6 +186,7 @@ target docs/usecases/platform-service/scripts/test-uc-712-api.py: not on the run
 target docs/usecases/platform-service/scripts/test-uc-713-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/platform-service/scripts/test-uc-733-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/platform-service/scripts/test-uc-949-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/platform-service/scripts/test-uc-1000-api.py: asks the model for cited answers and writes the shared risk corpus, so it stays local-only; its proof moves to a box run
 target docs/usecases/platform-service/scripts/test-uc-platform-1-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/tools-service/scripts/test-uc-007-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/tools-service/scripts/test-uc-010-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
@@ -233,4 +245,5 @@ target docs/usecases/tools-service/scripts/test-uc-754-api.py: not on the runner
 target docs/usecases/tools-service/scripts/test-uc-755-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/tools-service/scripts/test-uc-790-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/tools-service/scripts/test-uc-954-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/tools-service/scripts/test-uc-995-api.py: needs a service token (grantable list and tool access answer services only), which client() cannot send yet; moves when client() has a service-token mode
 check docs/usecases/agents-service/scripts/test-uc-085-ui.mjs: quarantined; its isVisible-to-waitFor change lands with the quarantine lift

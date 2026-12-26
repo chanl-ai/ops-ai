@@ -85,6 +85,11 @@ def _retryable(op: Operation, headers: Mapping[str, str]) -> bool:
 
 def _result(response: httpx.Response) -> Any:
     request_id = response.headers.get("x-request-id")
+    # A file (an audit export, a batch's CSV) comes back as its text, as sent: one JSON line would otherwise
+    # parse into an object and a CSV into None. Only these types: other non-JSON answers keep their old reading.
+    media = response.headers.get("content-type", "")
+    if response.is_success and media.startswith(("text/csv", "application/x-ndjson")):
+        return response.text
     try:
         payload = response.json() if response.content else None
     except json.JSONDecodeError:

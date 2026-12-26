@@ -1,27 +1,36 @@
 """Knowledge refused and no-answer, by failure mode: a stack with no kb-service answering
-from somewhere else and looking healthy, a knowledge-free agent unusable without a kb-service, and every reply that
-found no passage drawn as the not-found note (a plain or tool answer included)."""
+from somewhere else and looking healthy, a knowledge-free agent unusable without a kb-service, every reply that
+found no passage drawn as the not-found note (a plain or tool answer included), a knowledge search that fails
+through the tool gateway (the turn says the knowledge service is unavailable and the trace shows the failed step),
+and a search the turn itself refuses (never said to be the knowledge service's failure)."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from typing import Any
 
+import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from ops_agent_kernel.kernel import KNOWLEDGE_UNAVAILABLE
 from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.api.agent_registry import registry, spec_from_seed
 from ops_agents.api.app import create_app
+from ops_agents.api.deps import Runtime
 from ops_agents.store.base import metadata
 from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
 from ops_engine.store import metadata as engine_metadata
+from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
 from ops_service_kit.contract import response_checker
 from ops_service_kit.settings import Settings
-from tests.conftest import SEED, FakeGraphModels, scripted_model, sse_events
+from tests.api.test_action_roles import ADMIN, introspect
+from tests.conftest import SEED, FakeGraphModels, scripted_model, sse_events, started
+from tests.engine.test_lifecycle_rights import jwks
 
 
 @pytest.fixture
@@ -87,3 +96,103 @@ async def test_no_answer_only_when_the_conversation_asked_for_knowledge(client: 
     asked = (await client.post("/chat/threads", json={"agentId": "ag_fraud", "kbIds": ["kb_people"]})).json()["data"]
     events = await say(client, asked["id"], "What is on the staff canteen menu today?")
     assert events[-1]["message"].get("noAnswer") is True, events[-1]
+
+
+# What tools-service answers for a knowledge search when kb-service does not answer it (ops_tools/knowledge_tools.py).
+SEARCH_DOWN = "The knowledge bases cannot be reached: ServiceUnreachable."
+SEARCH_KNOWLEDGE_TOOL: dict[str, Any] = {
+    "name": "search_knowledge",
+    "description": "Search the team's knowledge bases",
+    "access": "read",
+    "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+    "requiresApproval": False,
+    "moduleId": "mod_knowledge",
+    "moduleName": "Knowledge bases",
+}
+# The scripted model searches knowledge with these words when it is offered the tool; none of them is in a passage.
+SEARCH = 'call search_knowledge {"query": "staff canteen menu"}'
+
+
+class Tools:
+    """tools-service as agents-service reaches it, the one thing faked in these cases: it lists knowledge search as a
+    tool and fails every call to it, and keeps the calls it was sent."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        route = (request.method, request.url.path)
+        if route == ("GET", "/v1/grantable-operations"):
+            return httpx.Response(200, json={"success": True, "data": [SEARCH_KNOWLEDGE_TOOL]})
+        if route == ("POST", "/v1/calls"):
+            self.calls.append(json.loads(request.content)["tool"])
+            body = {"ok": False, "output": {"error": SEARCH_DOWN}}
+            return httpx.Response(200, json={"success": True, "data": body})
+        return httpx.Response(404, json={"success": False, "error": {"code": "not_found", "message": "No route."}})
+
+
+@pytest.fixture
+async def desk() -> AsyncIterator[tuple[AsyncClient, Tools, Runtime]]:
+    """agents-service in process, reached by a signed-in admin, with the tool gateway above and the stock kb-service
+    stand-in (it finds no passage for the words in SEARCH)."""
+    settings = Settings(database_url="sqlite+aiosqlite://", seed_dir=SEED)
+    engine = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    async with engine.begin() as c:
+        await c.run_sync(metadata.create_all)
+        await c.run_sync(engine_metadata.create_all)
+    auth = Auth(
+        Identity(audience="agents", jwks=jwks, introspect=introspect, key_cache_s=0),
+        ServiceAuth(audience="agents", verifiers=service_verifiers(settings, "agents"), scopes=settings.service_scopes),
+    )
+    tools = Tools()
+    gateway = httpx.AsyncClient(transport=httpx.MockTransport(tools.handler), base_url="http://tools")
+    async with started(engine, settings, FakeGraphModels(), gateway=gateway, auth=auth) as (app, client):
+        yield client, tools, app.state.runtime
+
+
+async def search_turn(client: AsyncClient, agent: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """One chat turn of `agent` whose model searches knowledge: its reply, and the tool steps its trace shows to the
+    person who reads the conversation (chat.view)."""
+    made = await client.post("/chat/threads", json={"agentId": agent, "kbIds": []}, headers=ADMIN)
+    assert made.status_code == 201, made.text
+    thread = made.json()["data"]["id"]
+    sent = await client.post(
+        f"/chat/threads/{thread}/messages", json={"content": SEARCH}, headers={**ADMIN, "Accept": "text/event-stream"}
+    )
+    assert sent.status_code == 200, sent.text
+    reply = (await client.get(f"/chat/threads/{thread}", headers=ADMIN)).json()["data"]["messages"][-1]
+    trace = await client.get(f"/v1/threads/{thread}/runs/{reply['runId']}/trace?kind=tool", headers=ADMIN)
+    assert trace.status_code == 200, trace.text
+    return reply, trace.json()["data"]["steps"]
+
+
+async def test_a_knowledge_search_that_fails_says_the_service_is_unavailable_and_the_trace_shows_the_failed_step(
+    desk: tuple[AsyncClient, Tools, Runtime],
+) -> None:
+    client, tools, _ = desk
+    reply, steps = await search_turn(client, "ag_fraud")
+    assert tools.calls == ["search_knowledge"], "the search never reached the gateway"
+    assert KNOWLEDGE_UNAVAILABLE in reply["content"], reply
+    searched = [s for s in steps if s["tool"] == "search_knowledge"]
+    assert [s["status"] for s in searched] == ["error"], steps
+    assert searched[0]["output"], "the failed step shows no error"
+
+
+async def test_a_search_the_turn_itself_refuses_is_never_said_to_be_the_knowledge_services_failure(
+    desk: tuple[AsyncClient, Tools, Runtime],
+) -> None:
+    """An agent that holds the search tool and no knowledge base: the turn has nothing to search, and the kernel
+    refuses the call before it reaches the gateway."""
+    client, tools, rt = desk
+    branch = rt.catalog.agent("ag_branch")
+    assert branch is not None
+    held = {"id": "ag_bare", "tools": ["search_knowledge"], "default_kb_ids": []}
+    bare = AgentDefinition.model_validate({**branch.model_dump(), **held})
+    with tenant_scope(LOCAL_TENANT):
+        spec = spec_from_seed(bare, rt.settings.model_alias)
+        await registry(rt).create(spec, by="seed", team_id="team_ops", agent_id="ag_bare", published=True)
+    rt.catalog.put_agent(bare)
+    reply, steps = await search_turn(client, "ag_bare")
+    assert tools.calls == [], "the refusal was meant to be the turn's own"
+    assert [s["status"] for s in steps if s["tool"] == "search_knowledge"] == ["error"], steps
+    assert KNOWLEDGE_UNAVAILABLE not in reply["content"], reply

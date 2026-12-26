@@ -26,7 +26,8 @@ from ops_kb.retrieval import Search
 from ops_kb.schedule import WITHDRAWN_KEPT
 from ops_kb.search import HybridRetriever
 from ops_kb.store import KnowledgeStore
-from ops_kb.store.vectors import PgVectorStore, VectorHit
+from ops_kb.store.knowledge import kb_units
+from ops_kb.store.vectors import PgVectorStore, UnitVector, VectorHit
 from ops_service_kit.model_calls import ModelCalls
 from ops_store import isolation
 from ops_store.dialect import vector_index_ddl
@@ -231,10 +232,9 @@ async def test_a_small_base_beside_a_large_one_still_gets_its_nearest_piece(
     try:
         near = PgVectorStore(tight)
         vector, _ = await stack.embedder.embed([PARAPHRASE], tenant=tenant)
+        model = stack.embedder.model_of_account(tenant)
         with isolation.tenant_wide("test: the small tenant's search", tenant_id=tenant):
-            rows = await near.nearest(
-                tenant, [kb["id"]], vector[0], model=stack.embedder.model, width=stack.embedder.width, limit=8
-            )
+            rows = await near.nearest(tenant, [kb["id"]], vector[0], model=model, width=stack.embedder.width, limit=8)
     finally:
         await tight.dispose()
     assert rows and "repay all or part" in rows[0]["text"], rows
@@ -417,3 +417,21 @@ async def test_a_tenant_the_model_refuses_holds_no_other_tenant_back(engine: Asy
         with isolation.tenant_wide("test: coverage", tenant_id=t):
             embedded, units = await vectors.coverage(t, [bases[t]], model="scripted/concept-embed", width=64)
         assert (embedded == units > 0) == (t != models.spent), (t, models.spent, embedded, units)
+
+
+async def test_two_runs_storing_the_same_units_vectors_at_once_both_succeed(
+    stack: Stack, engine: AsyncEngine, tenant: str
+) -> None:
+    """Two syncs embedding the same pending units each delete then insert; the second insert hit the primary key."""
+    await stack.base()
+    unit_rows = sa.select(kb_units.c.id, kb_units.c.chunk_id, kb_units.c.item_id).where(kb_units.c.tenant_id == tenant)
+    with isolation.tenant_wide("test: units", tenant_id=tenant):
+        async with engine.connect() as conn:
+            rows = [tuple(r) for r in await conn.execute(unit_rows)]
+    assert rows
+    batch: list[UnitVector] = [{"unit_id": u, "chunk_id": c, "item_id": i, "vector": [0.1] * 64} for u, c, i in rows]
+    vectors = PgVectorStore(engine)
+    with isolation.tenant_wide("test: put", tenant_id=tenant):
+        puts = (vectors.put(tenant, batch, model="m", width=64) for _ in range(6))
+        results = await asyncio.gather(*puts, return_exceptions=True)
+        assert [r for r in results if r is not None] == []

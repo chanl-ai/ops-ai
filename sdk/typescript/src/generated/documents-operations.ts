@@ -174,6 +174,17 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
+  "documents_add_row": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/documents/extractions/{extraction_id}/rows",
+    "pathParams": [
+      "extraction_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "documents_ask_reading": {
     "body": "json",
     "headers": [],
@@ -201,6 +212,17 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
+  "documents_confirm_fields": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/documents/extractions/{extraction_id}/confirm",
+    "pathParams": [
+      "extraction_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "documents_correct_field": {
     "body": "json",
     "headers": [],
@@ -209,6 +231,17 @@ export const documentsOperations = {
     "pathParams": [
       "extraction_id",
       "key"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "documents_correct_fields": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/documents/extractions/{extraction_id}/corrections",
+    "pathParams": [
+      "extraction_id"
     ],
     "query": [],
     "stream": false
@@ -282,6 +315,28 @@ export const documentsOperations = {
     ],
     "stream": false
   },
+  "documents_get_split": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/documents/splits/{split_id}",
+    "pathParams": [
+      "split_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "documents_move_pages": {
+    "body": "json",
+    "headers": [],
+    "method": "PUT",
+    "path": "/v1/documents/splits/{split_id}/segments",
+    "pathParams": [
+      "split_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "documents_page_image": {
     "body": null,
     "headers": [],
@@ -301,6 +356,47 @@ export const documentsOperations = {
     "headers": [],
     "method": "POST",
     "path": "/v1/documents/purge",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "documents_read_segment": {
+    "body": null,
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/documents/splits/{split_id}/segments/{segment_id}/read",
+    "pathParams": [
+      "split_id",
+      "segment_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "documents_reading_cost": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/documents/reading-cost",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "documents_remove_row": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/documents/extractions/{extraction_id}/rows/remove",
+    "pathParams": [
+      "extraction_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "documents_start_split": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/documents/splits",
     "pathParams": [],
     "query": [],
     "stream": false

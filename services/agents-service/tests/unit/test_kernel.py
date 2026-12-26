@@ -16,6 +16,7 @@ from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.ports import KernelPorts, ToolOutcome
 from ops_agent_kernel.testing import Answer, Reply, ToolCall, tool_names
 from ops_agent_kernel.types import (
+    MAX_BUILTIN_CALLS,
     AgentSettings,
     ApprovedCall,
     LoopSettings,
@@ -90,6 +91,39 @@ async def run(req: TurnRequest, ports: KernelPorts) -> tuple[list[KernelEvent], 
 
 def ports(tools: RecordingTools, passages: list[Passage] | None = None) -> KernelPorts:
     return KernelPorts(model=scripted_model(), tools=tools, knowledge=FixedKnowledge(passages or []))
+
+
+async def test_a_reply_that_says_it_cannot_answer_cites_nothing_though_it_ends_in_a_marker() -> None:
+    said = "The knowledge provided does not specify who runs the ticket handling service [1]."
+    endpoint = model_on(lambda messages, tools: Reply(said, []))
+    req = TurnRequest("t1", "th1", SETTINGS, [], user_turn="Who runs ticket handling?", kb_ids=["kb_people"])
+    events, result = await run(
+        req, KernelPorts(model=endpoint, tools=RecordingTools(), knowledge=FixedKnowledge([LIMITS]))
+    )
+    assert result.citations == [] and "[1]" not in result.text, (result.citations, result.text)
+    assert not any(isinstance(e, CitationsReady) for e in events)
+
+
+async def test_a_refusal_keeps_only_the_sentence_that_says_what_is_not_found() -> None:
+    said = (
+        "The knowledge base does not say who approves refunds on the new billing portal [1]. "
+        "It notes that refunds move to the event queue in March, approved by Dana Whitfield."
+    )
+    endpoint = model_on(lambda messages, tools: Reply(said, []))
+    req = TurnRequest("t1", "th1", SETTINGS, [], user_turn="Who approves refunds?", kb_ids=["kb_people"])
+    _, result = await run(req, KernelPorts(model=endpoint, tools=RecordingTools(), knowledge=FixedKnowledge([LIMITS])))
+    assert result.text == "The knowledge base does not say who approves refunds on the new billing portal.", result.text
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["The policy does not cover flood damage [1].", "The daily limit does not cover wires sent abroad [1]."],
+)
+async def test_a_negative_fact_about_the_world_keeps_its_citation(said: str) -> None:
+    endpoint = model_on(lambda messages, tools: Reply(said, []))
+    req = TurnRequest("t1", "th1", SETTINGS, [], user_turn="What does it cover?", kb_ids=["kb_people"])
+    _, result = await run(req, KernelPorts(model=endpoint, tools=RecordingTools(), knowledge=FixedKnowledge([LIMITS])))
+    assert [c.n for c in result.citations] == [1] and result.text == said, (result.citations, result.text)
 
 
 async def test_only_cited_passages_become_citations() -> None:
@@ -238,7 +272,7 @@ async def test_an_agent_capped_at_one_model_call_a_reply_is_offered_no_tool_and_
 
 def at_once_model(tool: str, args: dict[str, Any], count: int) -> ModelEndpoint:
     """A model whose first response calls `tool` `count` times at once and whose next answers in text: an agent asked
-    to do five things together that reaches for one kernel tool five times."""
+    to do more things together than the cap allows, which reaches for one kernel tool once per thing."""
 
     def script(messages: list[Json], tools: list[Json]) -> Answer:
         if not first_step(messages):
@@ -260,8 +294,11 @@ async def test_kernel_tools_called_together_past_their_cap_are_refused_and_the_t
             replace(SETTINGS, widgets_per_turn=1),
         ),
     ):
-        req = TurnRequest("t1", "th1", settings, [], user_turn="Ask all five.")
-        model = KernelPorts(model=at_once_model(tool, args, 5), tools=RecordingTools(), knowledge=FixedKnowledge([]))
+        req = TurnRequest("t1", "th1", settings, [], user_turn="Ask for one more than the cap allows.")
+        calls = MAX_BUILTIN_CALLS + 1
+        model = KernelPorts(
+            model=at_once_model(tool, args, calls), tools=RecordingTools(), knowledge=FixedKnowledge([])
+        )
         _, result = await run(req, model)
         assert result.stop_reason == "final" and "step limit" not in result.text, (tool, result.text)
         assert "Here is what I found." in result.text, (tool, result.text)

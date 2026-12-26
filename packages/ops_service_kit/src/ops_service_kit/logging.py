@@ -177,10 +177,11 @@ def get_logger(name: str) -> BoundLogger:
 
 
 def quiet_request_logs() -> None:
-    """httpx and httpcore log every request's URL at INFO. Redaction strips query strings from what reaches stdout; this
-    keeps the volume down and keeps the raw URL out of handlers that do not render through `json_formatter` (a
-    test's captured records)."""
-    for name in ("httpx", "httpcore"):
+    """httpx and httpcore log every request's URL at INFO, and LiteLLM's router logs a provider's error text at INFO,
+    which a 401 or 403 body can fill with the key. Redaction strips query strings from what reaches stdout; this keeps
+    the volume down and keeps the raw URL and that text out of handlers that do not render through `json_formatter`
+    (a test's captured records)."""
+    for name in ("httpx", "httpcore", "LiteLLM", "LiteLLM Router", "LiteLLM Proxy"):
         _logging.getLogger(name).setLevel(_logging.WARNING)
 
 

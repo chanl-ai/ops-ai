@@ -8,7 +8,8 @@ re-index produces. It is pure apart from model calls, which go through the `Mode
 Order of steps:
 
 1. `clean` on the parsed text.
-2. Tables to `row` chunks under `table_rows`; otherwise tables stay in their section's text.
+2. Tables to `row` chunks under `table_rows`; beside a splitter, a table too small to look up stays in its section's
+   text. Without `table_rows`, every table stays in its section's text.
 3. One splitter over the remaining text: `structure` (default), `fixed` or `topic`.
 4. `parent_child` children for non-row chunks.
 5. `faq` questions for non-row chunks.
@@ -39,23 +40,35 @@ from ops_ingest.strategies.faq_pairs import draft_pairs
 from ops_ingest.strategies.fixed import split_fixed
 from ops_ingest.strategies.parent_child import add_parent_child
 from ops_ingest.strategies.structure import split_structure
-from ops_ingest.strategies.table_rows import split_table
+from ops_ingest.strategies.table_rows import keep_lookup_tables, split_table
 from ops_ingest.strategies.topic import split_topic
 from ops_ingest.text import TokenCounter, approx_tokens
 
 MIN_SIZE, MAX_SIZE = 100, 2_000
 
-# `documents` comes first: it and `email_templates` split the same way, and the first match names a source's preset, so
-# files, text and apps read as Documents.
+# What a document source splits by: sections at their headings with the title and path on each piece, and one piece per
+# row for each table that is a lookup table (`table_rows.qualifies`), so a fee or a rate is cited with its whole row.
+DOCUMENTS_SPLIT: list[IngestStrategy] = ["structure", "context_headers", "table_rows"]
+# `documents` before rows became pieces: the steps every source saved or indexed until then holds, which a caller
+# compares against to find the sources whose tables are still in their text.
+LEGACY_DOCUMENTS_SPLIT: list[IngestStrategy] = ["structure", "context_headers"]
+
+# A source's steps name the first preset they match, and `email_templates` equals the legacy list, so a source saved
+# before rows became pieces reads as Email templates until it is upgraded.
 PRESETS: dict[str, list[IngestStrategy]] = {
-    "documents": ["structure", "context_headers"],
+    "documents": list(DOCUMENTS_SPLIT),
     "policy_manual": ["structure", "context_headers", "parent_child"],
     "help_centre": ["clean", "structure", "context_headers"],
     "rate_table": ["table_rows"],
-    "email_templates": ["structure", "context_headers"],
+    "email_templates": list(LEGACY_DOCUMENTS_SPLIT),
 }
 
-_STEP_NAMES = {"topic": "Topic grouping", "faq": "Likely questions", "faq_pairs": "FAQ drafts"}
+_STEP_NAMES = {
+    "topic": "Topic grouping",
+    "faq": "Likely questions",
+    "faq_pairs": "FAQ drafts",
+    "card": "Document cards",
+}
 
 
 class InvalidIngestError(ValueError):
@@ -93,7 +106,7 @@ def validate_settings(settings: IngestSettings) -> None:
 
 def preset_for(strategies: list[IngestStrategy]) -> str:
     """The preset id the API stores: a named preset when the strategies match one, else `custom`."""
-    wanted = set(strategies)
+    wanted = set(strategies) - {"card"}
     return next((pid for pid, steps in PRESETS.items() if set(steps) == wanted), "custom")
 
 
@@ -102,7 +115,10 @@ def ai_step_allowed(settings: IngestSettings, step: IngestStrategy, *, preview: 
     if preview:
         return True
     approval = settings.approval
-    return approval.status == "approved" and step in approval.approved_steps
+    # A step the owner approved keeps running while a step added since waits for the next approval: the settings save
+    # that adds one sets the status to pending, and taking the approved ones away then would rebuild every piece
+    # without them. A revoke empties approved_steps, so nothing runs after one.
+    return approval.status in ("approved", "pending") and step in approval.approved_steps
 
 
 class Pipeline:
@@ -152,13 +168,21 @@ class Pipeline:
             ctx.removed_chars += removed
 
         chunks: list[Chunk] = []
+        row_chunks: list[Chunk] = []
         rows = "table_rows" in strategies
         if rows:
+            # What is left in `document.tables` is exactly what becomes rows, and the splitters below leave tables out
+            # of the text, so a table that is not a lookup table must be text before them or it reaches neither. Only
+            # beside a splitter: a source that splits by rows alone asked for every table as rows, and a small one as
+            # pipe text would index the columns it marks ignored or metadata.
+            if any(s in SPLITTERS for s in strategies):
+                document = keep_lookup_tables(document)
             if document.tables:
                 for section in document.sections:
                     for table in section.tables:
-                        chunks.extend(split_table(table, section, ctx))
-            else:
+                        row_chunks.extend(split_table(table, section, ctx))
+            elif not any(s in SPLITTERS for s in strategies):
+                # Only a source that splits by rows alone expects them; a document source splits its text either way.
                 ctx.notes.append("This document has no tables, so it was split as text.")
 
         include_tables = not rows
@@ -171,7 +195,9 @@ class Pipeline:
                 ctx.notes.append("No splitter was chosen, so the document was split at its headings.")
             chunks.extend(split_structure(document, ctx, include_tables=include_tables))
 
-        # Row chunks first, then text, in document order within each; numbered once all are known.
+        # Text first, then rows, in document order within each; numbered once all are known. A document card reads a
+        # document's first pieces, so a long table numbered ahead of the text would make the card from the table.
+        chunks.extend(row_chunks)
         for i, chunk in enumerate(chunks):
             chunk.index = i
             chunk.tokens = ctx.count(chunk.text)

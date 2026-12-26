@@ -1,0 +1,30 @@
+spec: proposal/1
+brand: forest
+data:
+  customer: ../data/customer.json
+  policy: ../data/policy.yaml
+outputs: [letter]
+blocks:
+  - type: cover
+    title: "{{ loan.amount | money }} term loan"
+  - type: terms
+    title: Terms
+    rows:
+      - label: Amount
+        value: "{{ facility.amount | money }}"
+      - label: Term
+        value: "{{ facility.term_months }} months"
+      - label: Rate
+        value: "{{ facility.rate_pct | percent }}"
+      - label: Borrower
+        value: "{{ borrower.name | money }}"
+      - label: Guarantor
+        value: "{{ guarantor.name }}"
+  - type: text
+    title: About the borrower
+    text: "{{ borrower }} is in {{ borrower.industry }}."
+  - type: signoff
+    text: "Sincerely,"
+    rows:
+      - label: "{{ lender.officer.name }}"
+        value: "{{ lender.officer.title }}"

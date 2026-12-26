@@ -145,6 +145,16 @@ async def test_the_knowledge_routes_keep_every_key_value_and_error_object(
     seen["deleteBase"] = answer(await client.delete(f"/v1/knowledge-bases/{kb}"))
     seen["deleteBaseAgain"] = answer(await client.delete(f"/v1/knowledge-bases/{kb}"))
     seen["deleteSource"] = answer(await client.delete(f"/v1/sources/{sid}"))
+    # A new source has the document card on, so approving it with no step named approves the card; a source with no AI
+    # step at all has nothing to approve.
+    carded = await client.post("/v1/sources", json={"type": "file", "name": "Cards on"})
+    seen["approveDefaultCard"] = answer(
+        await client.post(f"/v1/sources/{carded.json()['data']['id']}/ai-approval", json={"decision": "approve"})
+    )
+    plain = await client.post("/v1/sources", json={"type": "file", "name": "Cards off", "ingest": {"strategies": []}})
+    seen["approveNoStep"] = answer(
+        await client.post(f"/v1/sources/{plain.json()['data']['id']}/ai-approval", json={"decision": "approve"})
+    )
     compare(seen, PINS)
 
 

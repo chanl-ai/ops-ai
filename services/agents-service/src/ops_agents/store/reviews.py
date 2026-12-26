@@ -193,6 +193,14 @@ class ReviewStore(RuntimeStore):
             )
             return [str(r[0]) for r in rows]
 
+    async def withdraw(self, thread_id: str, step: str, approver: str) -> None:
+        """Removes `approver`'s approval of the call `step`: the decision it was part of was refused."""
+        a = review_approvals.c
+        async with self.tx() as c:
+            await c.execute(
+                review_approvals.delete().where(a.thread_id == thread_id, a.step == step, a.approver == approver)
+            )
+
     async def approvers(self, thread_id: str, step: str) -> list[str]:
         q = (
             sa.select(review_approvals.c.approver)

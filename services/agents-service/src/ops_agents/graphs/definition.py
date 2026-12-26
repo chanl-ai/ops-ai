@@ -414,9 +414,13 @@ def _account_ids(c: Mapping[str, JsonValue]) -> list[str]:
 
 
 def _failure(outcome: ToolOutcome, tool: str) -> Json:
-    """What a failed call tells the case: the gateway's error (code, status, side, message) or a refusal's text."""
+    """What a failed call tells the case: the gateway's error (code, status, side, message) or a refusal's text.
+    A file tool answers its sentence as `error` itself, with the code beside it."""
     out = outcome.output
-    err: Json = cast(Json, out.get("error") or {}) if isinstance(out, dict) else {}
+    said: Any = cast(Json, out).get("error") if isinstance(out, dict) else None
+    if isinstance(said, str):
+        said = {"message": said, "code": cast(Json, out).get("code")}
+    err: Json = cast(Json, said) if isinstance(said, dict) else {}
     return {
         "tool": tool,
         "status": err.get("status"),

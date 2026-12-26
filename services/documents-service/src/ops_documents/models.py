@@ -7,11 +7,25 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, model_validator
 
 from ops_ingest.reading import OcrMode
-from ops_service_kit.http import In, JsonValue, ListResult, Out
+from ops_service_kit.http import Envelope, In, Json, JsonValue, ListResult, Out
 from ops_service_kit.names import Name
+
+# How a file is read for its fields. fast: the text layer and OCR words, no page image leaves the service. accurate:
+# a vision model transcribes the pages, and the second reader and the judge see them, where the team's pageImages
+# policy and the model alias allow it; otherwise the read runs fast and says why.
+ReadingTier = Literal["fast", "accurate"]
+
+# What a field may be: a leaf, a group of fields or a list of rows (nested to 3 levels, 150 leaves, 30 columns).
+FIELDS_DESCRIPTION = (
+    "Each field: key, label, type (text, number, money, rate, date, boolean, enum, group, list), required, "
+    "description, "
+    "options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it "
+    "checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, "
+    "150 leaves, 30 columns."
+)
 
 
 class Reply(Out):
@@ -30,7 +44,9 @@ class ExtractionRequest(In):
     # The fields to read, or a document type whose version holds them.
     fields: list[dict[str, Any]] | None = None
     many: bool = False
-    ocr: bool = False
+    # OCR where a page has no text layer (auto), as the reading route and the workflow step read a file; false reads
+    # text layers only, so a scan has no words to box.
+    ocr: bool = True
     review_below: float | None = Field(default=None, ge=0, le=1)
     document_type_id: str | None = None
     # The document type's version; the newest when not given, and the answer names the one read.
@@ -48,11 +64,74 @@ class ExtractionRequest(In):
     # A ceiling on the page text sent to the model (about 4 characters a token): pages past it are not read, and the
     # answer says `partial`.
     max_tokens: int | None = Field(default=None, ge=1)
+    # Read only these pages of the file (a notice inside a packet): a list of distinct page numbers from 1, applied
+    # before maxPages, so no other page reaches the model. The answer names them in `pagesRead`; a page the file does
+    # not have is refused with page_out_of_range. Every page when not given.
+    pages: list[int] | None = None
+    # Let the read show the model page images: a PDF or image is transcribed from its pages and the second reader and
+    # the judge see them, where the team's pageImages policy and the model alias allow it. The images leave for the
+    # model provider, so asking needs documents.manage, as turning it on for a document type does. The deprecated
+    # alias of readingTier: true means accurate. Left out, the type version's tier, then the team's.
+    page_images: bool | None = None
+    # The tier this read asks for; it wins over the type version's and the team's. Accurate still needs the team's
+    # pageImages policy and an alias cleared for images, else the read runs fast and `readingTier.reason` says why.
+    reading_tier: ReadingTier | None = None
 
 
 class CorrectionIn(In):
     value: Any
     # The record's position, for an extraction of several records.
+    record: int | None = Field(default=None, ge=0)
+    # The leaf under the URL's field: a group or list path such as line_items[2].amount; the field itself when left
+    # out. In the body, so a path's brackets never need encoding in the URL.
+    path: str | None = Field(default=None, min_length=1, max_length=256)
+    # The extraction's revision the correction was made against; a newer one answers 409. Left out, no check.
+    revision: int | None = Field(default=None, ge=0)
+
+
+class TypedValue(In):
+    field: str = Field(min_length=1, max_length=256)
+    value: Any
+    # The record's position, for an extraction of several records.
+    record: int | None = Field(default=None, ge=0)
+
+
+class CorrectionsIn(In):
+    """Values a person typed over a read, saved together (POST /v1/documents/extractions/{id}/corrections)."""
+
+    corrections: list[TypedValue] = Field(max_length=500)
+    # Who typed the values, when a service saves them for a person (a workflow's Save typed values step). Taken only
+    # from a service token holding documents:edit; a person is always recorded as themselves.
+    entered_by: str | None = Field(default=None, min_length=3, max_length=320)
+    # The person checked the whole read: no field waits for a person afterwards, typed or not.
+    checked: bool = False
+
+
+class ConfirmIn(In):
+    """Leaves a person checked and found right, kept as they are."""
+
+    paths: list[str] = Field(min_length=1, max_length=200)
+    revision: int = Field(ge=0)
+    record: int | None = Field(default=None, ge=0)
+
+
+class RowAddIn(In):
+    """A row a reader missed, put at `index` of the list (its length to add it last)."""
+
+    list_path: str = Field(alias="list", min_length=1, max_length=256)
+    index: int = Field(ge=0)
+    cells: Json
+    revision: int = Field(ge=0)
+    record: int | None = Field(default=None, ge=0)
+
+
+class RowRemoveIn(In):
+    """A row that is not on the document, removed from the list; the removed row is kept as the correction's
+    original."""
+
+    list_path: str = Field(alias="list", min_length=1, max_length=256)
+    index: int = Field(ge=0)
+    revision: int = Field(ge=0)
     record: int | None = Field(default=None, ge=0)
 
 
@@ -67,6 +146,11 @@ class ExtractionError(Out):
     code: str | None
     message: str | None
     details: list[str] | None = None
+    # Set only on the reason of a read no model reply answered (code incomplete_reply): the code that ended its last ask
+    # (reply_cut_off, reply_empty, reply_declined, reply_filtered, or the refusal that came after an early end) and how
+    # many asks were made.
+    cause: str | None = None
+    tries: int | None = None
 
 
 class Classification(Out):
@@ -88,9 +172,13 @@ class TemplateMiss(Out):
 
 
 class ExtractionCorrection(Out):
-    """A person's value for a field, with the value and confidence it replaced (`record` for a read of several)."""
+    """A person's change to a read, with the value and confidence it replaced (`record` for a read of several).
+    `field` is the leaf's path, or the row's (line_items[4]) for an added or removed row. set: `original` the value
+    replaced; confirm: `original` and `corrected` the value kept; add_row: `original` null, `corrected` the row;
+    remove_row: `original` the row, `corrected` null."""
 
     field: str
+    action: Literal["set", "confirm", "add_row", "remove_row"] = "set"
     record: int | None
     original: JsonValue
     original_confidence: float
@@ -108,10 +196,50 @@ class ImageCall(Out):
     alias: str
 
 
+class FieldReads(Out):
+    """How one field was read: what each reader said, the judge's value when the field was in doubt, and why."""
+
+    first: JsonValue = None
+    second: JsonValue = None
+    judge: JsonValue = None
+    # Why the field went to the judge: the readers disagree, its value does not parse as its type, or it is not in the
+    # document. Empty when the two readers agreed and the value checked out.
+    doubts: list[str] = Field(default_factory=list[str])
+
+
+class TierPage(Out):
+    """Who read a page's text: the vision model, the file's text layer or OCR."""
+
+    page: int
+    reader: Literal["model", "text", "ocr"]
+    # How the vision model ended on a page it was asked for and never transcribed (reply_cut_off, reply_declined, ...,
+    # or page_limit past the pages it reads); the page was read from its text layer or OCR instead.
+    missed: str | None = None
+
+
+class ReadingTierUsed(Out):
+    """The tier a read asked for, the one it ran with, why they differ, and who read each page."""
+
+    asked: ReadingTier | None = None
+    used: ReadingTier
+    reason: str | None = None
+    pages: list[TierPage] | None = None
+
+
+class ExtractionSummary(Out):
+    """The verdict's parts: how many leaves and cells have each status, the checks that failed and each list's rows."""
+
+    counts: dict[str, int] = Field(default_factory=dict[str, int])
+    checks_failed: list[str] = Field(default_factory=list[str])
+    rows: dict[str, int] = Field(default_factory=dict[str, int])
+
+
 class Extraction(Out):
     """An extraction's state, and its scored answer once done: what the Extract from file step's outputs carry."""
 
     id: str
+    # Raised by every change to the answer; a correction names the one it saw and a newer one answers 409.
+    revision: int = 0
     file_id: str
     status: Literal["queued", "running", "done", "failed", "unreadable"]
     outcome: Literal["ok", "review", "unreadable", "unknown"] | None = None
@@ -132,29 +260,64 @@ class Extraction(Out):
     text: str | None = None
     # A proposed read's fields in the document type's shape and a suggested name.
     proposal: dict[str, JsonValue] | None = None
-    # The pages read when a limit applied, and whether the token ceiling left pages unread.
+    # The pages read when a limit applied, and whether the token ceiling left pages unread; `pages_read` names them
+    # when the request named `pages`.
     read_pages: int | None = None
+    pages_read: list[int] | None = None
     partial: bool | None = None
     error: ExtractionError | None = None
     corrections: list[ExtractionCorrection] | None = None
     document_type: DocumentTypeRef | None = None
     classification: Classification | None = None
-    # How the read was made: from a layout template's zones, with its id, or by the model, with the best
-    # template's score and missing anchors when the type version has templates and none matched.
-    path: Literal["template", "model"] | None = None
+    # How the read was made: from a layout template's zones, with its id, from the values typed into a fillable form
+    # (every field filled, no model asked), or by the model, with the best template's score and missing anchors when
+    # the type version has templates and none matched.
+    path: Literal["template", "model", "form"] | None = None
     template_id: str | None = None
     template_miss: TemplateMiss | None = None
+    # Per field, both readers' values, the judge's and why it was doubted (ops_documents.second_read).
+    reads: dict[str, FieldReads] | None = None
     # Every model call that carried a page image: {step, pages, images, alias}; and why none was sent though
     # the version and the team allowed it (the alias is not cleared for images).
     image_calls: list[ImageCall] | None = None
     image_refused: str | None = None
     # The tokens a template read's re-read of failed fields spent, kept out of the test estimate's average.
     reread_tokens: dict[str, int] | None = None
+    # The tier asked for and the one used, with the reason they differ; null on reads stored before tiers.
+    reading_tier: ReadingTierUsed | None = None
+    # Counts per status, checks failed and rows per list; null on answers stored before it.
+    summary: ExtractionSummary | None = None
+    # What a person should know about how the read was made, one sentence each: "Page N was read by OCR, ..." for each
+    # page OCR read, which may hold misread characters. Left out when there is none.
+    warnings: list[str] | None = None
 
 
 class ClassifyIn(In):
     file_id: str = Field(min_length=1, max_length=64)
     ocr: bool = False
+
+
+class FieldsFrom(In):
+    """Fields made from a JSON Schema: objects become groups, arrays of objects lists, and every keyword the fields
+    cannot hold (oneOf, patternProperties, $ref and the like) is refused by its JSON pointer."""
+
+    json_schema: Json
+
+
+class TierCost(Out):
+    """What reading one page costs at a tier: a fixed estimate from budgets.toml, not a measure of the team's reads."""
+
+    tier: ReadingTier
+    # A decimal amount in dollars, as a string so no float rounding reaches the console.
+    per_page: str
+    label: Literal["Estimate"] = "Estimate"
+
+
+class ReadingCost(Out):
+    """Cost per page at each tier, the one owner of that number: the team setting, the type editor and the Extract
+    dialog read it here."""
+
+    tiers: list[TierCost]
 
 
 class DocumentTypeIn(In):
@@ -163,14 +326,9 @@ class DocumentTypeIn(In):
     id: str | None = Field(default=None, max_length=64)
     name: Name
     description: str | None = Field(default=None, max_length=1000)
-    fields: list[dict[str, Any]] = Field(
-        min_length=1,
-        description=(
-            "Each field: key, label, type (text, number, money, date, enum), required, description, options (enum), "
-            "reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), "
-            "and its rules: pattern, emptyWhen, clean."
-        ),
-    )
+    # The fields, or `fieldsFrom` to make them from a JSON Schema; one of the two.
+    fields: list[dict[str, Any]] | None = Field(default=None, min_length=1, description=FIELDS_DESCRIPTION)
+    fields_from: FieldsFrom | None = None
     many: bool = False
     review_below: float | None = Field(default=None, ge=0, le=1)
     # How a numeric date reads: MDY (03/04/2026 is March 4, US documents) or DMY (4 March); MDY when not given.
@@ -179,24 +337,28 @@ class DocumentTypeIn(In):
     templates: list[dict[str, Any]] = Field(default_factory=list[dict[str, Any]], max_length=20)
     # Checks across fields for version 1, as on DocumentTypeVersionIn.
     checks: list[dict[str, Any]] | None = Field(default=None, max_length=20)
-    # Show the model the page image, as on DocumentTypeVersionIn; off when not given.
-    page_images: bool = False
+    # The deprecated alias of readingTier, as on DocumentTypeVersionIn.
+    page_images: bool | None = None
+    # The tier reads of the type ask for, as on DocumentTypeVersionIn; the team's when not given.
+    reading_tier: ReadingTier | None = None
+    instructions: str | None = Field(default=None, max_length=4000)
     # How many checked reads of one layout offer a template, as on DocumentTypeVersionIn; 5 when not given.
     offer_at: int | None = Field(default=None, ge=2, le=1000)
     note: str | None = Field(default=None, max_length=500)
     # The file a proposed read was made from, kept as the type's first sample.
     sample_file_id: str | None = Field(default=None, min_length=1, max_length=64)
 
+    @model_validator(mode="after")
+    def _one_source(self) -> DocumentTypeIn:
+        if (self.fields is None) == (self.fields_from is None):
+            raise ValueError("give fields or fieldsFrom, one of the two")
+        return self
+
 
 class DocumentTypeVersionIn(In):
-    fields: list[dict[str, Any]] = Field(
-        min_length=1,
-        description=(
-            "Each field: key, label, type (text, number, money, date, enum), required, description, options (enum), "
-            "reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), "
-            "and its rules: pattern, emptyWhen, clean."
-        ),
-    )
+    # The fields, or `fieldsFrom` to make them from a JSON Schema; one of the two.
+    fields: list[dict[str, Any]] | None = Field(default=None, min_length=1, description=FIELDS_DESCRIPTION)
+    fields_from: FieldsFrom | None = None
     many: bool = False
     review_below: float | None = Field(default=None, ge=0, le=1)
     # How a numeric date reads: MDY (03/04/2026 is March 4, US documents) or DMY (4 March); MDY when not given.
@@ -206,16 +368,29 @@ class DocumentTypeVersionIn(In):
     # Left out, the latest version's templates are carried forward, each flagged needsRebuild when a field it reads is
     # gone; given (even empty), they replace them.
     templates: list[dict[str, Any]] | None = Field(default=None, max_length=20)
-    # Checks across fields: {id, kind: sum, fields, equals, tolerance?} or {id, kind: before, earlier, later}.
+    # Checks across fields, naming leaves by path (`lines[*].amount`): sum, before, rows_sum, running_balance, format,
+    # required_if or ordered, each with an optional onFail (judge, review or reject); ops_extract.rules holds the
+    # shapes.
     # Left out on a new version, the latest version's carry forward (dropping one naming a field the version lacks).
     checks: list[dict[str, Any]] | None = Field(default=None, max_length=20)
-    # Show the model the page image of an OCR'd page, and a crop of each doubtful field on its re-read, where
-    # the team's pageImages policy and the model alias allow it. Turning it on needs documents.manage; left out, the
-    # latest version's setting carries forward.
+    # The deprecated alias of readingTier: true means accurate, false fast.
     page_images: bool | None = None
+    # The tier reads of the version ask for: accurate shows the model the pages where the team's pageImages policy and
+    # the model alias allow it, and asking for it needs documents.manage. Left out, the latest version's carries
+    # forward; null on every version reads the team's default.
+    reading_tier: ReadingTier | None = None
+    # What every reader of this kind of document is told ("the department is the name in the export title"); left
+    # out, the latest version's carry forward.
+    instructions: str | None = Field(default=None, max_length=4000)
     # How many checked reads sharing one layout offer a template: 5 unless set; left out, the latest carries.
     offer_at: int | None = Field(default=None, ge=2, le=1000)
     note: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def _one_source(self) -> DocumentTypeVersionIn:
+        if (self.fields is None) == (self.fields_from is None):
+            raise ValueError("give fields or fieldsFrom, one of the two")
+        return self
 
 
 class DocumentTypeVersion(Out):
@@ -229,7 +404,11 @@ class DocumentTypeVersion(Out):
     date_order: Literal["MDY", "DMY"]
     templates: list[dict[str, JsonValue]]
     checks: list[dict[str, JsonValue]]
+    # The deprecated alias of readingTier: true when the version reads accurate.
     page_images: bool = False
+    # Null when the version reads the team's default.
+    reading_tier: ReadingTier | None = None
+    instructions: str | None = None
     offer_at: int
     note: str | None
     created_by: str
@@ -279,6 +458,13 @@ class DocumentTypeExample(Out):
     created_at: datetime
 
 
+class DocumentTypeExamples(Envelope[list[DocumentTypeExample]]):
+    """The examples reply: the shared envelope, with the count of examples left out of `data` because they came from
+    reads of files the caller may not read, beside it so `data` stays the list callers read."""
+
+    hidden_examples: int
+
+
 class Sample(Out):
     id: str
     file_id: str
@@ -309,6 +495,8 @@ class DocumentType(DocumentTypeRow):
     created_at: datetime
     versions: list[DocumentTypeVersion]
     samples: list[Sample]
+    # Samples left out of `samples` because their file is one the caller may not read.
+    hidden_samples: int
     # Whether the caller may add versions and samples and run tests on this type.
     can_edit: bool
 
@@ -339,6 +527,8 @@ class LayoutPage(Out):
     width: float | None
     height: float | None
     source: Literal["text", "ocr", "mixed", "model", "none"]
+    # The clockwise turn, in degrees, that shows the page upright as drawn; null when OCR did not read the whole page.
+    turn: int | None = None
 
 
 class LayoutCell(Out):
@@ -400,7 +590,7 @@ class SampleResult(Out):
     name: str
     extraction_id: str | None
     status: str | None
-    path: Literal["template", "model"] | None = None
+    path: Literal["template", "model", "form"] | None = None
     template_id: str | None = None
     fields: dict[str, list[SampleComparison]]
 
@@ -419,8 +609,12 @@ class TestRun(Out):
     samples: int
     asked_by: str
     asked_at: datetime
+    # Sample results left out of `result.samples` because their file is one the caller may not read.
+    hidden_samples: int
     result: TestResult | None = None
+    # A failed run's code and its fixed words, the same for every viewer; neither quotes a file or a model's reply.
     error: str | None = None
+    error_message: str | None = None
 
 
 PictureSensitivity = Literal["public", "internal", "confidential", "restricted"]
@@ -534,6 +728,10 @@ class ReadingPage(Out):
     words: list[ReadingWord] = Field(default_factory=list[ReadingWord])
     form_fields: list[ReadingFormField] = Field(default_factory=list[ReadingFormField])
     ocr: ReadingOcrQuality | None = None
+    # The clockwise turn, in degrees, that shows the page upright as drawn; null when OCR did not read the whole page.
+    turn: int | None = None
+    # The page as the Markdown an extraction kept for these bytes; absent until an extraction has read the file.
+    markdown: str | None = None
     unread_reason: str | None = None
     warnings: list[str] = Field(default_factory=list[str])
     duration_ms: int = 0
@@ -569,6 +767,12 @@ class FileReading(Out):
     facts: FileFacts | None = None
     duration_ms: int | None = None
     pages: list[ReadingPage] | None = None
+    # The tier the kept Markdown was made at and who read each page (`asked` and `reason` are an extraction's); absent
+    # until an extraction has read the file.
+    reading_tier: ReadingTierUsed | None = None
+    # Why the pages carry no `markdown` for a person in a team that masks personal data; absent otherwise. It speaks of
+    # the Markdown only: each page's `text`, blocks and words are served as read.
+    markdown_withheld: str | None = None
     # The PDF a Word file or deck was drawn into for the document view (a files-service file of the team); None when
     # it is not drawn: another format, the converter off, or the drawing failed.
     rendition_id: str | None = None
@@ -585,3 +789,63 @@ class Purged(Out):
     extractions: int
     samples: int
     readings: int = 0
+
+
+# A packet is split into at most this many documents; the partition a person saves is held to it too.
+MAX_SEGMENTS = 500
+
+
+class SplitIn(In):
+    """Split a file into the documents it holds, each with a team document type and its pages."""
+
+    file_id: str = Field(min_length=1, max_length=64)
+    # The team types the split may name; every type of the team when left out.
+    type_ids: list[str] | None = Field(default=None, min_length=1, max_length=50)
+
+
+class SegmentIn(In):
+    """One document of a partition: its type (null for pages that fit no type) and every page it holds."""
+
+    type_id: str | None = Field(default=None, max_length=64)
+    pages: list[int] = Field(min_length=1, max_length=2000)
+
+
+class SplitMoveIn(In):
+    """The whole new partition, every page in exactly one document, and the split's revision it was made against."""
+
+    revision: int = Field(ge=0)
+    segments: list[SegmentIn] = Field(min_length=1, max_length=MAX_SEGMENTS)
+
+
+class SplitSegment(Reply):
+    """One document found in the file. `confidence` is how sure the split is of its first page (high: its quote is
+    on that page exactly, medium: after folding, low: not found, so it waits for a person). `extractionId` names the
+    finished read shown for it; a new read keeps the earlier one shown until it finishes."""
+
+    id: str
+    type_id: str | None
+    pages: list[int]
+    confidence: Literal["high", "medium", "low"]
+    quote: str | None
+    read_state: Literal["not_read", "queued", "review", "done", "failed"]
+    extraction_id: str | None
+
+
+class SplitError(Out):
+    code: str | None
+    message: str | None
+
+
+class Split(Reply):
+    """A file split into its documents: its state, the revision a saved partition raises, and each document."""
+
+    id: str
+    file_id: str
+    status: Literal["queued", "running", "done", "failed"]
+    revision: int
+    page_count: int | None
+    segments: list[SplitSegment]
+    asked_by: str
+    asked_at: datetime
+    finished_at: datetime | None
+    error: SplitError | None

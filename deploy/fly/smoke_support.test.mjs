@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { removals, renewingFetch, sweepStale } from './smoke_support.mjs';
+import { chatDetail, readDetail, readIsComplete, removals, renewingFetch, sweepStale } from './smoke_support.mjs';
 
 const json = (status, body = {}) => new Response(status === 204 ? null : JSON.stringify(body), { status });
 
@@ -55,4 +55,41 @@ test('the sweep removes earlier runs approvers and agents by their names and lea
   const n = await sweepStale({ origin: 'https://x', headers: {}, fetchImpl, log: (l) => lines.push(l) });
   assert.equal(n, 2);
   assert.deepEqual(calls.filter((c) => !c.startsWith('GET')), ['DELETE /api/agents/v1/agents/ag_1', 'POST /api/platform/v1/settings/members/delete']);
+});
+
+test('a PDF read passes on the real model when every required field has a value, whatever its wording', () => {
+  const read = (status, fields) => ({ data: { status, fields } });
+  const keys = ['payer_name', 'amount'];
+  assert.equal(readIsComplete(read('done', { payer_name: { value: 'M. Bell' }, amount: { value: { amount: '2000.00', currency: 'CAD' } } }), keys), true);
+  // Fails on a read that did not finish, a missing field and an empty value (a model that answered but read nothing).
+  assert.equal(readIsComplete(read('failed', { payer_name: { value: 'x' }, amount: { value: 1 } }), keys), false);
+  assert.equal(readIsComplete(read('done', { payer_name: { value: 'x' } }), keys), false);
+  assert.equal(readIsComplete(read('done', { payer_name: { value: ' ' }, amount: { value: null } }), keys), false);
+  assert.equal(readIsComplete({ error: { code: 'invalid_key' } }, keys), false);
+});
+
+test('a failed read says the error code, from the extraction or from the refused request', () => {
+  assert.deepEqual(readDetail(200, { data: { status: 'failed', error: { code: 'model_unavailable', message: 'x' } } }), {
+    http: 200,
+    status: 'failed',
+    error: 'model_unavailable',
+    fields: {},
+  });
+  assert.equal(readDetail(401, { success: false, error: { code: 'invalid_key' } }).error, 'invalid_key');
+  assert.deepEqual(readDetail(200, { data: { status: 'done', fields: { a: { value: 1 }, b: null } } }).fields, { a: 1, b: undefined });
+});
+
+test('a failed chat check says the HTTP status, the error code the stream ended with and the last of the stream', () => {
+  const frame = (o) => `data: ${JSON.stringify(o)}\n\n`;
+  // The error frame carries the whole partial message, so it is the end of a long stream, not all of it.
+  const ended = frame({ type: 'error', message: 'The model refused.', code: 'key_budget_exhausted', kind: 'refused' });
+  const stream = frame({ type: 'delta', text: 'x'.repeat(600) }) + ended;
+  const ran = chatDetail(200, stream);
+  assert.equal(ran.http, 200);
+  assert.equal(ran.error, 'key_budget_exhausted');
+  assert.ok(ran.tail.endsWith(ended) && ran.tail.length <= 400);
+  // A request refused before any frame answers a JSON body whose error code is the reason.
+  const refused = chatDetail(401, JSON.stringify({ success: false, error: { code: 'invalid_key' } }));
+  assert.equal(refused.http, 401);
+  assert.equal(refused.error, 'invalid_key');
 });

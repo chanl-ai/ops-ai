@@ -882,11 +882,11 @@ export function createToolModulesMock(deps: { tools: Tool[]; agents: AgentLike[]
           t.requiresReview = patch.requiresApproval;
         }
         if (patch.rateLimitPerMin !== undefined && patch.rateLimitPerMin !== o.rateLimitPerMin) {
-          changes.push({ operation: o.name, kind: 'settings', detail: `Rate limit ${o.rateLimitPerMin} → ${patch.rateLimitPerMin} a minute`, major: false });
+          changes.push({ operation: o.name, kind: 'settings', detail: `Rate limit ${o.rateLimitPerMin} → ${patch.rateLimitPerMin} a minute`, major: false, field: 'rateLimitPerMin', staged: patch.rateLimitPerMin });
           o.rateLimitPerMin = patch.rateLimitPerMin;
         }
         if (patch.amountMax !== undefined && patch.amountMax !== o.amountMax) {
-          changes.push({ operation: o.name, kind: 'settings', detail: `Amount limit $${o.amountMax ?? 0} → $${patch.amountMax}`, major: patch.amountMax > (o.amountMax ?? 0) });
+          changes.push({ operation: o.name, kind: 'settings', detail: `Amount limit $${o.amountMax ?? 0} → $${patch.amountMax}`, major: patch.amountMax > (o.amountMax ?? 0), field: 'amountMax', staged: patch.amountMax });
           o.amountMax = patch.amountMax;
         }
         if (patch.description !== undefined && patch.description.trim() !== t.description) {

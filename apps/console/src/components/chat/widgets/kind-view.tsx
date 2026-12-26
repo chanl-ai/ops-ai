@@ -30,10 +30,12 @@ import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { DocumentReadSection, type ReadChecks, type ReadEdits } from '@/components/reviews/document-read';
-import { DocumentViewer } from '@/components/shared/document-viewer';
+import { FileViewer } from '@/components/files/file-viewer';
+import { documentCore } from '@/components/knowledge/document-core';
 import { EmailPreview } from '@/components/shared/email-preview';
-import { useFilePreviewUrl } from '@/hooks/extraction-queries';
+import { useFile } from '@/hooks/file-queries';
 import { initials, money } from '@/lib/format';
+import { shown } from '@/lib/masked-values';
 import { cn } from '@/lib/utils';
 import { BriefKind, EntityKind, FormKind } from './app-cards';
 import { dateCell, isEmptyColumn, isIsoDate, readingOrder, shownLabel } from '@/lib/widgets/table-columns';
@@ -86,7 +88,7 @@ function ActionButtons({ actions, onReply, primaryLast = true }: { actions?: Kin
   return (
     <div className="flex flex-wrap justify-end gap-2">
       {actions.map((a, i) => (
-        <Button key={a.label} size="sm" variant={primaryLast && i === actions.length - 1 ? 'default' : 'outline'} disabled={!onReply} onClick={() => onReply?.(a.reply)} title={onReply ? `Sends: ${a.reply}` : undefined}>
+        <Button key={a.label} size="sm" variant={primaryLast && i === actions.length - 1 ? 'default' : 'outline'} disabled={!onReply} onClick={() => onReply?.(a.reply)} title={onReply ? `Sends: ${shown(a.reply)}` : undefined}>
           {a.label}
         </Button>
       ))}
@@ -844,13 +846,16 @@ export function KindView({ node, actions = {}, onOpenFile, truncatedFrom, fieldE
 const NO_EDITS: ReadEdits = {};
 const IGNORE_EDIT = () => {};
 
-/** A file's pages, drawn by the shared document viewer, with each value in question boxed; a box click outlines it. */
+/** A file shown by the one document viewer through the stored-file adapter, so a file the scan has not cleared is not
+ * drawn here either; each value in question is boxed, and a box click outlines it. */
 function ViewerKind({ node }: { node: Extract<KindNode, { type: 'viewer' }> }) {
-  const preview = useFilePreviewUrl(node.fileId, true);
+  const file = useFile(node.fileId);
   const [selected, setSelected] = React.useState<string | null>(null);
-  if (preview.error) return <p className="rounded-lg border p-4 text-sm text-destructive-text">{preview.error}</p>;
-  if (!preview.url) return <KindLoading label={`Loading ${node.name ?? 'the document'}`} />;
-  return <DocumentViewer url={preview.url} mime={node.mime ?? 'application/pdf'} boxes={node.boxes} selected={selected} onSelect={setSelected} className="h-full min-h-[60vh]" />;
+  if (file.isError) return <p className="rounded-lg border p-4 text-sm text-destructive-text">{documentCore.refusal((file.error as { status?: number }).status ?? 0, 'file')}</p>;
+  if (!file.data) return <KindLoading label={`Loading ${node.name ?? 'the document'}`} />;
+  // max-h: where the parent has no height of its own (the task pane below 2xl, a chat message), h-full is auto, the viewer
+  // grows to its content, and every page of a long document counts as in view and is drawn.
+  return <FileViewer file={file.data} boxes={node.boxes} selected={selected} onSelect={setSelected} className="h-full min-h-[60vh] max-h-[85vh] w-full rounded-lg border bg-muted/30" />;
 }
 
 /** Loading, empty and error for any kind: the same three everywhere, with the kind's own words. */

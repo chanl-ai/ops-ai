@@ -33,7 +33,7 @@ import { type SystemCard, useApp, useConnectionKinds, useStartSignIn, useTestAcc
 import type { Kinds } from '@/lib/connect-plan';
 import { addAccountBlocked, headerActionFor, whoseState } from '@/lib/app-state';
 import { plural } from '@/lib/format';
-import { TOOL_CALL_LOG } from '@/lib/nav';
+import { CONNECTED_APPS, TOOL_CALL_LOG } from '@/lib/nav';
 
 
 
@@ -117,7 +117,7 @@ export function AppPageView({ appId }: { appId: string }) {
       case 'own_sign_in':
         return (
           <Button size="sm" variant="outline" asChild data-testid="app-own-sign-in">
-            <Link href="/work/apps">Sign in from My apps</Link>
+            <Link href="/work/connections">Sign in from My connections</Link>
           </Button>
         );
       case 'connect':
@@ -167,7 +167,7 @@ export function AppPageView({ appId }: { appId: string }) {
       title={card.name}
       // The tools the page lists, so the header and the Tools tab count the same ones.
       description={`${plural(data.tools.length, 'tool')}${card.kindLabel ? ` · ${card.kindLabel}` : ''}`}
-      breadcrumbs={[{ label: 'Apps', href: '/data/connectors' }, { label: 'Team setup', href: '/data/connectors' }, { label: card.name }]}
+      breadcrumbs={[{ label: CONNECTED_APPS, href: '/data/connectors' }, { label: 'Team setup', href: '/data/connectors' }, { label: card.name }]}
       backHref="/data/connectors"
       badge={<AppStateBadge card={card} whose={whoseState(card)} testId="app-status" />}
       actions={headerAction()}

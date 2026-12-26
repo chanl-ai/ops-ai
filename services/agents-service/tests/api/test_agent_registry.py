@@ -25,7 +25,7 @@ from ops_identity import ServiceClient, dev_service_signer
 from ops_service_kit.settings import Settings
 from tests.conftest import fixture_knowledge
 
-from ..conftest import SEED, FakeGraphModels, scripted_model, sse_events
+from ..conftest import SEED, FakeGraphModels, scripted_model, sse_events, with_sign_in
 from ..contract import response_checker
 from ..saves import save_agent
 
@@ -45,13 +45,15 @@ async def _app(db: str, **settings: Any) -> AsyncGenerator[AsyncClient]:
     async with engine.begin() as c:
         await c.run_sync(metadata.create_all)
         await c.run_sync(engine_metadata.create_all)
+    config = Settings(database_url=url, seed_dir=SEED, **settings)
     app = create_app(
-        Settings(database_url=url, seed_dir=SEED, **settings),
+        config,
         model=scripted_model(),
         engine=engine,
         checkpointer=InMemorySaver(),
         graph_models=FakeGraphModels(),
         knowledge=fixture_knowledge(),
+        auth=with_sign_in(config),
     )
     async with (
         app.router.lifespan_context(app),
@@ -185,6 +187,24 @@ async def test_restore_copies_into_a_new_draft_and_delete_waits_for_its_workflow
     assert (await client.delete(f"/v1/agents/{FRAUD}")).status_code == 204
     assert (await client.get(f"/v1/agents/{FRAUD}")).status_code == 404
     assert "agent:ag_fraud" not in {g["name"] for g in (await client.get("/v1/graphs")).json()["data"]}
+
+
+async def test_delete_waits_for_the_chat_embeds_that_serve_the_agent(client: AsyncClient) -> None:
+    """An embed on a customer's page answers from the agent; deleting the agent under it would break that page."""
+    a = await _create(client)
+    assert (await _publish(client, a["id"], 1)).status_code == 201
+    embed = _ok(
+        await client.post(
+            "/v1/widget-deployments",
+            json={"name": "Help site", "agentId": a["id"], "origins": ["https://help.example"]},
+        ),
+        201,
+    )
+    refused = await client.delete(f"/v1/agents/{a['id']}")
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "in_use", refused.text
+    assert refused.json()["error"]["details"]["usedBy"] == [{"kind": "embed", "id": embed["id"], "name": "Help site"}]
+    assert (await client.post(f"/v1/channels/{embed['id']}/retire")).status_code == 200
+    assert (await client.delete(f"/v1/agents/{a['id']}")).status_code == 204
 
 
 async def test_a_delete_that_fails_part_way_keeps_the_agent(

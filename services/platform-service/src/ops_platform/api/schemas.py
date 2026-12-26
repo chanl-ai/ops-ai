@@ -193,6 +193,7 @@ class TeamName(Out):
 
 
 class PersonName(Out):
+    id: str
     email: str
     name: str
 
@@ -288,6 +289,10 @@ class SignInSecretOut(Out):
     created_by: str
     created_at: str
     rotated_at: str | None
+
+
+class PeopleCountOut(Out):
+    count: int
 
 
 class WorkspaceTeamsOut(Out):
@@ -618,12 +623,21 @@ class HoldersOut(Out):
 
 
 class AccessCheckIn(In):
-    person_id: str = Field(pattern=r"^[A-Za-z0-9_\-]{1,64}$")
+    """The person by id, or by work email: a service deciding a request knows only the asker's address."""
+
+    person_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_\-]{1,64}$")
+    email: str | None = Field(default=None, min_length=3, max_length=320, pattern=EMAIL)
     area: str = Field(max_length=32)
     action: str = Field(max_length=16)
     # The record's owner or creator (email), for an `own` scope; the person who asked, for separation of duties.
     owner: str | None = Field(default=None, max_length=320)
     requested_by: str | None = Field(default=None, max_length=320)
+
+    @model_validator(mode="after")
+    def _one_person(self) -> AccessCheckIn:
+        if (self.person_id is None) == (self.email is None):
+            raise ValueError("give either personId or email")
+        return self
 
 
 class CheckRefusal(Out):
@@ -966,9 +980,12 @@ class PolicyOut(Out):
     effect: str
     kind: Literal[
         "bool", "floor", "days", "hours", "publish_modes", "names", "choice", "app_changes", "app_changes_by_app",
-        "by_area", "floor_rules",
+        "by_area", "floor_rules", "record_id",
     ]  # fmt: skip
     title: str
+    # The console page that draws it: "policies", "approvals" (the team's approval rules) or "risk" (Settings, AI
+    # Risk; listed only while the area is on).
+    shown_on: Literal["policies", "approvals", "risk"]
     # A "choice" policy's options, in order.
     choices: list[PolicyChoice] | None = None
     # A fact no value of the policy changes.

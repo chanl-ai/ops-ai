@@ -15,9 +15,10 @@ from sqlalchemy.pool import StaticPool
 from ops_agent_kernel.contract import ModelEndpoint
 from ops_agent_kernel.ports import KernelPorts, KnowledgeUnavailableError, ToolOutcome
 from ops_agent_kernel.testing import Answer, Reply, Script, Structured, ToolCall, last_user_text, tool_names
-from ops_agents.activities.catalog import load_catalog
+from ops_agents.activities.catalog import AgentDefinition, load_catalog
 from ops_agents.activities.tool_directory import OperationRef
 from ops_agents.api.engine_agents import KernelAgents, StepRules
+from ops_agents.graphs.common import GraphDeps, agent_grants
 from ops_agents.store.agent_registry import AgentRegistry
 from ops_agents.store.base import metadata
 from ops_engine.ports import AgentRequest, PromptRequest
@@ -256,6 +257,60 @@ class NoKnowledge:
         return []
 
 
+class SearchAndCustomer:
+    async def operations(self) -> list[OperationRef]:
+        schema = {"type": "object", "properties": {"query": {"type": "string"}, "collections": {"type": "array"}}}
+        return [
+            OperationRef("search_knowledge", "Search knowledge", "read", schema, False, None, "Knowledge bases"),
+            OperationRef("get_customer", "Read a customer", "read", schema, False, None, "Customers"),
+        ]
+
+
+async def _own_search(spec: Json) -> tuple[list[dict[str, Any]], set[str]]:
+    """One step turn of an agent saved from `spec`, whose model searches knowledge with its own words when offered the
+    tool: what each search ran with, and the tools the model was offered."""
+    offered: set[str] = set()
+    asks: Json = {"query": "before every client meeting", "collections": ["kb_legal"], "allTeamKnowledgeBases": True}
+
+    def reply(messages: list[Json], tools: list[Json]) -> Answer:
+        offered.update(tool_names(tools))
+        if "search_knowledge" in tool_names(tools) and not calls_in(messages):
+            return Reply(tool_calls=[ToolCall("search_knowledge", asks)])
+        return Structured({"summary": "Prep notes."})
+
+    searches = Searches()
+    db = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    async with db.begin() as c:
+        await c.run_sync(metadata.create_all)
+    aid = await AgentRegistry(db).create(spec, by="seed", team_id="team_ops", agent_id="ag_k", published=True)
+    ports = KernelPorts(_streamed(reply), searches, NoKnowledge())
+    port = KernelAgents(db, load_catalog(SEED), ports, SearchAndCustomer(), "default")  # type: ignore[arg-type]
+    result = await port.turn(AgentRequest(agent_id=aid, message="The Okafor review.", turn_id="r:k:1",
+                                          output_schema=SCHEMA))  # fmt: skip
+    assert result.ok, result
+    return searches.asked, offered
+
+
+async def test_an_agent_with_its_own_bases_may_search_them_though_its_tools_do_not_name_the_search(
+    local_tenant: None,
+) -> None:
+    """An agent built with bases and other tools was never offered search_knowledge, so it could only rely on the
+    knowledge block searched with the person's words, which on a follow-up found nothing; the search it is offered
+    stays on its own bases whatever the model asks."""
+    spec: Json = {"name": "Advisor", "role": "Preps meetings", "instructions": "", "toolIds": ["get_customer"],
+            "collections": ["kb_people"]}  # fmt: skip
+    asked, offered = await _own_search(spec)
+    assert "search_knowledge" in offered, offered
+    assert asked == [{"query": "before every client meeting", "collections": ["kb_people"]}], asked
+
+
+async def test_an_agent_with_no_bases_is_not_offered_knowledge_search(local_tenant: None) -> None:
+    spec: Json = {"name": "Desk", "role": "Reads customers", "instructions": "", "toolIds": ["get_customer"]}
+    asked, offered = await _own_search(spec)
+    assert "search_knowledge" not in offered and "get_customer" in offered, offered
+    assert asked == [], asked
+
+
 PLAN: Json = {
     "title": "Check the customer",
     "steps": [{"title": "Read the record", "status": "todo"}, {"title": "Summarise", "status": "todo"}],
@@ -357,3 +412,82 @@ async def test_an_ai_step_the_model_declined_fails_at_once_as_no_answer_not_as_b
     )
     assert (result.ok, result.code, result.output, calls) == (False, "reply_empty", None, 1), result
     assert result.error and "not JSON" not in result.error, result.error
+
+
+class Writes:
+    """Notes save; the bank refuses the refund; the gateway holds the transfer for a review before sending it."""
+
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+
+    async def execute(
+        self, tool: str, arguments: dict[str, Any], *, key: str, approval_token: str | None
+    ) -> ToolOutcome:
+        self.sent.append(tool)
+        if tool == "refund":
+            return ToolOutcome(False, {"error": "refused by the bank"})
+        if tool == "transfer":
+            return ToolOutcome(False, None, needs_review="over the team's limit")
+        return ToolOutcome(True, {"id": "N-1"} if tool == "add_note" else {"id": "CUS-1002"})
+
+
+class BankTools:
+    async def operations(self) -> list[OperationRef]:
+        def op(name: str, access: str) -> OperationRef:
+            return OperationRef(name, name, access, {"type": "object", "properties": {}}, False, None, "Bank")
+
+        return [
+            op("get_customer", "read"),
+            op("add_note", "write"),
+            op("exit", "write"),
+            op("refund", "write"),
+            op("transfer", "write"),
+        ]
+
+
+# One call a reply, in this order (the loop asks for the plan before any write).
+CALLS = [
+    ToolCall("plan", PLAN),
+    ToolCall("get_customer", {"customerId": "C-1"}),
+    ToolCall("add_note", {"text": "called"}),
+    ToolCall("exit", {}),
+    ToolCall("refund", {"amount": 5}),
+    ToolCall("transfer", {"amount": 50}),
+]
+
+
+def writes_then_transfers(messages: list[Json], tools: list[Json]) -> Answer:
+    done = len([m for m in messages if m.get("role") == "tool"])
+    return Reply(tool_calls=[CALLS[min(done, len(CALLS) - 1)]])
+
+
+async def test_a_step_paused_for_a_review_keeps_only_the_writes_it_sent(local_tenant: None) -> None:
+    # The rerun after the decision answers these from the record instead of sending them again, so a read, a failed
+    # write or a kernel tool kept here would be skipped on the rerun or answered with the wrong result. The team's
+    # write tool named like a kernel tool ("exit", granted by the kernel only to skill-step agents) is the one a
+    # kernel tool can look like: a write by access, kept out by name.
+    writes = Writes()
+    spec: Json = {"name": "Teller", "role": "Moves money", "instructions": "",
+                  "toolIds": ["get_customer", "add_note", "exit", "refund", "transfer"]}  # fmt: skip
+    db = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    async with db.begin() as c:
+        await c.run_sync(metadata.create_all)
+    aid = await AgentRegistry(db).create(spec, by="seed", team_id="team_ops", agent_id="ag_t", published=True)
+    ports = KernelPorts(model_on(writes_then_transfers), writes, KnowledgeDown())
+    port = KernelAgents(db, load_catalog(SEED), ports, BankTools(), "default")  # type: ignore[arg-type]
+    paused = await port.turn(AgentRequest(agent_id=aid, message="Pay Priya back", turn_id="r:t:1"))
+    assert (paused.ok, paused.code) == (False, "write_review"), paused
+    assert [(r["tool"], r["output"]) for r in paused.ran] == [("add_note", {"id": "N-1"})], paused.ran
+
+
+async def test_a_chat_turn_offers_knowledge_search_to_an_agent_with_bases_and_to_no_other() -> None:
+    """Chat turns take their grants through agent_grants, not the step port: the same agent with bases and other tools
+    is offered search_knowledge there too, and one with no bases is not."""
+    deps = replace(GraphDeps(load_catalog(SEED), None, None, None, "default"), tools=SearchAndCustomer())  # type: ignore[arg-type]
+
+    def agent(kb_ids: list[str]) -> AgentDefinition:
+        return AgentDefinition(id="ag_k", name="Advisor", role="Preps meetings", version=1, instructions=[],
+                               tools=["get_customer"], default_kb_ids=kb_ids, suggestions=[])  # fmt: skip
+
+    assert [g.name for g in await agent_grants(deps, agent(["kb_people"]))] == ["get_customer", "search_knowledge"]
+    assert [g.name for g in await agent_grants(deps, agent([]))] == ["get_customer"]

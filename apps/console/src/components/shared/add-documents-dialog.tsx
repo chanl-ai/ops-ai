@@ -11,6 +11,7 @@ import { LoadingButton } from '@/components/shared/loading-button';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useUploadLimits, type UploadItem } from '@/hooks/file-queries';
+import { folderNames } from '@/lib/added-files';
 import { plural } from '@/lib/format';
 import type { FilePurpose } from '@/lib/types/files';
 
@@ -43,7 +44,8 @@ export function AddDocumentsDialog({
   pick?: boolean;
   noun?: string;
   isPending: boolean;
-  onSubmit: (fileIds: string[]) => Promise<unknown>;
+  /** `names` holds, by file id, the folder path of each uploaded file that came with its folder. */
+  onSubmit: (fileIds: string[], names: Record<string, string>) => Promise<unknown>;
   /** Offers "Choose a folder"; see FileUpload. */
   folder?: boolean;
   /** Files dropped on the page before the dialog opened. */
@@ -75,7 +77,7 @@ export function AddDocumentsDialog({
   const submit = async () => {
     setError(undefined);
     try {
-      await onSubmit(ids);
+      await onSubmit(ids, folderNames(uploads));
     } catch (e) {
       setError((e as Error).message);
     }

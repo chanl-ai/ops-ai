@@ -167,6 +167,14 @@ class Service:
 Make = Callable[..., Service]
 
 
+class ShowsPersonalData:
+    """The team's aiStepsMaskPersonalData policy turned off. Without a policy the extractor masks, so a test that reads
+    a person's values back needs one; a test of masking sets its own on `extractor.masking` after `make()`."""
+
+    async def masks(self, tenant: str, team: str) -> bool:
+        return False
+
+
 async def tenant_outbox(engine: AsyncEngine, tenant: str, q: sa.Executable) -> list[dict[str, Any]]:
     """The tenant's outbox rows, read in the tenant's scope: SQL Server applies its row policies to every user, so a
     read outside the tenant's session context finds none."""
@@ -188,6 +196,7 @@ def make(engine: AsyncEngine, tenant: str) -> Make:
         pictures: Any = None,
         converter: Any = None,
         rendition_scan: str = "clean",
+        second_opinion: bool = False,
     ) -> Service:
         fake = FakeFilesService()
         files = Files(fake.client(service="documents", scopes=["files:view", "files:edit"]))
@@ -197,7 +206,17 @@ def make(engine: AsyncEngine, tenant: str) -> Make:
             readings.renditions = Renditions(converter, writer, scan_wait_s=0.2, scan_poll_s=0.02)
             # A drawn PDF clears its scan at once unless the test holds it (rendition_scan="pending").
             fake.clean_on_write = () if rendition_scan == "pending" else ("knowledge_rendition",)
-        extractor = Extractor(files, ExtractionsStore(engine), models, floors, readings=readings)
+        # One reader: these suites script the first reader's answers call by call; test_vision_reader.py runs the
+        # second reader and the judge.
+        extractor = Extractor(
+            files,
+            ExtractionsStore(engine),
+            models,
+            floors,
+            readings=readings,
+            second_opinion=second_opinion,
+            masking=ShowsPersonalData(),
+        )
         types = DocumentTypes(DocumentTypesStore(engine), files, extractor, prices)
         extractor.types = types
         auth = Auth.for_dev(Settings(), audience="documents", name="james", email="j@x", tenant_id=tenant)

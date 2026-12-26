@@ -20,7 +20,9 @@ import type {
   SyncOptions,
   WrittenItemInput,
 } from '@/lib/types/knowledge';
+import { isRiskBaseName } from '@/lib/risk-base-name';
 import type { ListParams } from '@/lib/types/query';
+import { useCan } from './me-queries';
 import { useServerList } from './server-list';
 import { useTeamQuery } from './team-query';
 import { useDebounced } from './use-debounced';
@@ -38,6 +40,7 @@ export const kk = {
   tombstones: (id: string) => ['knowledge', 'source', id, 'tombstones'] as const,
   aiEstimate: (id: string) => ['knowledge', 'source', id, 'ai-estimate'] as const,
   item: (id: string) => ['knowledge', 'item', id] as const,
+  itemCard: (id: string) => ['knowledge', 'item', id, 'card'] as const,
   itemText: (id: string, page?: number) => ['knowledge', 'item', id, 'text', page ?? 1] as const,
   lookups: ['knowledge', 'lookups'] as const,
   sourceKinds: ['knowledge', 'source-kinds'] as const,
@@ -49,10 +52,11 @@ const pollWhile = (running: boolean) => (running ? POLL_MS : false);
 
 export const useKnowledgeBases = (p: ListParams<KbFilters>) =>
   usePagedQuery({ queryKey: kk.kbs(p), queryFn: () => api.knowledge.kbs.list(p), refetchInterval: (q) => pollWhile(!!q.state.data?.data.some((k) => k.indexing)) });
-export const useKnowledgeBase = (id: string) =>
-  useTeamQuery({ queryKey: kk.kb(id), queryFn: () => api.knowledge.kbs.get(id), refetchInterval: (q) => pollWhile(!!q.state.data?.indexing || !!q.state.data?.attached.some((a) => a.running)) });
+export const useKnowledgeBase = (id: string, enabled = true) =>
+  useTeamQuery({ queryKey: kk.kb(id), queryFn: () => api.knowledge.kbs.get(id), enabled: enabled && !!id, refetchInterval: (q) => pollWhile(!!q.state.data?.indexing || !!q.state.data?.attached.some((a) => a.running)) });
 export const useAddPage = (id: string) => useWrite((i: { title: string; text: string }) => api.knowledge.kbs.addPage(id, i));
-export const useAddDocuments = (id: string) => useWrite((fileIds: string[]) => api.knowledge.kbs.addDocuments(id, fileIds), ['files']);
+export const useAddDocuments = (id: string) =>
+  useWrite(({ fileIds, names }: { fileIds: string[]; names?: Record<string, string> }) => api.knowledge.kbs.addDocuments(id, fileIds, names), ['files']);
 export const useKbDocuments = (id: string, p: ListParams<DocumentFilters>, polling = false) =>
   usePagedQuery({ queryKey: kk.documents(id, p), queryFn: () => api.knowledge.kbs.documents(id, p), refetchInterval: pollWhile(polling) });
 export const useSourcesList = (p: ListParams<SourceFilters>) =>
@@ -83,14 +87,17 @@ export const useItemPieces = (id: string | undefined, search: string, enabled: b
   );
 export const useItem = (id: string | null) =>
   useTeamQuery({ queryKey: kk.item(id ?? ''), queryFn: () => api.knowledge.items.get(id!), enabled: !!id, refetchInterval: (q) => pollWhile(q.state.data?.status === 'processing') });
+/** The document's card: what it is, its author and date, a summary and the claims it makes. */
+export const useItemCard = (id: string) =>
+  useTeamQuery({ queryKey: kk.itemCard(id), queryFn: () => sdk((ops) => ops.raw.kb.items_get_card({ path: { item_id: id } })), enabled: !!id });
 /** What was read from an item's file, by section with page places, for the document view; asked again while the file is still being read. */
 /** One page of what was read from the item's file; the page before stays shown while the next loads. */
-export const useItemText = (id: string, page = 1) =>
+export const useItemText = (id: string, page = 1, enabled = true) =>
   useTeamQuery({
     queryKey: kk.itemText(id, page),
     queryFn: () => sdk((ops) => ops.raw.kb.items_get_text({ path: { item_id: id }, query: { page } })),
     placeholderData: keepPreviousData,
-    enabled: !!id,
+    enabled: !!id && enabled,
     refetchInterval: (q) => pollWhile(q.state.data?.status === 'reading'),
   });
 export const useSourceKinds = (enabled = true) => useTeamQuery({ queryKey: kk.sourceKinds, queryFn: api.knowledge.sourceKinds, enabled, staleTime: 60_000 });
@@ -112,7 +119,7 @@ export const useAgentsCiting = (kbId: string, enabled = true) =>
   });
 /** One kernel turn of an agent, as the Playground's answer: what the agent would say, nothing kept. */
 export const useAgentTurn = () => useMutation({ mutationFn: ({ agentId, message }: { agentId: string; message: string }) => api.agents.test(agentId, message) });
-export const useKnowledgeLookups = () => useTeamQuery({ queryKey: kk.lookups, queryFn: api.knowledge.lookups, staleTime: 60_000 });
+export const useKnowledgeLookups = (enabled = true) => useTeamQuery({ queryKey: kk.lookups, queryFn: api.knowledge.lookups, staleTime: 60_000, enabled });
 
 /** Knowledge base names are agent collections, so writes also refresh the shared lookups and agent pages. */
 function useWrite<A, R>(fn: (a: A) => Promise<R>, alsoRoots: string[] = []) {
@@ -126,9 +133,9 @@ function useWrite<A, R>(fn: (a: A) => Promise<R>, alsoRoots: string[] = []) {
 // Files chosen in the create dialog are added once the base exists, so they index at once with its settings.
 export const useCreateKb = () =>
   useWrite(
-    async ({ input, fileIds = [] }: { input: KnowledgeBaseInput; fileIds?: string[] }) => {
+    async ({ input, fileIds = [], names }: { input: KnowledgeBaseInput; fileIds?: string[]; names?: Record<string, string> }) => {
       const kb = await api.knowledge.kbs.create(input);
-      const added = fileIds.length ? await api.knowledge.kbs.addDocuments(kb.id, fileIds) : undefined;
+      const added = fileIds.length ? await api.knowledge.kbs.addDocuments(kb.id, fileIds, names) : undefined;
       return { kb, added };
     },
     ['lookups', 'files'],
@@ -147,7 +154,7 @@ export const useCreateSource = () =>
 export const useUpdateSource = (id: string) => useWrite((p: SourcePatch) => api.knowledge.sources.update(id, p));
 export const useDeleteSource = () => useWrite((id: string) => api.knowledge.sources.remove(id));
 export const usePutSourceItem = () => useWrite(({ id, input }: { id: string; input: WrittenItemInput }) => api.knowledge.sources.putItem(id, input));
-export const useAddSourceFiles = () => useWrite(({ id, fileIds }: { id: string; fileIds: string[] }) => api.knowledge.sources.addFiles(id, fileIds), ['files']);
+export const useAddSourceFiles = () => useWrite(({ id, fileIds, names }: { id: string; fileIds: string[]; names?: Record<string, string> }) => api.knowledge.sources.addFiles(id, fileIds, names), ['files']);
 export const useSyncSource = () => useWrite(({ id, opts }: { id: string; opts?: SyncOptions }) => api.knowledge.sources.sync(id, opts));
 export const useAiEstimate = (id: string, enabled = true) => useTeamQuery({ queryKey: kk.aiEstimate(id), queryFn: () => api.knowledge.sources.aiEstimate(id), enabled });
 /** Approves a new source's AI steps right after Add source creates it; refused unless the caller owns the knowledge. */
@@ -171,13 +178,15 @@ export interface KbName {
 
 /**
  * Names and colours for the knowledge bases a screen holds ids of, asked of GET /v1/knowledge-bases by `ids` (pages of
- * 50, following `hasNext`). With no ids nothing is asked: without `ids` the route returns its default page.
+ * 50, following `hasNext`). With no ids nothing is asked: without `ids` the route returns its default page. A reader without
+ * knowledge.view in the team (a chat user) is refused the route, so nothing is asked for them either.
  */
 export const useKnowledgeBaseNames = (ids: string[]) => {
   const wanted = [...new Set(ids)].sort();
+  const reads = useCan('knowledge', 'view') === true;
   return useTeamQuery({
     queryKey: ['knowledge', 'kb-names', wanted],
-    enabled: wanted.length > 0,
+    enabled: wanted.length > 0 && reads,
     staleTime: 30_000,
     queryFn: async () => {
       const found: KbName[] = [];
@@ -189,6 +198,24 @@ export const useKnowledgeBaseNames = (ids: string[]) => {
     },
   });
 };
+
+/**
+ * Whether the person's Knowledge list holds a risk base: a project's own ("Risk: <name>") or the team's Policy library.
+ * The server's search also matches descriptions and owners, so each page found is checked by name; a sample install,
+ * which makes neither, answers false.
+ */
+export const useSeesRiskBase = (enabled: boolean) =>
+  useTeamQuery({
+    queryKey: ['knowledge', 'sees-risk-base'],
+    enabled,
+    queryFn: async (): Promise<boolean> => {
+      for (const search of ['Risk: ', 'Policy library']) {
+        const res = await sdk((ops) => ops.raw.kb.knowledge_bases_list({ query: { search, pageSize: 50 } }));
+        if (res.data.some((k) => isRiskBaseName(k.name))) return true;
+      }
+      return false;
+    },
+  });
 
 /**
  * The knowledge bases whose name matches `search`, 20 at most, searched on the server once typing pauses. `within` limits

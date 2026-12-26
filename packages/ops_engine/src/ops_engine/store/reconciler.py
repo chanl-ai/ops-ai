@@ -28,12 +28,13 @@ from typing import Any, cast
 import sqlalchemy as sa
 
 from ops_contracts.errors import run_error
+from ops_store.jobs import MAX_LAPSES
 
 from .clock import now_iso
 from .runs import CHILD_PREFIX, TERMINAL, RunStore
 from .tables import ENGINE_BUILD, engine_definitions, engine_runs, engine_steps, engine_work
 from .tx import RECONCILE_RUNS, Transactions
-from .work import MAX_LAPSES, WorkQueue
+from .work import WorkQueue
 
 QUIET_S = 600.0
 # Runs read per statement; with the few fixed values each statement carries, well under SQL Server's 2,100 parameters.

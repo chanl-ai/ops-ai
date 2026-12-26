@@ -12,6 +12,7 @@ import secrets
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -77,6 +78,8 @@ BOTH_DATABASES = frozenset(
         "test_migrations.py",
         "test_rls.py",
         "test_policies.py",
+        "test_risk_corpus.py",
+        "test_risk_projects.py",
         "test_access_check.py",
         "test_acting_for.py",
         "test_api_key_target.py",
@@ -85,6 +88,8 @@ BOTH_DATABASES = frozenset(
         "test_boundary.py",
         "test_cors.py",
         "test_custom_roles.py",
+        "test_self_approval_migration.py",
+        "test_self_approval_reset_migration.py",
         "test_dev_sign_in.py",
         "test_flags.py",
         "test_identity_seam.py",
@@ -178,6 +183,20 @@ async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
     await e.dispose()
 
 
+class SteppedClock:
+    """The real time plus a stored offset that a test moves forward: sessions read it, so a window of seconds passes
+    with no sleep. Rows the test seeds carry the real time, which an offset of seconds leaves in the same order."""
+
+    def __init__(self) -> None:
+        self.offset = timedelta()
+
+    def __call__(self) -> datetime:
+        return datetime.now(UTC) + self.offset
+
+    def advance(self, seconds: float) -> None:
+        self.offset += timedelta(seconds=seconds)
+
+
 @dataclass
 class Person:
     tenant_id: str
@@ -195,6 +214,7 @@ class Platform:
     store: IdentityStore
     public_app: FastAPI
     internal_app: FastAPI
+    clock: SteppedClock
 
     async def person(
         self, *, roles: tuple[str, ...] = ("admin",), email: str | None = None, tenant_id: str | None = None
@@ -296,7 +316,10 @@ def rig_address() -> dict[str, str]:
 async def platform(engine: AsyncEngine, database_url: str) -> AsyncIterator[Platform]:
     store = IdentityStore.open(database_url)
     signer = dev_signer()
-    public = create_public_app(store, signer, demo_password=DEMO_PASSWORD, audiences=["platform", "agents"])
+    clock = SteppedClock()
+    public = create_public_app(
+        store, signer, demo_password=DEMO_PASSWORD, audiences=["platform", "agents"], clock=clock
+    )
     internal = create_internal_app(store, services=SERVICES, signer=signer)
     async with (
         httpx.AsyncClient(
@@ -311,7 +334,7 @@ async def platform(engine: AsyncEngine, database_url: str) -> AsyncIterator[Plat
             event_hooks={"response": [response_checker(internal)]},
         ) as inner,
     ):
-        yield Platform(pub, inner, engine, signer, store, public, internal)
+        yield Platform(pub, inner, engine, signer, store, public, internal, clock)
     await store.close()
 
 

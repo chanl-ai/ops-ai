@@ -81,7 +81,7 @@ async def imported_before_levy(gw: Api) -> str:
 
 async def served(gw: Api) -> dict[str, dict[str, Any]]:
     """What the registry offers agents and the gateway runs: the test that a staged operation is not yet one."""
-    r = await gw.client.get("/v1/grantable-operations", headers=service_headers(gw.tenant))
+    r = await gw.client.get("/v1/grantable-operations", headers=service_headers(gw.tenant, team="team_ops"))
     assert r.status_code == 200, r.text
     return {o["name"]: o for o in r.json()["data"]}
 
@@ -219,3 +219,133 @@ async def test_an_operation_imported_with_old_wording_takes_the_documents(gw: Ap
 
 def served_desc(ops: dict[str, dict[str, Any]], name: str) -> str:
     return str(ops[name].get("description") or "")
+
+
+class AsSecurity:
+    """Security's approver in Reviews for whichever module the review belongs to: on a clean stack the module's id is
+    not known before the run, so the review's own id finds it."""
+
+    def __init__(self, gw: Api) -> None:
+        self.gw = gw
+
+    async def post(self, path: str, **kw: Any) -> httpx.Response:
+        assert path.startswith("/v1/publish-requests/") and path.endswith("/decision"), path
+        review = path.split("/")[3]
+        listed = (await self.gw.call("GET", "", params={"pageSize": 50})).json()["data"]["data"]
+        for m in listed:
+            detail = (await self.gw.call("GET", f"/{m['id']}")).json()["data"]
+            if any(v.get("reviewId") == review for v in detail["versions"]):
+                return await self.gw.decide(m["id"])
+        raise AssertionError(f"no module holds review {review}")
+
+
+def edge_of_main(monkeypatch: pytest.MonkeyPatch, gw: Api, *argv: str) -> None:
+    """The script's own command line (`argv`): what it asks of tools-service goes to the in-process app, its approvals
+    to AsSecurity, and its platform sign-ins answer a session for a person in no team."""
+    real = httpx.AsyncClient
+    approving = AsSecurity(gw)
+
+    async def to_tools(request: httpx.Request) -> httpx.Response:
+        kept = {"content-type": request.headers["content-type"]} if "content-type" in request.headers else {}
+        r = await gw.client.request(
+            request.method, request.url.raw_path.decode(), content=request.content, headers=kept
+        )
+        return httpx.Response(r.status_code, content=r.content, headers={"content-type": "application/json"})
+
+    async def to_agents(request: httpx.Request) -> httpx.Response:
+        r = await approving.post(request.url.path)
+        return httpx.Response(r.status_code, content=r.content, headers={"content-type": "application/json"})
+
+    def at_the_edge(**kw: Any) -> httpx.AsyncClient:
+        handler = to_agents if "agents" in str(kw.get("base_url")) else to_tools
+        return real(transport=httpx.MockTransport(handler), base_url=kw.get("base_url", ""))
+
+    def signed_in(*_a: Any, **_kw: Any) -> httpx.Response:
+        return httpx.Response(200, json={"data": {"token": "t", "principal": {"roles": {}}}})
+
+    monkeypatch.setattr(httpx, "AsyncClient", at_the_edge)
+    monkeypatch.setattr(httpx, "post", signed_in)
+    monkeypatch.setattr(
+        sys, "argv", ["reimport_bank_module.py", "--tools", "http://tools", "--agents", "http://agents", *argv]
+    )
+
+
+async def test_the_scripts_main_sets_a_clean_stack_up_through_ensure_bank_module(
+    gw: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """main() on a stack with no bank module creates the secrets and the module, has Security approve it, and the
+    registry serves it; the function main runs then finds all of it in place and changes nothing."""
+    script = load_script("reimport_bank_module", SCRIPTS / "reimport_bank_module.py")
+    edge_of_main(
+        monkeypatch,
+        gw,
+        "--as",
+        "j.richardson@harborpine.example",
+        "--decide-as",
+        "n.petrov@harborpine.example",
+    )
+    await script.main()
+    offered = await served(gw)
+    assert {"get_customer", "search_customers", "place_hold"} <= set(offered), sorted(offered)
+    assert offered["place_hold"]["approvers"] == 1 and offered["place_hold"]["stepUp"] is True
+    modules = (await gw.call("GET", "", params={"pageSize": 50})).json()["data"]["data"]
+    (made,) = [m for m in modules if HOST in str(m.get("endpoint"))]
+    stored = (await gw.call("GET", f"/{made['id']}")).json()["data"]
+
+    again = await script.ensure_bank_module(
+        gw.client,
+        gw.client,
+        AsSecurity(gw),
+        host=HOST,
+        hold_team="team_ops",
+        bank_key="dev-bank-key",
+        webhook_secret="dev-webhook-secret",
+    )
+    assert again["id"] == stored["id"] and again["updatedAt"] == stored["updatedAt"], "a second run changed the module"
+
+
+async def test_ensure_bank_module_keeps_each_secret_in_the_team_it_is_given(gw: Api) -> None:
+    """mailbox_demo gives no team and main gives the builder's: with none the secrets are the caller's own team's, with
+    one they are that team's and the caller's own are left alone; each step says what it did."""
+    script = load_script("reimport_bank_module", SCRIPTS / "reimport_bank_module.py")
+    said: list[str] = []
+    names = {"BANK_API_KEY", "LEVY_WEBHOOK_SECRET"}
+
+    def report(*words: object) -> None:
+        said.append(" ".join(str(w) for w in words))
+
+    async def ensure(team: str | None) -> dict[str, Any]:
+        said.clear()
+        return await script.ensure_bank_module(
+            gw.client,
+            gw.client,
+            AsSecurity(gw),
+            host=HOST,
+            hold_team="team_ops",
+            bank_key="dev-bank-key",
+            webhook_secret="dev-webhook-secret",
+            team=team,
+            report=report,
+        )
+
+    async def held(team: str | None = None) -> dict[str, str]:
+        r = await gw.client.get("/v1/secrets", params={"teamId": team} if team else {})
+        assert r.status_code == 200, r.text
+        return {s["name"]: s["teamId"] for s in r.json()["data"]["data"] if s["name"] in names}
+
+    first = await ensure(None)
+    own = await held()
+    assert set(own) == names, own
+    assert all(w in " ".join(said) for w in ("created", "imported")), said
+    (own_team,) = set(own.values())
+    other = "team_fraud" if own_team == "team_retail" else "team_retail"
+    assert await held(other) == {}, "a call with no team put its secrets in another team's"
+
+    second = await ensure(other)
+    assert await held(other) == dict.fromkeys(names, other), await held(other)
+    assert await held() == own, "a call naming a team changed the caller's own team's secrets"
+    assert second["id"] == first["id"]
+    assert all(w in " ".join(said) for w in ("created", "found")), said
+
+    await ensure(other)
+    assert all(w in " ".join(said) for w in ("exists", "found")), said

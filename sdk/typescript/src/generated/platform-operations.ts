@@ -78,6 +78,24 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "audit_export": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/audit/export",
+    "pathParams": [],
+    "query": [
+      "format",
+      "action",
+      "kind",
+      "view",
+      "actor",
+      "targetKind",
+      "from",
+      "to"
+    ],
+    "stream": false
+  },
   "audit_read": {
     "body": null,
     "headers": [],
@@ -519,7 +537,8 @@ export const platformOperations = {
     "path": "/v1/people-names",
     "pathParams": [],
     "query": [
-      "emails"
+      "emails",
+      "ids"
     ],
     "stream": false
   },
@@ -595,6 +614,35 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_add_business_line": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/risk/business-lines",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "risk_ask_portfolio": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/risk/answers",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "risk_ask_project": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/risk/projects/{project_id}/answers",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "risk_assessment_draft": {
     "body": null,
     "headers": [],
@@ -606,6 +654,109 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_business_lines": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/business-lines",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "risk_corpus": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/corpus",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "risk_create_corpus": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/risk/corpus",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "risk_create_project": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/risk/projects",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "risk_delete_project": {
+    "body": null,
+    "headers": [],
+    "method": "DELETE",
+    "path": "/v1/risk/projects/{project_id}",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "risk_inventory": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/inventory",
+    "pathParams": [],
+    "query": [
+      "kind",
+      "provider",
+      "riskLevel",
+      "source",
+      "page",
+      "pageSize",
+      "search",
+      "sortBy",
+      "sortOrder",
+      "ids"
+    ],
+    "stream": false
+  },
+  "risk_inventory_entry": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/inventory/{project_id}",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "risk_latest_assessment": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/projects/{project_id}/assessment",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "risk_owner_options": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/owner-options",
+    "pathParams": [],
+    "query": [
+      "search",
+      "cursor",
+      "limit",
+      "ids"
+    ],
+    "stream": false
+  },
   "risk_portfolio": {
     "body": null,
     "headers": [],
@@ -615,11 +766,72 @@ export const platformOperations = {
     "query": [],
     "stream": false
   },
+  "risk_project_evidence": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/projects/{project_id}/evidence",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "risk_project_hub": {
     "body": null,
     "headers": [],
     "method": "GET",
     "path": "/v1/risk/projects/{project_id}/hub",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "risk_provider_options": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/provider-options",
+    "pathParams": [],
+    "query": [
+      "search",
+      "cursor",
+      "limit",
+      "ids"
+    ],
+    "stream": false
+  },
+  "risk_set_level": {
+    "body": "json",
+    "headers": [],
+    "method": "PUT",
+    "path": "/v1/risk/projects/{project_id}/risk-level",
+    "pathParams": [
+      "project_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "risk_subject_options": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/risk/subject-options",
+    "pathParams": [],
+    "query": [
+      "search",
+      "cursor",
+      "limit",
+      "ids"
+    ],
+    "stream": false
+  },
+  "risk_submit_assessment": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/risk/projects/{project_id}/assessments",
     "pathParams": [
       "project_id"
     ],
@@ -1061,6 +1273,15 @@ export const platformOperations = {
     "headers": [],
     "method": "POST",
     "path": "/v1/workspace/leave",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "workspace_people_count": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/workspace/people-count",
     "pathParams": [],
     "query": [],
     "stream": false

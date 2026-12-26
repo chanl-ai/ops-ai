@@ -22,6 +22,7 @@ from ops_service_kit.http import Json, Out
 from ops_service_kit.ids import now_iso
 from ops_service_kit.listing import ListParams
 from ops_store import Guarantee
+from ops_store.dialect import insert_ignore
 from ops_store.listing import ListPage, list_page
 from ops_store.rows import one
 from ops_store.rows import rows as read_rows
@@ -166,36 +167,43 @@ class VersionedRecords:
                 if row is not None and row.version >= v:
                     continue
                 version = {
+                    "tenant_id": current_tenant(),
                     "team_id": team,
                     "type_id": s["id"],
                     "version": v,
                     "record": self.record_of(s),
                     "saved_at": at,
                     "saved_by": SEED,
+                    "published_at": at,
+                    "published_by": SEED,
                 }
                 if row is None:
-                    head = {"name": s["name"], "description": s.get("description", "")}
-                    await c.execute(
-                        self.head.insert().values(
-                            id=s["id"],
-                            team_id=team,
-                            origin=SEED,
-                            version=v,
-                            published_version=v,
-                            created_at=at,
-                            created_by=SEED,
-                            updated_at=at,
-                            updated_by=SEED,
-                            **head,
-                        )
-                    )
+                    head = {
+                        "tenant_id": current_tenant(),
+                        "id": s["id"],
+                        "team_id": team,
+                        "origin": SEED,
+                        "name": s["name"],
+                        "description": s.get("description", ""),
+                        "version": v,
+                        "published_version": v,
+                        "created_at": at,
+                        "created_by": SEED,
+                        "updated_at": at,
+                        "updated_by": SEED,
+                    }
+                    # The API and the worker both seed a team on its first read and can both find none to start from;
+                    # the one that writes second finds the row there and writes nothing (the version below as well).
+                    await c.execute(insert_ignore(c, self.head, head, keys=["tenant_id", "team_id", "id"]))
                 else:
                     await c.execute(
                         self.head.update()
                         .where(self.head.c.id == s["id"], self.head.c.team_id == team)
                         .values(version=v, published_version=v, name=s["name"], updated_at=at, updated_by=SEED)
                     )
-                await c.execute(self.versions.insert().values(**version, published_at=at, published_by=SEED))
+                await c.execute(
+                    insert_ignore(c, self.versions, version, keys=["tenant_id", "team_id", "type_id", "version"])
+                )
 
     async def rows(self) -> list[TypeHead]:
         h = self.head.c

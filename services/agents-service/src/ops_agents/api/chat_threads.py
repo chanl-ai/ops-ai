@@ -12,7 +12,7 @@ assistant message of a run is `m_<run id>`. Feedback and superseded turns are th
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, cast
@@ -57,6 +57,7 @@ from ops_contracts.chat import (
     StatusEvent,
     StepUsage,
     TextEvent,
+    ThreadSettings,
     ToolCall,
     ToolEndEvent,
     ToolGate,
@@ -185,6 +186,8 @@ class AssistantBuilder:
     modes: list[ModeStep] | None = None
     # Whether the reader may open a helper's steps, given the helper's team (may_open_helper); None with no reader.
     opens: Callable[[str | None], bool] | None = None
+    # Whether the reader may open a cited knowledge document (may_open_document); None with no reader.
+    reads_knowledge: bool | None = None
 
     def _turn(self) -> TurnBlocks:
         return self.message.turn or TurnBlocks()
@@ -400,6 +403,9 @@ class AssistantBuilder:
                 return out
             case "citation":
                 m.citations = [Citation.model_validate(c) for c in cast(list[Any], data or [])]
+                if self.reads_knowledge is not None:
+                    # Stamped for this reader at read time, never stored: a later reader may hold other rights.
+                    m.citations = stamped_for(m.citations, self.reads_knowledge)
                 return [CitationsEvent(citations=m.citations)]
             case "memory":
                 saved = cast(list[Any], json_object(data).get("saved") or [])
@@ -626,7 +632,8 @@ async def _thread_messages(
             )
         reply = MessageDraft(id=assistant_id(run.id), role="assistant", content="", at=run.created_at, run_id=run.id)
         if run.kind in ASKED_KINDS and given.get("settings"):
-            reply.settings = EffectiveSettings.model_validate(given["settings"])
+            settings = EffectiveSettings.model_validate(given["settings"])
+            reply.settings = seen_by(me, settings) if me is not None else settings
         if given.get("agent_id"):
             # Who answered, so a reload after a handover still credits the agent that wrote each reply.
             answered = rt.catalog.agent_in_flight(str(given["agent_id"]))
@@ -640,6 +647,7 @@ async def _thread_messages(
             titles=titles,
             think_alias=rt.settings.think_harder_alias,
             opens=(lambda team, me=me: may_open_helper(me, team)) if me is not None else None,
+            reads_knowledge=may_open_document(me) if me is not None else None,
         )
         for e in per_run.get(run.id, []):
             builder.apply(e.type, e.data, e.at)
@@ -738,15 +746,15 @@ def thread_base(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage])
     }
 
 
-def thread_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage]) -> ChatThread:
-    return ChatThread.model_validate({**thread_base(rt, row, messages), "messages": messages})
+def thread_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage], me: Principal) -> ChatThread:
+    return ChatThread.model_validate({**thread_base(rt, seen_by(me, row), messages), "messages": messages})
 
 
-def thread_row_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage]) -> ChatThreadRow:
+def thread_row_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage], me: Principal) -> ChatThreadRow:
     last = next((m for m in reversed(messages) if m.content), None)
     return ChatThreadRow.model_validate(
         {
-            **thread_base(rt, row, messages),
+            **thread_base(rt, seen_by(me, row), messages),
             "preview": (last.content if last else "").replace("**", "")[:140],
             "widgets": sum(len(m.widgets or []) for m in messages),
             "citations": sum(len(m.citations or []) for m in messages),
@@ -806,6 +814,86 @@ def may_open_helper(me: Principal, team: str | None) -> bool:
     except Forbidden:
         return False
     return True
+
+
+def may_open_document(me: Principal) -> bool:
+    """knowledge.view in the reader's team, what kb-service's search and item routes ask: a citation offers Open
+    document, and a chat reply names the bases a conversation searches, only when this answers yes. A chat user chats
+    on the agent's own bases without being told which they are."""
+    try:
+        can(caller_of(me), "knowledge", "view", team=me.team_id, what="this document")
+    except Forbidden:
+        return False
+    return True
+
+
+def require_choosing_kbs(me: Principal, *chosen: Sequence[str] | None) -> None:
+    """Every way of choosing a chat's bases (a thread's `kbIds`, its settings' or one turn's `knowledgeBaseIds`) asks
+    knowledge.view, before any base is looked up, so a refusal names none and an unknown base is refused like a known
+    one. Choosing none names no base and is allowed."""
+    if any(chosen):
+        # Reads "Your role cannot view knowledge bases, so it cannot choose which ones this chat searches; ... can."
+        what = "knowledge bases, so it cannot choose which ones this chat searches"
+        can(caller_of(me), "knowledge", "view", team=me.team_id, what=what)
+
+
+# The keys that name a chat's bases, in a thread's meta, its run values and the list's facets. What is stored keeps
+# them, since the thread's turns search those bases; only what a person is shown has them emptied.
+KB_KEYS = frozenset(
+    {"kbIds", "kbNames", "startKbIds", "startKbNames", "kb_ids", "kb_names", "knowledgeBaseIds", "knowledge_base_ids"}
+    | {"defaultKbIds", "kbs"}
+)
+
+
+def _emptied(value: JsonValue) -> JsonValue:
+    return [] if isinstance(value, list) else {} if isinstance(value, dict) else None
+
+
+def _no_bases(value: JsonValue) -> JsonValue:
+    if isinstance(value, dict):
+        return {k: _emptied(v) if k in KB_KEYS else _no_bases(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_no_bases(v) for v in value]
+    return value
+
+
+def _settings_without_bases(s: EffectiveSettings) -> EffectiveSettings:
+    sources = {k: v for k, v in s.sources.items() if k != "knowledgeBaseIds"}
+    return s.model_copy(update={"knowledge_base_ids": [], "sources": sources})
+
+
+def seen_by[T](me: Principal, value: T) -> T:
+    """`value` as `me` is shown it: the bases a chat searches, by id or name, are named to a knowledge reader only
+    (`may_open_document`). The one owner of that rule: each read of a thread for a person (a chat's view and row, its
+    messages and their settings, the settings panel, the list's filter and facets, a graph thread's meta, its run
+    state and its run events) passes what it answers through here, and nothing else hides the bases."""
+    if may_open_document(me):
+        return value
+    shown: object
+    match value:
+        case StoredThread():
+            shown = value.model_copy(update={"meta": _no_bases(json_object(value.meta))})
+        case EffectiveSettings():
+            shown = _settings_without_bases(value)
+        case ChatMessage() if value.settings is not None:
+            shown = value.model_copy(update={"settings": _settings_without_bases(value.settings)})
+        case ThreadSettings():
+            overrides = value.overrides and value.overrides.model_copy(update={"knowledge_base_ids": None})
+            limits = value.limits.model_copy(update={"knowledge_bases": []})
+            effective = _settings_without_bases(value.effective)
+            shown = value.model_copy(update={"limits": limits, "overrides": overrides, "effective": effective})
+        case ChatListQuery():
+            shown = replace(value, kbs=[])  # a filter on bases they are not shown is ignored
+        case dict() | list():
+            shown = _no_bases(cast(JsonValue, value))
+        case _:
+            shown = value
+    return cast(T, shown)
+
+
+def stamped_for(citations: list[Citation], opens: bool) -> list[Citation]:
+    """`citations` with whether their knowledge document opens for one reader; a file's citation opens in Files."""
+    return [c if c.file_id else c.model_copy(update={"may_open_document": opens}) for c in citations]
 
 
 def may_read_run_steps(row: Json, me: Principal) -> bool:

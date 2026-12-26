@@ -30,7 +30,8 @@ def searched(events: list[dict[str, Any]]) -> str:
 
 
 with agents() as api:
-    say(api, MAYA, "Hello. My timezone is Eastern.")
+    # A fact told without asking is only suggested; asking to remember it keeps it at once.
+    say(api, MAYA, "Remember that my timezone is Eastern.")
     kept = every_page(api, "/v1/me/memories", headers=MAYA, agentId="ag_branch")
     check("1 the fact is kept for Maya", [(m["key"], m["value"]) for m in kept] == [("timezone", "Eastern")], kept)
 

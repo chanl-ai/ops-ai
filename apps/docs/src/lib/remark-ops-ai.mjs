@@ -13,7 +13,8 @@
  * - a GitHub alert (`> [!NOTE]`, `> [!WARNING]` ...) becomes a callout
  * - ```mermaid blocks render as diagrams that follow the light and dark theme; ```mermaid caption="..." adds the caption
  * - an image of docs/diagrams/<name>.svg, where docs/diagrams/<name>.yaml exists, becomes the live diagram
- * - any other lone image becomes a framed figure with its alt text as the caption
+ * - any other lone image becomes a framed figure with its alt text as the caption; a lone .mp4 or .webm on this site
+ *   plays as a captioned video
  * - every relative link resolves to a page here, a standalone HTML page, or a file on GitHub; a code span that names
  *   a file in the repository becomes a link to it
  *
@@ -29,7 +30,7 @@ import remarkGfm from 'remark-gfm';
 import { SKIP, visit } from 'unist-util-visit';
 
 import { FIGURE_KINDS, figureFromMarker } from '../components/figures/markdown.mjs';
-import { githubUrl, isSitePage, pageAnchors, repoIndex, siteImagePath } from './repo.mjs';
+import { githubUrl, isSitePage, pageAnchors, repoIndex, siteImagePath, VIDEO_EXT } from './repo.mjs';
 
 const SITE_MARKERS = ['cards', 'steps', 'whats-new'];
 
@@ -201,7 +202,11 @@ export function remarkOpsAi(options = {}) {
       const repoPath = siteImagePath(node.url);
       if (!repoPath) return;
       if (!idx.files.has(repoPath)) errors.push(`${at(node.url)}: no such image under docs/`);
-      else {
+      else if (VIDEO_EXT.test(repoPath)) {
+        // A video is served as a plain file from public/ (scripts/copy-images.mjs), never imported like an image.
+        node.url = `/${repoPath.slice('docs/'.length)}`;
+        (node.data ??= {}).video = true;
+      } else {
         // A bare `media/x.png` would be resolved as a package name, so a path below the page starts with ./
         const rel = path.posix.relative(dir, repoPath);
         node.url = rel.startsWith('../') ? rel : `./${rel}`;
@@ -375,6 +380,10 @@ export function remarkOpsAi(options = {}) {
       const kids = node.children.filter((c) => !(c.type === 'text' && !c.value.trim()));
       if (kids.length !== 1 || kids[0].type !== 'image') return;
       const img = kids[0];
+      if (img.data?.video) {
+        parent.children[i] = jsx('OpsVideo', { src: img.url, caption: img.alt || undefined });
+        return SKIP;
+      }
       const src = /^[a-z]+:/i.test(img.url) ? undefined : path.posix.normalize(path.posix.join(dir, img.url));
       const diagram = src?.match(/^docs\/diagrams\/([\w-]+)\.svg$/)?.[1];
       if (diagram && idx.files.has(`docs/diagrams/${diagram}.yaml`)) {

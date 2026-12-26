@@ -17,6 +17,10 @@ queries = 6
 ["GET /v1/items/{item_id}/text"]
 queries = 4
 
+# The item, its source and its card, four statements in one transaction; documents-service is asked for the reading with none open.
+["GET /v1/items/{item_id}/card"]
+queries = 4
+
 # The item, the page's count, the page, and the page's index units.
 ["GET /v1/items/{item_id}/chunks"]
 queries = 4

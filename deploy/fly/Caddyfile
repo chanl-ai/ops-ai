@@ -1,6 +1,7 @@
 # One public origin: the console at /, each browser-facing service at /api/<service>/. The services bind 127.0.0.1 on
 # Fly, so this is the only way in; platform-service's internal port (8711) and OPA are not routed, and of models-service
-# only the account's settings routes are (Settings > Model providers and Model aliases): its completions stay internal.
+# only the account's settings routes are (Settings > Model providers and Model aliases): its completions stay internal
+# unless the install opens the model gateway (model-gateway.caddy, below).
 # Each upstream defaults to its port on this machine; OPS_UPSTREAM_<SERVICE> names another (compose's service names,
 # deploy/compose/app.yaml).
 {
@@ -63,7 +64,7 @@
 		}
 	}
 	# Only the account's own settings routes: provider keys, connections, their types and the aliases. completions,
-	# embeddings, admit, calls, keys and chat-model stay internal, so this is a list and not the whole prefix.
+	# embeddings, admit, calls, keys and chat-model stay internal here, so this is a list and not the whole prefix.
 	@models_settings path /api/models/v1/provider-keys* /api/models/v1/models/providers* /api/models/v1/models/provider-types* /api/models/v1/models/aliases*
 	handle @models_settings {
 		uri strip_prefix /api/models
@@ -71,6 +72,13 @@
 			import wait_for_upstream
 		}
 	}
+	# Routes only some installs carry: OPS_PROXY_LAB_ROUTES names a file of them (deploy/fly/risk-lab.caddy on the
+	# staging machine, set by deploy/fly/env.sh). Unset, the pattern matches no file and Caddy adds nothing.
+	import {$OPS_PROXY_LAB_ROUTES:/etc/caddy/no-lab-routes/*.caddy}
+	# The model gateway (completions and embeddings for a model key): OPS_PROXY_GATEWAY_ROUTES names its file
+	# (deploy/fly/model-gateway.caddy), which env.sh sets only when OPS_GATEWAY_ACCOUNT names the account its calls are
+	# charged to. Unset, nothing is routed and completions stay internal.
+	import {$OPS_PROXY_GATEWAY_ROUTES:/etc/caddy/no-gateway-routes/*.caddy}
 	handle {
 		reverse_proxy {$OPS_UPSTREAM_CONSOLE:127.0.0.1:3016} {
 			import wait_for_upstream

@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "docs" / "usecases" / "lib"))
-from deployed_guard import mark_layers
+from deployed_guard import MODEL_ROUTE, mark_layers
 
 USECASES = "docs/usecases"
 BASELINE = "scripts/usecase-lint-baseline.txt"
@@ -67,8 +67,8 @@ HARNESS = re.compile(
 )
 FENCE = re.compile(r"^```\w*.*\btab=\"([^\"]+)\"")
 COMMENT = {"Python": "#", "CLI": "#", "MCP": "#", "TypeScript": "//"}
-ID_ROW = re.compile(r"^\| Id \| `(uc-(?:\d{3}|[a-z]+-\d+))` \|", re.M)
-SCRIPT = re.compile(r"^test-(uc-(?:\d{3}|[a-z]+-\d+))-([a-z]+)\.(py|mjs)$")
+ID_ROW = re.compile(r"^\| Id \| `(uc-(?:\d{3,}|[a-z]+-\d+))` \|", re.M)
+SCRIPT = re.compile(r"^test-(uc-(?:\d{3,}|[a-z]+-\d+))-([a-z]+)\.(py|mjs)$")
 
 
 @dataclass(frozen=True)
@@ -444,6 +444,10 @@ OWN_URL_OR_HEADER = re.compile(
 WRITES = re.compile(r"\.(?:post|put|patch|delete)\(")
 # Changes the roles team itself (its members, sign-in or settings): never run on staging by a use case.
 SHARED_STATE = re.compile(r"/settings/|/members|/auth/|/sign-in|/teams\b|/api-keys|/invites?\b", re.M)
+# A script that signs in as the security role (the Security team's account, roles team 3) or names a roles team other
+# than 1 for itself or for where it acts acts outside the one walk team a deployed-host run may write to; the harness
+# refuses these on a deployed host (usecase_harness _staging_team_one), so such a script runs locally only.
+OTHER_TEAM = re.compile(r"""\bclient\([^)]*["']security["']|\b(?:team|acts_in|roles_team)\s*=\s*(?!1\b|None\b)\w""")
 
 
 def target_findings(text: str) -> list[str]:
@@ -454,6 +458,8 @@ def target_findings(text: str) -> list[str]:
         out.append(f"starts a stack or reaches the machine ({m.group(0).strip()!r})")
     if m := OWN_URL_OR_HEADER.search(text):
         out.append(f"writes a URL or header ({m.group(0).strip()!r}); take them from client(service, role, run)")
+    if m := MODEL_ROUTE.search(text):
+        out.append(f"makes the model answer ({m.group(0)!r}); a deployed-host run makes no model call")
     if WRITES.search(text) and "scratch(" not in text:
         out.append("makes data without scratch() deleting it in a finally")
     return out
@@ -466,6 +472,11 @@ def deployed_safe(text: str) -> tuple[str, str] | None:
         return "local", found[0]
     if "client(" not in text:
         return "local", "does not take its target from client(service, role, run)"
+    if other := OTHER_TEAM.search(text):
+        return (
+            "local",
+            f"acts outside roles team 1 ({other.group(0).strip()!r}), the only team a deployed run writes to",
+        )
     if shared := SHARED_STATE.search(text):
         return "unsure", f"calls {shared.group(0)!r}, which changes the roles team's members, sign-in or settings"
     return None
@@ -597,12 +608,12 @@ Status: current.
 
 ```python tab="Python" tab-group="language"
 from ops_ai import OpsAI
-manager = OpsAI(profile="builder")
+manager = OpsAI.from_login("builder")
 ```
 
 ```ts tab="TypeScript"
 import { OpsAI } from '@chanl-ai/ops-ai';
-const manager = new OpsAI({ profile: 'builder' });
+const manager = OpsAI.fromLogin('builder');
 ```
 
 ```bash tab="CLI"
@@ -682,7 +693,11 @@ def self_test() -> int:
             )
         },
         "style:placeholder": {"page": GOOD_PAGE.replace("Payee checker", "foo", 1)},
-        "style:harness": {"page": GOOD_PAGE.replace("manager = OpsAI(", "import subprocess\nmanager = OpsAI(", 1)},
+        "style:harness": {
+            "page": GOOD_PAGE.replace(
+                "manager = OpsAI.from_login(", "import subprocess\nmanager = OpsAI.from_login(", 1
+            )
+        },
         "style:comment": {
             "page": GOOD_PAGE.replace("# A draft is not live, so nobody can chat with it yet.\n", "").replace(
                 "// A draft is not live, so nobody can chat with it yet.\n", ""

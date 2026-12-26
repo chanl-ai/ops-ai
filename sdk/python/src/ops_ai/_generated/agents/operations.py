@@ -118,6 +118,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "agents_discard_draft": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/agents/{agent_id}/draft",
+        "pathParams": ["agent_id"],
+        "query": [],
+        "stream": False,
+    },
     "agents_draft_spec": {
         "body": "json",
         "headers": [],
@@ -649,6 +658,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "batches_list": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/workflows/{workflow_id}/batches",
+        "pathParams": ["workflow_id"],
+        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "stream": False,
+    },
     "batches_retry_batch": {
         "body": None,
         "headers": [],
@@ -663,6 +681,15 @@ OPERATIONS: dict[str, Operation] = {
         "headers": [],
         "method": "POST",
         "path": "/v1/workflows/{workflow_id}/batches",
+        "pathParams": ["workflow_id"],
+        "query": [],
+        "stream": False,
+    },
+    "batches_waiting_groups": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/workflows/{workflow_id}/batches/waiting",
         "pathParams": ["workflow_id"],
         "query": [],
         "stream": False,
@@ -1256,7 +1283,7 @@ OPERATIONS: dict[str, Operation] = {
         "stream": False,
     },
     "runs_redrive_engine": {
-        "body": None,
+        "body": "json",
         "headers": [],
         "method": "POST",
         "path": "/v1/runs/{run_id}/redrive",
@@ -2381,6 +2408,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "workflows_watch_uses": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/watch-uses",
+        "pathParams": [],
+        "query": ["watchIds"],
+        "stream": False,
+    },
 }
 
 
@@ -2616,6 +2652,10 @@ class Operations:
     def agents_delete(self, agent_id: str) -> Any:
         "Delete"
         return self._t.call(SERVICE, OPERATIONS["agents_delete"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def agents_discard_draft(self, agent_id: str) -> Agent:
+        "Discard Draft"
+        return self._t.call(SERVICE, OPERATIONS["agents_discard_draft"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def agents_evals_cases(self, agent_id: str) -> SavedCases:
         "Cases"
@@ -3516,9 +3556,9 @@ class Operations:
             SERVICE, OPERATIONS["runs_engine_events"], {"run_id": run_id}, {"after": after, "follow": follow}, {}, None
         )  # type: ignore[no-any-return]
 
-    def runs_redrive_engine(self, run_id: str) -> RunRow:
+    def runs_redrive_engine(self, run_id: str, body: RedriveRequest) -> RunRow:
         "Redrive Engine"
-        return self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def runs_retry_engine(self, run_id: str) -> RunRow:
         "Retry Engine"
@@ -3946,6 +3986,10 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
+    def workflows_watch_uses(self, *, watch_ids: list[str] | None = None) -> Any:
+        "Watch Uses"
+        return self._t.call(SERVICE, OPERATIONS["workflows_watch_uses"], {}, {"watchIds": watch_ids}, {}, None)  # type: ignore[no-any-return]
+
     def widgets_list(
         self,
         *,
@@ -4229,9 +4273,41 @@ class Operations:
         "Delete"
         return self._t.call(SERVICE, OPERATIONS["workflows_delete"], {"workflow_id": workflow_id}, {}, {}, None)  # type: ignore[no-any-return]
 
+    def batches_list(
+        self,
+        workflow_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultBatchLine:
+        "List"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["batches_list"],
+            {"workflow_id": workflow_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     def batches_start_batch(self, workflow_id: str, body: BatchIn) -> Any:
         "Start Batch"
         return self._t.call(SERVICE, OPERATIONS["batches_start_batch"], {"workflow_id": workflow_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def batches_waiting_groups(self, workflow_id: str) -> WaitingGroups:
+        "Waiting Groups"
+        return self._t.call(SERVICE, OPERATIONS["batches_waiting_groups"], {"workflow_id": workflow_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def workflows_save_draft(self, workflow_id: str, body: GraphBody) -> WorkflowDraft:
         "Save Draft"
@@ -4575,6 +4651,10 @@ class AsyncOperations:
     async def agents_delete(self, agent_id: str) -> Any:
         "Delete"
         return await self._t.call(SERVICE, OPERATIONS["agents_delete"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def agents_discard_draft(self, agent_id: str) -> Agent:
+        "Discard Draft"
+        return await self._t.call(SERVICE, OPERATIONS["agents_discard_draft"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def agents_evals_cases(self, agent_id: str) -> SavedCases:
         "Cases"
@@ -5503,9 +5583,9 @@ class AsyncOperations:
             SERVICE, OPERATIONS["runs_engine_events"], {"run_id": run_id}, {"after": after, "follow": follow}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def runs_redrive_engine(self, run_id: str) -> RunRow:
+    async def runs_redrive_engine(self, run_id: str, body: RedriveRequest) -> RunRow:
         "Redrive Engine"
-        return await self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return await self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def runs_retry_engine(self, run_id: str) -> RunRow:
         "Retry Engine"
@@ -5945,6 +6025,10 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
+    async def workflows_watch_uses(self, *, watch_ids: list[str] | None = None) -> Any:
+        "Watch Uses"
+        return await self._t.call(SERVICE, OPERATIONS["workflows_watch_uses"], {}, {"watchIds": watch_ids}, {}, None)  # type: ignore[no-any-return]
+
     async def widgets_list(
         self,
         *,
@@ -6234,10 +6318,44 @@ class AsyncOperations:
         "Delete"
         return await self._t.call(SERVICE, OPERATIONS["workflows_delete"], {"workflow_id": workflow_id}, {}, {}, None)  # type: ignore[no-any-return]
 
+    async def batches_list(
+        self,
+        workflow_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultBatchLine:
+        "List"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["batches_list"],
+            {"workflow_id": workflow_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     async def batches_start_batch(self, workflow_id: str, body: BatchIn) -> Any:
         "Start Batch"
         return await self._t.call(
             SERVICE, OPERATIONS["batches_start_batch"], {"workflow_id": workflow_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    async def batches_waiting_groups(self, workflow_id: str) -> WaitingGroups:
+        "Waiting Groups"
+        return await self._t.call(
+            SERVICE, OPERATIONS["batches_waiting_groups"], {"workflow_id": workflow_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
     async def workflows_save_draft(self, workflow_id: str, body: GraphBody) -> WorkflowDraft:

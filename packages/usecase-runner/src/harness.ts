@@ -170,6 +170,24 @@ export async function approvePublishRequest(answered: { id: string; status?: str
 }
 
 /**
+ * Attaches a published skill to an agent as `builder` and publishes that version, as the agent page does; `approver`
+ * decides it when the team's rule asks for a second person. A seed pin that waited for review is never retried (the
+ * guardrail and skill seeds skip what already exists), so a demo stack attaches the skill the way a customer would.
+ * Does nothing when the agent already holds the skill, as it will once the seed applies the pin itself.
+ */
+async function attachSkillAndPublish(agentId: string, skillId: string, builder: Record<string, string>, approver: Record<string, string>): Promise<void> {
+  const base = `http://127.0.0.1:${AGENTS_PORT}/v1/agents/${agentId}`;
+  const held = (await (await fetch(`${base}/skills`, { headers: builder })).json()) as { data?: { pins?: { skillId: string }[] } };
+  if (held.data?.pins?.some((p) => p.skillId === skillId)) return;
+  const attached = await fetch(`${base}/skills/${skillId}`, { method: 'PUT', headers: builder, body: '{}' });
+  if (!attached.ok) throw new Error(`attaching ${skillId} to ${agentId}: ${attached.status} ${await attached.text()}`);
+  const spec = ((await (await fetch(`${base}/spec`, { headers: builder })).json()) as { data: { version: number } }).data;
+  const asked = await fetch(`${base}/publish-requests`, { method: 'POST', headers: builder, body: JSON.stringify({ version: spec.version }) });
+  if (!asked.ok) throw new Error(`publishing ${agentId} v${spec.version}: ${asked.status} ${await asked.text()}`);
+  await approvePublishRequest(((await asked.json()) as { data: { id: string; status?: string } }).data, approver);
+}
+
+/**
  * Proves each unverified domain of a saved sign-in provider as a bank would: publishes the claim's TXT record
  * at the fake identity provider's DNS and asks platform-service to verify it. Throws on any refusal.
  */
@@ -678,15 +696,44 @@ export interface EngineWorker {
   exited: Promise<number | null>;
 }
 
-/** Removes the containers of runs whose process is gone, labelled as ops_service_kit.harness_containers labels them. */
-function reapHarnessContainers() {
-  const listed = execFileSync('docker', ['ps', '--filter', 'label=ops.harness.owner', '--format', '{{.ID}} {{.Label "ops.harness.owner"}}'], { encoding: 'utf8' });
+/** How long a `docker run -d` or `docker ps` may take: a wedged Docker Desktop never answers a container start.
+ * The same 60 s is START_TIMEOUT_S in ops_service_kit/harness_containers.py and OPS_DOCKER_TIMEOUT_S in scripts/stack.sh. */
+export const DOCKER_TIMEOUT_MS = 60_000;
+const OWNER_LABEL = 'ops.harness.owner';
+
+/** Removes the containers of runs whose process is gone, running or stuck in Created, labelled as
+ * ops_service_kit.harness_containers labels them. A Docker that does not answer in time is left for the start to report. */
+export function reapHarnessContainers(timeoutMs = DOCKER_TIMEOUT_MS) {
+  let listed: string;
+  try {
+    listed = execFileSync('docker', ['ps', '-a', '--filter', `label=${OWNER_LABEL}`, '--filter', 'status=running', '--filter', 'status=created', '--format', `{{.ID}} {{.Label "${OWNER_LABEL}"}}`], { encoding: 'utf8', timeout: timeoutMs });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ETIMEDOUT') return;
+    throw e;
+  }
   const orphans = listed
     .split('\n')
     .map((l) => l.split(' '))
     .filter(([cid, pid]) => cid && /^\d+$/.test(pid ?? '') && !processAlive(Number(pid)))
     .map(([cid]) => cid!);
-  if (orphans.length) execFileSync('docker', ['rm', '-f', ...orphans], { stdio: 'ignore' });
+  if (orphans.length) execFileSync('docker', ['rm', '-f', ...orphans], { stdio: 'ignore', timeout: timeoutMs });
+}
+
+/** `docker run -d --rm` owned by this process. A start that does not return in time fails naming Docker, and the
+ * half-started container (left in Created) is removed. */
+export function startHarnessContainer(args: string[], timeoutMs = DOCKER_TIMEOUT_MS): string {
+  try {
+    return execFileSync('docker', ['run', '-d', '--rm', '--label', `${OWNER_LABEL}=${process.pid}`, ...args], { encoding: 'utf8', timeout: timeoutMs }).trim();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ETIMEDOUT') throw e;
+    try {
+      const own = execFileSync('docker', ['ps', '-aq', '--filter', `label=${OWNER_LABEL}=${process.pid}`], { encoding: 'utf8', timeout: timeoutMs }).split('\n').filter(Boolean);
+      if (own.length) execFileSync('docker', ['rm', '-f', ...own], { stdio: 'ignore', timeout: timeoutMs });
+    } catch {
+      // Docker is not answering at all; the message below says so.
+    }
+    throw new Error(`Docker did not start the container within ${timeoutMs / 1000} s; restart Docker Desktop`);
+  }
 }
 
 /** The OPA tools-service writes its key and policy into: a container of its own, like ops_service_kit.opa_server.
@@ -698,7 +745,7 @@ async function startOpa(): Promise<{ url: string; stop: () => void }> {
   if (process.env.OPS_INFRA === 'external') return { url: process.env.OPS_OPA_URL ?? 'http://opa:8181', stop: () => {} };
   const policy = join(ROOT, 'services/tools-service/policy');
   reapHarnessContainers();
-  const cid = execFileSync('docker', ['run', '-d', '--rm', '--label', `ops.harness.owner=${process.pid}`, '-p', '127.0.0.1::8181', '-v', `${policy}:/policy:ro`, 'openpolicyagent/opa:1.21.4', 'run', '--server', '--addr', '0.0.0.0:8181', '--log-level', 'error', '/policy'], { encoding: 'utf8' }).trim();
+  const cid = startHarnessContainer(['-p', '127.0.0.1::8181', '-v', `${policy}:/policy:ro`, 'openpolicyagent/opa:1.21.4', 'run', '--server', '--addr', '0.0.0.0:8181', '--log-level', 'error', '/policy']);
   const stopOpa = () => {
     cleanups.delete(stopOpa);
     try {
@@ -1086,6 +1133,9 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
         OPS_CORS_ORIGINS: JSON.stringify([consoleUrl]),
         // What still runs in a team, read before a team is deleted or the workspace closed.
         OPS_AGENTS_URL: `http://127.0.0.1:${AGENTS_PORT}`,
+        // The risk area's projects and Policy library are knowledge bases; with risk_source stored, platform-service
+        // refuses to start without it.
+        OPS_KB_URL: `http://127.0.0.1:${KB_PORT}`,
         ...(stack.mailDir
           ? {
               OPS_PLATFORM_PUBLIC_URL: `http://127.0.0.1:${PLATFORM_PORT}`,
@@ -1189,6 +1239,9 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       // The bank reads first: the demo seed grants ag_advisor operations the reimport publishes.
       await runToEnd('demo-bank-module', ['uv', 'run', 'python', 'scripts/reimport_bank_module.py', '--tools', `http://127.0.0.1:${TOOLS_PORT}`, '--platform', `http://127.0.0.1:${PLATFORM_PORT}`, '--agents', `http://127.0.0.1:${AGENTS_PORT}`, '--as', JAMES, '--decide-as', NADIA], join(ROOT, 'services/tools-service'), demoEnv);
       await runToEnd('demo-knowledge', ['uv', 'run', 'python', 'scripts/seed_demo_knowledge.py', '--kb', `http://127.0.0.1:${KB_PORT}`, '--files', `http://127.0.0.1:${FILES_PORT}`, '--platform', `http://127.0.0.1:${PLATFORM_PORT}`, '--agents', `http://127.0.0.1:${AGENTS_PORT}`], kbDir, demoEnv);
+      // The advisor's hardship skill (services/agents-service/seed/skills.json, pinnedBy ag_advisor) is not attached by
+      // the seed on this stack: it opened a review the seed never retries. Attached here as the builder and decided by the approver.
+      await attachSkillAndPublish('ag_advisor', 'sk_hardship_triage', await asRole('builder'), await asRole('approver'));
     }
     if (options.sampleTeam) {
       // The installer exits with its FAIL count, so a partial install stops the run before its first step.

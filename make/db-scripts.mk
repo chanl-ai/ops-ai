@@ -54,7 +54,7 @@ mssql-remote-status: ## The shared SQL Server machine's state and the proxy's po
 	bash $(ROOT)/deploy/database/mssql_remote.sh status
 
 mssql-remote-sweep: ## Drop databases on the shared SQL Server left by killed runs (HOURS=2: older than that)
-	bash $(ROOT)/deploy/database/mssql_remote.sh sweep $(or $(HOURS),2)
+	env -u BASH_ENV -u ENV bash $(ROOT)/deploy/database/mssql_remote.sh sweep "$${HOURS:-2}"
 
 mssql-remote-down: ## Stop the proxy and the shared SQL Server machine; refuses while test databases exist (FORCE=1)
 	FORCE=$(FORCE) bash $(ROOT)/deploy/database/mssql_remote.sh down

@@ -38,6 +38,7 @@ from ...app.skill_content import Problem, blocker_of
 from ...store.agent_registry import AgentRow, digest_of, refuse_stale
 from ...store.graphs import StoredThread
 from ...store.template_copies import TemplateCopies
+from ...store.widget_deployments import WidgetDeployments
 from .. import eval_gate, publish_reviews
 from ..account_names import require_team_accounts
 from ..agent_registry import (
@@ -50,6 +51,7 @@ from ..agent_registry import (
     go_live,
     refuse_new_turns,
     registry,
+    rejected_versions,
     require_newest_draft,
     review_view,
     take_down,
@@ -57,15 +59,26 @@ from ..agent_registry import (
     version_state,
 )
 from ..agent_test import one_test_turn
-from ..auth import Principal, caller, caller_in, caller_of, maker, principal, reader_of, require_builder
+from ..auth import (
+    Principal,
+    caller,
+    caller_in,
+    caller_of,
+    maker,
+    person_email,
+    principal,
+    reader_of,
+    require_builder,
+)
 from ..child_runs import engine_workflows, refusal, team_workflows
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..eval_runs import judge_for, prices_of, run_saved, version_turn
-from ..model_aliases import chat_aliases
+from ..model_aliases import chat_aliases, check_temperature_range
 from ..publish_policy import Decision, decide, team_document
 from ..review_sla import sla_hours
 from ..rights import rights
+from ..run_person import asked_by
 from ..runs import graph_store
 from ..schemas import (
     Agent,
@@ -178,6 +191,7 @@ class AgentPatch(In):
     brief: JsonValue = None
     prompt_mode: JsonValue = None
     patterns: JsonValue = None
+    tools: JsonValue = None
     model_settings: JsonValue = None
 
 
@@ -360,6 +374,8 @@ async def _view(rt: Runtime, agent_id: str, *, directory: ToolRows | Literal["as
     # The reply is built from the same keys a listed page row carries (`_decorated` reads both).
     listed = {**row.model_dump(), "spec": spec, "tasks_24h": tasks}
     view = _decorated(listed, await _offered(rt, directory), (await used_in_all(rt)).get(agent_id, []))
+    # The install's cap, shown while the agent sets none of its own; read only, never part of a save.
+    view["tools"]["discoveryCapDefault"] = rt.catalog.max_builtin_calls
     # What a save names with `version` as the copy it was made on; computed as the registry compares it.
     view["digest"] = digest_of(spec)
     return view
@@ -580,19 +596,44 @@ async def agent_users(rt: Runtime, agent_id: str) -> list[dict[str, str]]:
     return out
 
 
+async def agent_embeds(rt: Runtime, agent_id: str) -> list[dict[str, str]]:
+    """The chat embeds that answer from the agent, each `{kind: "embed", id, name}`. A paused embed counts, since it
+    can be resumed; a retired one answers no page again, so it does not."""
+    rows = await WidgetDeployments(rt.db).for_team(None)
+    return [
+        {"kind": "embed", "id": str(r["id"]), "name": str(r["name"])}
+        for r in rows
+        if r["agent_id"] == agent_id and not r.get("retired_at")
+    ]
+
+
+def _in_use_message(workflows: list[dict[str, str]], embeds: list[dict[str, str]]) -> str:
+    parts: list[str] = []
+    if workflows:
+        names = ", ".join(u["name"] for u in workflows)
+        parts.append(
+            f"{names} {'runs' if len(workflows) == 1 else 'run'} this agent. Change or remove "
+            f"{'it' if len(workflows) == 1 else 'them'} first."
+        )
+    if embeds:
+        names = ", ".join(u["name"] for u in embeds)
+        one = len(embeds) == 1
+        parts.append(
+            f"The chat {'embed' if one else 'embeds'} {names} {'answers' if one else 'answer'} from this agent. "
+            f"Retire {'it' if one else 'them'} on Channels first."
+        )
+    return " ".join(parts)
+
+
 @router.delete("/{agent_id}", name="delete", tags=["agents"], status_code=204, response_model=None)
 async def delete_agent(rt: Rt, me: Cl, _: Tx, agent_id: str) -> Response:
-    """Deletes the agent. 409 `in_use` while a workflow of the team runs it, naming each in `details.usedBy`, so the
-    person changes or removes those first."""
+    """Deletes the agent. 409 `in_use` while a workflow of the team runs it or an unretired chat embed answers from
+    it, naming each in `details.usedBy` (kind `workflow` or `embed`), so the person changes, removes or retires those
+    first."""
     await changeable(rt, me, agent_id, "delete")
-    if users := await agent_users(rt, agent_id):
-        names = ", ".join(u["name"] for u in users)
-        raise Conflict(
-            f"{names} {'runs' if len(users) == 1 else 'run'} this agent. Change or remove "
-            f"{'it' if len(users) == 1 else 'them'} first.",
-            code="in_use",
-            details={"usedBy": users},
-        )
+    workflows, embeds = await agent_users(rt, agent_id), await agent_embeds(rt, agent_id)
+    if workflows or embeds:
+        raise Conflict(_in_use_message(workflows, embeds), code="in_use", details={"usedBy": [*workflows, *embeds]})
     await registry(rt).delete(agent_id)
     await TemplateCopies(rt.db).removed_record("agent", agent_id)
     # Out of the catalogue once both writes stand, so a failed delete leaves the agent serving as before.
@@ -606,10 +647,11 @@ async def list_versions(rt: Rt, _: Reader, __: Tx, agent_id: str) -> JSONRespons
     row = await reg.row(agent_id)
     requests = await reg.requests("agent", agent_id)
     pending = next((r for r in requests if r.status == "pending"), None)
-    rejected = {int(r.version) for r in requests if r.status == "rejected"}
+    versions = await reg.versions(agent_id)
+    rejected = rejected_versions(requests, versions)
     asked = {int(r.version) for r in requests}
     out: list[Json] = []
-    for v in await reg.versions(agent_id):
+    for v in versions:
         n = int(v.version)
         # History is what was published or put to a reviewer, plus the one draft; saves the per-save model
         # left behind are not listed.
@@ -664,6 +706,16 @@ async def recent_runs(
             for t in rows
         ]
     )
+
+
+@router.delete("/{agent_id}/draft", name="discard_draft", tags=["agents"], response_model=Envelope[Agent])
+async def discard_draft(rt: Rt, me: Me, agent_id: str) -> JSONResponse:
+    """Drops the draft and returns the agent as its live version. 409 `never_published` when no version is live (the
+    draft is the only copy), `no_draft` when there is nothing newer than the live version, and `review_open` while
+    a publish request for the draft is pending."""
+    await changeable(rt, me, agent_id, "discard the draft of")
+    await registry(rt).discard_draft(agent_id)
+    return ok(await _view(rt, agent_id))
 
 
 @router.post("/{agent_id}/versions/{version}/restore", response_model=Envelope[Agent])
@@ -773,14 +825,18 @@ async def request_publish(rt: Rt, me: Me, agent_id: str, body: PublishRequestInp
         )
     for alias in limits_of(spec).allowed_models:
         await require_known_alias(rt, alias)
+    assert rt.model_aliases is not None
+    await check_temperature_range(rt.model_aliases, spec, rt.settings.model_alias, at_publish=True)
     named = cast(dict[str, str], spec.get("accounts") or {})
     await require_team_accounts(rt, str(row.team_id or ""), [("The agent", a, n) for a, n in named.items()])
     decision = await _publish_decision(rt, agent_id, row, body.version)
     if unread:
         decision = replace(decision, review_required=True, reason="policy_unread")
     approved = not decision.review_required
+    published = row.published_version
+    live = (await reg.version(agent_id, published)).spec if published is not None else None
     review_body = {
-        **agent_review_body(agent_id, spec, row, v, note=body.note, by=me.email),
+        **agent_review_body(agent_id, spec, row, v, live=live, note=body.note, by=me.email),
         **decision.record(),
         **await publish_reviews.follows(rt, "agent", agent_id, body.follows),
     }
@@ -830,7 +886,8 @@ async def test_agent(rt: Rt, me: Me, agent_id: str, body: TestInput) -> JSONResp
     acting. The console tests on a real thread instead (POST /chat/threads with test: true); this
     route goes once the use cases that call it move there."""
     row = await changeable(rt, me, agent_id, "test")
-    return ok(await one_test_turn(rt, agent_id, body.message, row=row))
+    with asked_by(person_email(me)):
+        return ok(await one_test_turn(rt, agent_id, body.message, row=row))
 
 
 @router.post("/{agent_id}/eval-runs", response_model=Envelope[EvalRunRecord | AgentEvalRun])
@@ -849,7 +906,8 @@ async def create_eval_run(
         return ok(await run_saved(rt, me, row, trigger=body.trigger or TRIGGER_MANUAL))
     cases = parse_cases([item.model_dump(by_alias=True) for item in body.cases])
     turn = version_turn(rt, row, int(row.version))
-    return ok(await run_eval(agent_id, cases, turn, judge=judge_for(rt), prices=prices_of(rt)))
+    with asked_by(person_email(me)):
+        return ok(await run_eval(agent_id, cases, turn, judge=judge_for(rt), prices=prices_of(rt)))
 
 
 @router.post("/{agent_id}/jobs", response_model=Envelope[JobArmed], response_model_exclude_none=True)

@@ -285,15 +285,15 @@ await withUiStack(
       before = await holdsOn(moduleId, ownerContext);
       await chat(james, consoleUrl, `call place_hold {"account_id": "${ACCOUNT}", "amount": 25, "reason": "uc-086 suspected fraud"}`);
       thread = /\/chat\/([^/?#]+)/.exec(james.url())?.[1];
-      // The card waits on a decision. A run's starter may approve their own run by default (the two-person rule is an opt-in
-      // team setting), so James is offered Approve; Maya decides it in step 10.
+      // The card waits on a decision. Only an Admin may approve their own request, so James, a builder, is offered no
+      // Approve; Maya decides it in step 10.
       const card = await james.getByTestId('approval-waiting-on').last().waitFor({ timeout: 60_000 }).then(() => true, () => false);
-      // The bar's buttons draw a moment after the card, so wait for one before counting.
-      await james.getByRole('button', { name: /^Approve/ }).first().waitFor({ timeout: 15_000 }).catch(() => undefined);
+      // The bar's buttons draw a moment after the card, so give one time to draw before counting none.
+      await james.getByRole('button', { name: /^Approve/ }).first().waitFor({ timeout: 5_000 }).catch(() => undefined);
       const selfApprove = await james.getByRole('button', { name: /^Approve/ }).count();
       const sent = ((await get(`/v1/tool-modules/${moduleId}/activity`))?.recent ?? []).filter((c) => c.target === 'place_hold');
       const after = await holdsOn(moduleId, ownerContext);
-      check('9 a chat write holds for approval and reaches nothing', card && selfApprove >= 1 && sent.length === 0 && before !== undefined && after?.length === before.length, { card, selfApprove, calls: sent.length, holdsBefore: before?.length, holdsAfter: after?.length, thread });
+      check('9 a chat write holds for approval and reaches nothing', card && selfApprove === 0 && sent.length === 0 && before !== undefined && after?.length === before.length, { card, selfApprove, calls: sent.length, holdsBefore: before?.length, holdsAfter: after?.length, thread });
     });
 
     // 10. An approver on the module's team decides it in Reviews; the write reaches the bank once.

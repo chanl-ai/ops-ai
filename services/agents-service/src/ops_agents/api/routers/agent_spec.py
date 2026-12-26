@@ -32,7 +32,7 @@ from ops_agents.app import agent_spec as checks
 from ops_agents.app import instruction_sections
 from ops_agents.app import spec_drafts as drafts
 from ops_agents.app.agent_spec import HelperFacts, Versions
-from ops_agents.app.instruction_sections import SectionList, headings
+from ops_agents.app.instruction_sections import SectionList, headings, menu_labels
 from ops_agents.domain import agent_spec as doc
 from ops_agents.graphs.metering import step_calls
 from ops_contracts.loops import LoopKindOut, Requirement
@@ -49,6 +49,7 @@ from ops_service_kit.errors import (
 )
 from ops_service_kit.http import Envelope, Json, JsonList, JsonValue
 from ops_service_kit.ids import new_id, now_iso
+from ops_service_kit.narrow import json_list
 
 from ...store.agent_registry import AgentRow, digest_of, refuse_stale
 from ...store.instruction_sections import InstructionSections
@@ -68,15 +69,16 @@ from ..agent_spec_schemas import (
     SpecView,
 )
 from ..agent_test import defined_turn
-from ..auth import Principal, caller, caller_in, caller_of, reader_of, require_builder
+from ..auth import Principal, caller, caller_in, caller_of, person_email, reader_of, require_builder
 from ..budgets import spending_from
 from ..chat_threads import may_open_helper
 from ..child_runs import refusal
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..guardrails import guardrails, resolve_pins
-from ..model_aliases import ModelsUnavailable, chat_aliases, model_setting_problem
+from ..model_aliases import ModelsUnavailable, chat_aliases, check_temperature_range, model_setting_problem
 from ..rights import rights
+from ..run_person import asked_by
 from ..skills import check_pins_hold, skills
 from ..skills import pin as pin_skill
 from ..widgets import published as published_widget
@@ -175,9 +177,15 @@ def _refuse(problems: list[doc.Problem]) -> Unprocessable:
     )
 
 
+async def _labels(rt: Runtime) -> dict[str, str]:
+    """The workspace list's menu labels: what heads a brief section stored without a name, as the SDKs head it."""
+    return menu_labels(await instruction_sections.effective(InstructionSections(rt.db)))
+
+
 async def spec_problems(rt: Runtime, row: AgentRow, stored: Json) -> list[doc.Problem]:
     """What a stored version breaks of the spec's rules now: the publish asks this, since a helper, skill or tool the
-    draft named when it was saved may have gone since."""
+    draft named when it was saved may have gone since.
+    Headings play no part in a problem, so the list's labels are not read."""
     exported = doc.exported(stored, row.id)
     found = await checks.check(exported, RouteRecords(rt), team_id=row.team_id, agent_id=row.id, aliases=False)
     return found.problems
@@ -194,7 +202,7 @@ async def _view(rt: Runtime, me: Principal, agent_id: str, version: int | None =
         version=n,
         digest=digest_of(v.spec),
         status="published" if v.published_at is not None else "draft",
-        spec=doc.exported(v.spec, agent_id),
+        spec=doc.exported(v.spec, agent_id, await _labels(rt)),
         can_edit=flags["canEdit"],
     )
 
@@ -288,7 +296,8 @@ async def _checked_model_settings(rt: Runtime, alias: str, wanted: dict[str, flo
         raise Unprocessable("Model settings apply to the agent's model alias; pick one first.", code="no_model_alias")
     assert rt.model_aliases is not None
     held = await rt.model_aliases.knobs(alias)
-    if (why := model_setting_problem(wanted, cast(Json, held["knobs"]))) is not None:
+    model = str(held.get("modelId") or alias)
+    if (why := model_setting_problem(wanted, cast(Json, held["knobs"]), model)) is not None:
         raise Unprocessable(why, code="model_setting_invalid", details={"alias": alias})
     return dict(wanted)
 
@@ -453,8 +462,12 @@ async def _stored_from(rt: Runtime, me: Principal, spec: doc.AgentSpec, raw: Jso
         check_limits(limits_of(stored), stored)
     _check_widget_tools(stored)
     check_pins_hold(cast(StoredSpec, stored))
-    if settings := cast(dict[str, float | int | str], stored.get("modelSettings") or {}):
-        await _checked_model_settings(rt, str(stored.get("model") or "") or rt.settings.model_alias, settings)
+    own = str(stored.get("model") or "") or rt.settings.model_alias
+    settings = dict(cast(dict[str, float | int | str], stored.get("modelSettings") or {}))
+    if settings:
+        await _checked_model_settings(rt, own, settings)
+    assert rt.model_aliases is not None
+    await check_temperature_range(rt.model_aliases, stored, rt.settings.model_alias, at_publish=False)
     return stored
 
 
@@ -481,10 +494,11 @@ async def save_spec(rt: Rt, me: Cl, agent_id: str, body: SpecSave) -> JSONRespon
     base = (body.base_version, body.base_digest)
     refuse_stale(base, row.version, digest_of(newest.spec), saved_by=newest.saved_by, saved_at=newest.saved_at)
     held = dict(newest.spec)
-    found = await checks.check(body.spec, RouteRecords(rt, held), team_id=row.team_id, agent_id=agent_id)
+    raw = doc.without_removed_pins(body.spec, [str(t) for t in json_list(held.get("toolIds"))])
+    found = await checks.check(raw, RouteRecords(rt, held), team_id=row.team_id, agent_id=agent_id)
     if found.problems or found.spec is None:
-        raise _refuse(await _explained(rt, body.spec, found.problems))
-    stored = await _stored_from(rt, me, found.spec, body.spec, held, team=row.team_id)
+        raise _refuse(await _explained(rt, raw, found.problems))
+    stored = await _stored_from(rt, me, found.spec, raw, held, team=row.team_id)
     # The store compares the base again under its row lock, so a save landing during the lookups is refused too.
     n = await reg.save(agent_id, stored, by=me.email, note=body.note or "", base=base)
     return ok((await _view(rt, me, agent_id, n)).model_dump(by_alias=True))
@@ -502,7 +516,7 @@ async def diff_spec(rt: Rt, _: Reader, agent_id: str, body: SpecDiffIn) -> JSONR
     spec, problems = doc.parse(body.spec)
     if spec is None:
         raise _refuse(problems)
-    current = doc.exported((await reg.version(agent_id, n)).spec, agent_id)
+    current = doc.exported((await reg.version(agent_id, n)).spec, agent_id, await _labels(rt))
     proposed = {"apiVersion": doc.API_VERSION, "id": agent_id, **doc.written(body.spec)}
     return ok({"against": against, "version": n, "changes": doc.diff(current, proposed)})
 
@@ -794,7 +808,7 @@ async def try_spec(rt: Rt, me: Cl, body: SpecTryIn) -> JSONResponse:
         budget_id, "draft", team, Budget(None, None, Decimal(str(rt.settings.agents_builder_budget_usd)))
     )
     try:
-        with step_calls(f"{budget_id}:try"), spending_from(budget_id):
+        with step_calls(f"{budget_id}:try"), spending_from(budget_id), asked_by(person_email(me)):
             turn = await defined_turn(rt, defn, body.say, targets=targets, tools=_TryTools(rt.ports.tools, writes))
     except ApiError as exc:
         if exc.status in (403, 404) or exc.status >= 500:

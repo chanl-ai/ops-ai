@@ -24,7 +24,7 @@ from sqlalchemy.engine.default import DefaultExecutionContext
 from ops_access import OWNER
 from ops_store.listing import LISTED
 from ops_store.outbox import outbox_table
-from ops_store.schema import TENANT_SCOPED, system
+from ops_store.schema import TEAM_OWNED, TENANT_SCOPED, system
 
 metadata = sa.MetaData()
 
@@ -167,8 +167,13 @@ sessions = sa.Table(
     sa.Column("auth_method", sa.String(16), nullable=False),  # dev | invite | password | oidc | saml
     # The sign-in provider the session started with (migration 0010); an SSO step-up goes back to it. Null: password.
     sa.Column("provider_id", sa.String(64)),
-    # Rotated on every refresh; presenting an earlier one revokes the session.
+    # Rotated on every refresh, and a grace renewal replaces it too. The one replaced stays accepted for the refresh
+    # grace window, measured from `rotated_at` (a console renewal's reply can be lost to a page that unloads), and
+    # revokes the session when presented after it; any other earlier one matches nothing and is refused alone. No
+    # unique index on the previous hash: SQL Server allows one NULL in a unique index.
     sa.Column("refresh_hash", sa.String(64), nullable=False, unique=True),
+    sa.Column("prev_refresh_hash", sa.String(64)),
+    sa.Column("rotated_at", sa.String(40)),
     sa.Column("expires_at", sa.String(40), nullable=False),
     sa.Column("revoked_at", sa.String(40)),
     sa.Column("last_seen_at", sa.String(40), nullable=False),
@@ -205,6 +210,8 @@ audit_entries = sa.Table(
     sa.ForeignKeyConstraint(["tenant_id", "team_id"], ["teams.tenant_id", "teams.id"], name="fk_audit_entries_team"),
     # The audit list is newest first and sorts by time.
     sa.Index("ix_audit_entries_at", "tenant_id", "at"),
+    # A record's evidence file reads every entry about it without scanning the tenant's log.
+    sa.Index("ix_audit_entries_target", "tenant_id", "target_kind", "target_id", "at"),
     info=TENANT_SCOPED,
 )
 
@@ -624,6 +631,92 @@ policies = sa.Table(
     sa.Column("updated_by", sa.String(320), nullable=False),
     sa.Column("updated_at", sa.String(40), nullable=False),
     info=TENANT_SCOPED,
+)
+
+# One AI Risk project per row (migration 20261213_2000), owned by a team: every read carries `team_visible`, and the
+# store enters the acting team's scope (`team_tx`). The agent or workflow it stands for is kept by id only; its base
+# is the knowledge base made for its documents in kb-service. `name_key` is the name lowercased, so a name is unique
+# in its team in any case, as kb-service compares base names.
+risk_projects = sa.Table(
+    "risk_projects",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), sa.ForeignKey("tenants.id"), primary_key=True),
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), nullable=False),
+    sa.Column("name", sa.String(120), nullable=False),
+    sa.Column("name_key", sa.String(120), nullable=False, info=LISTED),
+    sa.Column("kind", sa.String(24), info=LISTED),  # None: Other
+    sa.Column("subject_kind", sa.String(16)),
+    sa.Column("subject_id", sa.String(64)),
+    sa.Column("business_line", sa.String(80)),
+    sa.Column("owner_user_id", sa.String(64), nullable=False),
+    sa.Column("uses_ai", sa.Boolean, nullable=False),
+    sa.Column("status", sa.String(24), nullable=False),
+    sa.Column("residual", sa.String(8), info=LISTED),  # None: not rated
+    # The AI inventory's fields for a system, all optional: who makes it, which of their models or products, and
+    # which version is in use. None on every project saved before them.
+    sa.Column("provider", sa.String(80), info=LISTED),
+    sa.Column("model", sa.String(120)),
+    sa.Column("version", sa.String(40)),
+    # Where `residual` came from: `assessment` (the latest intake's level) or `manual` (set by a team admin, with the
+    # reason). None on a project rated at create or not rated.
+    sa.Column("level_source", sa.String(16)),
+    sa.Column("level_reason", sa.String(500)),
+    sa.Column("kb_id", sa.String(64), nullable=False),
+    sa.Column("revision", sa.Integer, nullable=False),
+    sa.Column("created_by", sa.String(64), nullable=False),
+    sa.Column("created_at", sa.String(40), nullable=False),
+    sa.Column("updated_at", sa.String(40), nullable=False),
+    sa.ForeignKeyConstraint(
+        ["tenant_id", "team_id"], ["teams.tenant_id", "teams.id"], name="fk_risk_projects_team", ondelete="CASCADE"
+    ),
+    sa.UniqueConstraint("tenant_id", "team_id", "name_key", name="uq_risk_projects_name"),
+    sa.UniqueConstraint("tenant_id", "kb_id", name="uq_risk_projects_kb"),
+    sa.Index("ix_risk_projects_team", "tenant_id", "team_id", "residual"),
+    sa.Index("ix_risk_projects_kind", "tenant_id", "team_id", "kind"),
+    sa.Index("ix_risk_projects_provider", "tenant_id", "team_id", "provider"),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
+)
+# One project per agent or workflow in a team; filtered, since SQL Server lets a unique index hold one null row only.
+# Both columns, as the SQL Server compiler filters every nullable column of a unique index.
+_SUBJECT_SET = sa.and_(risk_projects.c.subject_id.isnot(None), risk_projects.c.subject_kind.isnot(None))
+sa.Index(
+    "ux_risk_projects_subject",
+    risk_projects.c.tenant_id,
+    risk_projects.c.team_id,
+    risk_projects.c.subject_kind,
+    risk_projects.c.subject_id,
+    unique=True,
+    postgresql_where=_SUBJECT_SET,
+    mssql_where=_SUBJECT_SET,
+    sqlite_where=_SUBJECT_SET,
+)
+
+# Each intake submitted for a risk project (migration 20261215_0300), newest last; a submit also sets the project's
+# `residual`. Owned by the project's team like the project. It leaves with its project (cascade) and carries no foreign
+# key to teams, since SQL Server refuses a second cascade path from teams. `reviews` holds the reviews the answers
+# added, each waiting until the review queue takes them.
+risk_assessments = sa.Table(
+    "risk_assessments",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), sa.ForeignKey("tenants.id"), primary_key=True),
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), nullable=False),
+    sa.Column("project_id", sa.String(64), nullable=False),
+    sa.Column("answers", sa.JSON(none_as_null=False), nullable=False),
+    sa.Column("points", sa.Integer, nullable=False),
+    sa.Column("level", sa.String(8), nullable=False),
+    sa.Column("reviews", sa.JSON(none_as_null=False), nullable=False),
+    sa.Column("created_by", sa.String(64), nullable=False),
+    sa.Column("created_at", sa.String(40), nullable=False),
+    sa.ForeignKeyConstraint(
+        ["tenant_id", "project_id"],
+        ["risk_projects.tenant_id", "risk_projects.id"],
+        name="fk_risk_assessments_project",
+        ondelete="CASCADE",
+    ),
+    sa.Index("ix_risk_assessments_project", "tenant_id", "project_id", "created_at"),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 
 SIGNIN_TABLES = (

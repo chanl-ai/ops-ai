@@ -90,8 +90,9 @@ OWN = "own"
 # team's sign-in set -> account settings to add, or None. A ValueError with a `code` names why for the event.
 OnToken = Callable[[str, str, Json, bool], Awaitable[Json | None]]
 OwnPlace = Callable[[Caller, Account, Json], Awaitable[tuple[Json, Json]]]
-# tenant, account, who signed in -> after a finished sign-in: the account's app is turned on for its team.
-OnSignedIn = Callable[[str, str, str], Awaitable[None]]
+# tenant, account, who signed in, whether it was the team's shared sign-in -> after a finished sign-in: the account's
+# app is turned on for its team, and only a shared sign-in does that.
+OnSignedIn = Callable[[str, str, str, bool], Awaitable[None]]
 # tenant, account -> the plugin's settings on it as a person may read them.
 PluginSettings = Callable[[str, str], Awaitable[PluginAccountView]]
 # tenant, account, the system's error code and description -> what the plugin behind the account says of that refusal,
@@ -647,7 +648,7 @@ class ConnectionService:
     ) -> list[Account]:
         """The caller's team's accounts as stored, with the modules that use them, for the Apps grid to join;
         secrets stay names, never values. `app_ids`: only the accounts of those apps, one page of the grid. `action`
-        `OWN`: read for the person's own connectors (My apps), under the rule their own sign-ins take."""
+        `OWN`: read for the person's own connectors (My connections), under the rule their own sign-ins take."""
         self._can(who, action)
         if app_ids is not None:
             return await self.store.of_apps(who.tenant_id, who.team.id, app_ids)
@@ -1227,7 +1228,7 @@ class ConnectionService:
         if token_for == SHARED:
             await self.store.set_status(who.tenant_id, connection_id, "healthy", None)
         if self.on_signed_in is not None:
-            await self.on_signed_in(who.tenant_id, connection_id, who.name)
+            await self.on_signed_in(who.tenant_id, connection_id, who.name, token_for == SHARED)
         if extra:
             # Where Test connection reads, from what the token said (the instance), never typed by a person.
             fresh = await self._get(who, connection_id)
@@ -1780,6 +1781,19 @@ class ConnectionService:
             # An MCP server is tested as its tools use it: it lists them to the account's token. Its address keeps
             # its path, so a test address appended to it would read somewhere else.
             path = ""
+        elif not path.startswith("/") and plugin_of(conn.app_id) and str(conn.auth_kind) == "none":
+            # An app that needs no sign-in has no account to read, and its card reads connected from that kind alone
+            # (records.account_state): the test records that pass and sends nothing, where "sign in first" would name
+            # a sign-in the app does not have. One that has a public address worth checking keeps a test address on
+            # its account, which this branch is skipped for; without one the test passes unread.
+            passed: Json = {
+                "account": "team",
+                "at": _iso(self.clock()),
+                "by": who.name,
+                "status": "ok",
+                "message": f"{conn.name} needs no sign-in, so there was nothing to read.",
+            }
+            return await self._store_test(who, conn, connection_id, passed, own=False)
         elif not path.startswith("/") and plugin_of(conn.app_id):
             # A plugin's test address comes with its sign-in, which names the instance: nobody types one.
             raise ValidationFailed(
@@ -1875,6 +1889,12 @@ class ConnectionService:
                 if res.status_code == 401 and person is not None and prepared is not None and prepared.person:
                     # The person's own key, refused: marked on their row as a call's refusal is.
                     await self.auth.refused(probe, prepared, person, message)
+        return await self._store_test(who, conn, connection_id, health, own=own, refused_sign_in=refused_sign_in)
+
+    async def _store_test(
+        self, who: Caller, conn: Account, connection_id: str, health: Json, *, own: bool, refused_sign_in: bool = False
+    ) -> AccountView:
+        """Keeps a test's `health` on the connection, on the tested account's own row and in its history."""
         status: tuple[str, str | None] | None = None
         if not own and conn.status != "revoked":
             # A sign-in the system refused was marked needs_reconnect by Authenticator.prepare, after `conn` was read.
@@ -1932,13 +1952,18 @@ class ConnectionService:
                 timeout=TEST_TIMEOUT_S,
                 extensions=for_tenant(tenant_id, prepared.certificate if prepared else None, hosts or ()),
             )
-        return await self.http.get(
+        asked = self.http.build_request(
+            "GET",
             url,
             params=(prepared.params or None) if prepared else None,
             headers=prepared.headers if prepared else None,
             timeout=TEST_TIMEOUT_S,
             extensions=for_tenant(tenant_id, prepared.certificate if prepared else None, hosts or ()),
         )
+        if prepared is not None and prepared.signer is not None:
+            # A kind that signs each request (aws_sigv4) signs the test as it signs a tool's call.
+            asked.headers.update(prepared.signer("GET", str(asked.url), dict(asked.headers), asked.content))
+        return await self.http.send(asked)
 
     async def pin_default(self, who: Caller, connection_id: str) -> AccountView:
         """Makes the caller's own sign-in on this account their default among the app's accounts: a call
@@ -2017,9 +2042,9 @@ class ConnectionService:
 
     async def end_sign_in(self, who: Caller, connection_id: str, person: str) -> Json:
         """End sign-in: an admin ends another person's own sign-in on the account. Their row is kept, refused with
-        ENDED_BY_ADMIN and the admin's name, so their next call asks them to connect and My apps says an admin ended
-        it; one audit row names who ended whose. A second End changes nothing and writes nothing. Only whoever manages
-        the team's apps (connections.manage)."""
+        ENDED_BY_ADMIN and the admin's name, so their next call asks them to connect and My connections says an admin
+        ended it; one audit row names who ended whose. A second End changes nothing and writes nothing. Only whoever
+        manages the team's apps (connections.manage)."""
         self._can(who, "manage", what="another person's sign-in")
         conn = await self._get(who, connection_id)
         event = self._event(who, "sign_in_ended", {"person": person})

@@ -33,6 +33,9 @@ class Citation(ReplyShape):
     connection_revoked: bool | None = None
     in_force_on: str | None = None
     superseded_today: bool | None = None
+    # Whether the reader may open the cited knowledge document (search's check, knowledge.view in their team); false
+    # hides Open document from a chat user, whom the document route refuses. Unset on a file's citation.
+    may_open_document: bool | None = None
 
 
 class KbRef(ReplyShape):

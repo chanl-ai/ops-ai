@@ -165,6 +165,14 @@ def test_a_field_named_as_an_ssn_or_account_is_masked_whatever_its_value(out: io
     assert line["account_id"] == "[account]"
 
 
+def test_a_number_under_a_generic_id_field_is_masked_in_a_tool_call(out: io.StringIO) -> None:
+    """The text reader masked 123456789 under memberId in a logged string; the same number in a logged call's input
+    reached the line as it was, because a JSON number is not text."""
+    get_logger("ops_kit.test").info("kit.tool_call", call={"name": "get_member", "input": {"memberId": 123456789}})
+    (line,) = lines(out)
+    assert line["call"]["input"] == {"memberId": "[account]"}
+
+
 def test_a_secret_under_a_personal_data_field_is_still_redacted(out: io.StringIO) -> None:
     # Under a field named as personal data (account) the secret's own name was no longer looked at.
     get_logger("ops_kit.test").info("kit.account", account={"id": "a1", "password": "hunter2", "token": SECRET})

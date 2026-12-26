@@ -1,7 +1,8 @@
 """The built-in Files and Document types tools, by failure mode: another team's file or type read, an
 install not serving or showing them, a name matching several files read at random, a long file flooding the model, a
 large file's read still running when the tool answers, a second read paying again, documents-service's refusal
-reaching the agent as a crash, and a file the scan has not cleared. files-service is ops_files_client's fake;
+reaching the agent as a crash, a file the scan has not cleared, and a knowledge base's file read for a person who
+may not read knowledge. files-service is ops_files_client's fake;
 documents-service is faked on the routes the tools call, refusing a reused key with a different request as it does
 (409)."""
 
@@ -9,17 +10,22 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
 
+from ops_access.catalogue import Grant, encode_grid
 from ops_documents_client import DocumentsClient
+from ops_files_client import Purpose
 from ops_files_client.testing import FakeFilesService
-from ops_identity import ServiceClient, dev_service_signer
-from ops_tools.file_tools import TEXT_LIMIT, FileTools
+from ops_identity import ActingForPerson, ServiceClient, dev_service_signer
+from ops_identity.acting_for import HeldAccess
+from ops_tools.file_tools import MATCHES, TEXT_LIMIT, FileTools
 from ops_tools.modules.seed import BUILT_IN
 from ops_tools.registry import ToolRegistry
+from ops_tools.tools import LocalToolRunner, ToolCaller
 
 TENANT, OPS, RETAIL = "t_bank", "team_ops", "team_retail"
 LEVY_ID = "dt_levy"
@@ -120,10 +126,13 @@ class FakeDocuments:
         )
 
 
-async def _upload(files: FakeFilesService, team: str, name: str, text: str = "x", *, scan: str = "clean") -> str:
+async def _upload(
+    files: FakeFilesService, team: str, name: str, text: str = "x", *, scan: str = "clean",
+    purpose: Purpose = "case_attachment",
+) -> str:  # fmt: skip
     client = files.client(service="kb", scopes=["files:view", "files:create", "files:edit"])
     stored = await client.write(
-        TENANT, team, text.encode(), name=name, mime="text/plain", purpose="case_attachment", uploaded_by="maya"
+        TENANT, team, text.encode(), name=name, mime="text/plain", purpose=purpose, uploaded_by="maya"
     )
     files.files[stored.file.id]["scan"] = {"status": scan}
     return stored.file.id
@@ -202,11 +211,28 @@ async def test_a_large_files_read_is_waited_for() -> None:
     assert read.ok and read.output["text"] == "the whole book", read.output
 
 
-async def test_a_refusal_is_a_tool_error() -> None:
+async def test_a_refusal_is_a_tool_error(monkeypatch: Any) -> None:
     tools, files, _ = await _rig(refuse=(422, "unreadable", "the file has no text layer"))
     fid = await _upload(files, OPS, "scan.txt")
     read = await _call(tools, "read_file", file=fid)
     assert not read.ok and "no text layer" in read.output["error"], read.output
+    # files-service failing while a name's match is looked at for the person: no answer about the file, so no text.
+    real = FakeFilesService.handle
+    asked: list[str] = []
+
+    def down_for_a_match(self: FakeFilesService, request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and re.fullmatch(r"/v1/files/fil_\d+", request.url.path):
+            asked.append(request.url.path)
+            return httpx.Response(503, json={"success": False, "error": {"code": "unavailable", "message": "down"}})
+        return real(self, request)
+
+    # Before the rig: a client holds the handler it was made with.
+    monkeypatch.setattr(FakeFilesService, "handle", down_for_a_match)
+    tools, files, documents = await _rig()
+    await _knowledge_file(files, documents, "staff-rates.txt")
+    named = await _ask(tools, "read_file", _person(KNOWLEDGE), file="staff-rates.txt")
+    assert asked, "the match's own detail was never asked for"
+    assert not named.ok and RATES not in json.dumps(named.output) and documents.reads == 0, named.output
 
 
 async def test_every_install_serves_them_and_shows_their_cards(local_catalog: Any, store: Any, tenant: str) -> None:
@@ -237,3 +263,102 @@ async def test_a_file_named_by_the_model_reaches_only_the_one_file_route(monkeyp
     fid = await _upload(files, OPS, "levy-notice.txt")
     typed = await _call(tools, "read_document", file=fid, documentType="levy/../notice")
     assert not typed.ok and "no document type" in typed.output["error"], typed.output
+
+
+RATES = "Staff mortgage rates: 3.1% fixed for five years"
+# What Lena holds beside knowledge: she works cases and may read the team's ordinary files.
+CASES: list[Grant] = [("cases", "view", "all")]
+KNOWLEDGE: list[Grant] = [*CASES, ("knowledge", "view", "all")]
+
+
+def _person(cells: list[Grant]) -> ActingForPerson:
+    access: HeldAccess = {"roles": {OPS: "clerk"}, "access": {OPS: ["clerk"]}, "grids": {"clerk": encode_grid(cells)}}
+    return ActingForPerson(sub="usr_lena", email="lena@bank.test", name="Lena", team_id=OPS, access=access)
+
+
+async def _ask(tools: FileTools, tool: str, who: ActingForPerson | None, **arguments: Any) -> Any:
+    """The tool as the gateway runs it for an agent's call in team_ops, acting for `who` (nobody for a schedule)."""
+    caller = ToolCaller(tenant_id=TENANT, team_id=OPS, sub="service:agents", kind="service", acting_for=who)
+    runner = LocalToolRunner([], file_tools=tools)  # pyright: ignore[reportArgumentType]
+    return await runner.run(tool, arguments, key="k1", caller=caller)
+
+
+async def _knowledge_file(files: FakeFilesService, documents: FakeDocuments, name: str) -> str:
+    fid = await _upload(files, OPS, name, name, purpose="knowledge_source")
+    documents.texts[fid] = RATES
+    return fid
+
+
+async def test_a_knowledge_file_named_by_id_is_read_only_for_a_person_who_may_read_knowledge() -> None:
+    tools, files, documents = await _rig()
+    fid = await _knowledge_file(files, documents, "staff-rates.txt")
+    read = await _ask(tools, "read_file", _person(CASES), file=fid)
+    assert (read.ok, "text" in read.output, documents.reads) == (False, False, 0), read.output
+
+
+async def test_a_knowledge_file_named_by_name_is_read_only_for_a_person_who_may_read_knowledge() -> None:
+    tools, files, documents = await _rig()
+    await _knowledge_file(files, documents, "staff-rates.txt")
+    read = await _ask(tools, "read_file", _person(CASES), file="staff-rates.txt")
+    assert (read.ok, "text" in read.output, documents.reads) == (False, False, 0), read.output
+
+
+async def test_a_name_matching_several_files_lists_only_those_the_person_may_read() -> None:
+    tools, files, documents = await _rig()
+    await _knowledge_file(files, documents, "rates-staff.txt")
+    await _knowledge_file(files, documents, "rates-board.txt")
+    await _upload(files, OPS, "rates-letter-march.txt", "a")
+    await _upload(files, OPS, "rates-letter-april.txt", "b")
+    found = await _ask(tools, "read_file", _person(CASES), file="rates")
+    listed = sorted(f["name"] for f in found.output.get("files", []))
+    assert not found.ok and listed == ["rates-letter-april.txt", "rates-letter-march.txt"], found.output
+    assert "rates-staff" not in json.dumps(found.output) and "rates-board" not in json.dumps(found.output)
+
+
+async def test_a_name_whose_matches_are_all_knowledge_files_is_answered_as_a_name_nobody_has() -> None:
+    tools, files, documents = await _rig()
+    for n in range(MATCHES):
+        await _knowledge_file(files, documents, f"rates-{n}.txt")
+    held_back = await _ask(tools, "read_file", _person(CASES), file="rates")
+    nobody_has = await _ask(tools, "read_file", _person(CASES), file="ledger")
+    assert not held_back.ok and not nobody_has.ok, (held_back.output, nobody_has.output)
+    assert json.dumps(held_back.output).replace("rates", "<name>") == json.dumps(nobody_has.output).replace(
+        "ledger", "<name>"
+    )
+    # A name search reads the newest matches only, so an older file the person may read can lie past them: the answer
+    # says what was found, never what the team has.
+    assert "has no file" not in held_back.output["error"], held_back.output
+
+
+async def test_a_knowledge_files_fields_are_read_only_for_a_person_who_may_read_knowledge() -> None:
+    tools, files, documents = await _rig()
+    fid = await _knowledge_file(files, documents, "staff-rates.txt")
+    fields = await _ask(tools, "read_document", _person(CASES), file=fid, documentType="Levy notice")
+    assert (fields.ok, "fields" in fields.output, documents.asked) == (False, False, []), fields.output
+
+
+async def test_a_file_a_knowledge_source_uses_is_a_knowledge_file_whatever_its_purpose() -> None:
+    tools, files, documents = await _rig()
+    fid = await _upload(files, OPS, "rates-memo.txt", "memo")
+    documents.texts[fid] = RATES
+    # A source of a knowledge base uses the file; the list a name search reads says nothing of it, the file's own
+    # detail does.
+    await files.client().attach(TENANT, OPS, fid, type="source", ref_id="src_rates", name="Rates")
+    read = await _ask(tools, "read_file", _person(CASES), file="rates-memo.txt")
+    assert (read.ok, "text" in read.output, documents.reads) == (False, False, 0), read.output
+
+
+async def test_a_person_with_knowledge_an_ordinary_file_and_a_call_with_nobody_behind_it_are_still_read() -> None:
+    tools, files, documents = await _rig()
+    rates = await _knowledge_file(files, documents, "staff-rates.txt")
+    letter = await _upload(files, OPS, "levy-notice.txt", "levy")
+    documents.texts[letter] = "Levy of 1,500.00 on account CHQ-2219"
+    may = await _ask(tools, "read_file", _person(KNOWLEDGE), file=rates)
+    ordinary = await _ask(tools, "read_file", _person(CASES), file="levy-notice.txt")
+    scheduled = await _ask(tools, "read_file", None, file=letter)
+    assert may.ok and may.output["text"] == RATES, may.output
+    assert ordinary.ok and ordinary.output["text"].startswith("Levy of"), ordinary.output
+    assert scheduled.ok and scheduled.output["text"].startswith("Levy of"), scheduled.output
+    # A schedule has nobody behind it: the team acts, and it reads its knowledge base's file.
+    as_team = await _ask(tools, "read_file", None, file=rates)
+    assert as_team.ok and as_team.output["text"] == RATES, as_team.output

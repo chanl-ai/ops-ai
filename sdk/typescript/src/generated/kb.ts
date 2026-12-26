@@ -63,6 +63,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/items/{item_id}/card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Card
+         * @description What the document is, its author and date, a summary and the claims it makes, each tied to its piece; or why
+         *     it has no card (the source's AI steps are not approved, the document failed, none written yet).
+         */
+        get: operations["items_get_card"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/items/{item_id}/chunks": {
         parameters: {
             query?: never;
@@ -154,8 +175,35 @@ export interface paths {
          */
         get: operations["knowledge_bases_list"];
         put?: never;
-        /** Create */
+        /**
+         * Create
+         * @description Makes a knowledge base in the acting team. 409 when the name or the `id` is already held, and 409
+         *     `id_retired` when the `id` belonged to a base that was deleted: a deleted base's id is never issued again, so
+         *     the caller makes the base under a new id.
+         */
         post: operations["knowledge_bases_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/knowledge-bases/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer
+         * @description One written answer from up to two bases, each citation naming its base: the first must be readable (404 as
+         *     search answers otherwise); a further base the caller may not read is skipped and left out of `read`. A person
+         *     asks; a service token is refused.
+         */
+        post: operations["knowledge_bases_answer"];
         delete?: never;
         options?: never;
         head?: never;
@@ -818,6 +866,18 @@ export interface components {
             /** Principals */
             principals: string[];
         };
+        /**
+         * AddDocumentsIn
+         * @description The files to add to a knowledge base's documents.
+         */
+        AddDocumentsIn: {
+            /** Fileids */
+            fileIds: string[];
+            /** Names */
+            names?: {
+                [key: string]: string;
+            } | null;
+        };
         /** AddedDocuments */
         AddedDocuments: {
             /** Files */
@@ -828,10 +888,14 @@ export interface components {
         };
         /** AddedFile */
         AddedFile: {
+            /** Beside */
+            beside?: string | null;
             /** Fileid */
             fileId: string;
             /** Name */
             name: string;
+            /** Replaced */
+            replaced: boolean;
         };
         /** AiApprovalIn */
         AiApprovalIn: {
@@ -862,10 +926,16 @@ export interface components {
         /**
          * AnswerSettings
          * @description What the base gives back to an agent's turn: an answer with citations or the pieces alone, whether an answer
-         *     citing none of its pieces is withheld, and what is said when nothing is found. The model, temperature, length and
-         *     instructions are the agent's.
+         *     citing none of its pieces is withheld, whether a question naming a subject no cited piece mentions is declined
+         *     (the check reads English nouns, so a base in another language turns it off), and what is said when nothing is
+         *     found. The model, temperature, length and instructions are the agent's.
          */
         AnswerSettings: {
+            /**
+             * Declineothersubjects
+             * @default true
+             */
+            declineOtherSubjects: boolean;
             /** Noanswermessage */
             noAnswerMessage: string;
             /**
@@ -875,6 +945,13 @@ export interface components {
             shape: "answer_with_citations" | "chunks";
             /** Withholduncited */
             withholdUncited: boolean;
+        };
+        /** AnswersIn */
+        AnswersIn: {
+            /** Kbids */
+            kbIds: string[];
+            /** Question */
+            question: string;
         };
         /** AttachIn */
         AttachIn: {
@@ -918,6 +995,70 @@ export interface components {
             /** Waiting */
             waiting: number | null;
         };
+        /** BasesAnswer */
+        BasesAnswer: {
+            /** Answer */
+            answer: string;
+            /** Answerskipped */
+            answerSkipped?: string | null;
+            /** Citations */
+            citations: components["schemas"]["BasesCitation"][];
+            /** Id */
+            id: string;
+            /** Noanswer */
+            noAnswer?: boolean | null;
+            /** Question */
+            question: string;
+            /** Read */
+            read: string[];
+            /** Retrievalms */
+            retrievalMs: number;
+            /** Shape */
+            shape: string;
+            /** Synthesisms */
+            synthesisMs: number;
+        };
+        /**
+         * BasesCitation
+         * @description A passage the answer cites, numbered as the answer cites it, with the base it came from.
+         */
+        BasesCitation: {
+            /** Documentid */
+            documentId: string;
+            /** Kbid */
+            kbId: string;
+            /** N */
+            n: number;
+            /** Page */
+            page?: number | null;
+            /** Piecenumber */
+            pieceNumber?: number | null;
+            /** Section */
+            section: string;
+            /** Snippet */
+            snippet: string;
+            /** Title */
+            title: string;
+            /** Version */
+            version: string;
+        };
+        /**
+         * CardClaim
+         * @description One fact a document states, with the piece (and page) that states it.
+         */
+        CardClaim: {
+            /** Page */
+            page: number | null;
+            /** Pieceid */
+            pieceId: string;
+            /**
+             * Quote
+             * @default
+             */
+            quote: string;
+            /** Text */
+            text: string;
+        };
         /**
          * ChangeCitation
          * @description A workflow whose runs cited the changed passage; nothing records citations yet, so the list is empty.
@@ -955,6 +1096,83 @@ export interface components {
             open: number;
             /** Resolved */
             resolved: number;
+        };
+        /** CreatedSource */
+        CreatedSource: {
+            /**
+             * Aiceiling
+             * @default 5
+             */
+            aiCeiling: number;
+            /** Aistepswaiting */
+            aiStepsWaiting: string[];
+            cleaning: components["schemas"]["SourceCleaning"];
+            /** Collection */
+            collection: string;
+            /** Config */
+            config: components["schemas"]["ToolSourceConfig"] | components["schemas"]["FileSourceConfig"];
+            /** Createdat */
+            createdAt: string;
+            /** Deletedatsource */
+            deletedAtSource: string;
+            /**
+             * Files
+             * @default []
+             */
+            files: components["schemas"]["AddedFile"][];
+            health: components["schemas"]["SourceHealth"];
+            /** Id */
+            id: string;
+            ingest: components["schemas"]["SourceIngest"];
+            /** Itemsfailed */
+            itemsFailed: number;
+            /** Itemsindexed */
+            itemsIndexed: number;
+            /** Itemspending */
+            itemsPending: number;
+            /** Kind */
+            kind: string;
+            /** Kindlabel */
+            kindLabel: string;
+            /** Lastrunstatus */
+            lastRunStatus?: string | null;
+            /** Lastsyncat */
+            lastSyncAt?: string | null;
+            /** Metadatamapping */
+            metadataMapping: components["schemas"]["SourceMetadataMapping"][];
+            /** Name */
+            name: string;
+            /** Nextsyncat */
+            nextSyncAt?: string | null;
+            /** Notifyonfailure */
+            notifyOnFailure: boolean;
+            /** Owner */
+            owner: string;
+            parsing: components["schemas"]["SourceParsing"];
+            permissions: components["schemas"]["SourcePermissions"];
+            rebuild?: components["schemas"]["SyncRun"] | null;
+            /** Rules */
+            rules: components["schemas"]["SourceRule"][];
+            /** Schedule */
+            schedule: components["schemas"]["ScheduleManual"] | components["schemas"]["ScheduleHourly"] | components["schemas"]["ScheduleDaily"] | components["schemas"]["ScheduleWeekly"];
+            /** Scopesummary */
+            scopeSummary: string;
+            /** Sensitivity */
+            sensitivity: string;
+            /** Staleafterdays */
+            staleAfterDays: number;
+            /** Status */
+            status: string;
+            /** Tags */
+            tags: string[];
+            /** Titlefrom */
+            titleFrom: string;
+            /** Type */
+            type: string;
+            /** Usedbykbids */
+            usedByKbIds: string[];
+            /** Waitinghosts */
+            waitingHosts: components["schemas"]["WaitingHost"][];
         };
         /** DecideIn */
         DecideIn: {
@@ -1014,6 +1232,8 @@ export interface components {
             modifiedAt: string;
             /** Owner */
             owner: string;
+            /** Ownername */
+            ownerName: string;
             /** Pagecount */
             pageCount?: number | null;
             /** Path */
@@ -1097,6 +1317,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[BasesAnswer] */
+        Envelope_BasesAnswer_: {
+            data: components["schemas"]["BasesAnswer"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[ChangeList] */
         Envelope_ChangeList_: {
             data: components["schemas"]["ChangeList"];
@@ -1106,9 +1335,27 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[CreatedSource] */
+        Envelope_CreatedSource_: {
+            data: components["schemas"]["CreatedSource"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[EventOut] */
         Envelope_EventOut_: {
             data: components["schemas"]["EventOut"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[ItemCard] */
+        Envelope_ItemCard_: {
+            data: components["schemas"]["ItemCard"];
             /**
              * Success
              * @constant
@@ -1458,6 +1705,10 @@ export interface components {
         FileIdsIn: {
             /** Fileids */
             fileIds: string[];
+            /** Names */
+            names?: {
+                [key: string]: string;
+            } | null;
         };
         /** FileSourceConfig */
         FileSourceConfig: {
@@ -1615,6 +1866,8 @@ export interface components {
             modifiedAt: string;
             /** Owner */
             owner: string;
+            /** Ownername */
+            ownerName: string;
             /** Pagecount */
             pageCount?: number | null;
             /** Path */
@@ -1647,6 +1900,33 @@ export interface components {
             versionStatus: string;
             /** Warning */
             warning?: string | null;
+        };
+        /**
+         * ItemCard
+         * @description What a document is, written by the model under the source's approved AI steps: its type, author and date as the
+         *     document gives them, a summary, and the claims it makes, each tied to its piece. `status` is done, or none with the
+         *     `reason` in plain words (the AI steps are not approved, the document could not be read, no card was written yet).
+         */
+        ItemCard: {
+            /** Author */
+            author: string;
+            /** Claims */
+            claims: components["schemas"]["CardClaim"][];
+            /** Date */
+            date: string;
+            /** Itemid */
+            itemId: string;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "done" | "none";
+            /** Summary */
+            summary: string;
+            /** Type */
+            type: string;
         };
         /** ItemChunk */
         ItemChunk: {
@@ -1823,6 +2103,8 @@ export interface components {
             modifiedAt: string;
             /** Owner */
             owner: string;
+            /** Ownername */
+            ownerName: string;
             /** Pagecount */
             pageCount?: number | null;
             /** Path */
@@ -1951,6 +2233,8 @@ export interface components {
             name: string;
             /** Owner */
             owner: string;
+            /** Ownername */
+            ownerName: string;
             /** Precedence */
             precedence: components["schemas"]["PrecedenceRule"][];
             /** Protection */
@@ -2023,6 +2307,8 @@ export interface components {
             name: string;
             /** Owner */
             owner: string;
+            /** Ownername */
+            ownerName: string;
             /** Precedence */
             precedence: components["schemas"]["PrecedenceRule"][];
             /** Protection */
@@ -2190,6 +2476,8 @@ export interface components {
             name: string;
             /** Owner */
             owner: string;
+            /** Ownername */
+            ownerName: string;
             /** Precedence */
             precedence: components["schemas"]["PrecedenceRule"][];
             /** Protection */
@@ -2523,6 +2811,8 @@ export interface components {
             };
             /** Location */
             location: string;
+            /** Readby */
+            readBy?: string | null;
             /** Rejected */
             rejected: boolean;
             /** Score */
@@ -2547,6 +2837,8 @@ export interface components {
             page?: number | null;
             /** Piecenumber */
             pieceNumber?: number | null;
+            /** Readby */
+            readBy?: string | null;
             /** Section */
             section: string;
             /** Snippet */
@@ -3109,6 +3401,8 @@ export interface components {
         SourceHealth: {
             /** Daysfailing */
             daysFailing: number;
+            /** Degraded */
+            degraded: boolean;
             /** Failedruns */
             failedRuns: number;
             /** Failingsince */
@@ -3160,6 +3454,10 @@ export interface components {
             }[] | null;
             /** Name */
             name: string;
+            /** Names */
+            names?: {
+                [key: string]: string;
+            } | null;
             /** Owner */
             owner?: string | null;
             /** Parsing */
@@ -3950,6 +4248,109 @@ export interface operations {
             };
         };
     };
+    items_get_card: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ItemCard_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     items_list_chunks: {
         parameters: {
             query?: {
@@ -4507,6 +4908,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_KnowledgeBase_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    knowledge_bases_answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswersIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BasesAnswer_"];
                 };
             };
             /** @description Invalid request */
@@ -5340,7 +5846,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["FileIdsIn"];
+                "application/json": components["schemas"]["AddDocumentsIn"];
             };
         };
         responses: {
@@ -6819,7 +7325,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_Source_"];
+                    "application/json": components["schemas"]["Envelope_CreatedSource_"];
                 };
             };
             /** @description Invalid request */

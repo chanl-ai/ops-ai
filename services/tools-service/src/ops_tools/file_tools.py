@@ -2,8 +2,11 @@
 text of a file its team uploaded, from the file's reading in documents-service (OCR on auto, so a scan is read; no
 model is asked), and `read_document` reads one of the team's document types' fields from a file, an extraction like any
 other. Both are documents-service's own reads,
-called as the calling run's tenant and team, so another team's file or type is never found. They run behind the tool
-gateway as the platform's local tools, so grants, the call log and the team's write rules apply as to any tool.
+called as the calling run's tenant and team, so another team's file or type is never found. A knowledge base's file
+is read only when whoever is behind the call may read knowledge (`readable_by`): the person it acts for, or the
+person or key that calls. A service call with nobody behind it, such as a schedule, reads as the team. They run
+behind the tool gateway as the platform's local tools, so grants, the call log and the team's write rules apply as
+to any tool.
 """
 
 from __future__ import annotations
@@ -22,7 +25,9 @@ from ops_documents_client import (
     DocumentsRefused,
     reading_text,
 )
-from ops_files_client import FileInfo, FileNotFound, FilesClient, FilesRefused
+from ops_files_client import FileInfo, FileNotFound, FilesClient, FilesRefused, readable_by
+from ops_identity import Principal
+from ops_service_kit.errors import Forbidden
 from ops_service_kit.http import Json
 
 from .modules.seed import FILE_TOOL_NAMES, FILE_TOOL_TIMEOUT_MS
@@ -44,6 +49,17 @@ def _reason(answer: Json, otherwise: str) -> str:
     return str(error.get("message") or otherwise)
 
 
+def _may_read(person: Principal | None, file: FileInfo, team: str) -> bool:
+    """Whether the call may read the file; `file` is its own detail, since a list row names no references."""
+    if person is None:
+        return True
+    try:
+        readable_by(person, file, team=team)
+    except Forbidden:
+        return False
+    return True
+
+
 class FileTools:
     def __init__(
         self,
@@ -58,10 +74,13 @@ class FileTools:
         self.files, self.documents = files, documents
         self.wait_s, self.sleep, self.ocr = wait_s, sleep, ocr
 
-    async def run(self, tool: str, arguments: Json, *, tenant: str, team: str | None) -> ToolOutcome:
+    async def run(
+        self, tool: str, arguments: Json, *, tenant: str, team: str | None, person: Principal | None = None
+    ) -> ToolOutcome:
+        """`person` is whose rights the read is checked with; None for a call with nobody behind it."""
         if not team:
             return ToolOutcome(False, {"error": "A file belongs to a team; this call acts in none."})
-        found = await self._file(tenant, team, str(arguments.get("file") or "").strip())
+        found = await self._file(tenant, team, str(arguments.get("file") or "").strip(), person)
         if isinstance(found, ToolOutcome):
             return found
         if found.scan.status != "clean":
@@ -79,19 +98,33 @@ class FileTools:
             # The reason documents-service gave (an unreadable file, a type with no fields), never a stack.
             return ToolOutcome(False, {"error": f"{found.name} could not be read: {e.message}", "code": e.code})
 
-    async def _file(self, tenant: str, team: str, ref: str) -> FileInfo | ToolOutcome:
-        """The team's file with this id, or the one file named so; a name matching several lists them."""
+    async def _file(self, tenant: str, team: str, ref: str, person: Principal | None) -> FileInfo | ToolOutcome:
+        """The team's file with this id, or the one file named so; a name matching several lists them. A name finds
+        and lists only what `person` may read, so the answer never says a file they may not read exists."""
         if not ref:
             return ToolOutcome(False, {"error": "Name the file: its id, or its name."})
         try:
-            return await self.files.get(tenant, team, ref)
+            found = await self.files.get(tenant, team, ref)
         except FileNotFound:
             pass
         except FilesRefused as e:
             if e.status not in (400, 404, 422):
                 return ToolOutcome(False, {"error": f"Files cannot be reached: {e.message}"})
+        else:
+            if _may_read(person, found, team):
+                return found
+            return ToolOutcome(
+                False,
+                {
+                    "error": "This file belongs to a knowledge base, and the person asking may not read knowledge.",
+                    "code": "role_required",
+                },
+            )
         try:
             matches = await self.files.find(tenant, team, ref, limit=MATCHES)
+            if person is not None:
+                details = await self._details(tenant, team, matches)
+                matches = [f for f in details if f is not None and _may_read(person, f, team)]
         except FilesRefused as e:
             return ToolOutcome(False, {"error": f"Files cannot be searched: {e.message}"})
         exact = [f for f in matches if f.name.lower() == ref.lower()]
@@ -99,11 +132,37 @@ class FileTools:
         if len(picks) == 1:
             return picks[0]
         if not picks:
-            return ToolOutcome(False, {"error": f"The team has no file named {ref}."})
+            if person is None:
+                return ToolOutcome(False, {"error": f"The team has no file named {ref}."})
+            # One wording whether nothing matched or every match was held back, so it is no hint; only the newest
+            # matches are looked at, so it does not say there is none.
+            return ToolOutcome(
+                False,
+                {
+                    "error": f"No file named {ref} that the person asking may read is among the newest matches. "
+                    "Give its id."
+                },
+            )
         listed = [{"fileId": f.id, "name": f.name, "type": f.mime} for f in picks]
         return ToolOutcome(
             False, {"error": f"Several of the team's files match {ref}; name one by its id.", "files": listed}
         )
+
+    async def _details(self, tenant: str, team: str, files: list[FileInfo]) -> list[FileInfo | None]:
+        """Each file with what uses it, read together; the first failure is raised as itself, not as a group."""
+        try:
+            async with asyncio.TaskGroup() as group:
+                reads = [group.create_task(self._detail(tenant, team, f.id)) for f in files]
+        except ExceptionGroup as failed:
+            raise failed.exceptions[0] from None
+        return [r.result() for r in reads]
+
+    async def _detail(self, tenant: str, team: str, file_id: str) -> FileInfo | None:
+        """One file with what uses it; None when it was deleted since it was listed."""
+        try:
+            return await self.files.get(tenant, team, file_id)
+        except FileNotFound:
+            return None
 
     async def _finished(self, tenant: str, team: str, answer: Json) -> Json:
         """The extraction once it has finished, waiting for a large file's background read within the deadline."""

@@ -17,7 +17,7 @@ from pydantic.alias_generators import to_camel
 
 #: Part of every stored reading's key. Raised whenever the output for the same bytes and settings changes, so an old
 #: reading is read again rather than served.
-READER_VERSION = "reading-6"
+READER_VERSION = "reading-7"
 
 OcrMode = Literal["off", "auto", "always"]
 #: How a page was read: its text layer, OCR of the whole page, its text layer plus OCR of its picture areas, a model
@@ -135,6 +135,9 @@ class Page(_Model):
     words: list[Word] = Field(default_factory=list[Word])
     form_fields: list[FormField] = Field(default_factory=list[FormField])
     ocr: OcrQuality | None = None
+    #: The clockwise turn, in degrees, that shows the page upright as drawn, from OCR's orientation check; none when OCR
+    #: did not read the whole page. A page image sent to a model is turned by it, so the page is checked once.
+    turn: int | None = None
     unread_reason: str | None = None
     warnings: list[str] = Field(default_factory=list[str])
     duration_ms: int = 0

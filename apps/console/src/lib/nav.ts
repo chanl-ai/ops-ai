@@ -1,7 +1,7 @@
 import type { Icon } from '@tabler/icons-react';
 import type { FlagName } from './types/flags.ts';
-import { PERSONAL_SETTINGS, SETTINGS_NAV } from './settings-tree.ts';
-import { IconChecklist, IconCpu, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
+import { PERSONAL_SETTINGS, SAMPLE_SETTINGS, SETTINGS_NAV } from './settings-tree.ts';
+import { IconChecklist, IconCpu, IconBooks, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
 
 /** A page under its parent item: an indented row in the sidebar and an entry in the page-title switcher. */
 export interface NavChild {
@@ -10,8 +10,9 @@ export interface NavChild {
   /**
    * The roles-grid cell the page's own service checks, so the sidebar, the title switcher and search offer the page
    * only to who may open it. `everyTeam`: held in every team at once (a `*` role), as an account admin holds it.
+   * A flag instead: the page exists only while the install turns it on, for anyone the parent row is offered to.
    */
-  needs?: NavNeed;
+  needs?: NavGate;
   /** The sub-row's icon, from the same @tabler set as the items. */
   icon?: Icon;
 }
@@ -57,16 +58,16 @@ export const ACTIVITY: NavNeed = { area: 'activity', action: 'view' };
 /** agents-service answers GET /v1/background only for an account admin: access.manage in every team. */
 export const BACKGROUND: NavNeed = { area: 'access', action: 'manage', everyTeam: true };
 
-/** The team's apps, where an admin turns them on (Data). */
-export const CONNECTORS = 'Apps';
-/** Each person's own sign-ins: a page of its own in Work, never a view of the team's Apps (owner, 22 November). */
-export const MY_APPS = 'My apps';
+/** The systems the team connects, where an admin turns them on (Data). The name Apps is the team's own apps. */
+export const CONNECTED_APPS = 'Connected apps';
+/** Each person's own sign-ins: a page of its own in Work, never a view of the team's Connected apps (owner, 22 November). */
+export const MY_CONNECTIONS = 'My connections';
 
 /** The four areas the sidebar shows one at a time, in the order the header offers them and ⌘1 to ⌘4 reach them. */
-export const AREAS = ['Work', 'Build', 'Data', 'Govern', 'Risk'] as const;
+export const AREAS = ['Work', 'Build', 'Data', 'Govern'] as const;
 export type AreaName = (typeof AREAS)[number];
 /** What each area is called on screen: the sidebar, the header trail, search and the area tabs. */
-export const AREA_LABEL: Record<AreaName, string> = { Work: 'Work', Build: 'Agent Builder', Data: 'Data Gateway', Govern: 'Governance', Risk: 'AI Risk' };
+export const AREA_LABEL: Record<AreaName, string> = { Work: 'Work', Build: 'Agent Builder', Data: 'Data Gateway', Govern: 'Governance' };
 
 export interface NavGroup {
   label: AreaName;
@@ -91,7 +92,7 @@ export const NAV: NavGroup[] = [
       // The team's customer issues, with their deadlines and timelines; workflow runs are under Workflows.
       { title: 'Cases', url: '/work/cases', icon: IconMail, needs: cell('cases', 'view') },
       // A person's own app sign-ins, for everyone who can chat: last in Work, below every other row.
-      { title: MY_APPS, url: '/work/apps', icon: IconPlugConnected, needs: cell('chat', 'run') },
+      { title: MY_CONNECTIONS, url: '/work/connections', icon: IconPlugConnected, needs: cell('chat', 'run') },
     ],
   },
   {
@@ -111,8 +112,8 @@ export const NAV: NavGroup[] = [
     items: [
       // Knowledge bases decide what an agent searches and how; each KB page has its own tabs, so the row is flat.
       { title: 'Knowledge bases', url: '/data/knowledge', icon: IconDatabase, needs: cell('knowledge', 'view'), also: ['/sources', '/data/wiki'] },
-      // Connectors, Team setup (the catalog); an app's auth configs are on its own page.
-      { title: CONNECTORS, url: '/data/connectors', icon: IconPlugConnected, needs: cell('connections', 'view'), also: ['/data/tools/connections'] },
+      // Connected apps, Team setup (the catalog); an app's auth configs are on its own page.
+      { title: CONNECTED_APPS, url: '/data/connectors', icon: IconPlugConnected, needs: cell('connections', 'view'), also: ['/data/tools/connections'] },
       // Every tool the team can use (owner, 12 November: tools sit with the data and apps they reach).
       { title: 'Tools', url: '/data/tools', icon: IconTool, needs: cell('tools', 'view') },
       { title: 'Secrets', url: '/data/secrets', icon: IconKey, needs: cell('secrets_egress', 'view') },
@@ -125,24 +126,24 @@ export const NAV: NavGroup[] = [
   {
     label: 'Govern',
     items: [
-      // The one Activity list; tool calls keep their own page until they are an Activity kind.
-      { foldedAtStart: true, title: 'Activity', tabTitle: 'Everything', url: '/govern/activity', needs: ACTIVITY, icon: IconListDetails, tabIcon: IconList, children: [{ title: 'Tool calls', url: '/govern/activity/tool-calls', needs: TOOL_CALL_LOG, icon: IconTool }, { title: 'Audit log', url: '/govern/activity/audit', needs: AUDIT_LOG, icon: IconFileSearch }, { title: 'Background', url: '/govern/activity/background', needs: BACKGROUND, icon: IconHeartbeat }] },
+      // The second line's view of risk across projects, and the team's own policies it answers from (flag
+      // risk_area). Risk has no cell of its own yet, so platform-service answers /v1/risk/* to who holds access.manage
+      // in the team, and both rows are offered to the same people.
+      { title: 'Portfolio', url: '/risk', icon: IconGauge, flag: 'risk_area', needs: cell('access', 'manage') },
+      { title: 'Policy library', url: '/risk/library', icon: IconBooks, flag: 'risk_area', needs: cell('access', 'manage') },
+      { title: 'AI inventory', url: '/govern/models', icon: IconCpu, flag: 'risk_area', needs: cell('access', 'manage') },
+      // Evals holds testing and governance evidence in one place; the model inventory is one view of it.
+      { foldedAtStart: true, title: 'Evals', tabTitle: 'Suites', url: '/govern/evals', icon: IconShieldCheck, tabIcon: IconChecklist, needs: cell('evals', 'view') },
       // Every review of every team, past and present; Human Tasks under Work is the queue waiting for the person.
       { title: 'Reviews', url: '/govern/reviews', icon: IconChecklist, needs: cell('reviews', 'view'), also: ['/work/tasks/policies'] },
+      // The one Activity list; tool calls keep their own page until they are an Activity kind.
+      { foldedAtStart: true, title: 'Activity', tabTitle: 'Everything', url: '/govern/activity', needs: ACTIVITY, icon: IconListDetails, tabIcon: IconList, children: [{ title: 'Tool calls', url: '/govern/activity/tool-calls', needs: TOOL_CALL_LOG, icon: IconTool }, { title: 'Audit log', url: '/govern/activity/audit', needs: AUDIT_LOG, icon: IconFileSearch }, { title: 'Background', url: '/govern/activity/background', needs: BACKGROUND, icon: IconHeartbeat }] },
       { foldedAtStart: true, title: 'Access', tabTitle: 'Members', url: '/govern/access', needs: cell('access', 'view'), icon: IconShieldLock, tabIcon: IconUsers, children: [{ title: 'Roles', url: '/govern/access/roles', icon: IconUserShield }, { title: 'Tool access', url: '/govern/access/tool-access', icon: IconKey }] },
       // Any member reads the policies; the row is for who sets up the workspace, as Settings is.
       { title: 'Policies', url: '/govern/policies', icon: IconGavel, needs: SETTINGS_VIEW, or: [cell('access', 'manage')] },
-      // Evals holds testing and governance evidence in one place; the model inventory is one view of it.
-      { foldedAtStart: true, title: 'Evals', tabTitle: 'Suites', url: '/govern/evals', icon: IconShieldCheck, tabIcon: IconChecklist, needs: cell('agents', 'decide'), children: [{ title: 'Model inventory', url: '/govern/models', icon: IconCpu }] },
       // A team admin who lacks settings: view still reaches the team's settings through access: manage.
       { title: 'Settings', url: '/settings', icon: IconSettings, needs: SETTINGS_VIEW, or: [cell('access', 'manage')], also: ['/account'] },
     ],
-  },
-  // The second line's view of risk across projects (flag risk_area). Any member of the team reads it: platform-service
-  // checks no cell for it yet, so the row names none.
-  {
-    label: 'Risk',
-    items: [{ title: 'Portfolio', url: '/risk', icon: IconGauge, flag: 'risk_area' }],
   },
 ];
 
@@ -157,9 +158,22 @@ function ownOffered(allows: Allows, item: NavItem): boolean {
   return allows(item.needs) === true || (item.or ?? []).some((n) => allows(n) === true);
 }
 
-/** A child page is offered on its own cell, or on its parent's when it names none (Runs is open to who may open Workflows). */
+/**
+ * A child page is offered on its own cell, or on its parent's when it names none (Runs is open to who may open Workflows).
+ * A flag adds to the parent's cell: the install turning a page on does not open it to someone the parent is closed to.
+ */
+function childOffered(allows: Allows, item: NavItem, child: NavChild): boolean {
+  if (child.needs && !('flag' in child.needs)) return allows(child.needs) === true;
+  return (!child.needs || allows(child.needs) === true) && ownOffered(allows, item);
+}
+
 export function childrenOffered(allows: Allows, item: NavItem): NavChild[] {
-  return (item.children ?? []).filter((c) => (c.needs ? allows(c.needs) === true : ownOffered(allows, item)));
+  return (item.children ?? []).filter((c) => childOffered(allows, item, c));
+}
+
+/** Whether one page of a section is offered: the sidebar, Find and the title menu all ask this. */
+export function pageOffered(allows: Allows, page: SectionPage): boolean {
+  return page.child ? childOffered(allows, page.item, page.child) : ownOffered(allows, page.item);
 }
 
 /** The rows of an area the person may open: every item that draws a row. */
@@ -189,7 +203,6 @@ export function sidebarSections(allows: Allows): SidebarSection[] {
     { label: AREA_LABEL.Build, items: links('Build') },
     { label: AREA_LABEL.Data, items: links('Data') },
     { label: AREA_LABEL.Govern, items: links('Govern') },
-    { label: AREA_LABEL.Risk, items: links('Risk') },
   ];
   return sections.filter((s) => s.items.length > 0);
 }
@@ -200,11 +213,11 @@ export function offeredAreas(allows: Allows): AreaName[] {
 }
 
 /**
- * The page an area opens when the person has not been in it: its first row, or New chat for the chat-only. My apps
- * leads the sidebar for everyone who can chat but is somewhere to go from Chat, not where a person starts.
+ * The page an area opens when the person has not been in it: its first row, or New chat for the chat-only. My
+ * connections leads the sidebar for everyone who can chat but is somewhere to go from Chat, not where a person starts.
  */
 export function firstPageOf(area: AreaName, allows: Allows): string {
-  const first = rowsOfArea(area, allows).find((i) => i.title !== MY_APPS);
+  const first = rowsOfArea(area, allows).find((i) => i.title !== MY_CONNECTIONS);
   if (!first) return '/chat';
   return ownOffered(allows, first) ? first.url : (childrenOffered(allows, first)[0]?.url ?? first.url);
 }
@@ -274,8 +287,10 @@ export function crumbsFor(pathname: string): Crumb[] {
 }
 
 /** The pages grouped under one sidebar item, for the title switcher: the item's name, then the parent page and its children. Null when the item has no children. */
-export function sectionFor(pathname: string): { label: string; pages: { href: string; label: string; icon?: Icon; needs?: NavNeed }[] } | null {
+export interface SectionPage { href: string; label: string; icon?: Icon; needs?: NavGate; item: NavItem; child?: NavChild }
+export function sectionFor(pathname: string): { label: string; pages: SectionPage[] } | null {
   const best = navMatch(pathname);
   if (!best?.item.children?.length) return null;
-  return { label: best.item.title, pages: [{ href: best.item.url, label: best.item.tabTitle ?? best.item.title, icon: best.item.tabIcon, needs: best.item.needs }, ...best.item.children.map((c) => ({ href: c.url, label: c.title, icon: c.icon, needs: c.needs }))] };
+  const item = best.item;
+  return { label: item.title, pages: [{ href: item.url, label: item.tabTitle ?? item.title, icon: item.tabIcon, needs: item.needs, item }, ...(item.children ?? []).map((c) => ({ href: c.url, label: c.title, icon: c.icon, needs: c.needs, item, child: c }))] };
 }

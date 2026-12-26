@@ -13,7 +13,7 @@ nobody knows they are waiting, and the chat home lists them first.
 
 <!-- site: steps -->
 1. **Sign in and open the chat home.** You'll find **New chat** in the **Work** section of the sidebar, below
-   **Overview**, with your recent chats under it. **Human Tasks**, **Cases** and **My apps** come next. If your role only
+   **Overview**, with your recent chats under it. **Human Tasks**, **Cases** and **My connections** come next. If your role only
    lets you chat, **Work** opens on the chat home. The home has four starting points under the message box: **What needs me today**,
    **Find a case**, **Start a workflow** (shown to people who may run workflows) and **What happened to a run**. When
    something is waiting for you, up to three hints from your own work take their place. They point to your
@@ -75,7 +75,7 @@ and the CLI call them tasks.
 ```python tab="Python"
 from ops_ai import OpsAI
 
-ops = OpsAI(profile="reviewer")  # a signed-in person; an API key cannot list or decide tasks
+ops = OpsAI.from_login("reviewer")  # a signed-in person; an API key cannot list or decide tasks
 for task in ops.tasks.list(view="open"):
     print(task["id"], task["status"], task.get("question"))
 ops.tasks.decide("wfrun_...", "approved", reason="Checked against the handbook.")
@@ -84,7 +84,7 @@ ops.tasks.decide("wfrun_...", "approved", reason="Checked against the handbook."
 ```ts tab="TypeScript"
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI({ profile: 'reviewer' });  // a signed-in person; an API key cannot list or decide tasks
+const ops = OpsAI.fromLogin('reviewer');  // a signed-in person; an API key cannot list or decide tasks
 for await (const task of ops.tasks.list({ view: 'open' })) console.log(task.id, task.status, task.question);
 await ops.tasks.decide('wfrun_...', 'approved', { reason: 'Checked against the handbook.' });
 ```
@@ -99,6 +99,7 @@ opsai tasks approve wfrun_... --reason "Checked against the handbook."
 
 - The assistant can decide only the tasks you may decide. A task that needs a second approver stays open until that
   second person approves it.
+- If a reply fails because the model was busy or an app could not be reached, press **Retry** on the failed reply. See [Chat and channels](../ops-assistant.md#retry-a-failed-reply).
 
 ## Next
 

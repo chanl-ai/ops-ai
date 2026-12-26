@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { ColumnDef } from '@tanstack/react-table';
-import { ArrowRight, Minus, Wrench } from 'lucide-react';
+import { AppWindow, ArrowRight, Minus, Wrench } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { DataTableRowActions } from '@/components/data-table-row-actions';
@@ -21,9 +21,10 @@ import { useToolDirectory } from '@/hooks/queries';
 import { useCan } from '@/hooks/me-queries';
 import { useRemoveTool } from '@/hooks/systems-queries';
 import { useListParams } from '@/hooks/use-list-params';
+import { appPageHref } from '@/lib/app-links';
 import type { ToolKind, ToolRow, ToolRowFilters, ToolStatus } from '@/lib/types/tool-directory';
 
-type Row = ToolRow & { onRowClick: (t: ToolRow) => void; href?: string; onRemove?: () => void };
+type Row = ToolRow & { onRowClick: (t: ToolRow) => void; href?: string; onOpenApp?: () => void; onRemove?: () => void };
 
 const columns: ColumnDef<Row>[] = [
   ...toolColumns<Row>({ app: true, kind: true, status: true }),
@@ -31,12 +32,13 @@ const columns: ColumnDef<Row>[] = [
     id: 'actions',
     meta: { className: 'sticky right-0 z-[1] w-10 bg-card shadow-[-8px_0_8px_-8px_rgb(0_0_0/0.12)]' },
     cell: ({ row }) =>
-      row.original.href || row.original.onRemove ? (
+      row.original.href || row.original.onOpenApp || row.original.onRemove ? (
         <StopRowClick>
           <DataTableRowActions
             row={row}
             actions={[
               ...(row.original.href ? [{ label: 'Open', icon: ArrowRight, onClick: (r: typeof row) => r.original.onRowClick(r.original) }] : []),
+              ...(row.original.onOpenApp ? [{ label: 'Open app', icon: AppWindow, onClick: (r: typeof row) => r.original.onOpenApp?.() }] : []),
               // An app's tool leaves the team as it is removed from the app's catalog, with the same word.
               ...(row.original.onRemove ? [{ label: 'Remove', icon: Minus, onClick: (r: typeof row) => r.original.onRemove?.() }] : []),
             ]}
@@ -79,7 +81,8 @@ function ToolsList({ kind }: { kind: ToolKind | null }) {
                 { onSuccess: () => (toast.success(`${t.title ?? t.name} is removed from the team`), void query.refetch()), onError: (e) => toast.error('Couldn’t remove it', { description: e.message }) },
               )
           : undefined;
-        return { ...t, href, onRowClick: () => href && router.push(href), onRemove };
+        const appId = t.app?.id;
+        return { ...t, href, onRowClick: () => href && router.push(href), onOpenApp: appId ? () => router.push(appPageHref(appId)) : undefined, onRemove };
       }),
     [tools, router, mayManage, remove, query],
   );
@@ -109,7 +112,8 @@ function ToolsList({ kind }: { kind: ToolKind | null }) {
           <DataTableWithViews
             columns={columns}
             data={rows}
-            getRowId={(r) => r.id}
+            // A tool's id is its name inside its app, so two apps can each have an open_case; the app makes the row unique.
+            getRowId={(r) => `${r.app?.id ?? ''}/${r.id}`}
             // Who uses each tool is the column the page exists for; it shows whatever else the width leaves out.
             initialColumnVisibility={{ usedBy: true }}
             searchColumn="name"

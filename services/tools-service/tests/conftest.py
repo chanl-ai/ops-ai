@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import httpx
@@ -48,7 +48,7 @@ from ops_tools.egress_routes import egress_router
 from ops_tools.mcp_links import mcp_links_router
 from ops_tools.mock_routes import mocks_router
 from ops_tools.modules.directory import Directory
-from ops_tools.modules.policy import WriteApprovals
+from ops_tools.modules.policy import OwnRequests, WriteApprovals
 from ops_tools.modules.routes import executions_router, modules_router
 from ops_tools.modules.seed import catalog_titles, load
 from ops_tools.modules.service import ModuleService
@@ -189,8 +189,8 @@ async def engine() -> AsyncIterator[AsyncEngine]:
 @pytest.fixture(scope="session", params=DATABASES)
 def database_url(request: pytest.FixtureRequest) -> Iterator[str]:
     """The test database on PostgreSQL, and a scratch SQL Server database holding the tools chain's golden DDL when
-    OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set (ops_store.testing). Only the store and isolation files ask for it,
-    through `both_engine`; the route tests stay on PostgreSQL."""
+    OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set (ops_store.testing). The store, isolation and module removal tests
+    ask for it, through `both_engine`; the other route tests stay on PostgreSQL."""
     if request.param == "postgresql":
         yield Settings().database_url
         return
@@ -257,6 +257,16 @@ class FakeReviews:
 class Api:
     client: httpx.AsyncClient
     tenant: str
+    engine: AsyncEngine | None = None  # set by the `api` fixture, for looking up a seeded module's team
+
+    async def team_of(self, module_id: str) -> str | None:
+        assert self.engine, "this Api was built without its engine"
+        return await team_of(self.engine, self.tenant, module_id)
+
+    async def run_headers(self, tool: str) -> dict[str, str]:
+        """The service token of a run of the team that owns `tool`'s module."""
+        assert self.engine, "this Api was built without its engine"
+        return await owner_headers(self.engine, self.tenant, tool)
 
     async def call(
         self, method: str, path: str, *, user: str | None = None, team: str | None = None, **kw: Any
@@ -334,14 +344,32 @@ async def no_api_keys(_key: str) -> dict[str, Any] | None:
     return None
 
 
-def service_headers(tenant: str, service: str = "agents", scopes: list[str] | None = None) -> dict[str, str]:
-    """A calling service's Ed25519 token for tools-service (dev key), naming the tenant it calls for; agents-service
+async def team_of(engine: AsyncEngine, tenant: str, module_id: str) -> str | None:
+    """The team that owns a seeded module: a list or name lookup names it, as a request with no team sees only
+    workspace-level modules."""
+    module = await ModuleStore(engine).get(tenant, module_id)
+    assert module
+    return module["team_id"]
+
+
+def service_headers(
+    tenant: str, service: str = "agents", scopes: list[str] | None = None, team: str | None = None
+) -> dict[str, str]:
+    """A calling service's Ed25519 token for tools-service (dev key), naming the tenant it calls for, and the team
+    when the request has one (a list or name lookup with none shows only workspace-level modules); agents-service
     claims `tools:view` for the grantable operations unless `scopes` says otherwise."""
     claimed = scopes if scopes is not None else (["tools:view"] if service == "agents" else [])
     token = mint_service_token(
-        dev_service_signer(), service=service, audience="tools", tenant_id=tenant, scopes=claimed
+        dev_service_signer(), service=service, audience="tools", tenant_id=tenant, scopes=claimed, team_id=team
     )
     return {"Authorization": f"Bearer {token}"}
+
+
+async def owner_headers(engine: AsyncEngine, tenant: str, tool: str) -> dict[str, str]:
+    """The calling service's token for a run of the team that owns `tool`'s module: a call or a decision with no team
+    reaches workspace-level modules only."""
+    found = await ModuleStore(engine).operation_named(tenant, tool, None)
+    return service_headers(tenant, team=found[0]["team_id"] if found else None)
 
 
 async def team_credential(
@@ -369,6 +397,15 @@ async def grant(engine: AsyncEngine, tenant: str, module_id: str, approval_id: s
     a = next(x for x in m["approvals"] if x["id"] == approval_id)
     a.update(status="approved", decided_by="Maya Okafor", decided_at=datetime.now(UTC))
     await store.put(m, expected_revision=m["revision"])
+
+
+class EveryoneDecides:
+    """platform-service's access check for the dev caller, who holds every cell (register E09) and so Approvals
+    decide: an asker deciding their own request is allowed. A test about refusal passes its own `own_requests`."""
+
+    async def post(self, path: str, json: Any = None, *, tenant: str, team: str | None = None) -> Any:
+        assert path == "/v1/access/check", path
+        return {"allowed": True, "refusedBy": None}
 
 
 def nothing_saved() -> WriteApprovals:
@@ -403,8 +440,8 @@ def build_app(
     install_clients: Any = None,
     plugins: PluginHost | None = None,
     users: Any = None,
-    requester_policy: Any = None,
     code: Any = None,
+    own_requests: Any = None,
 ) -> FastAPI:
     """The gateway app as __main__ builds it, on the tenant's registry. `opa` defaults to an address nothing answers,
     for tests that never reach a decision; `upstream` is what http operations call. `mcp` serves /mcp: its SDK manager
@@ -501,8 +538,8 @@ def build_app(
         flags=flags if flags is not None else Flags(frozenset({"mcp_gateway"}) if mcp else frozenset()),
         modules=service,
         code=code,
-        requester_policy=requester_policy,
         review_approvals=RECORDED_REVIEW,
+        own_requests=own_requests if own_requests is not None else OwnRequests(cast(Any, EveryoneDecides())),
     )
 
 
@@ -523,7 +560,7 @@ async def api(
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://tools", event_hooks=hooks
     ) as c:
-        yield Api(c, tenant)
+        yield Api(c, tenant, engine)
 
 
 @dataclass
@@ -553,7 +590,7 @@ async def bank(
                 transport=httpx.ASGITransport(app=app), base_url="http://tools", event_hooks=hooks
             ) as client,
         ):
-            yield Bank(Api(client, tenant), received, mcp_tools)
+            yield Bank(Api(client, tenant, engine), received, mcp_tools)
 
 
 @pytest.fixture
@@ -577,7 +614,9 @@ def gateway_call(bank: Bank, engine: AsyncEngine) -> Any:
         if m["status"] != "published":
             await store.put({**m, "status": "published"}, expected_revision=m["revision"])
         body = {"tool": tool, "input": args, "key": "s1", "runContext": {"act": "workflow:dispute_email"}}
-        return await bank.api.client.post("/v1/calls", json=body, headers=service_headers(bank.api.tenant))
+        return await bank.api.client.post(
+            "/v1/calls", json=body, headers=service_headers(bank.api.tenant, team=m["team_id"])
+        )
 
     return call
 

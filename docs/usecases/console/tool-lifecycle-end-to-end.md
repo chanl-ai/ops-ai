@@ -39,7 +39,7 @@ calls a real model provider.
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-055-ui.mjs` | failing: steps 5, 9 and 11 wait on work not built yet |
+| ui | none | removed 2026-12-04: uc-086 walks the same import, review, grant, chat read and held write, and adds secrets and versions |
 
 ## Non-vacuous check
 

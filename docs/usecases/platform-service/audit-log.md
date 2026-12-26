@@ -1,6 +1,6 @@
 # Audit
 
-Status: current. Id: `uc-025`. Service: `platform-service`. Layers: api, ui.
+Status: current. Id: `uc-025`. Service: `platform-service`. Layers: api, sdk, cli, ui.
 
 ## Preconditions
 
@@ -21,8 +21,17 @@ password `northfield-demo`), the public app and the internal one. No model is ca
 | 2 | The invitee accepts | A `member.accept` entry |
 | 3 | Priya changes the member's role | A `member.role` entry |
 | 4 | Priya removes the member | A `member.remove` entry |
-| 5 | Maya, made a viewer, reads `/v1/audit` | 403 |
-| 6 | Read platform-service's log of the run | Every line is one JSON object; the invite's lines carry its X-Request-Id, tenant `local` and team `team_ops` ([logging](../../packages/ops_service_kit/logging.md)) |
+| 5 | Priya exports the member entries as CSV (`GET /v1/audit/export?format=csv&targetKind=member`) | A `text/csv` attachment named `audit-log-<date>.csv` holding the invite, member entries only; an `audit.export` entry with the row count |
+| 6 | Maya, made a viewer, reads `/v1/audit` and its export | 403 for both |
+| 7 | Read platform-service's log of the run | Every line is one JSON object; the invite's lines carry its X-Request-Id, tenant `local` and team `team_ops` ([logging](../../packages/ops_service_kit/logging.md)) |
+
+## SDK and CLI layers
+
+| # | Step | Expected |
+|---|---|---|
+| 1 | `ops.raw.platform.audit_export(format="jsonl")` | The file's text, one entry per line |
+| 2 | `audit_export(format="csv", action="audit.export")` | Only `audit.export` entries, the first export's among them; both exports recorded with format and row count, newest first |
+| 3 | `opsai audit export --action audit.export --out audit.csv --as admin`, after one export | The CSV written to the file, columns `at`, `actorName`, `actorEmail` first |
 
 ## UI layer
 
@@ -30,14 +39,18 @@ password `northfield-demo`), the public app and the internal one. No model is ca
 |---|---|---|
 | 1 | Priya invites a viewer and the newcomer accepts (through the API); Priya opens the audit log | Rows "Invited <email> as viewer" by Priya Shah and "<email> accepted the invitation and joined" by the newcomer, from `GET /v1/audit`; Export is offered |
 | 2 | Priya opens Access changes | Its count equals the service's `viewCounts.access`; only member and key entries |
-| 3 | James, a builder, opens the audit log | "Only a team admin reads the audit log" with no Export button; the service answers 403 |
+| 3 | Priya presses Export | One `GET /v1/audit/export?format=csv&view=access`; the browser saves `audit-log-<date>.csv`, which holds the newcomer's entries |
+| 4 | James, a builder, opens the audit log | The entries are listed as for Priya and Export is offered; the service answers 200 (a builder holds `audit.view`) |
+| 5 | Maya, an approver, opens the audit log | "Only a team admin reads the audit log" with no Export button; the service answers 403 |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
 | api | `platform-service/scripts/test-uc-025-api.py` | passing |
-| ui | `platform-service/scripts/test-uc-025-ui.mjs` | passing |
+| sdk | `platform-service/scripts/test-uc-025-sdk.py` | passing |
+| cli | `platform-service/scripts/test-uc-025-cli.py` | passing |
+| ui | `platform-service/scripts/test-uc-025-ui.mjs` | failing at step 1: the console's session refresh is refused after the invite changes permissions, before Export is reached |
 
 ## Non-vacuous check
 

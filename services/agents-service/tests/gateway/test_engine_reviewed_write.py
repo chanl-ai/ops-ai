@@ -32,7 +32,7 @@ from ops_engine.store import RunStore
 from ops_engine.worker import Worker, WorkerHost
 from ops_identity import ActingForTokens, ServiceClient, dev_service_signer
 from ops_service_kit.settings import Settings
-from tests.conftest import FakeGraphModels, fixture_knowledge, scripted_model
+from tests.conftest import FakeGraphModels, emptied, fixture_knowledge, scripted_model, signed_in, with_sign_in
 
 from .conftest import REVIEW_KEY, SEED, Gateway
 
@@ -90,13 +90,9 @@ def definition(wid: str, *, reviewed: bool) -> dict[str, Any]:
 
 @pytest.fixture
 async def stack(engine: AsyncEngine, gateway: Gateway) -> AsyncIterator[tuple[httpx.AsyncClient, Worker]]:
-    # A workspace that switched requesterMayDecide off: the starter does not decide their own run.
-    settings = Settings(
-        database_url=str(engine.url),
-        seed_dir=SEED,
-        review_key=SecretStr(REVIEW_KEY),
-        dev_policies={"requesterMayDecide": False},
-    )
+    # `finish` stops after 50 rows and the oldest go first, so runs other tests left queued would use them up.
+    await emptied(engine)
+    settings = Settings(database_url=str(engine.url), seed_dir=SEED, review_key=SecretStr(REVIEW_KEY))
     app: FastAPI = create_app(
         settings,
         model=scripted_model(),
@@ -105,6 +101,7 @@ async def stack(engine: AsyncEngine, gateway: Gateway) -> AsyncIterator[tuple[ht
         graph_models=FakeGraphModels(),
         gateway=gateway.client,
         knowledge=fixture_knowledge(),
+        auth=with_sign_in(settings),
     )
     owner = f"test-{uuid4().hex[:6]}"
     # The run's calls and its approval asks go to the gateway on one client, as the worker builds it.
@@ -158,7 +155,7 @@ async def start(client: httpx.AsyncClient, d: dict[str, Any], text: str) -> str:
 
 
 async def finish(worker: Worker, client: httpx.AsyncClient, run_id: str) -> dict[str, Any]:
-    """Works the queue until this run stops; other tests' leftovers on the shared database are worked too."""
+    """Works the queue until it is empty; `stack` started it empty."""
     for _ in range(50):
         if not await worker.work_once():
             break
@@ -194,8 +191,10 @@ async def test_the_decision_mints_the_token_for_the_edited_call_and_the_write_ru
         f"/reviews/{run_id}/decision", json={"decision": "write", "inputs": {"amount": 5}}, headers=REVIEWER
     )
     assert bad.status_code == 400, "an input the option does not declare is refused"
-    own = await client.post(f"/reviews/{run_id}/decision", json={"decision": "write"}, headers=STARTER)
-    assert own.status_code == 403, "the starter cannot decide their own run"
+    # The starter signed in as a Reviewer, without Approvals decide, does not decide their own run.
+    mine = signed_in(STARTER["X-Dev-User"])
+    own = await client.post(f"/reviews/{run_id}/decision", json={"decision": "write"}, headers=mine)
+    assert (own.status_code, own.json()["error"]["code"]) == (403, "own_request"), own.text
     ok = await client.post(
         f"/reviews/{run_id}/decision", json={"decision": "write", "inputs": {"text": "Reviewed note"}}, headers=REVIEWER
     )

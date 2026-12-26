@@ -22,6 +22,8 @@ from ops_service_kit.model_calls import ENDINGS, IngestModel, ModelCallError
 from ops_service_kit.settings import Endpoint
 
 QUESTIONS_STEP = "kb:questions"
+# A document card's call, billed apart from likely questions so its spend shows on its own line.
+CARD_STEP = "kb:card"
 # models-service's refusals that mean a spend ceiling, which stop the step as a ceiling rather than an outage.
 CEILINGS = {
     "run_spend_cap": "this sync reached its source's ceiling",
@@ -32,9 +34,14 @@ CEILINGS = {
 class AiClient(Protocol):
     """ops_ingest's ModelClient that also counts what it spent."""
 
-    calls: int
-    input_tokens: int
-    output_tokens: int
+    @property
+    def calls(self) -> int: ...
+
+    @property
+    def input_tokens(self) -> int: ...
+
+    @property
+    def output_tokens(self) -> int: ...
 
     def complete(self, prompt: str, *, alias: str, max_tokens: int) -> str: ...
 
@@ -53,9 +60,9 @@ class ModelsIngest:
     input_tokens: int = 0
     output_tokens: int = 0
 
-    def complete(self, prompt: str, *, alias: str, max_tokens: int) -> str:
+    def complete(self, prompt: str, *, alias: str, max_tokens: int, step: str | None = None) -> str:
         try:
-            return self.inner.complete(prompt, alias=alias, max_tokens=max_tokens)
+            return self.inner.complete(prompt, alias=alias, max_tokens=max_tokens, step=step)
         except ModelCallError as e:
             if e.code in CEILINGS:
                 raise ModelBudgetSpent(CEILINGS[e.code]) from e
@@ -69,6 +76,34 @@ class ModelsIngest:
                 self.inner.input_tokens,
                 self.inner.output_tokens,
             )
+
+
+@dataclass
+class _OnStep:
+    """A run's client whose calls are billed under another step; they still count in the run and its ceiling."""
+
+    run: ModelsIngest
+    step: str
+
+    @property
+    def calls(self) -> int:
+        return self.run.calls
+
+    @property
+    def input_tokens(self) -> int:
+        return self.run.input_tokens
+
+    @property
+    def output_tokens(self) -> int:
+        return self.run.output_tokens
+
+    def complete(self, prompt: str, *, alias: str, max_tokens: int) -> str:
+        return self.run.complete(prompt, alias=alias, max_tokens=max_tokens, step=self.step)
+
+
+def on_step(client: AiClient, step: str) -> AiClient:
+    """The run's client with its calls billed under `step`; a client not on models-service (a test's) is unchanged."""
+    return _OnStep(client, step) if isinstance(client, ModelsIngest) else client
 
 
 def models_clients(models: Endpoint, key: str) -> AiClients:
@@ -85,6 +120,9 @@ def models_clients(models: Endpoint, key: str) -> AiClients:
 class AiRun:
     client: AiClient | None
     notes: set[str] = field(default_factory=set[str])
+    # Kept cards that lost a claim to a new split, so the run's log says how many (a count in notes would be one line
+    # per card).
+    cards_cut: int = 0
 
     def spend(self) -> dict[str, int]:
         c = self.client
@@ -119,3 +157,15 @@ def spent_on(counts: dict[str, int], log: list[str]) -> None:
         return
     counts.update(run.spend())
     log.extend(sorted(run.notes))
+    if run.cards_cut:
+        log.append(
+            "Kept cards that dropped a claim whose quote no piece holds whole, as one across table cells does under "
+            f"table rows: {run.cards_cut}."
+        )
+
+
+def card_lost_claims() -> None:
+    """The current run kept a card that lost a claim to the split; a run with no current one has no log to say it in."""
+    run = CURRENT.get()
+    if run is not None:
+        run.cards_cut += 1

@@ -8,6 +8,7 @@ import { Archive, ArchiveRestore, Bot, Brain, Link2, MessageSquareDashed, MoreHo
 import { toast } from 'sonner';
 
 import { ChatLayout } from '@/components/chat/chat-layout';
+import { MessagesSkeleton } from '@/components/chat/chat-loading';
 import type { OpenDocument } from '@/components/chat/citation-popover';
 import { ChatHome } from './chat-home';
 import { Composer, KbChips, type KbOption } from '@/components/chat/composer';
@@ -44,6 +45,7 @@ import {
   useUpdateThread,
 } from '@/hooks/chat-queries';
 import { useKnowledgeBaseNames } from '@/hooks/knowledge-queries';
+import { useCan } from '@/hooks/me-queries';
 import { useSticky } from '@/hooks/use-sticky';
 import { teamOfError } from '@/hooks/use-team';
 import { SOMEONE_ELSES } from '@/lib/api';
@@ -236,6 +238,8 @@ function ThreadView({
   const someoneElses = query.isError && (query.error as { code?: string }).code === SOMEONE_ELSES;
   const owner = !!t && !!me && t.owner === me;
   const readOnly = !t || !owner || t.archived;
+  // Picking knowledge searches the bases list, which a reader without knowledge.view in the team (a chat user) is refused.
+  const picksKnowledge = useCan('knowledge', 'view') === true;
   // What I remember is the person's own memories with this agent, so only the chat's owner is offered it.
   const [memoryOpen, setMemoryOpen] = React.useState(false);
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
@@ -324,7 +328,7 @@ function ThreadView({
                 <Bot className="size-3.5 shrink-0" /> <span className="truncate">{t.agentName} · v{t.agentVersion}</span>
               </Link>
               {agent && agent.version !== t.agentVersion && <span className="hidden shrink-0 text-[11px] text-muted-foreground sm:inline">(v{agent.version} is live; new chats use it)</span>}
-              <KbChips kbs={kbs} within={within} value={t.kbIds} onChange={(ids) => onPatch(t.id, { kbIds: ids }, 'Knowledge updated for the next answer')} disabled={readOnly} agentName={agent?.name} oneLine />
+              {picksKnowledge && <KbChips kbs={kbs} within={within} value={t.kbIds} onChange={(ids) => onPatch(t.id, { kbIds: ids }, 'Knowledge updated for the next answer')} disabled={readOnly} agentName={agent?.name} oneLine />}
             </div>
           )}
         </div>
@@ -368,12 +372,7 @@ function ThreadView({
       </header>
 
       {query.isPending && !live ? (
-        <div className="mx-auto w-full max-w-3xl flex-1 space-y-4 p-4">
-          <Skeleton className="ml-auto h-10 w-2/3 max-w-md" />
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-40 w-full" />
-          <Skeleton className="ml-auto h-10 w-1/2 max-w-sm" />
-        </div>
+        <MessagesSkeleton />
       ) : query.isError && (!t || teamOfError(query.error)) ? (
         <div className="p-6">
           <QueryError what="this chat" onRetry={() => query.refetch()} retrying={query.isFetching} error={query.error} />

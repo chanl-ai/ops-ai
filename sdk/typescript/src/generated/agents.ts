@@ -184,7 +184,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Decide */
+        /**
+         * Decide
+         * @description Decides one review. Approving a document read answers 400 `required_fields_empty` (`details.fields` names the
+         *     keys) while a required field has no value, for a read no model reply answered, or for any read when the team chose
+         *     `every` in confirmNeedsRequired.
+         */
         post: operations["tasks_decide"];
         delete?: never;
         options?: never;
@@ -448,8 +453,9 @@ export interface paths {
         post?: never;
         /**
          * Delete
-         * @description Deletes the agent. 409 `in_use` while a workflow of the team runs it, naming each in `details.usedBy`, so the
-         *     person changes or removes those first.
+         * @description Deletes the agent. 409 `in_use` while a workflow of the team runs it or an unretired chat embed answers from
+         *     it, naming each in `details.usedBy` (kind `workflow` or `embed`), so the person changes, removes or retires those
+         *     first.
          */
         delete: operations["agents_delete"];
         options?: never;
@@ -464,6 +470,28 @@ export interface paths {
          *     when): read the agent again and repeat the change.
          */
         patch: operations["agents_update"];
+        trace?: never;
+    };
+    "/v1/agents/{agent_id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Discard Draft
+         * @description Drops the draft and returns the agent as its live version. 409 `never_published` when no version is live (the
+         *     draft is the only copy), `no_draft` when there is nothing newer than the live version, and `review_open` while
+         *     a publish request for the draft is pending.
+         */
+        delete: operations["agents_discard_draft"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/agents/{agent_id}/eval-cases": {
@@ -1145,7 +1173,8 @@ export interface paths {
         /**
          * Batch Results
          * @description Every row as the page shows it, masked as the page masks it, one line each: row, input, status, outcome, run,
-         *     error and output. Input and output are JSON, so a value holding a comma or a quote reads back as it was.
+         *     error and output. Input and output are JSON, so a value holding a comma or a quote reads back as it was. A
+         *     check's batch names each file and splits the output's fields into columns (`check_csv`).
          */
         get: operations["batches_batch_results"];
         put?: never;
@@ -2693,6 +2722,9 @@ export interface paths {
          *     not run again. A failed write is sent again, on its earlier approval, only when its answer proves it did nothing
          *     (refused, never sent, or refused before acting); any other is reconciled by its key at the gateway first. Who may
          *     cancel the run may redrive it; a run neither Failed nor Stuck is refused (409 run_not_redrivable).
+         *     With `version: live` the run moves to the live version first: steps of nodes the live version changed (and every
+         *     node after one) run again, a write among them reconciled by its key; a workflow with no live version is refused
+         *     (409 not_live), and so is a run whose failed step the live version removed (409 step_not_in_version).
          *     No request transaction: the masking policy (platform-service) is asked after the write, with none open.
          */
         post: operations["runs_redrive_engine"];
@@ -3775,6 +3807,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/watch-uses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watch Uses
+         * @description Files' question before it lists or stops watching folders: a service holding `workflows:view` for the team
+         *     its token names. A person reads a workflow's trigger on the workflow itself.
+         */
+        get: operations["workflows_watch_uses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/widgets": {
         parameters: {
             query?: never;
@@ -4394,7 +4447,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List
+         * @description The workflow's batches, newest first unless `sortOrder` says otherwise, uploads and checks alike, each with its
+         *     rows counted where they stand. 404 for a workflow the team does not hold.
+         */
+        get: operations["batches_list"];
         put?: never;
         /**
          * Start Batch
@@ -4403,6 +4461,27 @@ export interface paths {
          *     read and the batch write, with none open.
          */
         post: operations["batches_start_batch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workflows/{workflow_id}/batches/waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Waiting Groups
+         * @description The workflow's groups still waiting for their Ready when, oldest first, at most 200. 404 for a workflow the
+         *     team does not hold.
+         */
+        get: operations["batches_waiting_groups"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4834,6 +4913,7 @@ export interface components {
             templateId?: string | null;
             /** Toolids */
             toolIds: string[];
+            tools?: components["schemas"]["ToolUseView"];
             /** Updatedat */
             updatedAt: string;
             /** Usedin */
@@ -5013,6 +5093,7 @@ export interface components {
             /** Templateid */
             templateId?: string | null;
             toolIds?: components["schemas"]["JsonValue"];
+            tools?: components["schemas"]["JsonValue"];
             widgetPins?: components["schemas"]["JsonValue"];
             widgets?: components["schemas"]["JsonValue"];
         };
@@ -5230,6 +5311,7 @@ export interface components {
             skills?: (string | components["schemas"]["SkillRef"])[] | null;
             /** Toolids */
             toolIds?: string[] | null;
+            tools?: components["schemas"]["ToolUse"] | null;
             /**
              * Whenunsure
              * @default handoff
@@ -5797,12 +5879,49 @@ export interface components {
              */
             mode: "live" | "test";
         };
+        /** BatchLine */
+        BatchLine: {
+            /** Checkedat */
+            checkedAt?: string | null;
+            /** Createdat */
+            createdAt: string;
+            /** Failed */
+            failed: number;
+            /** Finished */
+            finished: number;
+            /** Groupname */
+            groupName?: string | null;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Origin */
+            origin: string;
+            /**
+             * Part
+             * @default 1
+             */
+            part: number;
+            /** Pending */
+            pending: number;
+            /** Removed */
+            removed: number;
+            /** Running */
+            running: number;
+            stopped?: components["schemas"]["Stopped"] | null;
+            /** Total */
+            total: number;
+            /** Waiting */
+            waiting: number;
+        };
         /** BatchRow */
         BatchRow: {
             /** Attempt */
             attempt: number;
             /** Error */
             error?: string | null;
+            /** Failurecode */
+            failureCode?: string | null;
             /** Input */
             input: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -5810,6 +5929,8 @@ export interface components {
             /** Outcome */
             outcome?: string | null;
             output?: components["schemas"]["JsonValue"];
+            /** Reason */
+            reason?: string | null;
             /** Row */
             row: number;
             /** Runid */
@@ -5826,18 +5947,41 @@ export interface components {
         };
         /** BatchView */
         BatchView: {
+            /** Checkedat */
+            checkedAt?: string | null;
             /** Failed */
             failed: number;
             /** Filename */
             fileName: string;
             /** Finished */
             finished: number;
+            /** Groupname */
+            groupName?: string | null;
+            /** Groupparts */
+            groupParts?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
             /** Id */
             id: string;
+            /** Mayretry */
+            mayRetry: boolean;
             /** Mode */
             mode: string;
+            /** Notretryable */
+            notRetryable: number;
+            /** Origin */
+            origin: string;
+            /**
+             * Part
+             * @default 1
+             */
+            part: number;
             /** Pending */
             pending: number;
+            /** Removed */
+            removed: number;
+            /** Retryable */
+            retryable: number;
             /** Rows */
             rows: components["schemas"]["BatchRow"][];
             /** Running */
@@ -5845,6 +5989,10 @@ export interface components {
             stopped?: components["schemas"]["Stopped"] | null;
             /** Total */
             total: number;
+            /** Waiting */
+            waiting: number;
+            /** Watchid */
+            watchId?: string | null;
             /** Workflowid */
             workflowId: string;
         };
@@ -7189,6 +7337,11 @@ export interface components {
              * @default null
              */
             inForceOn: string | null;
+            /**
+             * Mayopendocument
+             * @default null
+             */
+            mayOpenDocument: boolean | null;
             /** N */
             n: number;
             /**
@@ -7683,12 +7836,15 @@ export interface components {
             }[] | null;
             /** Editable */
             editable: boolean;
+            /** Extractionid */
+            extractionId?: string | null;
             /** Fileid */
             fileId: string;
             /** Filename */
             fileName: string | null;
             /** Floor */
             floor: number | null;
+            reason?: components["schemas"]["ReadReason"] | null;
             /** Records */
             records: components["schemas"]["ReadRecord"][];
             /** Schema */
@@ -8463,6 +8619,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[ListResult[BatchLine]] */
+        Envelope_ListResult_BatchLine__: {
+            data: components["schemas"]["ListResult_BatchLine_"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[ListResult[CaseRow]] */
         Envelope_ListResult_CaseRow__: {
             data: components["schemas"]["ListResult_CaseRow_"];
@@ -9217,6 +9382,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[WaitingGroups] */
+        Envelope_WaitingGroups_: {
+            data: components["schemas"]["WaitingGroups"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[WidgetTemplateList] */
         Envelope_WidgetTemplateList_: {
             data: components["schemas"]["WidgetTemplateList"];
@@ -9297,6 +9471,18 @@ export interface components {
             /** Data */
             data: {
                 [key: string]: components["schemas"]["ToolUser"][];
+            };
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[dict[str, list[WatchUser]]] */
+        Envelope_dict_str__list_WatchUser___: {
+            /** Data */
+            data: {
+                [key: string]: components["schemas"]["WatchUser"][];
             };
             /**
              * Success
@@ -9834,7 +10020,8 @@ export interface components {
         /**
          * FieldRead
          * @description One field of one record as read: the normalised value, what the model said, the confidence from the engine's
-         *     checks, whether a person must check it, and where on the file it came from.
+         *     checks, whether a person must check it, and where on the file it came from. A group holds its `fields`, a list its
+         *     `rows`, each cell scored as a field is.
          */
         FieldRead: {
             /** Boxes */
@@ -9852,8 +10039,25 @@ export interface components {
              */
             conflict: boolean;
             extractedValue?: components["schemas"]["JsonValue"];
+            /** Fields */
+            fields?: {
+                [key: string]: components["schemas"]["FieldRead"];
+            } | null;
+            /** Located */
+            located?: string | null;
             /** Needsreview */
             needsReview: boolean;
+            /** Path */
+            path: string;
+            reads?: components["schemas"]["ReadSides"] | null;
+            /** Reason */
+            reason?: string | null;
+            /** Rows */
+            rows?: components["schemas"]["ReadRow"][] | null;
+            /** Source */
+            source?: string | null;
+            /** Status */
+            status?: string | null;
             value?: components["schemas"]["JsonValue"];
         };
         /** FieldReview */
@@ -10915,6 +11119,18 @@ export interface components {
         ListResult_Agent_: {
             /** Data */
             data: components["schemas"]["Agent"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            pagination: components["schemas"]["Pagination"];
+        };
+        /** ListResult[BatchLine] */
+        ListResult_BatchLine_: {
+            /** Data */
+            data: components["schemas"]["BatchLine"][];
             /** Facets */
             facets: {
                 [key: string]: {
@@ -12600,6 +12816,10 @@ export interface components {
         };
         /** ReadCitation */
         ReadCitation: {
+            /** Kind */
+            kind?: string | null;
+            /** Name */
+            name?: string | null;
             /** Page */
             page: number | null;
             /** Quote */
@@ -12610,6 +12830,8 @@ export interface components {
          * @description One field a document read asks for, as the workflow's Extract from file step declares it.
          */
         ReadField: {
+            /** Fields */
+            fields?: components["schemas"]["ReadField"][] | null;
             /** Key */
             key: string;
             /**
@@ -12624,6 +12846,21 @@ export interface components {
             /** Type */
             type: string;
         };
+        /**
+         * ReadReason
+         * @description Why no model reply answered a read, so a person types its required fields: documents-service's `reason`.
+         */
+        ReadReason: {
+            /** Cause */
+            cause?: string | null;
+            /** Code */
+            code: string;
+            details?: components["schemas"]["JsonValue"];
+            /** Message */
+            message: string;
+            /** Tries */
+            tries?: number | null;
+        };
         /** ReadRecord */
         ReadRecord: {
             /** Fields */
@@ -12634,6 +12871,31 @@ export interface components {
             values: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
+        };
+        /**
+         * ReadRow
+         * @description One row of a list field: the page and line it was read from, and its cells.
+         */
+        ReadRow: {
+            /** Cells */
+            cells: {
+                [key: string]: components["schemas"]["FieldRead"];
+            };
+            /** Page */
+            page?: number | null;
+            /** Quote */
+            quote?: string | null;
+        };
+        /**
+         * ReadSides
+         * @description What each reader read of a field the readers disagreed on or the judge settled, and what the judge chose.
+         */
+        ReadSides: {
+            /** Doubts */
+            doubts?: string[];
+            first?: components["schemas"]["JsonValue"];
+            judge?: components["schemas"]["JsonValue"];
+            second?: components["schemas"]["JsonValue"];
         };
         /** Received */
         Received: {
@@ -12681,6 +12943,19 @@ export interface components {
              * @default
              */
             toolLabel: string;
+        };
+        /**
+         * RedriveRequest
+         * @description `version: live` moves the run onto the workflow's live version before it runs again, so an item that failed
+         *     on a version since fixed runs on the fix; left out, the run stays on the version it pinned.
+         */
+        RedriveRequest: {
+            /**
+             * Version
+             * @default pinned
+             * @enum {string}
+             */
+            version: "pinned" | "live";
         };
         /**
          * Ref
@@ -12896,6 +13171,8 @@ export interface components {
         };
         /** Retried */
         Retried: {
+            /** Notretryable */
+            notRetryable: number;
             /** Retried */
             retried: number;
         };
@@ -15988,6 +16265,17 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** TestToolError */
+        TestToolError: {
+            /** Code */
+            code: string | null;
+            /** Message */
+            message: string;
+            /** Status */
+            status: number | null;
+            /** Tool */
+            tool: string;
+        };
         /** TestView */
         TestView: {
             /** Error */
@@ -16220,6 +16508,7 @@ export interface components {
             /** Question */
             question?: string | null;
             read?: components["schemas"]["DocumentRead"] | null;
+            reason?: components["schemas"]["ReadReason"] | null;
             /** Reasoning */
             reasoning: string[];
             reply?: components["schemas"]["ReplyPreview"] | null;
@@ -16566,6 +16855,34 @@ export interface components {
              * @enum {string}
              */
             type: "tool_start";
+        };
+        /**
+         * ToolUse
+         * @description How the agent uses its tools: `pinned` tools are offered on every turn and must be among `toolIds` (else
+         *     `pin_not_granted`); `discoveryCap` is its own per-turn cap on search_tools, present and load_skill, 0 to 20 (else
+         *     `discovery_cap_out_of_range`), unset for the install's; `knowledgeSearch` unset is on when it has bases.
+         */
+        ToolUse: {
+            /** Discoverycap */
+            discoveryCap?: number | null;
+            /** Knowledgesearch */
+            knowledgeSearch?: boolean | null;
+            /** Pinned */
+            pinned?: string[] | null;
+        };
+        /**
+         * ToolUseView
+         * @description How the agent uses its tools, as replied; saved as the spec's `tools`. Unset values are null.
+         */
+        ToolUseView: {
+            /** Discoverycap */
+            discoveryCap?: number | null;
+            /** Discoverycapdefault */
+            discoveryCapDefault?: number | null;
+            /** Knowledgesearch */
+            knowledgeSearch?: boolean | null;
+            /** Pinned */
+            pinned?: string[];
         };
         /** ToolUsedBy */
         ToolUsedBy: {
@@ -17003,6 +17320,23 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * WaitingGroupLine
+         * @description A group whose Ready when has not passed: its name, how many files it holds, and since when.
+         */
+        WaitingGroupLine: {
+            /** Held */
+            held: number;
+            /** Name */
+            name: string;
+            /** Since */
+            since: string;
+        };
+        /** WaitingGroups */
+        WaitingGroups: {
+            /** Data */
+            data: components["schemas"]["WaitingGroupLine"][];
+        };
         /** WaitingTask */
         WaitingTask: {
             assignee: components["schemas"]["Assignee"] | null;
@@ -17018,6 +17352,15 @@ export interface components {
             taskId: string;
             /** Title */
             title: string;
+        };
+        /** WatchUser */
+        WatchUser: {
+            /** Live */
+            live: boolean;
+            /** Name */
+            name: string;
+            /** Workflowid */
+            workflowId: string;
         };
         /** WhatsLeft */
         WhatsLeft: {
@@ -17454,6 +17797,8 @@ export interface components {
              * @enum {string}
              */
             status: "completed" | "stopped";
+            /** @description Why the last tool step gave no result; null when it succeeded or none ran. */
+            toolError?: components["schemas"]["TestToolError"] | null;
             /** Visited */
             visited: string[];
         };
@@ -20448,6 +20793,109 @@ export interface operations {
                 "application/json": components["schemas"]["AgentPatch"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Agent_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    agents_discard_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -33532,7 +33980,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RedriveRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -39753,6 +40205,109 @@ export interface operations {
             };
         };
     };
+    workflows_watch_uses: {
+        parameters: {
+            query: {
+                watchIds: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_dict_str__list_WatchUser___"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     widgets_list: {
         parameters: {
             query?: {
@@ -43427,6 +43982,116 @@ export interface operations {
             };
         };
     };
+    batches_list: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number | null;
+                search?: string | null;
+                sortBy?: string | null;
+                sortOrder?: "asc" | "desc";
+                ids?: string[] | null;
+            };
+            header?: never;
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ListResult_BatchLine__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     batches_start_batch: {
         parameters: {
             query?: never;
@@ -43449,6 +44114,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Union_DryRun__BatchStarted__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    batches_waiting_groups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_WaitingGroups_"];
                 };
             };
             /** @description Invalid request */

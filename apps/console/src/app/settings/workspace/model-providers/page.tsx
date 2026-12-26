@@ -31,7 +31,7 @@ import { useListParams } from '@/hooks/use-list-params';
 import { useProviderTypes, useSharedDefault } from '@/hooks/model-queries';
 import { useProviderConnections } from '@/hooks/provider-connection-queries';
 import { useCheckProviderKey, useProviderKeys, useRemoveProviderKey, useSaveProviderKey } from '@/hooks/provider-key-queries';
-import { keyWhere, modelSetupOnly } from '@/lib/model-forms';
+import { keyWhere, modelSetupOnly, setupAccess } from '@/lib/model-forms';
 import { plural, relativeTime } from '@/lib/format';
 import type { ProviderConnection } from '@/lib/types/models';
 import type { ProviderKey } from '@/lib/types/provider-keys';
@@ -217,7 +217,8 @@ const KEY_SORT = { name: 'name', createdAt: 'createdAt', rotatedAt: 'rotatedAt' 
  * and remove them; only the models service reads a value, and no team sees one, so a new team needs no setup.
  */
 export default function ModelProvidersPage() {
-  const admin = useCan('settings', 'manage') === true;
+  const access = setupAccess(useCan('settings', 'manage'));
+  const admin = access === 'allowed';
   const keyList = useListParams('name', undefined, undefined, KEY_SORT);
   const connectionList = useListParams('name', undefined, undefined, CONNECTION_SORT);
   const keys = useProviderKeys(keyList.params, admin);
@@ -260,12 +261,12 @@ export default function ModelProvidersPage() {
         )
       }
     >
-      {!admin ? (
+      {access === 'refused' ? (
         <Alert>
           <Info />
           <AlertDescription>{modelSetupOnly('model connections and provider keys')}</AlertDescription>
         </Alert>
-      ) : connections.isPending || keys.isPending ? (
+      ) : access === 'loading' || connections.isPending || keys.isPending ? (
         <PageSkeleton statCards={0} tableRows={2} />
       ) : keys.isError && !keys.data ? (
         <QueryError what="model provider keys" onRetry={() => keys.refetch()} retrying={keys.isFetching} error={keys.error} testId="provider-keys-error" />

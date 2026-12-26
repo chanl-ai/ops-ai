@@ -49,7 +49,7 @@ flowchart LR
 | Part | Detail |
 |---|---|
 | Provider types | One JSON entry per type in `services/models-service/registry/providers/` (`openai`, `anthropic`, `google`, `azure-openai`, `bedrock`, `openai-compatible`, `scripted`), plus any in the folder `OPS_MODELS_PROVIDER_REGISTRY_EXTRA` names, read at start-up (`ops_models.registry`). An entry names its adapter (`openai-compatible`, `azure-openai`, `bedrock`, `scripted`: `ops_models.providers.ADAPTERS`), its default base URL, its connection fields as a small JSON Schema (each field stored in a connection column, `x-column`, or a secret, `x-secret`) and how its models are listed. An entry naming an adapter no code registers, or using a schema keyword nothing reads, stops start-up. `GET /v1/models/provider-types` lists them for the add dialog. OpenAI, Anthropic and Gemini are called through their OpenAI-compatible chat APIs with a bearer key; Bedrock through its OpenAI-compatible chat API with each request signed (SigV4) by the connection's access key pair, saved as one provider key holding `accessKeyId` and `secretAccessKey` (**unverified** against a real account) |
-| Model catalog | `services/models-service/catalog/models.json`, written by `make -C services/models-service catalog-sync` (`scripts/sync_catalog.py`) from models.dev with LiteLLM filling prices and limits, and `catalog/knobs.json`. The snapshot holds each model's facts only (output limit, whether it takes a temperature, its reasoning options); the knob table holds which knobs each provider takes with their ranges and defaults, which knobs need a temperature, and which knob each models.dev reasoning option is. Each model's knobs are built from the two when read, so an edit to the table changes them without a sync. Neither is read from the network. `GET /v1/models/providers/{id}/catalog` lists a connection's catalogued models with context, output limit, prices and knobs; `GET /v1/models/aliases/{name}/knobs` answers a JSON Schema of only the knobs the alias's model takes (temperature, top p, top k, longest answer, thinking budget, thinking effort), each with its range and catalog default; a model the catalog does not hold gets temperature, top p and longest answer with no range |
+| Model catalog | `services/models-service/catalog/models.json`, written by `make -C services/models-service catalog-sync` (`scripts/sync_catalog.py`) from models.dev with LiteLLM filling prices and limits, and `catalog/knobs.json`. The snapshot holds each model's facts only (output limit, whether it takes a temperature, its reasoning options); the knob table holds which knobs each provider takes with their ranges and defaults, which knobs need a temperature, and which knob each models.dev reasoning option is. Each model's knobs are built from the two when read, so an edit to the table changes them without a sync. Neither is read from the network. `GET /v1/models/providers/{id}/catalog` lists a connection's catalogued models with context, output limit, prices and knobs; `GET /v1/models/aliases/{name}/knobs` answers a JSON Schema of only the knobs the alias's model takes (temperature, top p, top k, longest answer, thinking budget, thinking effort), each with its range and catalog default; a model the catalog does not hold gets temperature, top p and longest answer with no range. A model whose facts say it takes no temperature (OpenAI's gpt-5 family, o3) offers none, and a call that sets one is fitted without it |
 | Alias users | The alias list and an alias's versions carry `usedBy` for a person: how many agents name the alias, asked of agents-service once per page (`GET /v1/model-alias-uses` on `OPS_AGENTS_URL`, `ops_models.alias_users`). Null for a service caller, without that setting, or when agents-service does not answer |
 | Knobs on a call | One rule (`ops_models.catalog`): on every completion each knob is read by its name (as agents-service sends a saved setting) or by its request field, and sent under the field its provider reads, with what goes beside it and the value at which it is off, all from `catalog/knobs.json`. A knob the alias's model does not take is left out, a number is clamped to the model's range (a thinking budget under the model's minimum is raised to it), and a choice the model does not list is left out; a model not in the catalog gets every knob as sent. agents-service refuses a save whose settings break the alias's knobs (422 `model_setting_invalid`), and the gateway still fits each call, since an alias can move to another model |
 | Provider connections | An account's own: each row carries its tenant, held to it by the database (`ops_models_tenant`, models `20261128_0015`), and a name unique within the account. Another account's connection answers 404 on every route (list, catalog, rebind, an alias bound to it, a completion or embedding through one), as an unknown id does. Of any registry type, listed and added by an install's scripts (service token, as the tenant it names) or an account admin on Settings > Workspace > Models > Connections (settings.manage), which builds its form from `GET /v1/models/provider-types` and tests the saved key. A connection stores a credential's name (`keyRef`); the value is the account's model provider key of that name, which an account admin saves on Settings > Workspace > Models > Connections (`/v1/provider-keys`, sealed in `provider_keys`, never returned). A call through a connection whose key is not saved is refused 503 `provider_key_missing`. In dev, `OPS_MODEL_PROVIDER_KEYS` answers behind a saved key |
@@ -67,7 +67,7 @@ flowchart LR
 | Budgets | A conversation's, run's, step's, group's, eval run's or draft's caps on cost, calls and tokens (`model_budgets`), created with `PUT /v1/models/budgets/{id}` and read with `GET` or `POST /v1/models/budgets/query` by a service token holding `models:budgets`, held to the token's tenant. A call names one to four in `X-Budget-Id` with `X-Replay-Key` and `X-Tenant-Id` (embeddings name only the budget). Last in the gate, before the provider is called, the call reserves its estimate (prompt tokens at about four characters each, plus `max_tokens` or `OPS_MODELS_RESERVE_OUTPUT_TOKENS`) on each, in id order, with one conditional update per budget that names the room it needs, so two calls at once cannot both take the last of it (`ops_models.store.budgets`). A budget that cannot cover it answers 429 `budget_reached` with `{budgetId, limit, spent, cap}`, an id the tenant does not hold 404 `budget_not_found`, and the budgets reserved before it are given back. The settle moves each reservation to the actual cost in the transaction that charges the key; a provider failure or a stream cut short gives it back. Past a spent budget, `X-Call-Purpose: closing` is admitted once per replay key without tools and with `max_tokens` forced to `OPS_MODELS_CLOSING_MAX_TOKENS`, and `check` or `judge` up to `OPS_MODELS_CHECK_CALLS_PER_KEY` per replay key, then 429 `check_cap_reached`. With `OPS_MODELS_REQUIRE_BUDGET` on (off by default) an agent, workflow or purpose key without a budget is refused 422 `budget_required` |
 | Replay record | Under `X-Replay-Key`, the provider's final answer is kept in `model_replays` for `OPS_MODELS_REPLAY_HOURS`, keyed by the SHA-256 of the request body as sent (keys sorted, `stream`, `user`, `metadata`, `stream_options` and `OPS_MODELS_REPLAY_STRIP_FIELDS` left out), written with the settle. The same request again is answered from it right after the key is authenticated, marked `X-Replayed: true`, as a reply or as stream chunks an OpenAI client reads into the same message, with a call-log row of outcome `replayed` and cost 0. A changed request is a new call. `DELETE /v1/models/replays?prefix=` removes a finished run's records. The one table holding completion text: never listed or logged |
 | Replay and reservation upkeep | A replayed answer still passes the rate limit and the alias, kind, sensitivity and images checks; only the spend checks are skipped. The next reserve on a budget gives back its reservations past `expires_at`, and the tenant's next replay record deletes its rows past `expires_at` (`store/budgets.py`, `store/replays.py`) |
-| Call log | `model_call_log`, one row per authenticated completion, denials included: key, alias and version, provider model, tokens, cost, latency, outcome and reason, run, step and thread ids, and the caller's request hash. No prompt or completion text. `GET /v1/models/calls?keyId&alias&outcome&threadId` answers one page on the shared list contract (`data`, `pagination`, newest first, then by id) and `byKey`, each key's count and cost over every matching call |
+| Call log | `model_call_log`, one row per authenticated completion, denials included (plus one `retried` row per attempt LiteLLM retried, see below): key, alias and version, provider model, tokens, cost, latency, outcome and reason, run, step and thread ids, and the caller's request hash. No prompt or completion text. `GET /v1/models/calls?keyId&alias&outcome&threadId` answers one page on the shared list contract (`data`, `pagination`, newest first, then by id) and `byKey`, each key's count and cost over every matching call |
 
 Admin and admission routes take a service token. Provider types, connections, provider keys and reading aliases also take an account admin's token (`settings.manage`); a connection's `secrets` are saved as the provider key its `keyRef` names and never returned. Each account has its own aliases, so two accounts may hold the same name: another account's call through one, its knobs and its versions answer 404 `alias_not_found`, and binding a version to another account's connection answers 404 `provider_not_found`. A completion or embedding that names no account (`X-Tenant-Id`) is refused 400 `tenant_required`. Creating an alias, adding a version and choosing the chat model take the same `settings.manage` cell from the roles matrix, so an account admin changes them and a person without the cell is refused (403 `admin_only`). Builders read an alias's knobs through agents-service (`GET /v1/model-aliases/{name}/knobs`).
 
@@ -83,7 +83,8 @@ its tokens are counted, each by its own code: `reply_cut_off` (`finish_reason` `
 its own `provider_timeout`. `structured` takes `max_tokens`, sent as `max_completion_tokens`, and this service
 forwards it in the field each provider honours (`catalog/knobs.json`: `max_completion_tokens` for OpenAI and Azure,
 `max_tokens` for Anthropic, Gemini, Bedrock and an uncatalogued server); documents-service sends
-`OPS_EXTRACT_OUTPUT_TOKENS` (default 8,000). The chat route passes the provider's `length` and `content_filter` endings
+`OPS_EXTRACT_OUTPUT_TOKENS` (default 8,000), and `OPS_EXTRACT_RETRY_OUTPUT_TOKENS` (default 16,000, never less than one
+more than the first ask) on the ask it repeats after a reply ended early. The chat route passes the provider's `length` and `content_filter` endings
 and its `refusal` through. No other module names this service's model routes:
 `ops_service_kit.standards` fails on one (rule SC1, `make test PKG=packages/ops_service_kit T=tests/test_standards.py`).
 Agent turns, and the judge, guardrail and memory steps inside them, go through the agent kernel instead. The environment's one embedding model is `OPS_EMBEDDING_ALIAS` (default `bank-embed`) at
@@ -102,6 +103,19 @@ where the call goes. `services/models-service/scripts/fake_openai` is a stand-in
 /v1/chat/completions` streamed or not, `GET /v1/models`, no key): with tools offered it answers a tool call from rules
 in `<dir>/script.json` (`{"rules": [{"when": "<regex on the user's message>", "tool": "...", "arguments": {}}]}`),
 otherwise text naming the agent from the system prompt and the gist of the last message.
+
+A rule can end its reply early, the four ways a real model's reply ends holding no answer, with `"ends"`:
+
+| `ends` | The reply | Ending the kit reports |
+|---|---|---|
+| `cut_off` | The rule's tool call (or text) stopped at half its length, `finish_reason` `length` | `reply_cut_off` |
+| `empty` | No content and no tool call | `reply_empty` |
+| `declined` | `message.refusal` holds the rule's `text` (a default sentence when it has none), no content | `reply_declined` |
+| `filtered` | No content, `finish_reason` `content_filter` | `reply_filtered` |
+
+`"ends_times": n` ends only the first n matches of a question and answers as written after, so a second ask can
+succeed; without it every match ends early. An `ends` the fake does not know stops it at start. It applies to a reply
+that is not streamed: a stream carries no refusal field.
 
 | Step | Command or call |
 |---|---|
@@ -126,16 +140,73 @@ is `PROVIDER_FAILURES` and `answered()` in `src/ops_models/providers.py`, the on
 
 | The provider | Status | Code |
 |---|---|---|
-| Could not be reached (connection refused, DNS, TLS) | 502 | `provider_unreachable` |
-| Did not answer in time | 504 | `provider_timeout` |
+| Could not be reached (connection refused, DNS, TLS, or no connection within `OPS_MODELS_PROVIDER_CONNECT_S`, default 5 seconds) | 502 | `provider_unreachable` |
+| Did not answer in time, once connected | 504 | `provider_timeout` |
 | Refused the account's key (401 or 403) | 502 | `provider_auth_failed` |
 | Limited calls on the key (429) | 429, with the provider's `Retry-After` | `provider_rate_limited` |
-| Refused the request as sent (any other 4xx: a wrong model or deployment name, an unknown setting), or the connection's type is not served | 502 | `provider_bad_request` |
+| Does not have the model: a 404, or a 400 or 404 whose error code is `model_not_found` (OpenAI's word for a model it does not offer or the key cannot use; Azure answers an unknown deployment with a 404). The message says the provider has no such model or the key cannot use it, and sends an admin to the connection and its key. A caller does not retry it: the model is missing the next time too | 502 | `model_not_found` |
+| Refused the request as sent (any other 4xx: an unknown setting, a value out of range), or the connection's type is not served | 502 | `provider_bad_request` |
 | Failed on its side (5xx), or answered an empty stream | 502 | `provider_error` |
 
 Two refusals come before any provider call: 503 `provider_key_missing` when the account has not saved the key the
 connection names, and 404 `alias_not_found`. A caller's own problem is never answered 401 or 403 for a provider's
 refusal: those statuses mean the caller's model key or clearance.
+
+### Retries through LiteLLM
+
+An `openai-compatible` connection's whole chat, stream and embedding calls go through LiteLLM 1.108.0, embedded in models-service as a package (`LiteLLMProvider` in
+`providers.py`). Azure OpenAI, Bedrock and the scripted provider keep models-service's own client, and nothing
+of ours retries. A stream is retried only until its first chunk; a failure after it ends the stream as before, never
+sent again, since the caller already has part of the answer. Each call builds a LiteLLM router holding the one deployment the alias serves, discarded after the call, and sends it on an
+OpenAI client built on the app's own HTTP client with the account's key, so LiteLLM reads no key from the
+environment. A failure is sent again up to `OPS_MODELS_LITELLM_RETRIES` times (default 2). One attempt waits
+`OPS_MODELS_PROVIDER_CONNECT_S` seconds (default 5) for the provider to take the connection, and `OPS_MODELS_PROVIDER_WAIT_S`
+seconds (default 60) between the parts of its answer, so a stream that keeps sending runs past it. The connect wait is
+the same on the client Azure OpenAI and Bedrock use. Every models caller therefore reads a connect slower than 5 seconds
+as `provider_unreachable`, where it read `provider_timeout` after 60:
+
+| The provider | Retried |
+|---|---|
+| 429 | Yes, after its `Retry-After` when that is 60 seconds or less, else after LiteLLM's own backoff |
+| 502, 503, or a connection that failed before the request was sent | Yes |
+| 500, 504, a read timeout, a connection dropped after sending, an unreadable answer | No: the provider had the request and may be generating and billing it still, so a resend could be billed twice |
+| 400, 401, 403, 404 | No |
+
+Only attempts the provider reported it did not process are retried (`_resendable` in `providers.py`, which reads only
+that attempt's own failure, not one before it), so a `retried` row records cost 0. That cost is assumed from what the
+provider reported, not known: a gateway in front of a provider can answer 502 after the provider started work.
+
+A call has `OPS_MODELS_CALL_DEADLINE_S` seconds (default 240, refused at start unless below
+`OPS_MODELS_RESERVATION_SECONDS`) until its answer starts, retries and waits included. A `Retry-After` or backoff longer
+than the time left is not waited: the call ends with that attempt's code, a 429 with the provider's `Retry-After`.
+
+A caller that stops waiting sooner says so in the `X-Call-Deadline-S` header, the seconds it has left. The header only
+shortens a call: backoff does not wait past it and an attempt waits for its connection no longer than it, so a provider
+that never connects is answered `provider_unreachable` inside the caller's wait. A retry starts only when at least
+`OPS_MODELS_RETRY_FLOOR_S` seconds (default 1) of the caller's time remain after the backoff, and its connect is cut to
+what remains; with less, the call ends with the failed attempt's own code. A value above `OPS_MODELS_CALL_DEADLINE_S`,
+zero, negative, not finite or not a number is ignored and logged as `models.call_deadline_ignored`. An attempt the
+provider already has is never cut off by it (it may be billed, and its row and replay answer are still written), and a
+stream is bounded by it only until its first chunk. `ModelCalls` and `IngestModel` send it from the `deadline` a call
+names, less `OPS_MODELS_DEADLINE_MARGIN_S` (default 0.5) for the answer to travel back; a call with no deadline sends none.
+
+When the retries run out the caller gets the code in the table above, and a 429 carries the provider's last
+`Retry-After` (90 stays 90). Each attempt that failed and was retried writes a call-log row of outcome `retried`, its
+reason the attempt's code, at no cost and outside the key's rate limit, with `attempt_of` naming the call's own row.
+The call list and its `byKey` counts read only rows whose `attempt_of` is null, so a call is counted once.
+The `retried` rows are written in the transaction that writes the call's own row. An attempt still running when the
+deadline ends the call is not retried: the call's row is the 504 `provider_timeout` and every earlier failure is a
+`retried` row. A request whose `extra_body` is not a JSON object is refused 400 `validation_failed` before the
+provider is called.
+
+A stream through LiteLLM reaches the caller as LiteLLM rebuilds each chunk, which an OpenAI client reads into the same
+message. Compared with the provider's own chunks: the usage chunk carries `choices: [{index: 0, delta: {}}]` where the
+provider sent `[]`; a chunk holding both content and `finish_reason` is split, the `finish_reason` arriving in a chunk
+of its own with an empty delta; null `finish_reason` and `content`, `logprobs` and `system_fingerprint` are left out;
+`delta.reasoning` is named `delta.reasoning_content`; `usage` gains `completion_tokens_details` with LiteLLM's count of
+`reasoning_tokens`. Other top-level fields the provider adds still reach the caller. Strands and the openai client read
+these chunks unchanged; an outside worker that reads raw SSE should take usage from the last chunk that carries it and
+the end from the first `finish_reason`.
 Use case uc-060 drives this path, including the rebind to a closed port and back.
 
 ## Tests

@@ -569,6 +569,9 @@
             "title": "Toolids",
             "type": "array"
           },
+          "tools": {
+            "$ref": "#/components/schemas/ToolUseView"
+          },
           "updatedAt": {
             "title": "Updatedat",
             "type": "string"
@@ -1143,6 +1146,9 @@
             "title": "Templateid"
           },
           "toolIds": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "tools": {
             "$ref": "#/components/schemas/JsonValue"
           },
           "widgetPins": {
@@ -1994,6 +2000,16 @@
               }
             ],
             "title": "Toolids"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolUse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "whenUnsure": {
             "default": "handoff",
@@ -3641,6 +3657,107 @@
         "title": "BatchIn",
         "type": "object"
       },
+      "BatchLine": {
+        "additionalProperties": false,
+        "properties": {
+          "checkedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkedat"
+          },
+          "createdAt": {
+            "title": "Createdat",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "finished": {
+            "title": "Finished",
+            "type": "integer"
+          },
+          "groupName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groupname"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "part": {
+            "default": 1,
+            "title": "Part",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "running": {
+            "title": "Running",
+            "type": "integer"
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Stopped"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "origin",
+          "label",
+          "createdAt",
+          "total",
+          "finished",
+          "waiting",
+          "failed",
+          "removed",
+          "running",
+          "pending"
+        ],
+        "title": "BatchLine",
+        "type": "object"
+      },
       "BatchRow": {
         "additionalProperties": false,
         "properties": {
@@ -3658,6 +3775,17 @@
               }
             ],
             "title": "Error"
+          },
+          "failureCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failurecode"
           },
           "input": {
             "additionalProperties": {
@@ -3679,6 +3807,17 @@
           },
           "output": {
             "$ref": "#/components/schemas/JsonValue"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "row": {
             "title": "Row",
@@ -3731,6 +3870,17 @@
       "BatchView": {
         "additionalProperties": false,
         "properties": {
+          "checkedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkedat"
+          },
           "failed": {
             "title": "Failed",
             "type": "integer"
@@ -3743,16 +3893,66 @@
             "title": "Finished",
             "type": "integer"
           },
+          "groupName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groupname"
+          },
+          "groupParts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Groupparts"
+          },
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "mayRetry": {
+            "title": "Mayretry",
+            "type": "boolean"
           },
           "mode": {
             "title": "Mode",
             "type": "string"
           },
+          "notRetryable": {
+            "title": "Notretryable",
+            "type": "integer"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "part": {
+            "default": 1,
+            "title": "Part",
+            "type": "integer"
+          },
           "pending": {
             "title": "Pending",
+            "type": "integer"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "retryable": {
+            "title": "Retryable",
             "type": "integer"
           },
           "rows": {
@@ -3780,6 +3980,21 @@
             "title": "Total",
             "type": "integer"
           },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          },
+          "watchId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Watchid"
+          },
           "workflowId": {
             "title": "Workflowid",
             "type": "string"
@@ -3788,13 +4003,19 @@
         "required": [
           "id",
           "workflowId",
+          "origin",
           "fileName",
           "mode",
           "total",
           "finished",
           "failed",
           "running",
+          "waiting",
           "pending",
+          "removed",
+          "retryable",
+          "notRetryable",
+          "mayRetry",
           "rows"
         ],
         "title": "BatchView",
@@ -8222,6 +8443,18 @@
             "default": null,
             "title": "Inforceon"
           },
+          "mayOpenDocument": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mayopendocument"
+          },
           "n": {
             "title": "N",
             "type": "integer"
@@ -8330,7 +8563,8 @@
           "stale",
           "connectionRevoked",
           "inForceOn",
-          "supersededToday"
+          "supersededToday",
+          "mayOpenDocument"
         ],
         "title": "Citation",
         "type": "object"
@@ -9788,6 +10022,17 @@
             "title": "Editable",
             "type": "boolean"
           },
+          "extractionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extractionid"
+          },
           "fileId": {
             "title": "Fileid",
             "type": "string"
@@ -9813,6 +10058,16 @@
               }
             ],
             "title": "Floor"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "records": {
             "items": {
@@ -11614,6 +11869,25 @@
         "title": "Envelope[ListResult[Agent]]",
         "type": "object"
       },
+      "Envelope_ListResult_BatchLine__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ListResult_BatchLine_"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[ListResult[BatchLine]]",
+        "type": "object"
+      },
       "Envelope_ListResult_CaseRow__": {
         "additionalProperties": false,
         "properties": {
@@ -13250,6 +13524,25 @@
         "title": "Envelope[ValidationRun]",
         "type": "object"
       },
+      "Envelope_WaitingGroups_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WaitingGroups"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[WaitingGroups]",
+        "type": "object"
+      },
       "Envelope_WidgetTemplateList_": {
         "additionalProperties": false,
         "properties": {
@@ -13430,6 +13723,32 @@
           "data"
         ],
         "title": "Envelope[dict[str, list[ToolUser]]]",
+        "type": "object"
+      },
+      "Envelope_dict_str__list_WatchUser___": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/WatchUser"
+              },
+              "type": "array"
+            },
+            "title": "Data",
+            "type": "object"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[dict[str, list[WatchUser]]]",
         "type": "object"
       },
       "Envelope_list_AgentRun__": {
@@ -14981,7 +15300,7 @@
       },
       "FieldRead": {
         "additionalProperties": false,
-        "description": "One field of one record as read: the normalised value, what the model said, the confidence from the engine's\nchecks, whether a person must check it, and where on the file it came from.",
+        "description": "One field of one record as read: the normalised value, what the model said, the confidence from the engine's\nchecks, whether a person must check it, and where on the file it came from. A group holds its `fields`, a list its\n`rows`, each cell scored as a field is.",
         "properties": {
           "boxes": {
             "items": {
@@ -15033,9 +15352,95 @@
           "extractedValue": {
             "$ref": "#/components/schemas/JsonValue"
           },
+          "fields": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/FieldRead"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
+          "located": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Located"
+          },
           "needsReview": {
             "title": "Needsreview",
             "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "reads": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadSides"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReadRow"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
           },
           "value": {
             "$ref": "#/components/schemas/JsonValue"
@@ -15044,7 +15449,8 @@
         "required": [
           "confidence",
           "needsReview",
-          "citation"
+          "citation",
+          "path"
         ],
         "title": "FieldRead",
         "type": "object"
@@ -17976,6 +18382,38 @@
           "facets"
         ],
         "title": "ListResult[Agent]",
+        "type": "object"
+      },
+      "ListResult_BatchLine_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/BatchLine"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "facets": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "Facets",
+            "type": "object"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination",
+          "facets"
+        ],
+        "title": "ListResult[BatchLine]",
         "type": "object"
       },
       "ListResult_CaseRow_": {
@@ -23002,6 +23440,28 @@
       "ReadCitation": {
         "additionalProperties": false,
         "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "page": {
             "anyOf": [
               {
@@ -23036,6 +23496,20 @@
         "additionalProperties": false,
         "description": "One field a document read asks for, as the workflow's Extract from file step declares it.",
         "properties": {
+          "fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ReadField"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
           "key": {
             "title": "Key",
             "type": "string"
@@ -23067,6 +23541,51 @@
         "title": "ReadField",
         "type": "object"
       },
+      "ReadReason": {
+        "additionalProperties": false,
+        "description": "Why no model reply answered a read, so a person types its required fields: documents-service's `reason`.",
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "details": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "tries": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tries"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ReadReason",
+        "type": "object"
+      },
       "ReadRecord": {
         "additionalProperties": false,
         "properties": {
@@ -23090,6 +23609,70 @@
           "fields"
         ],
         "title": "ReadRecord",
+        "type": "object"
+      },
+      "ReadRow": {
+        "additionalProperties": false,
+        "description": "One row of a list field: the page and line it was read from, and its cells.",
+        "properties": {
+          "cells": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FieldRead"
+            },
+            "title": "Cells",
+            "type": "object"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          }
+        },
+        "required": [
+          "cells"
+        ],
+        "title": "ReadRow",
+        "type": "object"
+      },
+      "ReadSides": {
+        "additionalProperties": false,
+        "description": "What each reader read of a field the readers disagreed on or the judge settled, and what the judge chose.",
+        "properties": {
+          "doubts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Doubts",
+            "type": "array"
+          },
+          "first": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "judge": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "second": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "title": "ReadSides",
         "type": "object"
       },
       "Received": {
@@ -23209,6 +23792,23 @@
           "href"
         ],
         "title": "RecordWidget",
+        "type": "object"
+      },
+      "RedriveRequest": {
+        "additionalProperties": false,
+        "description": "`version: live` moves the run onto the workflow's live version before it runs again, so an item that failed\non a version since fixed runs on the fix; left out, the run stays on the version it pinned.",
+        "properties": {
+          "version": {
+            "default": "pinned",
+            "enum": [
+              "pinned",
+              "live"
+            ],
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "title": "RedriveRequest",
         "type": "object"
       },
       "Ref": {
@@ -23749,13 +24349,18 @@
       "Retried": {
         "additionalProperties": false,
         "properties": {
+          "notRetryable": {
+            "title": "Notretryable",
+            "type": "integer"
+          },
           "retried": {
             "title": "Retried",
             "type": "integer"
           }
         },
         "required": [
-          "retried"
+          "retried",
+          "notRetryable"
         ],
         "title": "Retried",
         "type": "object"
@@ -33018,6 +33623,49 @@
         "title": "TestStepView",
         "type": "object"
       },
+      "TestToolError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "status",
+          "code",
+          "message"
+        ],
+        "title": "TestToolError",
+        "type": "object"
+      },
       "TestView": {
         "additionalProperties": false,
         "properties": {
@@ -33799,6 +34447,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/DocumentRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadReason"
               },
               {
                 "type": "null"
@@ -34885,6 +35543,100 @@
           "call"
         ],
         "title": "ToolStartEvent",
+        "type": "object"
+      },
+      "ToolUse": {
+        "additionalProperties": false,
+        "description": "How the agent uses its tools: `pinned` tools are offered on every turn and must be among `toolIds` (else\n`pin_not_granted`); `discoveryCap` is its own per-turn cap on search_tools, present and load_skill, 0 to 20 (else\n`discovery_cap_out_of_range`), unset for the install's; `knowledgeSearch` unset is on when it has bases.",
+        "properties": {
+          "discoveryCap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discoverycap"
+          },
+          "knowledgeSearch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledgesearch"
+          },
+          "pinned": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[a-z0-9_]+([.:][a-z0-9_]+)*$",
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned"
+          }
+        },
+        "title": "ToolUse",
+        "type": "object"
+      },
+      "ToolUseView": {
+        "additionalProperties": false,
+        "description": "How the agent uses its tools, as replied; saved as the spec's `tools`. Unset values are null.",
+        "properties": {
+          "discoveryCap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discoverycap"
+          },
+          "discoveryCapDefault": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discoverycapdefault"
+          },
+          "knowledgeSearch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledgesearch"
+          },
+          "pinned": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pinned",
+            "type": "array"
+          }
+        },
+        "title": "ToolUseView",
         "type": "object"
       },
       "ToolUsedBy": {
@@ -36147,6 +36899,48 @@
         "title": "Version",
         "type": "object"
       },
+      "WaitingGroupLine": {
+        "additionalProperties": false,
+        "description": "A group whose Ready when has not passed: its name, how many files it holds, and since when.",
+        "properties": {
+          "held": {
+            "title": "Held",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "since": {
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "held",
+          "since"
+        ],
+        "title": "WaitingGroupLine",
+        "type": "object"
+      },
+      "WaitingGroups": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingGroupLine"
+            },
+            "title": "Data",
+            "type": "array"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "WaitingGroups",
+        "type": "object"
+      },
       "WaitingTask": {
         "additionalProperties": false,
         "properties": {
@@ -36209,6 +37003,30 @@
           "href"
         ],
         "title": "WaitingTask",
+        "type": "object"
+      },
+      "WatchUser": {
+        "additionalProperties": false,
+        "properties": {
+          "live": {
+            "title": "Live",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "workflowId": {
+            "title": "Workflowid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflowId",
+          "name",
+          "live"
+        ],
+        "title": "WatchUser",
         "type": "object"
       },
       "WhatsLeft": {
@@ -37468,6 +38286,17 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "toolError": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TestToolError"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the last tool step gave no result; null when it succeeded or none ran."
           },
           "visited": {
             "items": {
@@ -40038,6 +40867,7 @@
     },
     "/reviews/{thread_id}/decision": {
       "post": {
+        "description": "Decides one review. Approving a document read answers 400 `required_fields_empty` (`details.fields` names the\nkeys) while a required field has no value, for a read no model reply answered, or for any read when the team chose\n`every` in confirmNeedsRequired.",
         "operationId": "tasks_decide",
         "parameters": [
           {
@@ -43208,7 +44038,7 @@
     },
     "/v1/agents/{agent_id}": {
       "delete": {
-        "description": "Deletes the agent. 409 `in_use` while a workflow of the team runs it, naming each in `details.usedBy`, so the\nperson changes or removes those first.",
+        "description": "Deletes the agent. 409 `in_use` while a workflow of the team runs it or an unretired chat embed answers from\nit, naming each in `details.usedBy` (kind `workflow` or `embed`), so the person changes, removes or retires those\nfirst.",
         "operationId": "agents_delete",
         "parameters": [
           {
@@ -43762,6 +44592,194 @@
           }
         },
         "summary": "Update",
+        "tags": [
+          "agents"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/agents/{agent_id}/draft": {
+      "delete": {
+        "description": "Drops the draft and returns the agent as its live version. 409 `never_published` when no version is live (the\ndraft is the only copy), `no_draft` when there is nothing newer than the live version, and `review_open` while\na publish request for the draft is pending.",
+        "operationId": "agents_discard_draft",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Agent_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Degraded: no model, or the graph runtime did not start"
+          }
+        },
+        "summary": "Discard Draft",
         "tags": [
           "agents"
         ],
@@ -51265,7 +52283,7 @@
     },
     "/v1/batches/{batch_id}/results.csv": {
       "get": {
-        "description": "Every row as the page shows it, masked as the page masks it, one line each: row, input, status, outcome, run,\nerror and output. Input and output are JSON, so a value holding a comma or a quote reads back as it was.",
+        "description": "Every row as the page shows it, masked as the page masks it, one line each: row, input, status, outcome, run,\nerror and output. Input and output are JSON, so a value holding a comma or a quote reads back as it was. A\ncheck's batch names each file and splits the output's fields into columns (`check_csv`).",
         "operationId": "batches_batch_results",
         "parameters": [
           {
@@ -68974,7 +69992,7 @@
     },
     "/v1/runs/{run_id}/redrive": {
       "post": {
-        "description": "Queues a Failed or Stuck run again from its failed step, on the version the run pinned: steps it recorded are\nnot run again. A failed write is sent again, on its earlier approval, only when its answer proves it did nothing\n(refused, never sent, or refused before acting); any other is reconciled by its key at the gateway first. Who may\ncancel the run may redrive it; a run neither Failed nor Stuck is refused (409 run_not_redrivable).\nNo request transaction: the masking policy (platform-service) is asked after the write, with none open.",
+        "description": "Queues a Failed or Stuck run again from its failed step, on the version the run pinned: steps it recorded are\nnot run again. A failed write is sent again, on its earlier approval, only when its answer proves it did nothing\n(refused, never sent, or refused before acting); any other is reconciled by its key at the gateway first. Who may\ncancel the run may redrive it; a run neither Failed nor Stuck is refused (409 run_not_redrivable).\nWith `version: live` the run moves to the live version first: steps of nodes the live version changed (and every\nnode after one) run again, a write among them reconciled by its key; a workflow with no live version is refused\n(409 not_live), and so is a run whose failed step the live version removed (409 step_not_in_version).\nNo request transaction: the masking policy (platform-service) is asked after the write, with none open.",
         "operationId": "runs_redrive_engine",
         "parameters": [
           {
@@ -69051,6 +70069,18 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedriveRequest",
+                "default": {
+                  "version": "pinned"
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -81037,6 +82067,199 @@
         "x-ops-public": "sdk"
       }
     },
+    "/v1/watch-uses": {
+      "get": {
+        "description": "Files' question before it lists or stops watching folders: a service holding `workflows:view` for the team\nits token names. A person reads a workflow's trigger on the workflow itself.",
+        "operationId": "workflows_watch_uses",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "watchIds",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "title": "Watchids",
+              "type": "array"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_dict_str__list_WatchUser___"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Degraded: no model, or the graph runtime did not start"
+          }
+        },
+        "summary": "Watch Uses",
+        "tags": [
+          "workflows"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
     "/v1/widgets": {
       "get": {
         "description": "One page of the seeded library, then the caller's teams' widgets, newest version each, by name, on the shared\nlist contract: `search` matches the name and `ids` names widgets exactly. The seeded library is a fixed handful\nheld in memory (seed/widgets.json), so its matches are cut to the page here; the registry's page and count are\nqueried, not sliced.",
@@ -88123,6 +89346,286 @@
       }
     },
     "/v1/workflows/{workflow_id}/batches": {
+      "get": {
+        "description": "The workflow's batches, newest first unless `sortOrder` says otherwise, uploads and checks alike, each with its\nrows counted where they stand. 404 for a workflow the team does not hold.",
+        "operationId": "batches_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workflow_id",
+            "required": true,
+            "schema": {
+              "title": "Workflow Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pagesize"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sortBy",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sortby"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sortOrder",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Sortorder",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 1000,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ids"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ListResult_BatchLine__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Degraded: no model, or the graph runtime did not start"
+          }
+        },
+        "summary": "List",
+        "tags": [
+          "batches"
+        ],
+        "x-ops-public": "sdk"
+      },
       "post": {
         "description": "Reads the file's rows and either shows how they map (dryRun) or writes the batch, whose rows the workflow\nworker starts a few at a time (202). No request transaction: the file is read from Files between the workflow\nread and the batch write, with none open.",
         "operationId": "batches_start_batch",
@@ -88314,6 +89817,194 @@
           }
         },
         "summary": "Start Batch",
+        "tags": [
+          "batches"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/workflows/{workflow_id}/batches/waiting": {
+      "get": {
+        "description": "The workflow's groups still waiting for their Ready when, oldest first, at most 200. 404 for a workflow the\nteam does not hold.",
+        "operationId": "batches_waiting_groups",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workflow_id",
+            "required": true,
+            "schema": {
+              "title": "Workflow Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_WaitingGroups_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Degraded: no model, or the graph runtime did not start"
+          }
+        },
+        "summary": "Waiting Groups",
         "tags": [
           "batches"
         ],

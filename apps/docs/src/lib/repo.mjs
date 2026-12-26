@@ -30,11 +30,14 @@ export const SITE_EXCLUDE = ['docs/media/', 'docs/plan/'];
 // builds from main, so a URL resolves there once the commit that added its image is released.
 export const IMAGE_HOSTS = ['opsai.chanl.ai'];
 export const IMAGE_EXT = /\.(png|jpe?g|gif|svg|webp)$/i;
+// Videos are named and published the same way; a lone one in markdown plays as a captioned player.
+export const VIDEO_EXT = /\.(mp4|webm)$/i;
+export const isSiteMedia = (p) => IMAGE_EXT.test(p) || VIDEO_EXT.test(p);
 
-/** https://<image host>/docs/<p> -> docs/<p>, or undefined for any other URL. */
+/** https://<image host>/docs/<p> -> docs/<p>, or undefined for any other URL. Covers images and videos. */
 export function siteImagePath(url) {
   const m = url.match(/^https:\/\/([^/]+)\/docs\/([^?#]+)$/);
-  if (!m || !IMAGE_HOSTS.includes(m[1]) || !IMAGE_EXT.test(m[2])) return undefined;
+  if (!m || !IMAGE_HOSTS.includes(m[1]) || !isSiteMedia(m[2])) return undefined;
   return `docs/${decodeURI(m[2])}`;
 }
 

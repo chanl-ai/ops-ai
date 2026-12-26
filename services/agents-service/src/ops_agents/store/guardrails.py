@@ -312,7 +312,9 @@ class GuardrailRegistry(VersionedRegistry[GuardrailRow, GuardrailVersion]):
             # fails on the version key.
             n = (await self.row(guardrail_id, c, lock=True)).version
             newest = await self.newest(c, guardrail_id, n)
-            if newest.published_at is None and not await publish_requested(c, "guardrail", guardrail_id, n):
+            if newest.published_at is None and not await publish_requested(
+                c, "guardrail", guardrail_id, n, newest.saved_at
+            ):
                 await c.execute(
                     v.update()
                     .where(v.c.guardrail_id == guardrail_id, v.c.version == n)

@@ -48,7 +48,7 @@ ASSERT_CALLS = re.compile(r"\b(assert\w*|expect|check|raises|fail|pytest\.raises
 MOCK_ONLY = re.compile(r"\.(assert_called|assert_any_call|assert_not_called|assert_awaited|call_count|called)\b")
 SLEEP = re.compile(r"\b(time\.sleep|asyncio\.sleep|waitForTimeout|setTimeout|sleep)\(\s*\d")
 TS_TEST_CASE = re.compile(r"^\s*(?:test|it)\(\s*(['\"`])(.+?)\1", re.M)
-UC_ID = re.compile(r"\buc-\d{3}\b")
+UC_ID = re.compile(r"\buc-\d{3,}\b")
 
 
 @dataclass
@@ -281,7 +281,7 @@ def uncovered_failure_modes(root: Path, modes: list[str], test_files: list[str])
     out = []
     for mode in modes:
         ids = UC_ID.findall(mode)
-        names = re.findall(r"\btest_\w+|test-uc-\d{3}-\w+", mode)
+        names = re.findall(r"\btest_\w+|test-uc-\d{3,}-\w+", mode)
         keys = [k.lower() for k in ids + names]
         if keys:
             covered = any(k in corpus for k in keys)

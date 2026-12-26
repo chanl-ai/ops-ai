@@ -31,6 +31,7 @@ from ops_service_kit.errors import Forbidden, Unauthorized, ValidationFailed
 from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import a_list, an_object
+from ops_service_kit.request_timing import note_key
 
 from .acting_for import ActingForPerson, person_of
 from .acting_for import refused as acting_for_refused
@@ -53,6 +54,15 @@ KEY_SCOPES: dict[KeyScope, str] = {
 assert tuple(KEY_SCOPES) == get_args(KeyScope), "every key scope needs its label, in order"
 KEY_PREFIX = "ok_"
 log = get_logger(__name__)
+
+
+def is_api_key(authorization: str | None, x_api_key: str | None) -> bool:
+    """Whether a request carries an API key, in either header: a route that only a person may call (AI Risk) refuses
+    it with a code that says so, before reading any credential."""
+    if x_api_key:
+        return True
+    scheme, _, token = (authorization or "").partition(" ")
+    return scheme.lower() == "bearer" and token.strip().startswith(KEY_PREFIX)
 
 
 def _refused() -> Unauthorized:
@@ -246,6 +256,7 @@ class Identity:
             )
             if self.key_cache_s > 0:
                 self._key_cache[digest] = (now + self.key_cache_s, p)
+        note_key(p.key_id)
         if team is not None and team != p.team_id:
             raise Forbidden("This API key is bound to another team.", code="team_forbidden")
         return p

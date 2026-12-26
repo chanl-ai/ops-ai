@@ -1,0 +1,25 @@
+{
+  "name": "Harbor",
+  "colors": {
+    "dark": "#0B1F3A",
+    "panel": "#16335A",
+    "accent": "#F2A93B",
+    "brand": "#14457A",
+    "page": "#F7F4EE",
+    "card": "#FFFFFF",
+    "border": "#DDD6C8",
+    "text": "#14233A",
+    "muted": "#56606E",
+    "accent_deep": "#3B82C4"
+  },
+  "fonts": {
+    "text": "Lato",
+    "mono": "Fira Mono",
+    "text_fallback": "Arial",
+    "mono_fallback": "Courier New"
+  },
+  "radius": 8,
+  "logo": "assets/logo-harbor.png",
+  "logo_on_dark": "assets/logo-harbor-light.png",
+  "footer": { "text": "Harborline Credit Union  ·  Commercial lending  ·  Working draft", "page_number": true }
+}

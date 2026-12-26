@@ -15,6 +15,8 @@ from ops_access.platform_events import POLICY_CHANGED
 from ..store.modules import Module, Operation, ServiceEvent
 
 ACCESS_REQUESTED = "tool_access.requested"
+# An open request taken back: agents-service closes the task that waits for its decision.
+ACCESS_REVOKED = "tool_access.revoked"
 # The platform tool the access request's system workflow applies its decision with, run in this gateway (tools.py).
 APPLY_ACCESS = "apply_tool_access"
 # Each system-only tool and the one system workflow that may call it: a team's own workflow, even one whose review a
@@ -44,14 +46,15 @@ class AccessRequest(TypedDict):
 
 
 def access_event(m: AccessModule, a: AccessRequest) -> ServiceEvent:
-    """A workflow's request for the module's operations, for the team that decides it, started by the person asking."""
+    """A workflow's request for the module's operations, for the team that decides it. The asker may be in no such team,
+    so the event names no actor: its run would ask for a token for them there. The payload says who asked."""
     expires = a.get("expires_at")
     return {
         "tenant_id": m["tenant_id"],
         "team_id": a["decider_team"],
         "name": ACCESS_REQUESTED,
         "key": a["id"],
-        "actor": a.get("requested_by_email"),
+        "actor": None,
         "payload": {
             "moduleId": m["id"],
             "moduleName": m["display_name"],
@@ -64,9 +67,21 @@ def access_event(m: AccessModule, a: AccessRequest) -> ServiceEvent:
             "justification": a["justification"],
             "deciderTeam": a["decider_team"],
             "requestedBy": a["requested_by"],
-            # The review step refuses this person as its decider (notDecidedBy), as the apply step does.
+            # The review step reads it as who requested (requestedBy) and refuses them as decider, like the apply step.
             "requestedByEmail": a.get("requested_by_email"),
         },
+    }
+
+
+def access_revoked_event(m: AccessModule, a: AccessRequest) -> ServiceEvent:
+    """The request's task is for no one any more. Keyed like the request, for the team it waits in."""
+    return {
+        "tenant_id": m["tenant_id"],
+        "team_id": a["decider_team"],
+        "name": ACCESS_REVOKED,
+        "key": a["id"],
+        "actor": None,
+        "payload": {"moduleId": m["id"], "approvalId": a["id"]},
     }
 
 

@@ -36,6 +36,28 @@ def _renders(chain: str, prev: str | None, rev: str) -> bool:
         os.chdir(cwd)
 
 
+def _renders_down(chain: str, prev: str | None, rev: str) -> bool:
+    service = ROOT / "services" / f"{chain}-service"
+    cfg = Config(str(service / "alembic.ini"))
+    cfg.set_main_option("script_location", str(service / "migrations"))
+    cfg.stdout = io.StringIO()
+    cwd = os.getcwd()
+    os.chdir(service)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            command.downgrade(cfg, f"{rev}:{prev or 'base'}", sql=True)
+        return True
+    except Exception:  # any failure to render is the finding
+        return False
+    finally:
+        os.chdir(cwd)
+
+
+# Older revisions have empty or online-only downgrades (upgrade-sql marks those "no downgrade; restore a backup"), so
+# the downgrade check starts at the first revision written after the rule that a downgrade renders too.
+DOWNGRADE_FLOOR = "20261204"
+
+
 @pytest.fixture(autouse=True)
 def _offline_url(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPS_DATABASE_URL", OFFLINE_URL)
@@ -51,3 +73,15 @@ def test_every_revision_but_the_named_ones_renders_offline(chain: str) -> None:
         if not _renders(chain, r.down_revision if isinstance(r.down_revision, str) else None, r.revision)
     }
     assert failing == ONLINE_ONLY.get(chain, set())
+
+
+@pytest.mark.parametrize("chain", chains())
+def test_every_downgrade_from_the_floor_on_renders_offline(chain: str) -> None:
+    script = ScriptDirectory(str(ROOT / "services" / f"{chain}-service" / "migrations"))
+    failing = {
+        r.revision
+        for r in script.walk_revisions()
+        if r.revision >= DOWNGRADE_FLOOR
+        and not _renders_down(chain, r.down_revision if isinstance(r.down_revision, str) else None, r.revision)
+    }
+    assert failing == set()

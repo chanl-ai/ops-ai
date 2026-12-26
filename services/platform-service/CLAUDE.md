@@ -60,7 +60,7 @@ real sign-in path. Reference: [make/CLAUDE.md](../../make/CLAUDE.md).
 | Rule | Detail |
 |---|---|
 | One issuer | No other service mints a platform, refresh, step-up or acting-for token; they verify |
-| Short tokens | Platform tokens live 15 minutes, service tokens 60 seconds, step-up tokens 5 minutes; refresh tokens rotate and a reused one ends the session |
+| Short tokens | Platform tokens live 15 minutes, service tokens 60 seconds, step-up tokens 5 minutes; refresh tokens rotate; the previous console one still renews until `OPS_PLATFORM_REFRESH_GRACE_SECONDS` after its rotation, and the previous one reused past that ends the session; a secret that matches nothing fails only its own request |
 | Secrets at rest | API key secrets are shown once and stored as SHA-256; sign-in secrets are sealed |
 | Internal port | `:8711` stays on localhost or the private network; a new internal route goes on the internal app and depends on `CurrentService` |
 | Audit | Every change to identity, roles, keys and sign-in settings writes an audit row; tests assert it |
@@ -68,12 +68,18 @@ real sign-in path. Reference: [make/CLAUDE.md](../../make/CLAUDE.md).
 
 ## Known traps
 
-- A migration that adds a tenant-scoped table => create its row policy after the table and drop it before the table on downgrade; the policy names the table, so neither order works the other way round, and `make db-ddl-golden` (reviewed) records it
+- A migration that adds a tenant-scoped table, updates policed tables or gets a long revision id => create its row policy after the table and drop it before the table on downgrade; the policy names the table, so neither order works the other way round, and `make db-ddl-golden` (reviewed) records it; a migration that updates `tenants` or other policed tables after policies are forced sees no rows, so read the cells back in the migration test; keep a revision id within 32 characters (`YYYYMMDD_HHMM_<short name>`), because `alembic_version_platform.version_num` is `varchar(32)` and the version update fails after the DDL ran
+- A create that makes something in another service, then its row, and deletes that thing when the row fails => read the row at the id again before the delete; an overlapping create of the same id may have saved it and owns the thing
+- A route gate moved from a dependency into the route body => path validation now answers first (400 where 404 was); keep the flag check as a dependency after sign-in
 - A new team policy flag => add its entry to `tests/fixtures/reply-pins.json`, or this service's verify fails
-- A migration that updates `tenants` or other policed tables after policies are forced => it sees no rows; read the cells back in the migration test
-- A new `GET` route such as a lookup list => add its `budgets.toml` row and share the request transaction in its session check
-- A route that decides the members list's admins => do it in one read; per-member reads break the statement budget
+- A new `GET` route such as a lookup list, or a route that decides the members list's admins => add its `budgets.toml` row, share the request transaction in its session check, and read in one query; per-member reads break the statement budget
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/platform-service -q <tests>` before the push
+- A test that flips `OPS_FLAGS` or `OPS_RISK_SOURCE` after the `signin` rig is built => the app read its settings at build, so set them in a fixture listed before `signin`
+- A Risk route that passes `calls()` into its use case => a sample install has no `OPS_KB_URL` to build the client from and answers 500; pass `calls` itself and build the client after the sample check
+- A refresh path that revokes a session when a secret fails to match, or a grace renewal that leaves the spent token as the previous one => a colleague who has seen a session id signs its owner out, or a thief's retry leaves the owner's token matching nothing; `IdentityStore.rotate` revokes only on the session's own previous hash after the window, makes the hash a grace renewal replaces the previous one, and returns `Rotation.REFUSED` otherwise, counted and audited by `Auth.renewal_refused`
+- A test that moves time for a session => advance the `platform.clock` fixture (`SteppedClock`), never sleep; only `auth.py` reads that clock, so a token minted after an advance verifies in `auth.py` and may be refused where a route verifies it on its own
+- A test run in a second worktree through another tree's `.venv` => the editable install imports that tree's sources, so a pass proves nothing here; put this tree's `packages/*/src` and `services/*/src` first on `PYTHONPATH` and print `ops_platform.__file__` before trusting a result
+- A test that expects an unhandled error from a route to raise => the kit's middleware answers 500 instead; assert the status and what was cleaned up
 
 ## Reference docs
 

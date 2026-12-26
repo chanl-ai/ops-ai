@@ -80,7 +80,9 @@ await withUiStack(
         const text = await mainText(page);
         note(`9 ${who} brief bands`, heads.every((h) => brief_.includes(h)) && !/Success/.test(brief_), brief_.slice(0, 200));
         note(`10 ${who} no identity box`, !/Identity/.test(text), text.slice(0, 120));
-        note(`14 ${who} footer holds the uses link and View prompt`, (await page.getByTestId('agent-brief-footer').getByTestId('agent-uses-link').count()) === 1 && (await page.getByTestId('agent-brief-footer').getByTestId('agent-view-prompt').count()) === 1, '');
+        // The uses link and View prompt share the brief card's one row: the link's own box, and its parent.
+        const row = page.getByTestId('agent-brief-footer').locator('xpath=..');
+        note(`14 ${who} the brief's top row holds the uses link and View prompt`, (await row.getByTestId('agent-uses-link').count()) === 1 && (await row.getByTestId('agent-view-prompt').count()) === 1, '');
         await page.getByTestId('agent-view-prompt').click();
         const dialog = page.getByRole('dialog');
         await dialog.waitFor({ timeout: 10_000 }).catch(() => undefined);
@@ -100,6 +102,21 @@ await withUiStack(
           for (const id of ids) present.push(await page.getByTestId(id).first().waitFor({ timeout: 15_000 }).then(() => 1, () => 0));
         }
         note(`17 ${who} tools, knowledge and skills are on their own tabs`, present.every((n) => n > 0), present);
+        // The knowledge tab adds through the shared search-and-add dialog: one search, a chosen row, a preview, Add.
+        if (who === 'builder') {
+          await page.getByTestId('agent-knowledge-tab-trigger').first().click().catch(() => undefined);
+          await page.getByTestId('agent-knowledge-picker').first().click({ timeout: 15_000 }).catch(() => undefined);
+          const dialog = page.getByTestId('knowledge-picker');
+          const opened = await dialog.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+          const parts = opened ? [await dialog.getByTestId('knowledge-picker-search').count(), await dialog.getByTestId('knowledge-picker-add').isDisabled()] : [];
+          note('17 builder adds knowledge in the search-and-add dialog, Add off until a row is chosen', opened && parts[0] === 1 && parts[1] === true, parts);
+          await page.keyboard.press('Escape');
+        }
+        // Each brief heading is the skill page's text editor, one per band, and a viewer reads them without a caret.
+        await go(page, `/build/agents/${draft.id}`, 'agent-brief');
+        const editors = page.getByTestId('agent-brief').getByTestId('rich-text');
+        const bands = await editors.evaluateAll((els) => els.map((e) => e.getAttribute('contenteditable')));
+        note(`9 ${who} the brief bands are the shared text editor`, bands.length >= 5 && bands.every((v) => (who === 'builder' ? v === 'true' : v === 'false')), bands);
         note(`19 ${who} no sideways scroll`, !(await sideways(page)), tag);
         // The tabs are addresses: each opens at its own URL.
         const reached = [];
@@ -139,10 +156,10 @@ await withUiStack(
         note('15 the save state says Unsaved, then Saved after Cmd+S, in the four words', STATES.includes(unsaved) && /Unsaved|Saving/.test(unsaved) && saved === 'Saved', { unsaved, saved });
       }
 
-      // A skill opens on its instructions, with an Insert menu and one Uses list.
-      await go(james, `/build/skills/${skill.id}`, 'sop-editor-content');
+      // A skill opens on its instructions, with the button bar and one Uses list.
+      await go(james, `/build/skills/${skill.id}`, 'rich-text');
       const instructionsTab = james.getByRole('tab', { name: /^Instructions/ });
-      note('18 a skill opens on its instructions with an Insert menu and a Uses list', (await instructionsTab.getAttribute('aria-selected').catch(() => null)) === 'true' && (await james.getByRole('button', { name: /^Insert/ }).count()) > 0 && (await james.getByRole('button', { name: /^Used by/ }).count()) > 0, '');
+      note('18 a skill opens on its instructions with the button bar and a Uses list', (await instructionsTab.getAttribute('aria-selected').catch(() => null)) === 'true' && (await james.getByTestId(width === 1440 ? 'rte-view-markdown' : 'rte-menu').isVisible()) && (await james.getByTestId('skill-used-by-link').or(james.getByTestId('skill-used-by-none')).count()) > 0, '');
 
       // A version waiting for review: its requester can take it back, which leaves review, then send it again; a viewer only sees it.
       const waiting = waits[width];
@@ -178,9 +195,9 @@ await withUiStack(
     // One check per step of the doc, so each step shows as run: it passes when nothing under its number failed.
     const TITLES = {
       9: 'the brief reads as five bands', 10: 'there is no identity box', 11: 'each tab has its own address and Compare is its own page',
-      12: 'the channels are one list of seven places', 13: 'View prompt is read only with Never last', 14: 'the footer holds the uses link and View prompt',
+      12: 'the channels are one list of seven places', 13: 'View prompt is read only with Never last', 14: 'the brief card\'s top row holds the uses link and View prompt',
       15: 'the save state reads Unsaved then Saved after Cmd+S', 16: 'the header keeps one order and no label over two words', 17: 'tools, knowledge and skills are sections',
-      18: 'a skill opens on its instructions with an Insert menu and a Used by list', 19: 'no page scrolls sideways and none logs an error', 20: 'Withdraw takes a waiting version out of review and offers Send again',
+      18: 'a skill opens on its instructions with the button bar and a Used by list', 19: 'no page scrolls sideways and none logs an error', 20: 'Withdraw takes a waiting version out of review and offers Send again',
       21: 'a viewer sees a waiting version and no Withdraw', 22: 'a viewer reads the page and a member is refused it',
     };
     for (const [id, title] of Object.entries(TITLES)) {

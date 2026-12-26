@@ -40,7 +40,7 @@ export interface AppStateShown {
   member: AppAction;
 }
 
-/** The reason GET /v1/me/connections gives on an app whose sign-in an admin ended from Apps › People. */
+/** The reason GET /v1/me/connections gives on an app whose sign-in an admin ended from Connected apps › People. */
 export const ENDED_BY_AN_ADMIN = 'Ended by an admin';
 
 export const APP_STATES: Record<AppStateId, AppStateShown> = {

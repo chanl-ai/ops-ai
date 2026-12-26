@@ -1,3 +1,4 @@
+import type { ToolUseDraft, ToolUseView } from '@/lib/tool-use';
 import type { EmailWorkflowConfig } from './cases';
 import type { WidgetPin, WidgetSettings } from './widgets';
 
@@ -45,6 +46,8 @@ export interface Agent {
   /** Granted tool ids the catalogue no longer offers (unpublished, hidden or deleted); saving the agent drops them. */
   staleToolIds: string[];
   collections: string[];
+  /** The agent searches every knowledge base of its team, whatever `collections` lists; always present on a read. */
+  allTeamKnowledgeBases: boolean;
   /** The owning team: the creator's team from their token. The console names it from the person's teams list. */
   teamId: string | null;
   /**
@@ -88,6 +91,8 @@ export interface Agent {
   patterns?: AgentPatterns;
   /** What the agent holds, counted by the service. */
   uses?: AgentUses;
+  /** How the agent uses its tools; absent on a version saved before these settings, and in the mock's seeded agents. */
+  tools?: ToolUseView;
 }
 
 export type PromptMode = 'brief' | 'full';
@@ -256,6 +261,8 @@ export type AgentPatch = Partial<AgentInput> & {
   brief?: AgentBrief;
   promptMode?: PromptMode;
   patterns?: AgentPatterns;
+  /** The agent's pinned tools, search cap and knowledge switch; written whole to the spec's `tools`. */
+  toolUse?: ToolUseDraft;
   note?: string;
 };
 
@@ -397,6 +404,8 @@ export interface WorkflowTestRun {
   visited: string[];
   output?: string | null;
   endStatus?: string | null;
+  /** Why the last tool step gave no result. */
+  toolError?: { tool: string; status: number | null; code: string | null; message: string } | null;
 }
 
 export interface WorkflowDetail extends Workflow {
@@ -619,6 +628,23 @@ export interface ReadField {
   required: boolean;
   /** The document type marks it key: a person confirms it on its own before Approve; the rest are accepted together. */
   keyField?: boolean;
+  /** A group's fields or a list's columns, in the type's order. */
+  fields?: ReadField[];
+}
+
+/** What each reader read of a field the readers disagreed on or the judge settled; absent where they agreed. */
+export interface FieldReads {
+  first?: unknown;
+  second?: unknown;
+  judge?: unknown;
+  doubts?: string[];
+}
+
+/** One row of a list field: the page and line it was read from, and one scored cell per column. */
+export interface ReadRowCells {
+  page?: number | null;
+  quote?: string | null;
+  cells: Record<string, FieldRead>;
 }
 
 export interface FieldRead {
@@ -627,7 +653,8 @@ export interface FieldRead {
   /** From the engine's checks on the quote, page and value, never the model's own; null when not scored. */
   confidence: number | null;
   needsReview: boolean;
-  citation: { page: number | null; quote: string | null } | null;
+  /** Where the value came from: a quote on a page, or (`kind` form_field) the fillable-form field it was typed into, named by `name`. */
+  citation: { page: number | null; quote: string | null; kind?: string | null; name?: string | null } | null;
   /** The type rule the model's answer broke; `value` is then null and `extractedValue` holds what it said. */
   rejected?: string | null;
   /** A person corrected it; `value` is theirs and `extractedValue` what was read. */
@@ -637,11 +664,37 @@ export interface FieldRead {
   /** Each source's value for the field and whether they disagree, when the read was combined with others. */
   bySource?: Record<string, unknown>;
   conflict?: boolean;
+  /** Where the field sits in the record (`bill_to.name`, `lines[2].amount`); absent on a read stored before it. */
+  path?: string;
+  /** How documents-service marked it: found, not_on_page, judged, disagreed, one_reader, rejected, corrected, confirmed. Open text, so a new status still reaches the screen. */
+  status?: string | null;
+  /** Why a person must check it, in the words documents-service gave. */
+  reason?: string | null;
+  /** Where the value came from when it was not read directly (`judge`), and how it was located on the page (`box`, `page`, `text`). */
+  source?: string | null;
+  located?: string | null;
+  reads?: FieldReads | null;
+  /** A group's fields. */
+  fields?: Record<string, FieldRead> | null;
+  /** A list's rows. */
+  rows?: ReadRowCells[] | null;
+}
+
+/** Why no model reply answered a read, so a person types its required fields (documents-service's `reason`, code `incomplete_reply`). */
+export interface ReadReason {
+  code: string;
+  message: string;
+  /** The code that ended the last ask: reply_cut_off, reply_empty, reply_declined, reply_filtered. */
+  cause?: string | null;
+  /** How many asks the read made before it went to a person. */
+  tries?: number | null;
 }
 
 export interface DocumentRead {
   fileId: string;
   fileName: string | null;
+  /** The extraction the read came from; null for a read stored without it. */
+  extractionId?: string | null;
   /** The confidence a field must reach; fields under it are marked for a check. */
   floor: number | null;
   schema: ReadField[];
@@ -652,6 +705,8 @@ export interface DocumentRead {
   editable: boolean;
   /** The values a decided review was approved with when the reviewer corrected the read; null when none was sent. */
   corrected: Record<string, unknown>[] | null;
+  /** Set when no model reply answered the read: every value is empty and Approve waits for the required fields. */
+  reason?: ReadReason | null;
 }
 
 export interface ReplyPreview {

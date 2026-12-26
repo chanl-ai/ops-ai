@@ -4,7 +4,8 @@ is checked on the upstream's side. Needs OPA from the compose stack (`make db-up
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -22,7 +23,7 @@ from ops_tools.modules.seed import blank, load, open_connection
 from ops_tools.store import CallLog
 from ops_tools.store.connections import ConnectionStore, NewAccount, TokenWrite
 from ops_tools.store.egress import EgressStore
-from ops_tools.store.modules import Module, ModuleStore
+from ops_tools.store.modules import Module, ModuleStore, Operation
 from ops_tools.tokens import Binding, mint
 
 from .conftest import REVIEW_KEY, build_app, opa_client, service_headers
@@ -30,6 +31,8 @@ from .fake_upstream import ENDPOINT, HOST, SlowAware, fake_bank
 from .test_write_approval_gateway import TeamAsksReviewer
 
 MODULE = "mod_bank_api"
+# The team that owns the bank module: a call names it in its service token, as a run of that team's does.
+BANK_TEAM = "team_platform"
 
 
 def _op(
@@ -64,7 +67,7 @@ def bank_module(tenant: str, suffix: str) -> dict[str, Any]:
     m |= blank(
         module_id=MODULE,
         tenant_id=tenant,
-        team_id="team_platform",
+        team_id=BANK_TEAM,
         owner="Platform",
         me="James Richardson",
         at=datetime.now(UTC),
@@ -76,21 +79,24 @@ def bank_module(tenant: str, suffix: str) -> dict[str, Any]:
         status="published",
         egress_hosts=[HOST],
         version="1.0.0",
-        operations=[
-            _op(
-                1,
-                f"get_account_{suffix}",
-                "read",
-                method="GET",
-                path="/accounts/{accountId}",
-                fields=[account],
-                masked_output=["holder.sin"],
-            ),
-            _op(2, f"place_hold_{suffix}", "write", method="POST", path="/holds", fields=hold),
-            _op(3, f"limited_{suffix}", "read", method="GET", path="/limited", fields=[]),
-            _op(4, f"broken_{suffix}", "read", method="GET", path="/broken", fields=[]),
-            _op(5, f"elsewhere_{suffix}", "read", method="GET", path="/accounts/{accountId}", fields=[account]),
-        ],
+        operations=cast(
+            list[Operation],
+            [
+                _op(
+                    1,
+                    f"get_account_{suffix}",
+                    "read",
+                    method="GET",
+                    path="/accounts/{accountId}",
+                    fields=[account],
+                    masked_output=["holder.sin"],
+                ),
+                _op(2, f"place_hold_{suffix}", "write", method="POST", path="/holds", fields=hold),
+                _op(3, f"limited_{suffix}", "read", method="GET", path="/limited", fields=[]),
+                _op(4, f"broken_{suffix}", "read", method="GET", path="/broken", fields=[]),
+                _op(5, f"elsewhere_{suffix}", "read", method="GET", path="/accounts/{accountId}", fields=[account]),
+            ],
+        ),
     )
     return m
 
@@ -132,7 +138,7 @@ class Gateway:
             "runContext": {"thread": self.thread, "step": step, "act": "agent:dispute_triage"},
             "approvalToken": token,
         }
-        return await self.client.post("/v1/calls", json=body, headers=service_headers(self.tenant))
+        return await self.client.post("/v1/calls", json=body, headers=service_headers(self.tenant, team=BANK_TEAM))
 
     def token(self, base: str, args: dict[str, Any], *, step: str) -> str:
         binding = Binding(self.thread, step, self.tool(base), input_hash(args), ["Maya Okafor"])
@@ -143,6 +149,15 @@ class Gateway:
 async def gateway(
     engine: AsyncEngine, seed: dict[str, Any], tenant: str, catalog_tools: list[dict[str, Any]]
 ) -> AsyncIterator[Gateway]:
+    async with serve_gateway(engine, seed, tenant, catalog_tools) as g:
+        yield g
+
+
+@asynccontextmanager
+async def serve_gateway(
+    engine: AsyncEngine, seed: dict[str, Any], tenant: str, catalog_tools: list[dict[str, Any]], **app_kw: Any
+) -> AsyncGenerator[Gateway]:
+    """The `gateway` fixture's rig; `app_kw` goes to `build_app` (a live access check, say)."""
     await load(ModuleStore(engine), seed, tenant_id=tenant, now=datetime.now(UTC), catalog=catalog_tools)
     suffix = new_id("x")[2:8].lower()
     module = await on_its_connection(engine, bank_module(tenant, suffix), ENDPOINT)
@@ -154,7 +169,7 @@ async def gateway(
         httpx.AsyncClient(transport=SlowAware(httpx.ASGITransport(app=bank))) as upstream,
     ):
         # The team asks a reviewer, so a write waits for a token: a stored requires_approval alone no longer holds it.
-        app = build_app(engine, seed, tenant, opa=opa, upstream=upstream, write_approvals=TeamAsksReviewer())
+        app = build_app(engine, seed, tenant, opa=opa, upstream=upstream, write_approvals=TeamAsksReviewer(), **app_kw)
         hooks = {"response": [response_checker(app)]}
         async with (
             app.router.lifespan_context(app),
@@ -184,7 +199,7 @@ async def test_a_read_runs_against_the_upstream_masked_and_logged_with_its_calle
 
 async def test_a_tool_the_registry_does_not_know_is_refused(gateway: Gateway) -> None:
     body: dict[str, Any] = {"tool": "drop_tables", "input": {}, "key": "s1", "runContext": {}}
-    r = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant))
+    r = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant, team=BANK_TEAM))
     assert r.status_code == 403
     assert not gateway.received
 
@@ -355,7 +370,7 @@ async def test_another_tenants_call_is_not_in_a_modules_traffic_or_activity(
         "key": "s-profile",
         "runContext": {"thread": gateway.thread, "step": "s-profile", "act": "agent:dispute_triage"},
     }
-    r = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant))
+    r = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant, team=BANK_TEAM))
     assert r.status_code == 200 and r.json()["data"]["ok"], r.text
     mine = (await gateway.client.get("/v1/tool-modules/mod_core_banking")).json()["data"]
     assert mine["calls24h"] == 1, "non-vacuous: the call counts in its own tenant"
@@ -482,8 +497,8 @@ async def test_an_approved_write_with_no_thread_runs_once_by_its_key(gateway: Ga
         "runContext": {"step": "k1", "act": "agent:x"},
         "approvalToken": token,
     }
-    first = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant))
-    again = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant))
+    first = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant, team=BANK_TEAM))
+    again = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant, team=BANK_TEAM))
     assert first.status_code == 200 and again.status_code == 200, (first.text, again.text)
     assert again.json()["data"].get("replayOf") == first.json()["data"]["callId"]
     assert len([r for r in gateway.received if r["path"] == "/v1/holds"]) == 1, "the bank was asked to hold twice"
@@ -551,7 +566,7 @@ async def test_once_by_key_holds_by_a_plain_unique_index(gateway: Gateway, engin
             "runContext": {"thread": thread, "step": "same"},
             "approvalToken": token,
         }
-        r = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant))
+        r = await gateway.client.post("/v1/calls", json=body, headers=service_headers(gateway.tenant, team=BANK_TEAM))
         assert r.status_code == 200 and "replayOf" not in r.json()["data"], r.text
     assert len([x for x in gateway.received if x["path"] == "/v1/holds"]) == 2
 

@@ -6,10 +6,15 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 from fastapi.testclient import TestClient
 
 APP = Path(__file__).resolve().parents[1] / "scripts" / "fake_bank" / "app.py"
@@ -77,6 +82,56 @@ def test_the_document_names_the_levy_operations() -> None:
     assert {"search_customers", "add_customer_note", "place_hold"} <= ops
 
 
+def test_a_wealth_portfolio_is_found_by_name_and_read_with_its_drift() -> None:
+    bank = client()
+    found = bank.get("/wealth/portfolios", params={"query": "okafor"}, headers=KEY)
+    assert found.status_code == 200, found.text
+    assert [p["id"] for p in found.json()] == ["PF-2041"]
+    portfolio = bank.get("/wealth/portfolios/PF-2041", headers=KEY).json()
+    drift = {d["assetClass"]: d["points"] for d in portfolio["drift"]}
+    # Cash 18 against a 5 target; equity 46 against 50; bonds 36 against 45.
+    assert drift == {"cash": 13, "equity": -4, "bonds": -9}
+    assert portfolio["riskProfileReviewed"] == "2025-10-14"
+    assert bank.get("/wealth/portfolios/PF-2041").status_code == 401
+    assert bank.get("/wealth/portfolios/PF-9999", headers=KEY).status_code == 404
+    # Its own document, so it imports as its own module and the bank's operations stay as they are.
+    wealth = {o["operationId"] for p in bank.get("/wealth/openapi.json").json()["paths"].values() for o in p.values()}
+    assert wealth == {"search_portfolios", "get_portfolio"}
+    assert not any(p.startswith("/wealth") for p in bank.get("/openapi.json").json()["paths"])
+
+
+def test_the_next_workdays_meeting_and_the_clients_email_are_found_whatever_day_it_runs() -> None:
+    bank = client()
+    day = datetime.now(UTC).date() + timedelta(days=1)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    tomorrow = day.isoformat()
+    found = bank.get("/workplace/meetings", params={"start": tomorrow}, headers=KEY)
+    assert found.status_code == 200, found.text
+    assert [m["client"] for m in found.json()] == ["Okafor Family Trust", "Rajendran, Arun"]
+    assert bank.get("/workplace/meetings/MTG-501", headers=KEY).json()["start"].startswith(tomorrow)
+    for query in ("okafor", "Okafor Family Trust"):
+        found = bank.get("/workplace/messages", params={"query": query}, headers=KEY).json()
+        assert [m["id"] for m in found] == ["MSG-7731"], query
+    assert bank.get("/workplace/meetings", params={"start": tomorrow}).status_code == 401
+    ops = {o["operationId"] for p in bank.get("/workplace/openapi.json").json()["paths"].values() for o in p.values()}
+    assert ops == {"list_meetings", "get_meeting", "search_mail"}
+    assert not any(p.startswith("/workplace") for p in bank.get("/openapi.json").json()["paths"])
+
+
+def test_on_a_friday_the_next_meeting_is_on_monday_and_the_email_names_no_weekday(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bank = client()
+    friday = datetime(2026, 12, 18, tzinfo=UTC).date()
+    monkeypatch.setattr(sys.modules["workplace"], "_today", lambda: friday, raising=False)
+    review = bank.get("/workplace/meetings/MTG-501", headers=KEY).json()
+    assert review["start"] == "2026-12-21T10:00", review["start"]
+    found = bank.get("/workplace/messages", params={"query": "okafor"}, headers=KEY).json()
+    days = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    assert not [d for d in days if d in found[0]["body"]], found[0]["body"]
+
+
 def test_the_document_declares_the_shapes_chat_draws() -> None:
     paths = client().get("/openapi.json").json()["paths"]
     shapes = {
@@ -135,12 +190,74 @@ def test_a_dispute_opens_on_the_coastal_air_charge() -> None:
     assert r.status_code == 201, r.text
 
 
-def test_a_compose_sidecar_listens_on_all_interfaces(monkeypatch: pytest.MonkeyPatch) -> None:
-    """FAKE_BANK_BIND=0.0.0.0 is the compose sidecar; loopback would be refused on egress."""
+def entry_point() -> ModuleType:
+    """`python -m fake_bank`'s module, loaded from the scripts folder."""
     main = Path(__file__).resolve().parents[1] / "scripts" / "fake_bank" / "__main__.py"
     spec = importlib.util.spec_from_file_location("fake_bank_main", main)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def test_a_compose_sidecar_listens_on_all_interfaces(monkeypatch: pytest.MonkeyPatch) -> None:
+    """FAKE_BANK_BIND=0.0.0.0 is the compose sidecar; loopback would be refused on egress."""
     monkeypatch.setenv("FAKE_BANK_BIND", "0.0.0.0")
-    assert module.listen_address() == "0.0.0.0"
+    assert entry_point().listen_address() == "0.0.0.0"
+
+
+def write_certificate(folder: Path, *, valid_days: int) -> None:
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "api.bank.test")])
+    now = datetime.now(UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=40))
+        .not_valid_after(now + timedelta(days=valid_days))
+        .sign(key, hashes.SHA256())
+    )
+    (folder / "bank.crt").write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    (folder / "bank.key").write_bytes(
+        key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    )
+
+
+def start_bank(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`python -m fake_bank <folder>` up to the point where it would serve."""
+    module = entry_point()
+    monkeypatch.setattr(sys, "argv", ["fake_bank", str(folder)])
+    monkeypatch.setattr(module, "listen_address", lambda: "0.0.0.0")
+
+    def serve(app: str, **settings: object) -> None:
+        """Stands in for uvicorn.run, which would block on the bank's port."""
+
+    monkeypatch.setattr(module.uvicorn, "run", serve)
+    module.main()
+
+
+def test_a_certificate_left_from_an_earlier_run_is_replaced_once_it_has_expired(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A box keeps .run/fake-bank across resets and the certificate lasts 30 days. The bank went on serving the expired
+    one, tools-service refused it as the CA, and the sample team's bank module failed to import
+    ("api.bank.test could not be reached (ConnectError)")."""
+    write_certificate(tmp_path, valid_days=-10)
+    start_bank(tmp_path, monkeypatch)
+    cert = x509.load_pem_x509_certificate((tmp_path / "bank.crt").read_bytes())
+    assert cert.not_valid_after_utc > datetime.now(UTC) + timedelta(days=7), cert.not_valid_after_utc
+
+
+def test_a_certificate_still_in_date_is_left_for_the_stack_that_trusts_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """tools-service reads the CA file once, at boot. A bank started on its own (after a sleep, a lone restart, the
+    devcontainer) that swapped a certificate with days left would serve one that the running tools-service rejects.
+    Renewing ahead of the end is box-setup.sh's job, which restarts the stack with it."""
+    write_certificate(tmp_path, valid_days=3)
+    before = (tmp_path / "bank.crt").read_bytes()
+    start_bank(tmp_path, monkeypatch)
+    assert (tmp_path / "bank.crt").read_bytes() == before

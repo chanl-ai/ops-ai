@@ -5,7 +5,7 @@ import { FileSearch, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ProposedRead } from '@/components/files/proposed-read';
-import { correctedRecords, DocumentReadSection, hasCorrections, type ReadEdits } from '@/components/reviews/document-read';
+import { DocumentReadSection, hasCorrections, markOf, ReadsLine, ROW_INDENT, type ReadEdits } from '@/components/reviews/document-read';
 import { EmptyState } from '@/components/shared/empty-state';
 import { FieldRow } from '@/components/shared/field-row';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -14,29 +14,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useCorrectFields } from '@/hooks/extraction-queries';
 import { plural } from '@/lib/format';
-import type { DocumentRead } from '@/lib/types/domain';
+import { asDocumentRead, fieldsToCheck, type ReadRow, readRows } from '@/lib/read-rows';
+import { citationSource, correctedRecords, FORM_FIELD } from '@/lib/read-state';
 import type { Extraction } from '@/lib/types/extractions';
 import { cn } from '@/lib/utils';
-
-/**
- * An extraction as the read check draws it, so a file's fields look the same here and in Human Tasks. Read-only, a
- * corrected field shows the person's value with what was read beside it; while editing, the inputs start from the
- * current values.
- */
-export function asDocumentRead(row: Extraction, fileName: string, editing = false): DocumentRead {
-  const rows = row.records ?? (row.fields ? [{ values: Object.fromEntries(Object.entries(row.fields).map(([k, f]) => [k, f.value])), fields: row.fields }] : []);
-  const anyCorrected = rows.some((r) => Object.values(r.fields).some((f) => f.corrected));
-  const asRead = (r: (typeof rows)[number]) => ({ ...r, values: Object.fromEntries(Object.entries(r.values).map(([k, v]) => [k, r.fields[k]?.corrected ? r.fields[k].extractedValue : v])) });
-  return {
-    fileId: row.fileId,
-    fileName,
-    floor: row.floor ?? null,
-    schema: row.schema ?? [],
-    records: editing || !anyCorrected ? rows : rows.map(asRead),
-    editable: editing,
-    corrected: editing || !anyCorrected ? null : rows.map((r) => r.values),
-  };
-}
 
 /**
  * The newest read's fields, or what to do when there is none. With `canEdit`, Edit fields turns the values into inputs
@@ -112,9 +93,21 @@ export function FileFields({ latest, fileName, onExtract, canExtract, canEdit = 
   );
 }
 
+/** A group, a list or one of a list's rows in the side list: the line that names what sits under it. */
+function SideHeading({ row }: { row: ReadRow }) {
+  const rowCount = row.kind === 'list' ? (row.read?.rows?.length ?? 0) : null;
+  return (
+    <p className={cn('border-t border-border/40 py-1 text-xs text-muted-foreground first:border-t-0', ROW_INDENT[row.depth], row.kind !== 'row' && 'font-medium')} data-testid={`side-${row.kind}-${row.path}`}>
+      {row.label}
+      {rowCount !== null && ` · ${rowCount === 0 ? 'no rows' : plural(rowCount, 'row')}`}
+      {row.kind === 'row' && row.page != null && ` · p. ${row.page}`}
+    </p>
+  );
+}
+
 /**
  * The newest read beside the page (Preview): one line per field with its value and confidence, the quote under it in
- * full on hover. Fields to check come first, as in the read check.
+ * full on hover. Fields come in the type's order with groups and lists where they sit; a mark says which need a check.
  */
 export function FileFieldList({ latest, onExtract, canExtract, selected, onSelect }: { latest: Extraction | null; onExtract: () => void; canExtract: boolean; selected?: string | null; onSelect?: (key: string) => void }) {
   const listRef = React.useRef<HTMLDivElement>(null);
@@ -123,61 +116,74 @@ export function FileFieldList({ latest, onExtract, canExtract, selected, onSelec
   }, [selected]);
   if (!latest || latest.status !== 'done') return <FileFields latest={latest} fileName="" onExtract={onExtract} canExtract={canExtract} />;
   if (!latest.schema?.length) return <NoFieldsRead onExtract={onExtract} canExtract={canExtract} />;
-  const record = latest.records?.[0] ?? (latest.fields ? { values: {}, fields: latest.fields } : null);
-  if (!record) return null;
-  // A person's correction settles a field, whatever the read thought of it.
-  const toCheck = (k: string) => !!record.fields[k]?.needsReview && !record.fields[k]?.corrected;
-  const schema = [...(latest.schema ?? [])].sort((a, b) => Number(toCheck(b.key)) - Number(toCheck(a.key)));
-  const check = schema.filter((f) => toCheck(f.key)).length;
+  const read = asDocumentRead(latest, '');
+  if (!read.records.length) return null;
+  const rows = readRows(read, 0);
+  const check = fieldsToCheck(read, 0);
   return (
     <div ref={listRef} className="flex min-w-0 flex-col gap-2" data-testid="file-field-list">
       <p className="text-xs text-muted-foreground">
-        {plural(schema.length, 'field')}
+        {plural(read.schema.length, 'field')}
         {check ? ` · ${plural(check, 'field')} to check` : ''}
         {latest.records && latest.records.length > 1 ? ` · first of ${latest.records.length} records` : ''}
       </p>
       <div className="rounded-lg border px-3">
-        {schema.map((f) => {
-          const scored = record.fields[f.key];
+        {rows.map((row) => {
+          if (row.kind !== 'field') return <SideHeading key={row.path} row={row} />;
+          const scored = row.read;
           const value = scored?.value;
           const empty = value === null || value === undefined || value === '';
-          const quote = scored?.citation?.quote;
+          const source = citationSource(scored?.citation);
+          const fromForm = scored?.citation?.kind === FORM_FIELD;
+          const mark = markOf(row);
           return (
             <div
-              key={f.key}
+              key={row.path}
               role="button"
               tabIndex={0}
-              aria-pressed={selected === f.key}
-              onClick={() => onSelect?.(f.key)}
-              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onSelect?.(f.key))}
-              className={cn('-mx-3 cursor-pointer border-t border-border/40 px-3 py-1 first:border-t-0 hover:bg-muted/50', selected === f.key && 'bg-primary/10', toCheck(f.key) && selected !== f.key && 'bg-warning/5')}
-              data-testid={`side-field-${f.key}`}
-              data-needs-review={toCheck(f.key) ? 'true' : 'false'}
+              aria-pressed={selected === row.path}
+              onClick={() => onSelect?.(row.path)}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onSelect?.(row.path))}
+              className={cn('-mx-3 cursor-pointer border-t border-border/40 px-3 py-1 first:border-t-0 hover:bg-muted/50', selected === row.path && 'bg-primary/10', row.check && selected !== row.path && 'bg-warning/5')}
+              data-testid={`side-field-${row.path}`}
+              data-needs-review={row.check ? 'true' : 'false'}
             >
-              <FieldRow
-                className="border-t-0 py-0"
-                label={f.label}
-                value={empty ? undefined : String(value)}
-                emptyHint={scored?.rejected ? `Read but rejected: ${String(scored.extractedValue ?? '')}` : 'Not on the page'}
-                adornment={
-                  toCheck(f.key) ? (
-                    <Badge variant="outline" className="border-warning/50 text-warning-text">
-                      Check
-                    </Badge>
-                  ) : empty ? null : scored?.corrected ? (
-                    <Badge variant="secondary">Corrected</Badge>
-                  ) : (
-                    <ConfidenceBadge value={scored?.confidence} />
-                  )
-                }
-                note={
-                  quote && (
-                    <p className="truncate pb-1 text-xs text-muted-foreground italic" title={quote}>
-                      {scored?.citation?.page != null ? `p. ${scored.citation.page} · ` : ''}“{quote}”
-                    </p>
-                  )
-                }
-              />
+              <div className={ROW_INDENT[row.depth]}>
+                <FieldRow
+                  className="border-t-0 py-0"
+                  label={row.label}
+                  value={empty ? undefined : String(value)}
+                  emptyHint={scored?.rejected ? `Read but rejected: ${String(scored.extractedValue ?? '')}` : latest.reason?.code === 'incomplete_reply' ? 'Not read' : 'Not on the page'}
+                  adornment={
+                    mark ? (
+                      <Badge variant={mark.check ? 'outline' : 'secondary'} className={cn(mark.check && 'border-warning/50 text-warning-text')} data-testid={`side-mark-${row.path}`}>
+                        {mark.label}
+                      </Badge>
+                    ) : empty ? null : scored?.corrected ? (
+                      <Badge variant="secondary">Corrected</Badge>
+                    ) : (
+                      <ConfidenceBadge value={scored?.confidence} />
+                    )
+                  }
+                  note={
+                    (source || scored?.reads) && (
+                      <>
+                        {source && (
+                          <p className={cn('truncate pb-1 text-xs text-muted-foreground', !fromForm && 'italic')} title={source}>
+                            {scored?.citation?.page != null ? `p. ${scored.citation.page} · ` : ''}
+                            {fromForm ? source : `“${source}”`}
+                          </p>
+                        )}
+                        {scored?.reads && (
+                          <p className="pb-1">
+                            <ReadsLine reads={scored.reads} testId={`side-sides-${row.path}`} />
+                          </p>
+                        )}
+                      </>
+                    )
+                  }
+                />
+              </div>
             </div>
           );
         })}

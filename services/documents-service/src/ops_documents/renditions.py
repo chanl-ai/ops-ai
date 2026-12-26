@@ -13,6 +13,7 @@ import io
 import re
 import time
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Protocol
 
 import pdfplumber
@@ -29,6 +30,13 @@ log = get_logger("ops_documents.renditions")
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 DRAWN = (DOCX, PPTX)
+# What an extraction reads as drawn pages (decided 2026-12-12: every upload is read as pages, so the vision model sees
+# the same input whatever the format, a deck's charts included). A knowledge read still draws DRAWN only.
+PAGES_FIRST = (
+    *DRAWN, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.oasis.opendocument.text",
+    "application/rtf", "text/rtf", "text/html",
+)  # fmt: skip
 PURPOSE = "knowledge_rendition"
 # The words of a paragraph matched against a drawn page's text to find the page it is on.
 MATCH_CHARS = 60
@@ -39,8 +47,57 @@ SCAN_POLL_S = 2.0
 _SPACE = re.compile(r"\s+")
 
 
+# The worker's answers for a file it will never draw (too large, not a Word file or deck, no PDF came out): the file
+# is not sent again. Any other failure (unreachable, timed out) may pass, so the file is drawn again later.
+REFUSED = frozenset({413, 415, 422})
+# A file read as text because its drawing failed is drawn again on an ask once its last try is this old, this often.
+REDRAW_AFTER = timedelta(days=1)
+REDRAW_TRIES = 3
+
+
+# The worker's answer when it holds as many requests as it takes (deploy/images/converter): the file is asked for again.
+BUSY = 503
+# A reading that finds the worker busy waits this long before asking again when the worker names no time, and never
+# longer than the cap when it does, since the wait holds one of the reading slots.
+BUSY_WAIT_S = 2.0
+BUSY_WAIT_CAP_S = 30
+
+
 class ConverterError(Exception):
-    """The worker could not draw the file; it is read as text only."""
+    """The worker could not draw the file; it is read as text only. `status` is the worker's answer, None when it
+    could not be reached. `retry_after` is the whole seconds a busy worker (503) asked to wait, when it said."""
+
+    def __init__(self, message: str, *, status: int | None = None, retry_after: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+        self.retry_after = retry_after
+
+
+@dataclass(frozen=True)
+class NotDrawn:
+    """Why a file has no drawing: `final` when trying again would fail the same way. `busy` when the worker turned it
+    away for want of room (503, with `retry_after` its whole seconds), so the reading asks again."""
+
+    reason: str
+    final: bool
+    busy: bool = False
+    retry_after: int | None = None
+
+
+class ConverterBusy(Exception):
+    """The worker turned the file away as busy: the reading waits and asks again, and after MAX_TRIES it fails as
+    `converter_busy`. Not a ReadingError, whose first raise would end the reading."""
+
+    def __init__(self, message: str, *, retry_after: int | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+    def wait_s(self, tries: int) -> float:
+        """How long to wait after `tries` asks: the time the worker named in whole seconds, else 2 s per ask (the wait
+        the vision model's retries use, markdown.vision_page)."""
+        if self.retry_after is not None:
+            return float(min(self.retry_after, BUSY_WAIT_CAP_S))
+        return BUSY_WAIT_S * tries
 
 
 class RenditionWaiting(Exception):
@@ -60,11 +117,16 @@ class HttpConverter:
 
     async def to_pdf(self, data: bytes, *, name: str) -> bytes:
         try:
-            status, body = await self.worker.post_bytes("/convert", data, params={"name": name}, signed=False)
+            status, body, retry_after = await self.worker.post_bytes(
+                "/convert", data, params={"name": name}, signed=False
+            )
         except ServiceUnreachable as e:
             raise ConverterError(f"the converter could not be reached: {e}") from e
         if status != 200 or not body.startswith(b"%PDF"):
-            raise ConverterError(f"the converter answered {status}")
+            wait = (retry_after or "").strip() if status == BUSY else ""
+            raise ConverterError(
+                f"the converter answered {status}", status=status, retry_after=int(wait) if wait.isdigit() else None
+            )
         return body
 
 
@@ -74,12 +136,14 @@ class Renditions:
     files: FilesClient
     scan_wait_s: float = SCAN_WAIT_S
     scan_poll_s: float = SCAN_POLL_S
+    redraw_after: timedelta = REDRAW_AFTER
+    redraw_tries: int = REDRAW_TRIES
 
     async def make(
         self, who: Who, file: FileInfo, data: bytes, digest: str, *, replacing: str | None = None
-    ) -> str | None:
-        """The id of the file drawn as a PDF and stored for its team, or None (logged) when it cannot be drawn: the
-        reading then goes on as text only. The drawing carries the file's own sensitivity. `replacing` names a
+    ) -> str | NotDrawn:
+        """The id of the file drawn as a PDF and stored for its team, or why not (logged): the reading then goes on
+        as text only. The drawing carries the file's own sensitivity. `replacing` names a
         drawing Files no longer has, so the store is asked for a new file rather than handed back the deleted one."""
         stem = file.name.rsplit(".", 1)[0] or "document"
         key = f"rendition:{digest}" if replacing is None else f"rendition:{digest}:{replacing}"
@@ -90,9 +154,12 @@ class Renditions:
                 uploaded_by="documents-service", idempotency_key=key, sensitivity=file.sensitivity,
             )  # fmt: skip
         # files-service out of reach raises on: the reading is tried again, as when the drawing is looked up.
-        except (ConverterError, FilesRefused) as e:
+        except ConverterError as e:
             log.warning("rendition_not_made", extra={"file": file.id, "error": str(e)})
-            return None
+            return NotDrawn(str(e), final=e.status in REFUSED, busy=e.status == BUSY, retry_after=e.retry_after)
+        except FilesRefused as e:
+            log.warning("rendition_not_made", extra={"file": file.id, "error": str(e)})
+            return NotDrawn(str(e), final=False)
         return stored.file.id
 
     async def gone(self, who: Who, file_id: str) -> bool:
@@ -128,13 +195,18 @@ class Renditions:
 
 def page_texts(pdf: bytes) -> list[str] | None:
     """Each drawn page's text, squeezed to single spaces, for finding where a paragraph landed; None for a drawing of
-    more than MAX_PAGES pages, the same limit a PDF upload has, which is then read as text only. Blocking: call it
+    more than MAX_PAGES pages, the same limit a PDF upload has, or one that cannot be opened (encrypted, damaged), which
+    are read as text only. Blocking: call it
     off the event loop."""
-    with pdfplumber.open(io.BytesIO(pdf)) as doc:
-        if len(doc.pages) > MAX_PAGES:
-            log.warning("rendition_too_long", extra={"pages": len(doc.pages), "limit": MAX_PAGES})
-            return None
-        return [_squeeze(p.extract_text() or "") for p in doc.pages]
+    try:
+        with pdfplumber.open(io.BytesIO(pdf)) as doc:
+            if len(doc.pages) > MAX_PAGES:
+                log.warning("rendition_too_long", extra={"pages": len(doc.pages), "limit": MAX_PAGES})
+                return None
+            return [_squeeze(p.extract_text() or "") for p in doc.pages]
+    except Exception as e:  # an encrypted or damaged drawing is read as text only, whatever opened it
+        log.warning("rendition_unopenable", extra={"error": type(e).__name__})
+        return None
 
 
 def on_pages(mime: str, pages: list[Page], texts: list[str]) -> list[Page]:

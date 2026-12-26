@@ -42,12 +42,13 @@ from ...store.workflow_registry import (
 from .. import engine_lifecycle
 from ..agent_registry import registry as agent_registry
 from ..agent_registry import review_view
-from ..auth import Principal, principal, reader_of, require_builder
+from ..auth import Principal, person_email, principal, reader_of, require_builder
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..publish_policy import decide
 from ..review_sla import sla_hours
 from ..rights import rights
+from ..run_person import asked_by
 from ..schemas import (
     PublishReview,
     RouteVocabulary,
@@ -460,10 +461,11 @@ async def test_run(rt: Rt, me: Me, workflow_id: str, body: TestInput) -> JSONRes
     graph_run: Any = compile_definition(compiled.definition, rt.graph_deps, InMemorySaver())
     config: Any = {"configurable": {"thread_id": new_id("wft")}}
     pauses = 0
-    values = await graph_run.ainvoke({"email": body.email}, config)
-    while (await graph_run.aget_state(config)).next and pauses < MAX_TEST_PAUSES:
-        pauses += 1
-        values = await graph_run.ainvoke(Command(resume={"decision": "approved", "reason": "test run"}), config)
+    with asked_by(person_email(me)):
+        values = await graph_run.ainvoke({"email": body.email}, config)
+        while (await graph_run.aget_state(config)).next and pauses < MAX_TEST_PAUSES:
+            pauses += 1
+            values = await graph_run.ainvoke(Command(resume={"decision": "approved", "reason": "test run"}), config)
     finished = not (await graph_run.aget_state(config)).next
     return ok(
         {
@@ -472,6 +474,7 @@ async def test_run(rt: Rt, me: Me, workflow_id: str, body: TestInput) -> JSONRes
             "visited": [v.split("@")[0] for v in values.get("visited", [])],
             "output": values.get("draft"),
             "endStatus": values.get("status"),
+            "toolError": values.get("tool_error"),
         }
     )
 

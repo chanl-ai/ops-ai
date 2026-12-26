@@ -1,0 +1,164 @@
+"""`opsai risk`: AI Risk in the acting team, as the console's risk pages show it. `lines` lists the team's business
+lines and adds one (adding needs team.manage), the same list New project picks from and Settings, AI Risk keeps.
+`owners` lists the team's people who can own a project, with the user id a create's `owner` takes. `inventory` lists
+the team's AI systems (--not-assessed for those with no risk level yet), shows one, and adds one built elsewhere with
+its provider, model and version. `assess` answers a project's five intake questions, which set its risk level, or
+shows the latest answers with --show; `level` sets the level by hand with a reason (team.manage). `projects delete`
+deletes a project and its documents (team.manage), only with --confirm. `evidence` saves a project's evidence file
+(audit view too), with each download audited. `ask` asks the Policy library, or a project's
+documents and the library with --project; each Ask is audited and counted toward the person's hourly limit."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from ops_ai import OpsAI
+
+from .common import client, emit, parser, refuse, verb_options
+
+# The kinds a system added by hand takes; an agent or workflow built here is a project that names it.
+KINDS = ["model", "vendor_feature", "outside_system"]
+LEVELS = ["critical", "high", "medium", "low"]
+# The intake's questions, each with the flag that answers it and its options as the API names them.
+QUESTIONS = {
+    "decides": ("--decides", ["internal", "customers", "person"]),
+    "personalData": ("--personal-data", ["no", "not_sure", "yes"]),
+    "actsOnOutput": ("--acts-on-output", ["advice", "checked_first", "unchecked"]),
+    "vendorModel": ("--vendor-model", ["no", "yes"]),
+    "reach": ("--reach", ["under_100", "up_to_10000", "over_10000"]),
+}
+
+
+def _system_line(e: dict[str, Any]) -> str:
+    made = " ".join(str(e[k]) for k in ("provider", "model", "version") if e.get(k))
+    level = e.get("riskLevel") or "not assessed"
+    return f"{e['id']}  {e['name']}  {made or '-'}  {level}  {e['source']}"
+
+
+def _inventory(ns: argparse.Namespace, platform: Any) -> int:
+    if ns.verb == "show":
+        entry = platform.risk_inventory_entry(ns.project_id)
+        return emit(ns, entry, text=_system_line(entry))
+    if ns.verb == "add":
+        asked = {"name": ns.name, "kind": ns.kind, "provider": ns.provider, "model": ns.model, "version": ns.version}
+        asked |= {"ownerUserId": ns.owner, "residual": ns.risk_level}
+        made = platform.risk_create_project({**{k: v for k, v in asked.items() if v is not None}, "usesAi": True})
+        return emit(ns, made, text=f"Added {made['id']}  {made['name']}")
+    level = ["not_rated"] if ns.not_assessed else None
+    kind = [ns.kind] if ns.kind else None
+    provider = [ns.provider] if ns.provider else None
+    found = platform.risk_inventory(search=ns.search, kind=kind, provider=provider, risk_level=level)
+    return emit(ns, found, text="\n".join(_system_line(e) for e in found["data"]) or "No AI systems match.")
+
+
+def _assess(ns: argparse.Namespace, platform: Any) -> int:
+    if ns.show:
+        a = platform.risk_latest_assessment(ns.project_id)
+        if a is None:
+            return emit(ns, None, text=f"{ns.project_id}: not assessed yet")
+    else:
+        missing = [flag for q, (flag, _) in QUESTIONS.items() if getattr(ns, q) is None]
+        if missing:
+            sys.stderr.write(f"Not sent: every question needs an answer; missing {', '.join(missing)}\n")
+            return 2
+        a = platform.risk_submit_assessment(ns.project_id, {"answers": {q: getattr(ns, q) for q in QUESTIONS}})
+    reviews = ", ".join(f"{r['kind']} review {r['status']}" for r in a["reviews"]) or "no reviews"
+    return emit(ns, a, text=f"{ns.project_id}: {a['points']} points, {a['riskLevel']}; {reviews}")
+
+
+def main(argv: list[str]) -> int:
+    ap = parser("opsai risk", "AI Risk: lines, owners, the AI inventory, projects and Ask.")
+    areas = ap.add_subparsers(dest="area", required=True)
+    lines = areas.add_parser("lines", help="the team's business lines").add_subparsers(dest="verb", required=True)
+    common = [verb_options()]
+    lines.add_parser("list", parents=common, help="the team's business lines, in the order they were added")
+    lines.add_parser("add", parents=common, help="add a business line (team.manage)").add_argument("name")
+    owners = areas.add_parser("owners", parents=common, help="the team's people who can own a project")
+    owners.add_argument("--search", help="part of a name or email")
+    projects = areas.add_parser("projects", help="the team's risk projects").add_subparsers(dest="verb", required=True)
+    drop = projects.add_parser("delete", parents=common, help="delete a project and its documents (team.manage)")
+    drop.add_argument("project_id")
+    drop.add_argument("--confirm", action="store_true", help="delete it; without this nothing is sent")
+    inventory = areas.add_parser("inventory", help="the team's AI systems").add_subparsers(dest="verb", required=True)
+    listed = inventory.add_parser("list", parents=common, help="the team's AI systems, by name")
+    listed.add_argument("--search", help="part of a name")
+    listed.add_argument("--kind", choices=KINDS)
+    listed.add_argument("--provider", help="one provider, as saved")
+    listed.add_argument("--not-assessed", action="store_true", help="only systems with no risk level yet")
+    inventory.add_parser("show", parents=common, help="one AI system").add_argument("project_id")
+    add = inventory.add_parser("add", parents=common, help="add an AI system built elsewhere")
+    add.add_argument("name")
+    add.add_argument("--kind", choices=KINDS, required=True)
+    add.add_argument("--provider", help="who makes it; a new one is added by naming it")
+    add.add_argument("--model", help="which of their models or products")
+    add.add_argument("--version", help="the version in use")
+    add.add_argument("--owner", help="the user id of who answers for it (opsai risk owners); default you")
+    add.add_argument(
+        "--risk-level", choices=LEVELS[1:], help="high, medium or low; critical comes from an assessment or `level`"
+    )
+    assess = areas.add_parser("assess", parents=common, help="answer a project's intake, which sets its level")
+    assess.add_argument("project_id")
+    assess.add_argument("--show", action="store_true", help="show the latest answers instead of sending new ones")
+    for q, (flag, options) in QUESTIONS.items():
+        assess.add_argument(flag, dest=q, choices=options)
+    level = areas.add_parser("level", parents=common, help="set a project's level by hand (team.manage)")
+    level.add_argument("project_id")
+    level.add_argument("risk_level", choices=LEVELS)
+    level.add_argument("--reason", required=True, help="why; the audit log keeps it")
+    evidence = areas.add_parser(
+        "evidence", parents=common, help="save a project's evidence file: the project, documents, assessment, audit"
+    )
+    evidence.add_argument("project_id")
+    evidence.add_argument("--out", help="the file to write; default <project>-evidence-<date>.json")
+    ask = areas.add_parser("ask", parents=common, help="ask the Policy library, or a project with --project")
+    ask.add_argument("question")
+    ask.add_argument("--project", help="a project id: its documents first, then the Policy library")
+    ns = ap.parse_args(argv)
+    if ns.area == "projects" and not ns.confirm:
+        sys.stderr.write(f"Not deleted: {ns.project_id} and its documents go for good; add --confirm to delete them\n")
+        return 2
+    try:
+        return _dispatch(ns, client(ns))
+    except Exception as exc:
+        return refuse(exc)
+
+
+def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
+    platform = ops.raw.platform
+    if ns.area == "inventory":
+        return _inventory(ns, platform)
+    if ns.area == "assess":
+        return _assess(ns, platform)
+    if ns.area == "level":
+        done = platform.risk_set_level(ns.project_id, {"riskLevel": ns.risk_level, "reason": ns.reason})
+        before = done["previousLevel"] or "not rated"
+        return emit(ns, done, text=f"{ns.project_id}: {before} -> {done['riskLevel']}")
+    if ns.area == "evidence":
+        made = platform.risk_project_evidence(ns.project_id)
+        out = Path(ns.out or f"{ns.project_id}-evidence-{made['generatedAt'][:10]}.json")
+        out.write_text(json.dumps(made, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        counts = made["counts"]
+        docs = "no documents list" if counts["documents"] is None else f"{counts['documents']} documents"
+        return emit(
+            ns, {"saved": str(out), **counts}, text=f"Saved {out}: {counts['auditEntries']} audit entries, {docs}"
+        )
+    if ns.area == "ask":
+        body = {"question": ns.question}
+        answered = platform.risk_ask_project(ns.project, body) if ns.project else platform.risk_ask_portfolio(body)
+        return emit(ns, answered, text=answered["answer"])
+    if ns.area == "projects":
+        platform.risk_delete_project(ns.project_id)
+        return emit(ns, {"deleted": ns.project_id}, text=f"Deleted {ns.project_id} and its documents.")
+    if ns.area == "owners":
+        found = platform.risk_owner_options(search=ns.search)
+        rows = [f"{o['id']}  {o['label']}  {o.get('hint') or ''}".rstrip() for o in found["data"]]
+        return emit(ns, found, text="\n".join(rows) or "No one in this team matches.")
+    if ns.verb == "add":
+        shown = platform.risk_add_business_line({"name": ns.name})
+        return emit(ns, shown, text="\n".join(shown["data"]))
+    shown = platform.risk_business_lines()
+    return emit(ns, shown, text="\n".join(shown["data"]) or "No business lines yet.")

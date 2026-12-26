@@ -7,17 +7,21 @@ the same file."""
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
 from fastapi import FastAPI
 
-from ops_identity import mint_service_token
+from ops_identity import ServiceClient, dev_service_signer, mint_service_token
+from ops_platform.as_person import PersonCalls
 from ops_platform.store.roles import mirror_membership
 from ops_platform.store.tables import (
     api_keys,
     members,
+    risk_projects,
     role_assignments,
     roles,
     sessions,
@@ -27,10 +31,12 @@ from ops_platform.store.tables import (
 )
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.logging import captured_logging
-from ops_service_kit.testing import Seeded, SeedTeam, StatementBudget, budget_check, over_budget
+from ops_service_kit.settings import Settings
+from ops_service_kit.testing import SIZES, Seeded, SeedTeam, StatementBudget, budget_check, get_routes, over_budget
 
 from .conftest import CALLER, MCP_URL, Platform, SignInRig
 from .test_mcp_oauth import REGISTRATION
+from .test_risk_projects import FakeAgents, FakeKnowledge
 
 BUDGETS = Path(__file__).parents[1] / "budgets.toml"
 
@@ -165,6 +171,59 @@ def seed_team(signin: SignInRig) -> SeedTeam:
 async def test_every_get_stays_in_its_budget(statement_budget: StatementBudget) -> None:
     problems = await statement_budget(BUDGETS)
     assert problems == [], "\n".join(problems)
+
+
+@pytest.fixture
+def stored_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPS_RISK_SOURCE", "stored")
+
+
+async def test_the_risk_reads_on_saved_projects_stay_in_their_budget(
+    stored_source: None, signin: SignInRig, tmp_path: Path
+) -> None:
+    """The portfolio and the hub on the stored source, at 5 and 50 saved projects, one of them standing for an agent;
+    held to the `stored` rows of budgets.toml, every other route being measured by the test above."""
+    agents = FakeAgents(agents={"agt_budget": ("Budget agent", signin.security_team)})
+
+    def client(audience: str, handler: FakeAgents | FakeKnowledge) -> ServiceClient:
+        http = httpx.AsyncClient(base_url=f"http://{audience}", transport=httpx.MockTransport(handler))
+        return ServiceClient(http, dev_service_signer(), "platform", audience)
+
+    signin.app.state.risk_calls = PersonCalls.build(
+        Settings(), kb=client("kb", FakeKnowledge()), agents=client("agents", agents)
+    )
+    me = (await signin.public.get("/v1/me", headers=signin.admin)).json()["data"]["user"]["id"]
+    ids: dict[str, str] = {}
+
+    async def seed(n: int) -> Seeded:
+        now = now_iso()
+        async with signin.engine.begin() as c:
+            for _ in range(n):
+                project = new_id("rp").lower()
+                subject = (None, None) if ids else ("agent", "agt_budget")
+                ids.setdefault("project_id", project)
+                await c.execute(
+                    risk_projects.insert().values(
+                        tenant_id=signin.tenant, id=project, team_id=signin.security_team, name=f"P {project}",
+                        name_key=f"p {project}", kind="agent" if subject[0] else "vendor_feature",
+                        subject_kind=subject[0], subject_id=subject[1], business_line=None, owner_user_id=me,
+                        uses_ai=True, status="scoping", residual="medium", kb_id=f"kb_{project}", revision=0,
+                        created_by=me, created_at=now, updated_at=now,
+                    )
+                )  # fmt: skip
+        return Seeded(headers=signin.admin, ids=dict(ids))
+
+    rows: dict[str, Any] = tomllib.loads(BUDGETS.read_text())
+    only = {f"GET {r}": {"not_budgeted": "measured on the sample source"} for r in get_routes(signin.app)}
+    only.update(rows["stored"])
+    held = tmp_path / "budgets.toml"
+    held.write_text(
+        "".join(f'["{k}"]\n' + "".join(f"{f} = {v!r}\n" for f, v in row.items()) for k, row in only.items())
+    )
+    with captured_logging("statement-budget") as stream:
+        problems = await over_budget(signin.app, signin.public, seed, held, stream)
+    assert problems == [], "\n".join(problems)
+    assert agents.calls >= len(SIZES), "the hub read its saved project's agent"
 
 
 async def test_the_internal_get_stays_in_its_budget(platform: Platform) -> None:

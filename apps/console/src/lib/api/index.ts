@@ -164,7 +164,7 @@ const AREAS: { prefix: string; served: boolean }[] = [
   { prefix: '/settings/account/connections', served: false },
   { prefix: '/settings/account/memory', served: Boolean(chatUrl) },
   // A person's own sign-ins, a connection's sign-in setting and the sign-in pages are tools-service's.
-  { prefix: '/work/apps', served: Boolean(toolsUrl) },
+  { prefix: '/work/connections', served: Boolean(toolsUrl) },
   { prefix: '/connections', served: Boolean(toolsUrl) },
   { prefix: '/settings/members', served: onPlatform },
   { prefix: '/settings/policies', served: onPlatform },
@@ -176,7 +176,8 @@ const AREAS: { prefix: string; served: boolean }[] = [
   { prefix: '/deployments', served: false },
   // The govern evals page reads agents-service's /v1/assurance.
   { prefix: '/govern/evals', served: Boolean(registryUrl) },
-  { prefix: '/govern/models', served: false },
+  // The AI inventory is platform-service's risk projects.
+  { prefix: '/govern/models', served: Boolean(platformUrl) },
   { prefix: '/data/connectors', served: false },
   { prefix: '/sources', served: false },
   { prefix: '/connect', served: false },

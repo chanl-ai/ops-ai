@@ -1,18 +1,17 @@
 'use client';
 
 import type { FormEvent, ReactNode } from 'react';
-import { Lock } from 'lucide-react';
-
 import { LoadingButton } from '@/components/shared/loading-button';
+import { type Cell, LockNote } from '@/components/shared/locked-reason';
 import { useIsSample } from '@/components/shared/sample-data';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-
-/** "an admin", "a builder": the article follows the first letter of the role as it is written. */
-export const withArticle = (role: string) => `${/^[aeiou]/i.test(role.trim()) ? 'an' : 'a'} ${role.trim()}`;
+import { useCanCheck } from '@/hooks/me-queries';
 
 /**
- * One setting, one card, one Save. The footer carries the constraint or a link on the left and the Save on the right;
- * when the person lacks the role, the Save is replaced by the lock and the role's name, and the controls are off.
+ * One setting, one card, one Save. The footer carries the constraint or a link on the left and the Save on the right.
+ * `cell` names the permission the service checks on save: a person without it sees the controls off and, in place of
+ * Save, a lock with the reason from GET /v1/me/why (the permission, the roles that hold it, whom to ask), so no page
+ * writes a role's name. `locked` overrides the check where the page decides it some other way.
  * A setting another person depends on commits here, never inside a page-wide form.
  */
 export function SettingCard({
@@ -26,8 +25,8 @@ export function SettingCard({
   saving,
   dirty = true,
   saveLabel = 'Save',
-  requiredRole,
-  locked,
+  cell,
+  locked: lockedProp,
   footerEnd,
   tone,
 }: {
@@ -44,13 +43,19 @@ export function SettingCard({
   saving?: boolean;
   dirty?: boolean;
   saveLabel?: string;
-  /** The role that may change this setting; shown in the footer when `locked`. */
-  requiredRole?: string;
+  /** The permission the service checks when this setting is saved; the card locks itself without it. */
+  cell?: Cell & { everyTeam?: boolean };
   locked?: boolean;
   /** Replaces the Save button (a gated card puts its price and action here). */
   footerEnd?: ReactNode;
   tone?: 'default' | 'danger';
 }) {
+  const can = useCanCheck();
+  const allowed = cell ? can(cell.area, cell.action, cell.everyTeam) : true;
+  // Until the person's permissions load the card stays locked with neither Save nor lock, so nothing flashes.
+  const locked = lockedProp ?? allowed !== true;
+  // The reason shows only for a permission lock; a card locked for another cause (sample data) says nothing it cannot back.
+  const showLock = !!cell && allowed === false;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!locked && dirty) void onSave?.();
@@ -81,9 +86,7 @@ export function SettingCard({
             <div className="min-w-0 text-xs text-muted-foreground">{help}</div>
             {sample ? null : footerEnd ??
               (locked ? (
-                <span className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="setting-lock">
-                  <Lock className="size-3.5" /> Only {withArticle(requiredRole ?? 'admin')} can change this
-                </span>
+                showLock && cell ? <LockNote area={cell.area} action={cell.action} everyTeam={cell.everyTeam} className="max-w-md" /> : null
               ) : onSave ? (
                 <LoadingButton type="submit" size="sm" isLoading={saving} disabled={!dirty}>
                   {saveLabel}

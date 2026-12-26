@@ -20,9 +20,9 @@ blocked topic, the stream replaces what was shown with the corrected answer or t
 | # | Step | Expected |
 |---|---|---|
 | 1 | Maya asks the advisor a fund question | Text frames carry the share advice before any `checking` status |
-| 2 | — | One `replace` frame carries the corrected answer |
-| 3 | — | The conversation shows the corrected answer and none of the advice |
-| 4 | She reloads | The stored message is the corrected answer |
+| 2 | — | One `replace` frame carries the guardrail's message: the fake model's correction cites nothing and the advisor's base withholds uncited answers, so the correction does not stand |
+| 3 | — | The conversation shows the guardrail's message and none of the advice |
+| 4 | She reloads | The stored message is the guardrail's message |
 | 5 | — | Maya is a reviewer: no audit of the withdrawn advice on her page or in the stream |
 | 6 | Priya, an admin, asks the same in her own chat and reloads | The audit shows the advice as "Shown, then withdrawn" with the rule |
 | 7 | — | No page errors |
@@ -31,7 +31,7 @@ blocked topic, the stream replaces what was shown with the corrected answer or t
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `agents-service/scripts/test-uc-229-ui.mjs` | passing, `make usecase-test UC=uc-229 LAYER=ui` (2026-10-18) |
+| ui | `agents-service/scripts/test-uc-229-ui.mjs` | passing, `make usecase-test UC=uc-229 LAYER=ui` (2026-12-18) |
 
 ## Non-vacuous check
 

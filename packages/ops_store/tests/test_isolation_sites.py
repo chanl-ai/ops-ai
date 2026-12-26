@@ -125,6 +125,8 @@ WIDENINGS: dict[str, set[str]] = {
     "LINK_TEAMS": {"services/tools-service/src/ops_tools/store/mcp_links.py"},
     "AUDIT_RETENTION": {"services/tools-service/src/ops_tools/__main__.py"},
     "CLAIM_WORK": {"packages/ops_engine/src/ops_engine/store/work.py"},
+    # A service's job rows, claimed before their tenant is known and renewed or given back from the worker's loop.
+    "CLAIM_JOBS": {"packages/ops_store/src/ops_store/jobs.py"},
     "LIVE_WORKFLOWS": {"packages/ops_engine/src/ops_engine/store/definitions.py"},
     # The run reconciler reads every tenant's unfinished runs, then marks each in its own tenant.
     "RECONCILE_RUNS": {"packages/ops_engine/src/ops_engine/store/reconciler.py"},
@@ -140,6 +142,8 @@ WIDENINGS: dict[str, set[str]] = {
     "MOVE_TENANTS": {"services/kb-service/src/ops_kb/store/knowledge.py"},
     # A base delete keeps a source it made that another team's base reads; the caller sees only its team's links.
     "READERS": {"services/kb-service/src/ops_kb/store/knowledge.py"},
+    # A base create refuses an id a deleted base held in any team; it reads only whether that id is retired.
+    "RETIRED_IDS": {"services/kb-service/src/ops_kb/store/knowledge.py"},
     "DEMO_SEED": {"services/kb-service/src/ops_kb/__main__.py"},
     "MOVE_FILES": {"services/kb-service/src/ops_kb/__main__.py"},
     # The knowledge schedule finds each tenant's due tool sources, then syncs each in its own team's scope.
@@ -148,6 +152,9 @@ WIDENINGS: dict[str, set[str]] = {
     "FIND_READING": {"services/kb-service/src/ops_kb/schedule.py"},
     # And ends each tenant's runs a stopped process left marked running.
     "FIND_STALE": {"services/kb-service/src/ops_kb/schedule.py"},
+    # And finds each tenant's sources with items built under other settings, then rebuilds each in its own team.
+    "FIND_REBUILD": {"services/kb-service/src/ops_kb/schedule.py"},
+    "PURGE_SCORES": {"services/kb-service/src/ops_kb/schedule.py"},
     "PURGE_WITHDRAWN": {"services/kb-service/src/ops_kb/schedule.py"},
     "FIND_PENDING": {"services/kb-service/src/ops_kb/embedding.py"},
     "RELAY": {"packages/ops_store/src/ops_store/outbox.py"},
@@ -165,6 +172,7 @@ WIDENINGS: dict[str, set[str]] = {
         "services/documents-service/src/ops_documents/store/document_types.py",
         "services/documents-service/src/ops_documents/store/extractions.py",
         "services/documents-service/src/ops_documents/store/readings.py",
+        "services/documents-service/src/ops_documents/store/splits.py",
     },
 }
 # `isolation.enter` / `enter_caller` / `scope`: who sets a team scope that no verified principal set for them.
@@ -184,6 +192,8 @@ ENTRIES: dict[str, set[str]] = {
     },
     "scope": {
         "services/agents-service/src/ops_agents/api/batches.py",
+        # The Files changed trigger reads each live workflow's watched folder in the workflow's tenant and team.
+        "services/agents-service/src/ops_agents/api/files_trigger.py",
         # The apps a team has turned off are read in the team the call names.
         "services/tools-service/src/ops_tools/app.py",
         # A checkpointer built for one tenant and team (tests, tools) scopes each transaction to them, never to a
@@ -198,6 +208,7 @@ ENTRIES: dict[str, set[str]] = {
         "services/files-service/src/ops_files/watches.py",
         # A queued reading is read in the team that asked for it.
         "services/documents-service/src/ops_documents/readings.py",
+        "services/documents-service/src/ops_documents/splits.py",
         # A reading event settles the items of the one team its service token names.
         "services/kb-service/src/ops_kb/app.py",
         "services/agents-service/src/ops_agents/api/publish_reviews.py",

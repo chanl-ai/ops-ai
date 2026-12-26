@@ -24,7 +24,7 @@ from ops_contracts.errors import Detail, RunError, run_error
 from ops_documents_client import DocumentNotFound, DocumentsClient
 from ops_engine import default_registry
 from ops_engine.compiler import shown
-from ops_engine.definition import InvalidDefinitionError, WorkflowDefinition, advise, parse, validate
+from ops_engine.definition import InvalidDefinitionError, WorkflowDefinition, advise, changed_since, parse, validate
 from ops_engine.diff import diff as definition_diff
 from ops_engine.document_types import pinned, unpinned
 from ops_engine.node_types import start_form
@@ -35,6 +35,7 @@ from ops_engine.store import (
     DefinitionStore,
     DefinitionSummary,
     ListedRun,
+    Repin,
     RunStore,
     StaleWorkingCopy,
     WorkflowOwnedError,
@@ -2065,23 +2066,61 @@ async def retry_engine_run(rt: Rt, me: Me, run_id: str) -> JSONResponse:
     )
 
 
+class RedriveRequest(In):
+    """`version: live` moves the run onto the workflow's live version before it runs again, so an item that failed
+    on a version since fixed runs on the fix; left out, the run stays on the version it pinned."""
+
+    version: Literal["pinned", "live"] = "pinned"
+
+
+# A redrive sent with no body stays on the pinned version, as it did before the body existed.
+_PINNED = RedriveRequest()
+
+
 @runs_router.post("/{run_id}/redrive", name="redrive_engine", tags=["runs"], response_model=Envelope[RunRow])
-async def redrive_engine_run(rt: Rt, me: Me, run_id: str) -> JSONResponse:
+async def redrive_engine_run(rt: Rt, me: Me, run_id: str, body: RedriveRequest = _PINNED) -> JSONResponse:
     """Queues a Failed or Stuck run again from its failed step, on the version the run pinned: steps it recorded are
     not run again. A failed write is sent again, on its earlier approval, only when its answer proves it did nothing
     (refused, never sent, or refused before acting); any other is reconciled by its key at the gateway first. Who may
     cancel the run may redrive it; a run neither Failed nor Stuck is refused (409 run_not_redrivable).
+    With `version: live` the run moves to the live version first: steps of nodes the live version changed (and every
+    node after one) run again, a write among them reconciled by its key; a workflow with no live version is refused
+    (409 not_live), and so is a run whose failed step the live version removed (409 step_not_in_version).
     No request transaction: the masking policy (platform-service) is asked after the write, with none open."""
     run = await visible_run(rt, run_id, me)
     require_runs_cancel(me, team_id=run.team_id, started_by=run.created_by, what=f"run {run_id}")
-    redriven, changed = await runs(rt).redrive(run_id)
+    onto = await _repin_to_live(rt, run) if body.version == "live" else None
+    redriven, changed = await runs(rt).redrive(run_id, onto=onto)
     if not changed or redriven is None:
-        raise Conflict("Only a failed or stuck run can be redriven.", code="run_not_redrivable")
+        raise Conflict("Only a failed or stuck run can be retried from its failed step.", code="run_not_redrivable")
     await EventLog(rt.db).append(
         thread_id=run_id, team_id=run.team_id, run_id=run_id, type_="redriven", node=None, data={"by": me.actor}
     )
     view = run_view(redriven) | {"canCancel": can_cancel(me, redriven), "canRetry": False, "canRedrive": False}
     return ok(await for_people(rt, redriven, view))
+
+
+async def _repin_to_live(rt: Runtime, run: StoredRun) -> Repin | None:
+    """The live version this run moves to, or None when it already runs on it (a plain redrive)."""
+    store = definitions(rt)
+    live = await store.live(run.workflow_id)
+    if live is None:
+        raise Conflict("This workflow has no live version to run the item on.", code="not_live")
+    if live.version == run.version:
+        return None
+    pinned = await store.row(run.workflow_id, run.version)
+    new = parse(live.definition)
+    failure = run.failure or {}
+    step = cast(Json | None, failure.get("step")) or {}
+    # A stuck run records no failed step; the node it waits at is the one it would go on from.
+    at = step.get("id") or (run.waiting or {}).get("node")
+    if at and new.node(str(at)) is None:
+        raise Conflict(
+            f"Version {live.version} no longer has the step that failed, so the item cannot run on from it.",
+            code="step_not_in_version",
+        )
+    rerun = changed_since(parse(pinned.definition), new) if pinned else {n.id for n in new.nodes}
+    return Repin(live.version, live.digest, frozenset(rerun))
 
 
 class RunsFilter(In):

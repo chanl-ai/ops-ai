@@ -109,10 +109,11 @@ FROM ${IMAGE_REGISTRY}python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e
 ARG APT_MIRROR=
 ARG UV_DEFAULT_INDEX=
 ARG OPS_RUNNER_WASM_URL=
-# tesseract for scanned pages in knowledge sources and documents (ops_ingest[ocr]).
+# tesseract for scanned pages in knowledge sources and documents (ops_ingest[ocr]), with orientation data to turn a
+# sideways scan upright; pandoc converts Word, HTML, ODT and RTF to Markdown for extraction (ops_documents.markdown).
 RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|http://deb.debian.org|$APT_MIRROR|g; s|http://security.debian.org|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
  && apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates tesseract-ocr tesseract-ocr-eng \
+ && apt-get install -y --no-install-recommends ca-certificates pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd \
  && apt-get clean && find /var/lib/apt/lists -type f -delete
 COPY --from=uv-image /uv /usr/local/bin/uv
 WORKDIR /app
@@ -194,7 +195,7 @@ EXPOSE 8770
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 CMD ["python", "/app/deploy/images/healthcheck.py", "http://127.0.0.1:8770/health"]
 CMD ["python", "-m", "ops_runner"]
 
-# The converter worker: draws Word files and decks as PDF with LibreOffice (MPL-2.0) for documents-service. It opens
+# The converter worker: draws every office and text upload (Word, OpenDocument, RTF, HTML, spreadsheets, decks) as PDF with LibreOffice (MPL-2.0) for documents-service. It opens
 # untrusted files, so it carries no service code or keys and runs with no network out (docs/deploy/converter.md).
 # Packages are pinned to what the base image's digest resolves; raise them together with the digest, since Debian
 # drops a superseded security version from its mirror. Carlito and Caladea are metric-compatible with Calibri and
@@ -204,7 +205,7 @@ ARG APT_MIRROR=
 RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|http://deb.debian.org|$APT_MIRROR|g; s|http://security.debian.org|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
  && apt-get update \
  && apt-get install -y --no-install-recommends libreoffice-writer=4:7.4.7-1+deb12u14 \
-      libreoffice-impress=4:7.4.7-1+deb12u14 fonts-liberation=1:1.07.4-11 fonts-dejavu-core=2.37-6 \
+      libreoffice-impress=4:7.4.7-1+deb12u14 libreoffice-calc=4:7.4.7-1+deb12u14 fonts-liberation=1:1.07.4-11 fonts-dejavu-core=2.37-6 \
       fonts-crosextra-carlito=20220224-1 fonts-crosextra-caladea=20200211-1 fonts-noto-core=20201225-1 \
  && apt-get clean && find /var/lib/apt/lists -type f -delete
 RUN useradd --system --uid 10001 --home-dir /home/ops --create-home ops
@@ -287,11 +288,35 @@ RUN initdb -D /tmp/pg -A trust -U postgres >/dev/null \
 FROM scratch AS db-scripts
 COPY --from=db-scripts-build /out /db
 
+# The risk team lab's two node packages (playwright-core drives the image's Chromium; nothing downloads a browser).
+FROM node-image AS risklab-deps
+ARG NPM_CONFIG_REGISTRY=
+WORKDIR /lab
+COPY experiments/risk-team/package.json experiments/risk-team/package-lock.json ./
+RUN ${NPM_CONFIG_REGISTRY:+env NPM_CONFIG_REGISTRY=$NPM_CONFIG_REGISTRY} npm ci --ignore-scripts --omit=dev --no-audit --no-fund
+
 FROM python-base AS runtime
-# libstdc++ for node.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends libstdc++6 \
+ARG UV_DEFAULT_INDEX=
+# libstdc++ for node. LibreOffice (Writer, Impress and Calc, at the converter stage's pins) and Chromium for the risk
+# team lab's generators, which draw decks, letters and workbooks as PDF (experiments/risk-team).
+ARG APT_MIRROR=
+RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|http://deb.debian.org|$APT_MIRROR|g; s|http://security.debian.org|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends libstdc++6 libreoffice-writer=4:7.4.7-1+deb12u14 \
+      libreoffice-impress=4:7.4.7-1+deb12u14 libreoffice-calc=4:7.4.7-1+deb12u14 chromium fonts-liberation=1:1.07.4-11 \
+      fonts-dejavu-core=2.37-6 fonts-crosextra-carlito=20220224-1 fonts-crosextra-caladea=20200211-1 \
  && apt-get clean && find /var/lib/apt/lists -type f -delete
+# The account the converter process runs as (deploy/fly/processes.toml): the same uid as the converter image's, with a
+# home for LibreOffice. It owns nothing under /app or /data, and no other process runs as it.
+RUN useradd --system --uid 10001 --user-group --home-dir /home/converter --create-home converter
+# plans/ is present only when experiments/bake-plans.sh ran before the build (stg_deploy.sh copies it in).
+COPY experiments /app/experiments
+COPY --from=risklab-deps /lab/node_modules /app/experiments/risk-team/node_modules
+RUN --mount=type=cache,target=/root/.cache/uv ${UV_DEFAULT_INDEX:+env UV_DEFAULT_INDEX=$UV_DEFAULT_INDEX} \
+      uv pip install --python /app/.venv/bin/python -r /app/experiments/risk-team/requirements.txt
+RUN mkdir -p /usr/share/fonts/truetype/risk-lab \
+ && cp /app/experiments/risk-team/generators/fonts/blocks-container/*.ttf /usr/share/fonts/truetype/risk-lab/ \
+ && fc-cache -f >/dev/null
 COPY --from=caddy-image /usr/bin/caddy /usr/local/bin/caddy
 COPY --from=opa-image /opa /usr/local/bin/opa
 COPY --from=node-image /usr/local/bin/node /usr/local/bin/node

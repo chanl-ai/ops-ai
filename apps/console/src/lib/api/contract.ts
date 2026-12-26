@@ -24,7 +24,6 @@ import type { ProviderKeysApi } from './provider-keys-contract';
 import type { SignInProvidersApi } from './sign-in-providers-contract';
 import type { WorkspaceTeamsApi } from './workspace-teams-contract';
 import type { EvalsApi } from './evals-contract';
-import type { ModelRiskApi } from './model-risk-contract';
 import type { ToolModulesApi } from './tool-modules-contract';
 import type { ToolDirectory, ToolRow, ToolRowFilters } from '@/lib/types/tool-directory';
 import type { EgressApi } from './egress-contract';
@@ -123,6 +122,8 @@ export interface OpsApi {
     runs(id: string): Promise<AgentRun[]>;
     /** Copies a version into a new draft; nothing publishes. */
     restore(id: string, version: number): Promise<Agent>;
+    /** Drops the draft and returns the agent as its live version. 409 when nothing is live yet or there is no draft. */
+    discardDraft(id: string): Promise<Agent>;
     /**
      * Sends a draft version to Reviews as an `agent_publish` review. 409 when one is already open for the agent;
      * 422 when the version is not the newest draft. Approving it, by someone other than the requester and the
@@ -238,7 +239,6 @@ export interface OpsApi {
   providerConnections: ProviderConnectionsApi;
   modelAliases: ModelAliasesApi;
   evals: EvalsApi;
-  modelRisk: ModelRiskApi;
   toolModules: ToolModulesApi;
   /** The tenant's egress allow-list (tools-service). */
   egress: EgressApi;

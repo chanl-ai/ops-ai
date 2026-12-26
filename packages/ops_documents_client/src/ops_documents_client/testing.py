@@ -1,14 +1,17 @@
 """documents-service's readings and extractions as services call them through DocumentsClient, faked with httpx
-MockTransport so a service's tests never boot documents-service. It keeps what the real service promises: one reading
-per file and OCR choice, a file with no text read with its page listed as unread, a file read in the background
+MockTransport so a service's tests never boot documents-service. It keeps what the real service promises: a route
+answers 403 `scope_required` to a token without the `documents:<action>` it needs (`ROUTE_SCOPES`), one reading per
+file and OCR choice, a file with no text read with its page listed as unread, a file read in the background
 answering 202 and finishing after `polls` polls, and one extraction per Idempotency-Key (the key with another request
 is 409)."""
 
 from __future__ import annotations
 
+import base64
 import json
+import re
 from dataclasses import dataclass, field
-from typing import TypedDict
+from typing import NamedTuple, TypedDict
 
 import httpx
 
@@ -19,6 +22,42 @@ from ops_service_kit.http import Json, JsonList, PageJSON
 
 def _error(status: int, code: str, message: str) -> httpx.Response:
     return httpx.Response(status, json={"success": False, "error": {"code": code, "message": message}})
+
+
+class RouteScope(NamedTuple):
+    method: str
+    # `{name}` stands for one path segment.
+    path: str
+    action: str
+
+
+# The `documents:<action>` each route the fake answers needs, as documents-service's `service_scope(...)` gives it.
+# `handle` decides from this table, and documents-service's tests/test_fake_scopes_match.py sends every row to the real
+# app, so a row cannot drift from the service.
+ROUTE_SCOPES: tuple[RouteScope, ...] = (
+    RouteScope("GET", "/v1/document-types", "view"),
+    RouteScope("POST", "/v1/documents/readings", "run"),
+    RouteScope("GET", "/v1/documents/readings/{file}", "view"),
+    RouteScope("POST", "/v1/documents/extractions", "run"),
+    RouteScope("POST", "/v1/documents/extractions/{extraction}/corrections", "edit"),
+    RouteScope("GET", "/v1/documents/extractions/{extraction}", "view"),
+    RouteScope("POST", "/v1/documents/splits", "run"),
+    RouteScope("GET", "/v1/documents/splits/{split}", "view"),
+)
+
+
+def _needed(request: httpx.Request) -> str | None:
+    """The action the route needs, or None for a route the fake does not answer."""
+    for route in ROUTE_SCOPES:
+        if route.method == request.method and re.fullmatch(re.sub(r"\{\w+\}", "[^/]+", route.path), request.url.path):
+            return route.action
+    return None
+
+
+def _scopes(request: httpx.Request) -> list[str]:
+    """The scopes the request's service token claims."""
+    body = request.headers.get("Authorization", "").removeprefix("Bearer ").split(".")[1]
+    return list(json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))).get("scopes") or [])
 
 
 class FakeType(TypedDict):
@@ -44,6 +83,14 @@ class HeldExtraction(TypedDict):
     polls: int
 
 
+class HeldSplit(TypedDict):
+    """The one split of a file: asking again answers it. `polls` are the reads it has left before it finishes."""
+
+    id: str
+    fileId: str
+    polls: int
+
+
 @dataclass
 class FakeDocumentsService:
     # Each file's pages of text, by file id; a file missing here has no text, even by OCR.
@@ -59,7 +106,24 @@ class FakeDocumentsService:
     # The team's document types, answered a page of `type_page_size` at a time as the real list is.
     types: list[FakeType] = field(default_factory=list[FakeType])
     type_page_size: int = 20
+    # The documents a file splits into, by file id: each as documents-service lists a split's document.
+    segments: dict[str, list[Json]] = field(default_factory=dict[str, list[Json]])
+    # Splits made, by file id: one per file, so a second ask answers the first.
+    splits: dict[str, HeldSplit] = field(default_factory=dict[str, HeldSplit])
+    # Typed values saved on a read, by extraction id: each call's body as documents-service receives it.
+    corrections: dict[str, list[Json]] = field(default_factory=dict[str, list[Json]])
     _running: dict[str, HeldExtraction] = field(default_factory=dict[str, HeldExtraction])
+
+    def _split(self, held: HeldSplit) -> Json:
+        done = held["polls"] <= 0
+        found: JsonList = [*self.segments.get(held["fileId"], [])] if done else []
+        return {
+            "id": held["id"],
+            "fileId": held["fileId"],
+            "status": "done" if done else "running",
+            "segments": found,
+            "error": None,
+        }
 
     def _reading(self, file_id: str, ocr: str) -> Json:
         texts = self.pages.get(file_id)
@@ -99,6 +163,9 @@ class FakeDocumentsService:
     def handle(self, request: httpx.Request) -> httpx.Response:
         if self.refuse is not None:
             return _error(*self.refuse)
+        needed = _needed(request)
+        if needed is not None and f"documents:{needed}" not in _scopes(request):
+            return _error(403, "scope_required", f"This service token does not hold the documents:{needed} scope.")
         path = request.url.path
         if request.method == "GET" and path == "/v1/document-types":
             return httpx.Response(200, json={"data": self._types_page(int(request.url.params.get("page", "1")))})
@@ -130,6 +197,10 @@ class FakeDocumentsService:
                 self._running[held["id"]] = held
                 return httpx.Response(202, json={"data": {"id": held["id"], "status": "running"}})
             return httpx.Response(200, json={"data": self._answer(held["id"], body["fileId"])})
+        if request.method == "POST" and path.startswith("/v1/documents/extractions/") and path.endswith("/corrections"):
+            extraction_id = path.split("/")[-2]
+            self.corrections.setdefault(extraction_id, []).append(json.loads(request.content))
+            return httpx.Response(200, json={"data": {"id": extraction_id, "status": "done"}})
         if request.method == "GET" and path.startswith("/v1/documents/extractions/"):
             held = self._running.get(path.rsplit("/", 1)[-1])
             if held is None:
@@ -138,8 +209,23 @@ class FakeDocumentsService:
             if held["polls"] > 0:
                 return httpx.Response(200, json={"data": {"id": held["id"], "status": "running"}})
             return httpx.Response(200, json={"data": self._answer(held["id"], str(held["request"]["fileId"]))})
+        if request.method == "POST" and path == "/v1/documents/splits":
+            file_id = str(json.loads(request.content)["fileId"])
+            held = self.splits.setdefault(
+                file_id, {"id": f"spl_{len(self.splits) + 1}", "fileId": file_id, "polls": self.polls}
+            )
+            return httpx.Response(202, json={"data": self._split(held)})
+        if request.method == "GET" and path.startswith("/v1/documents/splits/"):
+            found = [h for h in self.splits.values() if h["id"] == path.rsplit("/", 1)[-1]]
+            if not found:
+                return _error(404, "not_found", "no such split")
+            found[0]["polls"] -= 1
+            return httpx.Response(200, json={"data": self._split(found[0])})
         return _error(404, "no_route", f"{request.method} {path} is not faked")
 
-    def client(self, *, service: str = "agents") -> DocumentsClient:
+    def client(self, *, service: str = "agents", scopes: list[str] | None = None) -> DocumentsClient:
+        """A client claiming `scopes`: `documents:view` and `documents:run` unless given, as
+        `DocumentsClient.from_settings` does. A service's test passes the scopes that service claims."""
         http = httpx.AsyncClient(transport=httpx.MockTransport(self.handle), base_url="http://documents")
-        return DocumentsClient(ServiceClient(http, dev_service_signer(), service, "documents", ["documents:run"]))
+        granted = scopes if scopes is not None else ["documents:view", "documents:run"]
+        return DocumentsClient(ServiceClient(http, dev_service_signer(), service, "documents", granted))

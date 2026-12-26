@@ -39,7 +39,10 @@ await withUiStack(
 
       const started = Date.now();
       await page.goto(`${consoleUrl}/data/knowledge/${base.id}?tab=settings`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await page.getByTestId('kb-settings-rerank').click({ timeout: 120_000 });
+      // Rerank is on by default; the owner turns it on only when it is off.
+      const rerankSwitch = page.getByTestId('kb-settings-rerank');
+      await rerankSwitch.waitFor({ timeout: 120_000 });
+      if ((await rerankSwitch.getAttribute('aria-checked')) !== 'true') await rerankSwitch.click();
       await page.locator('#set-query-model').fill('default');
       const saving = armed(page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().endsWith(`/v1/knowledge-bases/${base.id}`), { timeout: 60_000 }));
       await page.getByTestId('kb-settings-save').click();
@@ -49,19 +52,28 @@ await withUiStack(
 
       await page.goto(`${consoleUrl}/data/knowledge/${base.id}?tab=playground`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.locator('#pg-question').fill('domestic wire', { timeout: 120_000 });
+      // The search is held back for two seconds so the working state is on screen long enough to read.
+      const slow = `**/v1/knowledge-bases/${base.id}/query*`;
+      // The page.unroute below can release this request while the hold is still running; continuing it then throws
+      // "Route is already handled" out of the handler, which Node reports as an uncaught error and ends the script.
+      await page.route(slow, async (route) => { await new Promise((r) => setTimeout(r, 2000)); await route.continue().catch(() => {}); });
       await page.getByTestId('pg-ask').click();
+      const askLabel = (await page.getByTestId('pg-ask').innerText().catch(() => '')).trim();
+      const status = (await page.getByRole('status').first().innerText({ timeout: 1500 }).catch(() => '')).trim();
+      check('7b while it asks, the Ask button says so and the answer area shows a status', /^Asking/.test(askLabel) && /Searching/.test(status), { askLabel, status });
+      await page.unroute(slow);
       const rerank = page.getByTestId('search-rerank').first();
       await rerank.waitFor({ timeout: 60_000 });
       const said = await rerank.innerText();
-      const header = await page.getByRole('columnheader', { name: 'Reranked' }).count();
+      const header = await page.getByRole('columnheader', { name: 'Model score' }).count();
       const firstRow = await page.getByTestId('search-trace').first().locator('tbody tr').first().innerText();
-      check('8 the Playground says it reranked and shows the Reranked column, Wire fees first at 9 of 10', /Reranked 2 on default/.test(said) && header === 1 && /Wire fees/.test(firstRow) && /9 of 10/.test(firstRow), { said, header, firstRow });
+      check('8 the Playground says it reranked and shows the Model score column, Wire fees first at 9 of 10', /A model re-ordered 2 passages \(default\)/.test(said) && header === 1 && /Wire fees/.test(firstRow) && /9 of 10/.test(firstRow), { said, header, firstRow });
       // At phone width the score the order follows sits inside the screen, not past the table's edge.
       await page.setViewportSize({ width: 390, height: 844 });
-      const head = page.getByRole('columnheader', { name: 'Reranked' });
+      const head = page.getByRole('columnheader', { name: 'Model score' });
       await head.waitFor({ timeout: 60_000 });
       const box = await head.boundingBox();
-      check('9 at 390 wide the Reranked column shows without scrolling sideways', !!box && box.x >= 0 && box.x + box.width <= 390, box);
+      check('9 at 390 wide the Model score column shows without scrolling sideways', !!box && box.x >= 0 && box.x + box.width <= 390, box);
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.waitForTimeout(1200);
       const clipMs = Date.now() - started;

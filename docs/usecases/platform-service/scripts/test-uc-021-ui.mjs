@@ -91,10 +91,12 @@ await withUiStack(
       await page.waitForLoadState('networkidle');
       const renewedSession = await stored(page);
       check('the rejected token was renewed exactly once', !!renewedSession && registryStatus.filter((x) => x === 401).length >= 1 && refreshCount === 1, { refreshes: refreshCount });
+      // The sign-in's refresh token: the next renewal leaves it two rotations back, which no refresh grace window accepts.
+      const signedInRefresh = first?.refreshToken;
       first.token = renewedSession?.token ?? first.token;
       first.refreshToken = renewedSession?.refreshToken ?? first.refreshToken;
 
-      // A token inside the refresh lead is renewed on load: both tokens rotate and the spent refresh token is refused.
+      // A token inside the refresh lead is renewed on load: both tokens rotate and a refresh token two rotations back is refused.
       await page.evaluate((k) => {
         const v = JSON.parse(localStorage.getItem(k));
         v.expiresAt = new Date(Date.now() + 5_000).toISOString();
@@ -107,10 +109,11 @@ await withUiStack(
       let second = await stored(page);
       for (let i = 0; i < 40 && second?.refreshToken === first.refreshToken; i++) second = (await page.waitForTimeout(250), await stored(page));
       check('near expiry the console refreshes both tokens', refreshRes?.status() === 200 && !!second && second.token !== first.token && second.refreshToken !== first.refreshToken, { status: refreshRes?.status(), same: second?.token === first.token, sameRefresh: second?.refreshToken === first.refreshToken });
-      const reuse = await fetch(`${platform}/v1/auth/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: first?.refreshToken }) });
-      check('the spent refresh token is refused (401)', reuse.status === 401, reuse.status);
+      const reuse = await fetch(`${platform}/v1/auth/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: signedInRefresh }) });
+      check('a refresh token two rotations back is refused (401)', reuse.status === 401, reuse.status);
 
-      // Reusing a refresh token ends the session on the issuer; sign in again for the sign-out half.
+      // The refusal left the session alive, so drop the page's copy and sign in again for the sign-out half.
+      await page.evaluate((k) => localStorage.removeItem(k), KEY);
       await page.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded' });
       await page.getByLabel('Email').fill(EMAIL);
       await page.getByLabel('Password').fill('northfield-demo');

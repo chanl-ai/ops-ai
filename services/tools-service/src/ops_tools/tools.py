@@ -44,12 +44,37 @@ class ToolCaller:
     acting_for: ActingForPerson | None = None
     # A service caller's signed scopes (empty for a person): a knowledge source's sync holds knowledge:run.
     scopes: tuple[str, ...] = ()
+    # Whose rights a file read is checked with when it is not `acting_for`: the person or key that calls directly, or
+    # the person a code run was started for.
+    reader: Principal | None = None
+
+    def reads_as(self) -> Principal | None:
+        """Whose rights a knowledge file is opened with. None only for a service acting for nobody (a schedule), which
+        reads as its team; a person or key whose rights are not known here holds none."""
+        if self.reader is not None:
+            return self.reader
+        if self.acting_for is not None:
+            return principal_of(self.acting_for, self.tenant_id)
+        if self.kind == "service":
+            return None
+        unknown = ActingForPerson(sub=self.sub, email="", name=self.sub, team_id=self.team_id or "")
+        return principal_of(unknown, self.tenant_id)
 
     @classmethod
-    def of(cls, p: Any, *, approvers: tuple[str, ...] = (), acting_for: ActingForPerson | None = None) -> ToolCaller:
+    def of(
+        cls,
+        p: Any,
+        *,
+        approvers: tuple[str, ...] = (),
+        acting_for: ActingForPerson | None = None,
+        reader: Principal | None = None,
+    ) -> ToolCaller:
         """From an ops_identity Principal; a tenant is required, never defaulted."""
         if not p.tenant_id:
             raise ValueError("A tool call names no tenant.")
+        if reader is None and isinstance(p, Principal) and p.kind != "service":
+            # Their own verified rights, which the `acting_for` a console run names them with does not carry.
+            reader = p
         return cls(
             tenant_id=str(p.tenant_id),
             team_id=p.team_id,
@@ -58,6 +83,7 @@ class ToolCaller:
             approvers=approvers,
             acting_for=acting_for,
             scopes=tuple(str(x) for x in (getattr(p, "scopes", None) or ())) if str(p.kind) == "service" else (),
+            reader=reader,
         )
 
 
@@ -100,8 +126,9 @@ class LocalToolRunner:
         without one, or with none configured, such a send fails with that reason. `mailbox_sender(tenant, team,
         address)` is the sender of a named mailbox of the caller's team (mailboxes.MailboxSenders), used when
         send_reply names `mailbox`. `cases` is agents-service, where open_case opens a case in the caller's team.
-        `file_tools` reads the caller's team's files and documents through documents-service; `knowledge` searches
-        its knowledge bases through kb-service. `workspace` runs the Workspace app's tools (mcp_tools.WORKSPACE) as
+        `file_tools` reads the caller's team's files and documents through documents-service, a knowledge base's file
+        only when whoever is behind the call may read knowledge; `knowledge` searches its knowledge bases
+        through kb-service. `workspace` runs the Workspace app's tools (mcp_tools.WORKSPACE) as
         the person the call acts for."""
         self.tools = LocalToolExecutor(catalog)
         self.mail = mail
@@ -130,7 +157,9 @@ class LocalToolRunner:
         if tool in FILE_TOOL_NAMES:
             if self.file_tools is None:
                 return ToolOutcome(False, {"error": "This tools-service reads no files: documents-service is not set."})
-            return await self.file_tools.run(tool, cast(Json, arguments), tenant=caller.tenant_id, team=caller.team_id)
+            return await self.file_tools.run(
+                tool, cast(Json, arguments), tenant=caller.tenant_id, team=caller.team_id, person=caller.reads_as()
+            )
         if tool in KNOWLEDGE_TOOL_NAMES:
             if self.knowledge is None:
                 return ToolOutcome(False, {"error": "This tools-service searches no knowledge: kb-service is not set."})

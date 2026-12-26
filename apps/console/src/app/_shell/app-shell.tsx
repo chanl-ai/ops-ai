@@ -9,6 +9,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 
 import { WhatsNew } from '@/components/shared/whats-new';
 import { AppSidebar } from '@/components/app-sidebar';
+import { ChatLoading } from '@/components/chat/chat-loading';
+import { inChatWorkspace } from '@/app/chat/_parts/chat-list';
 import { readSidebarOpen } from '@/components/shell/sidebar-open';
 import { resetChosenSignOut, signOutWasChosen } from '@/components/shell/session-end';
 import { SettingsSidebar } from '@/components/settings/settings-sidebar';
@@ -52,7 +54,9 @@ const PageLoading = () => (
  * session to /mfa/setup before any page loads.
  */
 function Loading() {
-  return inSignInWindow(usePathname()) ? <WindowLoading /> : <PageLoading />;
+  const pathname = usePathname();
+  if (inSignInWindow(pathname)) return <WindowLoading />;
+  return inChatWorkspace(pathname) ? <ChatLoading thread={pathname !== '/chat'} /> : <PageLoading />;
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -127,9 +131,23 @@ function Guarded({ children }: { children: React.ReactNode }) {
     );
   return (
     <SidebarProvider defaultOpen={sidebarWasOpen} style={{ '--header-height': 'calc(var(--spacing) * 14)', '--sidebar-width': '14rem' } as React.CSSProperties}>
+      {/* The first Tab stop: it skips the sidebar's links to the page itself. */}
+      <a
+        href="#main-content"
+        data-testid="skip-link"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md focus:ring-2 focus:ring-ring"
+        onClick={(e) => {
+          e.preventDefault();
+          const main = document.getElementById('main-content');
+          main?.focus();
+          main?.scrollIntoView();
+        }}
+      >
+        Skip to the page
+      </a>
       {/* Inside settings the app sidebar is replaced by the settings sidebar. */}
       {inSettings(pathname) ? <SettingsSidebar variant="inset" tree={LIVE_TREE} /> : <AppSidebar variant="inset" />}
-      <SidebarInset className="h-[calc(100svh-1rem)] min-w-0 overflow-hidden">
+      <SidebarInset id="main-content" tabIndex={-1} className="h-[calc(100svh-1rem)] min-w-0 overflow-hidden outline-none">
         <SiteHeader
           actions={
             <>

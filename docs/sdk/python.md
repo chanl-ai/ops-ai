@@ -55,17 +55,26 @@ finished. The sections below show how to avoid both.
 
 ## Connect to your install
 
-| Setting | Argument | Environment |
-|---|---|---|
-| Address of the deployment | `base_url` | `OPS_BASE_URL` |
-| API key | `api_key` | `OPS_API_KEY` |
-| Team the calls act in | `team` | `OPS_TEAM` |
+| Setting | Argument |
+|---|---|
+| Address of the deployment | `base_url` |
+| API key (or a person's token, `access_token`) | `api_key` |
+| Team the calls act in | `team` |
 
-Arguments win over the environment, which wins over the profile that `opsai login` saves (`OpsAI(profile="builder")`
-names another). The exception is the credential. When a profile holds a saved sign-in, Python sends that token ahead of an
-API key, so a script that must act as its key runs without a saved profile (point `OPS_CONFIG` at a file that holds `{}`).
-The TypeScript SDK sends the key first. On an install with no proxy in front, pass `services={"agents": "<address>", ...}` with each area's own
-address. Calls time out after 30 seconds, and `timeout=` and `max_retries=` change that.
+`OpsAI(api_key=..., base_url=...)` uses only what you pass. It reads no `OPS_*` variables, and with no credential it
+raises `MissingCredential`. A script that keeps its key in the environment reads it itself:
+`OpsAI(api_key=os.environ["OPS_API_KEY"], base_url=os.environ["OPS_BASE_URL"])`.
+
+`OpsAI.from_login()` uses the sign-in that `opsai login` saved (`OpsAI.from_login("builder")` names another profile),
+and `base_url=` or `team=` passed beside it win over the saved ones. When a saved login holds both a person's token and
+an API key, the token is sent and the key is not, as in the TypeScript SDK. On an install with no proxy in front,
+pass `services={"agents": "<address>", ...}` with each area's own address. Calls time out after 30 seconds, and
+`timeout=` and `max_retries=` change that.
+
+`OpsAI.anonymous(base_url)` sends no credential and no team, for the routes that need none, such as sign-in. On a local
+dev stack, a saved profile marked `"anonymous": true` holds no key or token and sends only its team. `from_login`
+refuses it when any address it reaches is not `127.0.0.1`, `localhost` or `::1`. A profile with no key, no token and
+no mark raises `MissingCredential`, which names both fixes.
 
 To act as a person instead of a key, `OpsAI.sign_in(email, password, team=...)` returns a client that renews its session
 on its own, and `ops.with_team("team_lending")` returns a client for the same credential in another team.
@@ -76,10 +85,11 @@ on its own, and `ops.with_team("team_lending")` returns a client for the same cr
 |---|---|
 | `agents`, `cases`, `knowledge` | `list(**filters)`, `get(id)`, `create(body)` |
 | `workflows`, `files`, `guardrails`, `widgets`, `case_types`, `task_types` | `list(**filters)`, `get(id)` |
+| `workflows` batches | `batches(workflow_id, sort_order=)` walks a workflow's batches (spreadsheet rows or a watched folder's checks), newest first; `get_batch(id)` is one batch's counts and rows, failed first; `retry_batch(id)` starts its failed runs again (`workflows.edit`) and counts the files a retry cannot run; `batch_csv(id)` is its results as CSV text. `opsai workflows batches <workflow>`, `opsai batches get <batch> --json`, `opsai batches retry <batch>` and `opsai batches csv <batch> --out results.csv` do the same from the shell |
 | `skills` | `list`, `get`, `create`, `save_draft(id, fields, note=, base=)`, `publish(id, note=)`, `references(search, for_skill=)` |
 | `threads` | `list`, `get` (the thread's state), `create`, `inbox(thread_id)` |
 | `teams` | `list` |
-| `runs` | `list`, `get`, `start`, `wait`, `stream`, `cancel`, `retry` (a stuck run, from its last step), `redrive` (a failed or stuck run, from its failed step), `bulk(action, **filter)` (redrive or cancel every run a filter matches) |
+| `runs` | `list`, `get`, `start`, `wait`, `stream`, `cancel`, `retry` (a stuck run, from its last step), `redrive` (a failed or stuck run, from its failed step; it raises `TypeError` today, so call `ops.raw.agents.runs_redrive_engine(run_id, {"version": "pinned"})` or `"live"` instead), `bulk(action, **filter)` (redrive or cancel every run a filter matches) |
 | `tasks` | `list`, `get`, `decide`, `approve(task, decision=, password=)` (a held chat write is the chat's thread id; it asks the approver to confirm first) |
 | `chat` | `agents()`, `start(agent)`, `say(thread, text)` (streams the reply), `get`, `threads`, `remove`: the chat screen's calls |
 | `models` | `aliases()`, `providers()`, `keys()` and the other model-setup calls an account admin uses (the TypeScript SDK has none) |
@@ -138,7 +148,7 @@ custom app's connection id), and an account is a connection id.
 
 | Attribute | Verbs |
 |---|---|
-| `knowledge` | `add_base(name, owner=)`, `add_source(name, kb_ids, type="push")`, `add_page(kb_id, title, text)` (the same title saves a new version), `push(source_id, name, title=, text=)` (the same name and text again answers `unchanged`) |
+| `knowledge` | `add_base(name, owner=)`, `add_source(name, kb_ids, type="push")`, `add_page(kb_id, title, text)` (the same title saves a new version), `push(source_id, name, title=, text=)` (the same name and text again answers `unchanged`), `text(item_id, *, page=None)` (an item's text, section by section), `card(item_id)` (what the document is and its claims). See [Read the text from code](../guide/knowledge.md#read-the-text-from-code) |
 | `templates` | `list(kind=, source=)`, `install(template, kind=, **fields)`: the team's own copy of a template |
 | `me.connectors` | `list()`, `connect(app, link=, account=, team=)` (returns `authorizeUrl`), `finish(state, code, error=)`, `accounts()`, `disconnect(app, account=)` |
 
@@ -168,9 +178,76 @@ A kind's own fields go in as keywords. A save applies at once to the live versio
 field) for a rule under the install's shortest interval or a trigger whose input schema needs more than `dueAt`.
 `ops.workflows.schedule(id, due_at=...)` is separate: it starts one live run at one time, and a repeated `key` is one run.
 
+## Correct a document read
+
+A read of a document type with groups and lists is corrected one leaf, cell or row at a time. Each call names the
+`revision` it was made against and answers the extraction with a new one; a stale revision raises `Conflict` (409) and
+writes nothing, so a repeated add adds one row. After each call the type's checks and the verdict are worked out again,
+with no model call, and the original stays in `corrections`.
+
+```python
+from ops_ai import Conflict
+
+docs = ops.raw.documents
+read = docs.documents_get_extraction(extraction_id)
+rev = read["revision"]
+# A cell: the path goes in the body, the field it is under in the address.
+read = docs.documents_correct_field(extraction_id, "line_items", {"path": "line_items[0].amount", "value": "5.50", "revision": rev})
+# A row the reader missed, at index 4 (the list's length adds it last).
+read = docs.documents_add_row(extraction_id, {"list": "line_items", "index": 4, "cells": {"description": "Fee", "amount": "-1.00"}, "revision": read["revision"]})
+# Leaves checked and found right; a group's or list's path confirms everything under it.
+read = docs.documents_confirm_fields(extraction_id, {"paths": ["invoice"], "revision": read["revision"]})
+try:
+    docs.documents_remove_row(extraction_id, {"list": "line_items", "index": 1, "revision": rev})
+except Conflict:
+    read = docs.documents_get_extraction(extraction_id)  # someone changed it: read it again before removing
+print(read["summary"]["checksFailed"], [(c["field"], c["action"]) for c in read["corrections"]])
+```
+
+A path that names nothing, a column the list does not have, or a row index past the end raises `BadRequest`; another
+team's extraction raises `NotFound`. Correcting needs the `documents.edit` permission in the extraction's team.
+
+## Split a document packet
+
+Call `documents_start_split` to split a file that holds several documents. The call answers at once with a queued
+split, so call `documents_get_split` until its `status` is `done` or `failed`. `typeIds` lists the document types the
+split may name; leave it out to allow every type your team has. To change the layout, call `documents_move_pages` with
+the whole new layout and the `revision` you read. If the revision is stale, the call raises `Conflict` (409) and
+writes nothing. To read one document again, call `documents_read_segment` with the split's id and the document's `id`
+from `segments`.
+
+```python
+import time
+
+docs = ops.raw.documents
+split = docs.documents_start_split({"fileId": file_id, "typeIds": ["bank_statement", "pay_stub", "w2"]})
+while split["status"] in ("queued", "running"):
+    time.sleep(2)
+    split = docs.documents_get_split(split["id"])
+if split["status"] == "failed":
+    raise RuntimeError(split["error"]["code"])
+split = docs.documents_move_pages(split["id"], {
+    "revision": split["revision"],
+    "segments": [
+        {"typeId": "bank_statement", "pages": [1, 2, 3, 4]},
+        {"typeId": "pay_stub", "pages": [5, 6]},
+        {"typeId": "w2", "pages": [7]},
+    ],
+})
+print([(s["typeId"], s["pages"], s["readState"]) for s in split["segments"]])
+split = docs.documents_read_segment(split["id"], split["segments"][0]["id"])
+```
+
+The layout is the one for the seven-page example packet in the guide. A layout that leaves a page out, repeats one or
+names a type your team does not have is refused with 422 and `partition_invalid`.
+
+Starting a split needs `documents.run`, showing one needs `documents.view`, and moving pages or reading a document
+needs `documents.edit`, each in the file's team. [Split a document packet](../guide/use-cases/split-a-document-packet.md)
+has the fields of a row, the `split.finished` event and the limits.
+
 ## The command line
 
-`opsai` ships with this package and uses the same saved sign-in as `OpsAI(profile=...)`. Every area and verb is on
+`opsai` ships with this package and uses the same saved sign-in as `OpsAI.from_login(...)`. Every area and verb is on
 [the opsai command line](../reference/cli.md) page.
 
 Moving from 0.1.0: see [Upgrading to 1.0.0](upgrading.md#upgrade-to-100).

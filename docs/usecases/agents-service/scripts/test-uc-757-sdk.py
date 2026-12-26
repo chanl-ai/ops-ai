@@ -67,9 +67,11 @@ with bank_stack() as s:
 
     name = f"Freeze desk sdk {RUN}"
     agent = ops.agents.apply(
-        {"name": name, "role": "Freezes accounts", "brief": brief(read), "patterns": {"thinking": "low"}}
+        {"name": name, "role": "Freezes accounts", "brief": brief(read)}
     )
     aid = str(agent["id"])
+    # apply answers the spec it saved; the agent as the service shows it carries the prompt mode and the prompt.
+    agent = ops.agents.get(aid)
     before = ops.agents.publish_check(aid)
     ops.agents.add_reference(aid, "tool", read)
     added = ops.agents.add_reference(aid, "skill", freeze["id"])
@@ -128,7 +130,7 @@ with bank_stack() as s:
                 "brief": sections_brief(compliance_sections(compliance_id(ops.agents.instruction_sections()))),
             }
         )
-        names = [(x.get("name"), x.get("text")) for x in (noted.get("brief") or {}).get("sections") or []]
+        names = [(x.get("name"), x.get("text")) for x in (ops.agents.get(str(noted["id"])).get("brief") or {}).get("sections") or []]
         noted_prompt = ops.raw.agents.agents_prompt(str(noted["id"]))["text"]
         by_admin.agents.reset_instruction_sections()
         restored = by_admin.agents.instruction_sections()

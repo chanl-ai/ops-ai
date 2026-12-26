@@ -466,23 +466,15 @@
         "type": "status"
       },
       {
-        "delta": "The daily ",
+        "delta": "The ",
         "type": "text"
       },
       {
-        "delta": "wire ",
+        "delta": "daily wire ",
         "type": "text"
       },
       {
-        "delta": "limit ",
-        "type": "text"
-      },
-      {
-        "delta": "for a ",
-        "type": "text"
-      },
-      {
-        "delta": "personal account is $25,000 online [1].",
+        "delta": "limit for a personal account is $25,000 online [1].",
         "type": "text"
       },
       {
@@ -499,6 +491,7 @@
             "documentId": "doc_wire_limits",
             "fileId": null,
             "inForceOn": null,
+            "mayOpenDocument": false,
             "n": 1,
             "page": null,
             "pieceNumber": null,
@@ -528,6 +521,7 @@
               "documentId": "doc_wire_limits",
               "fileId": null,
               "inForceOn": null,
+              "mayOpenDocument": false,
               "n": 1,
               "page": null,
               "pieceNumber": null,
@@ -559,10 +553,7 @@
             "addedInstructions": [],
             "budgetUsd": null,
             "composeOff": false,
-            "knowledgeBaseIds": [
-              "kb_people",
-              "kb_eng"
-            ],
+            "knowledgeBaseIds": [],
             "model": "default",
             "outputSchema": null,
             "sources": {

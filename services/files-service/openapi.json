@@ -199,6 +199,25 @@
         "title": "CheckAsked",
         "type": "object"
       },
+      "CheckIn": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "By"
+          }
+        },
+        "title": "CheckIn",
+        "type": "object"
+      },
       "CompletedUpload": {
         "additionalProperties": false,
         "properties": {
@@ -786,7 +805,8 @@
           "path": {
             "enum": [
               "template",
-              "model"
+              "model",
+              "form"
             ],
             "title": "Path",
             "type": "string"
@@ -856,7 +876,7 @@
       },
       "FileDataIn": {
         "additionalProperties": false,
-        "description": "What was read from the file, as the extract workflow records it: the document type and version it was\nread as, whether a template or the model read it, how many fields wait for a person, and the extraction. A file read\nwith Detect whose kind is none of the team's types has no type and no version: it was not recognised.",
+        "description": "What was read from the file, as the extract workflow records it: the document type and version it was\nread as, whether a template, the values typed into a fillable form or the model read it, how many fields wait for a\nperson, and the extraction. A file read with Detect whose kind is none of the team's types has no type and no\nversion: it was not recognised.",
         "properties": {
           "extractionId": {
             "maxLength": 64,
@@ -872,7 +892,8 @@
           "path": {
             "enum": [
               "template",
-              "model"
+              "model",
+              "form"
             ],
             "title": "Path",
             "type": "string"
@@ -1559,6 +1580,17 @@
               }
             ],
             "title": "Removedat"
+          },
+          "wasPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waspath"
           },
           "watchId": {
             "anyOf": [
@@ -2984,6 +3016,30 @@
         "title": "UploadTicket",
         "type": "object"
       },
+      "UsedBy": {
+        "additionalProperties": false,
+        "properties": {
+          "live": {
+            "title": "Live",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "workflowId": {
+            "title": "Workflowid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflowId",
+          "name",
+          "live"
+        ],
+        "title": "UsedBy",
+        "type": "object"
+      },
       "WatchChange": {
         "additionalProperties": false,
         "properties": {
@@ -3072,6 +3128,28 @@
           "kind": {
             "title": "Kind",
             "type": "string"
+          },
+          "linkedFileId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linkedfileid"
+          },
+          "linkedPath": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linkedpath"
           },
           "number": {
             "title": "Number",
@@ -3297,6 +3375,10 @@
             ],
             "title": "Lastcheckat"
           },
+          "lastEvent": {
+            "title": "Lastevent",
+            "type": "integer"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -3313,6 +3395,13 @@
             "format": "date-time",
             "title": "Updatedat",
             "type": "string"
+          },
+          "usedBy": {
+            "items": {
+              "$ref": "#/components/schemas/UsedBy"
+            },
+            "title": "Usedby",
+            "type": "array"
           },
           "values": {
             "additionalProperties": {
@@ -3331,7 +3420,9 @@
           "values",
           "folders",
           "filesInFiles",
+          "lastEvent",
           "inUse",
+          "usedBy",
           "createdBy",
           "createdAt",
           "updatedAt",
@@ -3407,7 +3498,7 @@
     },
     "/v1/files": {
       "get": {
-        "description": "Available files of the caller's team on the shared list contract, newest first (`sortBy` name, uploadedAt,\nsize, scan or purpose; equal values stay newest first); `uploadedBy=me` keeps the caller's own. Search, the\nuploaded dates, the view and the purpose, scan, sensitivity, read-as type and read path filters run in the\nquery, which also answers each view's count and the facet counts; `readPath=model` keeps files no template\nmatched. The filters are declared here so a bad value is refused; ListQuery reads the same keys as its\nfilters.",
+        "description": "Available files of the caller's team on the shared list contract, newest first (`sortBy` name, uploadedAt,\nsize, scan or purpose; equal values stay newest first); `uploadedBy=me` keeps the caller's own. Search, the\nuploaded dates, the view and the purpose, scan, sensitivity, read-as type and read path filters run in the\nquery, which also answers each view's count and the facet counts; `readPath=model` keeps files the model read.\nThe filters are declared here so a bad value is refused; ListQuery reads the same keys as its\nfilters.",
         "operationId": "files_list",
         "parameters": [
           {
@@ -3528,7 +3619,8 @@
                   "items": {
                     "enum": [
                       "template",
-                      "model"
+                      "model",
+                      "form"
                     ],
                     "type": "string"
                   },
@@ -9959,7 +10051,7 @@
     },
     "/v1/watches/{watch_id}": {
       "delete": {
-        "description": "Stops watching; the files already brought in stay in Files under their own retention.",
+        "description": "Stops watching; the files already brought in stay in Files under their own retention. Refused while a\nworkflow's Files changed trigger names the watch, and when agents-service cannot say whether one does.",
         "operationId": "watches_delete_watch",
         "parameters": [
           {
@@ -10611,7 +10703,7 @@
     },
     "/v1/watches/{watch_id}/check": {
       "post": {
-        "description": "Check now: the background process checks the watch within seconds. 409 `already_checking` while a check\nis asked for or running.",
+        "description": "Check now, by a person or a Files changed trigger's schedule: the background process checks the watch\nwithin seconds. 409 `already_checking` while a check is asked for or running.",
         "operationId": "watches_check_watch",
         "parameters": [
           {
@@ -10688,6 +10780,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckIn",
+                "default": {}
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {

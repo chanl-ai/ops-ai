@@ -15,8 +15,6 @@ from tests.engine.test_lifecycle_rights import (
     unowned_live,
 )
 
-STRICT = {"requesterMayDecide": False}
-
 
 async def _waiting_run(c: AsyncClient, engine: AsyncEngine, who: dict[str, str], key: str) -> str:
     started = await c.post(
@@ -30,16 +28,16 @@ async def _waiting_run(c: AsyncClient, engine: AsyncEngine, who: dict[str, str],
     return run_id
 
 
-async def test_an_admin_decides_her_own_run_under_the_two_person_rule(
+async def test_an_admin_decides_her_own_run_and_a_builder_does_not(
     stack: tuple[AsyncClient, AsyncEngine],  # noqa: F811
 ) -> None:
     c, engine = stack
     await unowned_live(engine, "refunds", by="seed")
-    builder = person("jo", "team_ops", "builder", policies=STRICT)
+    builder = person("jo", "team_ops", "builder")
     his = await _waiting_run(c, engine, builder, "jo")
     refused = await c.post(f"/reviews/{his}/decision", json={"decision": "approved"}, headers=builder)
     assert refused.status_code == 403, refused.text
-    admin = person("priya", "team_ops", "admin", policies=STRICT)
+    admin = person("priya", "team_ops", "admin")
     hers = await _waiting_run(c, engine, admin, "priya")
     decided = await c.post(f"/reviews/{hers}/decision", json={"decision": "approved"}, headers=admin)
     assert decided.status_code == 200, decided.text

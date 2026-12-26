@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import sqlalchemy as sa
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -20,7 +21,8 @@ from ops_ingest.reading import READER_VERSION
 from ops_kb.files import KnowledgeFiles
 from ops_kb.item_text import item_text
 from ops_kb.source_settings import Cleaning
-from ops_service_kit.http import Json
+from ops_kb.store.knowledge import kb_items
+from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import json_list, json_object
 
 from .conftest import kb_client
@@ -71,7 +73,14 @@ async def test_item_text_has_sections_line_boxes_and_the_model_page_marked(
         text: dict[str, Any] = data(await client.get(f"/v1/items/{item['id']}/text"))
         second: dict[str, Any] = data(await client.get(f"/v1/items/{item['id']}/text", params={"page": 2}))
         past: dict[str, Any] = data(await client.get(f"/v1/items/{item['id']}/text", params={"page": 99}))
+        asked = len(readings.asks)
         answer = await ask(client, kb["id"], "How do the mobile app and the event queue connect?")
+        # How each page was read is kept at index time, so a query asks documents-service nothing.
+        assert readings.asks[asked:] == [], readings.asks[asked:]
+        async with engine.begin() as conn:
+            await conn.execute(sa.update(kb_items).where(kb_items.c.id == item["id"]).values(page_readers=None))
+        older = await ask(client, kb["id"], "How do the mobile app and the event queue connect?")
+    assert [c["readBy"] for c in older["citations"] if c["page"] == 2] == ["model"], "an item indexed before still says"
     assert text["status"] == "done" and text["paged"] is True, text
     paths = [s["headingPath"] for s in text["sections"]]
     assert paths[0] == ["Claims intake review"], paths
@@ -88,6 +97,9 @@ async def test_item_text_has_sections_line_boxes_and_the_model_page_marked(
     assert pages[2]["readBy"] == "model" and pages[3]["unreadReason"], pages
     assert text["notes"] == [f"Page 3 was not read. {pages[3]['unreadReason']}"], text["notes"]
     assert any(c["page"] == 2 for c in answer["citations"]), answer["citations"]
+    # The citation and the piece list say how the page was read, so a model's description is checked, not trusted.
+    assert [c["readBy"] for c in answer["citations"] if c["page"] == 2] == ["model"], answer["citations"]
+    assert "model" in [c.get("readBy") for c in answer["chunks"]], answer["chunks"]
 
 
 async def test_text_of_a_file_without_pages_has_sections_and_no_boxes(client: httpx.AsyncClient) -> None:
@@ -133,6 +145,11 @@ async def test_a_page_described_on_a_retry_reaches_search(engine: AsyncEngine, t
     assert any(c.get("page") == 2 for c in answer["citations"]), answer
 
 
+def test_a_failed_reading_is_not_called_still_being_read() -> None:
+    got = item_text("it1", "f1", PPTX, {"status": "failed"}, Cleaning())
+    assert got["status"] == "none" and got["notes"] == [], got
+
+
 def test_a_slide_with_only_a_title_shows_its_title() -> None:
     title: Json = {"id": "p1.b0", "kind": "heading", "level": 1, "text": "Claims intake review", "box": [0, 0, 1, 1]}
     body: Json = {"id": "p2.b1", "kind": "paragraph", "text": "Refunds move in March.", "box": [0, 0, 1, 1]}
@@ -151,3 +168,25 @@ def test_a_slide_with_only_a_title_shows_its_title() -> None:
 
     assert shown(1) == ["Claims intake review"]
     assert shown(2) == ["Refunds move in March."]
+
+
+def test_a_sheet_table_reads_a_row_to_a_line_so_a_target_matches_its_measure() -> None:
+    cells: list[Json] = [
+        {"id": f"p1.b0.r{r}.c{c}", "row": r, "col": c, "text": t}
+        for r, row in enumerate([["Measure", "Target", "Owner"], ["Reads on time", "99.5 percent", "Tomas Varga"]])
+        for c, t in enumerate(row)
+    ]
+    table: Json = {
+        "id": "p1.b0", "kind": "table", "text": "Measure\nTarget\nOwner\nReads on time\n99.5 percent\nTomas Varga",
+        "cells": list[JsonValue](cells), "box": [0, 0, 1, 1],
+    }  # fmt: skip
+    answer: Json = {
+        "status": "done",
+        "facts": {"paged": False},
+        "pages": [{"number": 1, "source": "text", "blocks": [table]}],
+    }
+    got = item_text(
+        "it1", "f1", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", answer, Cleaning(), page=1
+    )
+    block = json_object(json_list(json_object(json_list(got["sections"])[0])["blocks"])[0])
+    assert block["text"] == "Measure | Target | Owner\nReads on time | 99.5 percent | Tomas Varga", block["text"]

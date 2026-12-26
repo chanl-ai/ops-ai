@@ -16,8 +16,9 @@ to `fly secrets import --stage`. Keys are generated once and kept in `--keep <fi
 model keys come from connect_model.py, run on the agents app.
 
 `one-secrets` stages the same values on the one-machine app (deploy/fly/fly.toml, runbook docs/deploy/fly-staging.md):
-every service's login as OPS_DATABASE_URL_<SERVICE>, every signing key, the superuser as OPS_DATABASE_URL for the
-release command alone, and the model keys; deploy/fly/processes.toml hands each process only its own.
+the login of every service that has a database (a chain in deploy/images/chains; runner has none) as
+OPS_DATABASE_URL_<SERVICE>, every signing key, the superuser as OPS_DATABASE_URL for the release command alone, and
+the model keys; deploy/fly/processes.toml hands each process only its own.
 """
 
 from __future__ import annotations
@@ -49,7 +50,15 @@ def _service_keys() -> dict[str, tuple[str, ...]]:
     return cast(dict[str, tuple[str, ...]], module.USES)
 
 
+def _database_chains() -> set[str]:
+    """The services that own a database, so have a login in roles.sql: deploy/images/chains, the file
+    deploy/database/schema.py compiles roles.sql from. A service in USES with no chain (runner) has no login."""
+    chains = HERE.parents[1] / "images" / "chains"
+    return {line.strip() for line in chains.read_text().splitlines() if line.strip() and not line.startswith("#")}
+
+
 USES = _service_keys()
+DATABASE_CHAINS = _database_chains()
 PLACEHOLDER = "<app-prefix>"
 
 
@@ -190,7 +199,20 @@ APPS: list[App] = [
         public=True,
         python=False,
     ),
-    App("kb", "kb", 256, 8740, "/health", signs_as="KB", models_key="OPS_MODELS_KEY_KB"),
+    App(
+        "kb",
+        "kb",
+        256,
+        8740,
+        "/health",
+        signs_as="KB",
+        models_key="OPS_MODELS_KEY_KB",
+        # Only kb-service reads it. Off for the whole install: file sources keep the headings-only split and the
+        # schedule moves none. There is no per-team switch. Once the table eval shows row pieces score no lower, turn
+        # Table rows on for one source in its own settings. Set to true and redeploy only to make rows the default for
+        # every source and to move, on the next schedule pass, the sources still on the old steps. False reverts them.
+        env={"OPS_KB_TABLE_ROWS_DEFAULT": "false"},
+    ),
     App(
         "files",
         "files",
@@ -295,14 +317,16 @@ def toml(app: App) -> str:
         lines += ["", "[[restart]]", '  policy = "never"']
     lines += ["", "[env]"] + [f"  {k} = {_q(v)}" for k, v in env.items()]
     if app.public:
+        # An idle public app suspends: it bills like a stopped one, keeps its memory (the bank stand-in keeps its
+        # disputes and holds there) and Fly's proxy resumes it on the next request (auto_start_machines).
         lines += [
             "",
             "[http_service]",
             f"  internal_port = {app.port}",
             "  force_https = true",
-            '  auto_stop_machines = "off"',
+            '  auto_stop_machines = "suspend"',
             "  auto_start_machines = true",
-            "  min_machines_running = 1",
+            "  min_machines_running = 0",
         ]
         # Fly refuses a service with no processes on an app that names one.
         if app.command:
@@ -405,7 +429,7 @@ def one_secrets(db_file: Path, admin_file: Path, keep: Path, models_file: Path, 
     superuser, login = _database(db_file, logins_file)
     values = dict(keys)
     values["OPS_DATABASE_URL"] = superuser
-    values |= {f"OPS_DATABASE_URL_{chain.upper()}": login(chain) for chain in USES}
+    values |= {f"OPS_DATABASE_URL_{chain.upper()}": login(chain) for chain in USES if chain in DATABASE_CHAINS}
     values |= {k: v for k, v in _read_pairs(admin_file).items() if k.startswith("OPS_BOOTSTRAP_")}
     values |= {k: v for k, v in _read_pairs(models_file).items() if k.startswith("OPS_MODELS_KEY_")}
     run = subprocess.run(
@@ -434,11 +458,12 @@ def secrets(db_file: Path, admin_file: Path, keep: Path, models_file: Path | Non
         values: dict[str, str] = {}
         if app.signs_as:
             values |= {
-                "OPS_DATABASE_URL": login(app.signs_as.lower()),
                 "OPS_SERVICE_PUBLIC_KEYS": keys["OPS_SERVICE_PUBLIC_KEYS"],
                 "OPS_SERVICE_SIGNING_KEY": keys[f"OPS_SVC_KEY_{app.signs_as}"],
                 "OPS_SERVICE_SIGNING_KID": f"svc-{app.signs_as.lower()}-1",
             }
+            if app.signs_as.lower() in DATABASE_CHAINS:
+                values["OPS_DATABASE_URL"] = login(app.signs_as.lower())
         if app.signs_as:
             # Only the keys the service uses (deploy/images/service_keys.py), so none holds one it does not need.
             values |= {k: keys[k] for k in USES[app.signs_as.lower()]}

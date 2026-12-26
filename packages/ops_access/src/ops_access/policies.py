@@ -7,6 +7,7 @@ the values per tenant and puts them on every token; services read them there wit
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, TypedDict, cast
 
@@ -28,7 +29,8 @@ class Policy:
     # "app_changes": one team's {ask, answer, reviewerRole, testAccountsNeverAsk} (appChanges); "app_changes_by_app":
     # one team's {app id: {answer, reviewerRole}} (appChangesByApp). "by_area": one team's switch, true or false for
     # every area, or {area: true or false} (requesterMayDecide). "floor_rules": the Security team's floor under the
-    # teams' approval rules (approvalsFloor, see FLOOR_RULES).
+    # teams' approval rules (approvalsFloor, see FLOOR_RULES). "record_id": one team's id of a record another service
+    # holds, 1 to 80 letters, digits, `_` or `-`.
     kind: str = "bool"
     # The grid cell a change needs; the security team holds it.
     changed_by: tuple[str, str] = ("settings", "manage")
@@ -46,13 +48,31 @@ class Policy:
     choices: tuple[tuple[str, str, str], ...] = ()
     # A fact no value of the policy changes, said under it on the Policies page.
     note: str = ""
-    # An "hours" policy's largest value; None takes the general limit of a year.
+    # An "hours" policy's largest value, or a "names" policy's longest name; None takes the general limit (a year of
+    # hours, 200 characters).
     maximum: int | None = None
+    # How many names a "names" policy holds, per team for a per-team one; None takes the general 500.
+    most: int | None = None
+    # The console page that draws the policy: "policies" (the Policies page), "approvals" (the team's approval rules,
+    # on the Approvals page) or "risk" (Settings, AI Risk; listed only while the install's risk_area is on).
+    shown_on: str = "policies"
+    # What the value decides (DECIDES): whether a step waits for a review or an approval ("waits"), how a person proves
+    # who they are ("sign_in"), whether a feature is on ("on_off"), or a number a step may not pass ("limit"). It never
+    # decides who may act: that is a cell of the roles matrix. "who" marks the settings that still do, until each moves
+    # onto a cell; scripts/check_access_exceptions.py counts them and refuses a new one.
+    decides: str = ""
+
+    def __post_init__(self) -> None:
+        if self.decides not in DECIDES:
+            raise ValueError(f"policy {self.key} declares decides={self.decides!r}; one of {', '.join(DECIDES)}")
+
+
+DECIDES = ("waits", "sign_in", "on_off", "limit", "who")
 
 
 KINDS = (
     "bool", "floor", "days", "hours", "publish_modes", "names", "choice", "app_changes", "app_changes_by_app",
-    "by_area", "floor_rules",
+    "by_area", "floor_rules", "record_id",
 )  # fmt: skip
 
 # The team's approval rules: changed by `approvals.manage` in the team, under the Security team's floor.
@@ -71,18 +91,18 @@ DEFAULT_PUBLISH_MODE = "major"
 POLICIES: tuple[Policy, ...] = (
     Policy(
         "requesterMayDecide",
-        # On by default: the person who asked may decide, as the team's roles allow. A team that wants a second person
-        # turns the two-person rule on, which stores false for the team. A team that stored nothing reads this default,
-        # so every existing team without a saved value takes it. An Admin of the team decides their own request
-        # whatever the value (`can`).
-        True,
-        "The person who asked for a decision may also make it. Off (the two-person rule, an advanced setting): someone "
-        "else has to decide, unless the person is an Admin of the team.",
+        # Retired in 1.2.0: who decides their own request is the Approvals · decide cell (`can`), and nothing reads
+        # this value. It stays declared, off, so an older service reads Admin only and an older console's save gets
+        # 409 policy_retired; the stored values (false since the reset revision) go in a later release.
+        False,
+        "Retired: whoever holds Approvals · decide in the roles matrix may approve their own requests.",
         kind="by_area",
         changed_by=APPROVALS,
         per_team=True,
         held_in="team",
         title="Requester may decide",
+        shown_on="approvals",
+        decides="who",
     ),
     Policy(
         "approvalsFloor",
@@ -92,6 +112,8 @@ POLICIES: tuple[Policy, ...] = (
         "an agent's change to an app always waits for the person or a reviewer.",
         kind="floor_rules",
         title="Approval floor",
+        shown_on="approvals",
+        decides="who",
     ),
     Policy(
         "extractionFloor",
@@ -101,12 +123,24 @@ POLICIES: tuple[Policy, ...] = (
         "The lowest confidence an Extract from file step may accept; no step can ask for less.",
         kind="floor",
         title="Extraction confidence floor",
+        decides="limit",
+    ),
+    Policy(
+        "securityStepsAlways",
+        # Off: a workspace with one person meets no security step (a Security review of a tool that asks less), since
+        # nobody else could take it; the steps start when a second person joins. Read live by tools-service.
+        False,
+        "Security steps apply even while one person is in the workspace. Off: they start when a second person joins.",
+        live=True,
+        title="Security steps with one person",
+        decides="waits",
     ),
     Policy(
         "stepUp",
         False,
         "Every approver confirms their sign-in again before deciding. Off: only operations that ask for it.",
         title="Step-up on every approval",
+        decides="sign_in",
     ),
     Policy(
         "publishReview",
@@ -118,6 +152,7 @@ POLICIES: tuple[Policy, ...] = (
         per_team=True,
         live=True,
         title="Publish reviews",
+        decides="waits",
     ),
     Policy(
         "skillPublishStrict",
@@ -129,6 +164,7 @@ POLICIES: tuple[Policy, ...] = (
         per_team=True,
         live=True,
         title="Strict skill publishing",
+        decides="waits",
     ),
     Policy(
         "evalsRequired",
@@ -140,6 +176,7 @@ POLICIES: tuple[Policy, ...] = (
         per_team=True,
         live=True,
         title="Require passing evals to publish",
+        decides="waits",
     ),
     Policy(
         "companySignInRequired",
@@ -148,6 +185,7 @@ POLICIES: tuple[Policy, ...] = (
         "People on the workspace's verified company domains sign in only through the company's provider; named "
         "break-glass Security admins keep a password. Off: passwords follow the sign-in providers.",
         title="Company sign-in required",
+        decides="sign_in",
     ),
     Policy(
         "chatThreadsOwnerOnly",
@@ -155,6 +193,7 @@ POLICIES: tuple[Policy, ...] = (
         True,
         "Each chat thread is read only by the person who started it. Off: the team's admins read them too.",
         title="Private chat threads",
+        decides="who",
     ),
     Policy(
         "memoryRetentionDays",
@@ -164,6 +203,7 @@ POLICIES: tuple[Policy, ...] = (
         # Any team admin sets it, not only the security team.
         changed_by=("chat", "manage"),
         title="Memory retention",
+        decides="limit",
     ),
     Policy(
         "reviewSlaHours",
@@ -173,6 +213,7 @@ POLICIES: tuple[Policy, ...] = (
         # A team admin sets how fast reviews are expected (reviews.manage), not only the security team.
         changed_by=("reviews", "manage"),
         title="Review deadline",
+        decides="limit",
     ),
     Policy(
         "appChanges",
@@ -187,6 +228,8 @@ POLICIES: tuple[Policy, ...] = (
         held_in="team",
         live=True,
         title="Ask before an agent changes anything in an app",
+        shown_on="approvals",
+        decides="waits",
     ),
     Policy(
         "appChangesByApp",
@@ -199,6 +242,8 @@ POLICIES: tuple[Policy, ...] = (
         held_in="team",
         live=True,
         title="Approval by app",
+        shown_on="approvals",
+        decides="waits",
     ),
     Policy(
         "toolWritesNeedApproval",
@@ -210,6 +255,8 @@ POLICIES: tuple[Policy, ...] = (
         per_team=True,
         live=True,
         title="Approve every tool write",
+        shown_on="approvals",
+        decides="waits",
     ),
     Policy(
         "appWritesNeedApproval",
@@ -223,6 +270,8 @@ POLICIES: tuple[Policy, ...] = (
         per_team=True,
         live=True,
         title="Approve writes of these apps",
+        shown_on="approvals",
+        decides="waits",
     ),
     Policy(
         "appsChangeWithoutAsking",
@@ -236,6 +285,8 @@ POLICIES: tuple[Policy, ...] = (
         held_in="team",
         live=True,
         title="Apps that change without asking",
+        shown_on="approvals",
+        decides="waits",
     ),
     Policy(
         "aiSteps",
@@ -247,6 +298,7 @@ POLICIES: tuple[Policy, ...] = (
         per_team=True,
         live=True,
         title="AI steps in workflows",
+        decides="on_off",
     ),
     Policy(
         "taskAssist",
@@ -257,6 +309,7 @@ POLICIES: tuple[Policy, ...] = (
         per_team=True,
         live=True,
         title="Task assist",
+        decides="on_off",
     ),
     Policy(
         "checkBeforeSend",
@@ -267,6 +320,7 @@ POLICIES: tuple[Policy, ...] = (
         per_team=True,
         live=True,
         title="Check before sending",
+        decides="waits",
     ),
     Policy(
         "pageImages",
@@ -277,18 +331,100 @@ POLICIES: tuple[Policy, ...] = (
         per_team=True,
         live=True,
         title="Page images to the model",
+        decides="on_off",
+    ),
+    Policy(
+        "readingTier",
+        # No team default until a team sets one: a read with no tier of its own reads accurate where pageImages allows
+        # it, else fast. Accurate still needs pageImages; this only picks between the tiers a team may use.
+        {},
+        "How the team's documents are read when a read or document type does not say: fast (text and OCR) or accurate "
+        "(a vision model reads the pages, where page images are on).",
+        kind="choice",
+        # The documents cell that turning on page images for a document type already needs; no new check.
+        changed_by=("documents", "manage"),
+        per_team=True,
+        held_in="team",
+        live=True,
+        title="Reading tier",
+        choices=(
+            ("fast", "Fast", "The text layer and OCR words; no page leaves the service."),
+            ("accurate", "Accurate", "A vision model reads the pages, where page images are on; costs more."),
+        ),
+        decides="on_off",
+    ),
+    Policy(
+        "extractRetries",
+        # No team default until a team sets one: documents-service asks the model once more (default 1). It is the
+        # only owner of asks after a reply ends early; the workflow engine adds none.
+        {},
+        "How many more times a document read asks the model again when its reply was cut off or empty before it goes "
+        "to a person. A reply the model declined or a filter stopped goes to a person without another ask. The default "
+        "is once.",
+        kind="choice",
+        # The documents cell that already turns on page images and the reading tier; no new check.
+        changed_by=("documents", "manage"),
+        per_team=True,
+        held_in="team",
+        live=True,
+        title="Asks again after a reply ends early",
+        choices=(
+            ("0", "Never", "A read whose reply is cut off or empty goes to a person at once."),
+            ("1", "Once", "The model is asked once more with room for a longer reply."),
+            ("2", "Twice", "The model is asked twice more; each ask costs the tokens of a read."),
+        ),
+        decides="limit",
+    ),
+    Policy(
+        "extractAfterRetry",
+        # No team default until a team sets one: a read that still has no answer goes to a person (default review).
+        {},
+        "What happens to a document read that has no answer after its asks: go to a person who types the fields "
+        "(review), or fail the read (fail). The default is a person.",
+        kind="choice",
+        changed_by=("documents", "manage"),
+        per_team=True,
+        held_in="team",
+        live=True,
+        title="A read with no answer",
+        choices=(
+            ("review", "Send to a person", "The read waits for a person to type the required fields."),
+            ("fail", "Fail the read", "The read fails with the reason the model's reply ended."),
+        ),
+        decides="waits",
+    ),
+    Policy(
+        "confirmNeedsRequired",
+        # No team default until a team sets one: Confirm and Approve wait for required fields only on a read the model
+        # could not finish (default unfinished).
+        {},
+        "When Confirm and Approve of a document read wait for every required field to have a value: only for a read "
+        "no model reply answered (unfinished), or for every read (every). The default is unfinished.",
+        kind="choice",
+        changed_by=("documents", "manage"),
+        per_team=True,
+        held_in="team",
+        live=True,
+        title="Required fields before Confirm",
+        choices=(
+            ("unfinished", "Unfinished reads", "Only a read no model reply answered waits for its required fields."),
+            ("every", "Every read", "Any read with an empty required field waits for a value first."),
+        ),
+        decides="waits",
     ),
     Policy(
         "aiStepsMaskPersonalData",
         # Masks by default, as an agent's redactPii does; a team turns it off with false. It
-        # covers what people see of a document type's examples too; the key stays, a generic name comes later.
+        # covers what people see of document type examples and document reads too; services and API keys read
+        # real values. The key stays; a generic name comes later.
         {},
-        "People see SSNs, card and account numbers, emails and phones masked in AI steps' output and in document type "
-        "examples. A team may turn it off.",
+        "People see SSNs, card and account numbers, emails and phones masked in AI steps' output, document type "
+        "examples and document reads, and page Markdown is withheld. A team may turn it off.",
         changed_by=("workflows", "manage"),
         per_team=True,
         live=True,
         title="Mask personal data in AI steps",
+        decides="on_off",
     ),
     Policy(
         "egressNewHosts",
@@ -315,6 +451,7 @@ POLICIES: tuple[Policy, ...] = (
         ),
         note="Private, loopback, link-local and cloud metadata addresses are never reached unless Security lists a "
         "private range, and only https is called.",
+        decides="waits",
     ),
     Policy(
         "mcpConnectionHours",
@@ -323,16 +460,53 @@ POLICIES: tuple[Policy, ...] = (
         kind="hours",
         title="Assistant connection length",
         maximum=30 * 24,
+        decides="sign_in",
     ),
     Policy(
         "securityTeamAddsSecrets",
         False,
         "Only the security team adds secrets. Off: builders add and use their own team's secrets.",
         title="Only Security adds secrets",
+        decides="who",
+    ),
+    Policy(
+        "riskBusinessLines",
+        # None until a team admin adds them: a project then names no business line. Once the list has any, a new risk
+        # project's business line must be one of them. Each name fits the project's column (80 characters).
+        {},
+        "The business lines this team's AI Risk projects belong to. A new project names one of them.",
+        kind="names",
+        changed_by=("team", "manage"),
+        per_team=True,
+        held_in="team",
+        live=True,
+        title="Business lines",
+        maximum=80,
+        # The add route (ops_platform.risk_lines) and this policy write the same list, so both stop here.
+        most=50,
+        shown_on="risk",
+        decides="on_off",
+    ),
+    Policy(
+        "riskCorpusKbId",
+        # {} until a team admin creates the corpus in Settings, AI Risk: the one writer is that create, which makes the
+        # knowledge base itself, so the value is never an id someone typed (the generic write refuses the key).
+        {},
+        "The knowledge base AI Risk answers from beside each project's own documents. Created in Settings, AI Risk.",
+        kind="record_id",
+        changed_by=("team", "manage"),
+        per_team=True,
+        held_in="team",
+        live=True,
+        title="Team corpus",
+        shown_on="risk",
+        decides="on_off",
     ),
 )
 
 BY_KEY: dict[str, Policy] = {p.key: p for p in POLICIES}
+
+RECORD_ID = re.compile(r"[A-Za-z0-9_-]{1,80}")
 
 
 def check_value(key: str, value: Any) -> Any:
@@ -357,11 +531,13 @@ def check_value(key: str, value: Any) -> Any:
     if (
         policy.kind == "names"
         and isinstance(value, list)
-        and len(cast(list[Any], value)) <= 500
-        and all(isinstance(n, str) and 0 < len(n) <= 200 for n in cast(list[Any], value))
+        and len(cast(list[Any], value)) <= (policy.most or 500)
+        and all(isinstance(n, str) and 0 < len(n) <= (policy.maximum or 200) for n in cast(list[Any], value))
     ):
         return list(dict.fromkeys(cast(list[str], value)))
     if policy.kind == "choice" and isinstance(value, str) and value in {c[0] for c in policy.choices}:
+        return value
+    if policy.kind == "record_id" and isinstance(value, str) and RECORD_ID.fullmatch(value):
         return value
     if policy.kind == "app_changes" and isinstance(value, dict):
         answer = held.get("answer", "person")
@@ -418,14 +594,15 @@ def check_value(key: str, value: Any) -> Any:
         "floor": "a number from 0 to 1, or null",
         "days": "a whole number of days, or null",
         "hours": f"a whole number of hours from 1 to {policy.maximum or 8760}",
-        "names": "a list of up to 500 names, each 1 to 200 characters",
+        "names": f"a list of up to {policy.most or 500} names, each 1 to {policy.maximum or 200} characters",
         "publish_modes": f"an object of area ({', '.join(PUBLISH_AREAS)}) to mode ({', '.join(PUBLISH_MODES)})",
         "choice": f"one of {', '.join(c[0] for c in policy.choices)}",
+        "record_id": "an id of 1 to 80 letters, digits, underscores or hyphens",
         "app_changes": "{ask, answer (none, person or reviewer), reviewerRole, testAccountsNeverAsk, testRunsAsk, "
         "makersAsk}",
         "app_changes_by_app": "an object of app id to {answer (none, person or reviewer), reviewerRole}",
         "by_area": f"true or false, or {{{', '.join(BY_AREA_TAKES)}: true or false}}",
-        "floor_rules": "an object with requesterMayDecide (false) and appChanges (person or reviewer)",
+        "floor_rules": "an object with appChanges (person or reviewer)",
     }
     raise ValueError(f"{key} takes {takes[policy.kind]}")
 
@@ -478,9 +655,9 @@ ANSWERS = ("none", "person", "reviewer")
 BY_AREA_TAKES = ("reviews",)
 
 # What the Security team may lock under every team's approval rules (`approvalsFloor`), each with the values it takes:
-# requesterMayDecide false (nobody decides their own request, in any team or area); appChanges the least answer an
-# agent's change to an app waits for (the person, or a reviewer), at the team, app and tool level alike.
-FLOOR_RULES: dict[str, tuple[Any, ...]] = {"requesterMayDecide": (False,), "appChanges": ("person", "reviewer")}
+# appChanges, the least answer an agent's change to an app waits for (the person, or a reviewer), at the team, app and
+# tool level alike. Who approves their own requests is the Approvals · decide cell, never a floor.
+FLOOR_RULES: dict[str, tuple[Any, ...]] = {"appChanges": ("person", "reviewer")}
 
 
 def requester_may_decide(value: object, team: str | None, area: str, floor: object = None) -> bool:
@@ -505,12 +682,9 @@ def requester_may_decide(value: object, team: str | None, area: str, floor: obje
 
 def below_floor(key: str, value: object, floor: object) -> str | None:
     """Why one team's value of an approval rule is looser than the Security team's floor, or None when it is not.
-    `value` is the team's part as `check_value` keeps it: requesterMayDecide true or {area: bool}; appChanges {ask,
-    answer}; appChangesByApp {app or tool: {answer}}."""
+    `value` is the team's part as `check_value` keeps it: appChanges {ask, answer}; appChangesByApp {app or tool:
+    {answer}}."""
     rules = json_object(floor)
-    if key == "requesterMayDecide" and rules.get("requesterMayDecide") is False:
-        on = value is True or True in json_object(value).values()
-        return "The Security team does not let whoever asked decide their own request." if on else None
     least = rules.get("appChanges")
     if least not in ("person", "reviewer"):
         return None

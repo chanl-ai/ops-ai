@@ -2,29 +2,29 @@
 numbers, emails and phone numbers. Names are not masked: no pattern finds them without a model call. A caller decides
 what is shown; the real value stays wherever it is kept or sent on (an agent's model, a document type's examples).
 
-A value is also masked by the name of its field, whatever it holds: a last four ("4471") or a lettered account id
-("BUS-7781") matches no pattern on its own, and a number is not text at all. A field is named as personal data when its
-name holds "ssn", or "account", "acct", "iban", "card", "tax" or "taxpayer" followed only by identifier words (id, ids,
-number, no, last 4, ref, code, key, token, ...), or account, acct, iban or card alone: ssnLast4, accountIds,
-account_number, accountid, bankAccount, debitCard, card_token, taxId. A name that only mentions one (accountName,
-accountCount, cards, card_limit, tax) is not, so chat's cards and a tax amount stay readable. The name is a JSON key
-(an object under it has its identifiers masked: account.id, ssn.last4), the label, name, key or field of a
-{label, value} row, or a key written in text: JSON, a repr, key=value, an arrow, a table cell, a tab, XML, or a call
-worded "account_id CHQ-2219". A value with no digit is masked only after a separator, so prose about a field is kept.
+A value is also masked by the name of its field, whatever it holds, a number included (`field_kind` says which names
+count): a last four ("4471") or a lettered account id ("BUS-7781") matches no pattern on its own. The name is a JSON key
+(an object under it has its identifiers masked), the label, name, key or field of a {label, value} row, or a key
+written in text: JSON, a repr, key=value, an arrow, a table cell, a tab, XML, or a call worded "account_id CHQ-2219".
+
+A record's own number is not personal data and is never masked (`_shown_as_is`): a case or ticket number under
+CaseNumber or ticket_id, a record number after its words in text, and a Salesforce Account's id under AccountId. It is
+kept the same in every shape a record is written. Any other value under an id is masked as it is in text.
 
 A pattern is masked whole, never a part of it: streamed text is held back by HOLD characters and cut only at
-whitespace, so a number arriving across two chunks is masked as one, and an email (no whitespace in it) is never cut.
+whitespace, so a number arriving across two chunks is masked as one, and an email is never cut.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
+from functools import lru_cache
 from itertools import pairwise
 from typing import Any, cast
 
-# Longer than the longest pattern that may contain a space (a spaced card number, a spaced phone number).
-HOLD = 32
+# Longer than the longest pattern that may contain a space: a spaced IBAN, up to 34 characters in groups of four.
+HOLD = 48
 
 # Every part is bounded so the search stays linear in long text with no address in it: the name before the @ reads up to
 # 64 characters (the longest a mailbox name may be), each domain label up to 63, at most 8 labels and a top level of 24
@@ -38,13 +38,23 @@ _PHONE = re.compile(r"(?<![\d+])(?:\+\d{1,3}[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]\d{3
 # A digit run long enough to be an account number and too long to be an amount, a year or a date. A run glued to letters
 # or an underscore is part of an id (fil_13cf059e9367473281ca9d...), never a number on its own: ids are not masked.
 _ACCOUNT = re.compile(r"(?<![\w,.])\d{8,17}(?![\w,.])")
+# An IBAN (ISO 13616): a country, two check digits and 11 to 30 letters or digits, written whole or in groups of four.
+# Masked whole under any name, a member id included, when its mod-97 check holds, so a code of the same shape is kept.
+_IBAN = re.compile(r"(?<![\w-])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?(?![\w-])")
+# Text a stream is about to release that ends on the start of a spaced IBAN: a stream cuts at spaces, so the groups
+# after it may still be on their way.
+_OPEN_IBAN = re.compile(r"(?<![\w-])[A-Z]{2}\d{2}(?: [A-Z0-9]{4}){0,7}\s$")
 # The digits after an SSN, card or account word ("SSN ending 6789", "account no. 4410", "card ****4410").
 _WORDS = r"(?i)\b(ssn|social security(?: number)?|account|acct|card)\b"
 _BETWEEN = r"((?:\s+(?:number|no\.?|#|ending|ends|in|with))*\s*[:#]?\s*\**)"
 _TAIL = re.compile(_WORDS + _BETWEEN + r"(\d{4,17})\b")
-# A record's number named as one ("Case 00045120", "order no. 1234567890"): eight digits is a Salesforce case number,
-# not an account, so the digits after these words are left as they are.
-_RECORD_WORDS = r"(?i)\b(?:case|ticket|order|invoice)(?:\s+(?:number|no\.?))?\s*#?\s*"
+# A record's number named as one ("Case 00045120", "order no. 1234567890"), also as a tool writes the name
+# ("case_number 00045120", "CaseNumber": "00045120", <CaseNumber>00045120</CaseNumber>): eight digits is a Salesforce
+# case number, not an account, so the digits after these words are left as they are.
+_RECORD_WORDS = (
+    r"(?i)\b(?:case|ticket|order|invoice)(?:[\s_-]{0,3}(?:number|num|no\.?|id))?(?:__p?c| p?c\b)?"
+    r"[\"']?\s*(?:[:=#>]|->|=>)?\s*[\"']?"
+)
 _RECORD = re.compile(_RECORD_WORDS + r"(?=\d)")
 _OPEN_RECORD = re.compile(_RECORD_WORDS + r"$")
 # The same words still waiting for their digits at the end of released text: a cut must come before them.
@@ -55,13 +65,27 @@ _OPEN_TAIL = re.compile(_WORDS + _BETWEEN + r"$")
 # An unquoted value after a field name: a dashed SSN, a lettered id, or digits in groups as a card number is written.
 _BARE = r"-?[A-Za-z]{0,6}-?\d[\w.-]*(?: \d[\d-]*)*"
 _OPEN_KEYED = re.compile(
-    r"""(?:(["'])([A-Za-z][\w ]*?)\1|()([A-Za-z]\w{0,63}))(?:\s*(?:[:=|]|->|=>|→)\s*|\t+)"""
+    r"""(?:(["'])([A-Za-z][\w .]*?)\1|()([A-Za-z]\w{0,63}))(?:\s*(?:[:=|]|->|=>|→)\s*|\t+)"""
     r"""(?:["']?|\[[^\[\]{}\n]*|""" + _BARE + r""" ?|[A-Za-z][\w.-]* ?)$"""
 )
-_OPEN_LABELLED = re.compile(
-    r"(?i)\b(?:ssn|account|acct|card|tax(?:payer)?)(?:[\s_]+(?:id|number|no\.?|#))?(?:\s+last\s*4)?"
-    r"\s*(?:[:#|]|->|=>|→)?\s*$"
+# A field's name written in words or as a field before its value ("Account id", "Tax_ID__c", "Account__r.Tax_ID__c",
+# "SSN__Last4__c"): up to seven runs of letters and digits split by spaces, underscores or dots. What it names is read
+# by `_words`, the reader every other route uses. The name holds a kind word (account, tax, ssn...), with only
+# underscores or dots before it, so a word of prose with none is refused within its own letters: logging masks long
+# texts. Each run is bounded and must end at a split.
+# The kind word starts its run or a capital after a small letter or digit (TaxId, bankAccount), as `_name_words` splits.
+_KIND_RUN = (
+    r"(?=[A-Za-z])(?:[A-Za-z0-9]{1,63}?(?<=[a-z0-9])(?=[A-Z]))?(?i:ssn|social|account|acct|iban|card|tax|ein|tin)"
+    r"[A-Za-z0-9]{0,64}+"
 )
+# Runs are possessive: a run of letters ends only at a split, so giving letters back never finds a match.
+_LABEL_NAME = (
+    r"(?:[A-Za-z][A-Za-z0-9]{0,63}+[_.]{1,4}){0,6}"
+    + _KIND_RUN
+    + r"(?:[\s_.]{1,4}[A-Za-z0-9]{1,64}+){0,6}?(?![A-Za-z0-9])"
+)
+_LABEL_SEP = r"(\.?\s*(?:[:#|]|->|=>|→)?\s*)"
+_OPEN_LABELLED = re.compile(r"\b(" + _LABEL_NAME.replace("{0,6}?", "{0,6}") + r")" + _LABEL_SEP + r"$")
 
 
 def _name_words(name: str) -> list[str]:
@@ -101,10 +125,10 @@ def _name_words(name: str) -> list[str]:
 # The word a name starts its identifier with, and what is shown in place of the value.
 _KINDS = {
     "account": "[account]", "acct": "[account]", "iban": "[account]", "card": "[card]", "tax": "[tax ID]",
-    "taxpayer": "[tax ID]",
+    "taxpayer": "[tax ID]", "ein": "[tax ID]", "tin": "[tax ID]",
 }  # fmt: skip
-# Kinds that name the identifier on their own (account, bankAccount, debitCard, iban); a bare "tax" is an amount.
-_ALONE = frozenset({"account", "acct", "iban", "card"})
+# Kinds that name the identifier on their own (account, bankAccount, debitCard, iban, EIN); a bare "tax" is an amount.
+_ALONE = frozenset({"account", "acct", "iban", "card", "ein", "tin"})
 # The words that may follow it: the name says the value identifies the account, card or taxpayer.
 _ID_WORDS = frozenset(
     {
@@ -125,7 +149,7 @@ _GLUED = sorted({"ssn", *_KINDS, *_ID_WORDS}, key=len, reverse=True)
 _SEP = r"(?:\s*(?:[:=|]|->|=>|→)\s*|\t+)"
 _WORD_VALUE = r"(?!(?i:null|none|true|false|undefined)\b)[A-Za-z][\w.-]*"
 _KEYED = re.compile(
-    r"""(?:(["'])([A-Za-z][\w ]*?)\1|()([A-Za-z]\w{0,63}))("""
+    r"""(?:(["'])([A-Za-z][\w .]*?)\1|()([A-Za-z]\w{0,63}))("""
     + _SEP
     + r""")(?:(["'])([^"'\n]*)\6|("""
     + _BARE
@@ -140,13 +164,35 @@ _OPEN_XML = re.compile(r"<([A-Za-z][\w.-]*)(?:\s[^<>]*)?>[^<>]*$")
 # One item of a list written in text: a quoted text or a number.
 _ITEM = re.compile(r"""(["'])[^"'\n]*\1|-?\d[\d.]*""")
 # The name in words before the value, as a field is labelled in a sentence ("Account id BUS-7781", "Tax ID 98-7654321")
-# or a call is worded ("place_hold: account_id CHQ-2219"); the value holds a digit, so prose about the field is kept.
-_LABEL = r"(?:ssn|account|acct|card|tax(?:payer)?)(?:[\s_]+(?:id|number|no\.?|#))(?:\s+last\s*4)?"
-_LABELLED = re.compile(r"(?i)\b(" + _LABEL + r")(\s*(?:[:#|]|->|=>|→)?\s*)([A-Za-z]{0,12}-?\d[\w-]*)")
+# or a call is worded ("place_hold: account_id CHQ-2219", "Tax_ID__c 98-7654321"); the value holds a digit, so prose
+# about the field is kept. Which names count is `_labels`.
+_LABELLED = re.compile(r"\b(" + _LABEL_NAME + r")" + _LABEL_SEP + r"([A-Za-z]{0,12}-?\d[\w-]*)")
+
+
+# A CRM custom field's suffix: Salesforce ends a field's name in __c (a person account's in __pc, a relation in __r, in
+# any case), also inside a dotted path (Account__r.Tax_ID__c). It is not a word of the name: read as one, the "c"
+# follows the identifier word and the name no longer says it holds one, so Tax_ID__c showed in full. A package's
+# namespace (acme__Tax_ID__c, SSN__Last4__c) stays a word: the kind is found at any word, and dropping the part before
+# "__" would drop SSN from SSN__Last4__c.
+_CRM_SUFFIX = re.compile(r"(?i)__(?:c|pc|r)(?=$|[._])")
+# The same suffix as a task's review words the field ("Tax id c", "tax id c 98-7654321"): a last word of its own after
+# the name. It still marks a custom field, so "Account c" keeps an Account's record id as Account__c does.
+_SPOKEN_CRM_SUFFIX = re.compile(r"(?i)(?<=[a-z0-9]) (?:c|pc|r)$")
+
+
+def _crm_field(name: str) -> bool:
+    return _CRM_SUFFIX.search(name) is not None or _SPOKEN_CRM_SUFFIX.search(name) is not None
 
 
 def _words(name: str) -> list[str]:
     """The words of a field name, a lower case word with no break read by the words it is made of ("accountid")."""
+    return list(_word_tuple(name))
+
+
+# Cached: logging masks long texts in which the same few field names come back thousands of times.
+@lru_cache(maxsize=4096)
+def _word_tuple(name: str) -> tuple[str, ...]:
+    name = _SPOKEN_CRM_SUFFIX.sub("", _CRM_SUFFIX.sub("_", name))
     words: list[str] = []
     for word in (w.lower() for w in _name_words(name)):
         parts: list[str] = []
@@ -158,12 +204,17 @@ def _words(name: str) -> list[str]:
             parts.append(part)
             rest = rest[len(part) :]
         words.extend(parts if not rest and len(parts) > 1 else [word])
-    return words
+    return tuple(words)
 
 
 def field_kind(name: str) -> str | None:
     """What a value under the field `name` is shown as when the name says it is personal data: [SSN], [account],
-    [card] or [tax ID]; None for any other name."""
+    [card] or [tax ID]; None for any other name. A name says so when it holds "ssn", or "account", "acct", "iban",
+    "card", "tax" or "taxpayer" followed only by identifier words (id, ids, number, no, last 4, ref, code, key, token),
+    or account, acct, iban or card alone: ssnLast4, accountIds, account_number, accountid, bankAccount, debitCard,
+    card_token, taxId. A name that only mentions one (accountName, accountCount, cards, card_limit, tax) does not, so
+    chat's cards and a tax amount stay readable. In text, a value with no digit is taken as the value only after a
+    separator, so prose about a field is kept."""
     words = _words(name)
     if "ssn" in words or ("social", "security") in pairwise(words):
         return "[SSN]"
@@ -180,10 +231,91 @@ def says_which_account(name: str, value: object) -> bool:
     return isinstance(value, str) and value.lower() in _ACCOUNT_SORTS and _words(name) in (["account"], ["acct"])
 
 
+# A Salesforce Account's id: the key prefix 001 every Account has, 15 characters with a 0 reserved in the sixth place,
+# or 18 with a checksum in A-Z0-5. An `AccountId` names the CRM record, not a bank account, and the next call needs it
+# as it is. A number with no letter is an account number, and an IBAN or a lettered account number does not start 001.
+_ACCOUNT_RECORD_ID = re.compile(r"001[A-Za-z0-9]{2}0[A-Za-z0-9]{9}(?:[A-Z0-5]{3})?")
+# A value shaped as an id: one run of letters, digits, dots, dashes and underscores.
+_ID_SHAPED = re.compile(r"[A-Za-z0-9][\w.-]{0,127}")
+# The record words a field's name may start with when it holds that record's number or id (CaseNumber, ticket_id).
+_RECORD_NAMES = frozenset({"case", "ticket", "order", "invoice"})
+
+
+# A Salesforce record id of any object: 15 characters with a 0 reserved in the sixth place, or 18 with the checksum
+# Salesforce adds (each five characters give one letter of A-Z0-5, a bit per capital).
+_SALESFORCE_ID = re.compile(r"[A-Za-z0-9]{5}0[A-Za-z0-9]{9}")
+_CHECKSUM_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
+
+
+def _is_salesforce_id(value: str) -> bool:
+    if len(value) not in (15, 18) or value.isdecimal() or _SALESFORCE_ID.fullmatch(value[:15]) is None:
+        return False
+    check = "".join(
+        _CHECKSUM_LETTERS[sum(1 << i for i, c in enumerate(value[k : k + 5]) if "A" <= c <= "Z")] for k in (0, 5, 10)
+    )
+    return len(value) == 15 or value[15:] == check
+
+
+# A CRM field named for a number (Account_Number__c, Bank_Account__c, IBAN__c, Tax_ID__c) holds that number even when
+# it has the shape of a record id, so only other CRM fields keep a record id.
+_NAMES_A_NUMBER = frozenset(
+    {"number", "num", "no", "nr", "iban", "bank", "tax", "taxpayer", "ein", "tin", "ssn", "social", "routing", "card"}
+)
+
+
+def _is_account_record_id(name: str, value: object) -> bool:
+    """Whether `value` is a CRM record's own id, which the next call needs as it is: a Salesforce record id under a
+    custom field or relation (Account__c, Customer_Account__c, Account__r.Id), or an Account's id under AccountId. Any
+    other value under those names (a bank number, an IBAN, an id with a wrong checksum) is masked; under
+    accountNumber or acct_no the same shape is a number a bank account may hold."""
+    if not isinstance(value, str) or value.isdecimal():
+        return False
+    if _crm_field(name):
+        return _is_salesforce_id(value) and not _NAMES_A_NUMBER.intersection(_words(name))
+    return _ACCOUNT_RECORD_ID.fullmatch(value) is not None and _words(name) in (["account", "id"], ["acct", "id"])
+
+
+def _names_a_record_number(name: str) -> bool:
+    """Whether the field `name` holds a record's own number: a record word with identifier words after it (CaseNumber,
+    ticket_id, orderNo). A plain id (id, customer_id, ContactId) does not say so: a digit run under it is as likely an
+    account number as a record's, and is masked as it is in text."""
+    words = _words(name)
+    if not words or field_kind(name) is not None:
+        return False
+    return any(
+        w in _RECORD_NAMES and words[i + 1 :] and all(x in _ID_WORDS for x in words[i + 1 :])
+        for i, w in enumerate(words)
+    )
+
+
+def _kept_id(value: object) -> bool:
+    """Whether `value`, under a field that names a record's number, is shown as it is: one id-shaped run that no
+    pattern reads as an SSN, card, phone or email."""
+    if isinstance(value, bool) or not isinstance(value, str | int):
+        return False
+    text = str(value)
+    return _ID_SHAPED.fullmatch(text) is not None and not any(p.fullmatch(text) for p in (_SSN, _CARD, _PHONE, _EMAIL))
+
+
+def _shown_as_is(name: str, value: object) -> bool:
+    """Whether `value` under the field `name` is a record's own id or number, and so shown whole: an Account's id under
+    AccountId, a case or ticket number under CaseNumber. Every route that masks (a key, a {label, value} row, an object
+    under Account, XML, a labelled text) asks this, so they cannot disagree."""
+    return _is_account_record_id(name, value) or (_names_a_record_number(name) and _kept_id(value))
+
+
+def _names_an_id(name: str) -> bool:
+    """Whether the field `name` ends in an identifier word (memberId, caller_id, orderRef)."""
+    words = _words(name)
+    return bool(words) and words[-1] in _ID_WORDS
+
+
 def _keyed(m: re.Match[str]) -> str:
     key = m.group(2) if m.group(2) is not None else m.group(4)
     shown = field_kind(key)
     if shown is None:
+        return m.group(0)
+    if _shown_as_is(key, m.group(7) or m.group(8)):
         return m.group(0)
     quote_key = m.group(1) or ""
     name = f"{quote_key}{key}{quote_key}{m.group(5)}"
@@ -217,14 +349,44 @@ def _keyed_values(text: str) -> str:
 
 def _xml(m: re.Match[str]) -> str:
     shown = field_kind(m.group(1))
-    if shown is None or not m.group(3).strip():
+    if shown is None or not m.group(3).strip() or _shown_as_is(m.group(1), m.group(3).strip()):
         return m.group(0)
     return f"<{m.group(1)}{m.group(2) or ''}>{shown}</{m.group(1)}>"
 
 
+def _labels(name: str, sep: str) -> bool:
+    """Whether `name`, written before a value with `sep` between, labels it: the name says personal data
+    (`field_kind`) and ends in an identifier word ("account id"), is a CRM custom field (Bank_Account__c), or is
+    followed by "#". A kind word alone in a sentence ("the card 2 days ago") does not."""
+    words = _words(name)
+    return bool(words) and (words[-1] in _ID_WORDS or _crm_field(name) or "#" in sep)
+
+
 def _labelled(m: re.Match[str]) -> str:
     shown = field_kind(m.group(1))
-    return f"{m.group(1)}{m.group(2)}{shown}" if shown is not None else m.group(0)
+    if shown is None or not _labels(m.group(1), m.group(2)) or _shown_as_is(m.group(1), m.group(3)):
+        return m.group(0)
+    return f"{m.group(1)}{m.group(2)}{shown}"
+
+
+# The words a name may still be completed from into a label: a kind word, an SSN's words.
+_LABEL_STARTS = frozenset({*_KINDS, "ssn", "social", "security"})
+
+
+def _may_label(name: str) -> bool:
+    """Whether `name`, at the end of released text, may be a label whose value has not arrived: its last kind word is
+    followed only by identifier words ("Tax", "Tax_ID__c", "account number")."""
+    words = _words(name)
+    last = max((i for i, w in enumerate(words) if w in _LABEL_STARTS), default=None)
+    return last is not None and all(w in _ID_WORDS for w in words[last + 1 :])
+
+
+def _iban(m: re.Match[str]) -> str:
+    code = m.group(0).replace(" ", "")
+    if not 15 <= len(code) <= 34:
+        return m.group(0)
+    digits = "".join(str(int(c, 36)) for c in code[4:] + code[:4])
+    return "[account]" if int(digits) % 97 == 1 else m.group(0)
 
 
 def mask(text: str) -> str:
@@ -233,6 +395,7 @@ def mask(text: str) -> str:
     whole ([tax ID] for a taxpayer's)."""
     text = _keyed_values(text)
     text = _XML.sub(_xml, text)
+    text = _IBAN.sub(_iban, text)
     text = _EMAIL.sub("[email]", text)
     text = _SSN.sub("[SSN]", text)
     text = _CARD.sub("[card]", text)
@@ -250,12 +413,24 @@ _ROW_NAMES = ("label", "name", "key", "field")
 
 def _row_name(row: dict[Any, Any]) -> str | None:
     """What a {label, value} row's value is shown as, by the first of its names that names personal data."""
-    if "value" not in row:
+    if "value" not in row or _row_keeps_value(row):
         return None
     for k in _ROW_NAMES:
         if isinstance(name := row.get(k), str) and (shown := field_kind(name)) is not None:
             return None if says_which_account(name, row["value"]) else shown
     return None
+
+
+def _row_keeps_value(row: dict[Any, Any]) -> bool:
+    """Whether a {label, value} row is a record's own id or number (AccountId, Case Number), as a card's fields are.
+    A row carries up to four names, and a name that says the value is personal data (an SSN label over a CaseNumber
+    key) wins: the value is kept only when no name in the row says so."""
+    if "value" not in row:
+        return False
+    names = [n for k in _ROW_NAMES if isinstance(n := row.get(k), str)]
+    return any(_shown_as_is(n, row["value"]) for n in names) and not any(
+        field_kind(n) is not None and not _shown_as_is(n, row["value"]) for n in names
+    )
 
 
 def masked(
@@ -285,6 +460,8 @@ def _walk(
     text: Callable[[str], str],
     hidden: Callable[[str, Any], Any] | None,
 ) -> Any:
+    if key and _shown_as_is(key, value):
+        return value
     shown = field_kind(key) if key else None
     if shown is not None and not says_which_account(key or "", value):
         return _whole(value, shown, key or "", text, hidden)
@@ -292,22 +469,29 @@ def _walk(
         return value
     if isinstance(value, str):
         return text(value)
+    if isinstance(value, int) and not isinstance(value, bool) and key and _names_an_id(key):
+        # A JSON number is not text, but the text reader masks its digits: a memberId of 123456789 is an account number.
+        read = text(str(value))
+        return value if read == str(value) else read
     if isinstance(value, list | tuple | set | frozenset):
         return [_walk(v, key, frozenset(), text, hidden) for v in cast(list[Any], value)]
     if isinstance(value, Mapping):
         row = cast(dict[Any, Any], value)
         named = _row_name(row)
+        record_id = _row_keeps_value(row)
         out: dict[Any, Any] = {}
         for k, v in row.items():
             name = str(k)
             if hidden is not None and (instead := hidden(name, v)) is not None:
                 out[k] = instead
-            elif name in keep and not isinstance(v, Mapping | list):
+            elif (name in keep and not isinstance(v, Mapping | list)) or (record_id and k == "value"):
                 out[k] = v
             elif named is not None and k == "value":
                 out[k] = _whole(v, named, name, text)
             else:
                 out[k] = _walk(v, name, frozenset(), text, hidden)
+        if isinstance(out.get("quote"), str):
+            out["quote"] = _row_quote(row, out["quote"], None)
         return out
     return value
 
@@ -321,6 +505,92 @@ class _Hidden:
 
 # Where an object under a personal data field holds that field's value: a field as a document read records it.
 _CELL_VALUES = ("value", "extractedValue")
+# What each reader read, and what the judge chose, when the readers disagreed on a field (a document read's `reads`).
+_READ_SIDES = ("first", "second", "judge")
+# The fewest characters a value has to have to be looked for inside a longer text (a cell's reason, a row's quote).
+# A shorter one is any number, and cutting it out of "1 of 12 items" would unmake the text.
+_INSIDE_MIN = 4
+
+
+def _scalar(value: Any) -> bool:
+    return isinstance(value, str | int | float) and not isinstance(value, bool) and str(value).strip() != ""
+
+
+def _reals(cell: Mapping[Any, Any]) -> set[str]:
+    """Every real value a document read's field holds: the value, the value read, and what each reader read."""
+    sides = cell.get("reads")
+    held = [cell.get(k) for k in _CELL_VALUES]
+    if isinstance(sides, Mapping):
+        side_map = cast("Mapping[Any, Any]", sides)
+        held += [side_map.get(k) for k in _READ_SIDES]
+    return {str(v).strip() for v in held if _scalar(v)}
+
+
+def _inside(text: str, real: set[str], shown: str) -> str:
+    """`text` with each of `real` of `_INSIDE_MIN` characters or more that stands alone in it (no letter or digit
+    against it) replaced by `shown`: the reason a reader gave, or the line a row was read from, names the value."""
+    for one in sorted((r for r in real if len(r) >= _INSIDE_MIN), key=len, reverse=True):
+        text = re.sub(rf"(?<![A-Za-z0-9]){re.escape(one)}(?![A-Za-z0-9])", lambda _: shown, text)
+    return text
+
+
+def _row_quote(row: Mapping[Any, Any], quote: str, whole: str | None) -> str:
+    """A list row's quote (the line its cells were read from) without the real values of its personal data cells:
+    those under a name `field_kind` says so for, or every cell when the list is `whole`ly personal data."""
+    cells = row.get("cells")
+    if not isinstance(cells, Mapping):
+        return quote
+    for name, cell in cast(Mapping[Any, Any], cells).items():
+        kind = whole or field_kind(str(name))
+        if kind is not None and isinstance(cell, Mapping):
+            quote = _inside(quote, _reals(cast(Mapping[Any, Any], cell)), kind)
+    return quote
+
+
+def _read_sides(
+    reads: Mapping[Any, Any],
+    real: set[str],
+    shown: str,
+    text: Callable[[str], str],
+    hidden: Callable[[str, Any], Any] | None,
+) -> dict[Any, Any]:
+    """A personal data field's `reads`: each reader's value replaced whole, and the doubts (text about this field) with
+    its real values taken out."""
+    out: dict[Any, Any] = {}
+    for k, v in reads.items():
+        if k in _READ_SIDES:
+            out[k] = shown if _scalar(v) else v
+        elif isinstance(v, list):
+            out[k] = [
+                _inside(_walk(d, str(k), frozenset(), text, hidden), real, shown) if isinstance(d, str) else d
+                for d in cast("list[Any]", v)
+            ]
+        else:
+            out[k] = _walk(v, str(k), frozenset(), text, hidden)
+    return out
+
+
+def _listed(
+    rows: list[Any], shown: str, key: str, text: Callable[[str], str], hidden: Callable[[str, Any], Any] | None
+) -> list[Any]:
+    """The rows of a list read under a personal data field: every cell is masked as the field's own object is, and a
+    row's quote has the real values of its cells taken out."""
+    out: list[Any] = []
+    for one in rows:
+        if not isinstance(one, Mapping):
+            out.append(_walk(one, "rows", frozenset(), text, hidden))
+            continue
+        row = cast(dict[Any, Any], one)
+        shown_row = {
+            k: _whole(v, shown, key, text, hidden)
+            if k == "cells" and isinstance(v, Mapping)
+            else _walk(v, str(k), frozenset(), text, hidden)
+            for k, v in row.items()
+        }
+        if isinstance(shown_row.get("quote"), str):
+            shown_row["quote"] = _row_quote(row, shown_row["quote"], shown)
+        out.append(shown_row)
+    return out
 
 
 def _whole(
@@ -335,7 +605,10 @@ def _whole(
     ssn.last4) is masked as the field, and under a plural name (accountIds) every field is. An object holding the
     field's value under `value` (a document read's field: its value, the value read, its confidence and the page quote)
     has that value replaced, and a text in it that is the value itself (a quote of it alone); the value is never
-    replaced as a part of a longer text, where it may be any number."""
+    replaced as a part of a longer text, where it may be any number. The exceptions are the texts that are about this
+    field alone: its `reason` and `reads.doubts` lose any real value of `_INSIDE_MIN` characters or more that stands
+    alone in them, each reader's value in `reads` is replaced whole, and a group's `fields` and a list's `rows` are
+    masked as an object under the field is."""
     if value is None or isinstance(value, bool) or value == "":
         return value
     if isinstance(value, str | int | float):
@@ -350,24 +623,32 @@ def _whole(
         return {
             k: v.shown
             if isinstance(v, _Hidden)
+            # The object's own name and the field's make the name a record is written under (Account.Id is AccountId).
+            else v
+            if _shown_as_is(f"{key}_{k}", v)
             else _whole(v, shown, key, text, hidden)
             if every or all(w in _ID_WORDS for w in _words(str(k)))
             else _walk(v, str(k), frozenset(), text, hidden)
             for k, v in row.items()
         }
-    real = {
-        str(row[k]).strip()
-        for k in _CELL_VALUES
-        if isinstance(row.get(k), str | int | float) and not isinstance(row.get(k), bool) and row.get(k) != ""
-    }
-    return {
-        k: v.shown
-        if isinstance(v, _Hidden)
-        else _whole(v, shown, key, text, hidden)
-        if k in _CELL_VALUES
-        else _quoted(_walk(v, str(k), frozenset(), text, hidden), real, shown)
-        for k, v in row.items()
-    }
+    real = _reals(row)
+    out: dict[Any, Any] = {}
+    for k, v in row.items():
+        if isinstance(v, _Hidden):
+            out[k] = v.shown
+        elif k in _CELL_VALUES:
+            out[k] = _whole(v, shown, key, text, hidden)
+        elif k == "reads" and isinstance(v, Mapping):
+            out[k] = _read_sides(cast(Mapping[Any, Any], v), real, shown, text, hidden)
+        elif k == "reason" and isinstance(v, str):
+            out[k] = _inside(_walk(v, str(k), frozenset(), text, hidden), real, shown)
+        elif k == "fields" and isinstance(v, Mapping):
+            out[k] = _whole(v, shown, key, text, hidden)
+        elif k == "rows" and isinstance(v, list):
+            out[k] = _listed(cast(list[Any], v), shown, key, text, hidden)
+        else:
+            out[k] = _quoted(_walk(v, str(k), frozenset(), text, hidden), real, shown)
+    return out
 
 
 def _quoted(value: Any, real: set[str], shown: str) -> Any:
@@ -394,9 +675,10 @@ def _opened(released: str) -> int | None:
     """Where text about to be released ends on a word or field name still waiting for its value, else None: the
     earliest such start, so a quote or a bracket before a name is held with it."""
     starts = [
-        m.start() for m in (_OPEN_TAIL.search(released), _OPEN_RECORD.search(released), _OPEN_LABELLED.search(released))
-        if m is not None
+        m.start() for m in (_OPEN_TAIL.search(released), _OPEN_RECORD.search(released)) if m is not None
     ]  # fmt: skip
+    if (label := _OPEN_LABELLED.search(released)) is not None and _may_label(label.group(1)):
+        starts.append(label.start())
     named = ((_OPEN_KEYED, (2, 4)), (_OPEN_XML, (1,)), (_OPEN_NAME, (1, 2)))
     for pattern, groups in named:
         m = pattern.search(released)
@@ -420,6 +702,8 @@ class StreamMasker:
         cut = max((i + 1 for i in range(limit) if self.pending[i].isspace()), default=0)
         if (opened := _opened(self.pending[:cut])) is not None:
             cut = opened
+        if (iban := _OPEN_IBAN.search(self.pending, max(0, cut - 48), cut)) is not None:
+            cut = iban.start()
         if cut == 0:
             return ""
         out, self.pending = self.pending[:cut], self.pending[cut:]

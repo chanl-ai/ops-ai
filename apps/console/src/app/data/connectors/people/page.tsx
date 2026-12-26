@@ -2,7 +2,7 @@
 
 import { PeoplePage } from '@/components/connections/people-page';
 
-/** Apps › People: who signed in to the team's apps, with End sign-in. */
+/** Connected apps › People: who signed in to the team's apps, with End sign-in. */
 export default function AppsPeoplePage() {
   return <PeoplePage />;
 }

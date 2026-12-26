@@ -81,6 +81,12 @@
         "teamId": "team_ops",
         "templateId": null,
         "toolIds": [],
+        "tools": {
+          "discoveryCap": null,
+          "discoveryCapDefault": 6,
+          "knowledgeSearch": null,
+          "pinned": []
+        },
         "updatedAt": "<timeZ>",
         "usedIn": [],
         "uses": {
@@ -224,6 +230,11 @@
               "lookup_customer",
               "request_document"
             ],
+            "tools": {
+              "discoveryCap": null,
+              "knowledgeSearch": null,
+              "pinned": []
+            },
             "updatedAt": "<timeZ>",
             "usedIn": [
               {
@@ -341,6 +352,11 @@
               "request_document",
               "workflow:dispute_email"
             ],
+            "tools": {
+              "discoveryCap": null,
+              "knowledgeSearch": null,
+              "pinned": []
+            },
             "updatedAt": "<timeZ>",
             "usedIn": [
               {
@@ -458,6 +474,11 @@
               "lookup_account",
               "place_wire_hold"
             ],
+            "tools": {
+              "discoveryCap": null,
+              "knowledgeSearch": null,
+              "pinned": []
+            },
             "updatedAt": "<timeZ>",
             "usedIn": [
               {
@@ -551,8 +572,7 @@
           "blockers": [],
           "candidate": null,
           "changes": [
-            "Created",
-            "Changed role"
+            "Created"
           ],
           "failing": 0,
           "fromVersion": null,
@@ -610,8 +630,7 @@
         },
         "proposal": "first",
         "reasoning": [
-          "Created",
-          "Changed role"
+          "Created"
         ],
         "risk": "low",
         "slaMinutes": null,
@@ -736,6 +755,12 @@
           "lookup_account",
           "place_wire_hold"
         ],
+        "tools": {
+          "discoveryCap": null,
+          "discoveryCapDefault": 6,
+          "knowledgeSearch": null,
+          "pinned": []
+        },
         "updatedAt": "<timeZ>",
         "usedIn": [
           {
@@ -860,6 +885,12 @@
         "teamName": null,
         "templateId": null,
         "toolIds": [],
+        "tools": {
+          "discoveryCap": null,
+          "discoveryCapDefault": 6,
+          "knowledgeSearch": null,
+          "pinned": []
+        },
         "updatedAt": "<timeZ>",
         "usedIn": [
           {
@@ -976,6 +1007,12 @@
         "teamName": null,
         "templateId": null,
         "toolIds": [],
+        "tools": {
+          "discoveryCap": null,
+          "discoveryCapDefault": 6,
+          "knowledgeSearch": null,
+          "pinned": []
+        },
         "updatedAt": "<timeZ>",
         "usedIn": [],
         "uses": {
@@ -1002,8 +1039,7 @@
       "data": [
         {
           "changes": [
-            "Created",
-            "Changed role"
+            "Created"
           ],
           "current": false,
           "note": "",

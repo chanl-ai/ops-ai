@@ -28,7 +28,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-from deployed_guard import STAGING_HOST_VAR, host_refusal, script_refusal
+from deployed_guard import MODEL_ROUTE, STAGING_HOST_VAR, host_refusal, script_refusal
 
 from ops_service_kit.opa_server import opa_server
 from ops_signin.fake_idp import self_signed
@@ -54,6 +54,13 @@ def _start(
     # Whatever address the shell exported is the shared stack's, so the run's own port decides.
     if internal_port := env.get("OPS_PLATFORM_INTERNAL_PORT"):
         env["OPS_PLATFORM_INTERNAL_URL"] = f"http://127.0.0.1:{internal_port}"
+    # Every service, worker and fake starts here, so this one refusal covers those with no name check of their own.
+    if BASE_URL:
+        _deployed_guard()
+        raise SystemExit(
+            f"FAIL refused by the deployed-host guard: {argv[-1]} would start a local process on this machine; "
+            "a run against a deployed host starts none"
+        )
     return subprocess.Popen(argv, cwd=cwd, env=env, stdin=stdin, stdout=stdout, stderr=stderr, start_new_session=True)
 
 
@@ -328,6 +335,12 @@ def _serve(
             raise SystemExit(f"FAIL {url}{health} is not healthy")
         yield url
         return
+    if BASE_URL:
+        _deployed_guard()
+        raise SystemExit(
+            f"FAIL refused by the deployed-host guard: {name} would start a local service on this machine; "
+            "a run against a deployed host starts none"
+        )
     if not _port_free(port):
         raise SystemExit(f"FAIL port {port} is already in use; stop that process or set OPS_USECASE_*_PORT")
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -406,13 +419,20 @@ def engine_worker(name: str, env: dict[str, str] | None = None) -> Generator[sub
         _stop(proc, grace=15)
 
 
-def until(what: Callable[[], Any], timeout: float = 60) -> Any:
-    """What `what` returns once it is truthy; None after `timeout` seconds."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+def until(
+    what: Callable[[], Any],
+    timeout: float = 60,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    pause: Callable[[float], None] = time.sleep,
+) -> Any:
+    """What `what` returns once it is truthy; None after `timeout` seconds. `clock` and `pause` are injectable so a
+    wait that must give up can be tested without waiting."""
+    deadline = clock() + timeout
+    while clock() < deadline:
         if found := what():
             return found
-        time.sleep(0.3)
+        pause(0.3)
     return None
 
 
@@ -594,16 +614,29 @@ def documents(
         yield c
 
 
-def put_in_files(files_url: str, name: str, body: bytes, *, mime: str = "application/pdf", headers: Any = None) -> str:
-    """The console's upload to files-service (a ticket, the bytes, complete) as the dev user unless `headers` say
-    otherwise; returns the file id, which a knowledge source then adds."""
-    with httpx.Client(base_url=files_url, headers=headers or {}, timeout=60) as f:
-        meta = {"name": name, "size": len(body), "mime": mime, "purpose": "knowledge_source"}
+def put_in_files(
+    files: str | httpx.Client, name: str, body: bytes, *, mime: str = "application/pdf", headers: Any = None, purpose: str = "knowledge_source"
+) -> str:
+    """The console's upload to files-service (a ticket, the bytes, complete); returns the file id, which a knowledge
+    source then adds. `files` is the service URL (sent as the dev user unless `headers` say otherwise) or a
+    `client("files", ..)`, whose run then deletes the file: it is tracked as soon as the ticket exists, so a failed
+    upload still deletes what was made. Files keeps one copy per team: the same bytes uploaded again come back as the
+    file already held."""
+    own = isinstance(files, str)
+    f = httpx.Client(base_url=files, headers=headers or {}, timeout=60) if own else files
+    try:
+        meta = {"name": name, "size": len(body), "mime": mime, "purpose": purpose}
         ticket = data(f.post("/v1/files/uploads", json={**meta, "digest": hashlib.sha256(body).hexdigest()}))
-        put = f.put(ticket["uploadUrl"], headers=ticket.get("headers") or {}, content=body)
+        run = getattr(f, "run", None)
+        if run is not None:
+            run.track(f, f"/v1/files/{ticket['fileId']}")
+        put = f.put(ticket["uploadUrl"], headers={"Content-Type": mime, **(ticket.get("headers") or {})}, content=body)
         if put.status_code >= 300:
             raise SystemExit(f"FAIL put {name} in Files: {put.status_code} {put.text[:300]}")
         return str(data(f.post(f"/v1/files/uploads/{ticket['fileId']}/complete"))["file"]["id"])
+    finally:
+        if own:
+            f.close()
 
 
 def seed_fixture_knowledge(kb_url: str, files_url: str, platform_url: str | None = None) -> None:
@@ -759,6 +792,13 @@ def proxy() -> Generator[str]:
     (Caddy waits for an upstream that is not up yet). Needs docker."""
     from ops_service_kit import harness_containers
 
+    # A container is a local process too; _start's refusal does not see it, because docker starts it.
+    if BASE_URL:
+        _deployed_guard()
+        raise SystemExit(
+            "FAIL refused by the deployed-host guard: proxy() would start a local process (a Caddy container) on "
+            "this machine; a run against a deployed host starts none"
+        )
     if not _port_free(PROXY_PORT):
         raise SystemExit(f"FAIL port {PROXY_PORT} is already in use; stop that process or set OPS_USECASE_PROXY_PORT")
     host = "host.docker.internal"
@@ -920,11 +960,25 @@ def assistant_sign_in(
     }
 
 
+def _local_email(role: str) -> str | None:
+    """The role's seeded dev person: the one dev-roles.json names, else the first person who holds only that role
+    (role_accounts.dev_account), so a role the seed adds, such as chat_user, needs no entry here."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from api_as import roles  # scripts/ is on the path only from here
+
+    named = roles().get(role)
+    if named:
+        return named
+    who = role_accounts().dev_account(role, 1)
+    return who.email if who else None
+
+
 def as_role(api: httpx.Client, role: str, team: str | None = None, *, roles_team: int = 1) -> dict[str, str]:
     """A standard dev user's headers: the role's seeded person (services/platform-service/seed/dev-roles.json:
     admin, builder, approver, viewer, security, platform) signed in through the password sign-in, acting in the team the
     sign-in names unless `team` is given. The same map and rule `make api AS=<role>` uses (scripts/api_as.py).
-    `roles_team=2` signs in the role's person of the second roles team (deploy/fly/role_accounts.py TEAMS)."""
+    `roles_team=2` signs in the role's person of the second roles team's local stand-in (people.json). On staging only
+    roles team 1 signs in: the deployed-host guard refuses teams 2 and 3 and the security role before any request."""
     if OPS_ENV == "staging":
         return _staging_role(api, role, team, roles_team)
     if roles_team != 1:
@@ -933,10 +987,22 @@ def as_role(api: httpx.Client, role: str, team: str | None = None, *, roles_team
             raise SystemExit(f"FAIL the dev seed has no {role} in the second roles team's stand-in (people.json)")
         return bearer(signed_in(api, who.email), team or who.team)
     sys.path.insert(0, str(ROOT / "scripts"))
-    from api_as import roles, team_of  # scripts/ is on the path only from here
+    from api_as import team_of  # scripts/ is on the path only from here
 
-    session = signed_in(api, roles()[role])
+    email = _local_email(role)
+    if email is None:
+        raise SystemExit(f"FAIL no dev person for the {role} role (services/platform-service/seed)")
+    session = signed_in(api, email)
     return bearer(session, team or team_of(session.get("principal", {})))
+
+
+def _staging_team_one(roles_team: int, role: str = "") -> None:
+    """The run-time half of check_usecases OTHER_TEAM: on a deployed host a use case signs in and acts only in roles
+    team 1. Teams 2 and 3 and the security role belong to people outside the run; this refuses before any request."""
+    if role == "security":
+        raise SystemExit("FAIL deployed-host guard: the security role signs in to the Security team; run it locally")
+    if roles_team != 1:
+        raise SystemExit(f"FAIL deployed-host guard: roles team {roles_team} is outside roles team 1; run it locally")
 
 
 # By (roles team, role): each roles team has its own account per role.
@@ -954,6 +1020,7 @@ def _staging_role(api: httpx.Client, role: str, team: str | None, roles_team: in
     once per run; its session token is the only credential sent. A role with no account is a FAIL, never a fallback
     to dev headers. The address and password are never printed."""
     _deployed_guard()
+    _staging_team_one(roles_team, role)
     key = (roles_team, role)
     named = role if roles_team == 1 else f"{role} (roles team {roles_team})"
     if key not in _STAGING_SESSIONS:
@@ -1289,7 +1356,8 @@ def seed_demo_knowledge(kb_url: str, files_url: str, *, agents_url: str | None =
         raise SystemExit("FAIL refused by the deployed-host guard: a deployed host is not seeded from a use case")
     argv = ["uv", "run", "python", "scripts/seed_demo_knowledge.py", "--kb", kb_url, "--files", files_url, "--dev"]
     argv += ["--fees", fees]
-    argv += ["--agents", agents_url] if agents_url else []
+    # The run's own tools-service: with --agents the seed sets the bank module up there before saving the agents.
+    argv += ["--agents", agents_url, "--tools", f"http://127.0.0.1:{TOOLS_PORT}"] if agents_url else []
     done = subprocess.run(
         argv, cwd=ROOT / "services" / "kb-service", env=_env(), capture_output=True, text=True, check=False
     )
@@ -1386,12 +1454,13 @@ def turn_citations(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 _LOCAL_TEAM = "team_ops"
 _USED_MODEL_CALLS = {"count": 0}
-_MODEL_ROUTE = re.compile(r"/chat/threads/[^/]+/messages|/v1/runs\b|/test-runs?\b|/v1/threads/[^/]+/(?:run|messages)")
 
 
 def target_team(roles_team: int = 1) -> str:
-    """A team a use case acts in: roles team 1 (STG_ROLES_TEAM on staging, the sample team locally) or 2
-    (STG_ROLES_TEAM_2, its dev-seed stand-in locally). A use case writes nowhere else."""
+    """A team a use case acts in: roles team 1 (STG_ROLES_TEAM on staging, the sample team locally), 2
+    (STG_ROLES_TEAM_2, its dev-seed stand-in locally) or 3 (the Security team, STG_ROLES_TEAM_3, typed by a person,
+    with an Admin and a Builder account only; no local stand-in has them). A use case writes nowhere else, and on
+    staging client() refuses any team but 1 before this is read."""
     accounts = role_accounts()
     keys = accounts.TEAMS[roles_team]
     if OPS_ENV == "local":
@@ -1443,23 +1512,49 @@ def run_prefix() -> str:
     return f"uc{os.getpid() % 10000:04d}{os.urandom(2).hex()}"
 
 
+_GONE = (200, 202, 204, 404)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 class Scratch:
     """The data one run makes: names carry the run's prefix, every create the client sees is recorded as it happens
-    (and written to the evidence folder, so a killed run can still be swept), and `cleanup` deletes them last-first."""
+    (and written to the evidence folder, so a killed run can still be swept), and `cleanup` deletes them last-first.
+    The ledger holds `# pid <pid>` then one `<url>\\t<roles team>` line per item still on the target; it is removed
+    once nothing is left."""
 
     def __init__(self) -> None:
         self.prefix = run_prefix()
         self.made: list[tuple[httpx.Client, str, dict[str, str]]] = []
+        self.left: list[str] = []
         self.ledger = evidence_dir(_case_id(), "scratch") / f"{self.prefix}.txt"
 
     def name(self, base: str) -> str:
         return f"{self.prefix}-{base}"
 
+    @staticmethod
+    def _line(client: httpx.Client, path: str) -> str:
+        return f"{str(client.base_url).rstrip('/')}{path}\t{getattr(client, 'acting_team', 1)}"
+
+    def _write(self) -> None:
+        lines = self.left + [self._line(c, p) for c, p, _ in self.made]
+        if not lines:
+            self.ledger.unlink(missing_ok=True)
+            return
+        self.ledger.parent.mkdir(parents=True, exist_ok=True)
+        self.ledger.write_text(f"# pid {os.getpid()}\n" + "".join(f"{line}\n" for line in lines))
+
     def track(self, client: httpx.Client, path: str, headers: dict[str, str] | None = None) -> None:
         self.made.append((client, path, dict(headers or {})))
-        self.ledger.parent.mkdir(parents=True, exist_ok=True)
-        with self.ledger.open("a") as fh:
-            fh.write(f"{client.base_url}{path}\n")
+        self._write()
 
     def cleanup(self, only: httpx.Client | None = None) -> None:
         left: list[str] = []
@@ -1467,26 +1562,98 @@ class Scratch:
         self.made = [m for m in self.made if m not in mine]
         for client, path, headers in reversed(mine):
             try:
-                gone = client.delete(path, headers=headers).status_code in (200, 202, 204, 404)
+                gone = client.delete(path, headers=headers).status_code in _GONE
             except httpx.HTTPError:
                 gone = False
             if not gone:
                 left.append(path)
+                self.left.append(self._line(client, path))
         if mine:
+            self._write()
             check("everything the run made is deleted", not left, left)
+
+    def sweep_left(self) -> None:
+        """Deletes what earlier runs of this use case left on the deployed host: a killed run never reached cleanup,
+        so its ledger still lists its items. A ledger whose run is still alive is skipped. Only what a ledger proves is
+        its run's own is deleted, as the walk team's admin: the ledger is named for a run prefix (RUN_PREFIX), the line
+        names roles team 1 and a URL under the deployed API, and the item there still carries that prefix. Anything
+        else is kept and named, so a corrupt or forged ledger neither stops a run nor deletes another team's data."""
+        _deployed_guard()
+        swept, kept_all = 0, []
+        for ledger in sorted(self.ledger.parent.glob("*.txt")):
+            prefix, lines = ledger.stem, ledger.read_text(errors="replace").splitlines()
+            pid = lines[0][6:] if lines and lines[0].startswith("# pid ") else ""
+            if not RUN_PREFIX.match(prefix) or not pid.isdigit():
+                print(f"not swept: {ledger.name} is not a run ledger (its name or pid line)", flush=True)
+                continue
+            if _alive(int(pid)):
+                continue
+            kept = []
+            for line in (raw for raw in lines[1:] if raw.strip()):
+                url, _, team = line.partition("\t")
+                own = team == "1" and url.startswith(f"{BASE_URL}/api/")
+                outcome = self._delete(url, prefix) if own else "foreign"
+                if outcome == "foreign":
+                    print(f"not swept: {line!r} is not this run's own item in the walk team", flush=True)
+                    kept.append(line)
+                    continue
+                swept += 1
+                if outcome == "left":
+                    kept.append(line)
+                    kept_all.append(line)
+            if kept:
+                ledger.write_text(f"# pid {pid}\n" + "".join(f"{line}\n" for line in kept))
+            else:
+                ledger.unlink()
+        if swept:
+            check("what earlier runs left is deleted before this run starts", not kept_all, kept_all)
+
+    @staticmethod
+    def _delete(url: str, prefix: str) -> str:
+        """"gone" once the item is deleted or not there, "foreign" when it does not carry the run's prefix, "left" when
+        the host would not say or would not delete it. A 404 is gone: lines name only the walk team, whose admin sees
+        every item in it."""
+        try:
+            with httpx.Client(headers=_role_headers("admin", 1), timeout=30) as c:
+                got = c.get(url)
+                if got.status_code == 404:
+                    return "gone"
+                if got.status_code != 200:
+                    return "left"
+                try:
+                    item = got.json().get("data") or {}
+                except ValueError:
+                    item = {}
+                names = [url.rsplit("/", 1)[1]] + [str(item.get(k) or "") for k in ("id", "name", "title", "workflowId")]
+                if not any(name.startswith(prefix) for name in names):
+                    return "foreign"
+                return "gone" if c.delete(url).status_code in _GONE else "left"
+        except httpx.HTTPError:
+            return "left"
 
 
 class _Client(httpx.Client):
     """A client that signs every call as its role and records what a call creates (201 with an id), for cleanup."""
 
     run: Scratch | None = None
+    roles_team = 1
+    acting_team = 1
+
+    def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
+        # Requests that make the model answer: a chat message, a run or a test run. Refused on a deployed host before
+        # they are sent, so a staging run spends nothing; counted locally (R-WALK-11). Checked here, not in request(),
+        # because stream() and send() never pass through request().
+        if request.method == "POST" and MODEL_ROUTE.search(request.url.path):
+            if BASE_URL:
+                raise SystemExit(
+                    f"FAIL refused by the deployed-host guard: POST {request.url.path} makes the model answer; "
+                    "a run against a deployed host makes no model call"
+                )
+            _USED_MODEL_CALLS["count"] += 1
+        return super().send(request, **kwargs)
 
     def request(self, method: str, url: Any, **kwargs: Any) -> httpx.Response:
         res = super().request(method, url, **kwargs)
-        # Requests that make the model answer: a chat message, a run or a test run. Reported per run, so a staging run's
-        # model spend is known (R-WALK-11).
-        if method == "POST" and _MODEL_ROUTE.search(str(url)):
-            _USED_MODEL_CALLS["count"] += 1
         if self.run is not None and method in ("POST", "PUT") and res.status_code == 201:
             try:
                 made = (res.json().get("data") or {}).get("id")
@@ -1504,6 +1671,8 @@ class _Client(httpx.Client):
 def scratch() -> Generator[Scratch]:
     """The run's own data: deleted on the way out, also when the script fails."""
     run = Scratch()
+    if BASE_URL:
+        run.sweep_left()
     try:
         yield run
     finally:
@@ -1516,12 +1685,16 @@ def client(
 ) -> Generator[httpx.Client]:
     """A client of `service` on the target, signed in as `role` of roles team `team` (1, or 2 for a check across
     teams) and acting in that team, or naming roles team `acts_in` on the same sign-in (a person who is not a member
-    there must be refused). Creates it sees are deleted by `run.cleanup()`."""
+    there must be refused). Creates it sees are deleted by `run.cleanup()`. On staging only roles team 1 is allowed."""
+    if OPS_ENV == "staging":
+        _staging_team_one(acts_in or 1)
     headers = _role_headers(role, team)
     if acts_in is not None:
         headers["X-Team-Id"] = target_team(acts_in)
     with _Client(base_url=service_url(service), headers=headers, timeout=60) as c:
         c.run = run
+        c.roles_team = team
+        c.acting_team = acts_in or team
         try:
             yield c
         finally:
@@ -1534,10 +1707,10 @@ def client(
 def person(role: str) -> str:
     """The email of the person `client(.., role)` acts as, for a field that names an owner."""
     if OPS_ENV == "local":
-        sys.path.insert(0, str(ROOT / "scripts"))
-        from api_as import roles
-
-        return roles()[role]
+        email = _local_email(role)
+        if email is None:
+            raise SystemExit(f"FAIL no dev person for the {role} role (services/platform-service/seed)")
+        return email
     accounts = role_accounts()
     who = accounts.deployed_account(accounts.read_env(accounts.roles_file()), role)
     if who is None:

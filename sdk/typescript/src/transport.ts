@@ -75,8 +75,9 @@ export class Transport {
 
   headers(extra: Record<string, unknown> = {}): Record<string, string> {
     const h: Record<string, string> = { Accept: 'application/json', 'User-Agent': 'ops-ai-typescript' };
-    if (this.config.apiKey) h['X-Api-Key'] = this.config.apiKey;
-    else if (this.bearer()) h.Authorization = this.bearer()!;
+    // A person's token wins over a key held beside it, so a call acts as the person; the Python client does the same.
+    if (this.bearer()) h.Authorization = this.bearer()!;
+    else if (this.config.apiKey) h['X-Api-Key'] = this.config.apiKey;
     if (this.config.team) h['X-Team-Id'] = this.config.team;
     for (const [k, v] of Object.entries(extra)) if (v !== undefined && v !== null) h[k] = String(v);
     return h;
@@ -224,8 +225,13 @@ function parse(text: string): unknown {
   }
 }
 
+const FILE_TYPES = ['text/csv', 'application/x-ndjson'];
+
 export async function result(response: Response): Promise<unknown> {
   const text = await response.text();
+  // A file (an audit export, a batch's CSV) comes back as its text, as sent: one JSON line would otherwise parse.
+  const media = response.headers.get('content-type') ?? '';
+  if (response.ok && FILE_TYPES.some((t) => media.startsWith(t))) return text;
   const payload = text ? parse(text) : null;
   const obj = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : undefined;
   if (!response.ok || obj?.success === false) {

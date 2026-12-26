@@ -37,6 +37,9 @@ def main() -> None:
         return
     guard(rest[0])
     if cmd == "account":
+        # Before the roles file is read: the security role's account sits outside roles team 1, so its password must
+        # never be read, let alone printed.
+        h._staging_team_one(1, rest[1])  # pyright: ignore[reportPrivateUsage]
         accounts = h.role_accounts()
         who = accounts.deployed_account(accounts.read_env(accounts.roles_file()), rest[1])
         if who is None:

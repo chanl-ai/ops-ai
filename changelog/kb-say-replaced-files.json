@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "Adding a file says when it replaces one",
+  "description": "The answer marks each added file that replaced a document of the same name.",
+  "tag": "fix"
+}

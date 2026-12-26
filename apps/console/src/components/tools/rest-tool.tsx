@@ -137,7 +137,7 @@ export function RestTool(p: RestToolProps) {
   };
   const host = p.base.replace(/^https?:\/\//, '').split('/')[0];
   // Only a known viewer gets Run below the fields; while the role loads it stays with the address, so nothing moves.
-  const viewer = useCan('agents', 'edit') === false;
+  const viewer = useCan('tools', 'edit') === false;
   // Running a tool is its own permission (tools.run); a role without it sees Run off with the reason, not the refusal.
   // canEdit is also false for a role that may not edit, so the role's own reason is named first.
   const roleCannotRun = useCan('tools', 'run') === false;
@@ -188,7 +188,7 @@ export function RestTool(p: RestToolProps) {
       actions={
         <>
           {p.extraActions}
-          <BuilderOnly>
+          <BuilderOnly area="tools">
             <LoadingButton isLoading={p.saving} loadingText="Saving…" onClick={p.onSave} disabled={!p.dirty || !!urlError} data-testid="workbench-stage">
               Save
             </LoadingButton>
@@ -196,7 +196,7 @@ export function RestTool(p: RestToolProps) {
         </>
       }
     >
-      <ReadOnlyNotice noun="tools" />
+      <ReadOnlyNotice noun="tools" area="tools" canEdit={p.canEdit} />
       <SignInHeaderNotice header={p.op.signInHeader} />
       {p.saveProblems && p.saveProblems.length > 0 && (
         <Alert variant="destructive" data-testid="save-problems">
@@ -214,7 +214,7 @@ export function RestTool(p: RestToolProps) {
       )}
       <div className="flex flex-col gap-4" data-testid="module-test-panel">
         <Section title="Request" description="Pick the app, write the call, then Run it in Mock or Real.">
-          <BuilderFieldset canEdit={p.canEdit}>
+          <BuilderFieldset area="tools" canEdit={p.canEdit}>
             <div className="flex flex-col gap-4" data-testid="op-http">
               <FormField
                 id="rest-conn"

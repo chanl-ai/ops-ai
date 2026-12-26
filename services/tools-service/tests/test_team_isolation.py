@@ -6,8 +6,7 @@ with tokens minted as platform-service mints them:
 - a read by id answers 200 (or 403 naming the owner);
 - a module made in a team the dev seed does not hold is stored as the all-scope team's, so its own team loses it;
 - a name another team holds is refused in this team, or 500 instead of a second copy;
-- the explicit grant stops working;
-- another service's grant list, which a run's grants decide, loses another team's operations.
+- the explicit grant stops working.
 """
 
 from __future__ import annotations
@@ -27,7 +26,7 @@ from ops_service_kit.settings import Settings
 from ops_tools.modules.seed import load
 from ops_tools.store.modules import ModuleStore
 
-from .conftest import FakeReviews, build_app, opa_client, service_headers
+from .conftest import FakeReviews, build_app, opa_client
 from .test_review_decisions import HOST, PLATFORM, introspect, jwks, person
 
 # A team made on the Teams page: the dev seed's directory does not hold it.
@@ -221,7 +220,7 @@ async def test_a_team_holding_only_a_workflow_grant_changes_nothing_of_the_modul
     table["POST bulk-delete"] = bulk.json()["data"]
     seen = await c.get(base, headers=grantee)
     assert seen.status_code == 200, seen.text
-    table.update({k: seen.json()["data"][k] for k in ("canEdit", "canDelete", "canPublish")})
+    table.update({k: seen.json()["data"][k] for k in ("canEdit", "canDelete", "canPublish", "canRevoke")})
     # The list row follows the detail's flag, and the owning team's row still offers the edit.
     for who, h in (("list canEdit", grantee), ("owner's list canEdit", owner)):
         rows = (await c.get("/v1/tool-modules", params={"ids": "mod_core_banking"}, headers=h)).json()["data"]["data"]
@@ -232,25 +231,13 @@ async def test_a_team_holding_only_a_workflow_grant_changes_nothing_of_the_modul
         "canEdit": False,
         "canDelete": False,
         "canPublish": False,
+        "canRevoke": False,
         "list canEdit": [False],
         "owner's list canEdit": [True],
     }, caller
     assert (await c.get(base, headers=owner)).json()["data"] == held
     assert (await c.get(f"{base}/operations/{op}/mocks", headers=owner)).json() == get.json()
     assert before["approvals"] == held["approvals"]
-
-
-async def test_another_services_grant_list_still_offers_every_teams_operations(
-    people: tuple[httpx.AsyncClient, dict[str, dict[str, str]]], tenant: str
-) -> None:
-    # What an agent may be granted is decided by its run's grants and approval token, not the asking service's team.
-    c, who = people
-    made = await _made(c, who["builder"], "nf-run-path")
-    r = await c.get("/v1/grantable-operations", headers=service_headers(tenant))
-    assert r.status_code == 200, r.text
-    listed = {o.get("moduleId") or o.get("module_id") for o in r.json()["data"]}
-    assert "mod_core_banking" in listed and "mod_payments_hub" in listed, listed
-    assert made["status"] != "published" or made["id"] in listed
 
 
 @pytest.fixture

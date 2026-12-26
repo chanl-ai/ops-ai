@@ -6,20 +6,31 @@
  * show as a badge; the console holds no risk data of its own. The routes answer only while the install turns
  * risk_area on, so each read waits for the flag.
  */
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+
 import { sdk } from '@/lib/api/ops-sdk';
 import type { OpsAI } from '@chanl-ai/ops-ai';
 
 import { useFlag } from './flag-queries';
+import { usePagedQuery } from './paged-query';
+import { useSetWorkspacePolicy } from './policy-queries';
 import { useTeamQuery } from './team-query';
+import { useTeam } from './use-team';
 
 type Platform = OpsAI['raw']['platform'];
 type Data<K extends keyof Platform> = Awaited<ReturnType<Platform[K]>>;
 
 export type RiskPortfolio = Data<'risk_portfolio'>;
+export type RiskProject = Data<'risk_create_project'>;
+export type NewRiskProject = NonNullable<NonNullable<Parameters<Platform['risk_create_project']>[0]>['body']>;
+export type RiskProjectKind = NonNullable<NewRiskProject['kind']>;
 export type RiskProjectRow = RiskPortfolio['projects'][number];
 export type RiskProjectHub = Data<'risk_project_hub'>;
 export type RiskAssessmentDraft = Data<'risk_assessment_draft'>;
-export type RiskLevel = RiskProjectRow['residual'];
+export type RiskCorpus = Data<'risk_corpus'>;
+export type RiskAnswer = Data<'risk_ask_project'>;
+export type RiskCitation = RiskAnswer['citations'][number];
+export type RiskLevel = NonNullable<RiskProjectRow['residual']>;
 export type RiskProjectStatus = RiskProjectRow['status'];
 export type RiskAssessmentStatus = RiskAssessmentDraft['status'];
 
@@ -51,3 +62,179 @@ export const useRiskDraft = (assessmentId: string) => {
     enabled: on && Boolean(assessmentId),
   });
 };
+
+/**
+ * The business lines the team has named, from GET /v1/risk/business-lines (the `riskBusinessLines` policy's part for the
+ * acting team). `known` is false while they load or when the read is refused, so a form does not say "no business lines
+ * yet" before it knows.
+ */
+export function useRiskBusinessLines() {
+  const on = useFlag('risk_area');
+  const query = useTeamQuery({
+    queryKey: [...RISK, 'business-lines'],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_business_lines()),
+    enabled: on,
+  });
+  return { lines: query.data?.data ?? [], known: query.isSuccess, query };
+}
+
+/** Saves the team's business lines; the policy write is audited and replaces the team's whole list. */
+export function useSaveRiskBusinessLines() {
+  const { teamId } = useTeam();
+  const qc = useQueryClient();
+  const set = useSetWorkspacePolicy();
+  return {
+    ...set,
+    save: async (lines: string[]) => {
+      const saved = await set.mutateAsync({ key: 'riskBusinessLines', teamId, value: lines });
+      await qc.invalidateQueries({ queryKey: [...RISK, 'business-lines'] });
+      return saved;
+    },
+  };
+}
+
+/**
+ * Saves a project, with its knowledge base made as the person. The body's `id` is kept by the caller across retries:
+ * a repeat of the same body answers with the project the first one made, so a failed create can be pressed again.
+ */
+export function useCreateRiskProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: NewRiskProject) => sdk((ops) => ops.raw.platform.risk_create_project({ body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: RISK }),
+    // The project was saved by an earlier press whose reply was lost: the Portfolio shows it without a reload.
+    onError: (e) => {
+      if ((e as { code?: string }).code === 'already_created') void qc.invalidateQueries({ queryKey: RISK });
+    },
+  });
+}
+
+/** Deletes a project and its documents (team.manage); the Portfolio and every risk read refresh after. */
+export function useDeleteRiskProject() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: string) => sdk((ops) => ops.raw.platform.risk_delete_project({ path: { project_id: projectId } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: RISK }),
+  });
+}
+
+export type RiskEvidence = Data<'risk_project_evidence'>;
+
+/**
+ * One project's evidence file (risk area and audit view): the answer is handed to the page as a blob link, named as
+ * the route names it. Each download writes an audit entry, so the Audit page's reads refresh after.
+ */
+export function useDownloadRiskEvidence() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (projectId: string) => {
+      const file = await sdk((ops) => ops.raw.platform.risk_project_evidence({ path: { project_id: projectId } }));
+      const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' });
+      return { file, url: URL.createObjectURL(blob), name: `${projectId}-evidence-${file.generatedAt.slice(0, 10)}.json` };
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['logs', 'audit'] }),
+  });
+}
+
+/**
+ * The team's corpus: none yet, ready (with its base and document count), or missing (deleted, or not readable by this
+ * person). `wanted` false holds the read until a page needs it (the Portfolio reads it once its Ask opens).
+ */
+export const useRiskCorpus = (wanted = true) => {
+  const on = useFlag('risk_area');
+  return useTeamQuery({
+    queryKey: [...RISK, 'corpus'],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_corpus()),
+    enabled: on && wanted,
+  });
+};
+
+/**
+ * Makes the team's corpus base as the person. The caller keeps `requestId` until a create succeeds, so pressing Create
+ * again after a failure returns or repairs the base the first press made instead of making a second one.
+ */
+export function useCreateRiskCorpus() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (requestId: string) => sdk((ops) => ops.raw.platform.risk_create_corpus({ body: { requestId } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: RISK }),
+  });
+}
+
+/** Asks one project: its own documents and the team corpus. Nothing is saved. */
+export function useAskRiskProject(projectId: string) {
+  return useMutation({
+    mutationFn: (question: string) => sdk((ops) => ops.raw.platform.risk_ask_project({ path: { project_id: projectId }, body: { question } })),
+  });
+}
+
+export type RiskInventory = Data<'risk_inventory'>;
+export type RiskInventoryEntry = Data<'risk_inventory_entry'>;
+type InventoryQuery = NonNullable<NonNullable<Parameters<Platform['risk_inventory']>[0]>['query']>;
+export type RiskInventoryParams = Pick<InventoryQuery, 'kind' | 'provider' | 'riskLevel' | 'source' | 'page' | 'pageSize' | 'search' | 'sortBy' | 'sortOrder'>;
+
+/** One page of the AI inventory: the team's saved risk projects. The server filters, searches, orders and counts. */
+export const useRiskInventory = (params: RiskInventoryParams) => {
+  const on = useFlag('risk_area');
+  return usePagedQuery({
+    queryKey: [...RISK, 'inventory', params],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_inventory({ query: params })),
+    enabled: on,
+  });
+};
+
+/** One inventory entry; another team's project, or a deleted one, answers 404. */
+export const useRiskInventoryEntry = (projectId: string) => {
+  const on = useFlag('risk_area');
+  return useTeamQuery({
+    queryKey: [...RISK, 'inventory', 'entry', projectId],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_inventory_entry({ path: { project_id: projectId } })),
+    enabled: on && Boolean(projectId),
+  });
+};
+
+/** Reads one inventory entry once, for showing a system the person just added at the top of the list. */
+export const readRiskInventoryEntry = (projectId: string) => sdk((ops) => ops.raw.platform.risk_inventory_entry({ path: { project_id: projectId } }));
+
+export type RiskAssessment = NonNullable<Data<'risk_latest_assessment'>>;
+export type RiskAssessmentAnswers = NonNullable<NonNullable<Parameters<Platform['risk_submit_assessment']>[0]>['body']>['answers'];
+
+/** The project's latest intake answers; null for a project never assessed, which the tab shows as the questions. */
+export const useRiskAssessment = (projectId: string) => {
+  const on = useFlag('risk_area');
+  return useTeamQuery({
+    queryKey: [...RISK, 'project', projectId, 'assessment'],
+    queryFn: () => sdk((ops) => ops.raw.platform.risk_latest_assessment({ path: { project_id: projectId } })),
+    enabled: on && Boolean(projectId),
+  });
+};
+
+/** Saves a project's five answers; the level they give replaces the project's level wherever risk is shown. */
+export function useSubmitRiskAssessment(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (answers: RiskAssessmentAnswers) =>
+      sdk((ops) => ops.raw.platform.risk_submit_assessment({ path: { project_id: projectId }, body: { answers } })),
+    onSuccess: (saved) => {
+      qc.setQueryData([...RISK, 'project', projectId, 'assessment'], saved);
+      return qc.invalidateQueries({ queryKey: RISK });
+    },
+  });
+}
+
+/** Sets a project's level by hand (team.manage); the reason goes to the audit log. */
+export function useSetRiskLevel(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { riskLevel: RiskLevel; reason: string }) =>
+      sdk((ops) => ops.raw.platform.risk_set_level({ path: { project_id: projectId }, body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: RISK }),
+  });
+}
+
+/** Asks the team corpus from the Risk home, with no project. Nothing is saved. */
+export function useAskRiskCorpus() {
+  return useMutation({
+    mutationFn: (question: string) => sdk((ops) => ops.raw.platform.risk_ask_portfolio({ body: { question } })),
+  });
+}

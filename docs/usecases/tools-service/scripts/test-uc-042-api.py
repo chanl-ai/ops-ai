@@ -45,7 +45,7 @@ def send(gw: Any, tool: str, step: str, token: str | None = None) -> Any:
         "runContext": {"thread": THREAD, "step": step, "act": "agent:uc042"},
         "approvalToken": token,
     }
-    return gw.post("/v1/calls", json=body, headers=service_headers("tools"))
+    return gw.post("/v1/calls", json=body, headers=service_headers("tools", team="team_ops"))
 
 
 def call(gw: Any, tool: str, step: str) -> int:

@@ -46,6 +46,8 @@ class FakeAi:
     def complete(self, prompt: str, *, alias: str, max_tokens: int) -> str:
         if self.down:
             raise ModelUnavailable("provider_unavailable")
+        if prompt.startswith("Document card."):
+            return "{}"  # a card with no summary is not written; these tests are about the questions
         if self.spent >= self.ceiling:
             raise ModelBudgetSpent("this sync reached its source's ceiling")
         self.spent += self.cost

@@ -10,7 +10,15 @@ from urllib.parse import urlsplit
 
 # A host whose name says production is refused even when it is the allowed one.
 PRODUCTION = re.compile(r"(^|[-.])(prod|production|prd|live)([-.]|$)", re.IGNORECASE)
-SCRIPT_NAME = re.compile(r"^test-(uc-(?:\d{3}|[a-z]+-\d+))-([a-z]+)\.")
+SCRIPT_NAME = re.compile(r"^test-(uc-(?:\d{3,}|[a-z]+-\d+))-([a-z]+)\.")
+# Routes whose POST makes the model answer: a chat message, a run or a test run, a document split, read or
+# classification, a risk answer, a knowledge base query (it writes an answer and reranks). The harness refuses them on a deployed host before sending, and scripts/check_usecases.py --deployed never calls a
+# script that posts one safe.
+MODEL_ROUTE = re.compile(
+    r"/chat/threads/[^/]+/messages|/v1/runs\b|/test-runs?\b|/v1/threads/[^/]+/(?:run|messages)"
+    r"|/v1/documents/(?:splits|extractions|classifications)\b|/v1/risk/(?:[^/\s]+/)*answers\b"
+    r"|/v1/knowledge-bases/[^/\s]+/query\b"
+)
 
 
 STAGING_HOST_VAR = "OPS_USECASE_STAGING_HOST"

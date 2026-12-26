@@ -51,7 +51,7 @@ A tool module on a mock upstream has a read (balance) and a write (a hold) whose
 | api | `tools-service/scripts/test-uc-753-api.py` | passing |
 | sdk | `tools-service/scripts/test-uc-753-sdk.py` | passing |
 | cli | `tools-service/scripts/test-uc-753-cli.py` | passing |
-| ui | `tools-service/scripts/test-uc-753-ui.mjs` | passing |
+| ui | none | removed 2026-12-04: uc-086 steps 8-9 make the same chat read and held write; approve-once is uc-057's |
 
 ## Open
 

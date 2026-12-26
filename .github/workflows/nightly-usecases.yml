@@ -1,9 +1,13 @@
 # Every use case, on develop, every night, split over parallel runners (scripts/ci_usecases.py all --shard). It records
 # what failed in the run summary, in the `nightly-usecases` artifact and in one open issue per night, so a red reaches
 # the lane that owns the use case the next morning. It does not gate: a quarantined failure (config/quarantine.json)
-# is printed and listed as quarantined, and an expired quarantine entry fails the `quarantine` job and opens an issue.
-# GitHub starts a schedule only from the default branch's copy of this file: until it is on main, start it by hand
-# (docs/deploy/release.md, "First run").
+# is printed and listed as quarantined. The `quarantine` job is the one place skip-list dates are enforced: an entry past
+# its date fails it and opens an issue, and one within 3 days raises a warning.
+# GitHub starts a schedule only from the default branch's copy of this file, which lags develop by a release: main's
+# copy checked out develop's code but ran its own older steps (no shared stack, so every scratch() script failed with
+# ConnectError). So a run on any ref but develop only dispatches this workflow on develop (`on-develop`), and every
+# other job runs from develop's copy. This takes effect only once main carries this file, at the next release; until
+# then start the run by hand: gh workflow run nightly-usecases.yml --ref develop.
 name: nightly-usecases
 
 on:
@@ -24,8 +28,20 @@ env:
   OPS_MAILPIT_HOST: 127.0.0.1
 
 jobs:
+  on-develop:
+    if: github.ref != 'refs/heads/develop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run nightly-usecases.yml --repo "$GITHUB_REPOSITORY" --ref develop
+
   quarantine:
-    # Also a check on every pull request (`quarantine` in make/checks.mk); here an expired entry raises an issue too.
+    # Pull requests check only the list's shape (`check --shape` in make/checks.mk); dates fail here alone.
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -38,13 +54,19 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if python3 scripts/quarantine.py check > q.txt; then cat q.txt; exit 0; fi
+          # The one place skip-list dates are enforced; pull request and queue runs check only the list's shape.
+          if python3 scripts/quarantine.py check --dates > q.txt; then
+            cat q.txt
+            sed -n 's/^quarantine: warning: /::warning title=quarantine date soon::/p' q.txt
+            exit 0
+          fi
           cat q.txt
           gh issue create --title "quarantine expired on develop, $(date -u +%F)" --label nightly --body-file q.txt \
             || gh issue create --title "quarantine expired on develop, $(date -u +%F)" --body-file q.txt
           exit 1
 
   usecases:
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -73,12 +95,20 @@ jobs:
           browser: "true"
           infra: "true"
           usecase_tools: "true"
-      - name: Run this shard
+      - name: List this shard's use cases
+        id: shard
         env:
           SHARD: ${{ matrix.shard }}/8
+        run: echo "ids=$(python3 scripts/ci_usecases.py all --shard "$SHARD" | tr '\n' ' ' | xargs)" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/usecase-stack
+        with:
+          ids: ${{ steps.shard.outputs.ids }}
+      - name: Run this shard
+        env:
+          IDS: ${{ steps.shard.outputs.ids }}
         run: |
           scripts/ensure-sdk-ts-built.sh
-          mapfile -t ids < <(python3 scripts/ci_usecases.py all --shard "$SHARD")
+          read -ra ids <<< "$IDS"
           # --no-gate: the job records failures in its result file and the report job below turns them into the issue.
           python3 scripts/ci_usecases.py run --shard 1/1 --no-gate --out "$RUNNER_TEMP/shard.json" "${ids[@]}"
       - if: always()
@@ -88,12 +118,13 @@ jobs:
           path: |
             ${{ runner.temp }}/shard.json
             .logs/usecases
+            .logs/*.log
           if-no-files-found: ignore
           retention-days: 14
 
   report:
     needs: usecases
-    if: always()
+    if: always() && github.ref == 'refs/heads/develop'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

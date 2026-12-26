@@ -99,7 +99,7 @@ State is saved after every node by the checkpointer, so a pause survives a resta
 | Tool gateway | `OPS_GATEWAY_URL` | none: tools then run in process from the fixture catalogue (unit tests only); the stack sets tools-service |
 | Seed directory | `OPS_SEED_DIR` | `services/agents-service/seed/` in dev; unset outside dev, so production starts empty. Tests name `tests/fixtures/seed/` |
 | Seeded agents | `OPS_AGENTS_SEED_FILE` | `chat_agents.json` in the seed directory |
-| Tool search (install flag `tool_search`) | `OPS_FLAGS` naming `tool_search`; `OPS_TOOL_SEARCH_ABOVE` | off. On, an agent with more granted tools than `OPS_TOOL_SEARCH_ABOVE` (default 20; 0 means always) is sent none of their schemas: the kernel's tool search (`ops_agent_kernel/search.py`, the same word scoring as `search_tools`) reveals the ones the model finds, which it then calls by their own name through the same approval, sign-in, budget and audit. A name outside the grants is recorded as a failed call with server `none` and nothing is sent (uc-610) |
+| Tool search (install flag `tool_search`) | `OPS_FLAGS` naming `tool_search`; `OPS_TOOL_SEARCH_ABOVE` | off. On, an agent with more granted tools than `OPS_TOOL_SEARCH_ABOVE` (default 30; 0 means always; at most 120), or whose schemas pass `OPS_TOOL_SEARCH_TOKENS` (default 12000, estimated at 4 characters a token), is sent none of their schemas: the kernel's tool search (`ops_agent_kernel/search.py`, the same word scoring as `search_tools`) reveals the ones the model finds, which it then calls by their own name through the same approval, sign-in, budget and audit. An agent's pinned tools (Always offer on its Tools tab) stay in every request: in name order, each one that still fits the token budget and keeps the offered tools, with `search_knowledge`, at or under `OPS_TOOL_SEARCH_ABOVE`. A pin past either limit is deferred and found by `search_tools` like any other grant; the run trace does not mark it. A name outside the grants is recorded as a failed call with server `none` and nothing is sent (uc-610) |
 
 Values carry the `OPS_` prefix because a shared secret store may already define `DATABASE_URL` for another
 service. Without a model key the service starts, `/health` reports the missing key and sending a message returns 503.
@@ -119,6 +119,17 @@ package, which agents-service will host.
 | `POST /reviews/{id}/decision` | Records the decision (keyed by the interrupt id), then resumes the thread under a run id derived from it. A failed resume leaves the decision standing and a repeat retries it once. A step with options takes `decision: <option>` and `inputs`, validated against the option's declaration, and is recorded as approved with `option`. A step-up token is needed when the chosen call's policy asks for one (`stepUp`, which two approvers imply); `returned` is refused |
 | `POST /reviews/bulk-decision`, `POST /reviews/assign` | Bulk decide per id; assignment reports every id skipped until `ops_hitl` owns it |
 
+A read no model reply answered pauses a review whose read carries `reason` (`{code, message, cause, tries}`) with every
+value empty. `POST /reviews/{id}/decision` Approve of such a step answers 400 `required_fields_empty` with
+`details.fields` until each required field has a value, checked on the reviewer's `edited` records, else on the paused
+read. For a read the model did answer, Approve is held only when the team set the `confirmNeedsRequired` policy to
+`every`. The same check applies to a typed action that declares `requires: required_fields_filled`, which holds every
+read whatever the team chose. An action has one `requires`, so `document_check` (`key_fields_confirmed`) holds a failed
+read through this check and a key-field read through the confirmations; a type that names `required_fields_filled`
+instead drops the confirmations, and no seeded type does. Mark exception, Reject and the other options are never held. A bulk decision lists such an id under `skipped` with the message.
+`ops_contracts.field_values.has_value` decides what counts as a value (`ops_agents/api/engine_reviews.py`,
+`tests/engine/test_required_fields_empty.py`, `tests/unit/test_review_document_read.py`).
+
 Building a row reads each thread's state and journal, so a list costs a few queries per thread. That is fine at
 demo volume and is the first thing to replace with stored columns.
 
@@ -131,7 +142,7 @@ the clocks as seconds left) and adds:
 | Key | What it holds | Read from |
 |---|---|---|
 | `caseType` | The case type and version the case was opened with | `cases.type_id`, `type_version` |
-| `typedFields` | Each field with label, type, display text and raw value, in the case type's order, then any value the type does not declare in the order it was set | `case_fields.py`: the extraction field types plus `file` and `link`; money and numbers grouped, dates as ISO |
+| `typedFields` | Each field with label, type, display text and raw value, in the case type's order, then any value the type does not declare in the order it was set | `case_fields.py`: the extraction field types plus `file` and `link`; money and numbers grouped, a rate with its percent sign (`21.4%`), dates as ISO |
 | `owner`, `team`, `customer` | Names, not ids; the customer links the case list filtered to them | platform-service people and team names |
 | `sla` | Each clock's state (running, met, breached, paused), due time, seconds left and when it was met | the case row |
 | `waiting`, `nextAction` | The Human Tasks the case's runs wait on, each linking its task page; the first is the next action | review views of the case's runs, at most 10 |
@@ -288,6 +299,18 @@ delayed work. `RunPort.children` reads the children in one query by run key pref
 `outputsUnless` (`started` goes when `wait` is on); `"*"` in `optionalOutputs` means any value set. Tests:
 `ops_engine/tests/test_wait_for_children.py`, `tests/engine/test_parent_wakes_on_children.py`; uc-402.
 
+## Batches
+
+A batch starts one workflow once per row: the rows of an uploaded spreadsheet (`origin` `upload`), or the new and
+changed files of one check of a watched folder (`check`, written by `store/check_batches.write_check`). The check
+trigger that writes check batches is not built yet.
+
+| Route | What it answers |
+|---|---|
+| `GET /v1/workflows/{id}/batches` | The workflow's batches on the shared list contract, newest first. Each line counts its rows in the page's own query (`Batches.of_workflow`): finished, waiting (a run paused on a person or a timer), running, pending, failed and removed |
+| `GET /v1/batches/{id}` | One batch and every row, failed first. A row with no run is `pending`, unless a check wrote it `removed` or `failed` (with `failureCode` and `reason`, such as a file too large); those never run. `retryable` counts failed runs, which Retry starts again; `notRetryable` counts the rest; `mayRetry` is the caller's right to retry |
+| `GET /v1/watch-uses?watchIds=` | Files' question before it lists watched folders or stops one: the workflows whose Files changed trigger names each watch, with `live` when the live version does. Service only (`workflows:view`); a person is refused |
+
 ## Wait and reminders
 
 `ops.flow.wait` pauses a run for `seconds`, or with `mode: until` until an ISO date or date and time read from
@@ -365,6 +388,7 @@ attachment, and the message carries its `fil_` id. agents-service keeps no copy 
 | The agent is told each file's name and id in an `<attachments>` data block, and the text it could read arrives as passages it cites by page, within 24,000 characters a turn (`activities/attachments.TURN_TEXT_CHARS`) | `ops_agent_kernel.context.attachments_block`, `graphs/agent_wrapper.py` |
 | A file named on the message that the team does not hold is 404. A file no longer in Files, not cleared by the scan, with no text, or still being read after 20 seconds is told to the agent with the reason; for a file on this message the reply also ends with that reason in words, and with "Only part of ... was read" when the text was cut | `api/chat_attachments.py` |
 | An agent searches only its own knowledge bases (decision D19): grounding reads the thread's bases, and the kernel narrows every `search_knowledge` call to them (the bases the model named among them, else all of them; none, and the call is answered without reaching the tool) and drops any `allTeamKnowledgeBases` the model sends. The agent's `allTeamKnowledgeBases` option, off by default and on for the Ops Assistant, makes the kernel set that flag itself. The tool refuses a call that names no base and does not ask for the whole team's, so a workflow step names its bases or asks on purpose. An eval case's `context.collections` is cut to the bases the agent's limits allow (`api/agent_test.py`), so a case never searches a base the agent was not given. How many passages return is each base's own setting (`chunkLimit`), not the caller's | `ops_agent_kernel/kernel.py` (`_own_knowledge`), `activities/knowledge.py` |
+| Only a knowledge reader chooses a chat's bases: `kbIds` on `POST /v1/chat/threads` (a non-empty list) and on `PATCH /v1/chat/threads/{id}` needs `knowledge.view` in the person's team, else 403 `role_required` before any base is looked up, so the refusal names none. A chat user chats on the agent's own bases, and `GET /v1/chat/agents` gives them no `kbs` or `defaultKbIds` | `api/routers/chat.py` (`_require_choosing_kbs`, `agents`) |
 | A citation of an attached file carries `fileId`, so the console opens it in Files; a knowledge passage's citation opens its knowledge item | `graphs/common.py`, `components/chat/citation-popover.tsx` |
 | The conversation records no reference on the file, so the person can delete it in Files; the message keeps its name, and a later turn tells the agent it is no longer in Files | `api/chat_attachments.py` |
 | Without files-service and documents-service configured, a message with attachments is 503 rather than answered without them | `routers/chat.py` |
