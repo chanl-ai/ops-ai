@@ -486,7 +486,8 @@ def run_ids(
             _, code, waited, ran, log = usecase_batch.run(item, timeout)
         return {"id": item, "code": code, "seconds": round(waited + ran), "log": usecase_batch.shown(log)}
 
-    # What ci_clock.py reads as picked: by layer, so a run cut off between two layers of a case still owes it.
+    # What ci_clock.py reads as picked, by layer: the line stops a case whose layers all passed from being owed again,
+    # since the shard's own pick names the case alone and no result line does.
     print(f"ci_usecases: running use cases: {' '.join(ids)}", flush=True)
     done: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=slots) as pool:
