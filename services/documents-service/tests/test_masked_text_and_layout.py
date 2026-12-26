@@ -761,6 +761,46 @@ def test_a_value_printed_across_the_end_of_a_run_of_words_is_masked() -> None:
     assert took < 5, f"a page of 20,000 words is masked in under 5 seconds; it took {took:.1f}"
 
 
+# The words of a long line, some on it far more often than others, as in a printed list.
+LINE_WORDS = ("of", "to", "in", "the", "of", "to", *PLAIN, "crates", "carrier", "depot", "signed", "sheet", "noon")
+
+
+def test_a_long_page_on_one_line_is_masked_in_a_bounded_time() -> None:
+    # One number under its label every 25 words, as a list exported without line ends prints it.
+    printed: list[str] = []
+    for n in range(3_000):
+        printed += ("SSN", PATIENT_SSN) if n % 25 == 12 else (LINE_WORDS[n * n % 97 % len(LINE_WORDS)],)
+        if n % 7 == 0:
+            printed.append(f"lot-{n}")
+    line = " ".join(printed)
+    page: dict[str, Any] = {
+        "number": 1,
+        "text": line,
+        "blocks": [{"id": "b1", "text": line, "lines": [{"text": line}]}],
+        "words": [{"text": word} for word in printed],
+    }
+
+    began = time.process_time()
+    seen = masking.masked_reading({"pages": [page]})
+    took = time.process_time() - began
+
+    [shown] = parts(seen, "pages")
+    [block] = parts(shown, "blocks")
+    [on_line] = parts(block, "lines")
+    places = {
+        "text": shown["text"].split(),
+        "block": block["text"].split(),
+        "line": on_line["text"].split(),
+        "words": [w["text"] for w in parts(shown, "words")],
+    }
+    assert PATIENT_SSN not in str(seen), "the number reads nowhere in the masked answer"
+    for place, words in places.items():
+        assert len(words) == len(printed), f"{place}: {len(words)} words are shown of {len(printed)}"
+        changed = {was for was, now in zip(printed, words, strict=True) if was != now}
+        assert changed == {PATIENT_SSN}, f"{place}: only the number is hidden, not {sorted(changed)[:10]}"
+    assert took < 3, f"a line of {len(printed)} words is masked in under 3 seconds; it took {took:.1f}"
+
+
 # A lettered id only its label marks, on a line that also prints the word such an id is shown as: the rule leaves
 # nothing in the id's own place.
 LEFT_OUT_LINE = ("Account", "number", SHIPPER_ACCOUNT, "[account]")

@@ -102,6 +102,8 @@ await withUiStack(
         const caseRow = page.getByTestId('read-field-0-case_no');
         await caseRow.waitFor({ timeout: 60_000 });
         const caseText = await caseRow.innerText();
+        // The type has a social security number field and James's team hides personal data, so he reads no quote.
+        const quotes = [...caseText.matchAll(/“([^”]*)”/g)].map((m) => m[1]);
         const garnishee = await page.getByTestId('read-field-0-garnishee').getAttribute('data-needs-review');
         const debtor = await page.getByTestId('read-field-0-debtor_name').getAttribute('data-needs-review');
         // An optional field the notice does not carry reads as absent, with no confidence to show.
@@ -112,9 +114,9 @@ await withUiStack(
         const newest = reads.data[0];
         await page.screenshot({ path: join(SHOTS, 'file-fields-1280.png'), fullPage: true });
         check(
-          '3 Extract reads the file, lands on Fields and marks the field that is not on the page',
-          newest?.status === 'done' && newest.documentType?.id === 'restraining_notice' && caseText.includes('SYN-2026-0012') && garnishee === 'true' && debtor === 'false' && (newest.needsReview ?? []).includes('garnishee') && agencyText.includes('Not on the page') && agencyBars === 0 && toastAtTop,
-          { status: newest?.status, type: newest?.documentType, caseText: caseText.slice(0, 120), garnishee, debtor, needsReview: newest?.needsReview, agencyText, agencyBars, toastAtTop },
+          '3 Extract reads the file, lands on Fields and marks the field that is not on the page, a quote hidden',
+          newest?.status === 'done' && quotes.join() === '••••' && newest.documentType?.id === 'restraining_notice' && caseText.includes('SYN-2026-0012') && garnishee === 'true' && debtor === 'false' && (newest.needsReview ?? []).includes('garnishee') && agencyText.includes('Not on the page') && agencyBars === 0 && toastAtTop,
+          { status: newest?.status, type: newest?.documentType, caseText: caseText.slice(0, 120), quotes, garnishee, debtor, needsReview: newest?.needsReview, agencyText, agencyBars, toastAtTop },
         );
         check(
           '3b Extract ran the system extract workflow as James, the page links that run, and it waits for the doubtful field to be checked',

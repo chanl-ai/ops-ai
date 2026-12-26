@@ -402,6 +402,7 @@ NAMING: dict[str, tuple[tuple[str, str] | None, str, str, str]] = {
     "its group's key": (("tax", "Office"), "holder_code", "Holder and code", NAMED_SHOWN),
     "its label, the key a record's number": (None, "invoice_number", "Account number", "[account]"),
     "its key, the label a reference": (None, "acct_no", "Reference", "[account]"),
+    "its key, brackets inside its brackets": (None, "account_number[a[b]]", "Reference", "[account]"),
 }
 
 

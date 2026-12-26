@@ -19,6 +19,7 @@ document type answers its `envelope` only."""
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
@@ -39,6 +40,10 @@ _ENDS = ".,;:!?\"'"
 # What a reader of masked values gets in place of a text nothing can judge, or a number a text field holds:
 # `ops_pii`'s mark of a value with nothing left, which no save takes back.
 HIDDEN_TEXT = "••••"
+# The most words aligned at once, and how many words back a run of a page's words starts, so a label at the end of one
+# run still stands before its value.
+_RUN = 400
+_OVERLAP = 20
 
 
 def masked(value: JsonValue) -> JsonValue:
@@ -73,6 +78,12 @@ class _Page:
                 self._compare(was.split(), now.split())
 
     def _compare(self, was: Sequence[str], now: Sequence[str]) -> None:
+        if len(was) > _RUN:
+            # Aligning costs more than the square of a line's words. A mark holds no word of the text, so a piece the
+            # rule took stands less often in the masked line than in the read one.
+            for piece in Counter(was) - Counter(now):
+                self.hide(piece, HIDDEN_TEXT)
+            return
         for tag, i1, i2, j1, j2 in SequenceMatcher(None, was, now, autojunk=False).get_opcodes():
             if tag == "equal" or i1 == i2:
                 continue
@@ -177,12 +188,6 @@ def _fields_shown(page: _Page, fields: Sequence[Json]) -> list[Json]:
             page.hide(value, seen)
         out.append({**f, "value": seen})
     return out
-
-
-# A page's words are read in runs of this many, each starting this many words back, so a label at the end of one run
-# still stands before its value; comparing one run of every word of a long page costs the square of its length.
-_RUN = 400
-_OVERLAP = 20
 
 
 def _words_read(page: _Page, words: Iterable[Json]) -> None:
@@ -389,7 +394,13 @@ _READS = "Extraction.reads{}"
 _KEYED = (*_CELLS, _READS, "Extraction.records[].values{}", "TestRun.result.samples[].fields{}")
 # Objects whose own `field` names the field their values are of.
 _NAMED = ("Extraction.corrections[]",)
-_INDEX = re.compile(r"\[[^\[\]]*\]")
+_INDEX = re.compile(r"\[[^\]]*\]")
+
+
+def _unindexed(path: str) -> str:
+    """`path` with each `[...]` taken out, searched no further than the last `]` so an unclosed `[` costs nothing."""
+    end = path.rfind("]") + 1
+    return _INDEX.sub("", path[:end]) + path[end:]
 
 
 def _resolved(path: str) -> str:
@@ -546,7 +557,7 @@ class _Seen:
         keyed = f"{path}{{}}"
         place = _resolved(keyed)
         if _resolved(path) in _NAMED and isinstance(named := value.get("field"), str):
-            field = _INDEX.sub("", named)
+            field = _unindexed(named)
         if place not in _INNER and place not in MARKS:
             taken = taken or (_resolved(path) == "Cell" and _took(value))
             known = {k: held for k, held in value.items() if _known(f"{path}.{k}")}
@@ -555,7 +566,7 @@ class _Seen:
         names = place == "Cell" or keyed in _KEYED
         out: Json = {}
         for key, held in value.items():
-            inner = _INDEX.sub("", key)
+            inner = _unindexed(key)
             of = (f"{field}.{inner}" if field and place == "Cell" else inner) if names else field
             out[key] = self.walk(keyed, held, of, taken=keyed == _READS and key in self.accepted)
         return out
