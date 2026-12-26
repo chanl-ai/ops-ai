@@ -9,11 +9,14 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ensureConsoleBuild, materializeConsoleBuild, processAlive } from './console-build.ts';
+import { sidePort } from './addresses.ts';
 import { caseDir } from './evidence.ts';
 import { BASE_URL_VAR, pgUrl } from './isolation.ts';
 import { commandFor } from './run.ts';
 import { CHROME_URL_VAR, endingOnStop, isHolding, keepFrom, keeping, portBusy } from './watch.ts';
 export { requireStagingOrigin } from './deployed.ts';
+// The local addresses a script asks for instead of building one from a literal port.
+export { pgUrl, sidePort, stackUrl } from './addresses.ts';
 
 import { chromium as playwrightChromium, type Browser, type BrowserContext, type Page } from 'playwright';
 
@@ -42,7 +45,7 @@ export const IDP_PORT = Number(process.env.OPS_USECASE_IDP_PORT ?? 8797);
 export const RUNNER_PORT = Number(process.env.OPS_USECASE_RUNNER_PORT ?? 8789);
 /** The OIDC client secret name a `signIn` stack's platform-service holds. */
 export const SIGNIN_SECRET = 'uc-oidc';
-const FAKE_OPENAI_PORT = Number(process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795);
+export const FAKE_OPENAI_PORT = Number(process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795);
 /** The committed fake-OpenAI rules (the levy's and the demo's); services/models-service/scripts/fake_openai reads `<folder>/script.json`. */
 const DEMO_RULES = 'services/models-service/seed/demo-fake-openai';
 /** The provider key the run's fake OpenAI expects from a connection that names one (FAKE_OPENAI_API_KEY): a use case
@@ -1189,8 +1192,8 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
       if (options.tools.mail) {
         const here = privateAddress();
         const resolve = JSON.parse(bankSettings.OPS_EGRESS_RESOLVE ?? '{}') as Record<string, string>;
-        resolve['mail.harborpine.test'] = `${here}:${process.env.OPS_GREENMAIL_IMAP_PORT ?? 3143}`;
-        resolve['smtp.harborpine.test'] = `${here}:${process.env.OPS_MAILPIT_SMTP_PORT ?? 1025}`;
+        resolve['mail.harborpine.test'] = `${here}:${sidePort('greenmail-imap')}`;
+        resolve['smtp.harborpine.test'] = `${here}:${sidePort('mailpit-smtp')}`;
         bankSettings.OPS_EGRESS_RESOLVE = JSON.stringify(resolve);
         stack.mail = { imapHost: 'mail.harborpine.test', smtpHost: 'smtp.harborpine.test', range: `${here}/32` };
       }
