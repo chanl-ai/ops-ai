@@ -209,7 +209,9 @@ PAR_RUN = $(if $(PAR),$(if $(filter $(notdir $(CURDIR)),$(PAR_SUITES)),,$(error 
 # The pytest arguments, which a suite's test recipe puts after `pytest` (not PYTEST_ADDOPTS: a test that starts pytest
 # itself would inherit them). CI's PYTEST_ADDOPTS sets only the report (ci.yml), which a nested pytest may inherit.
 PYTEST_PAR = $(if $(PAR_WORKERS),-n $(PAR_WORKERS) --dist loadfile)
-TEST_DB = uv run --project $(ROOT) python $(ROOT)/scripts/test_db.py $(OPS_TEST_DATABASE_URL) --service $(notdir $(CURDIR)) $(PAR_RUN) && OPS_DATABASE_URL=$(OPS_TEST_DATABASE_URL)
+# First, one line when a stack runs on the machine (scripts/stack_guard.py note): it shares the memory and the database
+# server, and a slow or hung suite beside it has that stated cause. It never changes the number of workers.
+TEST_DB = python3 $(ROOT)/scripts/stack_guard.py note --tree $(ROOT) && uv run --project $(ROOT) python $(ROOT)/scripts/test_db.py $(OPS_TEST_DATABASE_URL) --service $(notdir $(CURDIR)) $(PAR_RUN) && OPS_DATABASE_URL=$(OPS_TEST_DATABASE_URL)
 export OPS_INFRA
 # AUTH=platform (the default): agents and tools verify platform-service tokens and the console signs people in through
 # it (James, Maya, Nadia from platform's dev seed); AUTH=dev runs dev auth and the mock sign-in. A stack already running

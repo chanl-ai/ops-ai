@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
+import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
 from functools import cache
@@ -1117,6 +1119,25 @@ def isolate_from_stack() -> None:
     for name in STACK_SERVICE_ENV:
         os.environ.pop(name, None)
     os.environ.setdefault("OPS_AUTH_MODE", "dev")
+
+
+# The longest one test may run, set-up and teardown included, before the run ends itself (ops_store.hang_watch).
+TEST_HANG_SECONDS = 300.0
+
+
+def hang_watch_env(*, worker: bool) -> tuple[float, Path, str | None]:
+    """What a test run's hang watch reads: the limit for one test in seconds (OPS_TEST_HANG_SECONDS), the folder of
+    this run under OPS_TEST_HANG_DIR (the system's temporary folder without it), and the test database's URL. The
+    first process of a run names the folder and exports it as OPS_TEST_HANG_RUN, so its pytest-xdist workers, which
+    pass `worker`, write beside it; a pytest started by a test is a first process again. Here because this module is
+    the one place the environment is read or written (check_standards rule 4)."""
+    seconds = float(os.environ.get("OPS_TEST_HANG_SECONDS") or TEST_HANG_SECONDS)
+    run = os.environ.get("OPS_TEST_HANG_RUN") if worker else None
+    if run is None:
+        home = Path(os.environ.get("OPS_TEST_HANG_DIR") or Path(tempfile.gettempdir()) / "ops-test-hang")
+        run = str(home.resolve() / f"run-{os.getpid()}-{uuid.uuid4().hex[:8]}")
+        os.environ["OPS_TEST_HANG_RUN"] = run
+    return seconds, Path(run), os.environ.get("OPS_TEST_DATABASE_URL")
 
 
 def shared_default_on(settings: Settings) -> bool:

@@ -2,6 +2,11 @@
 """Checks run before a stack starts (make up, so make wt too): enough free memory, and at most two stacks running.
 
   stack_guard.py check --tree DIR --run-dir DIR [--limit 2]
+  stack_guard.py note --tree DIR     # one line for `make test` when a stack runs, with the memory free
+
+A test run beside a running stack shares its memory and its database server, so `make test` says so in one line and
+changes nothing: the number of workers stays what was asked. Any live pid file of a stack counts there, not only the
+console's.
 
 Memory: the free percentage from macOS `memory_pressure`. Under 15% the start is refused, under 25% it warns. Swap is
 printed with the message and never decides: a Mac with a full swap file and free pages is fine, and the reverse is not.
@@ -115,13 +120,58 @@ def check_stacks(tree: Path, run_dir: Path, limit: int) -> int:
     return 1
 
 
+def free_mb() -> int | None:
+    """Memory a new process can still take, in MB: Linux's MemAvailable, or the free share of a Mac's memory."""
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    percent, total = free_percent(), out(["sysctl", "-n", "hw.memsize"]).strip()
+    return int(total) * percent // 100 // 2**20 if percent is not None and total.isdigit() else None
+
+
+def live_stacks(home: Path) -> list[str]:
+    """`default` or `offset N` for each stack folder of the main checkout's .run that holds a live pid."""
+    run = home / ".run"
+    found: list[str] = []
+    for folder in [run, *sorted(run.glob("offset-*"))]:
+        for pidfile in sorted(folder.glob("*.pid")):
+            try:
+                os.kill(int(pidfile.read_text().strip()), 0)
+            except PermissionError:
+                pass
+            except (OSError, ValueError, OverflowError):
+                continue
+            found.append("default" if folder == run else f"offset {folder.name.removeprefix('offset-')}")
+            break
+    return found
+
+
+def note(tree: Path) -> int:
+    live = live_stacks(stack_home(tree))
+    if live:
+        free = free_mb()
+        memory = f"{free} MB free" if free is not None else "free memory unknown"
+        print(
+            f"make test: a stack is running ({', '.join(live)}) and shares this machine's memory and database "
+            f"server with the tests: {memory}; the number of workers is unchanged"
+        )
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["check"])
+    ap.add_argument("cmd", choices=["check", "note"])
     ap.add_argument("--tree", default=".")
-    ap.add_argument("--run-dir", required=True)
+    ap.add_argument("--run-dir")
     ap.add_argument("--limit", type=int, default=LIMIT)
     a = ap.parse_args()
+    if a.cmd == "note":
+        return note(Path(a.tree))
+    if a.run_dir is None:
+        ap.error("check needs --run-dir")
     return check_memory() or check_stacks(Path(a.tree), Path(a.run_dir), a.limit)
 
 
