@@ -1,5 +1,6 @@
 """Two same calls of one workflow at one moment, on PostgreSQL and SQL Server, by failure mode: the second call of a
 chat does not wait for the first, finds no run and starts another; two calls no chat made are answered with one run.
+One call after another: a skill step's call meets a plain call's open run and the run is not made the step's.
 The first call is held inside its transaction, after its check and before its write, so the calls really overlap."""
 
 from __future__ import annotations
@@ -14,16 +15,18 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from ops_agent_kernel.ports import ToolOutcome
+from ops_agent_kernel.ports import ToolOutcome, stepping
 from ops_agents.api import child_runs
 from ops_agents.api.child_runs import ChildRuns, acting_for
 from ops_agents.api.deps import Runtime
 from ops_agents.api.engine_runs import start_run
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
+from ops_engine.store import RunStore
 from ops_engine.store.tables import engine_runs
 from ops_service_kit.settings import Settings
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
+from tests.api.test_chat_workflow_runs import chat
 from tests.api.test_engine_workflow_tool import publish
 from tests.api.test_workflow_call_next_message import ENDS, person
 from tests.conftest import SEED, FakeGraphModels, emptied, started
@@ -82,9 +85,7 @@ async def test_two_same_calls_at_one_moment_start_one_run_for_a_chat(
     desk: tuple[AsyncClient, Runtime, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     c, rt, workflow = desk
-    made = await c.post("/chat/threads", json={"agentId": "ag_dispute", "kbIds": []})
-    assert made.status_code == 201, made.text
-    thread = str(made.json()["data"]["id"])
+    thread = await chat(c)
     starts, first_in, second_in, release = start_run, asyncio.Event(), asyncio.Event(), asyncio.Event()
 
     async def held(*args: Any, **kwargs: Any) -> Any:
@@ -122,3 +123,21 @@ async def test_two_same_calls_no_chat_made_start_a_run_each(desk: tuple[AsyncCli
     found = await runs(rt, workflow)
     # Nothing to remember the run by: each call starts its own.
     assert len(found) == 2 and {str(a.output["runId"]) for a in answers} == found, (found, answers)
+
+
+async def test_a_steps_call_that_meets_a_plain_calls_open_run_makes_it_the_steps(
+    desk: tuple[AsyncClient, Runtime, str],
+) -> None:
+    c, rt, workflow = desk
+    thread, step = await chat(c), f"att_{uuid4().hex[:24]}"
+
+    async def kept() -> list[tuple[str, str | None]]:
+        with tenant_scope(LOCAL_TENANT):
+            return [(r.id, r.chat_step) for r in await RunStore(EngineTransactions(rt.db)).of_chat(thread)]
+
+    run = str((await call(rt, workflow, thread, "turn_1:call_1")).output["runId"])
+    assert await kept() == [(run, None)], "a plain call's run is no step's"
+    with stepping(step):
+        met = await call(rt, workflow, thread, "turn_2:call_1")
+    assert (met.ok, met.output.get("runId")) == (True, run), f"the step's call did not meet the run: {met.output}"
+    assert await kept() == [(run, step)], "the run the step's call met was not made the step's"

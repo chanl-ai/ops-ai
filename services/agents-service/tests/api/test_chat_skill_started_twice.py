@@ -3,7 +3,8 @@ same reply or a later one, and the first start's run passes the new start's step
 goes back to is passed by the run of the visit before; a failed run whose result is too long to keep is counted as
 another failed attempt with the next message; a reply that failed after its run was written loses the run, so the step
 starts it again; a step whose call met an open run nobody's step had waits for ever once that run ended, or a call no
-step made takes the step's run away from it; one attempt starts two runs, or its own run does not pass it. Driven
+step made takes the step's run away from it; one attempt starts two runs, or its own run does not pass it; the agent a
+reply is handed over to starts the skill for another customer and its call is refused for the first agent's run. Driven
 through the chat's routes on the real agent graph, workflow tool and runs table."""
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from httpx import AsyncClient
 
 from ops_agent_kernel.testing import ToolCall
 from ops_agent_kernel.types import TurnRequest, TurnResult
-from ops_agents.activities.catalog import SkillPinRule
+from ops_agents.activities.catalog import SkillPinRule, SpecLoop
 from ops_agents.api import child_runs
 from ops_agents.api.child_runs import ChildRuns, acting_for
 from ops_agents.api.deps import Runtime
@@ -210,6 +211,33 @@ async def test_a_second_start_in_one_reply_is_not_passed_by_the_first_starts_run
     await worked(rt)
     offered = await next_offered(c, model, thread)
     assert offered == {TOOL}, f"the second start's step 1 was passed by the first start's run: offered {offered}"
+
+
+async def test_the_skill_started_by_the_agent_handed_to_gets_a_run_of_its_own(
+    desk: Desk,  # noqa: F811
+    model: Lines,  # noqa: F811
+) -> None:
+    c, rt = desk
+    pin = SkillPinRule.model_validate({**PIN, "steps": [STEP_1, STEP_2]})
+    hold(rt, AGENT, skills=[pin], loop=SpecLoop(kind="swarm"), handoffs=[HELPER])
+    hold(rt, HELPER, SEND, skills=[pin])
+    thread = await chat(c)
+    # A step that waits for its run lets no other tool be called, so the first agent leaves the skill to hand over.
+    hand = [ToolCall("hand_over", {"agentId": HELPER, "message": "Report on Tomas Okafor."})]
+    # The second agent reads a profile first, so its workflow call is at another place in its turn than the first
+    # agent's and has another key.
+    read = [ToolCall("get_customer_profile", {"customerId": "C-1042"})]
+    second = [read, START, report_for(SECOND), "The second report is not ready yet."]
+    model.then(START, report_for(FIRST), GIVE_UP, hand, "A colleague takes over.", *second)
+    events = await say(c, thread, "Report on Priya Natarajan, then have a colleague report on Tomas Okafor.")
+    assert [e["to"] for e in events if e["type"] == "handoff"] == [HELPER], events
+    assert [x["input"] for x in calls(events)] == [FIRST, SECOND], calls(events)
+    one, two = calls(events)
+    assert one["status"] == "success" and run_named(one), one
+    assert two["status"] == "success", f"the call of the agent handed to was refused: {two['output']}"
+    given = {run: made["customer"] for run, made in (await inputs(rt)).items()}
+    wanted = {run_named(one): FIRST["customer"], run_named(two): SECOND["customer"]}
+    assert given == wanted, f"each agent's call has a run of its own: {given}"
 
 
 async def test_a_step_gone_back_to_is_not_passed_by_the_run_of_the_visit_before(
