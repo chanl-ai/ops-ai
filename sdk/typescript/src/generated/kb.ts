@@ -3227,6 +3227,37 @@ export interface components {
             /** Skipped */
             skipped: components["schemas"]["SkippedLane"][];
         };
+        /**
+         * LeftOutChunk
+         * @description A chunk that matched the question and is not among those returned, and why.
+         */
+        LeftOutChunk: {
+            /** Floor */
+            floor?: number | null;
+            /** Itemid */
+            itemId: string;
+            /** Lanes */
+            lanes: {
+                [key: string]: number;
+            };
+            /** Location */
+            location: string;
+            /** Page */
+            page?: number | null;
+            /** Pageend */
+            pageEnd?: number | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "below_floor" | "document_cap" | "limit" | "reranked_out" | "same_text";
+            /** Score */
+            score: number;
+            /** Section */
+            section: string;
+            /** Title */
+            title: string;
+        };
         /** ListResult[ItemChunk] */
         ListResult_ItemChunk_: {
             /** Data */
@@ -3458,6 +3489,8 @@ export interface components {
             /** Id */
             id: string;
             lanes: components["schemas"]["Lanes"];
+            /** Leftout */
+            leftOut: components["schemas"]["LeftOutChunk"][];
             /** Matchers */
             matchers: string[];
             /** Noanswer */

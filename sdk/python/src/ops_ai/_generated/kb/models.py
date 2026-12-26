@@ -374,6 +374,19 @@ class KnowledgeBasePatch(TypedDict, closed=True):
     templateId: NotRequired[str | None]
 
 
+class LeftOutChunk(TypedDict, closed=True):
+    floor: NotRequired[float | None]
+    itemId: str
+    lanes: dict[str, float]
+    location: str
+    page: NotRequired[int | None]
+    pageEnd: NotRequired[int | None]
+    reason: Literal["below_floor", "document_cap", "limit", "reranked_out", "same_text"]
+    score: float
+    section: str
+    title: str
+
+
 class Lookups(TypedDict, closed=True):
     collections: list[str]
     owners: list[str]
@@ -1398,6 +1411,7 @@ class PlaygroundAnswer(TypedDict, closed=True):
     cost: SearchCost
     id: str
     lanes: Lanes
+    leftOut: list[LeftOutChunk]
     matchers: list[str]
     noAnswer: NotRequired[bool | None]
     passages: list[PassageOut]
