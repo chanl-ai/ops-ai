@@ -57,8 +57,8 @@ knowledge_sources:
     inputs:
       start: { type: array, description: "Start pages or sitemap addresses, one site" }
       follow_links: { type: boolean, required: false }
-      depth: { type: integer, required: false }
-      max_pages: { type: integer, required: false }
+      depth: { type: integer, required: false, default: 3 }
+      max_pages: { type: integer, required: false, default: 1000 }
       include: { type: array, required: false }
       exclude: { type: array, required: false }
       rate: { type: number, required: false }
