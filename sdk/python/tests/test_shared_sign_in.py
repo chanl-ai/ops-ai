@@ -243,6 +243,8 @@ def test_opsai_logout_ends_that_sign_in_and_removes_only_that_profiles_tokens(
 
     def handler(r: httpx.Request) -> httpx.Response:
         seen.append(r)
+        if r.url.path == REFRESH:
+            return httpx.Response(200, json={"success": True, "data": {"token": "at-2", "refreshToken": "rt-2"}})
         return httpx.Response(204) if r.url.path == SIGN_OUT else httpx.Response(404, json={"success": False})
 
     setup: Any = vars(OpsAI)["_setup"]
@@ -257,15 +259,19 @@ def test_opsai_logout_ends_that_sign_in_and_removes_only_that_profiles_tokens(
         code = stop.code
     said = capsys.readouterr()
     assert code == 0, "opsai logout --profile work did not run"
-    sign_outs = [r for r in seen if r.url.path == SIGN_OUT and r.method == "POST"]
-    assert len(sign_outs) == 1 and len(seen) == 1, [f"{r.method} {r.url.path}" for r in seen]
-    as_work = sign_outs[0].headers.get("authorization") == "Bearer at-1" and sign_outs[0].url.host == "ops.test"
-    assert as_work, "sign-out was not sent to the profile's address with the profile's accessToken"
+    # The saved accessToken may have lapsed, so the sign-in is renewed once and ended with the renewed one.
+    calls = [f"{r.method} {r.url.path}" for r in seen]
+    assert calls == [f"POST {REFRESH}", f"POST {SIGN_OUT}"], calls
+    renewal, sign_out = seen
+    as_work = json.loads(renewal.content).get("refreshToken") == "rt-1" and renewal.url.host == "ops.test"
+    assert as_work, "the renewal was not sent to the profile's address with the profile's refreshToken"
+    renewed = sign_out.headers.get("authorization") == "Bearer at-2" and sign_out.url.host == "ops.test"
+    assert renewed, "sign-out was not sent to the profile's address with the renewed accessToken"
     saved = json.loads(config.read_text())
     assert sorted(saved["profiles"]["work"]) == ["baseUrl", "team"], "the profile still holds its tokens"
     kept = saved["profiles"]["work"] == {"baseUrl": BASE, "team": "team_a"}
     assert kept, "logging out changed the profile's address or team"
     untouched = saved["profiles"]["home"] == home and saved["current"] == "home"
     assert untouched, "logging out of one profile changed another profile or the current one"
-    printed = [t for t in ("at-1", "rt-1", "at-9", "rt-9") if t in said.out + said.err]
+    printed = [t for t in ("at-1", "rt-1", "at-2", "rt-2", "at-9", "rt-9") if t in said.out + said.err]
     assert not printed, "opsai logout printed a token"
