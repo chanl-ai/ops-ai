@@ -65,13 +65,54 @@ def test_the_scan_finds_a_short_lived_token_on_the_wall_clock(tmp_path: Path) ->
     assert offences(tmp_path) == [f"{tmp_path.name}/test_x.py:1: ttl_s=300"]
 
 
-def test_the_scan_finds_a_helper_that_leaves_a_service_token_its_sixty_seconds(tmp_path: Path) -> None:
+PRODUCT = "the product's mint_service_token (60 s)"
+
+
+def test_the_scan_finds_the_products_mint_in_a_helper_and_inside_a_test(tmp_path: Path) -> None:
     (tmp_path / "test_y.py").write_text(
         "def headers(t):\n    return mint_service_token(KEY, service='agents', audience='tools', tenant_id=t)\n"
-        "def lasting(t):\n    return mint_service_token(KEY, service='agents', ttl_s=TEST_TOKEN_TTL_S)\n"
-        "def test_sent_at_once():\n    mint_service_token(KEY, service='agents', audience='tools', tenant_id='t')\n"
+        "def test_sent_after_many_steps():\n    mint_service_token(KEY, service='agents', ttl_s=TEST_TOKEN_TTL_S)\n"
+        "def lasting(t):\n    return service_token(KEY, service='agents', audience='tools', tenant_id=t)\n"
     )
-    assert offences(tmp_path) == [f"{tmp_path.name}/test_y.py:2: no ttl_s, so 60 s"]
+    assert offences(tmp_path) == [f"{tmp_path.name}/test_y.py:{n}: {PRODUCT}" for n in (2, 4)]
+
+
+def test_the_scan_finds_the_products_mint_under_another_name(tmp_path: Path) -> None:
+    (tmp_path / "test_alias.py").write_text(
+        "from ops_identity import mint_service_token as issue\n"
+        "import ops_identity as identity\n"
+        "def test_a():\n    issue(KEY, service='agents')\n"
+        "def test_b():\n    identity.mint_service_token(KEY, service='agents')\n"
+    )
+    assert offences(tmp_path) == [f"{tmp_path.name}/test_alias.py:{n}: {PRODUCT}" for n in (1, 6)]
+
+
+def test_the_scan_finds_a_short_life_wrapped_in_partial(tmp_path: Path) -> None:
+    (tmp_path / "test_partial.py").write_text(
+        "from functools import partial\n"
+        "import functools\n"
+        "from ops_identity.testing import service_token as token\n"
+        "short = partial(token, KEY, ttl_s=60)\n"
+        "brief = functools.partial(token, KEY, service='agents', ttl_s=LIFE)\n"
+        "fine = partial(token, KEY, service='agents')\n"
+    )
+    found = offences(tmp_path)
+    assert found == [f"{tmp_path.name}/test_partial.py:4: ttl_s=60", f"{tmp_path.name}/test_partial.py:5: ttl_s=LIFE"]
+
+
+def test_the_scan_finds_a_service_token_life_that_is_not_the_test_life(tmp_path: Path) -> None:
+    (tmp_path / "test_life.py").write_text(
+        "def test_x():\n"
+        "    service_token(KEY, service='agents', ttl_s=600)\n"
+        "    service_token(KEY, service='agents', ttl_s=LIFE)\n"
+        "    service_token(KEY, service='agents', ttl_s=TEST_TOKEN_TTL_S)\n"
+        "    service_token(KEY, service='agents')\n"
+        "    mint(claims, KEY, ttl_s=1, now=1000)\n"
+    )
+    assert offences(tmp_path) == [
+        f"{tmp_path.name}/test_life.py:2: ttl_s=600",
+        f"{tmp_path.name}/test_life.py:3: ttl_s=LIFE",
+    ]
 
 
 def test_no_test_mints_a_short_lived_token_on_the_wall_clock() -> None:
