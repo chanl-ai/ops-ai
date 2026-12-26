@@ -1,6 +1,6 @@
 """One search over several knowledge bases, by failure mode: a strict base loosened by a loose one, a base filling more
-places than it returns, a call over more bases than the install allows, and one base's rewrite wording used for
-another's question."""
+places than it returns, a call over more bases than the install allows, one base's rewrite wording used for
+another's question, and passages reranked under a base's own lowest score returned, or another base held to it."""
 
 from __future__ import annotations
 
@@ -84,3 +84,27 @@ async def test_each_bases_question_is_rewritten_with_its_own_instruction(
 async def test_one_call_rewrites_at_most_three_times(engine: AsyncEngine, tenant: str, tmp_path: Path) -> None:
     sent = await rewrites_for(engine, tenant, tmp_path, "One.", "Two.", "Three.", "Four.")
     assert len(sent) == 3, sent
+
+
+async def test_each_base_drops_the_passages_reranked_under_its_own_lowest_score(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """Each base holds a passage scored 9 and one scored 3. `rerankThreshold` is 1 on a new base, so both return;
+    saved as 5 on one base, that base alone loses the passage scored 3, also when both are searched together."""
+    model = FakeQuery({"dollars": 9, "taken at": 3})
+    async with kb_client(engine, tenant, files=KnowledgeFiles(tmp_path), query_model=model) as client:
+        settings = {"searchMode": "keyword", "threshold": 0.1, "rerank": True}
+        strict = await base(client, "Strict", settings, *fees(10), f"{HALF} Strict.")
+        loose = await base(client, "Loose", settings, *fees(20), f"{HALF} Loose.")
+
+        async def scored(*kb_ids: str) -> tuple[list[tuple[str, float]], int]:
+            reply = data(await client.post("/v1/knowledge-bases/search", json={"kbIds": kb_ids, "question": ASK}))
+            return sorted((p["kbId"], p["reranked"]) for p in reply["passages"]), reply["rerank"]["dropped"]
+
+        assert await scored(strict) == ([(strict, 3), (strict, 9)], 0)
+        new = data(await client.get(f"/v1/knowledge-bases/{strict}"))["retrieval"]
+        assert new.get("rerankThreshold") == 1, f"a new base's retrieval settings: {new}"
+        saved = await client.patch(f"/v1/knowledge-bases/{strict}", json={"retrieval": {"rerankThreshold": 5}})
+        assert data(saved)["retrieval"]["rerankThreshold"] == 5
+        assert await scored(strict) == ([(strict, 9)], 1)
+        assert await scored(strict, loose) == (sorted([(strict, 9), (loose, 3), (loose, 9)]), 1)
