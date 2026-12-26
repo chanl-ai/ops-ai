@@ -171,8 +171,8 @@ export const useAddFilesTo = () =>
   useWrite(({ id, fileIds, names }: { id: string; fileIds: string[]; names?: Record<string, string> }) => api.knowledge.kbs.addDocuments(id, fileIds, names), ['files']);
 export const useUpdateKb = (id: string) => useWrite((p: KnowledgeBasePatch) => api.knowledge.kbs.update(id, p), ['lookups']);
 export const useDeleteKb = () => useDelete((id) => api.knowledge.kbs.remove(id), kk.kb, ['lookups']);
-export const useRefreshKb = () => useWrite((id: string) => api.knowledge.kbs.refresh(id), [], SYNC_ASKED);
-export const useRetryKbFailed = () => useWrite((id: string) => api.knowledge.kbs.retryFailed(id), [], SYNC_ASKED);
+export const useRefreshKb = () => useWrite((id: string) => sdk((ops) => ops.knowledge.refresh(id)), [], SYNC_ASKED);
+export const useRetryKbFailed = () => useWrite((id: string) => sdk((ops) => ops.knowledge.refresh(id, { failedOnly: true })), [], SYNC_ASKED);
 export const useAttachSources = (id: string) => useWrite((ids: string[]) => api.knowledge.kbs.attachSources(id, ids));
 export const useDetachSource = (id: string) => useWrite((sourceId: string) => api.knowledge.kbs.detachSource(id, sourceId));
 export const useKbQuery = (id: string) => useMutation({ mutationFn: (i: QueryInput) => api.knowledge.kbs.query(id, i) });

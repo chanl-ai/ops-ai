@@ -9,6 +9,20 @@ export const GIVES_BACK = {
   chunks: { label: 'Chunks only', hint: 'No answer is withheld; the agent or workflow answers from the chunks.' },
 } as const;
 
+/** A base's sync rules, named once for the base's Settings and the page of a source the rules apply to. */
+export const SYNC_RULES = {
+  changes: { label: 'Changes from syncs', values: { apply: 'Apply at once', review: 'Wait in Changes for review' } },
+  removedAtSource: { label: 'Removed at its source', values: { remove: 'Remove it from search', keep: 'Keep and flag it' } },
+  notifyOnFailure: { label: 'Raise an event when syncs keep failing' },
+  staleAfterDays: { label: 'Review period' },
+} as const;
+
+/** Who set a sync rule in force on a source: the bases by name, one the reader may not see, or nobody. */
+export function setBy({ bases, setInAnotherBase }: { bases: { name: string }[]; setInAnotherBase: boolean }): string {
+  if (setInAnotherBase) return 'Set in another base';
+  return bases.length ? `Set by ${bases.map((b) => b.name).join(', ')}` : 'The default';
+}
+
 /** The Table rows switch of a source's and a base's Passages settings, named once for both screens. */
 export const TABLE_ROWS = {
   label: 'Table rows',

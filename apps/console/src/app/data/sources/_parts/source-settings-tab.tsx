@@ -30,7 +30,7 @@ import { useAiEstimate, useDecideAiSteps, useSourceKinds, useUpdateSource } from
 import { useModelAliases } from '@/hooks/queries';
 import { useLeaveGuard } from '@/hooks/use-leave-guard';
 import { count, dateTime, plural, relativeTime } from '@/lib/format';
-import { TABLE_ROWS } from '@/lib/knowledge-words';
+import { SYNC_RULES, setBy, TABLE_ROWS } from '@/lib/knowledge-words';
 import type { CleaningSettings, OcrMode, Rule, Sensitivity, SourceDetail, SourcePatch, SyncRun } from '@/lib/types/knowledge';
 import type { IngestSettings, IngestStrategy } from '@/lib/types/knowledge-ingest';
 
@@ -70,6 +70,17 @@ const SPLITTERS: { value: IngestStrategy; label: string; hint: string }[] = [
   { value: 'structure', label: 'At headings', hint: 'Sections split at headings; a long one splits at sentences.' },
   { value: 'fixed', label: 'Fixed size', hint: 'Equal windows of tokens with overlap, ignoring headings.' },
 ];
+
+/** The sync rules in force on a source, each with its value in words and the base that set it. */
+function rulesInForce(rules: SourceDetail['syncRules']) {
+  const { changes, removedAtSource, notifyOnFailure, staleAfterDays } = rules;
+  return [
+    { label: SYNC_RULES.changes.label, value: SYNC_RULES.changes.values[changes.value === 'review' ? 'review' : 'apply'], by: setBy(changes) },
+    { label: SYNC_RULES.removedAtSource.label, value: SYNC_RULES.removedAtSource.values[removedAtSource.value === 'keep' ? 'keep' : 'remove'], by: setBy(removedAtSource) },
+    { label: SYNC_RULES.notifyOnFailure.label, value: notifyOnFailure.value ? 'On' : 'Off', by: setBy(notifyOnFailure) },
+    { label: SYNC_RULES.staleAfterDays.label, value: plural(Number(staleAfterDays.value), 'day'), by: setBy(staleAfterDays) },
+  ];
+}
 
 /** What the backend refuses in a split, said before the save is sent. */
 function splitError(i: IngestSettings) {
@@ -427,6 +438,16 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
           <p className="pt-2 text-xs text-muted-foreground">
             {source.status === 'paused' ? 'Paused: scheduled syncs are skipped.' : source.nextSyncAt ? `Next sync ${relativeTime(source.nextSyncAt)} · ${dateTime(source.nextSyncAt)}` : 'Syncs only when someone presses Sync now.'}
           </p>
+        </SettingsSection>
+
+        <SettingsSection title="Rules from its bases" description="Set in the Settings of each knowledge base that reads this source. When they differ, the strictest applies to every base.">
+          <div data-testid="source-sync-rules">
+            {source.readers.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No knowledge base reads this source yet, so the defaults apply.</p>
+            ) : (
+              rulesInForce(source.syncRules).map((r) => <FieldRow key={r.label} wrap label={r.label} value={r.value} note={<span className="text-xs text-muted-foreground">{r.by}</span>} />)
+            )}
+          </div>
         </SettingsSection>
       </form>
 

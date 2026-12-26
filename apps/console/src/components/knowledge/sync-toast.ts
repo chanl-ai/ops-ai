@@ -2,23 +2,43 @@ import { toast } from 'sonner';
 import { count, plural } from '../../lib/format.ts';
 import type { ItemStatus, SyncRun } from '@/lib/types/knowledge';
 
+/** What a refresh of a whole base answers: a run for each source it synced, and each source it left out, with why. */
+export interface BaseSynced {
+  runs: { id: string; status: string; counts: { upserted?: number; deleted?: number; failed?: number } }[];
+  skipped: { sourceId: string; reason: string }[];
+}
+
+/** Why a refresh left sources out: each reason once (sources the person cannot see share one), three at most. */
+function leftOut(skipped: BaseSynced['skipped']): string {
+  const why = [...new Set(skipped.map((s) => s.reason))];
+  return [...why.slice(0, 3), ...(why.length > 3 ? [`${count(why.length - 3)} more were left out.`] : [])].join(' ');
+}
+
+/** The words for a sync's answer, for one source or a whole base. */
+export function syncMessage({ runs, skipped }: BaseSynced, fail: string): AddMessage {
+  const going = runs.filter((r) => r.status === 'queued' || r.status === 'running');
+  // One line for each run, as the API counted it: a base with several sources answers several.
+  const counts = runs.map((r) => `${count(r.counts.upserted ?? 0)} changed, ${count(r.counts.deleted ?? 0)} deleted, ${count(r.counts.failed ?? 0)} failed`).join('; ');
+  const why = leftOut(skipped);
+  const say = (text: string) => [text, why].filter(Boolean).join(' ');
+  if (!runs.length) return skipped.length ? { tone: 'warning', title: 'Nothing was synced', description: why } : { tone: 'info', title: 'Nothing to sync', description: '' };
+  if (going.length) return { tone: 'info', title: 'Queued, still running', description: say(`${plural(going.length, 'run')}: ${going.map((r) => r.id).join(', ')}${why && '.'}`) };
+  if (runs.some((r) => r.status === 'failed' || r.status === 'cancelled')) return { tone: 'error', title: fail, description: say(`${counts}. The source's history says why.`) };
+  if (skipped.length) return { tone: 'warning', title: `Synced, ${plural(skipped.length, 'source')} left out`, description: say(`${counts}.`) };
+  return { tone: 'success', title: 'Synced', description: counts };
+}
+
 /**
  * One toast for a sync from click to answer. Sync now, Refresh and Retry failed answer when the sync ends or after
  * 25 s, so it shows `doing` at once, then the runs' counts, or that they are still queued.
  */
-export function toastSync(asked: Promise<SyncRun | SyncRun[]>, doing: string, fail: string): void {
+export function toastSync(asked: Promise<SyncRun | BaseSynced>, doing: string, fail: string): void {
   const id = toast.loading(doing);
   // Not the mutation's own callbacks: those are dropped when the screen that asked closes, leaving the toast loading.
   void asked.then(
     (answer) => {
-      const runs = [answer].flat();
-      const going = runs.filter((r) => r.status === 'queued' || r.status === 'running');
-      // One line for each run, as the API counted it: a base with several sources answers several.
-      const counts = runs.map((r) => `${count(r.counts.upserted ?? 0)} changed, ${count(r.counts.deleted ?? 0)} deleted, ${count(r.counts.failed ?? 0)} failed`).join('; ');
-      if (going.length) toast.info('Queued, still running', { id, description: `${plural(going.length, 'run')}: ${going.map((r) => r.id).join(', ')}` });
-      else if (!runs.length) toast.info('Nothing to sync', { id, description: undefined });
-      else if (runs.some((r) => r.status === 'failed' || r.status === 'cancelled')) toast.error(fail, { id, description: `${counts}. The source's history says why.` });
-      else toast.success('Synced', { id, description: counts });
+      const m = syncMessage('runs' in answer ? answer : { runs: [answer], skipped: [] }, fail);
+      toast[m.tone](m.title, { id, description: m.description || undefined });
     },
     (e: Error) => toast.error(fail, { id, description: e.message }),
   );

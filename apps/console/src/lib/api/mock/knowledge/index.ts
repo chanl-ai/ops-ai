@@ -475,13 +475,6 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           copy.sources.forEach((l) => sources.find((s) => s.id === l.sourceId)?.usedByKbIds.push(copy.id));
           return copy;
         }),
-      refresh: (kid) =>
-        run(() => {
-          const k = kbOr404(kid);
-          if (k.indexing) throw new ApiError('A refresh is already running.', 409);
-          startRefresh(k);
-          return [];
-        }),
       cancelJob: (kid) =>
         run(() => {
           const k = kbOr404(kid);
@@ -492,18 +485,6 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           const job = k.jobs[0];
           if (job?.status === 'running') Object.assign(job, { status: 'failed', trigger: `${job.trigger} (cancelled)`, durationSec: secondsSince(job.startedAt) });
           return k;
-        }),
-      retryFailed: (kid) =>
-        run(() => {
-          const k = kbOr404(kid);
-          const ids = new Set(k.sources.map((l) => l.sourceId));
-          items.forEach((it) => {
-            if (it.status === 'failed' && ids.has(it.sourceId)) Object.assign(it, { status: 'indexed', error: undefined, errorClass: undefined, chunkCount: 6 });
-          });
-          k.stats.failures = 0;
-          k.health = k.stats.stale > k.stats.documents * 0.1 ? 'degraded' : 'healthy';
-          k.healthReasons = k.stats.stale > 0 ? [`${k.stats.stale} items older than the freshness threshold`] : ['Last refresh succeeded and no failed items'];
-          return [];
         }),
       attachSources: (kid, sourceIds) =>
         run(() => {

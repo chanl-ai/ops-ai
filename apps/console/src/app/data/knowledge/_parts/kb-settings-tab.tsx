@@ -28,7 +28,7 @@ import { useReadKb, useUpdateKb } from '@/hooks/knowledge-queries';
 import { heldPersonOptions } from '@/hooks/options-queries';
 import { embeddingRefusal } from '@/lib/embedding-refusal';
 import { count } from '@/lib/format';
-import { GIVES_BACK, TABLE_ROWS } from '@/lib/knowledge-words';
+import { GIVES_BACK, SYNC_RULES, TABLE_ROWS } from '@/lib/knowledge-words';
 import { DEFAULT_SOURCE_STEPS, DEFAULT_SPLIT_SIZES, splitFieldsOf, stepsOfSplitFields } from '@/lib/split-steps';
 import type { KnowledgeBaseDetail, KnowledgeBasePatch, BaseSourceDefaults } from '@/lib/types/knowledge';
 
@@ -388,31 +388,31 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
           </div>
         </SettingsSection>
 
-        <SettingsSection title="Sync" description="How this base takes changes from its sources. Schedules, website crawl and AI steps are per source on the Sources tab.">
+        <SettingsSection title="Sync" description="How this base takes changes from its sources. A source that several bases read follows the strictest of their rules; its Settings name whose. Schedules, website crawl and AI steps are per source on the Sources tab.">
           <div className="flex flex-col gap-5">
-            <FormField id="set-changes" label="Changes from syncs" hint={v.sync.changes === 'review' ? 'A changed document waits in Changes; the version before it stays searchable until it is approved.' : 'Apply at once puts a changed document in search as soon as it is indexed.'}>
+            <FormField id="set-changes" label={SYNC_RULES.changes.label} hint={v.sync.changes === 'review' ? 'A changed document waits in Changes; the version before it stays searchable until it is approved.' : 'Apply at once puts a changed document in search as soon as it is indexed.'}>
               <Controller control={control} name="sync.changes" render={({ field }) => (
                 <Select value={field.value} onValueChange={field.onChange}>
                   <SelectTrigger id="set-changes" className="w-60 bg-background"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="apply">Apply at once</SelectItem>
-                    <SelectItem value="review">Wait in Changes for review</SelectItem>
+                    <SelectItem value="apply">{SYNC_RULES.changes.values.apply}</SelectItem>
+                    <SelectItem value="review">{SYNC_RULES.changes.values.review}</SelectItem>
                   </SelectContent>
                 </Select>
               )} />
             </FormField>
-            <FormField id="set-removed" label="Removed at its source" hint="Keep and flag leaves the last version searchable, marked Removed at source.">
+            <FormField id="set-removed" label={SYNC_RULES.removedAtSource.label} hint="Keep and flag leaves the last version searchable, marked Removed at source.">
               <Controller control={control} name="sync.removedAtSource" render={({ field }) => (
                 <Select value={field.value} onValueChange={field.onChange}>
                   <SelectTrigger id="set-removed" className="w-60 bg-background"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="remove">Remove it from search</SelectItem>
-                    <SelectItem value="keep">Keep and flag it</SelectItem>
+                    <SelectItem value="remove">{SYNC_RULES.removedAtSource.values.remove}</SelectItem>
+                    <SelectItem value="keep">{SYNC_RULES.removedAtSource.values.keep}</SelectItem>
                   </SelectContent>
                 </Select>
               )} />
             </FormField>
-            <SwitchField control={control} name="sync.notifyOnFailure" id="set-notify" label="Raise an event when syncs keep failing" description="After two failed syncs in a row, an event naming the source and its owner is recorded. No message is sent." />
+            <SwitchField control={control} name="sync.notifyOnFailure" id="set-notify" label={SYNC_RULES.notifyOnFailure.label} description="After two failed syncs in a row, an event naming the source and its owner is recorded. No message is sent." />
           </div>
         </SettingsSection>
 
