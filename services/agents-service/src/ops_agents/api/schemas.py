@@ -1108,7 +1108,8 @@ class WorkflowTestRun(Out):
     output: str | None
     end_status: str | None
     tool_error: TestToolError | None = Field(
-        default=None, description="Why the last tool step gave no result; null when it succeeded or none ran."
+        default=None,
+        description="The newest tool step that gave no result, also when a later step worked; null when none failed.",
     )
 
 
@@ -1547,8 +1548,10 @@ class ThreadReview(Out):
     # Who the review is assigned to now; None while nobody has it.
     assignee: str | None = None
     agent_slug: str
-    # connect_account: a run waiting for the person it acts for to connect their own account of an app.
-    kind: Literal["approval", "connect_account"]
+    # connect_account: a run waiting for the person it acts for to connect their own account of an app. question: a
+    # run waiting at an Ask step, with the step's prompt as `title` and `question`, due when the step's own time limit
+    # ends.
+    kind: Literal["approval", "connect_account", "question"]
     # The app and the person a connect_account task asks; None on every other review.
     connect: ConnectWait | None = None
     risk: Literal["critical", "high", "medium", "low"]

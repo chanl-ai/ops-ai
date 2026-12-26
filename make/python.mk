@@ -18,11 +18,11 @@ endif
 
 # Tests never run on the stack's database: each make run makes its own throwaway one (OPS_TEST_DATABASE_URL, make/env.mk)
 # on the stack's PostgreSQL, so no second stack is needed beside `make up`.
-test: db-up ## Tests on a throwaway database: PKG=packages/<x>|services/<x> runs that member's (T= some files, PAR=<n> on n workers where proven); no PKG runs what changed since origin/develop
+test: db-up ## Tests on a throwaway database: PKG=packages/<x>|services/<x> runs that member's (T= some files, PAR=<n> on n workers where proven, at most PAR_MAX); no PKG runs what changed since origin/develop
 ifdef PKG
 	@[ -d "$(PKG)" ] || { echo "make test: no folder $(PKG)"; exit 2; }
 ifneq ($(wildcard $(PKG)/Makefile),)
-	@$(MAKE) -s -C "$(PKG)" test $(if $(T),T="$(T)") $(if $(PAR),PAR=$(PAR))
+	@$(MAKE) -s -C "$(PKG)" test $(if $(T),T="$(T)") $(if $(PAR),PAR=$(PAR)) $(if $(PAR_AUTO),PAR_AUTO=$(PAR_AUTO))
 else
 	@$(TEST_DB) uv run --directory "$(PKG)" pytest -q $(or $(T),tests)
 endif
@@ -32,7 +32,7 @@ endif
 
 # What a builder runs while working: only the tests the change can affect, with the pick and the reason printed.
 # PLAN=1 prints the pick and stops. CI and nightly keep the whole suites (`make verify`).
-test-impacted: ## Run only the tests a change since BASE (default origin/develop) can affect; PLAN=1 prints the pick only
+test-impacted: ## Run only the tests a change since BASE (default origin/develop) can affect, several files of a proven suite on workers; PLAN=1 prints the pick only
 	@uv run python scripts/impacted_tests.py --base "$${BASE:-origin/develop}" $(if $(PLAN),--list)
 
 # Registered like git-rules.py: one PreToolUse hook on Bash in the checkout's own Claude Code project settings (not tracked).
@@ -59,9 +59,11 @@ define PY_CHECKS
 	$(KEEP) $(MAKE) -s checks
 	$(KEEP) $(MAKE) -s checks-history
 endef
-# Test files run whole on one worker (--dist loadfile), as PAR does for the services.
+# Test files run whole on one worker (--dist loadfile), as PAR does for the services. SCRIPTS_PART=i/n runs one part
+# of them (scripts/test_shard.py), as CI's two script test jobs do.
+SCRIPTS_FILES = $(if $(SCRIPTS_PART),$(or $(addprefix scripts/,$(shell python3 $(ROOT)/scripts/test_shard.py $(ROOT)/scripts/tests '$(SCRIPTS_PART)')),$(error SCRIPTS_PART=$(SCRIPTS_PART) is not a part of the script tests)),scripts/tests)
 define PY_SCRIPTS
-	$(KEEP) uv run pytest -q -n auto --dist loadfile scripts/tests
+	$(KEEP) uv run pytest -q -n auto --dist loadfile $(SCRIPTS_FILES)
 endef
 
 python-verify: ## Lint and type-check packages, then verify each service with model keys unset
@@ -125,10 +127,11 @@ pool-mono:
 	@$(call pool_job,$@,OPS_TEST_DATABASE_URL=$(call db_for,mono) $(MAKE) -k -C services/mono verify)
 pool-pyright:
 	@$(call pool_job,$@,uv run python scripts/check_tests_typecheck.py packages)
+# Both names: the hang watch's tests read OPS_TEST_DATABASE_URL, whose base database no pool job creates.
 pool-store:
-	@$(call pool_job,$@,uv run python scripts/test_db.py $(call db_for,store) && cd packages/ops_store && OPS_DATABASE_URL=$(call db_for,store) uv run pytest)
+	@$(call pool_job,$@,uv run python scripts/test_db.py $(call db_for,store) && cd packages/ops_store && OPS_TEST_DATABASE_URL=$(call db_for,store) OPS_DATABASE_URL=$(call db_for,store) uv run pytest)
 pool-engine:
-	@$(call pool_job,$@,uv run python scripts/test_db.py $(call db_for,engine) && cd packages/ops_engine && OPS_DATABASE_URL=$(call db_for,engine) uv run pytest)
+	@$(call pool_job,$@,uv run python scripts/test_db.py $(call db_for,engine) && cd packages/ops_engine && OPS_TEST_DATABASE_URL=$(call db_for,engine) OPS_DATABASE_URL=$(call db_for,engine) uv run pytest)
 pool-packages:
 	@$(call pool_job,$@,set -e; for p in ops_ingest ops_policy ops_identity ops_access ops_email ops_signin ops_service_kit ops_sources; do (cd packages/$$p && uv run pytest); done; cd packages/ops_store && uv run pytest tests/test_schema_version.py)
 pool-deploy:

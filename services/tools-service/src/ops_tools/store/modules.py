@@ -1606,17 +1606,29 @@ class ModuleStore(Store):
                 return False
         return True
 
-    async def delete(self, tenant_id: str, module_id: str) -> bool:
+    async def delete(
+        self, tenant_id: str, module_id: str, *, closing: Callable[[Module], Sequence[ServiceEvent]] = lambda _: ()
+    ) -> bool:
+        """`closing` names the service events the delete owes, from the module as this transaction reads it; they are
+        written with the delete. It runs before any write, so it may raise to refuse the delete even where the caller
+        catches that and carries on in the same transaction. StaleModuleError when the module is written after that
+        read: nothing is deleted."""
         t = tool_modules.c
         async with self.tx() as c:
             found = await self._held(c, tenant_id, module_id)
             if found is None:
                 return False
-            done = await c.execute(tool_modules.delete().where(t.tenant_id == tenant_id, t.id == module_id))
+            events = closing(found)
+            unchanged = t.revision == found["revision"]
+            done = await c.execute(tool_modules.delete().where(t.tenant_id == tenant_id, t.id == module_id, unchanged))
+            if done.rowcount == 0:
+                raise StaleModuleError(module_id)
             await forget_cards(c, tenant_id, _team_of(found["team_id"]))
+            for event in events:
+                await add_event(c, service_outbox, **event)
             # One past the last write, as a copy takes a delete only over a lower revision.
             await report_module(c, found, found, int(found["revision"]) + 1, deleted=True, titles=self.titles)
-            return done.rowcount > 0
+            return True
 
     async def _held(self, c: AsyncConnection, tenant_id: str, module_id: str) -> Module | None:
         """The module as stored, on the writer's transaction: what a write's events are compared against."""

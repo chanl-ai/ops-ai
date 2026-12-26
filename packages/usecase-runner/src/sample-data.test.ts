@@ -1,15 +1,16 @@
 // A ui use case fails when a page it opens reads the console's mock beside real services, unless the script declares
 // that page as sample data. Driven through the harness's own chromium, as every ui script imports it.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { runToItsEnd } from './script-run.ts';
 
 const HARNESS = join(import.meta.dirname, 'harness.ts');
 
-function runScript(body: string): { code: number | null; out: string } {
+/** Runs one ui script that opens a page reading sample data. */
+function runScript(body: string, limitMs?: number): { code: number; out: string } {
   const dir = mkdtempSync(join(tmpdir(), 'uc-sample-'));
   const file = join(dir, 'script.ts');
   writeFileSync(
@@ -25,8 +26,7 @@ await browser.close();
 finish();
 `,
   );
-  const r = spawnSync(process.execPath, [file], { encoding: 'utf8', timeout: 60_000 });
-  return { code: r.status, out: `${r.stdout}${r.stderr}` };
+  return runToItsEnd(file, { limitMs });
 }
 
 test('a page that reads mock data fails the run, and a declared one does not', () => {
@@ -46,4 +46,16 @@ test('a page declared with expectSampleDataOn covers that page only, not the pag
   assert.match(exact.out, /FAIL the page draws no sample data: \/build\/channels\/mcp: connect\.get/);
   const own = runScript("expectSampleDataOn('/build/channels/mcp');");
   assert.equal(own.code, 0, own.out);
+});
+
+test('a script stopped at its limit is reported as stopped, never as a check that failed', () => {
+  assert.throws(() => runScript('', 1), /the script was stopped at its limit of 1 ms: no check failed/);
+});
+
+test('a script that crashed is reported as ended by its signal, not as too slow', () => {
+  assert.throws(() => runScript("process.kill(process.pid, 'SIGKILL');\nawait new Promise(() => {});"), (e: Error) => {
+    assert.match(e.message, /the script was ended by SIGKILL: no check failed/);
+    assert.doesNotMatch(e.message, /too slow/);
+    return true;
+  });
 });

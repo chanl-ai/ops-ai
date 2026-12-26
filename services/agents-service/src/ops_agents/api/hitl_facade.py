@@ -987,7 +987,7 @@ async def build_reviews(rt: Runtime, reads: ReviewReads) -> tuple[list[Listed], 
             out.append(_decided(d))
     # Agent and workflow publish requests are reviews too: one list, counted and filtered with the rest.
     rows = out + await publish_reviews.all_views(rt) + await engine_reviews.build_rows(rt, reads.engine)
-    assigned = await ReviewAssignments(rt.db).current([str(r["id"]) for r in rows])
+    assigned = await _assignees(rt, rows)
     listed: list[Listed] = []
     for r in rows:
         with_who = r.copy()
@@ -1052,9 +1052,22 @@ async def _thread_reviews(
     return out, resolved.versions
 
 
+async def _assignees(rt: Runtime, rows: Sequence[Listed]) -> dict[str, str]:
+    """Who each row is assigned to, by its id, in one read. An open question assigned before questions had ids of their
+    own is stored under its run's id, which is read when nothing is stored under the question's."""
+    ids = [str(r["id"]) for r in rows]
+    older = {
+        str(r["id"]): engine_reviews.run_of(str(r["id"]))
+        for r in rows
+        if r.get("kind") == engine_reviews.QUESTION_KIND and r.get("status") == "pending"
+    }
+    held = await ReviewAssignments(rt.db).current([*ids, *older.values()])
+    return {i: held[at] for i in ids if (at := i if i in held else older.get(i, i)) in held}
+
+
 async def with_assignee(rt: Runtime, review: Review) -> Review:
     """One review with who it is assigned to now."""
-    assigned = await ReviewAssignments(rt.db).current([str(review["id"])])
+    assigned = await _assignees(rt, [review])
     out = review.copy()
     out["assignee"] = assigned.get(str(review["id"]), review.get("assignee"))
     return out

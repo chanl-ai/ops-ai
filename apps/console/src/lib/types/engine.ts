@@ -24,6 +24,10 @@ export interface NodeFormField {
   /** For a `steps` source: the one step type the list offers (a review's Approves lists app steps only). */
   stepType?: string;
   item?: NodeForm;
+  /** For a `mappings` field: the setting whose chosen tool gives the inputs to list. */
+  schemaOf?: string;
+  /** For a `mapping` field drawn from a tool's input schema: how a typed value is taken. */
+  mapping?: { kind?: 'text' | 'number' | 'boolean'; choices?: { value: unknown; label: string }[]; structured?: boolean };
 }
 
 /** The form the console generates for a node type's parameters: one field per parameter, in order. */

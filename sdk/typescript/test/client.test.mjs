@@ -1,6 +1,7 @@
 // The hand-written layer, by failure mode, against a fake fetch: a call that loses the key or team, a caller who sees
 // the envelope, a refusal that loses its code or request id, a list that stops after one page, a write retried without
-// an idempotency key, and a wait that hangs on a run stopped at a human task.
+// an idempotency key, a wait that hangs on a run stopped at a human task, and an apply that loses the version it was made
+// on.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -88,14 +89,20 @@ test('a signed-in client renews once when its roles changed, and a client for an
   assert.equal(seen.at(-1).auth, 'Bearer t2');
 });
 
-test('an owner change sends only the named fields, and null only when asked', async () => {
+test('an owner change and a workflow apply send only the named fields, and null only when asked', async () => {
   const sent = [];
-  const agents = client((url, init) => { sent.push([init.method, url.pathname, JSON.parse(init.body)]); return ok({ id: 'ag_2' }); }).agents;
+  const { agents, workflows } = client((url, init) => { sent.push([init.method, url.pathname, JSON.parse(init.body)]); return ok({ id: 'ag_2' }); });
   await agents.setGovernance('ag_2', { dataClass: 'restricted' });
   await agents.setGovernance('ag_2', { owner: null, sponsor: 'a@example.com' });
+  const definition = { schemaVersion: 2, id: 'card_disputes', nodes: [] };
+  await workflows.apply(definition, { version: 4, digest: 'd4' });
+  await workflows.apply(definition);
   // Changing the class must not clear the owner and sponsor: a field left out stays, null clears.
   assert.deepEqual(sent, [
     ['PUT', '/api/agents/v1/agents/ag_2/governance', { dataClass: 'restricted' }],
     ['PUT', '/api/agents/v1/agents/ag_2/governance', { owner: null, sponsor: 'a@example.com' }],
+    // The base goes beside the definition, never inside it, and an apply naming none is not compared.
+    ['POST', '/api/agents/v1/workflows/definitions', { definition, baseVersion: 4, baseDigest: 'd4' }],
+    ['POST', '/api/agents/v1/workflows/definitions', { definition }],
   ]);
 });

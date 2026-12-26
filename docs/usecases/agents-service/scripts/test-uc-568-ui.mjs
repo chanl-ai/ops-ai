@@ -148,6 +148,14 @@ try {
   await withUiStack(
     async (consoleUrl, stack) => {
       await stack.startWorker();
+      // A team that masks personal data gets no fields from a proposed read (step 33), so the team shows them in full.
+      // The change ends the session it was made with, so James signs in again after it.
+      const shown = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/policies/aiStepsMaskPersonalData`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${await tokenFor(JAMES)}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value: false }),
+      });
+      if (!shown.ok) throw new Error(`setup: ${await said(shown)}`);
       const J = { Authorization: `Bearer ${await tokenFor(JAMES)}`, 'X-Team-Id': 'team_ops' };
       const H = { ...J, 'Content-Type': 'application/json' };
       for (const flow of [READ_FLOW, FORM_FLOW, BATCH_FLOW]) {

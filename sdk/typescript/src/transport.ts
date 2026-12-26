@@ -23,9 +23,23 @@ export interface Operation {
 export interface Session {
   accessToken: string;
   refreshToken: string;
-  renewing?: Promise<boolean>;
+  renewing?: Promise<number>;
   /** Called with each renewed pair, so a saved profile can keep it. */
   onRenew?: (accessToken: string, refreshToken: string) => void;
+  /** Set for a saved profile: a renewal holds that file's lock and reads it first, and `onRenew` runs under it. */
+  saved?: SavedSignIn;
+}
+
+export interface SavedSignIn {
+  /** Takes the saved file's lock; the answer releases it. */
+  lock(): Promise<() => void>;
+  /** The pair in the file now; undefined when the profile is signed out there or points somewhere else. Throws
+   * `Unauthorized` (`sign_in_changed`) when it is another person's sign-in. */
+  read(): [accessToken: string, refreshToken: string] | undefined;
+  /** Throws when a renewed pair could not be saved: asked before the refresh token is spent. */
+  checkCanKeep(): void;
+  /** The pair this program last read or wrote there: a different one in the file is another program's renewal. */
+  seen: [accessToken: string, refreshToken: string];
 }
 
 export interface Config {
@@ -63,6 +77,14 @@ export interface ServerEvent {
 
 const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
 const IDEMPOTENCY = 'Idempotency-Key';
+// A saved session's refresh is sent while its file is locked, so the whole of it, the answer's body included, must end
+// before the lock counts as stale (LOCK_STALE_MS in profile.ts).
+const REFRESH_TIMEOUT_MS = 20_000;
+// What a renewal answers. ADOPTED is a pair another caller renewed, which may itself have lapsed since, so a call
+// refused with it may renew once more.
+const SIGNED_OUT = 0;
+const ADOPTED = 1;
+const RENEWED = 2;
 
 export class Transport {
   readonly config: Required<Pick<Config, 'baseUrl' | 'timeoutMs' | 'maxRetries'>> & Config;
@@ -89,35 +111,55 @@ export class Transport {
   }
 
   /**
-   * After a 401 under a session: a new token from its refresh token, once. A call that went out before another renewed
-   * it retries with the newer token instead of spending the refresh token again.
+   * After a 401 under a session: a new token from its refresh token. A call that went out before another renewed it, in
+   * this program or another sharing the saved sign-in, retries with the newer token instead of spending the refresh
+   * token again.
    */
-  private async renew(sent: Record<string, string>): Promise<boolean> {
+  private async renew(sent: Record<string, string>): Promise<number> {
     const s = this.config.session;
-    if (!s) return false;
+    if (!s) return SIGNED_OUT;
     if (sent.Authorization !== this.bearer()) {
       sent.Authorization = this.bearer()!;
-      return true;
+      return s.saved ? ADOPTED : RENEWED;
     }
-    s.renewing ??= (async () => {
+    s.renewing ??= this.newPair(s).finally(() => {
+      s.renewing = undefined;
+    });
+    const how = await s.renewing;
+    if (how) sent.Authorization = this.bearer()!;
+    return how;
+  }
+
+  /** Under the saved file's lock when there is one: the pair another program saved, else a refresh, saved before release. */
+  private async newPair(s: Session): Promise<number> {
+    const unlock = await s.saved?.lock();
+    try {
+      if (s.saved) {
+        const pair = s.saved.read();
+        if (!pair) return SIGNED_OUT;
+        if (pair[0] !== s.saved.seen[0] || pair[1] !== s.saved.seen[1]) {
+          s.saved.seen = pair;
+          [s.accessToken, s.refreshToken] = pair;
+          return ADOPTED;
+        }
+        s.saved.checkCanKeep();
+      }
       const base = this.config.services?.platform ?? `${this.config.baseUrl.replace(/\/$/, '')}/api/platform`;
       const r = await this.fetch(`${base.replace(/\/$/, '')}/v1/auth/refresh`, {
         method: 'POST',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken: s.refreshToken }),
+        ...(s.saved ? { signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS) } : {}),
       });
-      if (r.status !== 200) return false;
+      if (r.status !== 200) return SIGNED_OUT;
       const data = ((await r.json()) as { data: { token: string; refreshToken: string } }).data;
       s.accessToken = data.token;
       s.refreshToken = data.refreshToken;
       s.onRenew?.(data.token, data.refreshToken);
-      return true;
-    })().finally(() => {
-      s.renewing = undefined;
-    });
-    const ok = await s.renewing;
-    if (ok) sent.Authorization = this.bearer()!;
-    return ok;
+      return RENEWED;
+    } finally {
+      unlock?.();
+    }
   }
 
   url(service: Service, op: Operation, path: Record<string, unknown> = {}, query: Record<string, unknown> = {}): string {
@@ -149,7 +191,7 @@ export class Transport {
     const retryable = op.method === 'GET' || (op.headers.includes(IDEMPOTENCY) && Boolean(headers[IDEMPOTENCY]));
     const attempts = retryable ? this.config.maxRetries + 1 : 1;
     const url = this.url(service, op, args.path, args.query);
-    let renewed = false;
+    let renewed = 0;
     for (let attempt = 0; ; attempt++) {
       let response: Response;
       try {
@@ -160,8 +202,9 @@ export class Transport {
         await sleep(backoff(attempt));
         continue;
       }
-      if (response.status === 401 && !renewed && (await this.renew(headers))) {
-        renewed = true;
+      const how = response.status === 401 && renewed < RENEWED ? await this.renew(headers) : SIGNED_OUT;
+      if (how) {
+        renewed += how;
         attempt -= 1;
         continue;
       }
@@ -181,7 +224,10 @@ export class Transport {
       init.body = JSON.stringify(args.body);
     }
     let response = await this.fetch(this.url(service, op, args.path, args.query), init);
-    if (response.status === 401 && (await this.renew(headers))) {
+    for (let renewed = 0; response.status === 401 && renewed < RENEWED; ) {
+      const how = await this.renew(headers);
+      if (!how) break;
+      renewed += how;
       response = await this.fetch(this.url(service, op, args.path, args.query), init);
     }
     if (!response.ok || !response.body) {

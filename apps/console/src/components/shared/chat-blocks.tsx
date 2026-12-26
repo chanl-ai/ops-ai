@@ -124,6 +124,7 @@ export function ChatPrompt({
   status,
   header,
   runningLine,
+  compact,
 }: {
   value: string;
   onChange: (text: string) => void;
@@ -143,6 +144,8 @@ export function ChatPrompt({
   header?: React.ReactNode;
   /** While a reply runs, what it is doing, beside the Stop button ("Replying · step 2 of 3"). */
   runningLine?: string;
+  /** An empty box one line high, for a page where the conversation above it needs the height. It still grows. */
+  compact?: boolean;
 }) {
   return (
     <PromptInput
@@ -154,7 +157,7 @@ export function ChatPrompt({
       }}
     >
       {header && <PromptInputHeader className="px-3 pt-3">{header}</PromptInputHeader>}
-      <PromptInputTextarea value={value} onChange={(e) => onChange(e.currentTarget.value)} placeholder={placeholder} autoFocus={autoFocus} aria-label="Message" className="max-h-48 min-h-14" />
+      <PromptInputTextarea value={value} onChange={(e) => onChange(e.currentTarget.value)} placeholder={placeholder} autoFocus={autoFocus} aria-label="Message" className={cn('max-h-48', compact ? 'min-h-10 py-2.5' : 'min-h-14')} />
       <PromptInputFooter>
         <PromptInputTools className="flex-wrap">{tools}</PromptInputTools>
         <span className="ml-auto flex items-center gap-2">

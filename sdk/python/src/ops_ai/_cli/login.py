@@ -42,15 +42,18 @@ def _login(ns: argparse.Namespace) -> int:
         password = sys.stdin.readline().rstrip("\n") if ns.password_stdin else getpass.getpass("Password: ")
         session = sign_in(base, services, email, password)
         team = team_of(ns.team, session)
+    principal = cast(dict[str, Any], session.get("principal") or {})
     fields = {
         "baseUrl": base,
+        # A running program reads it before it takes a new sign-in's tokens: another person's stops it.
+        "personId": principal.get("sub"),
         "accessToken": session["token"],
         "refreshToken": session["refreshToken"],
         **({"team": team} if team else {}),
         **({"services": services} if services else {}),
     }
     path = save_profile(name, fields, current=True)
-    email = str(cast(dict[str, Any], session.get("principal") or {}).get("email", ""))
+    email = str(principal.get("email", ""))
     return emit(
         ns,
         {"profile": name, "email": email, "team": team, "file": str(path)},

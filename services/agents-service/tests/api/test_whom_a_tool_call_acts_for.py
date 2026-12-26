@@ -25,6 +25,7 @@ from ops_agent_kernel.testing import Answer, Reply, ToolCall, tool_names, traili
 from ops_agents.activities.gateway import RunContext
 from ops_agents.api import child_runs
 from ops_agents.api.acting_for import CallPeople
+from ops_agents.api.timers import fire_job_now
 from ops_agents.domain.evals import CHECK_REPLY_CONTAINS
 from ops_agents.store.base import metadata
 from ops_agents.store.leases import Leases, db_now, thread_leases
@@ -40,15 +41,18 @@ from ops_identity import (
     Identity,
     ServiceAuth,
     dev_service_signer,
-    mint_service_token,
     service_verifiers,
 )
+from ops_identity.testing import service_token
 from ops_policy import verify
 from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
+from ops_store.team_scope import acting_as
 from tests import conftest
 from tests.api.test_action_roles import KEY, REVIEWER, SECOND_BUILDER, introspect
-from tests.conftest import SEED, FakeGraphModels, empty_engine, scripted, sse_events, started
+from tests.api.test_chat_budget import rt_of
+from tests.api.test_spec_draft import CAP
+from tests.conftest import DRAFTED_SPEC, SEED, FakeGraphModels, empty_engine, scripted, sse_events, started
 from tests.engine.test_lifecycle_rights import ADMIN, BUILDER, TENANT, VIEWER, jwks, person
 from tests.model_gateway import through_gateway
 
@@ -300,7 +304,9 @@ FILE_TOOL_ANSWERS: dict[str, dict[str, str]] = {
         "code": "role_required",
     },
     "a missing file": {
-        "error": "No file named payee.pdf that the person asking may read is among the newest matches. Give its id."
+        "error": "No file named payee.pdf that the person asking may open is among the newest files of that name, "
+        "because none has that name, or it belongs to a knowledge base and the person asking may not read knowledge, "
+        "or it is an older file, so give the file's id."
     },
 }
 
@@ -426,7 +432,7 @@ async def test_the_approvals_of_a_workflow_an_agent_started_name_the_person_its_
         t for t in await app.state.runtime.graph_store.thread_rows("dispute_email") if t.parent_thread_id == thread
     ]
     assert len(started) == 1, f"the workflow never started: {started}"
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(), service="tools", audience="agents", tenant_id=TENANT, scopes=["agents:view"], team_id=TEAM
     )
     asked = await c.get(
@@ -463,3 +469,69 @@ async def test_a_request_that_lost_its_lease_leaves_whom_the_threads_turn_acts_f
     with tenant_scope(TENANT):
         row = await rt.graph_store.thread_row(thread)
     assert row is not None and row.meta_object()["askedBy"] == VERA, row
+
+
+async def test_saved_cases_call_tools_for_the_person_who_ran_them(desk: Desk) -> None:
+    """An agent's saved cases, run by a person, make each case's tool call for that person."""
+    c, tools, _ = desk
+    case = {"name": "reads", "input": READ, "checks": [{"type": CHECK_REPLY_CONTAINS, "text": "found"}]}
+    saved = await c.put(
+        f"/v1/agents/{AGENT}/eval-cases", json={"cases": [case, {**case, "name": "again"}]}, headers=BUILDER
+    )
+    assert saved.status_code == 200, saved.text
+    ran = await c.post(f"/v1/agents/{AGENT}/eval-runs", headers=BUILDER)
+    assert ran.status_code in (200, 201), ran.text
+    assert tools.seen == [("lookup_customer", JAMES)] * 2, tools.seen
+
+
+async def test_trying_a_drafted_agent_calls_tools_for_the_person_who_tries_it(database_url: str) -> None:
+    """A drafted agent that is not saved yet, tried by a person, makes its tool call for that person."""
+    offers: list[set[str]] = []
+
+    def looks_the_customer_up(messages: list[Json], offered: list[Json]) -> Answer:
+        offers.append(set(tool_names(offered)))
+        if trailing_tool_results(messages):
+            return "Found."
+        return Reply(tool_calls=[ToolCall("lookup_customer", {"query": "C-1042"})])
+
+    tools = Tools()
+    gateway = httpx.AsyncClient(transport=httpx.MockTransport(tools.handler), base_url="http://tools")
+    auth = _auth(Settings(database_url=database_url, seed_dir=SEED))
+    async with (
+        empty_engine(database_url) as engine,
+        through_gateway(engine, FakeGraphModels(), looks_the_customer_up, auth=auth, gateway=gateway) as g,
+    ):
+        # The test gateway prices its alias at a dollar per thousand tokens, so a call reserves about a dollar.
+        rt_of(g.client).settings = rt_of(g.client).settings.model_copy(update={"agents_builder_budget_usd": CAP})
+        spec = {**DRAFTED_SPEC, "toolIds": ["lookup_customer"], "loop": {"kind": "single"}}
+        tried = await g.client.post("/v1/agents/spec/try", json={"spec": spec, "say": READ}, headers=BUILDER)
+    assert tried.status_code == 200, tried.text
+    assert tools.seen == [("lookup_customer", JAMES)], (tools.seen, tried.text, offers)
+
+
+async def test_a_scheduled_job_calls_tools_for_nobody_also_after_a_person_wrote_on_its_thread(desk: Desk) -> None:
+    """A scheduled job has nobody behind it: its calls act for no person, neither the one who set it up nor one who
+    wrote on its thread since, while that person's own message acts for them."""
+    c, tools, app = desk
+    made = await c.post(f"/v1/agents/{AGENT}/jobs", json={"key": "nightly", "message": READ}, headers=ADMIN)
+    assert made.status_code == 201, made.text
+    thread = str(made.json()["data"]["threadId"])
+    assert tools.seen == [("lookup_customer", None)], tools.seen
+    tools.seen.clear()
+    assert await _send(c, thread, READ, SECOND_BUILDER) == "done"
+    assert tools.seen == [("lookup_customer", JANE)], tools.seen
+    tools.seen.clear()
+    with tenant_scope(TENANT), acting_as(TEAM):
+        await fire_job_now(app.state.runtime, thread)
+    assert tools.seen == [("lookup_customer", None)], tools.seen
+
+
+async def test_a_scheduled_jobs_write_runs_for_nobody_after_its_review(desk: Desk) -> None:
+    """A scheduled job's write that waited for a review runs for no person once approved, not for the reviewer."""
+    c, tools, _ = desk
+    made = await c.post(f"/v1/agents/{AGENT}/jobs", json={"key": "nightly", "message": WRITE}, headers=ADMIN)
+    assert made.status_code == 201, made.text
+    tools.seen.clear()
+    decided = await _approve(c, str(made.json()["data"]["threadId"]))
+    assert decided.status_code == 200, decided.text
+    assert ("request_document", None) in tools.seen, tools.seen

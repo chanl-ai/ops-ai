@@ -14,7 +14,8 @@ import sqlalchemy as sa
 
 from ops_files.store import AsyncEngine
 from ops_files.store.files import files as files_table
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 
 from .test_api import (  # pyright: ignore[reportPrivateUsage]
     OPS,
@@ -44,13 +45,14 @@ async def _stored(c: httpx.AsyncClient, name: str, body: bytes) -> str:
 
 
 async def _attach(c: httpx.AsyncClient, tenant: str, file_id: str, kind: str, service: str) -> None:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service=service,
         audience="files",
         tenant_id=tenant,
         scopes=["files:edit"],
         team_id="team_ops",
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     body = {"type": kind, "refId": f"{kind}_{file_id}", "name": kind}
     r = await c.post(f"/v1/files/{file_id}/references", json=body, headers={"Authorization": f"Bearer {token}"})

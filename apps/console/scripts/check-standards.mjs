@@ -462,16 +462,54 @@ function openings(text, tags) {
   return out;
 }
 const LABEL_TAGS = ['Button', 'LoadingButton', 'DropdownMenuItem', 'AlertDialogAction'];
-/** Rule 25: literal label text of three or more words. */
-function labelHits(text) {
-  const hits = [];
-  for (const o of openings(text, LABEL_TAGS)) {
-    const literal = o.inner.replace(/\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g, ' ').replace(/<[^>]*>/g, ' ').replace(/[·…]/g, ' ').trim();
-    if (literal.split(/\s+/).filter(Boolean).length >= 3) hits.push({ index: o.index });
+/**
+ * The one-line text constants a file declares. A name the file may also bind in another way (another declaration, a
+ * parameter, a prop) is left out, so its label counts as unread. Two text constants of one name keep the longer text.
+ */
+function textConstants(text) {
+  const out = new Map();
+  const texts = {};
+  for (const m of text.matchAll(/\bconst (\w+)(?:\s*:\s*string)?\s*=\s*(['"`])((?:(?!\2)[^\n\\])*)\2(?: as const)?\s*(?=[;,\n]|$)/g)) {
+    if (m[2] === '`' && m[3].includes('${')) continue;
+    texts[m[1]] = (texts[m[1]] ?? 0) + 1;
+    if (m[3].length >= (out.get(m[1])?.length ?? 0)) out.set(m[1], m[3]);
   }
-  for (const m of text.matchAll(/\b(?:addLabel|actionLabel)="([^"]+)"/g)) if (m[1].trim().split(/\s+/).length >= 3) hits.push({ index: m.index });
-  return hits;
+  for (const name of out.keys()) {
+    const declared = [...text.matchAll(new RegExp(`\\b(?:const|let|var|function)\\s+${name}\\b`, 'g'))].length;
+    const bound = new RegExp(`[([{,:]\\s*${name}\\s*(?:[,:)\\]?]|=(?!=))|[,:]\\s*${name}\\s*\\}|(?:\\(|const|let|var|import)\\s*\\{\\s*${name}\\s*\\}|\\bas\\s+${name}\\b|\\bimport\\s+${name}\\b|\\b${name}\\s*=>`);
+    if (declared > texts[name] || bound.test(text)) out.delete(name);
+  }
+  return out;
 }
+const BRACED = /\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g;
+/** A `{...}` whose every outcome is an icon or nothing, once its tags are gone: it adds no words. */
+const WORDLESS = /\{\s*(?:\/\*[\s\S]*?\*\/|[^{}?]*\?[\s()]*(?:null[\s()]*)?:[\s()]*(?:null[\s()]*)?|[^{}]*&&[\s()]*)\s*\}/g;
+/**
+ * Every button label: a button's own text, a locked button's `label`, and a picker's `addLabel` or `actionLabel`. A constant
+ * of the same file is read as its text. `unread` says part of the label is an expression, which this check cannot word.
+ */
+function labelsOf(text) {
+  const constants = textConstants(text);
+  const labels = openings(text, LABEL_TAGS).map((o) => {
+    const inner = o.inner.replace(/(?<!=)\{\s*(\w+)\s*\}/g, (all, name) => constants.get(name) ?? all);
+    const literal = inner.replace(BRACED, ' ').replace(/<[^>]*>/g, ' ');
+    const drawn = inner.replace(new RegExp(`=${BRACED.source}`, 'g'), '').replace(/<[^>]*>/g, ' ').replace(WORDLESS, ' ');
+    return { index: o.index, literal, unread: drawn.includes('{') };
+  });
+  const given = (from, attrs, names) => {
+    for (const m of attrs.matchAll(new RegExp(`(?<![\\w.])(?:${names})=(?:"([^"]*)"|\\{\\s*(?:'([^']*)'\\s*\\}|(\\w+)\\s*\\})?)`, 'g'))) {
+      const literal = m[1] ?? m[2] ?? constants.get(m[3]);
+      labels.push({ index: from + m.index, literal: literal ?? '', unread: literal === undefined });
+    }
+  };
+  given(0, text, 'addLabel|actionLabel');
+  for (const o of openings(text, ['LockedReason'])) given(o.index, o.attrs, 'label');
+  return labels.map((l) => ({ ...l, words: l.literal.replace(/[·…]/g, ' ').split(/\s+/).filter(Boolean).length }));
+}
+/** Rule 25: label text of three or more words. */
+const labelHits = (text) => labelsOf(text).filter((l) => l.words >= 3);
+/** Labels rule 25 cannot clear: the words it reads are two or fewer, and an expression may add more. */
+const unreadLabels = (text) => labelsOf(text).filter((l) => l.unread && l.words < 3);
 const SIZE_TAGS = ['Button', 'Input', 'SelectTrigger', 'Switch', 'Checkbox', 'ToggleGroupItem'];
 /** Rule 26: a size class on a control, or a link button with its padding removed. */
 function sizeHits(text) {
@@ -521,6 +559,14 @@ if (process.argv.includes('--self-test')) {
     ['label: three words', labelHits('<Button onClick={() => go()}>Generate with the builder</Button>'), 1],
     ['label: two words with an icon and a count', labelHits('<Button><Plus /> Add skill {n}</Button>'), 0],
     ['label: addLabel of three words', labelHits('<Picker addLabel="Choose a workflow" />'), 1],
+    ['label: a constant of the same file', labelHits("const EDIT = 'Edit owner and class';\n<Button aria-label={`${EDIT} of ${name}`}><Pencil className=\"size-4\" /> {EDIT}</Button>"), 1],
+    ['label: a locked button', labelHits('<LockedReason area="agents" action="edit" label="Edit owner and class" />'), 1],
+    ['label: a locked button named by a constant', labelHits("const EDIT = 'Edit owner and class';\n<LockedReason area=\"agents\" action=\"edit\" label={EDIT} />"), 1],
+    ['label: a long aria-label on a short button', labelHits('<Button aria-label={`Edit owner and class of ${name}`}><Pencil /> Edit</Button>'), 0],
+    ['label: an expression is unread', unreadLabels("<Button>{paused ? 'Resume' : 'Pause'}</Button><LockedReason label={verb} />"), 2],
+    ['label: a string that goes on is unread', unreadLabels("<LockedReason label={'Edit' + ' owner and class'} />"), 1],
+    ['label: a constant whose name is also a prop, an expression or a state is unread', unreadLabels("const label = 'Add';\nfunction Row({ label }: Props) { return <Button>{label}</Button>; }\nconst verb = 'Add';\nconst verb = open ? 'Show more tools' : 'Fewer';\n<Button>{verb}</Button>\nconst step = 'Next';\nconst [step, setStep] = useState(first);\n<Button>{step}</Button>"), 3],
+    ['label: an icon chosen by a condition is not', unreadLabels('<Button disabled={busy}>{busy ? <Loader2 /> : <Plus />} {done && <Check />} Add</Button>'), 0],
     ['size: h-7 on a button', sizeHits('<Button size="sm" className="h-7">Go</Button>'), 1],
     ['size: link with p-0', sizeHits('<Button variant="link" className="p-0">Go</Button>'), 1],
     ['size: the size prop alone', sizeHits('<Button size="sm" className="w-full">Go</Button>'), 0],
@@ -602,9 +648,11 @@ if (reuseWrite) {
 const rulesPath = join(root, 'scripts/rules-baseline.json');
 const rulesBaseline = readJson(rulesPath);
 const rulesNow = { labels: {}, sizes: {}, sections: {} };
+const unread = [];
 for (const f of files) {
   if (!/^src\/(app|components)\/.*\.tsx$/.test(f.rel) || /^src\/components\/(ui|shared)\//.test(f.rel) || /\.test\./.test(f.rel)) continue;
   for (const h of headerHits(f.rel, f.text)) report(f, h.index, 'rule 24: a record page gives its header actions through RecordActions (save state, Save, Test, primary, menu)');
+  for (const l of unreadLabels(f.text)) unread.push(`${f.rel}:${lineOf(f.text, l.index)}`);
   for (const h of saveWordHits(f.text)) report(f, h.index, 'rule 28: save wording comes from SaveState (Saved, Unsaved, Saving…, Not saved)');
   for (const [key, hitsOf] of [['labels', labelHits], ['sizes', sizeHits], ['sections', sectionHits]]) {
     const hits = hitsOf(f.text);
@@ -626,6 +674,8 @@ if (process.argv.includes('--write-baseline')) {
   console.log(`check-standards: baseline written, ${Object.keys(counts).length} files, ${Object.values(counts).reduce((a, b) => a + b, 0)} uses`);
 }
 for (const f of Object.keys(baseline)) if (!files.some((x) => x.rel === f)) notes.push(`${f}: listed in palette-baseline.json but gone; run with --write-baseline`);
+if (unread.length)
+  notes.push(`rule 25: ${unread.length} button labels hold an expression, so their length is not checked${process.argv.includes('--unread-labels') ? `:\n    ${unread.join('\n    ')}` : ' (--unread-labels lists them)'}`);
 if (notes.length) console.log(notes.map((n) => `  note: ${n}`).join('\n'));
 
 if (violations.length) {

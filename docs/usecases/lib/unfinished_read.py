@@ -4,12 +4,16 @@ so the sdk script shows only what a developer writes."""
 
 from __future__ import annotations
 
+import sys
 import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
 import httpx
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+from own_upload import own_upload_url  # noqa: E402
 
 DOCS = Path(__file__).resolve().parents[3] / "services" / "documents-service"
 RULES = DOCS / "tests" / "fixtures" / "fake-model"
@@ -38,7 +42,7 @@ def upload(files: httpx.Client, body: bytes = b"", name: str = NOTICE.name) -> s
     body = body or NOTICE.read_bytes()
     meta = {"name": name, "size": len(body), "mime": "application/pdf", "purpose": "case_attachment"}
     ticket = files.post("/v1/files/uploads", json={**meta, "digest": hashlib.sha256(body).hexdigest()}).json()["data"]
-    files.put(ticket["uploadUrl"], headers=ticket.get("headers") or {}, content=body).raise_for_status()
+    files.put(own_upload_url(ticket["uploadUrl"]), headers=ticket.get("headers") or {}, content=body).raise_for_status()
     return str(files.post(f"/v1/files/uploads/{ticket['fileId']}/complete").json()["data"]["file"]["id"])
 
 

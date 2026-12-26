@@ -9,8 +9,6 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { AgentGovernance, GovernancePerson } from '@/lib/types/domain';
 
-const EDIT = 'Edit owner and class';
-
 /**
  * A person as this viewer may read them: their name (or email), else what they are in the team, which is all the
  * service says to someone who may not read the team's people. A role id is never shown.
@@ -66,11 +64,11 @@ export function AgentGovernanceLine({ governance, agentName, canEdit, onEdit }: 
       <Fact name="Sponsor">{governance ? person(governance.sponsor) : loading}</Fact>
       <Fact name="Data class">{governance ? <DataClassValue dataClass={governance.dataClass} /> : loading}</Fact>
       {canEdit ? (
-        <Button variant="ghost" onClick={onEdit} disabled={!governance} aria-label={`${EDIT} of ${agentName}`}>
-          <Pencil className="size-4" /> {EDIT}
+        <Button variant="ghost" onClick={onEdit} disabled={!governance} aria-label={`Edit owner and class of ${agentName}`}>
+          <Pencil className="size-4" /> Edit
         </Button>
       ) : (
-        <LockedReason area="agents" action="edit" label={EDIT} />
+        <LockedReason area="agents" action="edit" label="Edit" />
       )}
     </div>
   );

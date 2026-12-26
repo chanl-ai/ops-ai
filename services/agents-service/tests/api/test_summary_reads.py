@@ -17,8 +17,8 @@ from sqlalchemy.pool import Pool
 from ops_agents.api.agent_registry import SEED_TEAM
 from ops_agents.api.deps import Runtime
 from ops_agents.api.runs import graph_store
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_service_kit.ids import now_iso
 
 from .test_graphs import thread
@@ -37,7 +37,7 @@ def headers(caller: Caller) -> dict[str, str]:
     if caller is None:
         return {}
     name, scopes, team = caller
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service=name,
         audience="agents",

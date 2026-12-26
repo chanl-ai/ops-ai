@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -99,3 +100,60 @@ def test_a_pid_that_is_not_this_stacks_worker_is_down(
     else:
         pid = spawn(procs, elsewhere, WORKER)
     assert not alive(tree, pid, written_ago=0), f"alive() took {other} for the worker"
+
+
+def running(procs: list[subprocess.Popen[bytes]], run: Path, svc: str, env: dict[str, str]) -> None:
+    """A process recorded as the running `svc`, started with `env`. Python, since macOS hides the environment of the
+    system's own binaries."""
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], env={**os.environ, **env})
+    procs.append(p)
+    time.sleep(0.3)
+    (run / f"{svc}.pid").write_text(f"{p.pid}\n")
+
+
+def stopped_by_up(run: Path, env: dict[str, str]) -> list[str]:
+    """What `stop-stale`, the first thing `make up` does, stops when every service runs this checkout's code."""
+    stubs = (
+        "stop_moved() { :; }\nstack_cmd_pids() { :; }\nstale_why() { :; }\nours_listener() { return 1; }\n"
+        'alive() { [[ -f "$RUN_DIR/$1.pid" ]]; }\nstop() { echo "stopped $1"; }\n'
+    )
+    found = [
+        function(f)
+        for f in ("pidfile", "pid_env", "migrations_of", "setting_of", "settings_why", "stop_stale")
+        if re.search(rf"^{f}\(\)", STACK, flags=re.M)
+    ]
+    script = f"set -euo pipefail\nRUN_DIR={run}\nCHECKED=(agents files console)\n" + stubs + "".join(found)
+    done = subprocess.run(
+        ["bash", "-c", script + "stop_stale\n"],
+        env={**os.environ, **env},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    return [line.split()[1] for line in done.stdout.splitlines() if line.startswith("stopped ")]
+
+
+DB = "postgresql+asyncpg://ops:ops@localhost:5477/"
+
+
+def test_up_on_another_database_restarts_the_services_that_hold_one(
+    tmp_path: Path, procs: list[subprocess.Popen[bytes]]
+) -> None:
+    """`make up` with another database left every service on the old one, seeded nothing into the new one, ended 0."""
+    for svc in ("agents", "files", "console"):  # the console holds no database
+        running(procs, tmp_path, svc, {"OPS_DATABASE_URL": f"{DB}ops_runtime", "OPS_FILES_PUBLIC_URL": ""})
+    same = {"OPS_DATABASE_URL": f"{DB}ops_runtime", "OPS_FILES_PUBLIC_URL": ""}
+    assert stopped_by_up(tmp_path, same) == []
+    assert stopped_by_up(tmp_path, {**same, "OPS_DATABASE_URL": f"{DB}ops_qa"}) == ["agents", "files"]
+
+
+def test_up_with_another_public_files_address_restarts_files_alone(
+    tmp_path: Path, procs: list[subprocess.Popen[bytes]]
+) -> None:
+    """Blanking OPS_FILES_PUBLIC_URL left the running files-service handing out the old address."""
+    then = {"OPS_DATABASE_URL": f"{DB}ops_runtime", "OPS_FILES_PUBLIC_URL": "https://box.example/api/files"}
+    for svc in ("agents", "files"):
+        running(procs, tmp_path, svc, then)
+    assert stopped_by_up(tmp_path, then) == []
+    assert stopped_by_up(tmp_path, {**then, "OPS_FILES_PUBLIC_URL": ""}) == ["files"]

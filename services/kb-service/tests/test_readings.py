@@ -19,9 +19,9 @@ from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
 from ops_identity.fastapi import DEV_TEAM
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_kb.agents import StaticAgents
 from ops_kb.files import KnowledgeFiles
 from ops_kb.readings import DocumentsReadings
@@ -44,7 +44,7 @@ requires_tesseract = pytest.mark.skipif(shutil.which("tesseract") is None, reaso
 
 
 def documents(tenant: str, team: str = DEV_TEAM, scopes: tuple[str, ...] = ("events:emit",)) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(), service="documents", audience="kb", tenant_id=tenant, ttl_s=TEST_TOKEN_TTL_S,
         scopes=list(scopes), team_id=team,
     )  # fmt: skip

@@ -10,11 +10,22 @@ from typing import Any
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from ops_agents.store.outbox import outbox_relay
+from ops_store.audit import AUDIT_EVENT
+from ops_store.testing import send_all
 from tests.api.test_agent_registry import _app
 from tests.api.test_agent_spec import _apply, _new_agent, _ok
 from tests.api.test_registry_tenant_pins import person, started, tenants
 from tests.api.test_schedule_audit import Platform
 from tests.saves import save_agent
+
+
+async def hand_off(database_url: str) -> list[dict[str, Any]]:
+    """Sends every unsent event of the outbox to a recording platform-service; returns the audit entries posted."""
+    platform = Platform()
+    engine = create_async_engine(database_url)
+    await send_all(outbox_relay(engine, {"platform": platform}))
+    await engine.dispose()
+    return [body["payload"] for _, body, _, _ in platform.posted if body["name"] == AUDIT_EVENT]
 
 
 async def test_turning_on_all_team_knowledge_bases_writes_one_audit_entry(database_url: str) -> None:
@@ -26,11 +37,7 @@ async def test_turning_on_all_team_knowledge_bases_writes_one_audit_entry(databa
         _ok(await _apply(client, who, view, on))
         view = _ok(await client.get(f"/v1/agents/{view['agentId']}/spec", headers=who))
         _ok(await _apply(client, who, view, {**view["spec"], "role": "Answers wealth questions"}))
-        platform = Platform()
-        engine = create_async_engine(database_url)
-        await outbox_relay(engine, {"platform": platform}).once()
-        await engine.dispose()
-    written = [body["payload"] for _, body, _, _ in platform.posted if body["name"] == "audit.recorded"]
+        written = await hand_off(database_url)
     # The outbox is shared with every test on this database, so only this agent's entries are counted.
     ours = [p["detail"]["allTeamKnowledgeBases"] for p in written if p["targetId"] == view["agentId"]]
     assert ours == [True], written

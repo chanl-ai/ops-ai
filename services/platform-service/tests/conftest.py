@@ -27,8 +27,8 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 from ops_email import MemorySender
-from ops_identity import ServiceAuth, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import ServiceAuth
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_platform.api.app import create_internal_app, create_public_app
 from ops_platform.keys import dev_signer
 from ops_platform.signin_options import SignInOptions
@@ -54,6 +54,7 @@ from ops_service_kit.testdb import isolate_from_stack, refusal, unanswered_endpo
 from ops_signin.dns import TxtResolver
 from ops_signin.fake_idp import FakeDns, self_signed
 from ops_signin.fake_idp import create_app as create_idp
+from ops_store import hang_watch
 from ops_store.dialect import dialect_of
 from ops_store.testing import DATABASES, NO_SQL_SERVER, postgresql_only, sql_server_schema
 
@@ -67,9 +68,7 @@ SERVICES = ServiceAuth(
     tenant_scoped=False,
     scopes={"agents": ["audit:create"]},
 )
-SERVICE_TOKEN = mint_service_token(
-    CALLER, service="agents", audience="platform", tenant_id=None, ttl_s=TEST_TOKEN_TTL_S
-)
+SERVICE_TOKEN = service_token(CALLER, service="agents", audience="platform", tenant_id=None, ttl_s=TEST_TOKEN_TTL_S)
 SERVICE = {"Authorization": f"Bearer {SERVICE_TOKEN}"}
 
 
@@ -128,6 +127,7 @@ BOTH_DATABASES = frozenset(
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line("markers", "postgresql_only(why): runs on PostgreSQL only, for the reason given")
     use_worker_database()
+    hang_watch.register(config)
     isolate_from_stack()
     # The app asks agents-service what a team still runs; a test that needs an answer passes its own `usage`, and the
     # rest get an address nothing answers on.

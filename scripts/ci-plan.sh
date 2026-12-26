@@ -6,15 +6,17 @@
 # dropped because a green result exists, each with the URL of the run that stored it).
 # A push to rc/* or hotfix/* (GITHUB_REF) is always a full plan with release=true: the impact plan once skipped
 # jobs on such a push and let a failure reach develop untested. ci.yml then also runs `checks` and release-proof.
-# A push to develop is always a full plan (release=false), whatever its paths and whether or not the merge queue's run
-# tested the commit: the queue and a pull request plan by path, so a change that only another suite catches (a service
-# change that breaks a script test) is first checked here, before staging deploys it. Only a pull request or queue group
-# that changes nothing against its base (CI_TRIVIAL) plans nothing.
-# heavy=false on a pull request (unless CI_FULL=true): the slow jobs (repo, release-proof) then wait for the merge queue and develop pushes, which run them before anything reaches develop.
-# usecases=false and mssql=false on a pull request and a queue group (unless CI_FULL=true): the use-case shards and the SQL Server copies (store-mssql) run on a push to develop, in the nightly (use cases) and by hand.
+# A push to develop is a full plan (release=false) or none, whatever its paths: the queue and a pull request plan by
+# path, so a change that only another suite catches (a service change that breaks a script test) is first checked here,
+# before staging deploys it. scripts/ci_clock.py says which (CI_NOT_DUE=true plans nothing): the full one goes by the
+# clock, not by every merge. Besides that, only a pull request or queue group that changes nothing against its base
+# (CI_TRIVIAL) plans nothing.
+# heavy=false on a pull request (unless CI_FULL=true): the slow jobs (a full plan's repo, release-proof) then wait for the merge queue, which runs them before anything reaches develop, and full runs of develop.
+# mssql=false and, unless the change frees or edits use cases, usecases=false on a pull request and a queue group (unless CI_FULL=true): the use-case shards and the SQL Server copies (store-mssql) run on a full run of develop, in the nightly (use cases) and by hand.
 # The repo job's checks part is `make checks`, so a full plan with heavy=false runs it as ci.yml's `checks` job instead: that job's `if` reads full and heavy, and exactly one of the two runs the list on any plan, except a push to rc/* or hotfix/* (release=true), where the `checks` job's release term and the repo job's checks part both run it.
 # repo_jobs is the repo job's matrix: one entry per suite of the full plan outside the services, plus the check list,
-# the script tests and the SDK/changelog checks, so they run side by side.
+# the script tests and the SDK/changelog checks, so they run side by side. A narrow plan holds one of them, sdk, and only
+# for a change of sdk/ or of a file outside it that its generator or tests read.
 # A full plan runs what `make verify` runs, spread over jobs: every service of its suite list (make/python.mk,
 # VERIFY_POOL) in the service matrix, and the rest of python-verify, sdk-verify and changelog-verify in one job.
 set -euo pipefail
@@ -24,12 +26,15 @@ cd "$(git rev-parse --show-toplevel)"
 # for a pull request or a queue group, so a pull request that changes nothing is green in about a minute.
 trivial=false
 case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_TRIVIAL:-}" = true ] && trivial=true ;; esac
+[ "${GITHUB_EVENT_NAME:-}/${GITHUB_REF:-}/${CI_NOT_DUE:-}" != push/refs/heads/develop/true ] || trivial=true
 if [ "$trivial" = true ] && [ "${CI_FULL:-}" != true ]; then
-  for k in full heavy release console docs scripts code checklist mssql store usecases; do echo "$k=false"; done
+  for k in full heavy release console docs scripts code checklist mssql store usecases usecases_own; do echo "$k=false"; done
   for k in repo_jobs services packages service_jobs mssql_jobs; do echo "$k=[]"; done
   echo "cache_keys={}"
   echo "reused={}"
   echo "repo_pool="
+  echo "usecase_shards=[1]"
+  echo "usecase_of=1"
   exit 0
 fi
 # A pull request's checkout is GitHub's test merge of the head into the base tip, whose first parent is that tip. The
@@ -74,16 +79,16 @@ else
     fi
   done
 fi
-# The long suites run as test shards (scripts/test_shard.py) beside one job for their lint, types and gates. A shard
-# stays under about 12 minutes of tests; fewer, longer shards pay the checkout, setup and database container once each
-# (measured 2026-11: 45 to 60 seconds of every job against 300 for a shard's tests).
-declare -A SHARDS=([agents-service]=4 [kb-service]=2 [platform-service]=3 [tools-service]=4)
+# The long suites run as test shards (scripts/test_shard.py) beside one job for their lint, types and gates. How many
+# follows the seconds table (PART_SECONDS and MAX_PARTS there), so nobody edits a count.
+SHARDED=(agents-service kb-service platform-service tools-service)
 # These share one job (one checkout, setup and database), run one after the other with a result line each, about 7
 # minutes together (measured 2026-12: models 5, files 1.5, runner under 1). documents-service takes 6 to 9 alone.
 SHORT=(files-service models-service runner-service)
 jobs_json=(); short=()
 for svc in ${services[@]+"${services[@]}"}; do
-  n=${SHARDS[$svc]:-0}
+  n=0
+  if [[ " ${SHARDED[*]} " == *" $svc "* ]]; then n=$(python3 scripts/test_shard.py --parts "services/$svc/tests"); fi
   if [ "$n" -eq 0 ]; then
     if [[ " ${SHORT[*]} " == *" $svc "* ]]; then short+=("$svc"); else jobs_json+=("{\"service\":\"$svc\",\"part\":\"verify\"}"); fi
     continue
@@ -98,7 +103,14 @@ if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] && [ "${CI_FULL:-}" != true ]; th
 echo "heavy=$heavy"
 repo_json=()
 if [ "$full" = true ]; then
-  for p in ${rest[@]+"${rest[@]}"} checks scripts sdk; do repo_json+=("{\"part\":\"$p\"}"); done
+  for p in ${rest[@]+"${rest[@]}"} "checks 1/2" "checks 2/2" "scripts 1/2" "scripts 2/2" sdk; do
+    repo_json+=("{\"part\":\"$p\"}")
+  done
+elif [ "$(flag '^(sdk/|services/[^/]+/openapi\.json$|docs/sdk/upgrading\.md$|services/platform-service/seed/(dev-roles|people)\.json$)')" = true ]; then
+  # The SDKs' own tests, on a pull request and in the queue: they run in no other job, and an SDK change that broke them
+  # was first seen on a full run of develop. The documents are what the SDKs are generated from; the page and the two
+  # seed files are read by the Python tests.
+  repo_json+=('{"part":"sdk"}')
 fi
 if [ "${#repo_json[@]}" -eq 0 ]; then echo "repo_jobs=[]"; else echo "repo_jobs=[$(IFS=,; echo "${repo_json[*]}")]"; fi
 echo "release=$release"
@@ -118,24 +130,54 @@ fi
 # The script tests read ci.yml (test_ci_plan.py), so a workflow change runs them too; they also hold the parity and
 # guard tests of docs/usecases/lib (test_usecase_deployed_guard.py), and they copy files out of deploy/fly and
 # deploy/images (test_stg_prototype.py takes staging/apps.py and the chain list), so a change there runs them too: one
-# of deploy/fly/staging/apps.py alone merged with the script tests skipped and broke develop.
-echo "scripts=$(flag '^(scripts/|\.github/workflows/|docs/usecases/lib/|deploy/(fly|images)/)')"
+# of deploy/fly/staging/apps.py alone merged with the script tests skipped and broke develop. They also drive the hooks,
+# the actions, the make files and the SQL Server runners (deploy/database/mssql_), and read the install files (install.sh,
+# deploy/install, deploy/compose) and the config files named here from the repository itself.
+read='quarantine\.json|review-levels\.txt|docs-public-paths\.txt|ci-cache-settings\.json'
+scripts=$(flag "^(scripts/|\.github/|\.githooks/|make/|Makefile\$|docs/usecases/lib/|deploy/(fly|images|install|compose)/|deploy/database/mssql_|install\.sh\$|config/($read)\$)")
+echo "scripts=$scripts"
 # code=false for a change of documents only (markdown or docs/): the code jobs skip, while the checks job (checklist
 # below), the leak scan and the docs job still run. A use-case script or the harness under docs/usecases is code: the checks job lints
 # it and runs make checks' usecase-outputs rule, which the docs job does not.
+code=false
 if [ "$full" = true ] || grep -vqE '(\.md$|^docs/)' <<<"$changed" \
-  || grep -qE '^docs/usecases/.*\.(py|mjs|js|ts|sh)$' <<<"$changed"; then echo "code=true"; else echo "code=false"; fi
+  || grep -qE '^docs/usecases/.*\.(py|mjs|js|ts|sh)$' <<<"$changed"; then code=true; fi
+echo "code=$code"
 # checklist=true runs the `checks` job (make checks, the list the queue runs) on any change, documents only included:
 # entries read Markdown and docs/ (known-traps reads CLAUDE.md, md-images reads every page), so a documents-only pull
 # request that skipped them met their first failure in the merge queue.
 if grep -qE '.' <<<"$changed" || [ "$full" = true ]; then echo "checklist=true"; else echo "checklist=false"; fi
-# The four use-case shards and the SQL Server copies are the heaviest jobs, so a pull request and a queue group plan
-# neither, whatever changed (CI_FULL=true, a pull request titled [ci full] or labelled ci:full, asks for both by hand).
-# A push to develop (a full plan) and the nightly's own use-case run still run them, so a red there first shows on the
-# develop push, which holds the staging deploy. golden-ddl (the store key below) and the service tests stay on the queue.
+# The use-case shards and the SQL Server copies are the heaviest jobs, so a pull request and a queue group plan
+# neither, with one exception (CI_FULL=true, a pull request titled [ci full] or labelled ci:full, asks for both by hand).
+# The exception: a change that frees a use case from config/quarantine.json or edits its script, its page or a helper
+# its script reads runs exactly those (usecases_own=true, `ci_usecases.py pick --own`), since nothing else runs them before the merge.
+# A full run of develop and the nightly's own use-case run still run the rest, so a red there first shows on that run,
+# which holds the staging deploy. golden-ddl (the store key below) and the service tests stay on the queue.
 light=false
 case "${GITHUB_EVENT_NAME:-}" in pull_request | merge_group) [ "${CI_FULL:-}" = true ] || light=true ;; esac
-if [ "$light" = true ]; then echo "usecases=false"; else echo "usecases=true"; fi
+# A pull request's own cases take one runner for every 12 (three at a time, under a minute each to boot), four at most,
+# so they hold few of the jobs the merge queue waits for; every other run keeps four.
+usecases=$code
+own=false
+of=4
+if [ "$light" = true ]; then
+  picked=""
+  # Only a path `pick --own` can read a case from.
+  if grep -qE '^(config/quarantine\.json$|docs/usecases/|packages/usecase-bdd/features/)' <<<"$changed"; then
+    if [ -f "$base" ]; then from=(--paths "$base"); else from=(--base "$base"); fi
+    picked=$(python3 scripts/ci_usecases.py pick --own "${from[@]}")
+  fi
+  if [ -n "$picked" ]; then
+    own=true
+    of=$((($(wc -l <<<"$picked") + 11) / 12))
+    if [ "$of" -gt 4 ]; then of=4; fi
+  fi
+  usecases=$own
+fi
+echo "usecases=$usecases"
+echo "usecases_own=$own"
+echo "usecase_shards=[$(seq -s, 1 "$of" | sed 's/,$//')]"
+echo "usecase_of=$of"
 # The SQL Server job runs the store, kit and identity suites and, per service, route tests that reach the database too
 # (platform-service's policies and reply pins among them), so where it runs, any service, package or database script
 # change runs it; documents, the console, the SDK and scripts alone do not.

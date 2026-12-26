@@ -99,7 +99,10 @@ jobs:
         id: shard
         env:
           SHARD: ${{ matrix.shard }}/8
-        run: echo "ids=$(python3 scripts/ci_usecases.py all --shard "$SHARD" | tr '\n' ' ' | xargs)" >> "$GITHUB_OUTPUT"
+        shell: bash  # pipefail, and the list is assigned first: inside echo a failed one would read as an empty shard
+        run: |
+          ids=$(python3 scripts/ci_usecases.py all --shard "$SHARD" | tr '\n' ' ' | xargs)
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/usecase-stack
         with:
           ids: ${{ steps.shard.outputs.ids }}

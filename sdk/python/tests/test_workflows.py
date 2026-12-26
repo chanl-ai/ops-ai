@@ -1,4 +1,5 @@
-"""Workflow facade: validate/apply/run use the generated operations, and a failed check names its path."""
+"""Workflow facade: validate/apply/run use the generated operations, and a failed check names its path. A command that
+fails on an error with no text prints a blank line."""
 
 from __future__ import annotations
 
@@ -6,6 +7,7 @@ import json
 from typing import Any
 
 import httpx
+import pytest
 from ops_ai import OpsAI, WorkflowCheck
 from ops_ai.cli import main
 from ops_ai.errors import BadRequest
@@ -124,29 +126,33 @@ def test_cli_validate_prints_the_failing_path(monkeypatch: Any, capsys: Any) -> 
     assert "Connect this out port" in out
 
 
-def test_cli_run_prints_the_schema_path(monkeypatch: Any, capsys: Any) -> None:
+@pytest.mark.parametrize(
+    ("raised", "said"),
+    [
+        (
+            BadRequest(422, "invalid_input", "customerEmail is required.", details={"path": "customerEmail"}),
+            "invalid_input: customerEmail: customerEmail is required.",
+        ),
+        # An error with no text of its own is named by its class.
+        (httpx.ReadTimeout(""), "ReadTimeout"),
+        (RuntimeError(), "RuntimeError"),
+    ],
+    ids=["schema path", "timeout with no text", "error with no text"],
+)
+def test_cli_run_prints_the_schema_path_or_the_name_of_an_error_with_no_text(
+    monkeypatch: Any, capsys: Any, raised: Exception, said: str
+) -> None:
     class Fake:
         workflows = type(
             "W",
             (),
-            {
-                "run": staticmethod(
-                    lambda *_a, **_k: (_ for _ in ()).throw(
-                        BadRequest(
-                            422,
-                            "invalid_input",
-                            "customerEmail is required.",
-                            details={"path": "customerEmail"},
-                        )
-                    )
-                )
-            },
+            {"run": staticmethod(lambda *_a, **_k: (_ for _ in ()).throw(raised))},
         )()
 
     monkeypatch.setattr("ops_ai._cli.workflows.client", lambda ns: Fake())
-    # An invalid input is kind `input`, which exits 2 (ops_ai.errors.EXIT_CODES).
+    # An invalid input is kind `input`, which exits 2 (ops_ai.errors.EXIT_CODES); so does an error that has no kind.
     assert main(["workflows", "run", "normalize_support_request", "--input", "{}", "--test"]) == 2
-    assert "customerEmail" in capsys.readouterr().err
+    assert capsys.readouterr().err == f"{said}\n"
 
 
 def test_cli_convert_writes_json_from_yaml(tmp_path: Any) -> None:

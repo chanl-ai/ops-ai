@@ -158,3 +158,10 @@ def test_a_review_counts_down_to_its_own_deadline_or_the_workspaces() -> None:
     )
     # Paused before deadlines were recorded: no countdown rather than a made-up one.
     assert engine_reviews.review_deadline({}, 8.0, now)["minutes"] is None
+
+
+def test_hours_just_under_a_million_are_written_in_digits() -> None:
+    """Failure mode: hours that round up to a million at six digits read as `1e+06h` in the task's policy."""
+    now = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
+
+    assert engine_reviews.review_deadline({"slaHours": 999_999.6}, 8.0, now)["sla"] == "999999h"

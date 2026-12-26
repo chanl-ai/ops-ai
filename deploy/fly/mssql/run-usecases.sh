@@ -51,7 +51,8 @@ fi
 # No macOS extended attributes: GNU tar on the runner warns about each one.
 COPYFILE_DISABLE=1 tar --no-xattrs -czf "$OUT/run.tgz" -C "$ROOT" "${BUNDLES[@]}" \
   docs/usecases/lib/usecase_harness.py docs/usecases/agents-service/scripts/test-uc-565-api.py \
-  docs/usecases/agents-service/scripts/test-uc-566-api.py
+  docs/usecases/agents-service/scripts/test-uc-566-api.py \
+  docs/usecases/lib/deployed_guard.py scripts/own_upload.py
 
 # The test image from a clean checkout of REF, so nobody's uncommitted files go into it.
 IMAGE="registry.fly.io/$APP:runner-$SHA"

@@ -412,6 +412,7 @@ class TemplateSuggestIn(TypedDict, closed=True):
 class TemplateSuggestion(TypedDict, closed=True):
     checks: list[dict[str, JsonValue]]
     template: dict[str, JsonValue]
+    valuesHidden: NotRequired[bool | None]
 
 
 class TemplateView(TypedDict, closed=True):
@@ -811,6 +812,7 @@ class Extraction(TypedDict, closed=True):
     templateId: NotRequired[str | None]
     templateMiss: NotRequired[TemplateMiss | None]
     text: NotRequired[str | None]
+    valuesHidden: NotRequired[bool | None]
     warnings: NotRequired[list[str] | None]
 
 
