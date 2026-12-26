@@ -5,6 +5,7 @@ import { Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { RebuildNotice } from '@/app/data/sources/_parts/rebuild-notice';
+import { ModelSelect, modelHint } from '@/components/agents/model-select';
 import { RULE_FIELDS, RULE_PLACEHOLDER } from '@/components/knowledge/knowledge-meta';
 import { PageSaveActions } from '@/components/shared/page-save-actions';
 import { MetadataMappingEditor } from '@/components/sources/metadata-mapping-editor';
@@ -26,13 +27,14 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useAiEstimate, useDecideAiSteps, useSourceKinds, useUpdateSource } from '@/hooks/knowledge-queries';
+import { useModelAliases } from '@/hooks/queries';
 import { useLeaveGuard } from '@/hooks/use-leave-guard';
 import { count, dateTime, plural, relativeTime } from '@/lib/format';
 import { TABLE_ROWS } from '@/lib/knowledge-words';
 import type { CleaningSettings, OcrMode, Rule, Sensitivity, SourceDetail, SourcePatch, SyncRun } from '@/lib/types/knowledge';
 import type { IngestSettings, IngestStrategy } from '@/lib/types/knowledge-ingest';
 
-type Draft = Required<Pick<SourcePatch, 'name' | 'collection' | 'sensitivity' | 'tags' | 'parsing' | 'cleaning' | 'ingest' | 'rules' | 'metadataMapping' | 'schedule'>> & { values: Record<string, unknown> };
+type Draft = Required<Pick<SourcePatch, 'name' | 'collection' | 'sensitivity' | 'tags' | 'parsing' | 'cleaning' | 'ingest' | 'rules' | 'metadataMapping' | 'schedule' | 'aiCeiling'>> & { values: Record<string, unknown> };
 
 const valuesOf = (src: SourceDetail): Record<string, unknown> => ('values' in src.config ? (src.config.values ?? {}) : {});
 const pick = (src: SourceDetail): Draft => ({
@@ -46,6 +48,7 @@ const pick = (src: SourceDetail): Draft => ({
   rules: src.rules,
   metadataMapping: src.metadataMapping,
   schedule: src.schedule,
+  aiCeiling: src.aiCeiling,
   values: valuesOf(src),
 });
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -53,6 +56,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const RULE_INPUTS = ['start', 'follow_links', 'depth', 'max_pages', 'include', 'exclude', 'rate'];
 const MIN_SIZE = 100;
 const MAX_SIZE = 2000;
+const MIN_SPEND = 0.1;
+const MAX_SPEND = 500;
 
 const OCR: Record<OcrMode, string> = { off: 'Off', auto: 'Auto', always: 'Always' };
 const AI_STEPS: { value: IngestStrategy; label: string }[] = [
@@ -114,7 +119,9 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
   const ruleInputs = Object.fromEntries(Object.entries(kind?.inputs ?? {}).filter(([n]) => RULE_INPUTS.includes(n)));
   const web = source.kind === 'web';
   const savedAi = AI_STEPS.some((s) => saved.ingest.strategies.includes(s.value));
+  const draftAi = AI_STEPS.some((s) => d.ingest.strategies.includes(s.value));
   const estimate = useAiEstimate(source.id, savedAi);
+  const models = useModelAliases(draftAi);
   const approval = source.ingest.approval;
 
   const changed = (Object.keys(edits) as (keyof Draft)[]).filter((k) => !same(d[k], saved[k]));
@@ -122,7 +129,8 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
   const nameError = d.name.trim().length < 2 || d.name.trim().length > 80 ? 'Name it in 2 to 80 characters.' : undefined;
   const sizeErrors: Record<string, string | undefined> = splitError(d.ingest);
   const valuesErrors = Object.keys(ruleInputs).length ? valueErrors(ruleInputs, d.values) : {};
-  const invalid = !!nameError || Object.values(sizeErrors).some(Boolean) || Object.keys(valuesErrors).length > 0;
+  const spendError = d.aiCeiling >= MIN_SPEND && d.aiCeiling <= MAX_SPEND ? undefined : `The limit is ${MIN_SPEND} to ${MAX_SPEND}.`;
+  const invalid = !!nameError || !!spendError || Object.values(sizeErrors).some(Boolean) || Object.keys(valuesErrors).length > 0;
 
   useLeaveGuard(dirty);
 
@@ -312,6 +320,17 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
             </SwitchRow>
             <SwitchRow id="set-faq-pairs" label="FAQ drafts" hint="A model drafts question-and-answer pairs. Each waits in Changes for a person to approve, and cites its chunk." checked={has('faq_pairs')} onChange={(v) => toggle('faq_pairs', v)} />
             <SwitchRow id="set-card" label="Document cards" hint="A model writes one card per document: what it is, its author and date, a summary and the claims it makes, each tied to its chunk. It costs one model call per document, and one more each time a document changes. Turning it on or off changes no chunk." checked={has('card')} onChange={(v) => toggle('card', v)} />
+
+            {draftAi && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField id="set-ai-model" label="Model" hint={modelHint(models.data ?? [], d.ingest.model, 'Writes the questions, FAQ drafts and cards.')}>
+                  <ModelSelect id="set-ai-model" className="bg-background" value={d.ingest.model} onValueChange={(model) => setIngest({ model })} aliases={models.data ?? []} />
+                </FormField>
+                <FormField id="set-ai-limit" label="Spending limit per run" hint="In the price table’s currency. A sync or rebuild that reaches it goes on without AI steps." error={spendError}>
+                  <NumberBox id="set-ai-limit" className="w-32 bg-background tabular-nums" inputMode="decimal" value={d.aiCeiling} held={heldShare} aria-invalid={!!spendError} onChange={(aiCeiling) => set('aiCeiling', aiCeiling)} />
+                </FormField>
+              </div>
+            )}
 
             {savedAi && (
               <div className="rounded-md border bg-background p-3" data-testid="ai-estimate">

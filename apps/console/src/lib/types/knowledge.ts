@@ -96,6 +96,8 @@ type SourceNarrow = {
   waitingHosts: { host: string; runKey?: string | null }[];
   rules: Rule[];
   metadataMapping: MetadataMapping[];
+  /** What one sync or rebuild may spend on AI steps, in the price table's currency; the rest of the run goes on without them. */
+  aiCeiling: number;
   titleFrom: 'source' | 'heading' | 'filename';
   permissions: Permissions;
   schedule: Schedule;
@@ -533,7 +535,7 @@ export type SourceInput = Pick<Source, 'type' | 'name'> &
   };
 
 /** What a save may change. `values` are a website or app source's own settings, checked against what its plugin declares. */
-export type SourcePatch = Partial<Pick<Source, 'name' | 'collection' | 'owner' | 'sensitivity' | 'tags' | 'parsing' | 'cleaning' | 'ingest' | 'rules' | 'metadataMapping' | 'schedule'>> & {
+export type SourcePatch = Partial<Pick<Source, 'name' | 'collection' | 'owner' | 'sensitivity' | 'tags' | 'parsing' | 'cleaning' | 'ingest' | 'rules' | 'metadataMapping' | 'schedule' | 'aiCeiling'>> & {
   values?: Record<string, unknown>;
 };
 

@@ -305,8 +305,9 @@ model call for each document, and one more each time the document's text changes
 chunk.
 
 One sync or rebuild stops asking the model once it has spent the source's ceiling, and the rest of the run goes on
-without the steps. The ceiling is 5 by default in the install's currency, and the source's `aiCeiling` setting changes
-it, from 0.1 to 500. The console has no control for it, so send it in a source update, `PATCH /v1/sources/{id}`. Your
+without the steps. The ceiling is 5 by default in the price table's currency. Change it, from 0.1 to 500, under
+**Spending limit per run** on the source's **Settings** tab, or as `aiCeiling` in a source update,
+`PATCH /v1/sources/{id}`. **Model**, beside it, picks which model runs the steps; a change writes them again. Your
 operator reads the cost from the models service's call log
 ([Model calls](../security/model-calls.md)), where likely questions appear under the step `kb:questions` and cards under
 `kb:card`.

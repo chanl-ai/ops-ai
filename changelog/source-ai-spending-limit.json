@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Set the AI model and spending limit of a source",
+  "description": "A source's Settings now show which model writes its questions, FAQ drafts and cards, and how much one sync may spend on them.",
+  "tag": "improved"
+}
