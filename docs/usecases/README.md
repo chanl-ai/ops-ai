@@ -481,3 +481,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-agents-8 | agents-service | An agent names its owner, sponsor and data class, and a team can require an owner to publish | api, ui | draft |
 | uc-1015 | agents-service | A builder works on an agent's page with its limits and accounts | ui | current |
 | uc-1016 | agents-service | A builder opens every step type and reads only plain words | ui | current |
+| uc-1017 | agents-service | A workflow asks a person a question and goes on with the answer | sdk, cli | current |
