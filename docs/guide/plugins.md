@@ -518,7 +518,9 @@ sync path; neither has been run against a real tenant or site.
 
 The Website plugin (`plugins/web` in the plugins repository, pinned in `deploy/plugins.json`) is the first source on
 this contract: a site's pages from its sitemaps and links, robots.txt obeyed, one request a second, a conditional
-fetch per changed page, and a preview that flags pages showing their text only with JavaScript.
+fetch per changed page, and a preview that flags pages showing their text only with JavaScript. It ships as part of the
+product: it is on for every team, has no switch and is in no list of apps. A plugin you install keeps its switch, even
+when it says `site: true`.
 
 kb-service keeps each fetched item as a `knowledge_snapshot` file before reading it, fetches only items whose marker
 moved, sends back the version tag it holds so an unchanged item costs no transfer, saves its place after every page,
@@ -604,7 +606,6 @@ limit to Stripe in test mode.
 | A console page for the install's plugins and locked settings | Install config only (`OPS_PLUGINS_DIR`, `OPS_PLUGIN_LOCKED`); the team's switch and sign-in are the App's Connect window |
 | An end-to-end use case in a plugin's own repository | A plugin repository has `opsai plugin test`; end-to-end proof is ops-ai's use cases above, or a walk through [Try a plugin on a local stack](#try-a-plugin-locally) |
 | Per-person access lists | Stored on the binding, not enforced |
-| Adding a plugin knowledge source from the console | kb-service API only; the source page syncs and shows it |
 | Plugins running out of process | Python tools run inside tools-service |
 | Inbound webhooks a plugin declares | Designed; not built yet |
 | One rate window per connection, Retry-After, and recorded fakes with standard cases | Planned |
