@@ -164,7 +164,7 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
           else ctrl.abort();
         }
       } else if (ev.type === 'status') patch(threadId, (t) => ({ ...t, phase: ev.phase }));
-      else if (ev.type === 'tool_start') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, toolCalls: [...(t.assistant.toolCalls ?? []), ev.call] } }));
+      else if (ev.type === 'tool_start') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, toolCalls: [...(t.assistant.toolCalls ?? []).filter((c) => c.id !== ev.call.id), ev.call] } }));
       else if (ev.type === 'tool_end') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, toolCalls: (t.assistant.toolCalls ?? []).map((c) => (c.id === ev.call.id ? ev.call : c)) } }));
       else if (ev.type === 'widget') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, widgets: [...(t.assistant.widgets ?? []), ev.widget] } }));
       else if (ev.type === 'part') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, parts: withPart(t.assistant.parts, ev.part) } }));

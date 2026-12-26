@@ -437,7 +437,11 @@ def _call_data(c: ToolCallRecord) -> Json:
 
 
 async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnResult:
+    def tell(ev: ToolInputAvailable | ToolOutput) -> None:
+        emit("tool_start" if isinstance(ev, ToolInputAvailable) else "tool_end", node, _call_data(ev.call))
+
     result: TurnResult | None = None
+    ports = replace(ports, told=tell)
     async for ev in run_turn(req, ports):
         match ev:
             case StatusChanged(phase=phase):
@@ -446,10 +450,8 @@ async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnR
                 emit("text", node, delta)
             case TextReplaced(text=text):
                 emit("text_replaced", node, text)
-            case ToolInputAvailable(call=c):
-                emit("tool_start", node, _call_data(c))
-            case ToolOutput(call=c):
-                emit("tool_end", node, _call_data(c))
+            case ToolInputAvailable() | ToolOutput():
+                tell(ev)
             case CitationsReady(citations=refs):
                 emit(
                     "citation",

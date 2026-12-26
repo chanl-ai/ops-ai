@@ -61,6 +61,11 @@ decision. The plan and the skill only point to runs: a plan row carries `runIds`
 the call answers, and the skill record keeps the id of its present attempt (`RunningSkill.attempt_id`), which is matched
 with `chat_step`.
 
+The reply says so too, before the wait: as soon as the run exists, the thread's event log gets the call a second time,
+still running, with its `runId`, and the plan's step with the run (`KernelPorts.told`). A reply whose service was killed
+while it waited never writes the call's end, and its card and plan still follow the run. A reader replaces a call by its
+id: `tool_start` may come twice for one call.
+
 The attempt's id is new each time the record changes and leaves the skill on a step that starts a workflow: another
 start of the skill, another customer, a step tried again or gone back to. So a run passes or fails only the attempt it
 belongs to, once. An agent the conversation is handed to in the same reply names its own attempts. The id is on the

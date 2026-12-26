@@ -369,9 +369,11 @@ class _TurnState:
         else:
             self.open_runs.add(outcome.run_id)
         if self.plan is not None and not planner.finished(self.plan) and self.plan_call in self.records:
-            self.plan = planner.pointing(self.plan, outcome.run_id)
-            self.records[self.plan_call].view = {"part": planner.part(self.plan)}
-            self.plan_drawn = False
+            pointed = planner.pointing(self.plan, outcome.run_id)
+            if pointed != self.plan:
+                self.plan = pointed
+                self.records[self.plan_call].view = {"part": planner.part(self.plan)}
+                self.plan_drawn = False
 
     def free(self) -> bool:
         """No step names a tool to call now. While one does, the model is offered that tool and nothing to plan,
@@ -1205,7 +1207,8 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
                 state.sent_searches.add(rec.tool_call_id)
             # The turn's own bases, whatever the arguments say; a code tool's nested search is held to them too.
             grant_of = SearchGrant(tuple(state.req.kb_ids), state.req.all_team_knowledge)
-            with searching(grant_of), stepping(state.attempt() if at is not None else None) as calling:
+            step = state.attempt() if at is not None else None
+            with searching(grant_of), stepping(step, lambda so_far: _tell(state, ports, rec, so_far)) as calling:
                 state.calling[tool_call_id] = calling
                 outcome = await ports.tools.execute(
                     grant.name, arguments, key=rec.key, approval_token=given or (token if approved else None)
@@ -1433,6 +1436,18 @@ def _loop_params(req: TurnRequest) -> Json:
     if knobs:
         sent["extra_body"] = cast(Json, knobs)
     return sent
+
+
+def _tell(state: _TurnState, ports: KernelPorts, rec: ToolCallRecord, so_far: ToolOutcome) -> None:
+    """The call `rec` waits on what it has started: told again with that, still running, and the plan's step with the
+    run it now points to. A call that answers at once is told by its end alone."""
+    if ports.told is None or so_far.not_ended is None:
+        return
+    state.ran(so_far)
+    ports.told(ToolInputAvailable(replace(rec, output=so_far.output)))
+    if state.plan_call in state.records and not state.plan_drawn:
+        ports.told(ToolOutput(state.records[state.plan_call]))
+        state.plan_drawn = True
 
 
 def _close_open(state: _TurnState, why: str) -> list[ToolOutput]:

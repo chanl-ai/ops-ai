@@ -12,6 +12,7 @@ from ops_contracts.chat import SignedIn
 from ops_service_kit.http import Json
 
 from .contract import ModelEndpoint
+from .events import ToolInputAvailable, ToolOutput
 from .tool_cache import ToolCaches
 from .types import Passage
 
@@ -53,15 +54,17 @@ class Calling:
     # What the call would answer now, told by the tool's owner once the work it starts exists (`started`): a call
     # the reply's time limit cuts off while it waits is then stored as started, not as never run.
     so_far: ToolOutcome | None = None
+    # Called with it once, while the call still waits.
+    on_started: Callable[[ToolOutcome], None] | None = None
 
 
 CALLING: ContextVar[Calling | None] = ContextVar("ops_calling", default=None)
 
 
 @contextmanager
-def stepping(step: str | None) -> Generator[Calling]:
+def stepping(step: str | None, on_started: Callable[[ToolOutcome], None] | None = None) -> Generator[Calling]:
     """Tool calls made inside know the skill step that makes them (None: no step does)."""
-    calling = Calling(step)
+    calling = Calling(step, on_started=on_started)
     token = CALLING.set(calling)
     try:
         yield calling
@@ -80,6 +83,8 @@ def started(so_far: ToolOutcome) -> None:
     calling = CALLING.get()
     if calling is not None:
         calling.so_far = so_far
+        if calling.on_started is not None:
+            calling.on_started(so_far)
 
 
 @dataclass(frozen=True)
@@ -152,3 +157,6 @@ class KernelPorts:
     tool_caches: ToolCaches | None = None
     # Whether a person stopped the turn under way, asked before each model call and each tool call; None never stops.
     stop: Callable[[], Awaitable[bool]] | None = None
+    # Told each call that says what it started while it still waits (`started`), as the call and the plan then stand, so
+    # a reply that is never finished has kept it; None tells nobody.
+    told: Callable[[ToolInputAvailable | ToolOutput], None] | None = None
