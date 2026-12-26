@@ -1,6 +1,7 @@
 """Readings an older reader kept, by failure mode: a file added while documents-service is out of reach indexed from
-the older reading once it answers, so a source that cleans pages loses the page's text; and a file whose new reading
-failed indexed from the older one the document view still shows."""
+the older reading once it answers, so a source that cleans pages loses the page's text; a file whose new reading
+failed indexed from the older one the document view still shows; and a document indexed before the reader changed
+keeping its old text at every later sync, because its file did not change."""
 
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ from ops_kb.store import KnowledgeStore
 from .conftest import kb_client, sync_run
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
-from .test_cleaning import source_in
+from .test_cleaning import html_file, source_in, texts
 
 OWNER = "james@harborpine.example"
 # Three paragraphs of rates in the body and one short article of news beside them.
@@ -121,3 +122,42 @@ async def test_a_new_reading_that_failed_is_not_replaced_by_the_older_one(
         passages = data(await client.post("/v1/knowledge-bases/search", json=body))["passages"]
     assert item["status"] == "failed", item
     assert not any("Quay Street" in p["text"] for p in passages), [p["text"] for p in passages]
+
+
+class ReaderThatIsReplaced(KeptByOlderReader):
+    """documents-service before and after its reader changes: it answers an ask with the older reader's reading while
+    `replaced` is unset, and reads the file with today's reader once it is set."""
+
+    replaced = False
+
+    async def reading(
+        self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None
+    ) -> dict[str, Any]:
+        if not self.replaced:
+            self.older[file_id] = read_before()
+            return {**self.older[file_id], "fileId": file_id}
+        return await super().reading(tenant, team, file_id, ocr=ocr, pictures=pictures)
+
+
+async def test_a_sync_reads_an_unchanged_file_again_once_when_the_reader_changed(
+    engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    """A page indexed from an older reader's reading lost its rates. After the reader changes, a plain sync reads the
+    same file again: the document keeps its version and holds the rates, and the sync after that leaves it alone."""
+    intake = KnowledgeFiles(tmp_path)
+    readings = ReaderThatIsReplaced(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        kb = data(await client.post("/v1/knowledge-bases", json={"name": "Savings", "owner": OWNER}), 201)
+        src = await source_in(client, [kb["id"]], "Rates pages", cleaning={"mainContent": True})
+        await html_file(client, src["id"], "rates.html", RATES)
+        await sync_run(client, src["id"])
+        before = await texts(client, src["id"])
+        assert "4.4 percent" not in before, before
+        readings.replaced = True
+        again = await sync_run(client, src["id"])
+        [item] = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
+        after = await texts(client, src["id"])
+        later = await sync_run(client, src["id"])
+    assert "4.4 percent" in after, f"the text after the sync: {after}; its counts: {again['counts']}"
+    assert (item["status"], item["version"], again["counts"]["upserted"]) == ("indexed", "v1", 1), (item, again)
+    assert (later["counts"]["unchanged"], later["counts"]["upserted"]) == (1, 0), later["counts"]
