@@ -4615,6 +4615,7 @@ export interface components {
             staleAfterDays: number;
             /** Status */
             status: string;
+            syncRules: components["schemas"]["SyncRulesInForce"];
             /** Tags */
             tags: string[];
             /** Titlefrom */

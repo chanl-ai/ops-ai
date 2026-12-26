@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Settings saved as a rebuild starts are used",
+  "description": "Settings saved, or a full sync asked for, in the moment a rebuild or sync starts now take effect instead of being lost.",
+  "tag": "fix"
+}

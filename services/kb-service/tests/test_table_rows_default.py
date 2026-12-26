@@ -53,7 +53,7 @@ from ops_store import background, isolation
 from ops_store.job_runner import JobRunner
 from ops_store.team_scope import acting_as
 
-from .conftest import kb_client, sync_run
+from .conftest import kb_client, sync_run, written
 from .pdfs import HARDSHIP
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -83,20 +83,9 @@ def rows_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(SWITCH, "true")
 
 
-async def _written(engine: AsyncEngine, tenant: str, reason: str, *updates: sa.Update) -> None:
-    """Runs updates the API cannot make, in the tenant's scope as the store's own writes run, and checks that each one
-    matched a row. SQL Server's row filter hides every row from a connection that carries no session context, so an
-    update on `engine.begin()` there matches nothing and raises nothing, so a test starts from the wrong state."""
-    with isolation.tenant_wide(reason, tenant_id=tenant):
-        async with isolation.isolated_tx(engine) as c:
-            for update in updates:
-                done = await c.execute(update)
-                assert done.rowcount > 0, f"{reason}: no row matched"
-
-
 async def _as_first_built(engine: AsyncEngine, tenant: str, source_id: str) -> None:
     """The source and its item as they were before settings were saved and items recorded what they were built with."""
-    await _written(
+    await written(
         engine,
         tenant,
         "test: a source and item from before settings were saved",
@@ -112,7 +101,7 @@ async def _as_first_built(engine: AsyncEngine, tenant: str, source_id: str) -> N
 async def _as_saved_before_table_rows(engine: AsyncEngine, tenant: str, kb_id: str) -> None:
     """The base as every one was stored before table rows: its source defaults hold the old default steps and nothing
     says a person chose them. A create that names the steps is a choice, so this cannot be made over the API."""
-    await _written(
+    await written(
         engine,
         tenant,
         "test: a base saved before table rows",
@@ -124,7 +113,7 @@ async def _as_saved_before_table_rows(engine: AsyncEngine, tenant: str, kb_id: s
 
 async def _read_under_other_ocr(engine: AsyncEngine, tenant: str, source_id: str) -> None:
     """The source's items as they were read when the environment's OCR mode was another one."""
-    await _written(
+    await written(
         engine,
         tenant,
         "test: an item read under another OCR mode",
@@ -136,7 +125,7 @@ async def _read_under_other_ocr(engine: AsyncEngine, tenant: str, source_id: str
 
 async def _without_file(engine: AsyncEngine, tenant: str, source_id: str) -> None:
     """The item as an app connection's fetch made it before fetched content was kept as a file."""
-    await _written(
+    await written(
         engine,
         tenant,
         "test: an item that kept no file",
@@ -209,20 +198,25 @@ def job_worker(service: KnowledgeService) -> JobRunner:
     return jobs.worker(service, beats=heartbeats(service.store.engine))
 
 
+async def _jobs_in(service: KnowledgeService, *states: str) -> int:
+    """How many of the tenant's jobs are in one of these states."""
+    tenant = cast(OneTenantStore, service.store).only
+    count = sa.select(sa.func.count()).select_from(kb_jobs)
+    count = count.where(kb_jobs.c.tenant_id == tenant, kb_jobs.c.status.in_(states))
+    with isolation.tenant_wide("test: count the jobs", tenant_id=tenant):
+        async with isolation.isolated_tx(service.store.engine) as c:
+            return int((await c.execute(count)).scalar_one())
+
+
 async def settled(service: KnowledgeService) -> None:
     """The rebuilds a pass queued, and any they queued in turn, run to their end."""
-    tenant = cast(OneTenantStore, service.store).only
-    left = sa.select(sa.func.count()).select_from(kb_jobs)
-    left = left.where(kb_jobs.c.tenant_id == tenant, kb_jobs.c.status.in_(("queued", "claimed")))
     async with background.supervisor():
         worker = job_worker(service)
         for _ in range(1500):
             await worker.pump()
             await worker.drain()
-            with isolation.tenant_wide("test: the jobs left", tenant_id=tenant):
-                async with isolation.isolated_tx(service.store.engine) as c:
-                    if not (await c.execute(left)).scalar_one():
-                        return
+            if not await _jobs_in(service, "queued", "claimed"):
+                return
             await asyncio.sleep(0.02)
     raise AssertionError("the queued rebuilds never ended")
 

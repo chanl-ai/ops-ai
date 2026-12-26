@@ -423,6 +423,8 @@ MAX_PAGE_SIZE = 100
 # A sync or rebuild holds its source's lease this long at a time and renews it every third of that while it runs, so
 # a run that stops (its process gone) frees the source within LEASE, and a long one never loses it.
 LEASE = timedelta(minutes=2)
+# What the log of a run that lost its source's lease ends with.
+LEASE_GONE = "Stopped: this run lost its lease on the source, so another run may be reading it. Sync again to finish."
 
 
 @dataclass(frozen=True)
@@ -437,14 +439,15 @@ class Who:
     credentials: dict[str, str] = field(default_factory=dict[str, str])
 
     def require_builder(
-        self, team_id: str | None, action: str, step: str = "edit", protection: str | None = None
+        self, team_id: str | None, what: str, step: str = "edit", protection: str | None = None
     ) -> None:
         """`can(knowledge, step)` in the team that owns the record, or the team the request acts in for a create or
-        a record no team owns: 403 `role_required` naming the area and action otherwise. Knowledge is shared by its
+        a record no team owns: 403 `role_required` naming the action and `what` otherwise. `what` is the thing alone:
+        the check says the step before it ("Your role cannot delete Holiday hours"). Knowledge is shared by its
         team, so the grid gives every builder and admin of the team `knowledge.edit` on all of it."""
         if self.caller is None:
             return
-        can(self.caller, "knowledge", step, team=team_id or self.team_id, what=f"to {action}", protection=protection)
+        can(self.caller, "knowledge", step, team=team_id or self.team_id, what=what, protection=protection)
 
     def reads(self, team_id: str | None) -> bool:
         """Whether a person may read the team's knowledge (knowledge.view, what search asks). A service and the seed
@@ -513,6 +516,24 @@ def rules_in_force(who: Who, feeding: list[tuple[BaseRow, Sync]]) -> dict[Shared
             "setInAnotherBase": bool(setting) and not named,
         }
     return found
+
+
+class RulesShown(TypedDict):
+    deletedAtSource: str
+    staleAfterDays: int
+    notifyOnFailure: bool
+    syncRules: dict[SharedRule, RuleInForceView]
+
+
+def rules_shown(who: Who, feeding: list[tuple[BaseRow, Sync]]) -> RulesShown:
+    """What a source says its syncs apply, from the bases it feeds, in its list row and on its own page alike."""
+    force = strictest([rule for _, rule in feeding])
+    return {
+        "deletedAtSource": force["removedAtSource"],
+        "staleAfterDays": int(force["staleAfterDays"]),
+        "notifyOnFailure": force["notifyOnFailure"],
+        "syncRules": rules_in_force(who, feeding),
+    }
 
 
 def _slug(name: str) -> str:
@@ -794,34 +815,51 @@ def passing(e: BaseException) -> bool:
 
 class Lease:
     """A source's sync lease held by one run: renewed every third of LEASE until released, so it outlives no stopped
-    process and expires under no running one; released only by its own holder."""
+    process and expires under no running one; released only by its own holder. A renewal the store cannot answer is
+    tried again at the next third, two more times before the lease runs out at `until` (time.monotonic)."""
 
-    def __init__(self, store: KnowledgeStore, tenant: str, source_id: str, owner: str) -> None:
-        self.store, self.tenant, self.source_id, self.owner = store, tenant, source_id, owner
+    def __init__(self, store: KnowledgeStore, tenant: str, source_id: str, owner: str, *, until: float) -> None:
+        self.store, self.tenant, self.source_id, self.owner, self.until = store, tenant, source_id, owner, until
         self.lost = False
         self._task = asyncio.create_task(self._keep())
 
+    async def _renew(self) -> bool:
+        asked = time.monotonic()
+        held = await self.store.renew(self.tenant, self.source_id, owner=self.owner, seconds=LEASE.total_seconds())
+        if held:
+            self.until = asked + LEASE.total_seconds()
+        else:
+            self.lost = True
+            logger.warning("kb_lease_lost", source=self.source_id)
+        return held
+
     async def _keep(self) -> None:
-        while True:
+        while not self.lost:
             await asyncio.sleep(LEASE.total_seconds() / 3)
             try:
-                held = await self.store.renew(
-                    self.tenant, self.source_id, owner=self.owner, seconds=LEASE.total_seconds()
-                )
+                await self._renew()
             except LeaseLost:
-                held = False
-            if not held:
                 self.lost = True
-                logger.warning("kb_lease_lost", source=self.source_id)
-                return
+            except Exception as e:
+                logger.warning("kb_lease_renew_failed", source=self.source_id, error=type(e).__name__)
 
     async def holds(self) -> bool:
-        """Whether this run still holds the lease, asked of the store, not only of the last renewal."""
-        if not self.lost and not await self.store.renew(
-            self.tenant, self.source_id, owner=self.owner, seconds=LEASE.total_seconds()
-        ):
-            self.lost = True
-        return not self.lost
+        """Whether this run still holds the lease, asked of the store, not only of the last renewal. When the store
+        cannot answer, the last renewal counts until it runs out; after that another run may hold the source."""
+        if self.lost:
+            return False
+        try:
+            return await self._renew()
+        except LeaseLost:
+            raise
+        except Exception as e:
+            logger.warning("kb_lease_renew_failed", source=self.source_id, error=type(e).__name__)
+            self.lost = time.monotonic() >= self.until
+            return not self.lost
+
+    async def gone(self) -> bool:
+        """Asked between two items: whether the run must stop. The store is asked only once the lease has run out."""
+        return self.lost or (time.monotonic() >= self.until and not await self.holds())
 
     async def _stop(self) -> None:
         self._task.cancel()
@@ -1233,7 +1271,7 @@ class KnowledgeService:
         }
 
     async def create_base(self, who: Who, i: BaseInput) -> BaseView:
-        who.require_builder(who.team_id, "create a knowledge base", "create")
+        who.require_builder(who.team_id, "a knowledge base", "create")
         if who.team_id is None:
             raise ValidationFailed("A knowledge base is made in one team; this call names none.", code="team_required")
         name = str(i.get("name") or "").strip()
@@ -1303,9 +1341,7 @@ class KnowledgeService:
         Knowledge is shared by the team; `owner` names who answers for the content, not
         who may change it. Viewers and reviewers get 403; the decision is `can()`'s. A system record is
         changed by the provisioning service only."""
-        who.require_builder(
-            team_id, f"{'delete' if step == 'delete' else 'change'} {what}", step, protection=protection
-        )
+        who.require_builder(team_id, what, step, protection=protection)
 
     def _rights(self, who: Who, team_id: str | None, what: str, protection: str | None) -> Rights:
         """`canEdit`, `canDelete` and `canPublish` for a detail response, from the check the write routes run,
@@ -1446,13 +1482,16 @@ class KnowledgeService:
             if b is None or not who.reads(b.team_id):
                 raise NotFound("No knowledge base with that id.")
         found = await self.store.source_page(who.tenant_id, q, not_in_kb=not_in_kb)
+        rules = {b.id: settings_of(b)["sync"] for feeds in found.feeds.values() for b in feeds}
         found.page["data"] = [
             {
-                **self._source(s, [b.id for b in found.feeds.get(s.id, [])]),
-                "usedBy": [b.model_dump() for b in found.feeds.get(s.id, [])],
+                **self._source(s, [b.id for b in feeds]),
+                **rules_shown(who, [(b, rules[b.id]) for b in feeds]),
+                "usedBy": [{"id": b.id, "name": b.name} for b in feeds],
                 "running": s.id in found.running,
             }
             for s in found.sources
+            for feeds in [found.feeds.get(s.id, [])]
         ]
         return found.page
 
@@ -1490,15 +1529,10 @@ class KnowledgeService:
         recent = [_run(r) for r in (await self.store.runs(who.tenant_id, source_id=source_id))[:5]]
         items = await self.store.items(who.tenant_id, source_ids=[source_id])
         feeding = await self._feeding_rules(who.tenant_id, source_id)
-        rules = strictest([rule for _, rule in feeding])
         copies = await self._copies(who, items, source_id=source_id)
         return {
             **self._source(s, by_source.get(source_id, [])),
-            # What its syncs apply, from the bases it feeds (the strictest wins).
-            "deletedAtSource": rules["removedAtSource"],
-            "staleAfterDays": rules["staleAfterDays"],
-            "notifyOnFailure": rules["notifyOnFailure"],
-            "syncRules": rules_in_force(who, feeding),
+            **rules_shown(who, feeding),
             "readers": [
                 {
                     "id": b.id,
@@ -1528,7 +1562,7 @@ class KnowledgeService:
         }
 
     async def create_source(self, who: Who, i: SourceInput) -> CreatedSourceView:
-        who.require_builder(who.team_id, "create a source", "create")
+        who.require_builder(who.team_id, "a source", "create")
         kind = str(i.get("type") or "")
         if kind not in SOURCE_TYPES_IN_PHASE:
             raise ValidationFailed(
@@ -1682,7 +1716,7 @@ class KnowledgeService:
     async def preview_source(self, who: Who, i: PreviewIn) -> SourcePreview:
         """A plugin source's preview before it is made: its settings checked as a create checks them, then the
         plugin's preview tool asked what they would take in."""
-        who.require_builder(who.team_id, "preview a source", "create")
+        who.require_builder(who.team_id, "a source, so it cannot preview one", "create")
         cfg = await source_config(self.tools, who, i.config)
         tool = cfg.get("previewTool")
         if not tool or self.tools is None:
@@ -1705,7 +1739,7 @@ class KnowledgeService:
     async def source_scopes(self, who: Who, i: ScopesIn) -> ScopesPage:
         """A plugin source's pickers: its scopes tool asked, as the team's connection, for what matches `query` (or
         what `parent` holds). Refused for a kind of source that has no pickers."""
-        who.require_builder(who.team_id, "pick what a source takes in", "create")
+        who.require_builder(who.team_id, "a source, so it cannot pick what one takes in", "create")
         found = await declared_source(self.tools, who, i.plugin, i.source)
         if self.tools is None:
             raise ValidationFailed(f"{found.title} has nothing to pick.", code="scopes_unavailable")
@@ -1940,15 +1974,20 @@ class KnowledgeService:
             self._claim_now()
         return queued
 
-    async def began(self, tenant: str) -> None:
-        """Marks the job's run running, once its source's lease is held."""
-        if held := HELD.get():
-            job = held[1]
-            await self.store.update_run(
-                tenant,
-                job.key,
-                {"status": "running", "started_at": datetime.now(UTC), "attempt": job.attempts, "next_try_at": None},
-            )
+    async def began(self, tenant: str) -> JobRun | None:
+        """Marks the job's run running, once its source's lease is held, and returns it as it then stands; None
+        outside a job. Until here a save or a sync asked for joins the waiting run (`queue_run`) and queues nothing
+        itself, so what the run works from, its source and what was asked of it, is read after this and not before."""
+        held = HELD.get()
+        if held is None:
+            return None
+        job = held[1]
+        await self.store.update_run(
+            tenant,
+            job.key,
+            {"status": "running", "started_at": datetime.now(UTC), "attempt": job.attempts, "next_try_at": None},
+        )
+        return await self.store.job_run(tenant, job.key)
 
     def or_retry(self, status: str, errors: list[RunError], log: list[str]) -> None:
         """A job's listing that failed in a way that may pass is tried again before anything is settled."""
@@ -2018,9 +2057,10 @@ class KnowledgeService:
         """The source's lease, renewed in the background until released; None when another run holds it."""
         held = HELD.get()
         takes, owner = (None, new_id("lease")) if held is None else job_lease(held[1])
+        until = time.monotonic() + LEASE.total_seconds()
         if not await self.store.claim(tenant, source_id, owner=owner, seconds=LEASE.total_seconds(), takes=takes):
             return None
-        return Lease(self.store, tenant, source_id, owner)
+        return Lease(self.store, tenant, source_id, owner, until=until)
 
     async def _held_sync(
         self,
@@ -2041,7 +2081,8 @@ class KnowledgeService:
         try:
             # Read again under the lease: a sync takes and lets go of the source's Files references, so it works from
             # the files the source holds now, not from a row read before another write or sync changed them.
-            await self.began(who.tenant_id)
+            if run := await self.began(who.tenant_id):
+                trigger, full, retry = run.trigger, run.trigger == "full", run.trigger == "retry"
             s = await self._source_row(who, source_id)
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling):
                 return await self._sync(who, s, lease, full=full, retry=retry, trigger=trigger, only=only)
@@ -2142,19 +2183,20 @@ class KnowledgeService:
             # Read again under the lease: the sync saves the source's config whole, from this row, so a row read before
             # the schedule saved its table rows marks under the same lease would write them away. Clearing the waiting
             # hosts saves the config whole too, so it runs on this row and under the lease, never before it.
+            if run := await self.began(who.tenant_id):
+                trigger, full = run.trigger, run.trigger == "full"
             s = await self.hosts_approved(who, await self._source_row(who, str(s.id)))
-            await self.began(who.tenant_id)
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling):
                 async with self.kept_tries(who.tenant_id):
-                    done = await sync_tool_source(self, self.tools, who, s, full=full, trigger=trigger)
-                run = _run(run_row(done))
+                    done = await sync_tool_source(self, self.tools, who, s, lease, full=full, trigger=trigger)
+                ended = _run(run_row(done))
         finally:
             await lease.release()
         s = await self.settle_repeats(who, str(s.id))
         if any(self.read_by_older_reader(i) for i in await self.store.items(who.tenant_id, source_ids=[str(s.id)])):
             # A page that did not change is not fetched, so it is read again from its snapshot, in the background.
             await self.start_rebuild(who, s)
-        return run
+        return ended
 
     async def settle_repeats(self, who: Who, source_id: str, *, rebuild: bool = True) -> SourceRow:
         """Counts the lines repeated across a website source's pages, after a sync or a save that turns the setting
@@ -2262,7 +2304,8 @@ class KnowledgeService:
         if lease is None:
             raise Conflict(f"{s.name} is syncing or rebuilding now; wait for that run to end.", code="sync_running")
         try:
-            await self.began(who.tenant_id)
+            run = await self.began(who.tenant_id) or run
+            s = await self._source_row(who, str(s.id))
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling, fresh=True):
                 await self._rebuild_items(who, s, run, lease)
         finally:
@@ -2298,6 +2341,10 @@ class KnowledgeService:
         try:
             for item in stale:
                 at = item
+                if await lease.gone():
+                    status = "cancelled"
+                    log.append(LEASE_GONE)
+                    break
                 current = (await self.store.runs(tenant, run_id=run_id))[0]
                 if current.cancelled_by:
                     status = "cancelled"
@@ -2368,6 +2415,10 @@ class KnowledgeService:
         if HELD.get() is None:
             return None
         return next((r.cancelled_by for r in await self.store.runs(tenant, run_id=run_id)), None)
+
+    async def stops(self, lease: Lease, run_id: str) -> bool:
+        """Whether a sync stops before its next item: it lost the source's lease, or a person asked."""
+        return await lease.gone() or bool(await self.cancelled_by(lease.tenant, run_id))
 
     async def cancel_run(self, who: Who, run_id: str) -> RunView:
         """Ends a queued run, or asks a running one to stop between two items; 409 when it is neither."""
@@ -2448,7 +2499,7 @@ class KnowledgeService:
         # The names whose newest version is indexed, so their earlier files are let go after the loop.
         settled: set[str] = set()
         for name, found in latest.items():
-            if lease.lost or await self.cancelled_by(who.tenant_id, run_id):
+            if await self.stops(lease, run_id):
                 break
             counts["listed"] += 1
             existing = items.get(name)
@@ -2533,11 +2584,12 @@ class KnowledgeService:
             else:
                 counts["upserted"] += 1
         if not await lease.holds():
-            return await self._stopped_run(
+            stopped = await self.stopped_run(
                 who, s, run_id=run_id, started=started,
                 trigger=trigger or ("full" if full else "retry" if retry else "manual"),
                 counts=counts, errors=errors, log=log, tries=tries,
             )  # fmt: skip
+            return _run(run_row(stopped))
         # An item a rule now excludes leaves search with its pieces; the file stays in the source.
         counts["deleted"] += await self.store.remove_items(who.tenant_id, excluded)
         tries.dropped(i for i in items.values() if i.id in set(excluded))
@@ -2550,11 +2602,12 @@ class KnowledgeService:
         dropped = await self.store.drop_files(who.tenant_id, source_id, replaced, owner=lease.owner, newest=read)
         if dropped is None:
             lease.lost = True
-            return await self._stopped_run(
+            stopped = await self.stopped_run(
                 who, s, run_id=run_id, started=started,
                 trigger=trigger or ("full" if full else "retry" if retry else "manual"),
                 counts=counts, errors=errors, log=log, tries=tries,
             )  # fmt: skip
+            return _run(run_row(stopped))
         await self._let_go_unused(who, s, [*dropped, *(i.rendition_id for i in items.values() if i.file_id in dropped)])
         # Before the run ends, so a fault here is tried again with it.
         await self.save_addresses(who, source_id)
@@ -2586,7 +2639,7 @@ class KnowledgeService:
         }
         return _run(run_row(await self.store.add_run(run)))
 
-    async def _stopped_run(
+    async def stopped_run(
         self,
         who: Who,
         s: SourceRow,
@@ -2598,10 +2651,10 @@ class KnowledgeService:
         errors: list[RunError],
         log: list[str],
         tries: Tries,
-    ) -> RunView:
-        """The record of a sync that lost its source's lease: it removed and let go of nothing, and leaves the
-        source's state to the run that holds the lease now."""
-        log.append("Stopped: another run took this source's lease, so this one removed and let go of nothing.")
+    ) -> RunWrite:
+        """The record of a sync that lost its source's lease: from then on it removes and lets go of nothing, and
+        leaves the source's state to the run that holds the lease now."""
+        log.append(LEASE_GONE)
         run: RunWrite = {
             "tenant_id": who.tenant_id,
             "id": run_id,
@@ -2616,7 +2669,7 @@ class KnowledgeService:
             "started_by": who.email,
             "documents": tries.documents(),
         }
-        return _run(run_row(await self.store.add_run(run)))
+        return await self.store.add_run(run)
 
     async def _chunks(
         self, who: Who, s: SourceRow, doc: ParsedDocument, *, item_id: str, version: int, title: str
@@ -2751,7 +2804,14 @@ class KnowledgeService:
                 if decision == "edit":
                     raise Conflict("A synced version is approved or rejected, not edited.", code="draft_decided")
                 if decision == "approve":
-                    if await self._apply_held(who, d, values):
+                    try:
+                        if await self._apply_held(who, d, values):
+                            continue
+                    except Conflict:
+                        # Another decision was first, unless a newer change or a delete closed it meanwhile.
+                        if not await self._closed(who, change_id):
+                            raise
+                    if await self._closed(who, change_id):
                         continue
                     values["status"] = "superseded"
                 else:
@@ -2772,6 +2832,10 @@ class KnowledgeService:
         await self.embed_now(who.tenant_id)
         decided = {c["id"]: c for c in await self._changes_out(who, await self.store.changes(who.tenant_id, ids=ids))}
         return [decided[i] for i in ids]
+
+    async def _closed(self, who: Who, change_id: str) -> bool:
+        """Whether the change was closed with nobody deciding it: a newer one replaced it, or its document is gone."""
+        return any(c.status == "superseded" for c in await self.store.changes(who.tenant_id, ids=[change_id]))
 
     async def _decide(self, who: Who, change_id: str, values: ChangeChanges) -> None:
         """Records a decision or an edit; refused when another one reached the change first."""
@@ -3499,7 +3563,6 @@ class KnowledgeService:
         (`decided`) in the same transaction; False when the document moved on since (its version is no longer the one
         the change started from), and nothing is written."""
         held = HELD_VERSION.validate_python(_from_json_safe(detail_of(change)["held"]))
-        [s] = await self.store.sources(who.tenant_id, [change.source_id])
         while True:
             now = next(iter(await self.store.items(who.tenant_id, item_id=change.item_id)), None)
             if now is None or now.version != change.from_version:
@@ -3517,7 +3580,7 @@ class KnowledgeService:
                     await self._decide(who, change.id, {**decided, "status": "approved"})
                     await self.store.index_version(
                         who.tenant_id, held["item"], held["version"], held["chunks"], new=False, change=None,
-                        only_if=now.status,
+                        only_if=now.status, only_file=now.file_id,
                     )  # fmt: skip
                     if newer is not None:
                         await self.store.update_item(who.tenant_id, now.id, newer)
@@ -3525,6 +3588,9 @@ class KnowledgeService:
             except ItemSettled:
                 # A sync took a newer file, or settled one, since the item was read: nothing was written, so look again.
                 continue
+        s = next(iter(await self.store.sources(who.tenant_id, [change.source_id])), None)
+        if s is None:
+            return True  # deleted since, with the version just approved
         try:
             await self._let_go_unused(who, s, [now.answering_file_id])
             await self._keep_rendition(who, s, now, now.id, await self._rendition_of(who, s, held["item"]["file_id"]))

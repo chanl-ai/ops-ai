@@ -590,11 +590,6 @@ class PluginSource(Out):
     kb_ids: list[str]
 
 
-class SourceRow(Source):
-    used_by: list[NamedRef]
-    running: bool
-
-
 class KbSourceView(KbSourceLink):
     source: Source
     # A sync or rebuild holds the source now.
@@ -647,6 +642,12 @@ class SyncRulesInForce(Out):
     removed_at_source: RuleInForce
     stale_after_days: RuleInForce
     notify_on_failure: RuleInForce
+
+
+class SourceRow(Source):
+    used_by: list[NamedRef]
+    running: bool
+    sync_rules: SyncRulesInForce
 
 
 class SourceDetail(Source):

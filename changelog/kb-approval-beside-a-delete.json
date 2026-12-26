@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Approving a change as its document is deleted",
+  "description": "An approval that meets the delete of its document, or a newer change, now answers that the change was replaced, not an error.",
+  "tag": "fix"
+}

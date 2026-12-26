@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 import pytest
 import sqlalchemy as sa
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .test_bases_and_sources import data
@@ -112,11 +113,48 @@ async def test_a_source_names_the_base_whose_sync_rule_is_in_force(
     assert [b["name"] for b in got["notifyOnFailure"]["bases"]] == ["Branch help", "Policies"], got
 
 
+async def test_the_source_list_says_the_rule_in_force_at_no_query_per_source(
+    client: httpx.AsyncClient, engine: AsyncEngine
+) -> None:
+    """The list answered fixed values for what a sync does with removed documents, when they are stale and whether a
+    failure is told, whatever the source's bases say."""
+    strict = await base(client, name="Policies")
+    rules = {"changes": "review", "removedAtSource": "keep", "staleAfterDays": 30, "notifyOnFailure": False}
+    data(await client.patch(f"/v1/knowledge-bases/{strict['id']}", json={"sync": rules}))
+
+    async def add(n: int) -> dict[str, Any]:
+        made = {"type": "push", "name": f"Fees {n}", "kbIds": [strict["id"]]}
+        return data(await client.post("/v1/sources", json=made), 201)
+
+    asked: list[str] = []
+
+    def seen(_c: Any, _cursor: Any, sql: str, *_: Any) -> None:
+        asked.append(sql)
+
+    async def listed() -> tuple[list[dict[str, Any]], int]:
+        asked.clear()
+        rows = data(await client.get("/v1/sources", params={"pageSize": 50}))["data"]
+        return rows, len(asked)
+
+    await add(0)
+    event.listen(engine.sync_engine, "before_cursor_execute", seen)
+    one, for_one = await listed()
+    for n in range(1, 20):
+        await add(n)
+    rows, for_twenty = await listed()
+    assert (len(one), len(rows)) == (1, 20) and for_twenty == for_one > 0, (for_one, for_twenty)
+    shown = [(r["deletedAtSource"], r["staleAfterDays"], r["notifyOnFailure"]) for r in rows]
+    assert set(shown) == {("keep", 30, False)}, shown
+    detail = data(await client.get(f"/v1/sources/{rows[0]['id']}"))
+    assert rows[0]["syncRules"] == detail["syncRules"], rows[0]
+    assert rows[0]["syncRules"]["staleAfterDays"]["bases"] == [{"id": strict["id"], "name": "Policies"}], rows[0]
+
+
 async def test_a_sources_rules_say_nothing_of_a_base_the_person_may_not_read(
     client: httpx.AsyncClient, engine: AsyncEngine, tenant: str
 ) -> None:
     """The person's own team's base sets the rules in force. A base of another team linked to the source has stricter
-    ones: neither its name nor its id is told, in the source or in the bases a rule names. A person of the same team
+    ones: neither its name nor its id is told, by the source or by the list of sources. A person of the same team
     who may not read knowledge is refused the source itself (test_content_reads)."""
     src = data(await client.post("/v1/sources", json={"type": "push", "name": "Fees"}), 201)["id"]
     mine = await base(client, name="Policies", sourceIds=[src])
@@ -130,6 +168,8 @@ async def test_a_sources_rules_say_nothing_of_a_base_the_person_may_not_read(
     async with engine.begin() as c:
         await c.execute(sa.text(link), {"t": tenant, "k": theirs, "s": src})
     async with _signed_in(engine, tenant, "ravi@harborpine.example", "team_ops", {"team_ops": "builder"}) as ravi:
-        seen = data(await ravi.get(f"/v1/sources/{src}"))
-    assert seen["syncRules"]["changes"]["bases"] == [{"id": mine["id"], "name": "Policies"}], seen["syncRules"]
-    assert "Fraud rules" not in str(seen) and theirs not in str(seen), seen
+        opened = data(await ravi.get(f"/v1/sources/{src}"))
+        [row] = data(await ravi.get("/v1/sources"))["data"]
+    for seen in (opened, row):
+        assert seen["syncRules"]["changes"]["bases"] == [{"id": mine["id"], "name": "Policies"}], seen["syncRules"]
+        assert "Fraud rules" not in str(seen) and theirs not in str(seen), seen

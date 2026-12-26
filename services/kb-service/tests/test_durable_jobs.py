@@ -1,8 +1,8 @@
 """Syncs and rebuilds run as leased jobs, by failure mode: work lost with its server, or shut out by the dead run's own
-source lease; a clean stop that fails the run; a sync asked for mid-run lost; two servers queueing one source twice; a
-worker that lost its lease still writing; a passing outage failing the run, or each try counting as a failed run; a
-refusal retried; a crash leaving no reason; a lost job leaving its run open; a job outside its team; the minute pass
-syncing inline; and a removed source leaving its jobs.
+source lease; a clean stop that fails the run; a sync asked for mid-run lost; two servers queueing one source twice;
+a worker that lost its lease still writing; a passing outage failing the run, or each try counting as a failed run; a
+refusal retried; what is asked as a run starts lost with it; a crash leaving no reason; a lost job leaving its run
+open; a job outside its team; the minute pass syncing inline; and a removed source leaving its jobs.
 
 A server is the kb app with its lifespan running, which is what starts its job worker; a client without the lifespan
 queues work and runs none."""
@@ -10,6 +10,8 @@ queues work and runs none."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import time
 from collections.abc import AsyncGenerator, Callable, Coroutine
 from contextlib import asynccontextmanager
@@ -20,10 +22,13 @@ from typing import Any
 import httpx
 import pytest
 import sqlalchemy as sa
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.util import await_only
 
 from ops_identity import Auth
 from ops_kb import jobs as kb_job_module
+from ops_kb import service
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
@@ -288,6 +293,99 @@ async def test_sync_now_asked_twice_during_a_run_queues_one_run_that_picks_up_th
         assert one["status"] == "success", one
         assert one["attempt"] == 1, f"waiting for the run before it used tries: {one}"
         assert one["startedAt"] >= (await ended(c, first))["finishedAt"], one
+
+
+def asked_as_a_job_starts(monkeypatch: Any, ask: Callable[[], Coroutine[Any, Any, dict[str, Any]]]) -> list[str]:
+    """Sends `ask` once, when a job has read its run and its source and takes the lease: the run still waits then.
+    Returned is a list that then holds the id of the run the ask was given."""
+    take, given, asked = KnowledgeService.take_lease, list[str](), False
+
+    async def first(self: KnowledgeService, tenant: str, source_id: str) -> Any:
+        nonlocal asked
+        if service.HELD.get() is not None and not asked:
+            asked = True
+            # In a context of its own, as a request has: not the job's team or its hold on the run.
+            given.append((await asyncio.create_task(ask(), context=contextvars.Context()))["id"])
+        return await take(self, tenant, source_id)
+
+    monkeypatch.setattr(KnowledgeService, "take_lease", first)
+    return given
+
+
+@pytest.mark.parametrize("change", [{"ingest": {"size": 300}}, {"parsing": {"ocr": "off"}}], ids=["split", "reading"])
+async def test_settings_saved_as_a_rebuild_starts_are_the_ones_it_builds_with(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any, change: dict[str, Any]
+) -> None:
+    """The save joined the waiting rebuild, which had read its source and what was asked of it already: the documents
+    stayed under the old settings, with no run left to change them."""
+    files = _files(tmp_path)
+    async with server(engine, tenant, files, Gate(files)) as c:
+        src = await two_files(c)
+
+        async def save() -> dict[str, Any]:
+            return data(await c.patch(f"/v1/sources/{src}", json=change))["rebuild"]
+
+        given = asked_as_a_job_starts(monkeypatch, save)
+        with isolation.tenant_wide("test: a rebuild of what was split otherwise", tenant_id=tenant):
+            store = KnowledgeStore(engine)
+            [s] = await store.sources(tenant, [src])
+            who = service.Who(tenant, "knowledge schedule", str(s.team_id))
+            queued = _store_client(engine, tenant, files).queue_run
+            first = await queued(who, s, "rebuild", trigger="settings", options={"reread": False})
+        # The first run ends only once the save has its answer.
+        assert (await ended(c, first))["status"] == "success"
+        assert (await ended(c, given[0]))["status"] == "success"
+        assert data(await c.get(f"/v1/sources/{src}"))["reindexNeeded"] is False
+
+
+@pytest.mark.parametrize("kind", ["files", "app"])
+async def test_a_full_sync_asked_for_as_a_sync_starts_is_a_full_one(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any, kind: str
+) -> None:
+    """It joined the waiting sync, which had read before that it was an ordinary one."""
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+    files = _files(tmp_path)
+    async with server(engine, tenant, files, Gate(files), MovingWiki()) as c:  # type: ignore[arg-type]
+        src = await two_files(c) if kind == "files" else data(await space(c), 201)["id"]
+        await ended(c, data(await c.post(f"/v1/sources/{src}/sync"), 202)["id"])
+
+        async def full() -> dict[str, Any]:
+            return data(await c.post(f"/v1/sources/{src}/sync", json={"full": True}), 202)
+
+        given = asked_as_a_job_starts(monkeypatch, full)
+        await ended(c, data(await c.post(f"/v1/sources/{src}/sync"), 202)["id"])
+        run = await ended(c, given[0])
+        assert (run["status"], run["trigger"]) == ("success", "full"), run
+        # An ordinary sync reads no unchanged file again, and lists only what changed in an app.
+        did = run["counts"]["upserted"] == 2 if kind == "files" else run["counts"]["listed"] == 4
+        assert did, run
+
+
+async def test_a_sync_asked_for_as_the_waiting_one_starts_gets_a_run_of_its_own(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """The ask was written on a run that had started between the ask's read and its write, and nothing read it again."""
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+    files, store, started = _files(tmp_path), KnowledgeStore(engine), False
+
+    def start(_c: object, _cursor: object, statement: str, *_: object) -> None:
+        nonlocal started
+        if statement.startswith("UPDATE kb_runs ") and not started:
+            started = True
+            await_only(store.update_run(tenant, first, {"status": "running", "attempt": 1}))
+
+    async with no_worker(engine, tenant, files) as c:
+        src = (await file_source(c))["id"]
+        first = data(await c.post(f"/v1/sources/{src}/sync"), 202)["id"]
+        event.listen(engine.sync_engine, "before_cursor_execute", start)
+        try:
+            second = data(await c.post(f"/v1/sources/{src}/sync", json={"full": True}), 202)["id"]
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", start)
+        assert started and second != first
+        held = {r["id"]: (r["status"], r["trigger"]) for r in await runs_of(c, src)}
+        assert held == {first: ("running", "manual"), second: ("queued", "full")}
+        assert len(await jobs(engine, tenant)) == 2
 
 
 async def test_a_sync_still_going_when_the_wait_is_up_answers_202_with_the_run_to_read(
@@ -920,3 +1018,99 @@ async def test_a_reading_that_ends_after_its_run_brings_the_documents_new_addres
         seen.append((await addresses(c, src))["wire.md"])
     fees, new = "https://bank.example/fees", "https://bank.example/new-fees"
     assert seen == [("indexed", fees), ("processing", fees), ("indexed", new)], seen
+
+
+async def _renewals_fail(monkeypatch: pytest.MonkeyPatch, *, times: int | None) -> asyncio.Event:
+    """A source lease of three seconds whose next `times` renewals (every one, for None) cannot reach the database.
+    The event is set once one that was let through is answered."""
+    renew, renewed, left = KnowledgeStore.renew, asyncio.Event(), times
+
+    async def faulty(self: KnowledgeStore, *args: Any, **kwargs: Any) -> bool:
+        nonlocal left
+        if left is None or left > 0:
+            left = None if left is None else left - 1
+            raise ConnectionError("the database did not answer")
+        held = await renew(self, *args, **kwargs)
+        renewed.set()
+        return held
+
+    monkeypatch.setattr(service, "LEASE", timedelta(seconds=3))
+    monkeypatch.setattr(KnowledgeStore, "renew", faulty)
+    return renewed
+
+
+class SlowSite(WebPlugin):
+    """A website whose page fetches wait while its documents-service is shut."""
+
+    def __init__(self, gate: Gate) -> None:
+        super().__init__()
+        self.gate = gate
+
+    async def call(self, tenant_id: str, team_id: str, tool: str, args: dict[str, Any], *, act: str) -> Answer:
+        if tool.endswith("get_page"):
+            self.gate.seen += 1
+            self.gate.held.set()
+            await self.gate.opened.wait()
+        return await super().call(tenant_id, team_id, tool, args, act=act)
+
+
+async def _asked(client: httpx.AsyncClient, work: str, slow: Gate) -> tuple[str, str]:
+    """Starts the run and answers it with its source once it is held at its first document."""
+    if work == "app sync":
+        body = {"type": "tool", "name": "Help", "config": {"plugin": "opsai.web", "source": "site",
+                "values": {"start": ["https://help.northbank.test/"]}}}  # fmt: skip
+        source_id = str(data(await client.post("/v1/sources", json=body), 201)["id"])
+    else:
+        source_id = await two_files(client)
+    slow.shut()
+    if work == "rebuild":
+        run_id = str((await queued_rebuild(client, source_id))["id"])
+    else:
+        for name in ("Desk", "Gate") if work == "sync" else ():
+            await upload(client, source_id, f"{name}.pdf", policy_pdf(name, [("Hours", f"The {name} opens at nine.")]))
+        run_id = str((await client.post(f"/v1/sources/{source_id}/sync")).json()["data"]["id"])
+    await asyncio.wait_for(slow.held.wait(), WAIT_S)
+    return source_id, run_id
+
+
+@pytest.mark.usefixtures("no_sync_wait")
+@pytest.mark.parametrize("work", ["sync", "rebuild", "app sync"])
+async def test_a_renewal_that_fails_once_is_tried_again_and_the_run_ends(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, work: str
+) -> None:
+    files = _files(tmp_path)
+    slow = Gate(files)
+    async with server(engine, tenant, files, slow, SlowSite(slow)) as a:
+        renewed = await _renewals_fail(monkeypatch, times=1)
+        src, run_id = await _asked(a, work, slow)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(renewed.wait(), 4)
+        taken = await KnowledgeStore(engine).claim(tenant, src, owner="lease_other", seconds=1)
+        slow.opened.set()
+        run = await until("the run ends or waits for another try", lambda: _settled(a, run_id))
+    assert (run["status"], taken) == ("success", False), run
+
+
+async def _settled(client: httpx.AsyncClient, run_id: str) -> dict[str, Any] | None:
+    run = await run_of(client, run_id)
+    return run if run["status"] not in ("queued", "running") or run.get("nextTryAt") else None
+
+
+@pytest.mark.usefixtures("no_sync_wait")
+@pytest.mark.parametrize("work", ["sync", "rebuild", "app sync"])
+async def test_a_run_whose_lease_ran_out_stops_and_says_to_sync_again(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, work: str
+) -> None:
+    files = _files(tmp_path)
+    slow = Gate(files)
+    async with server(engine, tenant, files, slow, SlowSite(slow)) as a:
+        await _renewals_fail(monkeypatch, times=None)
+        src, run_id = await _asked(a, work, slow)
+        store = KnowledgeStore(engine)
+        await until("the lease runs out", lambda: store.claim(tenant, src, owner="lease_other", seconds=60))
+        read = slow.seen
+        slow.opened.set()
+        run = await until("the run ends or waits for another try", lambda: _settled(a, run_id))
+        assert slow.seen == read, "the run went on to another document beside the run that took the source"
+        assert run["status"] == "cancelled" and "Sync again" in run["log"][-1], run
+        assert not await store.claim(tenant, src, owner="lease_third", seconds=1), "it freed the other run's lease"

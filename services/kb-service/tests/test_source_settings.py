@@ -31,14 +31,13 @@ from ops_kb.tool_sources import Answer
 from ops_store.team_scope import acting_as
 
 from . import test_tool_sources as tool_source
-from .conftest import kb_client, sync_run
+from .conftest import kb_client, sync_run, written
 from .pdfs import HARDSHIP, RATES, policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_rebuild import finished
 from .test_sync import file_source, intakes, upload
 from .test_sync_settings import base
-from .test_table_rows_default import _written  # pyright: ignore[reportPrivateUsage] - the one way tests plant a row
 from .test_tool_sources import GET, FakeTools
 
 # A client whose sources read through an app, and the app: the fixtures of the tool source tests.
@@ -161,7 +160,7 @@ async def test_a_stored_include_rule_with_no_value_removes_no_document(
     held = data(await client.get(f"/v1/sources/{src['id']}"))
     blank = {"id": "r1", "kind": "include", "field": "title", "value": ""}
     stored = {k: held[k] for k in ("parsing", "cleaning", "ingest", "metadataMapping")} | {"rules": [blank]}
-    await _written(
+    await written(
         engine,
         tenant,
         "test: a rule stored before its value was checked",

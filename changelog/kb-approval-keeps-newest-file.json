@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "An approval keeps a newer file that waits",
+  "description": "Approving a change while a sync takes a still newer version of its document no longer drops that version once it is read.",
+  "tag": "fix"
+}
