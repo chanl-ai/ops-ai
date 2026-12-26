@@ -11,8 +11,8 @@ that reads it is the real one.
 |---|---|
 | Id | `uc-1312` |
 | Area | Knowledge |
-| Runs | an API script for every step |
-| Run it | `make usecase-test UC=uc-1312 LAYER=api` |
+| Runs | an API script for every step, and a console script for steps 1 to 4 |
+| Run it | `make usecase-test UC=uc-1312 LAYER=api`, `make usecase-test UC=uc-1312 LAYER=ui` |
 
 ## Who is in it
 
@@ -65,4 +65,5 @@ before the edit and 30 after it, with one page fetched.
 |---|---|
 | Services the run starts | the fake apps as the stack runs them (`python -m fake_apps`), tools service with the built-in plugins, and the knowledge, files and documents services; no model is called |
 | API script | `docs/usecases/kb-service/scripts/test-uc-1312-api.py` |
+| Console script | `docs/usecases/kb-service/scripts/test-uc-1312-ui.mjs`: steps 1 to 4 in a headless browser at 1440 and 390 wide. The team admin fills the Connect form in Apps with the address, email and API token, runs the test and the app's page says Connected; then, as a builder, Add source's picker offers and saves the one space, the Items tab lists what the sync indexed, the Playground quotes the fee in a chunk before and after the edit, and the document opened from the Documents tab links to the page in Confluence |
 | The fakes | `services/tools-service/scripts/fake_apps/`; the script changes them through their control route, as `make fake-apps` does |
