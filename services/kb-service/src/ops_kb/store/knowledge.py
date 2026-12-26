@@ -421,6 +421,8 @@ kb_chunks = sa.Table(
     sa.Column("title", sa.String(400), nullable=False),
     sa.Column("section", sa.String(400), nullable=False),
     sa.Column("page", sa.Integer),
+    # The last page the text reaches; null for a chunk stored before it was kept.
+    sa.Column("page_end", sa.Integer),
     sa.Column("tokens", sa.Integer, nullable=False),
     sa.Column("text", sa.Text, nullable=False),
     # Set when a newer version replaces the item: a withdrawn chunk is never returned, so no answer cites two versions.

@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- kb-service, stamped at 20261226_1700_run_documents
+-- kb-service, stamped at 20261226_2040_chunk_page_end
 -- not on SQL Server yet: table kb_unit_vectors (PostgreSQL only)
 -- not on SQL Server yet: kb_units.tsv (TSVECTOR)
 CREATE TABLE kb_bases (
@@ -367,6 +367,7 @@ CREATE TABLE kb_chunks (
 	title VARCHAR(400) NOT NULL, 
 	section VARCHAR(400) NOT NULL, 
 	page INTEGER NULL, 
+	page_end INTEGER NULL, 
 	tokens INTEGER NOT NULL, 
 	text VARCHAR(max) NOT NULL, 
 	withdrawn_at DATETIMEOFFSET NULL, 
@@ -518,5 +519,5 @@ CREATE TABLE alembic_version_kb (
     CONSTRAINT alembic_version_kb_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_kb (version_num) VALUES ('20261226_1700_run_documents');
+INSERT INTO alembic_version_kb (version_num) VALUES ('20261226_2040_chunk_page_end');
 GO
