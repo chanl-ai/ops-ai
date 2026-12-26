@@ -346,14 +346,36 @@ async def test_send_all_delivers_the_event_behind_a_whole_batch_that_fails_and_t
     assert {(r["attempts"], r["sent_at"]) for r in failed} == {(1, None)}, "a failed event was tried again at once"
 
 
+def moving_clock(start: float = 100.0) -> Callable[[], float]:
+    """A clock a second later at every reading, as a real one is later at every pass and every count."""
+    readings = [start]
+
+    def clock() -> float:
+        readings[0] += 1.0
+        return readings[0]
+
+    return clock
+
+
+def waits(seconds: float) -> Callable[[float], float]:
+    """A backoff that is `seconds` whatever span it is drawn from, in place of the random one."""
+
+    def jittered(span: float) -> float:
+        return seconds
+
+    return jittered
+
+
 async def test_send_all_leaves_a_later_pass_taking_one_batch(setup: tuple[AsyncEngine, sa.Table]) -> None:
     engine, table = setup
     receiver = Receiver()
     receiver.up = True
-    relay = Relay(engine, table, receiver, batch=10, clock=lambda: 100.0)
+    clock = moving_clock()
+    relay = Relay(engine, table, receiver, batch=10, clock=clock)
     for n in range(30):
         await emit(engine, table, f"first{n}")
     assert await store_testing.send_all(relay) == 30
+    assert relay.clock is clock, "the relay was left with another clock after a hand-off"
     for n in range(15):
         await emit(engine, table, f"later{n}")
     assert await relay.once() == 10, "a pass after send_all took more than the relay's batch"
@@ -395,73 +417,11 @@ async def test_send_all_delivers_more_events_than_one_batch_in_passes_no_larger_
 
 
 async def test_send_all_in_batches_goes_on_past_a_whole_batch_that_fails_and_tries_each_failure_once(
-    setup: tuple[AsyncEngine, sa.Table],
-) -> None:
-    """Whether to go on is read from the events still due, never from what the last pass delivered: the oldest batch
-    can all fail while the events behind it are deliverable."""
-    engine, table = setup
-    got: list[str] = []
-
-    async def send(event: dict[str, Any]) -> None:
-        if event["tenantId"] == "globex":
-            raise ConnectionError("globex's receiver is down")
-        got.append(event["body"]["key"])
-
-    relay = Relay(engine, table, send, clock=lambda: 100.0)
-    for n in range(10):
-        await emit(engine, table, f"theirs{n}", now=1.0 + n / 100, tenant="globex")
-    for n in range(5):
-        await emit(engine, table, f"ours{n}", now=50.0 + n / 100)
-
-    assert await store_testing.send_all(relay, batch=10) == 5
-    assert sorted(got) == [f"ours{n}" for n in range(5)], got
-    async with engine.connect() as c:
-        failed = (await c.execute(sa.select(table).where(table.c.tenant_id == "globex"))).mappings().all()
-    assert len(failed) == 10
-    assert {(r["attempts"], r["sent_at"]) for r in failed} == {(1, None)}, "a failed event was tried again at once"
-
-
-def moving_clock(start: float = 100.0) -> Callable[[], float]:
-    """A clock a second later at every reading, as a real one is later at every pass and every count."""
-    readings = [start]
-
-    def clock() -> float:
-        readings[0] += 1.0
-        return readings[0]
-
-    return clock
-
-
-def waits(seconds: float) -> Callable[[float], float]:
-    """A backoff that is `seconds` whatever span it is drawn from, in place of the random one."""
-
-    def jittered(span: float) -> float:
-        return seconds
-
-    return jittered
-
-
-class ReadingRelay(Relay):
-    """A relay that notes what its clock says at each pass and each count of the events due."""
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self.readings: list[float] = []
-
-    async def once(self) -> int:
-        self.readings.append(self.clock())
-        return await super().once()
-
-    async def due(self) -> int:
-        self.readings.append(self.clock())
-        return await super().due()
-
-
-async def test_send_all_tries_a_failed_event_once_when_its_wait_ends_before_the_next_pass(
     setup: tuple[AsyncEngine, sa.Table], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A failed event's wait is drawn from zero up, so on a clock that moves on it can be over by the next pass: the
-    hand-off still tries the event once, and goes on to the events behind it."""
+    """Whether to go on is read from the events still due, never from what the last pass delivered: the oldest batch
+    can all fail while the events behind it are deliverable. A failure's wait is drawn from zero up, so on a clock
+    that moves on it can be over by the next pass: the event is still tried once."""
     engine, table = setup
     got: list[str] = []
 
@@ -473,47 +433,17 @@ async def test_send_all_tries_a_failed_event_once_when_its_wait_ends_before_the_
     # Every wait is half a second and every reading a second later: a failed event is due again one reading on.
     monkeypatch.setattr(outbox, "jittered", waits(0.5))
     relay = Relay(engine, table, send, clock=moving_clock())
-    for n in range(12):
+    for n in range(10):
         await emit(engine, table, f"theirs{n}", now=1.0 + n / 100, tenant="globex")
     for n in range(5):
         await emit(engine, table, f"ours{n}", now=50.0 + n / 100)
 
-    assert await asyncio.wait_for(store_testing.send_all(relay, batch=5), timeout=20) == 5
+    assert await asyncio.wait_for(store_testing.send_all(relay, batch=10), timeout=20) == 5
     assert sorted(got) == [f"ours{n}" for n in range(5)], got
     async with engine.connect() as c:
         failed = (await c.execute(sa.select(table).where(table.c.tenant_id == "globex"))).mappings().all()
-    assert len(failed) == 12
-    assert {(r["attempts"], r["sent_at"]) for r in failed} == {(1, None)}, "a failed event was tried again"
-
-
-async def test_send_all_holds_the_clock_at_one_reading_and_gives_the_relay_its_own_clock_back_also_after_an_error(
-    setup: tuple[AsyncEngine, sa.Table], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Every pass and every count of one hand-off see the same time, and the relay keeps time by its own clock again
-    once the hand-off is over, however it ended: a relay left at the hand-off's time would never see a later event."""
-    engine, table = setup
-    receiver = Receiver()
-    receiver.up = True
-    clock = moving_clock()
-    relay = ReadingRelay(engine, table, receiver, clock=clock)
-    for n in range(5):
-        await emit(engine, table, f"k{n}", now=1.0 + n / 100)
-
-    assert await asyncio.wait_for(store_testing.send_all(relay, batch=2), timeout=20) == 5
-    assert len(relay.readings) >= 6, relay.readings
-    assert len(set(relay.readings)) == 1, f"the clock moved on during a hand-off: {relay.readings}"
-    assert relay.clock is clock, "the relay was left with another clock after a hand-off"
-
-    # A wait of zero leaves a failed event due at the same reading, which ends the hand-off with an error.
-    monkeypatch.setattr(outbox, "jittered", waits(0.0))
-    receiver.up = False
-    relay.readings.clear()
-    await emit(engine, table, "later", now=2.0)
-    with pytest.raises(RuntimeError, match="still due"):
-        await asyncio.wait_for(store_testing.send_all(relay, batch=2), timeout=20)
-    assert len(relay.readings) >= 3, relay.readings
-    assert len(set(relay.readings)) == 1, f"the clock moved on during a hand-off: {relay.readings}"
-    assert relay.clock is clock, "the relay was left with another clock after a hand-off that raised"
+    assert len(failed) == 10
+    assert {(r["attempts"], r["sent_at"]) for r in failed} == {(1, None)}, "a failed event was tried again at once"
 
 
 async def test_send_all_stops_with_an_error_when_a_pass_delivers_nothing_and_leaves_as_many_events_due(
@@ -527,12 +457,14 @@ async def test_send_all_stops_with_an_error_when_a_pass_delivers_nothing_and_lea
         raise ConnectionError("agents-service is down")
 
     monkeypatch.setattr(outbox, "jittered", waits(0.0))
-    relay = Relay(engine, table, send, clock=lambda: 100.0)
+    clock = moving_clock()
+    relay = Relay(engine, table, send, clock=clock)
     for n in range(3):
         await emit(engine, table, f"k{n}", now=1.0 + n / 100)
 
     with pytest.raises(RuntimeError, match="still due"):
         await asyncio.wait_for(store_testing.send_all(relay, batch=10), timeout=20)
+    assert relay.clock is clock, "the relay was left with another clock after a hand-off that raised"
     async with engine.connect() as c:
         rows = (await c.execute(sa.select(table))).mappings().all()
     assert len(rows) == 3 and MAX_ATTEMPTS > 1

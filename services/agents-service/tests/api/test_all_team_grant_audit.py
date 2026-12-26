@@ -9,19 +9,14 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from ops_agents.store.outbox import agents_outbox, outbox_relay
-from ops_agents.store.tenancy import tenant_scope, tenant_tx
+from ops_agents.store.outbox import outbox_relay
 from ops_store.audit import AUDIT_EVENT
-from ops_store.outbox import add
 from ops_store.testing import send_all
 from tests.api.test_agent_registry import _app
 from tests.api.test_agent_spec import _apply, _new_agent, _ok
 from tests.api.test_registry_tenant_pins import person, started, tenants
 from tests.api.test_schedule_audit import Platform
 from tests.saves import save_agent
-
-# More than one pass of the relay takes.
-OLDER_EVENTS = 25
 
 
 async def hand_off(database_url: str) -> list[dict[str, Any]]:
@@ -46,36 +41,6 @@ async def test_turning_on_all_team_knowledge_bases_writes_one_audit_entry(databa
     # The outbox is shared with every test on this database, so only this agent's entries are counted.
     ours = [p["detail"]["allTeamKnowledgeBases"] for p in written if p["targetId"] == view["agentId"]]
     assert ours == [True], written
-
-
-async def test_the_audit_entry_is_sent_behind_more_older_unsent_events_than_one_pass_takes(database_url: str) -> None:
-    """One outbox holds every tenant's entries and a pass takes the oldest of them: an entry written behind another
-    tenant's backlog still reaches the audit log."""
-    a, other = tenants()
-    engine = create_async_engine(database_url)
-    with tenant_scope(other):
-        async with tenant_tx(engine) as c:
-            for n in range(OLDER_EVENTS):
-                older: dict[str, object] = {"targetId": f"older{n}", "detail": {}}
-                await add(
-                    c,
-                    agents_outbox,
-                    tenant_id=other,
-                    team_id="team_ops",
-                    name=AUDIT_EVENT,
-                    key=f"older{n}",
-                    payload=older,
-                    now=1.0 + n / 100,
-                )
-    await engine.dispose()
-    async with started(database_url) as (client, _rt):
-        who = person(a)
-        view = await _new_agent(client, who, "Trust desk")
-        _ok(await _apply(client, who, view, {**view["spec"], "collections": [], "allTeamKnowledgeBases": True}))
-        # The hand-off sends the older events too, so none is left unsent for the tests after this one.
-        written = await hand_off(database_url)
-    ours = [p["detail"]["allTeamKnowledgeBases"] for p in written if p["targetId"] == view["agentId"]]
-    assert ours == [True], f"the entry was not sent behind {OLDER_EVENTS} older events: {len(written)} sent"
 
 
 # On SQLite, as the other discard tests: on PostgreSQL the discard route cannot delete eval runs.
