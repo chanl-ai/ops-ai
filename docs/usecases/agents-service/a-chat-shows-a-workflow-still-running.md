@@ -16,6 +16,7 @@ failed.
 | S4 | The card of a run that ended after the reply shows the run's own result | ui | 9 | 9 |
 | S5 | On a phone the opened card keeps its parameters and result inside it | ui | 10 | 10 |
 | S6 | The card of a run that ends without succeeding says failed | ui | 11-12 | 12 |
+| S7 | The plan of the reply that started the run stops showing its step as being worked once the run ends | ui | 13-15 | 13 |
 
 ## Preconditions
 
@@ -44,6 +45,9 @@ long as the case needs.
 | 10 | Make the window 390 wide with the card open | The Parameters and Result blocks end inside the card, the card inside the window, and the page does not scroll sideways |
 | 11 | Stop the worker and ask in a new conversation | The card says running |
 | 12 | Cancel that run and stay on the page | The card says failed |
+| 13 | At step 8, read the two plan cards of the reply: the turn's plan and the stored steps | No step spins or reads In progress; each reads Done, and the steps read "1 of 1 done" |
+| 14 | After step 10, reload the first conversation and read the plan cards again | The same as step 13 |
+| 15 | After step 12, read the plan cards of the cancelled run's reply | No step spins or reads In progress, none reads Done, and the steps read "0 of 1 done" |
 
 ## Acceptance layers
 
@@ -58,4 +62,6 @@ long as the case needs.
 call records a run still going as failed, or when the card draws only what the call recorded. `9 the opened card shows
 the result the run ended with` fails when the card has the run's state but not its output. `10 at 390 the opened card holds its parameters and result, and the page
 does not scroll sideways` fails when a block of the card is drawn past the card's right edge, or the card past the
-window's.
+window's. `13 once the run ends no plan step of its reply is still being worked and each reads done, without a reload`
+fails when the plan draws the step's stored status and not the state of the run the step names; it is red until the
+plan reads the run, as are 14 and 15.

@@ -28,6 +28,38 @@ const stateOf = async (page, wanted, ms = 30_000) => {
   return state;
 };
 
+/**
+ * What a person reads on the reply's two plan cards: the turn's plan (each step's status word and how many steps spin)
+ * and the stored steps part ("N of M done" and how many steps spin). Each conversation here holds one reply.
+ */
+const plansOf = (page) =>
+  page.evaluate(() => {
+    const spinning = (card) => card.querySelectorAll('[aria-label="In progress"]').length;
+    const turn = document.querySelector('[data-kind="plan"]');
+    const stored = document.querySelector('[data-testid="widget"][data-shape="steps"]');
+    const count = /(\d+) of (\d+) done/.exec(stored?.textContent ?? '');
+    return {
+      turn: turn && { words: [...turn.querySelectorAll('[data-testid="plan-step-status"]')].map((w) => w.textContent.trim()), spinning: spinning(turn) },
+      stored: stored && count && { done: Number(count[1]), of: Number(count[2]), spinning: spinning(stored) },
+    };
+  });
+const WORKED = 'In progress';
+const DONE = 'Done';
+/** Both cards are drawn with a step each, and neither shows a step as being worked. */
+const atRest = (p) => !!p.turn && !!p.stored && p.turn.words.length > 0 && p.stored.of > 0 && p.turn.spinning === 0 && p.stored.spinning === 0 && !p.turn.words.includes(WORKED);
+const allDone = (p) => atRest(p) && p.turn.words.every((w) => w === DONE) && p.stored.done === p.stored.of;
+const noneDone = (p) => atRest(p) && !p.turn.words.includes(DONE) && p.stored.done === 0;
+/** The plan cards once they are `wanted`, or what they still show after `ms`. */
+const plansOnce = async (page, wanted, ms = 15_000) => {
+  let plans = null;
+  for (const until = Date.now() + ms; Date.now() < until; ) {
+    plans = await plansOf(page).catch(() => null);
+    if (plans && wanted(plans)) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return plans;
+};
+
 await withUiStack(
   async (consoleUrl, stack) => {
     const J = as(await tokenFor(JAMES));
@@ -63,6 +95,7 @@ await withUiStack(
       const first = await stateOf(page, 'running');
       const runId = await runIdOnCard();
       check('6 with no worker the card says running and links the run', first === 'running' && runId !== '', { state: first, runId });
+      const working = await plansOf(page).catch(() => null);
 
       await page.reload({ waitUntil: 'domcontentloaded', timeout: 120_000 });
       const reloaded = await stateOf(page, 'running');
@@ -71,6 +104,8 @@ await withUiStack(
       const worker = await stack.startWorker();
       const ended = await stateOf(page, 'success', 90_000);
       check('8 the card says success once the run ends, without a reload', ended === 'success', { state: ended });
+      const live = await plansOnce(page, allDone);
+      check('13 once the run ends no plan step of its reply is still being worked and each reads done, without a reload', allDone(live), { while_running: working, now: live });
       await worker.stop();
 
       // The summary is the run's own: the call recorded none, and its input does not hold it.
@@ -97,6 +132,11 @@ await withUiStack(
       check('10 at 390 the opened card holds its parameters and result, and the page does not scroll sideways', held && phone.headings.includes('Parameters') && phone.headings.includes('Result'), phone);
       await page.setViewportSize({ width: 1440, height: 1000 });
 
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const again = await stateOf(page, 'success');
+      const kept = await plansOnce(page, allDone);
+      check('14 after a reload the plan steps of that reply still read done and none is being worked', allDone(kept), { state: again, now: kept });
+
       // TODO: the link from a run that waits for a person to its task, once a seeded workflow of ag_advisor holds a
       // review step (apps/console/src/lib/chat-run-card.test.ts proves the address until then).
 
@@ -108,6 +148,8 @@ await withUiStack(
       const cancelled = await fetch(`${agents}/v1/runs/${secondId}/cancel`, { method: 'POST', headers: J });
       const failed = await stateOf(page, 'failed');
       check('12 the card of a cancelled run says failed, without a reload', cancelled.ok && failed === 'failed', { cancel: cancelled.status, state: failed });
+      const stopped = await plansOnce(page, noneDone);
+      check('15 the plan step of a cancelled run is not being worked and does not read done', noneDone(stopped), { state: failed, now: stopped });
 
       check('no page errors', errors.length === 0, errors);
     } finally {
