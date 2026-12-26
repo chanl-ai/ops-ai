@@ -50,6 +50,100 @@ await withUiStack(async (consoleUrl) => {
     await page.waitForFunction((n) => document.querySelectorAll('[data-testid="recent-runs-card"] li').length === n, runs.length, { timeout: 30_000 }).catch(() => undefined);
     const rows = await page.getByTestId('recent-runs-card').locator('li').count();
     check('the Usage tab lists the agent\'s recent runs from the API', runs.length === 2 && rows === runs.length && chats.every((t) => runs.some((r) => r.threadId === t)), { rows, runs: runs.map((r) => r.threadId), chats });
+    // The temperature switch alone: on with Default left empty saves once and stays saved, whatever temperature the
+    // agent has of its own; off again leaves the agent as it was; an emptied limit number is a field error, not a save.
+    const specUrl = (id) => `${agents}/v1/agents/${id}/spec`;
+    const stateNow = () => page.locator('[data-testid="save-state"]').first().getAttribute('data-state');
+    for (const [label, own, range] of [['no temperature of its own', undefined, { min: 0, max: 1 }], ['its own 0.7', 0.7, { min: 0, max: 1 }], ['its own 1.3', 1.3, { min: 0, max: 1.3 }]]) {
+      const made = (await api('/v1/agents', { method: 'POST', body: JSON.stringify({ name: `${NAME} ${label}`, role: 'Checks wires before they leave' }) })).data;
+      if (own !== undefined) await api(specUrl(made.id).replace(agents, ''), { method: 'PUT', body: JSON.stringify(await specBody(agents, J, made.id, { modelSettings: { temperature: own } })) });
+      const was = (await api(`/v1/agents/${made.id}/spec`)).data.spec;
+      await page.goto(`${consoleUrl}/build/agents/${made.id}/limits`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.getByTestId('agent-limits').first().waitFor({ timeout: 120_000 });
+      let saves = 0;
+      let sent = 0;
+      const count = (r) => { if (r.method() === 'PUT' && r.url() === specUrl(made.id)) saves += 1; };
+      page.on('request', count);
+      await page.locator('#lim-temp').click();
+      const emptyDefault = (await page.locator('#lim-temp-default').inputValue()) === '';
+      // Ten seconds: three times the wait after which an unsaved draft is sent again.
+      await page.waitForTimeout(10_000);
+      const on = (await api(`/v1/agents/${made.id}/spec`)).data.spec;
+      const publishOn = await page.getByTestId('request-agent-publish').isEnabled();
+      check(`switched on with Default empty, an agent with ${label} saves once, reads Saved and can be published`, emptyDefault && saves === 1 && (await stateNow()) === 'saved' && publishOn && JSON.stringify(on.limits?.temperature) === JSON.stringify(range) && on.modelSettings?.temperature === own, { emptyDefault, saves, state: await stateNow(), publishOn, limit: on.limits?.temperature, temperature: on.modelSettings?.temperature });
+      const saved = () => armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === specUrl(made.id), { timeout: 60_000 }));
+      const offSaved = saved();
+      await page.locator('#lim-temp').click();
+      await offSaved;
+      await page.waitForTimeout(5_000);
+      const off = (await api(`/v1/agents/${made.id}/spec`)).data.spec;
+      check(`switched off again, the agent with ${label} has no range, keeps its temperature and has nothing left to save`, saves === 2 && (await stateNow()) === 'saved' && off.limits?.temperature === undefined && JSON.stringify(off.modelSettings) === JSON.stringify(was.modelSettings), { saves, state: await stateNow(), was: was.modelSettings, off: off.modelSettings, limits: off.limits });
+      if (own === undefined) {
+        // An emptied Highest or budget Default would be stored as the service's own number: it is refused on the page.
+        const onSaved = saved();
+        await page.locator('#lim-temp').click();
+        await onSaved;
+        await page.waitForTimeout(2_000);
+        sent = saves;
+        await page.locator('#lim-temp-max').fill('');
+        await page.locator('#lim-budget').click();
+        await page.locator('#lim-budget-default').fill('');
+        await page.locator('#lim-instr').focus();
+        await page.waitForTimeout(6_000);
+        const said = await page.getByTestId('agent-limits').innerText();
+        const held = (await api(`/v1/agents/${made.id}/spec`)).data.spec;
+        const stateEmpty = await stateNow();
+        const marked = (await page.locator('#lim-temp-max').getAttribute('aria-invalid')) === 'true' && (await page.locator('#lim-budget-default').getAttribute('aria-invalid')) === 'true';
+        check('an emptied limit number is a field error, is marked, is not saved and the page does not read Saved', saves === sent && stateEmpty !== 'saved' && marked && (said.match(/Enter a number\./g) ?? []).length === 2 && JSON.stringify(held.limits?.temperature) === JSON.stringify(range) && held.limits?.budget === undefined, { sent, saves, stateEmpty, marked, said: said.slice(0, 400), held: held.limits });
+        mkdirSync(evidenceDir('uc-088'), { recursive: true });
+        await page.screenshot({ path: join(evidenceDir('uc-088'), 'limit-number-empty.png'), fullPage: false });
+      }
+      const specNow = async () => (await api(`/v1/agents/${made.id}/spec`)).data.spec;
+      const settle = async (act) => {
+        const done = saved();
+        await act();
+        await done;
+        await page.waitForTimeout(5_000);
+      };
+      if (own === undefined) {
+        // Back to the saved range, budget off again: nothing is left to save.
+        await page.locator('#lim-budget').click();
+        await page.locator('#lim-temp-max').fill('1');
+        await page.locator('#lim-temp-max').blur();
+        await page.waitForTimeout(4_000);
+        check('the numbers put back as they were saved leave nothing to save', saves === sent && (await stateNow()) === 'saved', { sent, saves, state: await stateNow() });
+        // Lowest raised together with another limit: one save, and no temperature becomes the agent's own.
+        let before = saves;
+        await settle(async () => {
+          await page.locator('#lim-instr').click();
+          await page.locator('#lim-temp-min').fill('0.2');
+          await page.locator('#lim-temp-min').blur();
+        });
+        let now = await specNow();
+        check('Lowest raised with another limit changed is one save, reads Saved and leaves the model settings alone', saves === before + 1 && (await stateNow()) === 'saved' && JSON.stringify(now.limits?.temperature) === JSON.stringify({ min: 0.2, max: 1 }) && now.limits?.callersMayAddInstructions === true && now.modelSettings?.temperature === undefined, { saves, before, state: await stateNow(), limits: now.limits, modelSettings: now.modelSettings });
+      }
+      if (own === 0.7) {
+        // On again and the page opened again: Default shows the agent's own temperature. Emptied, it stays the agent's.
+        await settle(() => page.locator('#lim-temp').click());
+        await page.goto(`${consoleUrl}/build/agents/${made.id}/limits`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.locator('#lim-temp-default').waitFor({ timeout: 120_000 });
+        const shown = await page.locator('#lim-temp-default').inputValue();
+        const before = saves;
+        await settle(async () => {
+          await page.locator('#lim-temp-default').fill('');
+          await page.locator('#lim-instr').click();
+        });
+        let now = await specNow();
+        check('Default emptied with another limit changed reads Saved and the agent keeps its 0.7', shown === '0.7' && saves === before + 1 && (await stateNow()) === 'saved' && now.modelSettings?.temperature === 0.7 && now.limits?.callersMayAddInstructions === true, { shown, saves, before, state: await stateNow(), modelSettings: now.modelSettings });
+        await settle(async () => {
+          await page.locator('#lim-temp-default').fill('0.4');
+          await page.locator('#lim-temp-default').blur();
+        });
+        now = await specNow();
+        check('a typed Default is stored as the agent\'s temperature', (await stateNow()) === 'saved' && now.modelSettings?.temperature === 0.4 && JSON.stringify(now.limits?.temperature) === JSON.stringify({ min: 0, max: 1 }), { state: await stateNow(), modelSettings: now.modelSettings, limit: now.limits?.temperature });
+      }
+      page.off('request', count);
+    }
     await tab('limits', 'agent-limits');
 
     // A temperature default above its highest is refused by the server, naming the limit, and nothing is saved.

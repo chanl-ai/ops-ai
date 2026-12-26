@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import type { AgentDraft } from '@/components/agents/agent-settings';
+import { type AgentDraft, changedFields } from '@/components/agents/agent-settings';
 import { useWorkspaceIdentity } from '@/hooks/me-queries';
 import { useReadAgentAgain, type useUpdateAgent } from '@/hooks/queries';
 import { useAutosave } from '@/hooks/use-autosave';
@@ -11,7 +11,7 @@ import type { Agent, AgentBrief, AgentPatch, PromptMode } from '@/lib/types/doma
 
 /** The fields of `draft` that differ from the saved agent, as one save sends them. */
 export function agentPatch(saved: AgentDraft, draft: AgentDraft, brief: AgentBrief | null, mode: PromptMode): AgentPatch {
-  const patch: Record<string, unknown> = Object.fromEntries(Object.entries(draft).filter(([k, v]) => !sameValue(saved[k as keyof AgentDraft], v)));
+  const patch: Record<string, unknown> = Object.fromEntries(changedFields(saved, draft).map((k) => [k, draft[k]]));
   // Sent only once the builder has edited a brief field: opening a legacy agent or saving a model change never converts it.
   if (brief) patch.brief = brief;
   if (mode === 'brief') (delete patch.instructions, delete patch.role);

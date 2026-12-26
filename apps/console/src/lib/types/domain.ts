@@ -203,8 +203,8 @@ export interface MemorySettings {
 export interface AgentLimits {
   allowedModels: string[];
   defaultModel: string;
-  /** Absent: callers may not set a temperature. */
-  temperature?: { min: number; max: number; default: number };
+  /** Absent: callers may not set a temperature. `default` is the agent's own temperature, or one the person typed on the page; absent when the agent has none. */
+  temperature?: { min: number; max: number; default?: number };
   /** Per run, in US dollars. Absent: no budget is set on the agent. */
   budget?: { ceilingUsd: number; defaultUsd: number };
   allowedKnowledgeBaseIds: string[];
