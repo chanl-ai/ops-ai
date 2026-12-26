@@ -217,3 +217,38 @@ def test_no_workflow_deploys_production_until_the_owner_has_set_up_the_environme
     ]
     assert deploying == [], deploying
     assert not (ROOT / ".github/workflows/deploy-prod.yml").exists()
+
+
+# A test that walks the source of members it does not belong to: their own suite is not planned for a change there.
+SCANS_SOURCE = re.compile(
+    r"""["'](?:packages|services)/\*/src|SOURCES = \[["'](?:packages|services)/|\(ROOT / ["'][\w/-]+/src["']"""
+)
+TEST_FILES = ("packages/*/tests/**/test_*.py", "services/*/tests/**/test_*.py", "deploy/**/test_*.py")
+
+
+def staged_checks() -> list[tuple[re.Pattern[str], str]]:
+    """(paths that select it, command) of every check, read from the recipe `make checks STAGED=1` would run."""
+    recipe = make("-n", "checks", "STAGED=1", "STAGED_FILES=none")
+    step = re.compile(r"grep -qE '([^']*)'; then echo \"== [\w-]+\"; \S+ \S+ bash -c '([^']*)'")
+    return [(re.compile(paths), command) for paths, command in step.findall(recipe)]
+
+
+def test_a_test_that_reads_other_members_source_runs_when_that_source_changes() -> None:
+    scans = sorted(
+        str(path.relative_to(ROOT))
+        for pattern in TEST_FILES
+        for path in ROOT.glob(pattern)
+        if SCANS_SOURCE.search(path.read_text(encoding="utf-8"))
+    )
+    assert "packages/ops_store/tests/test_team_reads.py" in scans, "the pattern no longer finds a known scan"
+    checks = staged_checks()
+    assert len(checks) > 50, f"only {len(checks)} checks read from the recipe"
+    # A file in a package and one in a service that no test above belongs to.
+    elsewhere = ("packages/ops_sources/src/ops_sources/x.py", "services/runner-service/src/ops_runner/x.py")
+    unrun = [
+        scan
+        for scan in scans
+        for changed in elsewhere
+        if not any(scan in command and paths.search(changed) for paths, command in checks)
+    ]
+    assert unrun == [], f"add to a check in make/checks.mk: {sorted(set(unrun))}"
