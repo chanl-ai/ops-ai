@@ -1,11 +1,15 @@
 """A pull request runs the use cases it frees from the skip list or whose script or page it edits, by failure mode: a
 freed case is not picked; a script edit that lifts a skip is not planned; a page edit picks the wrong layers; a change
 to neither plans them; more than one run fits are dropped in silence; a draft is picked; a freed layer runs with its
-skip still in force; the workflow does not hand the plan's answer to the job."""
+skip still in force; the workflow does not hand the plan's answer to the job; a shared helper's edit picks none of the
+layers that import it, or others; a layer that reaches the helper through another file is missed; a helper most cases
+use fills the run, or is left to the nightly in silence, or takes the rest of the diff's pick with it; a case reached
+only through a helper loses its quarantine hold."""
 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -65,6 +69,15 @@ def _picked(capsys: pytest.CaptureFixture[str]) -> list[str]:
     return capsys.readouterr().out.split()
 
 
+def _tree(monkeypatch, tmp_path: Path, files: dict[str, str]) -> None:
+    """Fake helpers and scripts, by path under docs/usecases, as the repository `pick` reads."""
+    for name, text in files.items():
+        path = tmp_path / "docs/usecases" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(ci_usecases, "ROOT", tmp_path)
+
+
 def test_freed_and_edited_cases_are_picked_by_layer_and_a_draft_and_a_parked_one_are_not(
     monkeypatch, tmp_path: Path, capsys
 ) -> None:
@@ -114,6 +127,78 @@ def test_a_freed_case_kept_when_touched_on_the_base_runs_without_that_hold(monke
     monkeypatch.setattr(ci_usecases.usecase_batch, "run", lambda item, timeout: (item, 1, 0.0, 0.0, tmp_path / "x"))
     monkeypatch.setattr(ci_usecases.usecase_batch, "LOGS", tmp_path / "batch")
     assert ci_usecases.main(["run", "--quarantine-ref", "base", "--base", "base", "uc-486"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("helper", "picked"), [("ledger.py", ["uc-1:api", "uc-2"]), ("ledger.mjs", ["uc-1:ui", "uc-3"])]
+)
+def test_a_helper_edit_picks_only_the_layers_that_import_it(
+    monkeypatch, tmp_path: Path, capsys, helper: str, picked: list[str]
+) -> None:
+    files = {
+        "lib/ledger.py": "",
+        "lib/ledger.mjs": "",
+        "a/scripts/test-uc-1-api.py": "from ledger import post\n",
+        "a/scripts/test-uc-1-ui.mjs": "import { post } from '../../lib/ledger.mjs';\n",
+        "b/scripts/test-uc-2-api.py": "import ledger\n",
+        "b/scripts/test-uc-3-ui.mjs": "import {\n  post,\n  read,\n} from '../../lib/ledger.mjs';\n",
+        # A longer name and a comment are not an import of the helper.
+        "b/scripts/test-uc-4-api.py": "import ledger_book  # not ledger.py\n",
+        "b/scripts/test-uc-4-ui.mjs": "// not ledger.mjs\nimport { x } from '../../lib/ledger_book.mjs';\n",
+    }
+    _tree(monkeypatch, tmp_path, files)
+    rows = {"uc-1": "api, ui", "uc-2": "api", "uc-3": "ui", "uc-4": "api, ui"}
+    _diff(monkeypatch, tmp_path, [f"docs/usecases/lib/{helper}"], rows, [], [])
+    assert _picked(capsys) == picked
+
+
+def test_a_layer_that_reaches_a_helper_through_another_file_is_picked(monkeypatch, tmp_path: Path, capsys) -> None:
+    files = {
+        "lib/ledger.py": "",
+        "lib/ledger.mjs": "",
+        "lib/stack.py": "from ledger import post\n",
+        "lib/walk.mjs": "import { post } from './ledger.mjs';\n",
+        "a/scripts/desk.py": "import ledger\n",
+        "a/scripts/test-uc-1-api.py": "from stack import up\n",
+        "a/scripts/test-uc-2-api.py": "from desk import rows\n",
+        "a/scripts/test-uc-3-ui.mjs": "import { walk } from '../../lib/walk.mjs';\n",
+    }
+    _tree(monkeypatch, tmp_path, files)
+    changed = ["docs/usecases/lib/ledger.py", "docs/usecases/lib/ledger.mjs"]
+    _diff(monkeypatch, tmp_path, changed, {"uc-1": "api, ui", "uc-2": "api, ui", "uc-3": "api, ui"}, [], [])
+    assert _picked(capsys) == ["uc-1:api", "uc-2:api", "uc-3:ui"]
+
+
+def test_a_helper_more_than_twelve_cases_reach_is_named_and_left_to_the_nightly(
+    monkeypatch, tmp_path: Path, capsys
+) -> None:
+    """The limit counts use cases, not scripts: twelve with two layers each still run."""
+    few = [f"uc-{n}" for n in range(1, 13)]
+    many = [f"uc-{n}" for n in range(12, 25)]
+    files = {"lib/small.py": "", "lib/wide.py": ""}
+    files |= {f"a/scripts/test-{uc}-{layer}.py": "import small\n" for uc in few for layer in ("api", "sdk")}
+    files |= {f"a/scripts/test-{uc}-cli.py": "import wide\n" for uc in many}
+    _tree(monkeypatch, tmp_path, files)
+    changed = ["docs/usecases/lib/small.py", "docs/usecases/lib/wide.py", "docs/usecases/a/scripts/test-uc-24-cli.py"]
+    rows = dict.fromkeys(few, "api, sdk") | dict.fromkeys(many, "cli") | {"uc-12": "api, sdk, cli"}
+    _diff(monkeypatch, tmp_path, changed, rows, [], [])
+    assert ci_usecases.main(["pick", "--own", "--base", "base"]) == 0
+    out = capsys.readouterr()
+    assert out.out.split() == [*few[:-1], "uc-12:api", "uc-12:sdk", "uc-24"]
+    named = [line for line in out.err.splitlines() if "wide.py" in line]
+    assert len(named) == 1 and re.search(r"\b13\b", named[0]) and "nightly" in named[0], out.err
+    assert "small.py" not in out.err, out.err
+
+
+def test_a_case_reached_only_through_a_helper_keeps_its_hold(monkeypatch, tmp_path: Path) -> None:
+    """A guard on the pick's reach staying out of what `run` lifts: a red the base already holds stays held."""
+    _tree(monkeypatch, tmp_path, {"lib/ledger.py": "", "a/scripts/test-uc-1-api.py": "import ledger\n"})
+    helper, held = "docs/usecases/lib/ledger.py", [_held("uc-1")]
+    _diff(monkeypatch, tmp_path, [helper], {"uc-1": "api"}, held, held)
+    monkeypatch.setattr(ci_usecases.usecase_batch, "run", lambda item, timeout: (item, 1, 0.0, 0.0, tmp_path / "x"))
+    monkeypatch.setattr(ci_usecases.usecase_batch, "LOGS", tmp_path / "batch")
+    assert ci_usecases.own_layers([helper], ["uc-1"], tmp_path) == {}
+    assert ci_usecases.main(["run", "--quarantine-ref", "base", "--base", "base", "uc-1"]) == 0
 
 
 def test_the_job_is_told_to_pick_only_the_changes_own_cases(tmp_path: Path) -> None:
