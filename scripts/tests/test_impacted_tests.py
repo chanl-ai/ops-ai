@@ -21,7 +21,8 @@ console, deploy/ and the SDKs; a note carries a count of its own, so two lines o
 files in a folder git ignores are counted as not run; a script named test_*.py outside a tests folder is counted as a
 test file; a changed test file that other test files import runs alone, and still does when they import it by a relative
 path; a test file outside a folder named tests (an example's, a script's beside the script) is not counted as a test
-file of the tree."""
+file of the tree; a changed test file that others import as a name of its folder (`from . import test_x as y`,
+`from tests.api import test_x`) runs alone."""
 
 from __future__ import annotations
 
@@ -472,23 +473,37 @@ def test_every_test_file_of_the_tree_is_read_from_git_so_an_ignored_folder_and_a
 
 
 @pytest.mark.parametrize(
-    ("user", "line"),
+    ("helper", "user", "line"),
     [
-        ("test_user.py", "from test_helpers_x import make"),
-        ("test_user.py", "import test_helpers_x"),
-        ("test_user.py", "from tests.test_helpers_x import make"),
-        ("test_user.py", "from .test_helpers_x import make"),
-        ("deep/test_user.py", "from ..test_helpers_x import make"),
+        ("test_helpers_x.py", "test_user.py", "from test_helpers_x import make"),
+        ("test_helpers_x.py", "test_user.py", "import test_helpers_x"),
+        ("test_helpers_x.py", "test_user.py", "from tests.test_helpers_x import make"),
+        ("test_helpers_x.py", "test_user.py", "from .test_helpers_x import make"),
+        ("test_helpers_x.py", "deep/test_user.py", "from ..test_helpers_x import make"),
+        ("test_helpers_x.py", "test_user.py", "from . import test_helpers_x as y"),
+        ("api/test_helpers_x.py", "test_user.py", "from tests.api import test_helpers_x"),
     ],
-    ids=["from its name", "by its name", "from the folder", "from beside it", "from the folder above"],
+    ids=[
+        "from its name",
+        "by its name",
+        "from the folder",
+        "from beside it",
+        "from the folder above",
+        "as a name of the folder beside it",
+        "as a name of its sub-folder",
+    ],
 )
-def test_a_changed_test_file_picks_the_test_files_that_import_it(tmp_path: Path, user: str, line: str) -> None:
+def test_a_changed_test_file_picks_the_test_files_that_import_it(
+    tmp_path: Path, helper: str, user: str, line: str
+) -> None:
     tests = "services/a-service/tests"
-    helper = f"{tests}/test_helpers_x.py"
+    helper = f"{tests}/{helper}"
+    # A file whose name only starts the same way is another file, however it is imported.
+    another = "from test_helpers_xy import make\nfrom . import test_helpers_xy\nfrom tests.api import test_helpers_xy\n"
     files = {
         helper: "def make() -> None: ...\n",
         f"{tests}/{user}": f"{line}\n",
-        f"{tests}/test_imports_another.py": "from test_helpers_xy import make\n",
+        f"{tests}/test_imports_another.py": another,
     }
     py, _, _ = pick([helper], tree(tmp_path, files))
     assert sorted(py) == sorted([helper, f"{tests}/{user}"]), f"the changed file and the one with `{line}`, no other"
