@@ -3,7 +3,7 @@
 A real worker runs a fee dispute workflow (configuration below, nothing in code knows it): it opens a case of the
 seeded `complaint` type and waits on a person to approve waiving the fee. The case page's one call says what the case
 waits on, the drafted action, its typed fields and its links; once the task is approved on its own page, the fee is
-waived and the case reads the action decided and the decision in its activity. An admin's own run waits for her click
+waived and the case reads the action approved and the decision in its activity. An admin's own run waits for her click
 all the same. No model call is made."""
 
 from __future__ import annotations
@@ -185,7 +185,7 @@ with ExitStack() as stack:
     # The case tells its story as a feed of lines; the full list of one kind is the activity route below.
     lines = [line["text"] for line in (after.get("feed") or {}).get("lines") or []]
     check(
-        "4 approved on its task page, the case reads the action decided and nothing waiting",
+        "4 approved on its task page, the case reads the action approved and nothing waiting",
         decided.status_code == 200
         and after.get("waiting") == []
         and after.get("nextAction") is None
