@@ -440,11 +440,12 @@ def main(argv: list[str]) -> int:
         if not only:
             print(f"ci-local: nothing failed in {args.rerun}")
     jobs = [] if args.rerun and not only else build_jobs(workflow, listed, plan, only)
-    unsure = 0
+    left = every = 0
     if not (args.full or args.rerun or only):
         jobs, note = apply_impacted(jobs, changed, args.base)
         print(note)
-        unsure = note.count("\nci-local: unsure:")
+        if any(j.name == "impacted" for j in jobs) or not any(j.name in ("service", "package") for j in jobs):
+            left, every = impacted_tests.left_out(*impacted_tests.pick(changed)[:2])
     store = mssql_job(changed)
     if store and not args.rerun and (not only or store.name in only or store.label in only):
         jobs.append(store)
@@ -462,12 +463,9 @@ def main(argv: list[str]) -> int:
     results = run_all(jobs, args.jobs, logdir, base)
     wall = time.monotonic() - started
     print(table(results, wall))
-    if unsure:
-        # The last word of the table: a green run of a pick that could not place every test proves less than it shows.
-        print(
-            f"ci-local: not proof: the impacted pick has {unsure} unsure note(s) above; "
-            "tests the change may affect were not run"
-        )
+    if left:
+        # The last word of the table: a green run of a pick has not run the test files the pick left out.
+        print(f"ci-local: {left} of {every} test files not run: not proof that the change is safe")
     if args.out:
         everything = results + [carried(e) for e in earlier if e["label"] not in {r.job.label for r in results}]
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True)
