@@ -1,6 +1,7 @@
 """One search over several knowledge bases, by failure mode: a strict base loosened by a loose one, a base filling more
-places than it returns, a call over more bases than the install allows, one base's rewrite wording used for
-another's question, and passages reranked under a base's own lowest score returned, or another base held to it."""
+places than it returns, one base's count of passages per document used for another's, a call over more bases than the
+install allows, one base's rewrite wording used for another's question, and passages reranked under a base's own lowest
+score returned, or another base held to it."""
 
 from __future__ import annotations
 
@@ -53,6 +54,18 @@ async def test_a_base_never_fills_more_places_than_it_returns(client: httpx.Asyn
     many = await base(client, "Many", {"chunkLimit": 10}, *fees(40, 50, 60))
     taken = Counter(p["kbId"] for p in await found(client, [one, many]))
     assert taken == {one: 1, many: 3}, taken
+
+
+async def test_each_bases_document_gives_that_bases_own_number_of_passages(client: httpx.AsyncClient) -> None:
+    settings = {"searchMode": "keyword", "rerank": False, "chunkLimit": 10}
+
+    def sections(name: str) -> str:
+        return "\n\n".join(f"## Branch {n}\n\nAt {name} branch {n} {text}" for n, text in enumerate(fees(*range(6))))
+
+    one = await base(client, "One", {**settings, "chunksPerDocument": 1}, sections("north"))
+    four = await base(client, "Four", {**settings, "chunksPerDocument": 4}, sections("south"))
+    taken = Counter(p["kbId"] for p in await found(client, [one, four]))
+    assert taken == {one: 1, four: 4}, taken
 
 
 async def test_a_call_over_ten_bases_is_refused(client: httpx.AsyncClient) -> None:

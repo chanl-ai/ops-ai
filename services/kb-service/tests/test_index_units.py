@@ -63,12 +63,6 @@ async def test_a_matching_child_returns_and_cites_its_whole_parent_piece_once(cl
     assert "escrow analysis runs every year" in shortage[0]["text"], "the parent piece is cited, not the child"
 
 
-async def test_one_document_gives_at_most_three_pieces_on_a_new_base(client: httpx.AsyncClient) -> None:
-    _, kb = await base_with(client, {"ingest": {"strategies": ["fixed"], "size": 100, "overlap": 0}})
-    found = await search(client, kb["id"], "escrow balances projected taxes insurance")
-    assert len(found) == 3 and len({p["itemId"] for p in found}) == 1, found
-
-
 async def test_mapped_metadata_reaches_every_piece_and_units_show_what_is_searched(client: httpx.AsyncClient) -> None:
     settings = {"metadataMapping": [{"key": "product", "from": "static:mortgage"}]}
     src, _ = await base_with(client, settings)
