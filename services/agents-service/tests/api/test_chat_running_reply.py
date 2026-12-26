@@ -3,25 +3,33 @@ before anyone has taken its conversation over, or for good once the person has s
 spent budget, or when the takeover could not record its run as crashed, a stop on such a run is accepted though
 nothing is left to stop, a page reloaded in the instant a reply ends is shown no reply, or a stopped one, because the
 read saw the reply's frames before it ended and its run after, a page reloaded in the instant a message is edited is
-shown an empty conversation, and a reply stopped after its process died goes on when it is recovered."""
+shown an empty conversation, a reply stopped after its process died goes on when it is recovered, and a worker that
+reaches a dead reply's queued turn after the person's next message was sent takes the conversation from the reply being
+written, or answers again after it."""
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from functools import partial
 from typing import Any, cast
 
 import pytest
 from httpx import AsyncClient
 
+from ops_agent_kernel.testing import Answer, last_user_text
 from ops_agents.api.deps import Runtime
 from ops_agents.api.sweeper import recover
 from ops_agents.api.tenant_tasks import as_thread_tenant
 from ops_agents.api.turn_stop import stop_of
 from ops_agents.store.events import EventLog
 from ops_agents.store.graphs import GraphStore
-from ops_agents.store.leases import thread_leases
+from ops_agents.store.leases import Leases, thread_leases
 from ops_agents.store.tenancy import tenant_scope
+from ops_engine.store import TURN, WorkQueue
+from ops_engine.store.tables import engine_work
+from ops_service_kit.http import Json
 from ops_service_kit.ids import now_iso
 from tests.api.test_chat_budget import OWNER, paused
 from tests.api.test_chat_route_pins import ANSWER, HeldModel
@@ -33,6 +41,7 @@ from tests.api.test_chat_turn_stream import (
     _turn,  # pyright: ignore[reportPrivateUsage]
 )
 from tests.api.test_leases import until
+from tests.engine.test_chat_turns import worker_on
 from tests.model_gateway import platform_through_gateway
 
 DEAD = "run_died"
@@ -361,3 +370,133 @@ async def test_a_running_reply_a_stop_was_asked_for_reads_as_stopping_until_it_e
         await until(let_go, 60)
         after = await _messages(client, tid)
         assert not [m["id"] for m in after if m.get("running") or m.get("stopping")], after
+
+
+NEXT = "run_next"
+
+
+class AskedModel(HeldModel):
+    """The held model, keeping the newest user text of every call, memory extraction's left out."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.questions: list[str] = []
+
+    async def answer(self, messages: list[Json], tools: list[Json]) -> Answer:
+        if not (text := last_user_text(messages)).startswith("<remember>"):
+            self.questions.append(text)
+        return await super().answer(messages, tools)
+
+
+async def _kill(run: str) -> None:
+    """The process writing the reply `run` dies: its task ends where it is and writes nothing on the way out, so its
+    run, its thread's lease and its turn's claim stay as they were."""
+
+    async def nothing(*_a: Any, **_k: Any) -> None:
+        return None
+
+    (reply,) = [t for t in asyncio.all_tasks() if t.get_name() == f"chat_turn:{run}"]
+    with pytest.MonkeyPatch.context() as m:
+        for owner, name in (
+            (GraphStore, "finish_run"),
+            (GraphStore, "set_thread_status"),
+            (Leases, "release"),
+            (WorkQueue, "done"),
+        ):
+            m.setattr(owner, name, nothing)
+        reply.cancel()
+        await asyncio.wait([reply], timeout=60)
+    assert reply.done(), "the reply's task outlived its process"
+
+
+@asynccontextmanager
+async def _next_message_after_a_dead_reply(
+    database_url: str,
+) -> AsyncGenerator[tuple[AsyncClient, AskedModel, str, asyncio.Task[list[dict[str, Any]]]]]:
+    """A conversation whose first reply, sent through the message route, died at its model call with its turn still
+    queued, and whose next message is being answered, held at its model call: the client, the model, the thread and
+    the next message's request. No worker has reached the dead reply's turn yet."""
+    held = AskedModel()
+    async with _platform(database_url, held.answer) as client:
+        rt, tid = _runtime(client), await _start(client, OWNER)
+
+        def send(run: str, text: str) -> asyncio.Task[list[dict[str, Any]]]:
+            return asyncio.create_task(_turn(client, tid, OWNER, {"runId": run, "message": {"content": text}}))
+
+        async def asked() -> bool:
+            return bool(held.questions)
+
+        first = send(DEAD, QUESTION)
+        await until(asked, 60)
+        first.cancel()
+        await asyncio.wait([first])
+        await _kill(DEAD)
+        await _lapse(rt, tid)
+        async with rt.db.begin() as c:
+            lapsed = await c.execute(
+                engine_work.update()
+                .where(engine_work.c.dedupe_key == f"turn:{DEAD}", engine_work.c.status == "claimed")
+                .values(lease_expires_at=1.0)
+            )
+        assert lapsed.rowcount == 1, "the dead reply left no claimed turn behind"
+        held.questions.clear()
+        page = send(NEXT, LATER)
+        try:
+            await until(asked, 60)
+            yield client, held, tid, page
+        finally:
+            held.go.set()
+            await asyncio.wait([page], timeout=60)
+
+
+async def _worker_reaches_the_dead_turn(rt: Runtime, tid: str) -> None:
+    """A workflow worker claims the dead reply's lapsed turn and handles it to its end."""
+    worker = worker_on(rt, turn_limit_s=3600)
+    work = await worker.queue.claim()
+    assert work is not None and (work.kind, work.run_id, work.payload["turnId"]) == (TURN, tid, DEAD), work
+    handling = asyncio.create_task(worker.process(work))
+    await asyncio.wait([handling], timeout=30)
+    assert handling.done(), "the worker is writing a reply of its own for the dead turn"
+    await handling
+
+
+async def _assert_only_the_next_message_is_answered(client: AsyncClient, held: AskedModel, tid: str) -> None:
+    after = await _messages(client, tid)
+    # The dead reply wrote nothing: it may be left out, or read as ended with no answer.
+    assert [m["content"] for m in after if m.get("runId") == DEAD and m["content"]] == [], after
+    assert [(m["role"], m["content"], m.get("runId")) for m in after if m.get("runId") != DEAD] == [
+        ("user", QUESTION, None),
+        ("user", LATER, None),
+        ("assistant", ANSWER, NEXT),
+    ], f"a message is lost, repeated, out of order or answered twice: {after}"
+    assert [m["id"] for m in after if m.get("running") or m.get("stopping")] == [], after
+    assert not after[-1].get("stopped") and not after[-1].get("error"), after[-1]
+    assert [q for q in held.questions if QUESTION in q] == [], "the model was asked the dead reply's question again"
+    listed = await client.get(f"/v1/threads/{tid}/runs", headers=OWNER)
+    assert listed.status_code == 200, listed.text
+    runs = {r["runId"]: (r["kind"], r["status"]) for r in listed.json()["data"]}
+    assert runs == {DEAD: ("input", "crashed"), NEXT: ("input", "done")}, f"the worker ran a reply of its own: {runs}"
+
+
+async def test_a_worker_reaching_a_dead_replys_turn_leaves_the_next_reply_being_written_alone(
+    database_url: str,
+) -> None:
+    async with _next_message_after_a_dead_reply(database_url) as (client, held, tid, page):
+        await _worker_reaches_the_dead_turn(_runtime(client), tid)
+        during = await _messages(client, tid)
+        assert [m.get("runId") for m in during if m.get("running")] == [NEXT], during
+        held.go.set()
+        frames = await asyncio.wait_for(page, 60)
+        assert frames[-1]["event"] == "chat.done", [f["event"] for f in frames]
+        await _assert_only_the_next_message_is_answered(client, held, tid)
+
+
+async def test_a_worker_reaching_a_dead_replys_turn_after_the_next_reply_ended_answers_nothing_again(
+    database_url: str,
+) -> None:
+    async with _next_message_after_a_dead_reply(database_url) as (client, held, tid, page):
+        held.go.set()
+        frames = await asyncio.wait_for(page, 60)
+        assert frames[-1]["event"] == "chat.done", [f["event"] for f in frames]
+        await _worker_reaches_the_dead_turn(_runtime(client), tid)
+        await _assert_only_the_next_message_is_answered(client, held, tid)
