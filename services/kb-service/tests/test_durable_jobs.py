@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -800,3 +801,61 @@ async def test_a_cancelled_full_sync_removes_nothing_keeps_its_place_and_its_fai
         assert await failed_in_a_row() == 1, "a cancelled sync changed the failing streak"
         assert await synced() == "success"
         assert await pages() == {"Late fees": "v2", "Wires": "v2", "Cards": "v1"}, "the next sync missed changes"
+
+
+async def test_a_new_address_waits_for_the_text_it_was_written_with(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """Two documents are written again with new text and new addresses, and the run is cancelled after it read the
+    first: the second keeps the address of the text that still answers until a sync reads its new text."""
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+    files = _files(tmp_path)
+    gate = Gate(files)
+    async with server(engine, tenant, files, gate) as c:
+        src, run_id = await queued_writes(engine, tenant, c, "card", "wire")
+        await ended(c, run_id)
+        gate.shut()
+        with isolation.tenant_wide("test: another run holds the source", tenant_id=tenant):
+            assert await KnowledgeStore(engine).claim(tenant, src, owner="lease_other", seconds=3)
+        for name in ("card", "wire"):
+            item = {
+                "name": f"{name}.md",
+                "text": f"The {name} fee is 30 dollars.",
+                "url": f"https://bank.example/{name}-2",
+            }
+            run_id = data(await c.post(f"/v1/sources/{src}/items", json=item), 202)["run"]["id"]
+        await asyncio.wait_for(gate.held.wait(), WAIT_S)
+        data(await c.post(f"/v1/sync-runs/{run_id}/cancel"))
+        gate.opened.set()
+        assert (await ended(c, run_id))["status"] == "cancelled"
+        cancelled = await addresses(c, src)
+        await ended(c, data(await c.post(f"/v1/sources/{src}/sync"), 202)["id"])
+        read = await addresses(c, src)
+    moved = {f"{n}.md": ("indexed", f"https://bank.example/{n}-2") for n in ("card", "wire")}
+    assert (cancelled, read) == ({**moved, **written("wire")}, moved)
+
+
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+async def test_the_address_of_a_change_held_for_review_follows_the_decision(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, decision: str
+) -> None:
+    """A change held for review leaves the document at the address of the text that answers. Approving it brings its
+    address with it; after a rejection the document keeps its own, at every later sync."""
+    files = _files(tmp_path)
+    async with server(engine, tenant, files, Gate(files)) as c:
+        src = data(await c.post("/v1/sources", json={"type": "push", "name": "Pushed"}), 201)["id"]
+        base = {"name": "Fees", "owner": "james@harborpine.example", "sourceIds": [src], "sync": {"changes": "review"}}
+        data(await c.post("/v1/knowledge-bases", json=base), 201)
+        seen: list[str | None] = []
+        for fee, address in ((25, "fees"), (30, "new-fees")):
+            url = f"https://bank.example/{address}"
+            item = {"name": "wire.md", "text": f"The wire fee is {fee} dollars.", "url": url}
+            assert (await c.post(f"/v1/sources/{src}/items", json=item)).is_success
+            seen.append((await addresses(c, src))["wire.md"][1])
+        [held] = data(await c.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+        data(await c.post("/v1/knowledge-changes/decide", json={"ids": [held["id"]], "decision": decision}))
+        seen.append((await addresses(c, src))["wire.md"][1])
+        assert (await c.post(f"/v1/sources/{src}/sync")).is_success
+        seen.append((await addresses(c, src))["wire.md"][1])
+    after = "https://bank.example/new-fees" if decision == "approve" else "https://bank.example/fees"
+    assert seen == ["https://bank.example/fees"] * 2 + [after] * 2, seen

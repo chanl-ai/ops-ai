@@ -28,12 +28,13 @@ from ops_identity.fastapi import DEV_TEAM
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import FilesServiceIntake, KnowledgeFiles
+from ops_kb.service import KnowledgeService
 from ops_kb.store.knowledge import KnowledgeStore, kb_items
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
 from . import test_tool_sources as tool_source
-from .conftest import Serving, kb_client
+from .conftest import Serving, kb_client, sync_run
 from .files_fake import FakeFilesService
 from .pdfs import DAMAGED_PDF, RATES, blank_scan_pdf, policy_pdf
 from .readings_fake import LocalReadings, NoWords
@@ -1003,3 +1004,62 @@ async def test_a_copy_left_out_of_search_does_not_say_its_last_version_answers(s
     assert await every_answer(stack, kb_id) == once(newer[1], newer[2])
     shown = await only_item(stack.client, older[0])
     assert ("duplicateOf" in shown, shown.get("answeringVersion")) == (True, None), shown
+
+
+@pytest.mark.parametrize("decision", ["none yet", "reject"])
+async def test_a_change_already_held_or_rejected_is_not_split_again_by_later_syncs(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch, decision: str
+) -> None:
+    """The newest file's text waits for a decision, or was rejected: later syncs read its kept reading and stop there.
+    Splitting it runs the source's model steps, which are paid for, and its result would be thrown away each time."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    split: list[str] = []
+    plain = KnowledgeService._chunks  # pyright: ignore[reportPrivateUsage]
+
+    async def chunks(self: KnowledgeService, *a: Any, **k: Any) -> Any:
+        split.append(k["item_id"])
+        return await plain(self, *a, **k)
+
+    async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
+        _, src, held, _ = await _held_rate_change(client, fake, files, tenant)
+        if decision == "reject":
+            data(await client.post("/v1/knowledge-changes/decide", json={"ids": [held["id"]], "decision": "reject"}))
+        monkeypatch.setattr(KnowledgeService, "_chunks", chunks)
+        runs = [await sync_run(client, src["id"]) for _ in range(2)]
+        waiting = data(await client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+        item = await only_item(client, src["id"])
+    seen = ([r["status"] for r in runs], split, [c["id"] for c in waiting], item["version"])
+    assert seen == (["success"] * 2, [], [held["id"]] if decision == "none yet" else [], "v1"), seen
+
+
+async def test_a_file_indexed_as_an_earlier_change_is_approved_becomes_the_version_after_it(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sync splits a third file, numbered after the version it listed, while a held change is approved and takes
+    that number. The sync ends well and leaves the approved version, and the next one makes the file version 3."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    plain, decided = KnowledgeStore.index_version, list[list[str]]()
+    async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
+        kb, src, held, _ = await _held_rate_change(client, fake, files, tenant)
+        data(await client.patch(f"/v1/knowledge-bases/{kb['id']}", json={"sync": {"changes": "apply"}}))
+        data(await add(client, src["id"], await stored(fake, files, tenant, "rates.pdf", THIRD_RATES)))
+
+        async def index_version(self: KnowledgeStore, *a: Any, **k: Any) -> Any:
+            monkeypatch.undo()
+            # Another caller's request: its own context, so it shares no transaction with the sync.
+            decided.append(await asyncio.create_task(_approve(client, held["id"]), context=contextvars.Context()))
+            return await plain(self, *a, **k)
+
+        monkeypatch.setattr(KnowledgeStore, "index_version", index_version)
+        asked = await client.post(f"/v1/sources/{src['id']}/sync")
+        first = (asked.json()["data"]["status"], asked.json()["data"].get("errors"))
+        between = (await only_item(client, src["id"]))["version"]
+        second = (await sync_run(client, src["id"]))["status"]
+        item = await only_item(client, src["id"])
+        text = " ".join(c["text"] for c in data(await client.get(f"/v1/items/{item['id']}"))["detail"]["chunks"])
+    seen = (decided, first, between, second, item["version"], "6.42" in text)
+    assert seen == ([["approved"]], ("success", []), "v2", "success", "v3", True), seen
