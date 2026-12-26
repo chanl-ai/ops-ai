@@ -68,7 +68,7 @@ from .store.knowledge import (
 )
 
 if TYPE_CHECKING:
-    from .service import KnowledgeService, Who
+    from .service import KnowledgeService, Lease, Who
 
 # The listing, its pacing and gone-twice live in ops_sources; kb-service reads them through its knowledge state.
 # MAX_PAGES and FULL_EVERY are named here and read at each sync, so a test can shorten them for this service.
@@ -460,6 +460,7 @@ async def sync_tool_source(
     reader: ToolReader,
     who: Who,
     s: SourceRow,
+    lease: Lease,
     *,
     full: bool,
     trigger: str,
@@ -505,10 +506,16 @@ async def sync_tool_source(
     slowed, wait = listing.rate_limited, listing.retry_after_s
     # Asked for by a person: `full` here is also set by a listing that names every item.
     reread = trigger in ("full", "retry")
+
+    async def lost() -> RunWrite:
+        return await service.stopped_run(
+            who, s, run_id=run_id, started=started, trigger=trigger, counts=counts, errors=errors, log=log, tries=tries
+        )
+
     if status == "success" or listing.resumes:
 
         async def cancelled() -> bool:
-            return bool(await service.cancelled_by(tenant, run_id))
+            return await service.stops(lease, run_id)
 
         # What an earlier run fetched and did not settle is fetched again, wherever this listing started.
         listing.retry_kept(place)
@@ -516,10 +523,10 @@ async def sync_tool_source(
         taken = 0
 
         async def stops() -> bool:
-            # Asked to stop, the run still keeps the item in hand, then takes no other.
+            # Asked to stop, the run still keeps the item in hand, then takes no other. Without its lease, none.
             nonlocal taken
             taken += 1
-            return taken > 1 and await cancelled()
+            return await lease.gone() or (taken > 1 and await cancelled())
 
         async def listed(r: Json, item: Json) -> None:
             if await stops():
@@ -657,6 +664,8 @@ async def sync_tool_source(
             # the place and fetched again by the next sync.
             status = "partial"
             stopped = stopped or "Some items could not be fetched; the next sync tries them again."
+        if not await lease.holds():
+            return await lost()
         stopped_by = await service.cancelled_by(tenant, run_id)
         # A run asked to stop saw only part of the source, so it removes nothing it merely did not see. What answered
         # gone twice is tombstoned already and leaves search as in any run.
@@ -704,7 +713,10 @@ async def sync_tool_source(
                 )
         listing.settle(place, "cancelled" if stopped_by else status)
     if trigger == "retry":
-        await _retry_failed(service, who, s, counts, errors, run_id=run_id, seen=seen, tries=tries)
+        await _retry_failed(service, who, s, counts, errors, lease=lease, run_id=run_id, seen=seen, tries=tries)
+    # Before the rules remove anything and the place is saved, which writes the source's config whole.
+    if not await lease.holds():
+        return await lost()
     # Items held from earlier runs are judged too: an unchanged one is never fetched again, so a new rule would
     # otherwise not reach it.
     removed_by_rule = 0
@@ -882,6 +894,7 @@ async def _retry_failed(
     counts: dict[str, int],
     errors: list[RunError],
     *,
+    lease: Lease,
     run_id: str,
     seen: set[str],
     tries: Tries,
@@ -891,7 +904,7 @@ async def _retry_failed(
     for i in await service.store.items(who.tenant_id, source_ids=[str(s.id)]):
         if i.status != "failed" or not i.file_id or i.path in tries.read:
             continue
-        if await service.cancelled_by(who.tenant_id, run_id):
+        if await service.stops(lease, run_id):
             return
         found = Stored(i.file_id, i.path, i.mime, i.size, i.digest, False)
         done = await service._read_file(  # pyright: ignore[reportPrivateUsage]

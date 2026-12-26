@@ -392,6 +392,8 @@ MAX_PAGE_SIZE = 100
 # A sync or rebuild holds its source's lease this long at a time and renews it every third of that while it runs, so
 # a run that stops (its process gone) frees the source within LEASE, and a long one never loses it.
 LEASE = timedelta(minutes=2)
+# What the log of a run that lost its source's lease ends with.
+LEASE_GONE = "Stopped: this run lost its lease on the source, so another run may be reading it. Sync again to finish."
 
 
 @dataclass(frozen=True)
@@ -763,34 +765,51 @@ def passing(e: BaseException) -> bool:
 
 class Lease:
     """A source's sync lease held by one run: renewed every third of LEASE until released, so it outlives no stopped
-    process and expires under no running one; released only by its own holder."""
+    process and expires under no running one; released only by its own holder. A renewal the store cannot answer is
+    tried again at the next third, two more times before the lease runs out at `until` (time.monotonic)."""
 
-    def __init__(self, store: KnowledgeStore, tenant: str, source_id: str, owner: str) -> None:
-        self.store, self.tenant, self.source_id, self.owner = store, tenant, source_id, owner
+    def __init__(self, store: KnowledgeStore, tenant: str, source_id: str, owner: str, *, until: float) -> None:
+        self.store, self.tenant, self.source_id, self.owner, self.until = store, tenant, source_id, owner, until
         self.lost = False
         self._task = asyncio.create_task(self._keep())
 
+    async def _renew(self) -> bool:
+        asked = time.monotonic()
+        held = await self.store.renew(self.tenant, self.source_id, owner=self.owner, seconds=LEASE.total_seconds())
+        if held:
+            self.until = asked + LEASE.total_seconds()
+        else:
+            self.lost = True
+            logger.warning("kb_lease_lost", source=self.source_id)
+        return held
+
     async def _keep(self) -> None:
-        while True:
+        while not self.lost:
             await asyncio.sleep(LEASE.total_seconds() / 3)
             try:
-                held = await self.store.renew(
-                    self.tenant, self.source_id, owner=self.owner, seconds=LEASE.total_seconds()
-                )
+                await self._renew()
             except LeaseLost:
-                held = False
-            if not held:
                 self.lost = True
-                logger.warning("kb_lease_lost", source=self.source_id)
-                return
+            except Exception as e:
+                logger.warning("kb_lease_renew_failed", source=self.source_id, error=type(e).__name__)
 
     async def holds(self) -> bool:
-        """Whether this run still holds the lease, asked of the store, not only of the last renewal."""
-        if not self.lost and not await self.store.renew(
-            self.tenant, self.source_id, owner=self.owner, seconds=LEASE.total_seconds()
-        ):
-            self.lost = True
-        return not self.lost
+        """Whether this run still holds the lease, asked of the store, not only of the last renewal. When the store
+        cannot answer, the last renewal counts until it runs out; after that another run may hold the source."""
+        if self.lost:
+            return False
+        try:
+            return await self._renew()
+        except LeaseLost:
+            raise
+        except Exception as e:
+            logger.warning("kb_lease_renew_failed", source=self.source_id, error=type(e).__name__)
+            self.lost = time.monotonic() >= self.until
+            return not self.lost
+
+    async def gone(self) -> bool:
+        """Asked between two items: whether the run must stop. The store is asked only once the lease has run out."""
+        return self.lost or (time.monotonic() >= self.until and not await self.holds())
 
     async def _stop(self) -> None:
         self._task.cancel()
@@ -1985,9 +2004,10 @@ class KnowledgeService:
         """The source's lease, renewed in the background until released; None when another run holds it."""
         held = HELD.get()
         takes, owner = (None, new_id("lease")) if held is None else job_lease(held[1])
+        until = time.monotonic() + LEASE.total_seconds()
         if not await self.store.claim(tenant, source_id, owner=owner, seconds=LEASE.total_seconds(), takes=takes):
             return None
-        return Lease(self.store, tenant, source_id, owner)
+        return Lease(self.store, tenant, source_id, owner, until=until)
 
     async def _held_sync(
         self,
@@ -2103,7 +2123,7 @@ class KnowledgeService:
             await self.began(who.tenant_id)
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling):
                 async with self.kept_tries(who.tenant_id):
-                    done = await sync_tool_source(self, self.tools, who, s, full=full, trigger=trigger)
+                    done = await sync_tool_source(self, self.tools, who, s, lease, full=full, trigger=trigger)
                 run = _run(run_row(done))
         finally:
             await lease.release()
@@ -2253,6 +2273,10 @@ class KnowledgeService:
         try:
             for item in stale:
                 at = item
+                if await lease.gone():
+                    status = "cancelled"
+                    log.append(LEASE_GONE)
+                    break
                 current = (await self.store.runs(tenant, run_id=run_id))[0]
                 if current.cancelled_by:
                     status = "cancelled"
@@ -2323,6 +2347,10 @@ class KnowledgeService:
         if HELD.get() is None:
             return None
         return next((r.cancelled_by for r in await self.store.runs(tenant, run_id=run_id)), None)
+
+    async def stops(self, lease: Lease, run_id: str) -> bool:
+        """Whether a sync stops before its next item: it lost the source's lease, or a person asked."""
+        return await lease.gone() or bool(await self.cancelled_by(lease.tenant, run_id))
 
     async def cancel_run(self, who: Who, run_id: str) -> RunView:
         """Ends a queued run, or asks a running one to stop between two items; 409 when it is neither."""
@@ -2403,7 +2431,7 @@ class KnowledgeService:
         # The names whose newest version is indexed, so their earlier files are let go after the loop.
         settled: set[str] = set()
         for name, found in latest.items():
-            if lease.lost or await self.cancelled_by(who.tenant_id, run_id):
+            if await self.stops(lease, run_id):
                 break
             counts["listed"] += 1
             existing = items.get(name)
@@ -2488,11 +2516,12 @@ class KnowledgeService:
             else:
                 counts["upserted"] += 1
         if not await lease.holds():
-            return await self._stopped_run(
+            stopped = await self.stopped_run(
                 who, s, run_id=run_id, started=started,
                 trigger=trigger or ("full" if full else "retry" if retry else "manual"),
                 counts=counts, errors=errors, log=log, tries=tries,
             )  # fmt: skip
+            return _run(run_row(stopped))
         # An item a rule now excludes leaves search with its pieces; the file stays in the source.
         counts["deleted"] += await self.store.remove_items(who.tenant_id, excluded)
         tries.dropped(i for i in items.values() if i.id in set(excluded))
@@ -2505,11 +2534,12 @@ class KnowledgeService:
         dropped = await self.store.drop_files(who.tenant_id, source_id, replaced, owner=lease.owner, newest=read)
         if dropped is None:
             lease.lost = True
-            return await self._stopped_run(
+            stopped = await self.stopped_run(
                 who, s, run_id=run_id, started=started,
                 trigger=trigger or ("full" if full else "retry" if retry else "manual"),
                 counts=counts, errors=errors, log=log, tries=tries,
             )  # fmt: skip
+            return _run(run_row(stopped))
         await self._let_go_unused(who, s, [*dropped, *(i.rendition_id for i in items.values() if i.file_id in dropped)])
         # Before the run ends, so a fault here is tried again with it.
         await self.save_addresses(who, source_id)
@@ -2541,7 +2571,7 @@ class KnowledgeService:
         }
         return _run(run_row(await self.store.add_run(run)))
 
-    async def _stopped_run(
+    async def stopped_run(
         self,
         who: Who,
         s: SourceRow,
@@ -2553,10 +2583,10 @@ class KnowledgeService:
         errors: list[RunError],
         log: list[str],
         tries: Tries,
-    ) -> RunView:
-        """The record of a sync that lost its source's lease: it removed and let go of nothing, and leaves the
-        source's state to the run that holds the lease now."""
-        log.append("Stopped: another run took this source's lease, so this one removed and let go of nothing.")
+    ) -> RunWrite:
+        """The record of a sync that lost its source's lease: from then on it removes and lets go of nothing, and
+        leaves the source's state to the run that holds the lease now."""
+        log.append(LEASE_GONE)
         run: RunWrite = {
             "tenant_id": who.tenant_id,
             "id": run_id,
@@ -2571,7 +2601,7 @@ class KnowledgeService:
             "started_by": who.email,
             "documents": tries.documents(),
         }
-        return _run(run_row(await self.store.add_run(run)))
+        return await self.store.add_run(run)
 
     async def _chunks(
         self, who: Who, s: SourceRow, doc: ParsedDocument, *, item_id: str, version: int, title: str
