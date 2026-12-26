@@ -9,14 +9,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ops_ai._io import Definition, definition_in, dump_definition, load_definition
+from ops_ai._io import BASE, COPY, definition_in, dump_definition, keep_base, load_definition, read_definition
 from ops_ai._workflows import PLANNED, WorkflowCheck
 from ops_ai.errors import StaleBase
 
 from .common import _field, client, emit, parser, payload, refuse, short, table  # pyright: ignore[reportPrivateUsage]
-
-# The key of an exported file, beside the definition's own, that holds the version and digest it was read at.
-BASE = "base"
 
 STARTER = """schemaVersion: 2
 id: {id}
@@ -174,10 +171,10 @@ def _dispatch(ns: argparse.Namespace) -> int:
     if ns.verb == "type":
         return emit(ns, wf.type(ns.id))
     if ns.verb == "validate":
-        check = wf.validate(_read(ns.definition)[0])
+        check = wf.validate(definition_in(ns.definition))
         return _check(ns, check)
     if ns.verb == "plan":
-        return emit(ns, wf.plan(_read(ns.definition)[0]))
+        return emit(ns, wf.plan(definition_in(ns.definition)))
     if ns.verb == "apply":
         return _apply(ns, wf)
     if ns.verb == "export":
@@ -186,9 +183,7 @@ def _dispatch(ns: argparse.Namespace) -> int:
         text = dump_definition({**read["definition"], BASE: base}, ns.format)
         return emit(ns, text, text=text)
     if ns.verb == "save-copy":
-        saved = wf.save_working_copy(ns.id, _read(ns.definition)[0])
-        errors = [c for c in saved["workingCopy"]["checks"] if c.get("level") == "error"]
-        return emit(ns, saved, text=f"{ns.id} working copy saved, {len(errors)} problem(s)")
+        return _save_copy(ns, wf)
     if ns.verb == "diff":
         changes = wf.diff(ns.id, from_=ns.from_, to=ns.to)
         return emit(ns, changes, text=_diff_text(changes))
@@ -256,36 +251,59 @@ def _dispatch(ns: argparse.Namespace) -> int:
     return 2
 
 
-def _read(source: str) -> tuple[Definition, dict[str, Any] | None]:
-    """The definition a command sends, and the base `export` wrote beside it, which is no part of a definition. A file
-    without one is sent as written."""
-    path = definition_in(source)
+def _keep(path: Any, base: dict[str, Any]) -> None:
+    """Keeps in the file what its next save is made on. What was stored is stored either way, so a file that cannot be
+    written is said in one line and changes no exit status."""
     try:
-        data = load_definition(path)
-    except Exception:  # an unreadable file is sent as written, so the service says what is wrong with it
-        return path, None
-    if BASE not in data:
-        return path, None
-    base = data.pop(BASE)
-    if not isinstance(base, dict) or not {"version", "digest"} <= base.keys():
-        raise ValueError(f"`{BASE}` holds the version and digest export wrote; export again")
-    return data, base
+        keep_base(Path(path), base)
+    except Exception as exc:
+        why = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc) or type(exc).__name__
+        now = ", ".join(f"{name}: {value}" for name, value in base.items())
+        sys.stderr.write(f"{path}: `{BASE}` was not updated ({why}); set it to {now}\n")
+
+
+def _stale(exc: StaleBase) -> int:
+    who = f" by {exc.saved_by}" if exc.saved_by else ""
+    sys.stderr.write(
+        f"stale_base: version {exc.version} was saved{who} after this file was read; export to another file and carry "
+        f"your change over, or remove `{BASE}` to replace version {exc.version}\n"
+    )
+    return 3
 
 
 def _apply(ns: argparse.Namespace, wf: Any) -> int:
-    definition, base = _read(ns.definition)
+    path = definition_in(ns.definition)
+    base = read_definition(path)[1]
     try:
-        made = wf.apply(definition, base=base)
+        made = wf.apply(path)
     except StaleBase as exc:
-        who = f" by {exc.saved_by}" if exc.saved_by else ""
-        sys.stderr.write(f"stale_base: version {exc.version} was saved{who} after this file was read; export again\n")
-        return 3
+        return _stale(exc)
     replaced = made.get("replacedVersion")
     text = (
         f"{made.get('workflowId')} v{made.get('version')} {made.get('digest')} "
         f"{'created' if made.get('created') else 'unchanged'}"
     )
-    return emit(ns, made, text=f"{text}, replaced v{replaced}" if replaced else text)
+    if replaced:
+        text += f", replaced v{replaced}" + ("" if base else f" without comparing: the file has no `{BASE}`")
+    code = emit(ns, made, text=text)
+    # A definition an older version holds is answered with that version, which is no base for the next save.
+    if base and made["version"] >= base["version"]:
+        _keep(path, {"version": made["version"], "digest": made["digest"]})
+    return code
+
+
+def _save_copy(ns: argparse.Namespace, wf: Any) -> int:
+    path = definition_in(ns.definition)
+    base = read_definition(path)[1]
+    try:
+        saved = wf.save_working_copy(ns.id, path)
+    except StaleBase as exc:
+        return _stale(exc)
+    errors = [c for c in saved["workingCopy"]["checks"] if c.get("level") == "error"]
+    code = emit(ns, saved, text=f"{ns.id} working copy saved, {len(errors)} problem(s)")
+    if base:
+        _keep(path, {"version": base["version"], "digest": base["digest"], COPY: saved["workingCopy"]["digest"]})
+    return code
 
 
 def _init(ns: argparse.Namespace) -> int:

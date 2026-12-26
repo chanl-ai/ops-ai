@@ -1,1 +1,1 @@
-{"date": "2026-12-26", "title": "Applying a workflow keeps a newer draft", "description": "Applying an exported workflow file after someone saved a newer draft is now refused, and says who saved it.", "tag": "fix"}
+{"date": "2026-12-26", "title": "Applying a workflow keeps a newer draft", "description": "Applying an exported workflow file after someone saved a newer draft is now refused, and says who saved it. After each apply the file keeps the version it stored, so you can edit it and apply it again.", "tag": "fix"}

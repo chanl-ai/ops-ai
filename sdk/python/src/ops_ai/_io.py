@@ -3,10 +3,19 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
 Definition = dict[str, Any] | str | Path
+
+# Where `opsai workflows export` writes the version and digest a file was read at, beside the definition's own fields.
+BASE = "base"
+# The digest of the working copy `opsai workflows save-copy` last stored from the file, kept under BASE.
+COPY = "copy"
 
 
 def _yaml_load(text: str) -> Any:
@@ -29,11 +38,15 @@ def load_data(source: Any) -> Any:
     """A dict as-is; a path or YAML/JSON text parsed. `key=value` pairs stay for the CLI to handle."""
     if source is None or isinstance(source, (dict, list)):
         return source
-    text = Path(source).read_text() if _looks_like_path(source) else str(source)
-    stripped = text.lstrip()
-    if stripped.startswith("{") or stripped.startswith("["):
-        return json.loads(text)
-    return _yaml_load(text)
+    return _parsed(Path(source).read_text() if _looks_like_path(source) else str(source))
+
+
+def _is_json(text: str) -> bool:
+    return text.lstrip().startswith(("{", "["))
+
+
+def _parsed(text: str) -> Any:
+    return json.loads(text) if _is_json(text) else _yaml_load(text)
 
 
 def load_definition(source: Definition) -> dict[str, Any]:
@@ -54,6 +67,102 @@ def definition_body(source: Definition) -> dict[str, Any]:
         return {"yaml": Path(source).read_text()}
     text = str(source)
     return {"yaml": text}
+
+
+def read_definition(source: Definition) -> tuple[Definition, dict[str, Any] | None]:
+    """The definition to send, and the base `export` wrote beside it, which is no part of a definition. A definition
+    without one is sent as written."""
+    try:
+        data = load_definition(source)
+    except Exception:  # an unreadable definition is sent as written, so the service says what is wrong with it
+        return source, None
+    if BASE not in data:
+        return source, None
+    base = data[BASE]
+    if not isinstance(base, dict) or not {"version", "digest"} <= base.keys():
+        raise ValueError(f"`{BASE}` holds the version and digest export wrote; export again")
+    return {k: v for k, v in data.items() if k != BASE}, base
+
+
+def keep_base(path: Path, base: dict[str, Any]) -> None:
+    """Writes `base` over the one the file at `path` holds and leaves every other character as it is, comments and
+    order included. Raises, with the file untouched, when it cannot be written or holds no base to write over."""
+    target = path.resolve()
+    with target.open(encoding="utf-8", newline="") as f:
+        text = f.read()
+    wanted = {**_parsed(text), BASE: base}
+    changed = (_json_with_base if _is_json(text) else _yaml_with_base)(text, base)
+    if changed is None or _parsed(changed) != wanted:
+        raise ValueError(f"the file has no `{BASE}` that can be changed in place")
+    # Written beside the file and moved over it, so a write cut short never leaves half a workflow.
+    fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(changed)
+        shutil.copymode(target, name)
+        os.replace(name, target)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
+
+
+def _json_with_base(text: str, base: dict[str, Any]) -> str | None:
+    """JSON `text` with its top-level base's values replaced; None when it has none."""
+    wanted = {**json.loads(text), BASE: base}
+    for held in re.finditer(rf'("{BASE}"\s*:\s*\{{)([^{{}}]*)\}}', text):
+        inner = held[2]
+        for name in json.loads(f"{{{inner}}}").keys() - base.keys():
+            inner = re.sub(rf',\s*"{name}"\s*:\s*"[^"]*"|"{name}"\s*:\s*"[^"]*"\s*,\s*', "", inner, count=1)
+        for name, value in base.items():
+            said = json.dumps(value)
+            inner, found = re.subn(rf'("{name}"\s*:\s*)("[^"]*"|\d+)', rf"\g<1>{said}", inner, count=1)
+            if not found:
+                gap = re.match(r"\s*", inner)
+                end = len(inner.rstrip())
+                inner = f'{inner[:end]},{gap[0] if gap and gap[0] else " "}"{name}": {said}{inner[end:]}'
+        changed = f"{text[: held.start(2)]}{inner}{text[held.end(2) :]}"
+        # A step's own setting may be called the same: the right one is the one that changes the file's base.
+        if json.loads(changed) == wanted:
+            return changed
+    return None
+
+
+def _yaml_with_base(text: str, base: dict[str, Any]) -> str | None:
+    """YAML `text` with its top-level base's values replaced; None when it has none."""
+    import yaml  # noqa: PLC0415 - _parsed has read this text with it
+
+    root: Any = yaml.compose(text, Loader=yaml.SafeLoader)
+    held = next((v for k, v in root.value if k.value == BASE), None)
+    if held is None or not held.value:
+        return None
+    pairs = {k.value: (k, v) for k, v in held.value}
+    first, last = held.value[0][0], held.value[-1][1]
+    edits: list[tuple[int, int, str]] = []
+    for name, value in base.items():
+        if name in pairs:
+            at = pairs[name][1]
+            quote = at.style if at.style in ('"', "'") else ""
+            edits.append((at.start_mark.index, at.end_mark.index, f"{quote}{value}{quote}"))
+        elif held.flow_style:
+            edits.append((last.end_mark.index, last.end_mark.index, f", {name}: {value}"))
+        else:
+            line_end = re.compile(r"\r?\n|\Z").search(text, last.end_mark.index)
+            at_end = line_end.start() if line_end else len(text)
+            newline = "\r\n" if "\r\n" in text else "\n"
+            edits.append((at_end, at_end, f"{newline}{' ' * first.start_mark.column}{name}: {value}"))
+    for name in pairs.keys() - base.keys():
+        key, value = pairs[name]
+        if held.flow_style:
+            start = text.rindex(",", 0, key.start_mark.index)
+            edits.append((start, value.end_mark.index, ""))
+        else:
+            line_end = text.find("\n", value.end_mark.index)
+            edits.append(
+                (text.rfind("\n", 0, key.start_mark.index) + 1, len(text) if line_end < 0 else line_end + 1, "")
+            )
+    for start, end, said in sorted(edits, reverse=True):
+        text = f"{text[:start]}{said}{text[end:]}"
+    return text
 
 
 def dump_definition(definition: dict[str, Any], fmt: str) -> str:
