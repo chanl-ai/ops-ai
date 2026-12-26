@@ -33,6 +33,8 @@ JOBS = "kb_jobs"
 HEARTBEATS = "kb_heartbeats"
 QUEUED_RUN = "uq_kb_runs_queued"
 WAITING = "status = 'queued' AND attempt IS NULL"
+# SQL Server counts two empty kinds as equal, so a new install leaves them out of the index, and so does this.
+WAITING_MSSQL = f"{WAITING} AND job_kind IS NOT NULL"
 
 
 def _marked(name: str = JOBS) -> sa.Table:
@@ -65,7 +67,7 @@ def upgrade() -> None:
         ["tenant_id", "source_id", "job_kind"],
         unique=True,
         postgresql_where=sa.text(WAITING),
-        mssql_where=sa.text(WAITING),
+        mssql_where=sa.text(WAITING_MSSQL),
     )
     epoch = sa.Float(asdecimal=False)
     op.create_table(
