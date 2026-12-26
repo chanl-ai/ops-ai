@@ -31,6 +31,7 @@ def test_use_case_runs_batches_uc_db_up_and_test_refuse_and_name_the_box_command
     wanted = {
         "usecase-run UC=uc-1": "box-uc",
         "usecase-batch UCS=uc-1": "box-uc",
+        "usecase-watch UC=uc-1": "box-uc",
         "uc UC=uc-1": "box-uc",
         "db-up": "box-commit",
         "test PKG=packages/x": "box-commit",

@@ -47,6 +47,7 @@ from ops_service_kit.testdb import migration_refusal
 
 from . import background
 from .conformance import sql_server_database
+from .outbox import Relay
 from .schema import MSSQL_PRECONDITIONS, differences, isolated_tables
 
 # The databases a store test runs on; the SQL Server case skips unless OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set.
@@ -82,6 +83,46 @@ async def _row(client: HealthClient, key: str) -> dict[str, Any]:
     row = next((p for p in listed if p.get("key") == key), None)
     assert row is not None, f"/health/background does not list {key}; it shows {[p.get('key') for p in listed]}"
     return row
+
+
+# Events per pass: one pass marks the rows it took with one IN list, and a statement takes about 2,100 values on SQL
+# Server and 32,767 on PostgreSQL.
+SEND_BATCH = 1000
+
+
+async def send_all(relay: Relay, *, batch: int = SEND_BATCH) -> int:
+    """Tries every due event of the outbox once, however many there are; returns how many were delivered. A test hands
+    its events off with this, never with one `once()`: that takes the oldest batch of the whole outbox, and the tests
+    that ran earlier in the same database leave theirs in it, so the test would pass alone and fail behind them.
+
+    It works in passes of `batch` events until none is due, counting the events still due and not the delivered
+    ones, so a pass whose events all fail does not end it. The relay's clock is read once and held for the whole
+    hand-off, so a failed event, whose wait is drawn from zero up, is not due again while it lasts, and events that
+    keep arriving do not keep it going. A pass that delivers nothing and leaves as many due as before (a wait of
+    exactly zero) would never end, and raises instead.
+
+    It takes every event of the outbox, whoever wrote it, so it needs a database no other test process uses at the
+    same time: each worker of a parallel run has its own, and a test on a database another process shares would send
+    that process's events too."""
+    kept, relay.batch = relay.batch, batch
+    clock, now = relay.clock, relay.clock()
+    relay.clock = lambda: now
+    delivered = 0
+    try:
+        due = await relay.due()
+        while due:
+            sent = await relay.once()
+            delivered += sent
+            left = await relay.due()
+            if not sent and left >= due:
+                raise RuntimeError(
+                    f"send_all: {left} event(s) are still due after a pass that delivered none; a failed event "
+                    "waits its backoff, so the relay's clock or its send keeps them due"
+                )
+            due = left
+        return delivered
+    finally:
+        relay.batch, relay.clock = kept, clock
 
 
 async def loop_reports_failure(

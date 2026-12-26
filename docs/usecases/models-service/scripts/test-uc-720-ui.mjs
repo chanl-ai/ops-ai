@@ -5,10 +5,10 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { AGENTS_PORT, MODELS_PORT, PLATFORM_PORT, check, chromium, consoleSignIn, evidenceDir, finish, replyDone, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, FAKE_OPENAI_PORT, MODELS_PORT, PLATFORM_PORT, check, chromium, consoleSignIn, evidenceDir, finish, replyDone, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 // The fake OpenAI the UI stack starts (harness FAKE_OPENAI_PORT); the install's shared default points at it too.
-const FAKE_V1 = `http://127.0.0.1:${process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795}/v1`;
+const FAKE_V1 = `http://127.0.0.1:${FAKE_OPENAI_PORT}/v1`;
 const models = `http://127.0.0.1:${MODELS_PORT}`;
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const PASSWORD = 'northfield-demo';

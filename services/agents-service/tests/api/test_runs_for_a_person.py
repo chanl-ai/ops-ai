@@ -12,8 +12,8 @@ from httpx import AsyncClient
 
 from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
 from ops_engine.store.tables import engine_runs as runs
-from ops_identity import ACTING_FOR_HEADER, ActingForTokens, dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import ACTING_FOR_HEADER, ActingForTokens, dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 
 BASIC = Path(__file__).parents[1] / "fixtures" / "engine" / "basic.yaml"
 TEAM = "team_ops"
@@ -28,7 +28,7 @@ async def _published(client: AsyncClient) -> None:
 async def _as_tools(scopes: list[str], *, acting: bool) -> dict[str, str]:
     """tools-service's token holding only the cells the person holds, and the person it acts for."""
     signer = dev_service_signer()
-    token = mint_service_token(
+    token = service_token(
         signer,
         service="tools",
         audience="agents",

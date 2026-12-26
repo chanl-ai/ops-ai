@@ -19,8 +19,8 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, mint_service_token, service_verifiers
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, service_verifiers
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import mint
 from ops_service_kit.settings import Settings
 from ops_tools.modules.seed import load
@@ -263,7 +263,7 @@ async def gateway(
 async def _teamless_call(c: httpx.AsyncClient, tenant: str, key: str, team: str | None = None) -> str:
     """A call refused on a tool no module holds, from a service token naming `team`: with none, logged with no team."""
     body = {"tool": "drop_tables", "input": {}, "key": key, "runContext": {"act": "test"}}
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="agents",
         audience="tools",

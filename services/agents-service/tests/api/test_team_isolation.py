@@ -23,8 +23,8 @@ from sqlalchemy.pool import StaticPool
 from ops_agents.api.app import create_app
 from ops_agents.store.base import metadata
 from ops_engine.store.tables import metadata as engine_metadata
-from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, mint_service_token, service_verifiers
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, service_verifiers
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import mint
 from ops_service_kit.settings import Settings
 from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model
@@ -215,7 +215,7 @@ async def test_a_workflow_definition_is_listed_with_its_team_so_it_can_be_grante
         assert saved.status_code == 201, saved.text
         asked = await c.post(f"/v1/workflows/definitions/{wid}/publish-requests", json={}, headers=BUILDER)
         assert asked.status_code < 300, asked.text
-        token = mint_service_token(
+        token = service_token(
             dev_service_signer(), service="tools", audience="agents", tenant_id=TENANT, scopes=["workflows:view"]
         )
         r = await c.get("/v1/workflow-refs", headers={"Authorization": f"Bearer {token}"})

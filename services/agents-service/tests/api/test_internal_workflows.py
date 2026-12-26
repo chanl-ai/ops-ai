@@ -6,15 +6,15 @@ from __future__ import annotations
 
 from httpx import AsyncClient
 
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_service_kit.ids import new_id
 
 URL = "/v1/workflow-refs"
 
 
 def service(tenant: str | None = "local", scopes: tuple[str, ...] = ("workflows:view",)) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="tools",
         audience="agents",
@@ -56,7 +56,7 @@ async def test_a_service_token_naming_a_team_still_reads_every_teams_workflows(c
     # for may belong to any team (the registry read is scoped to the acting team, so this read names why not).
     body = {"name": f"Cards {new_id('x')}", "trigger": "manual"}
     made = (await client.post("/v1/workflows", json=body, headers={"X-Team-Id": "team_cards"})).json()["data"]
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="tools",
         audience="agents",

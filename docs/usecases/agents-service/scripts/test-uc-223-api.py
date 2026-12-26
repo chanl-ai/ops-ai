@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import io
 import json
-import os
 import signal
 import smtplib
 import subprocess
@@ -51,16 +50,18 @@ from usecase_harness import (
     models,
     pg_url,
     tools,
+    side_port,
+    run_prefix,
 )
 
 RULES = AGENTS_DIR / "tests" / "fixtures" / "mail-intake-fake-openai"
 NOTICE_PDF = (AGENTS_DIR / "tests" / "fixtures" / "mailbox" / "levy_notice.pdf").read_bytes()
 SEED = {w["id"]: w for w in json.loads((AGENTS_DIR / "seed" / "engine_workflows.json").read_text())}
-GREENMAIL_SMTP = int(os.environ.get("OPS_GREENMAIL_SMTP_PORT", "3025"))
-GREENMAIL_IMAP = int(os.environ.get("OPS_GREENMAIL_IMAP_PORT", "3143"))
-MAILPIT_SMTP = int(os.environ.get("OPS_MAILPIT_SMTP_PORT", "1025"))
-MAILPIT = f"http://127.0.0.1:{os.environ.get('OPS_MAILPIT_HTTP_PORT', '8025')}"
-RUN = uuid.uuid4().hex[:8]
+GREENMAIL_SMTP = side_port("greenmail-smtp")
+GREENMAIL_IMAP = side_port("greenmail-imap")
+MAILPIT_SMTP = side_port("mailpit-smtp")
+MAILPIT = f"http://127.0.0.1:{side_port('mailpit-http')}"
+RUN = run_prefix()
 ADDRESS = f"intake-{RUN}@harborpine.test"
 IMAP_HOST, SMTP_HOST, SECRET = "mail.harborpine.test", "smtp.harborpine.test", "DEV_IMAP_PASSWORD"
 OPS = in_team("team_ops")

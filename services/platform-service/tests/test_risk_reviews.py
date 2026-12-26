@@ -22,8 +22,8 @@ import httpx
 import pytest
 import sqlalchemy as sa
 
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_platform.store.tables import platform_outbox, risk_assessments
 from ops_platform.store.tenancy import TenantDb
 from ops_service_kit.ids import new_id, now_iso
@@ -103,7 +103,7 @@ async def _sign_off(signin: SignInRig, project_id: str) -> dict[str, Any]:
 
 def _tools_token(signin: SignInRig, service: str = "tools") -> dict[str, str]:
     """The service token the system tool calls with: tools-service's, for this tenant and the acting team."""
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service=service,
         audience="platform",

@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import service_token
 from ops_platform.store.tables import users
 
 from .conftest import DEMO_PASSWORD, SignInRig, seed_tx
@@ -119,7 +120,7 @@ async def test_a_service_asks_by_email_in_its_tokens_team_and_needs_access_view(
     team = await _team_of(signin, approver)
 
     def svc(scopes: list[str], tenant: str = signin.tenant) -> dict[str, str]:
-        token = mint_service_token(
+        token = service_token(
             dev_service_signer(), service="tools", audience="platform", tenant_id=tenant, scopes=scopes, team_id=team
         )
         return {"Authorization": f"Bearer {token}"}
@@ -145,7 +146,7 @@ async def test_a_service_and_a_person_token_get_one_answer_for_the_same_asker(si
     email = f"suspended.admin@{signin.zone}"
     person = await signin.person(email, role="admin")
     team = await _team_of(signin, person)
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(), service="tools", audience="platform", tenant_id=signin.tenant,
         scopes=["access:view"], team_id=team,
     )  # fmt: skip

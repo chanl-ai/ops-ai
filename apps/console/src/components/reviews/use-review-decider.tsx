@@ -1,10 +1,11 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import * as React from 'react';
 import { toast } from 'sonner';
 
 import { StepUpCancelled, useStepUpGate } from '@/components/auth/reauth-dialog';
-import { decisionToast } from '@/components/reviews/decision-toast';
+import { closedTaskToast, decisionToast } from '@/components/reviews/decision-toast';
 import { hasCorrections, type ReadConfirmed, type ReadEdits } from '@/components/reviews/document-read';
 import { useDecideReview } from '@/hooks/queries';
 import { correctedRecords } from '@/lib/read-state';
@@ -17,14 +18,6 @@ import type { Review, ReviewDecision, ReviewOption } from '@/lib/types/domain';
  * needs, a corrected read sent as the whole records list, an option's own call, and the toast each kind of review
  * says. `onDone` runs once the decision is recorded and the review is closed (not when it waits on a second approver).
  */
-/**
- * A decision someone else recorded first: the server answers 409 `already_decided` (hitl_facade.decide). Any other
- * 409 (a paused agent, a request decided in its workflow) says why nothing was decided, and the review stays open.
- */
-const decidedElsewhere = (e: unknown) => {
-  const err = e as { status?: number; code?: string } | null;
-  return err?.status === 409 && err.code === 'already_decided';
-};
 /** An approval the publish gate stops (a failed eval): 422 `cannot_publish` with the problems, the refusal a publish request gives; the review stays open. */
 const publishBlockedOf = (e: unknown): PublishBlocker[] | null => {
   const err = e as { status?: number; code?: string; details?: { problems?: PublishBlocker[] } } | null;
@@ -46,9 +39,17 @@ export function useReviewDecider({
   action?: (r: Review) => { label: string; onClick: () => void } | undefined;
 }) {
   const decide = useDecideReview();
+  const queries = useQueryClient();
   const [pendingDecision, setPendingDecision] = React.useState<ReviewDecision | null>(null);
   const [pendingOption, setPendingOption] = React.useState<string | null>(null);
   const [publishBlocked, setPublishBlocked] = React.useState<{ reviewId: string; problems: PublishBlocker[] } | null>(null);
+
+  // A task with nothing left to decide leaves the screen: the list is read again, since a refused write refreshes none.
+  const closeTask = (said: { title: string; description: string }) => {
+    toast(said.title, { description: said.description });
+    void queries.invalidateQueries({ queryKey: ['reviews'] });
+    onDone();
+  };
 
   // Approving a call that needs two approvers needs a step-up the API checks; the gate asks once per 5 minutes and retries with the token.
   const stepUp = useStepUpGate();
@@ -107,11 +108,10 @@ export function useReviewDecider({
       .withStepUp(`Approving ${target.id}`, (stepUpToken) => decide.mutateAsync({ id: target.id, decision, reason, conditions, actingAsId, addTestCase, inputs, stepUpToken }), { upfront: decision === 'approved' && !!target.stepUp })
       .then(decided, (e) => {
         const blocked = publishBlockedOf(e);
+        const closed = closedTaskToast(e);
         if (blocked) setPublishBlocked({ reviewId: target.id, problems: blocked });
-        else if (decidedElsewhere(e)) {
-          toast('Someone decided this task first', { description: 'Their decision stands; the next task is open.' });
-          onDone();
-        } else if (!(e instanceof StepUpCancelled)) toast.error(`Couldn’t record the decision on ${target.id}`, { description: (e as Error).message });
+        else if (closed) closeTask(closed);
+        else if (!(e instanceof StepUpCancelled)) toast.error(`Couldn’t record the decision on ${target.id}`, { description: (e as Error).message });
       })
       .finally(() => setPendingDecision(null));
   };
@@ -142,10 +142,9 @@ export function useReviewDecider({
           onDone();
         },
         (e) => {
-          if (decidedElsewhere(e)) {
-            toast('Someone decided this task first', { description: 'Their decision stands; the next task is open.' });
-            onDone();
-          } else if (!(e instanceof StepUpCancelled)) toast.error(`Couldn’t record the decision on ${target.id}`, { description: (e as Error).message });
+          const closed = closedTaskToast(e);
+          if (closed) closeTask(closed);
+          else if (!(e instanceof StepUpCancelled)) toast.error(`Couldn’t record the decision on ${target.id}`, { description: (e as Error).message });
         },
       )
       .finally(() => setPendingOption(null));

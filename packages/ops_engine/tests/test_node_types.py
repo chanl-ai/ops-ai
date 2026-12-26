@@ -4,6 +4,7 @@ and a review's options become its out ports."""
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any, cast
 
@@ -34,6 +35,16 @@ def test_every_built_type_has_a_form_for_each_of_its_parameters() -> None:
         props = set(parameters.get("properties") or {})
         assert set(ui["fields"]) == props, t.id
         assert view["ui"]["order"], t.id
+
+
+def test_the_tool_steps_input_names_the_setting_whose_choice_gives_its_inputs() -> None:
+    """The editor lists a tool step's inputs from the operation picked in the setting `schemaOf` names. Without the
+    key, or under another name, it falls back to rows a builder names by hand."""
+    view: dict[str, Any] = default_registry().get("ops.action.tool", 1).view()
+    fields: dict[str, Any] = view["ui"]["fields"]
+    assert fields["input"].get("schemaOf") == "operation"
+    # The setting it names is the step's own picker of tools, so its choice is a tool id the editor can read.
+    assert fields["operation"]["source"] == "tools"
 
 
 def test_a_form_that_misses_or_invents_a_setting_is_refused() -> None:
@@ -78,9 +89,20 @@ def test_what_a_step_acts_on_cannot_be_read_from_the_run(type_id: str, field: st
 _NOT_FOR_BUILDERS = re.compile(r"ops\.|`|\$\.|Effects:|-service|gateway|\bports?\b", re.IGNORECASE)
 
 
+def _form_words(form: Any, at: str = "") -> list[tuple[str, str]]:
+    """Every label and help of a form, those of a list's own rows included, each with where it stands."""
+    out: list[tuple[str, str]] = []
+    for key, value in form.items():
+        if key in ("label", "help") and isinstance(value, str):
+            out.append((f"{at}{key}", value))
+        elif isinstance(value, Mapping):
+            out += _form_words(value, f"{at}{key}.")
+    return out
+
+
 def test_every_type_explains_itself_to_a_builder_in_plain_words() -> None:
-    """The step sheet shows summary and how to people who build workflows; type ids, paths, port names and service
-    names there read as code."""
+    """The step sheet shows summary, how and each setting's label and help to people who build workflows; type ids,
+    paths, port names and service names there read as code."""
     problems: list[str] = []
     for t in default_registry().all():
         if not t.summary.strip() or not t.how.strip():
@@ -88,7 +110,7 @@ def test_every_type_explains_itself_to_a_builder_in_plain_words() -> None:
             continue
         if len(t.summary) > 120 or not t.summary.endswith(".") or len(re.findall(r"[.!?](?:\s|$)", t.summary)) != 1:
             problems.append(f"{t.id}: summary is not one sentence under 120 characters")
-        for name, text in (("summary", t.summary), ("how", t.how)):
+        for name, text in (("summary", t.summary), ("how", t.how), *_form_words(t.ui)):
             if found := _NOT_FOR_BUILDERS.search(text):
                 problems.append(f"{t.id}: {name} contains {found.group(0)!r}")
     assert not problems, "\n".join(problems)

@@ -14,8 +14,8 @@ import httpx
 import pytest
 from sqlalchemy.pool import QueuePool
 
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_service_kit.logging import captured_logging
 from ops_service_kit.settings import Settings
 from ops_store.database import open_database
@@ -30,7 +30,7 @@ from .service_clients import fake_service
 class Gateway:
     def __init__(self, client: httpx.AsyncClient, tenant: str, held: list[int]) -> None:
         self.client, self.tenant, self.held = client, tenant, held
-        token = mint_service_token(
+        token = service_token(
             dev_service_signer(),
             service="agents",
             audience="tools",

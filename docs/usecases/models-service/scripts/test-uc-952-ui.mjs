@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { FAKE_OPENAI_KEY, MODELS_PORT, ROOT, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { FAKE_OPENAI_KEY, FAKE_OPENAI_PORT, MODELS_PORT, ROOT, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { PASSWORD } from '@ops-ai/usecase-runner/steps';
 
 import { as } from '../../lib/workflow_ui.mjs';
@@ -17,8 +17,7 @@ const ADMIN = 'birch.admin@harborpine.example';
 const MEMBER = 'birch.builder@harborpine.example';
 const SHOTS = evidenceDir('952', 'uc-952');
 mkdirSync(SHOTS, { recursive: true });
-const FAKE_PORT = process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795;
-const FAKE_V1 = `http://127.0.0.1:${FAKE_PORT}/v1`;
+const FAKE_V1 = `http://127.0.0.1:${FAKE_OPENAI_PORT}/v1`;
 const models = `http://127.0.0.1:${MODELS_PORT}`;
 const PAGE = '/settings/workspace/model-providers';
 
@@ -61,7 +60,7 @@ await withUiStack(
         await admin.setViewportSize({ width: 1440, height: 1000 });
         check(
           '5 the card says In use, the first-model card is gone, nothing of the install\'s endpoint shows, and nothing clips at 390',
-          wide.includes('In use') && !wide.includes('Connect your first AI model') && !wide.includes(`127.0.0.1:${FAKE_PORT}`) && !wide.includes('Signs in with') && !overflow,
+          wide.includes('In use') && !wide.includes('Connect your first AI model') && !wide.includes(`127.0.0.1:${FAKE_OPENAI_PORT}`) && !wide.includes('Signs in with') && !overflow,
           { in_use: wide.includes('In use'), overflow, text: wide.slice(0, 300) },
         );
       });
@@ -98,7 +97,7 @@ await withUiStack(
         const change = await holder.getByRole('button', { name: 'Change' }).count();
         // The label's own text is sentence case; FieldRow shows every label in small capitals, which innerText reports.
         const endpointLabel = await holder.getByText('Endpoint', { exact: true }).count();
-        const endpoint = seen.includes(`127.0.0.1:${FAKE_PORT}`);
+        const endpoint = seen.includes(`127.0.0.1:${FAKE_OPENAI_PORT}`);
         check('6 the holder reads the endpoint and the key row and has Change', endpoint && endpointLabel > 0 && change > 0, { change, endpoint, endpointLabel });
       });
 
@@ -109,7 +108,7 @@ await withUiStack(
         await member.getByText('Only an account admin').first().waitFor({ timeout: 60_000 });
         const seen = await text(member);
         await member.screenshot({ path: join(SHOTS, 'member-1440.png') });
-        check('7 the page tells a member only an admin sees connections, with no shared card', !seen.includes('Shared default model') && !seen.includes(`127.0.0.1:${FAKE_PORT}`), seen.slice(0, 300));
+        check('7 the page tells a member only an admin sees connections, with no shared card', !seen.includes('Shared default model') && !seen.includes(`127.0.0.1:${FAKE_OPENAI_PORT}`), seen.slice(0, 300));
       });
     } finally {
       await browser.close();

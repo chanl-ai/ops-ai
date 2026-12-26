@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable, Generator
+from collections.abc import AsyncIterator, Callable, Generator
 from contextlib import contextmanager
 from typing import Any
 
@@ -19,8 +19,8 @@ from sqlalchemy.pool import Pool
 
 from ops_agents.api.routers import workflows
 from ops_agents.graphs.definition import compile_definition
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 
 from .test_reply_pins import FIXTURES, answer, compare
 from .test_workflow_registry import EMAIL
@@ -73,7 +73,7 @@ PINNED: list[tuple[str, str, str, Any]] = [
 async def _send(client: AsyncClient, method: str, path: str, body: Any, wid: str) -> Any:
     url = path.replace("{wid}", wid)
     if body is TOOLS:
-        token = mint_service_token(
+        token = service_token(
             dev_service_signer(),
             service="tools",
             audience="agents",
@@ -161,7 +161,8 @@ async def test_each_workflow_route_checks_out_the_connections_it_should(client: 
 
 
 class _WatchedRun:
-    """A compiled test-run graph that notes what the request holds each time it runs the model."""
+    """A compiled test-run graph that notes what the request holds each time it runs the model, and each time it
+    reads the run's saved states for the step that failed."""
 
     def __init__(self, inner: Any, held: Callable[[], int], seen: list[int]) -> None:
         self.inner, self.held, self.seen = inner, held, seen
@@ -172,6 +173,11 @@ class _WatchedRun:
 
     async def aget_state(self, config: Any) -> Any:
         return await self.inner.aget_state(config)
+
+    async def aget_state_history(self, config: Any) -> AsyncIterator[Any]:
+        self.seen.append(self.held())
+        async for saved in self.inner.aget_state_history(config):
+            yield saved
 
 
 async def test_no_connection_is_held_while_a_workflow_route_asks_another_party(

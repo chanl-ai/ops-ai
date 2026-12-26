@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import base64
 import io
-import os
 import tempfile
 import time
 from pathlib import Path
@@ -20,18 +19,13 @@ from docx import Document
 from PIL import Image, ImageDraw
 from pptx import Presentation
 from pptx.util import Inches
-from usecase_harness import ROOT, TEAM, bearer, check, data, fake_openai, finish, kb, models, platform, signed_in
+from usecase_harness import ROOT, TEAM, bearer, check, converter_url, data, fake_openai, finish, kb, models, platform, signed_in
 
 OWNER = "maya@harborpine.example"
 RULES = ROOT / "services/kb-service/tests/fixtures/picture-reading-fake-openai"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 WHOLE = {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}
-
-
-def converter_url() -> str:
-    given = os.environ.get("OPS_DOCUMENTS_CONVERTER_URL")
-    return given or f"http://127.0.0.1:{8780 + int(os.environ.get('OPS_PORT_OFFSET') or 0)}"
 
 
 def diagram_png() -> io.BytesIO:

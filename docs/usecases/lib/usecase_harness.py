@@ -180,7 +180,9 @@ def pg_url(db: str = DB, driver: str = "postgresql+asyncpg") -> str:
     `postgres:5432`), or this machine's compose PostgreSQL on OPS_PG_PORT."""
     if os.environ.get("OPS_INFRA") == "external":
         return f"{driver}://ops:ops@{_external_host()}/{db}"
-    return f"{driver}://ops:ops@localhost:{os.environ.get('OPS_PG_PORT', '5477')}/{db}"
+    # `infra_port`: 5477 plus OPS_PORT_OFFSET, and the base on OPS_INFRA=shared (an offset stack reuses that database).
+    offset = 0 if os.environ.get("OPS_INFRA") == "shared" else int(os.environ.get("OPS_PORT_OFFSET") or 0)
+    return f"{driver}://ops:ops@localhost:{os.environ.get('OPS_PG_PORT') or 5477 + offset}/{db}"
 
 
 # Counts of this run's checks, read by finish().
@@ -1520,6 +1522,37 @@ def _role_headers(role: str, roles_team: int = 1) -> dict[str, str]:
         return as_role(platform_api, role, None, roles_team=roles_team)
 
 
+# The mail side services a use case reaches, each with its port variable and base port (make/env.mk).
+SIDE_PORTS = {
+    "greenmail-smtp": ("OPS_GREENMAIL_SMTP_PORT", 3025),
+    "greenmail-imap": ("OPS_GREENMAIL_IMAP_PORT", 3143),
+    "mailpit-smtp": ("OPS_MAILPIT_SMTP_PORT", 1025),
+    "mailpit-http": ("OPS_MAILPIT_HTTP_PORT", 8025),
+}
+
+
+def side_port(name: str) -> int:
+    """The port of a mail side service by make/env.mk's `mail_port` rule: its variable when set; the base port on
+    OPS_INFRA=shared, where an offset stack reuses the default stack's containers; else the base plus a tenth of
+    OPS_PORT_OFFSET. A script asks here instead of repeating a port."""
+    if name not in SIDE_PORTS:
+        raise SystemExit(f"FAIL side service '{name}' is not one of {', '.join(SIDE_PORTS)}")
+    var, base = SIDE_PORTS[name]
+    if os.environ.get(var):
+        return int(os.environ[var])
+    if os.environ.get("OPS_INFRA") == "shared":
+        return base
+    return base + int(os.environ.get("OPS_PORT_OFFSET") or 0) // 10
+
+
+def converter_url() -> str:
+    """Where the converter worker answers: OPS_DOCUMENTS_CONVERTER_URL when a run names one, else this machine on
+    OPS_CONVERTER_PORT (make/env.mk: 8780 plus OPS_PORT_OFFSET), where `make converter-up` serves it."""
+    given = os.environ.get("OPS_DOCUMENTS_CONVERTER_URL")
+    port = os.environ.get("OPS_CONVERTER_PORT") or 8780 + int(os.environ.get("OPS_PORT_OFFSET") or 0)
+    return given or f"http://127.0.0.1:{port}"
+
+
 def service_url(service: str) -> str:
     """Where `service` answers on the target: the local stack's port, or the staging origin's /api/<service>."""
     if OPS_ENV == "staging":
@@ -1547,6 +1580,8 @@ def role_accounts() -> Any:
 
 
 # What a run's names start with on a deployed host. The sweep deletes by this prefix, so it refuses anything else.
+# A script on its own stack names its run with it too: it starts with letters, so no run name is digits only, which the
+# product would mask as an account number in a subject or a field (ops_pii, `_ACCOUNT`).
 RUN_PREFIX = re.compile(r"^uc\d{4}[0-9a-f]{4}$")
 
 

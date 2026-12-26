@@ -8,6 +8,7 @@ documents-service is faked on the routes the tools call, refusing a reused key w
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import re
@@ -15,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
+import pytest
 
 from ops_access.catalogue import Grant, encode_grid
 from ops_documents_client import DocumentsClient
@@ -315,21 +317,6 @@ async def test_a_name_matching_several_files_lists_only_those_the_person_may_rea
     assert "rates-staff" not in json.dumps(found.output) and "rates-board" not in json.dumps(found.output)
 
 
-async def test_a_name_whose_matches_are_all_knowledge_files_is_answered_as_a_name_nobody_has() -> None:
-    tools, files, documents = await _rig()
-    for n in range(MATCHES):
-        await _knowledge_file(files, documents, f"rates-{n}.txt")
-    held_back = await _ask(tools, "read_file", _person(CASES), file="rates")
-    nobody_has = await _ask(tools, "read_file", _person(CASES), file="ledger")
-    assert not held_back.ok and not nobody_has.ok, (held_back.output, nobody_has.output)
-    assert json.dumps(held_back.output).replace("rates", "<name>") == json.dumps(nobody_has.output).replace(
-        "ledger", "<name>"
-    )
-    # A name search reads the newest matches only, so an older file the person may read can lie past them: the answer
-    # says what was found, never what the team has.
-    assert "has no file" not in held_back.output["error"], held_back.output
-
-
 async def test_a_knowledge_files_fields_are_read_only_for_a_person_who_may_read_knowledge() -> None:
     tools, files, documents = await _rig()
     fid = await _knowledge_file(files, documents, "staff-rates.txt")
@@ -362,3 +349,200 @@ async def test_a_person_with_knowledge_an_ordinary_file_and_a_call_with_nobody_b
     # A schedule has nobody behind it: the team acts, and it reads its knowledge base's file.
     as_team = await _ask(tools, "read_file", None, file=rates)
     assert as_team.ok and as_team.output["text"] == RATES, as_team.output
+
+
+SEARCH_DOWN = "The team's files cannot be searched right now. Try again in a moment."
+# What files-service says of itself when a match's lookup fails; none of it is for the person asking.
+INSIDE = "upstream connect error 10.0.0.7"
+
+
+async def _named_while_lookups_fail(monkeypatch: Any, failing: int) -> Any:
+    """read_file by a name two of the team's files match, while the lookup of `failing` of the matches fails. The
+    failing lookups answer together, once each has been asked, so two fail at once and not one after the other."""
+    real = FakeFilesService.handle
+    down: set[str] = set()
+    asked: list[str] = []
+    all_asked = asyncio.Event()
+
+    async def refused() -> httpx.Response:
+        await asyncio.wait_for(all_asked.wait(), timeout=5)
+        return httpx.Response(503, json={"success": False, "error": {"code": "unavailable", "message": INSIDE}})
+
+    def down_for_some(self: FakeFilesService, request: httpx.Request) -> Any:
+        if request.method == "GET" and request.url.path in down:
+            asked.append(request.url.path)
+            if len(asked) == failing:
+                all_asked.set()
+            return refused()
+        return real(self, request)
+
+    # Before the rig: a client holds the handler it was made with.
+    monkeypatch.setattr(FakeFilesService, "handle", down_for_some)
+    tools, files, _ = await _rig()
+    # Different text: the same bytes in one team are one file.
+    ids = [await _upload(files, OPS, name, name) for name in ("report-march.txt", "report-april.txt")]
+    assert len(set(ids)) == 2, ids
+    down.update(f"/v1/files/{fid}" for fid in ids[:failing])
+    named = await _ask(tools, "read_file", _person(CASES), file="report")
+    assert len(asked) == failing, "the search itself worked; only the matches' lookups were to fail"
+    return named
+
+
+async def test_a_match_that_cannot_be_looked_up_is_answered_in_one_plain_sentence(monkeypatch: Any) -> None:
+    """The name's search works and one match's lookup fails: the person is told to try again, in fixed words."""
+    named = await _named_while_lookups_fail(monkeypatch, failing=1)
+    assert not named.ok and named.output["error"] == SEARCH_DOWN, named.output
+    assert INSIDE not in json.dumps(named.output) and "10.0.0.7" not in json.dumps(named.output), named.output
+
+
+async def test_two_matches_that_cannot_be_looked_up_are_answered_in_the_same_sentence(monkeypatch: Any) -> None:
+    """Two lookups failing at once still give the one fixed sentence, never the failures themselves."""
+    named = await _named_while_lookups_fail(monkeypatch, failing=2)
+    assert not named.ok and named.output["error"] == SEARCH_DOWN, named.output
+    assert INSIDE not in json.dumps(named.output) and "10.0.0.7" not in json.dumps(named.output), named.output
+
+
+REACH_DOWN = "The team's files cannot be reached right now. Try again in a moment."
+
+
+async def test_a_file_named_by_id_that_cannot_be_looked_up_is_answered_in_one_plain_sentence(monkeypatch: Any) -> None:
+    """The file's own lookup fails: the person is told to try again, in fixed words, and nothing is read."""
+    real = FakeFilesService.handle
+    down: set[str] = set()
+    asked: list[str] = []
+
+    def down_for_the_file(self: FakeFilesService, request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path in down:
+            asked.append(request.url.path)
+            return httpx.Response(503, json={"success": False, "error": {"code": "unavailable", "message": INSIDE}})
+        return real(self, request)
+
+    # Before the rig: a client holds the handler it was made with.
+    monkeypatch.setattr(FakeFilesService, "handle", down_for_the_file)
+    tools, files, documents = await _rig()
+    fid = await _upload(files, OPS, "report-march.txt")
+    down.add(f"/v1/files/{fid}")
+    read = await _ask(tools, "read_file", _person(CASES), file=fid)
+    assert asked == [f"/v1/files/{fid}"], "the file's own lookup was the one call to fail"
+    assert not read.ok and read.output["error"] == REACH_DOWN, read.output
+    assert INSIDE not in json.dumps(read.output) and "10.0.0.7" not in json.dumps(read.output), read.output
+    assert documents.reads == 0
+
+
+def _newest_first(monkeypatch: Any) -> list[list[str]]:
+    """The fake's name search answering as files-service does: newest first, and no more rows than the page asked
+    for. Returns the names each search left out, for a test to see that an older file lay past the page."""
+    real = FakeFilesService.handle
+    left_out: list[list[str]] = []
+
+    def paged(self: FakeFilesService, request: httpx.Request) -> httpx.Response:
+        answer = real(self, request)
+        if request.method == "GET" and request.url.path == "/v1/files" and answer.status_code == 200:
+            size = int(request.url.params["pageSize"])
+            rows = list(reversed(answer.json()["data"]["data"]))
+            left_out.append([str(r["name"]) for r in rows[size:]])
+            return httpx.Response(200, json={"data": {"data": rows[:size], "pagination": {"total": len(rows)}}})
+        return answer
+
+    # Before a rig is made: a client holds the handler it was made with.
+    monkeypatch.setattr(FakeFilesService, "handle", paged)
+    return left_out
+
+
+async def test_a_name_nobody_has_and_a_name_only_knowledge_files_have_get_one_reply_that_says_why(
+    monkeypatch: Any,
+) -> None:
+    """Asked for by name, a file that does not exist, one the person may not read and one older than the newest
+    files of that name are answered alike, whole: one sentence giving each reason, with no count, no id and no name
+    but the one typed."""
+    left_out = _newest_first(monkeypatch)
+    typed = "salaries.xlsx"
+    tools, _, _ = await _rig()
+    nobody_has = await _ask(tools, "read_file", _person(CASES), file=typed)
+    tools, files, documents = await _rig()
+    fid = await _knowledge_file(files, documents, "Salaries.xlsx")
+    held_back = await _ask(tools, "read_file", _person(CASES), file=typed)
+    # The file is there, and named by its id it is answered as before.
+    by_id = await _ask(tools, "read_file", _person(CASES), file=fid)
+    assert (by_id.ok, by_id.output) == (
+        False,
+        {
+            "error": "This file belongs to a knowledge base, and the person asking may not read knowledge.",
+            "code": "role_required",
+        },
+    ), by_id.output
+    assert documents.reads == 0
+    # An older file the person may read, then as many newer knowledge files of that name as a search reads.
+    tools, files, documents = await _rig()
+    older = await _upload(files, OPS, "old-Salaries.xlsx", "last year")
+    newer = [await _knowledge_file(files, documents, f"{n}-Salaries.xlsx") for n in range(MATCHES)]
+    assert len({older, *newer}) == MATCHES + 1
+    left_out.clear()
+    older_lies_past = await _ask(tools, "read_file", _person(CASES), file=typed)
+    assert left_out == [["old-Salaries.xlsx"]], "the search was to read the newest files only, past which the older lay"
+    assert documents.reads == 0
+    for same in (held_back, older_lies_past):
+        assert (same.ok, same.output) == (nobody_has.ok, nobody_has.output), (same, nobody_has)
+    said = json.dumps([held_back.output, older_lies_past.output])
+    assert "Salaries.xlsx" not in said, said
+    assert not any(file_id in said for file_id in (fid, older, *newer)), said
+    assert (nobody_has.ok, nobody_has.output) == (
+        False,
+        {
+            "error": f"No file named {typed} that the person asking may open is among the newest files of that name, "
+            "because none has that name, or it belongs to a knowledge base and the person asking may not read "
+            "knowledge, or it is an older file, so give the file's id."
+        },
+    ), nobody_has.output
+
+
+async def test_a_name_search_that_stopped_at_its_limit_says_more_files_may_match(monkeypatch: Any) -> None:
+    """Failure mode: the search returned as many files as its limit, so more may match, and the reply lists them as
+    if they were all. Failure mode: a search that returned fewer than its limit says more may match."""
+    left_out = _newest_first(monkeypatch)
+    for count, past_the_page in ((MATCHES, 0), (MATCHES + 2, 2)):
+        tools, files, _ = await _rig()
+        # Different text: the same bytes in one team are one file.
+        ids = {await _upload(files, OPS, f"levy-notice-{n}.txt", str(n)) for n in range(count)}
+        assert len(ids) == count, ids
+        left_out.clear()
+        at_limit = await _call(tools, "read_file", file="levy-notice")
+        assert [len(names) for names in left_out] == [past_the_page], left_out
+        assert not at_limit.ok and len(at_limit.output["files"]) == MATCHES, at_limit.output
+        assert at_limit.output.get("more") is True, at_limit.output
+    tools, files, _ = await _rig()
+    await _upload(files, OPS, "levy-notice-march.txt", "a")
+    await _upload(files, OPS, "levy-notice-april.txt", "b")
+    under = await _call(tools, "read_file", file="levy-notice")
+    assert not under.ok and len(under.output["files"]) == 2, under.output
+    assert "more" not in under.output, under.output
+
+
+async def _several_for_a_person(held_back: int) -> dict[str, Any]:
+    """The reply to a person who may not read knowledge, for a name two files they may read match, beside
+    `held_back` knowledge files of that name; each listed file is told by its name, since ids differ by rig."""
+    tools, files, documents = await _rig()
+    for name in ("levy-notice-march.txt", "levy-notice-april.txt"):
+        await _upload(files, OPS, name, name)
+    for n in range(held_back):
+        await _knowledge_file(files, documents, f"levy-notice-staff-{n}.txt")
+    reply = await _ask(tools, "read_file", _person(CASES), file="levy-notice")
+    assert not reply.ok, reply.output
+    return {**reply.output, "files": sorted(f["name"] for f in reply.output["files"])}
+
+
+@pytest.mark.parametrize("held_back", [1, MATCHES - 2])
+async def test_a_reply_to_a_person_is_the_same_with_and_without_files_held_back_from_them(held_back: int) -> None:
+    """Failure mode: knowledge files of that name, held back from the person, change the reply (it says more files
+    may match only when they fill the search), so the reply tells them such files exist."""
+    alone, beside = await _several_for_a_person(0), await _several_for_a_person(held_back)
+    assert alone["files"] == ["levy-notice-april.txt", "levy-notice-march.txt"], alone
+    assert beside == alone, (beside, alone)
+
+
+async def test_a_reply_to_a_person_always_says_more_files_may_match() -> None:
+    """Failure mode: with a person behind the call, the reply says more files may match only when the search
+    returned as many as its limit, which files held back from them can cause."""
+    for held_back in (0, 1, MATCHES - 2):
+        reply = await _several_for_a_person(held_back)
+        assert reply.get("more") is True, (held_back, reply)

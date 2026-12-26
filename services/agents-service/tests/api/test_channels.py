@@ -21,7 +21,8 @@ from ops_agents.store.schedules import WorkflowSchedules
 from ops_agents.store.tenancy import tenant_scope
 from ops_agents.store.widget_deployments import WidgetDeployments
 from ops_engine.store import DefinitionStore, RunStore
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import service_token
 from ops_store import copies
 from ops_store.outbox import ApiKeyChanged
 from ops_store.schedule import Rule
@@ -586,7 +587,7 @@ async def test_an_api_key_event_from_platform_keeps_the_newest_state_in_its_own_
     async def send(payload: ApiKeyChanged, revision: int, tenant: str = TENANT) -> None:
         body = {"name": "api_key.changed", "key": f"key_new@{revision}", "teamId": "team_ops"}
         body |= {"payload": payload.model_dump(by_alias=True, mode="json") | {"revision": revision}}
-        token = mint_service_token(
+        token = service_token(
             dev_service_signer(), service="platform", audience="agents", tenant_id=tenant, scopes=["agents:create"],
             team_id="team_ops",
         )  # fmt: skip
