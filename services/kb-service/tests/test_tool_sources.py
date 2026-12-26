@@ -437,13 +437,14 @@ async def test_refreshing_a_base_syncs_its_app_sources(kb: httpx.AsyncClient, to
 
 
 async def test_an_exclude_rule_on_an_app_source_keeps_its_article_out(kb: httpx.AsyncClient, tools: FakeTools) -> None:
-    """A rule saved on an app's source is read by its sync: the excluded article is not indexed."""
+    """A rule saved on an app's source is read by its sync: the excluded article is never indexed."""
     src = await source(kb)
     rule = {"id": "r1", "kind": "exclude", "field": "title", "value": "Travel"}
     data(await kb.patch(f"/v1/sources/{src['id']}", json={"rules": [rule]}))
     run = await sync(kb, src["id"])
     held = sorted(await items(kb, src["id"]))
-    assert (run["counts"].get("excluded"), "Travel notices" in held, len(held)) == (1, False, 3), (run["counts"], held)
+    seen = (run["counts"].get("excluded"), run["counts"]["upserted"], "Travel notices" in held, len(held))
+    assert seen == (1, 3, False, 3), (run["counts"], held)
 
 
 async def test_a_page_gone_from_a_daily_complete_list_leaves_search(

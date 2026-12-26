@@ -7,7 +7,12 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
+
+from ops_kb.service import KnowledgeService, Who
+from ops_kb.store.knowledge import SourceRow
+from ops_service_kit.errors import ServiceUnavailable
 
 from .conftest import kb_client, refreshed, sync_run
 from .pdfs import DAMAGED_PDF, HARDSHIP, RATES
@@ -94,3 +99,32 @@ async def test_refresh_syncs_the_sources_and_lookups_list_what_exists(client: ht
     assert triggers[:2] == ["retry", "manual"], triggers
     looked = data(await client.get("/v1/knowledge/lookups"))
     assert "james@harborpine.example" in looked["owners"] and "Lending" in looked["collections"], looked
+
+
+@pytest.mark.parametrize("why", ["it is paused", "its sync cannot be queued"])
+async def test_a_source_that_cannot_start_does_not_keep_the_others_from_syncing(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, why: str
+) -> None:
+    """Refresh on a base with one source that cannot sync: the other sources get their run all the same. A pause is
+    expected and the refresh answers the others' runs; any other refusal is still told to the caller."""
+    made = [await file_source(client) for _ in range(3)]
+    body = {"name": "Rates", "owner": "james@harborpine.example", "sourceIds": [s["id"] for s in made]}
+    kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
+    stopped: list[str] = []
+    if paused := why == "it is paused":
+        stopped.append(str(made[0]["id"]))
+        data(await client.post(f"/v1/sources/{stopped[0]}/pause"))
+    else:
+        plain = KnowledgeService._queued  # pyright: ignore[reportPrivateUsage]
+
+        async def queued(self: KnowledgeService, who: Who, s: SourceRow, trigger: str) -> Any:
+            if not stopped:
+                stopped.append(str(s.id))
+                raise ServiceUnavailable("The job could not be queued.")
+            return await plain(self, who, s, trigger)
+
+        monkeypatch.setattr(KnowledgeService, "_queued", queued)
+    asked = await client.post(f"/v1/knowledge-bases/{kb['id']}/refresh")
+    monkeypatch.undo()
+    ran = {s["id"] for s in made if data(await client.get(f"/v1/sources/{s['id']}/runs"))["data"]}
+    assert (asked.is_success, ran) == (paused, {s["id"] for s in made} - set(stopped)), (asked.text, stopped)
