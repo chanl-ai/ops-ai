@@ -25,9 +25,9 @@ full() { echo "verify-changed: $1, running the full suite"; [ -n "$plan" ] && { 
 declare -A pkgs=() svcs=(); console=0; docs=0
 for f in "${changed[@]}"; do
   case "$f" in
-    # The guide and the check list decide no suite: the list and the script tests, which read them, run on their own.
-    make/*.md) docs=1 ;;
-    make/checks.mk) ;;
+    # The guide and the check list decide no suite. The docs gate reads both (check-guides.mjs looks up the make targets
+    # the guides name); the list and the script tests, which read them too, run on their own.
+    make/*.md|make/checks.mk) docs=1 ;;
     uv.lock|pyproject.toml|Makefile|make/*) full "$f changed" ;;
     packages/usecase-runner/*) ;;
     packages/*/*) p=${f#packages/}; pkgs[packages/${p%%/*}]=1 ;;
