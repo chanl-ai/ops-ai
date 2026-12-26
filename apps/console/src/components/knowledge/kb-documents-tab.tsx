@@ -43,8 +43,10 @@ type Row = DocumentRow & { onRowClick: (d: DocumentRow) => void };
 function origin(d: DocumentRow) {
   if (d.docType === 'web' && d.url) return d.url.replace(/^https?:\/\//, '');
   // The typist, never the owner: a page with no typist recorded shows its source.
-  if (d.docType === 'typed' && d.typedBy) return `Typed by ${d.typedByName || d.typedBy}`;
-  return d.sourceName;
+  const from = d.docType === 'typed' && d.typedBy ? `Typed by ${d.typedByName || d.typedBy}` : d.sourceName;
+  // Files of one name from different folders are told apart by the folder; an app's path is its own id, not a folder.
+  const folder = d.docType === 'app' ? '' : d.path.split('/').slice(0, -1).join('/');
+  return folder ? `${from} · ${folder}` : from;
 }
 
 const answersNote = (d: DocumentRow) => (d.answeringVersion ? stillAnswers(d.answeringVersion) : undefined);
@@ -140,7 +142,7 @@ export function KbDocumentsTab({ kb, canBuild, onCollection }: { kb: KnowledgeBa
             <MimeIcon mime={row.original.mimeType} />
             <div className="min-w-0">
               <div className="truncate font-medium">{row.original.title}</div>
-              <div className="truncate text-xs text-muted-foreground">{origin(row.original)}</div>
+              <div className="truncate text-xs text-muted-foreground" title={origin(row.original)}>{origin(row.original)}</div>
               {/* On a phone the Status column sits behind the table's sideways scroll, so the reason shows here. */}
               {row.original.status === 'failed' ? (
                 <ItemStatusReason status="failed" reason={row.original.error ?? ''} note={answersNote(row.original)} className="mt-1 sm:hidden" testId={`doc-failed-note-${row.original.id}`} />

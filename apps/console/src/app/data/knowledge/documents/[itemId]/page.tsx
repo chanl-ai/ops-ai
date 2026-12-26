@@ -18,7 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useWide } from '@/hooks/use-wide';
 import { ApiError } from '@/lib/api/contract';
 import { documentCore } from '@/components/knowledge/document-core';
-import { drawnAsPages, noPreviewReason, previewKind } from '@/components/shared/document-preview';
+import { drawnAsPages, isWebPage, noPreviewReason, previewKind } from '@/components/shared/document-preview';
 import { DocumentBadges, DocumentNotices } from '@/components/knowledge/document-notices';
 import { DocumentTrustActions } from '@/components/knowledge/document-trust';
 import { FileDownloadButton } from '@/components/files/file-actions';
@@ -152,8 +152,10 @@ export default function KnowledgeDocumentPage() {
   const kind = previewKind(t?.renditionId ? 'application/pdf' : it.mimeType, it.path);
   const drawn = drawnAsPages(kind);
   // At phone width the original sits behind a tab, so opening on the text left a phone with no viewer. A drawn original opens
-  // first; an office file opens on its text, because its drawing is a rendition that only arrives with the text.
-  const view = picked ?? (it.fileId && previewKind(it.mimeType, it.path) !== 'none' ? 'original' : 'text');
+  // first; an office file opens on its text, because its drawing is a rendition that only arrives with the text. A web
+  // page's original is its code, so at every width it opens on the text with the code behind the tab.
+  const webPage = isWebPage(it.mimeType, it.path);
+  const view = picked ?? (it.fileId && !webPage && previewKind(it.mimeType, it.path) !== 'none' ? 'original' : 'text');
   const choose = (b: ItemTextBlock) => {
     // Choosing the chosen paragraph again clears it, so Enter then Space leaves nothing selected.
     if (selected === b.id) return setSelected(null);
@@ -225,7 +227,7 @@ export default function KnowledgeDocumentPage() {
       {!wide && it.fileId && kind === 'none' && view === 'text' && (
         <p className="rounded-lg border p-3 text-sm text-muted-foreground" data-testid="document-undrawn-note">{noPreviewReason(it.mimeType, it.path)}</p>
       )}
-      {wide ? (
+      {wide && !webPage ? (
         <SplitView id="knowledge-document" bare defaultLeft={45} leftMin="30" rightMin="35" left={originalPane} right={textPane} />
       ) : (
         <Tabs value={view} onValueChange={setView} data-testid="document-switch" className={stepPages > 1 ? 'pb-24' : undefined}>
