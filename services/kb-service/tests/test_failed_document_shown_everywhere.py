@@ -29,7 +29,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_contracts import readings as readings_contract
 from ops_identity import Auth
 from ops_identity.fastapi import DEV_TEAM
-from ops_ingest.reading import READER_VERSION
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
@@ -46,7 +45,7 @@ from .pdfs import DAMAGED_PDF, HARDSHIP, RATES, blank_scan_pdf
 from .readings_fake import LocalReadings, NoWords
 from .test_bases_and_sources import data
 from .test_cleaning import PAGE, html_file, source_in
-from .test_item_text import DIAGRAM, _NoWords, review_pdf  # pyright: ignore[reportPrivateUsage]
+from .test_item_text import DIAGRAM, PDF_READER, _NoWords, review_pdf  # pyright: ignore[reportPrivateUsage]
 from .test_readings import OCR_MISSING, base_with, documents, waiting_scan
 from .test_rebuild import finished
 from .test_sync import file_source, upload
@@ -464,10 +463,10 @@ async def test_a_reading_that_ends_indexed_after_the_sync_moves_to_upserted_and_
         # documents-service describes page 2 on a retry and says so again, as its own event for that reading.
         readings.described, readings.kept = {2: DIAGRAM}, {}
         key = f"auto:eng:p-{src['sensitivity']}"
-        said = {"fileId": item["fileId"], "readerVersion": READER_VERSION, "settingsKey": key, "redescribed": True}
+        said = {"fileId": item["fileId"], "readerVersion": PDF_READER, "settingsKey": key, "redescribed": True}
         name = readings_contract.FINISHED
         at = readings_contract.event_key(
-            name, digest=item["digest"], reader_version=READER_VERSION, settings_key=key, file_id=item["fileId"],
+            name, digest=item["digest"], reader_version=PDF_READER, settings_key=key, file_id=item["fileId"],
             described=1,
         )  # fmt: skip
         event = {"name": name, "key": at, "teamId": DEV_TEAM, "payload": said}

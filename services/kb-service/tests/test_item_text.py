@@ -23,7 +23,7 @@ from ops_identity.fastapi import DEV_TEAM
 from ops_ingest import ParsedDocument
 from ops_ingest.models import Paragraph, SourceMetadata
 from ops_ingest.parsers.builder import DocumentBuilder
-from ops_ingest.reading import READER_VERSION
+from ops_ingest.reading import version_of
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
@@ -45,6 +45,8 @@ from .test_web_source import SITE, WebPlugin, site_source
 
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 DIAGRAM = "Three boxes, Mobile app, Intake service and Event queue, joined left to right by arrows."
+# The version a PDF is read and kept under, later than READER_VERSION once its reading changed.
+PDF_READER = version_of("application/pdf")
 
 
 def review_pdf() -> bytes:
@@ -139,10 +141,10 @@ async def test_a_page_described_on_a_retry_reaches_search(engine: AsyncEngine, t
         readings.described, readings.kept = {2: DIAGRAM}, {}
 
         async def finished(key: str) -> int:
-            said = {"fileId": item["fileId"], "readerVersion": READER_VERSION, "settingsKey": key, "redescribed": True}
+            said = {"fileId": item["fileId"], "readerVersion": PDF_READER, "settingsKey": key, "redescribed": True}
             name = readings_contract.FINISHED
             at = readings_contract.event_key(
-                name, digest=item["digest"], reader_version=READER_VERSION, settings_key=key, file_id=item["fileId"],
+                name, digest=item["digest"], reader_version=PDF_READER, settings_key=key, file_id=item["fileId"],
                 described=1,
             )  # fmt: skip
             event = {"name": name, "key": at, "teamId": DEV_TEAM, "payload": said}

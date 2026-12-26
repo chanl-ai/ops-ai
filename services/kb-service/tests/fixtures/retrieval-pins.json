@@ -712,6 +712,7 @@
   "query": {
     "answer": "An answer could not be written just now. The passages that matched are listed below.",
     "answerSkipped": "no_query_model",
+    "averageRelevance": 0.995,
     "chunks": [
       {
         "chunkId": "<chk>",
