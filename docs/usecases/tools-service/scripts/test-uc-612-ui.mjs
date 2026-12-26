@@ -43,9 +43,10 @@ async function walk(consoleUrl, step, shows, without) {
     const page = await consoleSignIn(browser, consoleUrl, PRIYA, PASSWORD, errors);
     await page.goto(`${consoleUrl}/channels`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     await page.getByTestId('channel-gallery').waitFor({ timeout: 90_000 });
+    await page.getByTestId('connect-channel').click();
+    // Counted after the button, which needs the same answer as the MCP tab: the gallery draws before it.
     seen.tab = await page.getByTestId('channel-tab-mcp').count();
     seen.card = await page.getByTestId('gallery-mcp').count();
-    await page.getByTestId('connect-channel').click();
     seen.soon = (await page.getByText(/coming soon/).first().innerText()).trim();
     await page.keyboard.press('Escape');
     await page.goto(`${consoleUrl}${PALETTE_PAGE}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });

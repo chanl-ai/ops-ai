@@ -39,7 +39,7 @@ console offers nothing about it. Install docs: `docs/deploy/install.md`, "Featur
 | Layer | Script | State |
 |---|---|---|
 | api | `tools-service/scripts/test-uc-612-api.py` | passing, `make usecase-test UC=uc-612 LAYER=api` (2026-11-01, 9 checks) |
-| ui | `tools-service/scripts/test-uc-612-ui.mjs` | passing, `make usecase-test UC=uc-612 LAYER=ui` (2026-11-01, 13 checks) |
+| ui | `tools-service/scripts/test-uc-612-ui.mjs` | passing, `make usecase-test UC=uc-612 LAYER=ui` (2026-12-26, 11 checks) |
 
 ## Non-vacuous check
 

@@ -58,7 +58,7 @@ only as a form body behind a Bearer key.
 |---|---|---|
 | ui | `tools-service/scripts/test-uc-611-ui.mjs` | passing, `make usecase-test UC=uc-611 LAYER=ui` (2026-12-26), 11 checks |
 | api | `tools-service/scripts/test-uc-611-api.py` | written; 11-13 target: wait on S4 and D3 |
-| sdk | `tools-service/scripts/test-uc-611-sdk.py` | target: waits on P1, S4 and K1 |
+| sdk | `tools-service/scripts/test-uc-611-sdk.py` | on the skip list (issue 778) until it has passed in a pull request's checks |
 
 ## Non-vacuous check
 
