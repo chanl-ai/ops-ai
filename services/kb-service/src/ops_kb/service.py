@@ -534,6 +534,8 @@ def _no_text(pages: int | None) -> tuple[str, str]:
     return "no_text", f"{said} {UPLOAD_INSTEAD}"
 
 
+# What reads a failed file again: a plain sync leaves a file whose content did not change as it is.
+READ_AGAIN_BY = "Choose Retry failed to read it again."
 # What the item shows for each reason documents-service gives. The reader's own message can name the file or a path
 # on its disk, so it is never shown.
 READING_FAILED = {
@@ -541,9 +543,9 @@ READING_FAILED = {
     "locked_file": "The file is locked with a password, so it could not be read. Upload a copy without a password.",
     "too_large": "The file is larger than the reader takes. Split it or send a smaller copy.",
     "too_many_pages": "The file has more pages than the reader takes. Split it into smaller files.",
-    "file_unavailable": "The file could not be fetched from storage to read it. Sync the source again.",
-    "too_many_tries": "Reading the file stopped after several tries. Sync the source again.",
-    "converter_busy": "The document converter was busy, so the file was not read. Sync the source again in a while.",
+    "file_unavailable": f"The file could not be fetched from storage to read it. {READ_AGAIN_BY}",
+    "too_many_tries": f"Reading the file stopped after several tries. {READ_AGAIN_BY}",
+    "converter_busy": f"The document converter was busy, so the file was not read. {READ_AGAIN_BY}",
 }
 READING_FAILED_OTHERWISE = "The file could not be read."
 
@@ -2869,7 +2871,10 @@ class KnowledgeService:
             if isinstance(e, ValidationError):
                 # documents-service sent a reading this build does not know, such as during an upgrade.
                 logger.warning("kb_reading_unusable", file=found.file_id, error=str(e.errors(include_input=False)[:3]))
-                failed = ("parse", "The file's reading could not be used. Sync again, or ask an admin to check.")
+                failed = (
+                    "parse",
+                    f"The file's reading could not be used. {READ_AGAIN_BY} If it fails again, ask an admin.",
+                )
             else:
                 failed = ("parse", e.message)
             return await self._failed(
