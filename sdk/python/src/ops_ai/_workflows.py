@@ -10,9 +10,9 @@ from typing import Any
 
 from ._agents import based
 from ._io import (
-    COPY,
     Definition,
     as_folder,
+    copy_base,
     definition_body,
     definition_in,
     dump_definition,
@@ -75,11 +75,6 @@ def _diff(next_def: dict[str, Any], current: dict[str, Any] | None) -> list[str]
     if next_def.get("name") != held.get("name"):
         changes.append("rename")
     return changes or ["no changes"]
-
-
-def _copy_base(held: dict[str, Any] | None) -> dict[str, Any] | None:
-    """What a working copy saved from a file is made on: the copy last saved from it, or the version it was read at."""
-    return {"version": held["version"], "digest": held.get(COPY) or held["digest"]} if held else None
 
 
 def _batch_body(file_id: str, mode: str | None, dry_run: bool | None) -> dict[str, Any]:
@@ -200,8 +195,9 @@ class Workflows:
 
     def plan(self, definition: Definition) -> dict[str, Any]:
         """Validate and show node changes against the stored draft or live version. Writes nothing."""
-        parsed = load_definition(read_definition(definition)[0])
-        check = self.validate(definition)
+        sent = read_definition(definition)[0]
+        parsed = load_definition(sent)
+        check = self.validate(sent)
         current = None
         with suppress(NotFound):
             current = self.get_definition(str(parsed["id"]))
@@ -229,7 +225,7 @@ class Workflows:
         holds, and for a file with none the workflow is read first. A save made on an older copy is refused with
         `stale_base`."""
         sent, held = read_definition(definition)
-        read = base or _copy_base(held) or self.get_definition(id)["saveBase"]
+        read = base or copy_base(held) or self.get_definition(id)["saveBase"]
         body = based({"definition": load_definition(sent)}, read)
         return self._raw.agents.workflows_save_working_copy(id, body)
 
@@ -383,8 +379,9 @@ class AsyncWorkflows:
         )
 
     async def plan(self, definition: Definition) -> dict[str, Any]:
-        parsed = load_definition(read_definition(definition)[0])
-        check = await self.validate(definition)
+        sent = read_definition(definition)[0]
+        parsed = load_definition(sent)
+        check = await self.validate(sent)
         current = None
         with suppress(NotFound):
             current = await self.get_definition(str(parsed["id"]))
@@ -405,7 +402,7 @@ class AsyncWorkflows:
 
     async def save_working_copy(self, id: str, definition: Definition, *, base: dict[str, Any] | None = None) -> Any:
         sent, held = read_definition(definition)
-        read = base or _copy_base(held) or (await self.get_definition(id))["saveBase"]
+        read = base or copy_base(held) or (await self.get_definition(id))["saveBase"]
         body = based({"definition": load_definition(sent)}, read)
         return await self._raw.agents.workflows_save_working_copy(id, body)
 

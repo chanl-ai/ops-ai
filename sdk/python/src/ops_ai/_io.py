@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
@@ -16,6 +17,12 @@ Definition = dict[str, Any] | str | Path
 BASE = "base"
 # The digest of the working copy `opsai workflows save-copy` last stored from the file, kept under BASE.
 COPY = "copy"
+
+
+class Text(str):
+    """What a file held, already read, so it is never taken for a path. A pipe gives its text only once."""
+
+    __slots__ = ()
 
 
 def _yaml_load(text: str) -> Any:
@@ -71,29 +78,46 @@ def definition_body(source: Definition) -> dict[str, Any]:
 
 def read_definition(source: Definition) -> tuple[Definition, dict[str, Any] | None]:
     """The definition to send, and the base `export` wrote beside it, which is no part of a definition. A definition
-    without one is sent as written."""
+    without one is sent as written. The source is read here once: what follows works on the answer."""
+    held = Text(Path(source).read_text()) if not isinstance(source, dict) and _looks_like_path(source) else source
     try:
-        data = load_definition(source)
+        data = load_definition(held)
     except Exception:  # an unreadable definition is sent as written, so the service says what is wrong with it
-        return source, None
+        return held, None
     if BASE not in data:
-        return source, None
+        return held, None
     base = data[BASE]
-    if not isinstance(base, dict) or not {"version", "digest"} <= base.keys():
-        raise ValueError(f"`{BASE}` holds the version and digest export wrote; export again")
+    try:
+        # A version typed in quotes is the same version.
+        base = {**base, "version": int(base["version"]), "digest": base["digest"]}
+    except (KeyError, TypeError, ValueError):
+        raise ValueError(f"`{BASE}` holds the version and digest export wrote; export again") from None
     return {k: v for k, v in data.items() if k != BASE}, base
+
+
+def copy_base(held: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What a working copy saved from a file is made on: the copy last saved from it, or the version it was read at."""
+    return {"version": held["version"], "digest": held.get(COPY) or held["digest"]} if held else None
 
 
 def keep_base(path: Path, base: dict[str, Any]) -> None:
     """Writes `base` over the one the file at `path` holds and leaves every other character as it is, comments and
-    order included. Raises, with the file untouched, when it cannot be written or holds no base to write over."""
+    order included. A source that is no regular file, such as a pipe, has nowhere to keep it. Raises, with the file
+    untouched, when it cannot be written or holds no base to write over."""
     target = path.resolve()
+    if not target.is_file():
+        return
     with target.open(encoding="utf-8", newline="") as f:
         text = f.read()
     wanted = {**_parsed(text), BASE: base}
     changed = (_json_with_base if _is_json(text) else _yaml_with_base)(text, base)
     if changed is None or _parsed(changed) != wanted:
         raise ValueError(f"the file has no `{BASE}` that can be changed in place")
+    if changed == text:
+        return
+    # Moving a file over another asks no right on the one replaced, so a read-only file would change without this.
+    if not os.access(target, os.W_OK):
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
     # Written beside the file and moved over it, so a write cut short never leaves half a workflow.
     fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
     try:
@@ -141,7 +165,7 @@ def _yaml_with_base(text: str, base: dict[str, Any]) -> str | None:
     for name, value in base.items():
         if name in pairs:
             at = pairs[name][1]
-            quote = at.style if at.style in ('"', "'") else ""
+            quote = at.style if isinstance(value, str) and at.style in ('"', "'") else ""
             edits.append((at.start_mark.index, at.end_mark.index, f"{quote}{value}{quote}"))
         elif held.flow_style:
             edits.append((last.end_mark.index, last.end_mark.index, f", {name}: {value}"))
@@ -150,11 +174,14 @@ def _yaml_with_base(text: str, base: dict[str, Any]) -> str | None:
             at_end = line_end.start() if line_end else len(text)
             newline = "\r\n" if "\r\n" in text else "\n"
             edits.append((at_end, at_end, f"{newline}{' ' * first.start_mark.column}{name}: {value}"))
-    for name in pairs.keys() - base.keys():
-        key, value = pairs[name]
+    for at, (key, value) in enumerate(held.value):
+        if key.value in base:
+            continue
         if held.flow_style:
-            start = text.rindex(",", 0, key.start_mark.index)
-            edits.append((start, value.end_mark.index, ""))
+            # Its comma goes with it: the one after it, or before it when it is the last.
+            start = key.start_mark.index if at + 1 < len(held.value) else held.value[at - 1][1].end_mark.index
+            end = held.value[at + 1][0].start_mark.index if at + 1 < len(held.value) else value.end_mark.index
+            edits.append((start, end, ""))
         else:
             line_end = text.find("\n", value.end_mark.index)
             edits.append(
@@ -193,7 +220,7 @@ def definition_in(source: str | Path | dict[str, Any]) -> Definition:
 
 
 def _looks_like_path(source: Any) -> bool:
-    if not isinstance(source, str | Path):
+    if not isinstance(source, str | Path) or isinstance(source, Text):
         return False
     # JSON text is data even when it holds a "/" (a date, a ratio); a name the OS cannot stat is never a file.
     if isinstance(source, str) and source.lstrip().startswith(("{", "[")):

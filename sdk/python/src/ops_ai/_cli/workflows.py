@@ -9,7 +9,16 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ops_ai._io import BASE, COPY, definition_in, dump_definition, keep_base, load_definition, read_definition
+from ops_ai._io import (
+    BASE,
+    COPY,
+    copy_base,
+    definition_in,
+    dump_definition,
+    keep_base,
+    load_definition,
+    read_definition,
+)
 from ops_ai._workflows import PLANNED, WorkflowCheck
 from ops_ai.errors import RunFailed, StaleBase
 
@@ -258,15 +267,19 @@ def _ran(ns: argparse.Namespace, run: dict[str, Any]) -> int:
     return refuse(RunFailed(run)) if run.get("status") == "failed" else code
 
 
-def _keep(path: Any, base: dict[str, Any]) -> None:
-    """Keeps in the file what its next save is made on. What was stored is stored either way, so a file that cannot be
-    written is said in one line and changes no exit status."""
+def _keep(path: Any, held: dict[str, Any], stored: dict[str, Any], **copy: str) -> None:
+    """Keeps in the file what its next save is made on: the version `stored`, unless the file `held` a newer one. What
+    was stored is stored either way, so whatever goes wrong here is said in one line and changes no exit status."""
+    now = ""
     try:
-        keep_base(Path(path), base)
+        base = {"version": stored["version"], "digest": stored["digest"], **copy}
+        now = "; set it to " + ", ".join(f"{name}: {value}" for name, value in base.items())
+        # A definition an older version holds is answered with that version, which is no base for the next save.
+        if base["version"] >= held["version"]:
+            keep_base(Path(path), base)
     except Exception as exc:
         why = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc) or type(exc).__name__
-        now = ", ".join(f"{name}: {value}" for name, value in base.items())
-        sys.stderr.write(f"{path}: `{BASE}` was not updated ({why}); set it to {now}\n")
+        sys.stderr.write(f"{path}: `{BASE}` was not updated ({why}){now}\n")
 
 
 def _stale(exc: StaleBase) -> int:
@@ -280,9 +293,9 @@ def _stale(exc: StaleBase) -> int:
 
 def _apply(ns: argparse.Namespace, wf: Any) -> int:
     path = definition_in(ns.definition)
-    base = read_definition(path)[1]
+    sent, base = read_definition(path)
     try:
-        made = wf.apply(path)
+        made = wf.apply(sent, base=base)
     except StaleBase as exc:
         return _stale(exc)
     replaced = made.get("replacedVersion")
@@ -293,23 +306,23 @@ def _apply(ns: argparse.Namespace, wf: Any) -> int:
     if replaced:
         text += f", replaced v{replaced}" + ("" if base else f" without comparing: the file has no `{BASE}`")
     code = emit(ns, made, text=text)
-    # A definition an older version holds is answered with that version, which is no base for the next save.
-    if base and made["version"] >= base["version"]:
-        _keep(path, {"version": made["version"], "digest": made["digest"]})
+    if base:
+        _keep(path, base, made)
     return code
 
 
 def _save_copy(ns: argparse.Namespace, wf: Any) -> int:
     path = definition_in(ns.definition)
-    base = read_definition(path)[1]
+    sent, base = read_definition(path)
     try:
-        saved = wf.save_working_copy(ns.id, path)
+        saved = wf.save_working_copy(ns.id, sent, base=copy_base(base))
     except StaleBase as exc:
         return _stale(exc)
     errors = [c for c in saved["workingCopy"]["checks"] if c.get("level") == "error"]
     code = emit(ns, saved, text=f"{ns.id} working copy saved, {len(errors)} problem(s)")
     if base:
-        _keep(path, {"version": base["version"], "digest": base["digest"], COPY: saved["workingCopy"]["digest"]})
+        made_on = {"version": saved["saveBase"]["version"], "digest": base["digest"]}
+        _keep(path, base, made_on, **{COPY: saved["workingCopy"]["digest"]})
     return code
 
 
