@@ -41,7 +41,7 @@ RUNS = f"repos/{REPO}/actions/workflows/ci.yml/runs?branch=develop&event=push&pe
 RED = ("failure", "cancelled", "timed_out")
 UNREAD = (OSError, ValueError, KeyError, subprocess.TimeoutExpired)
 # The lines of a use case job's log: what its shard picked, and how each one ended (scripts/ci_usecases.py).
-PICKED = re.compile(r"use cases: ((?:(?:uc|story)-[\w:-]+[ \t]*)+)$", re.MULTILINE)
+PICKED = re.compile(r"use cases: ((?:uc|story)-[\w:-]+(?:[ \t]+(?:uc|story)-[\w:-]+)*)[ \t]*$", re.MULTILINE)
 ENDED = re.compile(r"\b(PASSED|QUARANTINED|FAILED) +((?:uc|story)-[\w-]+)(?::[a-z]+)? +\d+s ")
 
 Read = Callable[[str], dict[str, Any]]
