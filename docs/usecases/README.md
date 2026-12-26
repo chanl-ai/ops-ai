@@ -322,7 +322,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-590 | agents-service | A team installs a plugin's agent, skill, workflow and document type as its own copies, through the checks a person's create goes through | api, sdk, cli, ui | passing |
 | uc-605 | models-service | A team runs its agents on its own Azure OpenAI resource, set on Settings or at install, and calls stay in its region | api, cli, ui | passing |
 | uc-610 | agents-service | An agent with many tools finds the one it needs by searching, and runs it through the same checks | api | passing |
-| uc-613 | tools-service | An agent reads a team's file and a document's fields by its type, and never another team's | api, ui | api passing |
+| uc-613 | tools-service | An agent reads a team's file and a document's fields by its type, and never another team's | api, ui | api, ui passing |
 | uc-611 | tools-service | A developer builds a REST tool and runs it for real | api, sdk, ui | current |
 | uc-612 | tools-service | An install turns a feature on or off from its config | api, ui | passing |
 | uc-614 | platform-service | A developer calls any API as a standard dev user | api | passing |
