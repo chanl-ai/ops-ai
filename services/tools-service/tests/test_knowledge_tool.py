@@ -1,8 +1,8 @@
-"""The built-in Knowledge bases tool, `search_knowledge`, by failure mode: it searches another team's
-knowledge bases; a knowledge base named by its name is not found; kb-service's outage reaches the agent as a crash or
-as no results; the bases' answer settings kb-service sent are dropped; a call's collection, conditions and
-count never reach kb-service, or a count kb-service refuses is sent on; kb-service saying that nothing answers never
-reaches the agent; and an install does not serve it. kb-service is faked on the two routes the tool calls."""
+"""The built-in Knowledge bases tool, `search_knowledge`, by failure mode: it searches another team's knowledge bases; a
+knowledge base named by its name is not found; kb-service's outage reaches the agent as a crash or as no results; the
+bases' answer settings kb-service sent are dropped; a call's collection, conditions and count never reach kb-service,
+or a count kb-service refuses is sent on; kb-service saying that nothing answers never reaches the agent, nor does a
+lane its search skipped; and an install does not serve it. kb-service is faked on the two routes the tool calls."""
 
 from __future__ import annotations
 
@@ -40,6 +40,8 @@ class FakeKb:
     answers: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
     # What kb-service says of its passages: none of them answers the question (True), or one does (False).
     no_answer: bool = False
+    # The lanes kb-service left out of the search, each with the reason.
+    skipped: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if self.down:
@@ -60,7 +62,10 @@ class FakeKb:
         }
         passages = [{**found, "text": "File within 120 days.", "kbId": k} for k in body["kbIds"] if k in owned]
         answers = {"answers": {k: v for k, v in self.answers.items() if k in body["kbIds"]}} if self.answers else {}
-        reply = {"passages": passages, "noAnswer": self.no_answer, **answers}
+        left_out = {s["lane"] for s in self.skipped}
+        lanes = ["keyword", "meaning"]
+        ran = {"asked": lanes, "ran": [x for x in lanes if x not in left_out], "skipped": self.skipped}
+        reply = {"passages": passages, "noAnswer": self.no_answer, "lanes": ran, **answers}
         return httpx.Response(200, json={"success": True, "data": reply})
 
     def tool(self) -> KnowledgeSearch:
@@ -179,6 +184,16 @@ async def test_an_agent_is_told_that_nothing_answers_beside_the_passages_found()
     unknown = (await output("Card policies", "Old name", no_answer=False))["note"]
     both = (await output("Card policies", "Old name", no_answer=True))["note"]
     assert "Old name" in unknown and unknown in both and nothing in both, both
+
+
+async def test_a_lane_kb_service_skipped_is_named_with_its_reason() -> None:
+    """With the embedding model down a search reads the words alone, and the passages do not show it."""
+    skipped = [{"lane": "meaning", "reason": "embedding_unavailable: provider_unavailable"}]
+    asked: Json = {"query": "q", "collections": ["Card policies"]}
+    partial = await FakeKb(skipped=skipped).tool().run(asked, tenant=TENANT, team=OPS)
+    assert partial.ok and partial.output.get("skippedLanes") == skipped, partial.output
+    whole = await FakeKb().tool().run(asked, tenant=TENANT, team=OPS)
+    assert whole.ok and "skippedLanes" not in whole.output, whole.output
 
 
 @pytest.mark.parametrize("limit", [0, 21])
