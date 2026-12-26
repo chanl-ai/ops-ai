@@ -416,6 +416,8 @@ def run_ids(
             _, code, waited, ran, log = usecase_batch.run(item, timeout)
         return {"id": item, "code": code, "seconds": round(waited + ran), "log": usecase_batch.shown(log)}
 
+    # What ci_clock.py reads as picked: by layer, so a run cut off between two layers of a case still owes it.
+    print(f"ci_usecases: running use cases: {' '.join(ids)}", flush=True)
     done: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=slots) as pool:
         for fut in as_completed([pool.submit(one, i) for i in ids]):

@@ -42,7 +42,7 @@ RED = ("failure", "cancelled", "timed_out")
 UNREAD = (OSError, ValueError, KeyError, subprocess.TimeoutExpired)
 # The lines of a use case job's log: what its shard picked, and how each one ended (scripts/ci_usecases.py).
 PICKED = re.compile(r"use cases: ((?:uc|story)-[\w:-]+(?:[ \t]+(?:uc|story)-[\w:-]+)*)[ \t]*$", re.MULTILINE)
-ENDED = re.compile(r"\b(PASSED|QUARANTINED|FAILED) +((?:uc|story)-[\w-]+)(?::[a-z]+)? +\d+s ")
+ENDED = re.compile(r"\b(PASSED|QUARANTINED|FAILED) +((?:uc|story)-[\w-]+(?::[a-z]+)?) +\d+s ")
 
 Read = Callable[[str], dict[str, Any]]
 Issues = Callable[[list[str]], str]  # `gh <args>`, its output
@@ -137,9 +137,13 @@ def owed_by(read: Read, log: Callable[[int], str], run: int) -> tuple[set[str], 
                 unread.append(f"{job['name']}: {error}")
                 continue
             ends = ENDED.findall(text)
-            picked = {uc.partition(":")[0] for line in PICKED.findall(text) for uc in line.split()}
-            owed |= picked - {uc for end, uc in ends if end != "FAILED"}
-            owed |= {uc for end, uc in ends if end == "FAILED"}
+            picked = {item for line in PICKED.findall(text) for item in line.split()}
+            passed = {item for end, item in ends if end != "FAILED"}
+            # A case run by layer owes each of them; its bare id in the pick says nothing more.
+            split = {item.partition(":")[0] for item in picked if ":" in item}
+            left = {item for item in picked - passed if ":" in item or item not in split}
+            left |= {item for end, item in ends if end == "FAILED"}
+            owed |= {item.partition(":")[0] for item in left}
     return owed, unread
 
 

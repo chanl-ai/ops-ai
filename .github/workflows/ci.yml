@@ -126,6 +126,7 @@ jobs:
           # shows the successful run that made it, and the notice names that run. A release branch and a [ci full] pull
           # request read nothing.
           CI_CACHE_LOOKUP: gh
+        shell: bash  # pipefail, so a failed plan fails the step and does not skip the jobs it names nothing for
         run: |
           # A push to develop is a full plan or none (scripts/ci_clock.py), so it needs no base. A push to main is
           # planned from the last commit whose run passed ci-ok, so a merge whose run was lost or failed is checked with
@@ -728,7 +729,7 @@ jobs:
           if [ "$FULL_RUN" = true ]; then full=(--full-run --owed "$USECASE_OWED"); fi
           if [ "$OWN" = true ]; then full=(--own); fi
           if [ "$FULL_RUN" = true ] && [ -z "$USECASE_BASE" ]; then echo "no green full run to pick from: the newest push only"; fi
-          ids=$(python3 scripts/ci_usecases.py pick --base "$base" ${full[@]+"${full[@]}"} --shard "${{ matrix.shard }}/${OF:-4}" | tr '\n' ' ' | xargs)
+          ids=$(python3 scripts/ci_usecases.py pick --base "$base" ${full[@]+"${full[@]}"} --shard "${{ matrix.shard }}/$OF" | tr '\n' ' ' | xargs)
           echo "ids=$ids" >> "$GITHUB_OUTPUT"
           echo "use cases: ${ids:-none}"
       - if: steps.pick.outputs.ids != ''
@@ -1126,6 +1127,7 @@ jobs:
           fetch-depth: 0
       - id: batch
         name: Is a batch due
+        shell: bash  # pipefail, so a failed check is not read as no batch due
         run: python3 scripts/staging_batch.py | tee -a "$GITHUB_OUTPUT"
         env:
           SHA: ${{ github.sha }}
