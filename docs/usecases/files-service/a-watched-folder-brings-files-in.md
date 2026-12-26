@@ -34,7 +34,7 @@ and its Microsoft sign-in, which a fake Graph and a fake Microsoft sign-in serve
 | S2 | Check now brings the folder's files in, says a second press is already running, and names the file over 25 MB with its size | api | 4-7 | 5 |
 | S3 | With SharePoint not yet on for the team, Watch a folder says no connection can list files, opens Apps and keeps Next disabled | ui | 11 | 11 |
 | S4 | A builder watches a folder, presses Check now, sees it running, then the time, the count and the failed file with its size; the file's page names its source | ui | 12-15 | 14 |
-| S5 | A viewer sees the same list with no Watch folder or Check now, and a direct add or check is refused | ui | 16 | 16 |
+| S5 | A viewer sees the same list with no Watch a folder or Check now, and a direct add or check is refused | ui | 16 | 16 |
 | S6 | Knowledge's Add source keeps its SharePoint step 2, and the list draws its loading, empty and error states at both widths | ui | 17-18, 20 | 17 |
 | S7 | A check in progress shows Checking, a refused check says its actual reason, with Reconnect only for a refused sign-in, and a partial check says Partial with its reason, never a green tick | ui | 19 | 19 |
 
@@ -50,8 +50,9 @@ and its Microsoft sign-in, which a fake Graph and a fake Microsoft sign-in serve
 
 ## Steps and expected results
 
-Steps 1-7 are the api script (`test-uc-779-api.py`); steps 11-20 the ui script (`test-uc-779-ui.mjs`), every screen at
-1440 and 390 wide.
+Steps 1-7 and 9 are the api script (`test-uc-779-api.py`); steps 11-26 the ui script (`test-uc-779-ui.mjs`), every screen
+at 1440 and 390 wide. Steps 21-26 were added after 20 and run inside the walk: 21 in step 13's dialog, 22 before step
+14, 23-25 after it, and 26 last.
 
 | # | Step | Expected |
 |---|---|---|
@@ -68,11 +69,17 @@ Steps 1-7 are the api script (`test-uc-779-api.py`); steps 11-20 the ui script (
 | 13 | James names the watch, picks Human Resources and Policies Library, reaches the review and saves | The review names both folders and says everyone on the team can read the files; 201 |
 | 14 | James presses Check now in the row menu | The row shows Checking…, then, without a reload, the time, "3 files brought in" and the zip with its size in MB, matching the events route |
 | 15 | James opens `leave.md` | The Source section names the watch and `… › Policies › leave.md` |
-| 16 | Ravi opens Watched folders | The row shows with its failed file; no Watch folder and no row menu; a direct add and Check now are 403 |
+| 16 | Ravi opens Watched folders | The row shows with its failed file; no Watch a folder and no row menu; a direct add and Check now are 403 |
 | 17 | James opens Add source on a knowledge base and picks SharePoint | Step 2 shows the name, the sites and libraries pickers, Include and Exclude, and no preview (the SharePoint source declares none) |
-| 18 | The list's GET is held, emptied and refused | The skeleton, "No watched folders yet" with Watch folder, and "Couldn’t load watched folders" with Try again |
+| 18 | The list's GET is held, emptied and refused | The skeleton, "No watched folders yet" with Watch a folder, and "Couldn’t load watched folders" with Try again |
 | 19 | The list's GET answers the watch as checking, then refused for its sign-in, then refused as unreachable, then partial with `fetch_failed` | Checking on the row; "refused the sign-in" with Reconnect; "could not be reached" with no Reconnect; "Partial" with "some files could not be fetched" and no green tick |
 | 20 | Every screen | No sideways scroll and no page or console errors (the refused request's own console line is not counted) |
+| 21 | James reads step 2 of Watch a folder | No developer text: no ids and no "page path" |
+| 22 | James reads the new row before the first check | It names the app by its display name, SharePoint, and says "Not checked yet" |
+| 23 | James reads the row after the check | The failed file sits in the In Files cell with its next step ("Split it or make it smaller") and a help link; there is no Needs attention column |
+| 24 | James follows the failed file's help link | It opens the guide page on watching a folder at its Failed files section; the page is in the guide index and the docs navigation |
+| 25 | James reads the row at 390 wide | The last check and the failed file show, with no sideways scroll |
+| 26 | James opens the row menu and presses Stop watching | The menu has Stop watching and no Delete; the dialog says the files already in Files stay there; the row goes and `leave.md` is still in Files (200) |
 
 ## Acceptance layers
 
