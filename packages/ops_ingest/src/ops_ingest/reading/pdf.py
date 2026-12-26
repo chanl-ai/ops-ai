@@ -225,6 +225,24 @@ def _wraps(above: _Segment, line: _Segment) -> bool:
     return round(line.size, 1) == round(above.size, 1) and next_line and not _NUMBERED.match(line.text)
 
 
+class _Mark(TypedDict):
+    """Where pdfplumber found something on a page, in points from its top left."""
+
+    x0: float
+    x1: float
+    top: float
+    bottom: float
+
+
+class _Rect(_Mark):
+    fill: bool
+
+
+class _Char(_Mark):
+    text: str
+    fontname: str
+
+
 #: The thickest a drawn line between two rows is, and the shortest piece of one, in points.
 RULE_THICK = 2.0
 RULE_SHORT = 20.0
@@ -235,9 +253,9 @@ def _ruled(page: Any, taken: list[Rect]) -> list[Any]:
     find. A web page printed to PDF draws each row's line in one piece per column, so the pieces' ends are the column
     edges: three or more such lines with the same ends are a table of two or more rows."""
     pieces: dict[float, set[tuple[float, float]]] = {}
-    marks = [*cast(list[dict[str, Any]], page.rects), *cast(list[dict[str, Any]], page.lines)]
+    marks = [*cast(list[_Mark], page.rects), *cast(list[_Mark], page.lines)]
     for mark in marks:
-        x0, x1, top, bottom = (float(mark[k]) for k in ("x0", "x1", "top", "bottom"))
+        x0, x1, top, bottom = float(mark["x0"]), float(mark["x1"]), float(mark["top"]), float(mark["bottom"])
         if bottom - top <= RULE_THICK and x1 - x0 >= RULE_SHORT:
             pieces.setdefault(round(top), set()).add((round(x0), round(x1)))
     by_edges: dict[tuple[float, ...], list[float]] = {}
@@ -254,7 +272,7 @@ def _ruled(page: Any, taken: list[Rect]) -> list[Any]:
         # A line of text that crosses the last rule stands below the table, not in its last row.
         crossing = [
             float(w["top"])
-            for w in cast(list[dict[str, Any]], page.extract_words())
+            for w in cast(list[_Mark], page.extract_words())
             if float(w["top"]) < tops[-1] < float(w["bottom"]) and edges[0] - 1 <= float(w["x0"]) < edges[-1]
         ]
         rows = [*tops[:-1], min([tops[-1], *crossing])]
@@ -280,7 +298,7 @@ def _cuts_words(page: Any, found: Any) -> bool:
     }
     return any(
         float(w["x0"]) + 1 < edge < float(w["x1"]) - 1
-        for w in cast(list[dict[str, Any]], page.extract_words())
+        for w in cast(list[_Mark], page.extract_words())
         if top <= (float(w["top"]) + float(w["bottom"])) / 2 <= bottom and x0 <= float(w["x0"]) and float(w["x1"]) <= x1
         for edge in inner
     )
@@ -336,7 +354,7 @@ def _bold(page: Any, row: Any) -> bool | None:
     x0, top, x1, bottom = (float(v) for v in row.bbox)
     fonts = [
         str(c.get("fontname", ""))
-        for c in cast(list[dict[str, Any]], page.chars)
+        for c in cast(list[_Char], page.chars)
         if str(c.get("text", "")).strip()
         and x0 <= (float(c["x0"]) + float(c["x1"])) / 2 <= x1
         and top <= (float(c["top"]) + float(c["bottom"])) / 2 <= bottom
@@ -539,7 +557,7 @@ def _overlaid(page: Any, words: list[_Word]) -> list[_Word]:
     cross nothing (a callout, a table's heading row) are the page's own text."""
     out: list[_Word] = []
     boxes = [_word_rect(w) for w in words]
-    for rect in cast(list[dict[str, Any]], page.rects):
+    for rect in cast(list[_Rect], page.rects):
         if not rect.get("fill") or float(rect["bottom"]) - float(rect["top"]) > BAR_TALL:
             continue
         x0, top, x1, bottom = float(rect["x0"]), float(rect["top"]), float(rect["x1"]), float(rect["bottom"])
