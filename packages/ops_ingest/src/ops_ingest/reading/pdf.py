@@ -464,6 +464,8 @@ def _words(page: Any) -> list[_Word]:
 
 
 def _layer(page: Any, number: int) -> _Layer:
+    # A browser's print to PDF draws bold text twice, a fraction of a point apart, so each letter would be read twice.
+    page = page.dedupe_chars(tolerance=1)
     tables = _tables(page, number)
     words = _words(page)
     rects = [t.box for t in tables]
