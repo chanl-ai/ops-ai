@@ -173,7 +173,7 @@ export function repeats(call: { output?: unknown }): string | null {
 
 /** A step of a steps card as it is drawn. */
 export interface RunStep {
-  state: 'pending' | 'active' | 'done' | 'failed';
+  state: 'pending' | 'active' | 'done' | 'failed' | 'unknown';
   runIds?: string[];
 }
 
@@ -182,15 +182,18 @@ export const stepRun = (runId: string): StartedRun => ({ runId, recorded: { stat
 
 /**
  * A step still being worked when its reply ended, as the runs it started say it is now: done once all of them have
- * finished, failed once all have ended and one did not finish, and still being worked while one goes on or cannot
- * be read. `runs` are the views of every run the card's steps name, in the steps' order. A step that had already ended
+ * finished, failed once all have ended and one did not finish, and still being worked while one goes on or was not
+ * read yet. When the rest have ended and the reader may not open one, how the step stands is not known to them: it is
+ * drawn at rest. `runs` are the views of every run the card's steps name, in the steps' order. A step that had already ended
  * when the reply did is drawn as it was stored.
  */
-export function stepsByRuns<S extends RunStep>(steps: S[], runs: Pick<ChatRunView, 'tone' | 'openRun'>[]): S[] {
+export function stepsByRuns<S extends RunStep>(steps: S[], runs: Pick<ChatRunView, 'tone' | 'openRun' | 'pollMs'>[]): S[] {
   let at = 0;
   return steps.map((step) => {
     const own = runs.slice(at, (at += followed(step).length));
-    if (!own.length || own.some((r) => !r.openRun || !ENDED.includes(r.tone))) return step;
+    // A run nobody asks for again has ended, or was refused to this reader.
+    if (!own.length || own.some((r) => r.pollMs !== false)) return step;
+    if (own.some((r) => !r.openRun)) return { ...step, state: 'unknown' };
     return { ...step, state: own.every((r) => r.tone === 'succeeded') ? 'done' : 'failed' };
   });
 }

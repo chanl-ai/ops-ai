@@ -99,13 +99,13 @@ function ActionButtons({ actions, onReply, primaryLast = true }: { actions?: Kin
 }
 
 /** The words StepIcon already gives as its labels, shown beside it so a state is not told by an icon alone. */
-const STEP_WORD: Record<StepStateKind, string> = { done: 'Done', active: 'In progress', failed: 'Failed', pending: 'Not started' };
+const STEP_WORD: Record<StepStateKind, string> = { done: 'Done', active: 'In progress', failed: 'Failed', pending: 'Not started', unknown: 'State unknown' };
 
 function StepIcon({ state }: { state: StepStateKind | 'done' | 'active' | 'pending' }) {
   if (state === 'done') return <Check className="size-4 shrink-0 text-success-text" aria-label="Done" />;
   if (state === 'active') return <Loader2 className="size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-label="In progress" />;
   if (state === 'failed') return <CircleX className="size-4 shrink-0 text-destructive-text" aria-label="Failed" />;
-  return <CircleDashed className="size-4 shrink-0 text-muted-foreground" aria-label="Not started" />;
+  return <CircleDashed className="size-4 shrink-0 text-muted-foreground" aria-label={STEP_WORD[state]} />;
 }
 
 /**

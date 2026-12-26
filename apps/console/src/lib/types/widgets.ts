@@ -97,7 +97,8 @@ export type LayoutNode =
 // ── Widget kinds: generic, schema-driven, the same in any industry. Each mirrors its JSON Schema in
 // ops_agent_kernel.kinds (copied to lib/widgets/kinds.schema.json and compared in the kernel's tests). ──
 
-export type StepStateKind = 'pending' | 'active' | 'done' | 'failed';
+/** `unknown`: the step waits on a run the reader may not open, so nothing here says how it stands. */
+export type StepStateKind = 'pending' | 'active' | 'done' | 'failed' | 'unknown';
 /** A button's message back to the agent; the only thing a kind can do. */
 export interface KindAction {
   label: string;
