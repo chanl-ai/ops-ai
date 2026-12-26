@@ -338,7 +338,7 @@ class RunStore:
     async def waits_due(self, run_ids: list[str]) -> dict[str, str]:
         """When each waiting step of these runs stops waiting, by `<run id>:<node id>:<iteration>`, for the acting
         team: one query per `IDS_PER_QUERY` runs, so a list of tasks does not read them one run at a time. A step
-        that waits without a limit is left out."""
+        that waits without a limit, or whose limit ends past the last calendar date, is left out."""
         w = engine_waits
         out: dict[str, str] = {}
         for at in range(0, len(run_ids), IDS_PER_QUERY):
@@ -350,7 +350,11 @@ class RunStore:
             )
             async with self.tx.tenant_tx() as c:
                 for run_id, node, iteration, due in (await c.execute(q)).all():
-                    at_time = datetime.fromtimestamp(float(due), UTC).isoformat(timespec="milliseconds")
+                    try:
+                        at_time = datetime.fromtimestamp(float(due), UTC).isoformat(timespec="milliseconds")
+                    except (OverflowError, ValueError, OSError):
+                        # A limit that ends past the last calendar date has no date to show.
+                        continue
                     out[f"{run_id}:{node}:{iteration}"] = at_time.replace("+00:00", "Z")
         return out
 

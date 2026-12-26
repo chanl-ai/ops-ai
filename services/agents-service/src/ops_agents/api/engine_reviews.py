@@ -323,7 +323,8 @@ class OptionView(TypedDict):
 
 class EngineRow(TypedDict):
     """A review step as all_rows lists it, in reply order: what a list counts, filters, facets and pages on, and under
-    BUILD what expand builds its full review from (the run, its decision or None, and its case, "" for none)."""
+    BUILD what expand builds its full review from (the run, its decision or None, its case, "" for none, and the
+    moment an open question's wait ends, "" for none)."""
 
     id: str
     title: str
@@ -336,7 +337,7 @@ class EngineRow(TypedDict):
     dueAt: str | None
     createdAt: JsonValue
     caseId: str | None
-    _engine_review: tuple[Json, Json | None, str]
+    _engine_review: tuple[Json, Json | None, str, str]
     decidedAt: NotRequired[JsonValue]
     assignee: NotRequired[JsonValue]
     caseTitle: NotRequired[str | None]
@@ -1279,7 +1280,7 @@ async def build_rows(rt: Runtime, reads: RowReads | None) -> list[EngineRow]:
             "createdAt": run["updated_at"],
             # "" says "looked up, on no case", so expand does not ask again per row.
             "caseId": on_case.get(str(run["id"])) or None,
-            BUILD: (run, decided, on_case.get(str(run["id"]), "")),
+            BUILD: (run, decided, on_case.get(str(run["id"]), ""), due.get(step_id(run, payload), "")),
         }
         if decided is not None:
             row["decidedAt"] = decided.get("at")
@@ -1298,11 +1299,11 @@ async def expand(rt: Runtime, rows: list[Listed]) -> list[Listed]:
     payloads = [_payload(r[BUILD][0], r[BUILD][1]) for r in light]
     reads = TaskReads(rt, runs, [str(p.get("step_id")) for p in payloads if p.get("step_id")])
     approvals = await approvals_of(rt, [str(run["id"]) for run in runs])
-    still_open = [(r[BUILD][0], p) for r, p in zip(light, payloads, strict=True) if r[BUILD][1] is None]
-    due = await questions_due(rt, still_open)
+    # The ends of the open questions' waits, as all_rows read them: not read again.
+    due = {r["id"]: r[BUILD][3] for r in light if r[BUILD][3]}
     built: dict[int, EngineReview] = {}
     for r in light:
-        run, decided, case_id = r[BUILD]
+        run, decided, case_id, _ = r[BUILD]
         full = await view(
             rt, run, decided, case_id=case_id, titles=named[str(run["id"])], reads=reads, approvals=approvals, due=due
         )
