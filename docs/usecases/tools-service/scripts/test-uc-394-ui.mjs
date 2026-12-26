@@ -26,9 +26,9 @@ await withUiStack(
         await route.fulfill({ response });
       });
       await page.goto(`${consoleUrl}/integrations/apps/${encodeURIComponent(conn.appId)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await page.getByTestId('app-accounts').waitFor({ timeout: 90_000 });
+      await page.locator('[data-testid^="account-state-"]').first().waitFor({ timeout: 90_000 });
       // The team account's row offers Sign in until it has signed in once.
-      const signIn = page.getByTestId('app-sign-in-team');
+      const signIn = page.locator('[data-testid^="account-sign-in-"]');
       const offered = (await signIn.count()) > 0;
       let closed = false;
       if (offered) {
