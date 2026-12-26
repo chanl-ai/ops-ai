@@ -196,6 +196,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
     connection: deps.connection(s.connectionId),
     usedBy: kbs.filter((k) => k.sources.some((l) => l.sourceId === s.id)).map((k) => ({ id: k.id, name: k.name })),
     running: !!runningRun(s.id),
+    syncRules: rulesInForce(kbs.filter((k) => k.sources.some((l) => l.sourceId === s.id))),
   });
   const accessOf = (k: KnowledgeBase) =>
     [k.access.members.mode === 'all' ? 'members' : 'selected', k.access.anyApiKey ? 'api' : '', k.access.mcp.enabled ? 'mcp' : '', k.access.publicLink.enabled ? 'public' : ''].filter(Boolean);
