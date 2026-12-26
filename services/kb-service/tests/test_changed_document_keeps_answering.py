@@ -1120,8 +1120,8 @@ async def test_the_change_that_waits_on_a_deleted_document_is_closed_and_stays_r
 async def test_a_change_decided_as_its_source_is_deleted_ends_in_the_state_written_first(
     engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch, first: str
 ) -> None:
-    """The source is deleted between an approval's checks and its write: the approval is refused as decided and the
-    change is closed. An approval written first stays approved after the delete."""
+    """The source is deleted between an approval's checks and its write: the change is closed, and the approval answers
+    it superseded. An approval written first stays approved after the delete."""
     fake = FakeFilesService()
     files = fake.client()
     intake = FilesServiceIntake(files)
@@ -1139,9 +1139,10 @@ async def test_a_change_decided_as_its_source_is_deleted_ends_in_the_state_writt
 
         monkeypatch.setattr(KnowledgeService, "_apply_held", apply_held)
         body = {"ids": [held["id"]], "decision": "approve"}
-        answer = (await client.post("/v1/knowledge-changes/decide", json=body)).status_code
+        decided = await client.post("/v1/knowledge-changes/decide", json=body)
+        answer = [c["status"] for c in data(decided)]
         if first == "the approval":
             gone.append(await delete())
         status = data(await client.get(f"/v1/knowledge-changes/{held['id']}"))["status"]
-    want = (409, "superseded") if first == "the delete" else (200, "approved")
-    assert (gone, answer, status) == ([204], *want), (gone, answer, status)
+    want = "superseded" if first == "the delete" else "approved"
+    assert (gone, answer, status) == ([204], [want], want), (gone, answer, status)

@@ -2766,7 +2766,14 @@ class KnowledgeService:
                 if decision == "edit":
                     raise Conflict("A synced version is approved or rejected, not edited.", code="draft_decided")
                 if decision == "approve":
-                    if await self._apply_held(who, d, values):
+                    try:
+                        if await self._apply_held(who, d, values):
+                            continue
+                    except Conflict:
+                        # Another decision was first, unless a newer change or a delete closed it meanwhile.
+                        if not await self._closed(who, change_id):
+                            raise
+                    if await self._closed(who, change_id):
                         continue
                     values["status"] = "superseded"
                 else:
@@ -2787,6 +2794,10 @@ class KnowledgeService:
         await self.embed_now(who.tenant_id)
         decided = {c["id"]: c for c in await self._changes_out(who, await self.store.changes(who.tenant_id, ids=ids))}
         return [decided[i] for i in ids]
+
+    async def _closed(self, who: Who, change_id: str) -> bool:
+        """Whether the change was closed with nobody deciding it: a newer one replaced it, or its document is gone."""
+        return any(c.status == "superseded" for c in await self.store.changes(who.tenant_id, ids=[change_id]))
 
     async def _decide(self, who: Who, change_id: str, values: ChangeChanges) -> None:
         """Records a decision or an edit; refused when another one reached the change first."""
