@@ -103,8 +103,8 @@ it, so a change someone else saved since is never written over.
 
 YAML needs PyYAML, which [installing the command line](install-cli.md) does not add. Without it, `export` stops with
 `YAML needs PyYAML`, `plan` and `save-copy` say the same of any YAML file, and `apply` and `validate` of one that holds
-`base`. Add it (`uv tool install ./sdk/python --with pyyaml`, or `uv tool install ops-ai --with pyyaml` when you
-installed the wheel, or `python -m pip install --user pyyaml`), or keep the file as JSON with
+`base`. To add it, run the `uv tool install` line you installed with again and put `--with pyyaml` at its end, or run
+`python -m pip install --user pyyaml` when you installed with pip. You can also keep the file as JSON with
 `opsai workflows export <id> --format json`.
 
 | When | What happens |
