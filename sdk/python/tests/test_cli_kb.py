@@ -419,6 +419,56 @@ def test_kb_push_sends_the_items_url(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _bodies(seen, "POST") == [{**body, "url": address}, body]
 
 
+# Sync
+
+
+def test_kb_sync_full_of_a_base_is_refused_and_syncs_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The service syncs a whole base for what changed only; a full read is asked of one source.
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, _client(seen, lambda _r: _ok([])))
+
+    code = _run("sync", "kb_1", "--full")
+
+    assert code != 0 and seen == [], f"exit {code}; asked {[r.url.path for r in seen]}"
+    assert "--full" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "words",
+    [("sync", "src_1", "--wait"), ("sync", "kb_1", "--wait"), ("source", "retry-failed", "src_1", "--wait")],
+    ids=["a source", "a base", "a retry"],
+)
+def test_kb_sync_that_failed_exits_non_zero_and_says_why(
+    words: tuple[str, ...], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    queued = {"id": "run_1", "sourceId": "src_1", "status": "queued", "counts": {}, "errors": []}
+    ended = {
+        **queued,
+        "status": "failed",
+        "counts": {"added": 2, "failed": 1},
+        "errors": [{"phase": "list", "errorClass": "unreachable", "message": "The clinic's site did not answer."}],
+    }
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        if r.url.path.endswith("/sync-runs/run_1"):
+            return _ok(ended)
+        return _ok([queued] if r.url.path.endswith("/refresh") else queued, 202)
+
+    _use(monkeypatch, _client([], answer))
+    monkeypatch.setattr("ops_ai._cli.kb.time.sleep", lambda _s: None)
+
+    code = _run(*words, "--json")
+
+    out, err = capsys.readouterr()
+    assert code != 0, "a failed sync exited 0"
+    missing = [w for w in ("src_1", "failed", "added 2", "The clinic's site did not answer.") if w not in err]
+    assert missing == [], f"the error line leaves out {missing}: {err!r}"
+    printed = json.loads(out)
+    assert (printed[0] if isinstance(printed, list) else printed) == ended, "stdout is the run, as before"
+
+
 # Folders
 
 PUT = "https://ops.test/put/"

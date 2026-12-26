@@ -13,6 +13,7 @@ from typing import Any
 
 from ops_ai import OpsAI
 from ops_ai._transport import every_page
+from ops_ai.errors import EXIT_CODES
 from ops_ai.folder import OUTSIDE_FOLDER, Skipped, files_in
 
 from .common import client, emit, marked, parser, refuse, short, table, values, verb_options
@@ -191,7 +192,9 @@ def build_parser() -> argparse.ArgumentParser:
     add_text.add_argument("--text", required=True, help="the page's text, or @file to read it from a file")
     sync = sub.add_parser("sync", parents=common, help="sync a source, or every source of a knowledge base")
     sync.add_argument("target", help="a source id (src_...) or a knowledge base id")
-    sync.add_argument("--full", action="store_true", help="read every item again, not only what changed")
+    sync.add_argument(
+        "--full", action="store_true", help="with a source id: read every item again, not only what changed"
+    )
     sync.add_argument("--wait", action="store_true", help="wait until every run it queued has ended")
     search = sub.add_parser("search", parents=common, help="ask a knowledge base, as its Playground tab does")
     search.add_argument("kb")
@@ -248,7 +251,7 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.verb == "source":
         if ns.source == "retry-failed" and ns.of:
             run = kb.sources_sync(ns.of, {"retry": True})
-            return emit(ns, _ended(kb, run) if ns.wait else run)
+            return _synced(ns, _ended(kb, run) if ns.wait else run)
         if ns.of or ns.wait or ns.source == "retry-failed":
             return refuse(ValueError("give a source id, or retry-failed and a source id"))
         return emit(ns, kb.sources_get(ns.source))
@@ -311,20 +314,22 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         added = add_files(ops, ns.kb, [Path(p) for p in ns.paths], ns, ns.file_id)
         if ns.wait:
             added["run"] = _ended(kb, added["run"])
-        return emit(ns, added)
+        return _synced(ns, added, [added.get("run")])
     if ns.verb == "add-text":
         text = Path(ns.text[1:]).read_text() if ns.text.startswith("@") else ns.text
         return emit(ns, ops.knowledge.add_page(ns.kb, marked(ns, ns.title), text))
     if ns.verb == "sync":
         if ns.target.startswith("src_"):
             run = kb.sources_sync(ns.target, {"full": ns.full})
-            return emit(ns, _ended(kb, run) if ns.wait else run)
+            return _synced(ns, _ended(kb, run) if ns.wait else run)
+        if ns.full:
+            raise ValueError("--full takes a source id (src_...); `opsai kb sources` lists them")
         done = ops.knowledge.refresh(ns.target)
         runs = done["runs"]
         for s in done["skipped"]:
             # Beside the runs, never among them: what a script reads on stdout stays the list of runs.
             sys.stderr.write(f"skipped {s['name'] or s['sourceId']}: {s['reason']}\n")
-        return emit(ns, [_ended(kb, r) for r in runs] if ns.wait else runs)
+        return _synced(ns, [_ended(kb, r) for r in runs] if ns.wait else runs)
     if ns.verb == "unanswered":
         if ns.act == "list":
             rows = every_page(
@@ -355,6 +360,20 @@ def _ended(kb: Any, run: Any) -> Any:
         time.sleep(1)
         run = kb.sources_get_run(run["id"])
     return run
+
+
+def _synced(ns: argparse.Namespace, data: Any, runs: list[Any] | None = None) -> int:
+    """Prints a sync's reply, then one line on stderr for each run that failed, with its counts and errors. The exit
+    status is then that of a failed app, so a script need not read the runs. `runs` names them if `data` holds more."""
+    emit(ns, data)
+    held = runs if runs is not None else data if isinstance(data, list) else [data]
+    failed = [r for r in held if isinstance(r, dict) and r.get("status") == "failed"]
+    for run in failed:
+        counts = ", ".join(f"{name} {n}" for name, n in (run.get("counts") or {}).items() if n)
+        why = "; ".join(str(e.get("message") or e.get("errorClass")) for e in run.get("errors") or [])
+        said = ". ".join(part.rstrip(".") for part in (counts, why) if part)
+        sys.stderr.write(f"{run.get('sourceId')}: sync failed{': ' + said if said else ''}.\n")
+    return EXIT_CODES["upstream"] if failed else 0
 
 
 def _text(found: Any) -> str:
