@@ -5,12 +5,20 @@ OPA, a dev stack, another session's use case, or a working tree with a different
 suite, and approval tokens the suite had signed were refused ("approval token is not signed by the review service").
 Each caller here gets its own container on a free port, serving the same policy directory compose mounts (the
 policy and its `data.json`); the gateway under test then writes its own key and policy into it.
+Where there is no docker (OPS_INFRA=external) and an `opa` program is on PATH, each caller gets its own OPA process
+instead: the workers of a parallel run are callers too, and on one OPA a test that rewrites its data turned the
+other workers' approved writes into refusals.
 Used by scripts and tests only, never by a running service.
 """
 
 from __future__ import annotations
 
 import atexit
+import contextlib
+import os
+import shutil
+import signal
+import socket
 import subprocess
 import time
 from collections.abc import Generator
@@ -29,11 +37,13 @@ IMAGE = "openpolicyagent/opa:1.21.4"
 
 def start() -> tuple[str, str]:
     """Starts a container and returns (its id, its base URL) once OPA answers its health check. In the devcontainer
-    (OPS_INFRA=external) there is no docker to start one, so it returns the compose project's own OPA side container
-    with no id: that project is one person's, not shared across sessions."""
+    (OPS_INFRA=external) there is no docker to start one: with an `opa` program on PATH it starts a process of its
+    own, and without one it returns the compose project's own OPA side container with no id, which every worker of a
+    parallel run then shares."""
     settings = Settings()
     if settings.infra == "external":
-        return "", settings.opa_url
+        program = shutil.which("opa")
+        return ("", settings.opa_url) if program is None else _own_process(program)
     # OPA 1.x listens on localhost inside the container by default, which a published port cannot reach.
     started = harness_containers.run(
         [
@@ -59,8 +69,50 @@ def start() -> tuple[str, str]:
         raise
 
 
+# What `start` returns in place of a container id for an OPA process of its own.
+PROCESS = "pid:"
+
+
+# Runs OPA and ends it when the test process ($0) is gone, however that ended: a killed run and a run ended by its
+# hang limit leave no time to stop it.
+_UNTIL_ITS_PARENT_GOES = '"$@" & opa=$!; while kill -0 "$0" 2>/dev/null; do sleep 1; done; kill "$opa"'
+
+
+def _own_process(program: str) -> tuple[str, str]:
+    """An OPA process on a free local port serving the policy directory; returns (`pid:<n>`, its base URL)."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    url = f"http://127.0.0.1:{port}"
+    # OPA otherwise asks GitHub for its latest version at start.
+    opa = [program, "run", "--server", "--addr", f"127.0.0.1:{port}", "--log-level", "error", "--skip-version-check"]
+    opa.append(str(POLICY_DIR))
+    process = subprocess.Popen(
+        ["sh", "-c", _UNTIL_ITS_PARENT_GOES, str(os.getpid()), *opa],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    handle = f"{PROCESS}{process.pid}"
+    # As long as it runs, and not a fixed 10 s: on a loaded machine a start takes longer.
+    until = time.monotonic() + 90
+    while process.poll() is None and time.monotonic() < until:
+        try:
+            if httpx.get(f"{url}/health", timeout=1).status_code == 200:
+                return handle, url
+        except httpx.HTTPError:
+            pass
+        time.sleep(0.1)
+    stop(handle)
+    raise RuntimeError(f"OPA process {process.pid} did not become healthy on {url}")
+
+
 def stop(cid: str) -> None:
     if not cid:
+        return
+    if cid.startswith(PROCESS):
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(int(cid.removeprefix(PROCESS)), signal.SIGTERM)
         return
     subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
 
