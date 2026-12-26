@@ -1986,8 +1986,18 @@ class KnowledgeStore(Store):
                 q = sa.select(t.id).where(t.tenant_id == tenant, t.id == kb_id, any_team(kb_retired_bases, RETIRED_IDS))
                 return (await c.execute(q)).first() is not None
 
+    @staticmethod
+    async def _close_changes(c: AsyncConnection, tenant: str, of: sa.ColumnElement[bool]) -> None:
+        """Closes the changes that wait for a decision on documents about to be deleted; a decided one stays as it is.
+        Taken before the documents, as an approval takes them: of the two at once the one written first stands."""
+        t = kb_changes
+        waiting = (t.c.tenant_id == tenant, of, t.c.status.in_(DECIDABLE), team_visible(t))
+        await c.execute(sa.update(t).where(*waiting).values(status="superseded"))
+
     async def remove_source(self, tenant: str, source_id: str) -> bool:
+        """Deletes the source with its documents, runs and jobs, and closes the changes that waited on it."""
         async with self.tx() as c:
+            await self._close_changes(c, tenant, kb_changes.c.source_id == source_id)
             runs = sa.select(kb_runs.c.id).where(
                 kb_runs.c.tenant_id == tenant, kb_runs.c.source_id == source_id, team_visible(kb_runs)
             )
@@ -2661,10 +2671,12 @@ class KnowledgeStore(Store):
             )
 
     async def remove_items(self, tenant: str, item_ids: list[str]) -> int:
-        """Drops documents a tool source no longer lists, with their versions and chunks."""
+        """Drops documents a tool source no longer lists, or a person deleted, with their versions and chunks, and
+        closes the changes that waited on them."""
         if not item_ids:
             return 0
         async with self.tx() as c:
+            await self._close_changes(c, tenant, kb_changes.c.item_id.in_(item_ids))
             # The item rows first, as a write of a document takes them (`index_version`, `reindex`), so a delete and a
             # write of one document wait in turn and do not deadlock. One key at a time, in id order.
             i = kb_items

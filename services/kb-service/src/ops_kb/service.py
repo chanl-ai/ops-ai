@@ -3515,7 +3515,6 @@ class KnowledgeService:
         (`decided`) in the same transaction; False when the document moved on since (its version is no longer the one
         the change started from), and nothing is written."""
         held = HELD_VERSION.validate_python(_from_json_safe(detail_of(change)["held"]))
-        [s] = await self.store.sources(who.tenant_id, [change.source_id])
         while True:
             now = next(iter(await self.store.items(who.tenant_id, item_id=change.item_id)), None)
             if now is None or now.version != change.from_version:
@@ -3541,6 +3540,9 @@ class KnowledgeService:
             except ItemSettled:
                 # A sync took a newer file, or settled one, since the item was read: nothing was written, so look again.
                 continue
+        s = next(iter(await self.store.sources(who.tenant_id, [change.source_id])), None)
+        if s is None:
+            return True  # deleted since, with the version just approved
         try:
             await self._let_go_unused(who, s, [now.answering_file_id])
             await self._keep_rendition(who, s, now, now.id, await self._rendition_of(who, s, held["item"]["file_id"]))

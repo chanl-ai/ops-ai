@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Deleting a source closes its waiting changes",
+  "description": "Changes that waited on a deleted source or document leave the open list and its count. They stay readable among the closed ones.",
+  "tag": "fix"
+}
