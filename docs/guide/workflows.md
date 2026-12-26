@@ -88,7 +88,7 @@ Every command reads its address and sign-in from your profile ([Install the comm
 | Save a working copy | `opsai workflows save-copy <id> workflow.yaml` | Saves it as the workflow's working copy, problems and all, and makes no version; refused with `stale_base` when someone saved since the file was exported |
 | See what changed | `opsai workflows diff <id> --from live --to working-copy` | Each step added, removed, changed (with its settings) or moved |
 | Publish | `opsai workflows publish <id> --note "Ready"` | Requests the publish of the newest draft; a second person reviews it unless the team's publish policy says otherwise. With `--working-copy` it makes the next version from the working copy and requests its publish in one call, refused before any version is made while `publish-preview` lists a blocker |
-| Run | `opsai workflows run <id> --input input.json --wait` | Starts a test run and waits for it to end; `--live` makes a live run |
+| Run | `opsai workflows run <id> --input input.json --wait` | Starts a test run and waits for it to end; with `--wait` the command exits with an error when the run failed. `--live` makes a live run |
 | Test from fixtures | `opsai workflows test <folder>` | Runs every fixture case in a folder |
 | Look at a run | `opsai workflows inspect <run-id>`, `opsai workflows trace <run-id>` | The run, and its timeline step by step |
 | Decide a task | `opsai workflows decide <task-id> approve` | Answers the human task a run waits on |
@@ -104,6 +104,7 @@ it, so a change someone else saved since is never written over.
 | When | What happens |
 |---|---|
 | You apply the file | The command writes the new version and digest into `base` and changes nothing else in the file, so you can edit it and apply it again. If the file cannot be written, the version is still stored, the command exits 0, and one line says what to set `base` to |
+| You pipe the file in | It is compared the same way. There is no file to write the new `base` in, so export again before the next edit |
 | You save it as a working copy | `base` also keeps `copy`, the digest of that copy, for your next `save-copy` |
 | Someone saved a newer version since | Nothing is stored and the command exits 3. Export to another file and carry your change over, or remove `base` to replace the newest version. Exporting over the file you edited loses your change |
 | Someone has unpublished changes in the console | The apply goes ahead. Their working copy is kept as outdated: it was made on an older version |
