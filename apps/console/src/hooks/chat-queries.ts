@@ -236,9 +236,18 @@ export function useStreamingThreadIds() {
   return React.useMemo(() => new Set(ids ? ids.split(',') : []), [ids]);
 }
 
-/** Asks the server to cancel the reply's run; when the run already ended (409) or the call fails, the stream is closed. */
+/** How long a stopped reply may take to end its stream: keep-alives go on arriving while the server finishes a call. */
+const STOP_END_MS = 15_000;
+/**
+ * Asks the server to cancel the reply's run. The stream is closed when the run already ended (409), when the call fails,
+ * and when the server has not ended it in time.
+ */
 function cancelRun(threadId: string, runId: string) {
-  api.chat.stop(threadId, runId).catch(() => controllers[threadId]?.abort());
+  // This reply's own stream: a message sent meanwhile has another.
+  const ctrl = controllers[threadId];
+  const close = () => ctrl?.abort();
+  api.chat.stop(threadId, runId).catch(close);
+  setTimeout(close, STOP_END_MS);
 }
 
 /**
