@@ -3,6 +3,7 @@ show that a refused call never left the gateway."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import Any, cast
@@ -21,17 +22,25 @@ ENDPOINT = f"https://{HOST}/v1"
 # How long /v1/slow takes to answer. In process (ASGITransport) httpx enforces no timeout, so SlowAware stands in for
 # the network: it times the request out when the caller's read timeout is shorter than this.
 SLOW_S = 5.0
+# The longest read timeout that counts as one: a caller that would wait longer for a silent MCP server is left waiting.
+LONGEST_WAIT_S = 60.0
 
 
 class SlowAware(httpx.AsyncBaseTransport):
-    """Passes requests to the fake bank, except /v1/slow, which answers only to a caller willing to wait SLOW_S."""
+    """Passes requests to the fake bank, except /v1/slow, which answers only to a caller willing to wait SLOW_S, and
+    the MCP methods in `silent`, which are never answered."""
 
-    def __init__(self, inner: httpx.AsyncBaseTransport) -> None:
+    def __init__(self, inner: httpx.AsyncBaseTransport, silent: set[str] | None = None) -> None:
         self.inner = inner
+        self.silent = silent if silent is not None else set[str]()
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        limit = cast(dict[str, float | None], request.extensions.get("timeout") or {}).get("read")
+        if self.silent and request.url.path == "/v1/mcp" and json.loads(request.content)["method"] in self.silent:
+            if limit is None or limit > LONGEST_WAIT_S:
+                await asyncio.Event().wait()
+            raise httpx.ReadTimeout("no answer within the read timeout", request=request)
         if request.url.path == "/v1/slow":
-            limit = cast(dict[str, float | None], request.extensions.get("timeout") or {}).get("read")
             if limit is not None and limit < SLOW_S:
                 raise httpx.ReadTimeout("no answer within the read timeout", request=request)
             return httpx.Response(200, json={"slow": True})

@@ -4,7 +4,7 @@
 // drafted action. James, who started it, cannot approve it himself; Maya follows that link, approves on the task page, and the case then reads nothing left and the
 // action approved. Platform sign-in; no model call is made.
 import { check, chromium, consoleSignIn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
-import { JAMES, MAYA, PASSWORD, agents, as, decideOpenTask, saveAndPublish, start, until } from '../../lib/workflow_ui.mjs';
+import { JAMES, MAYA, PASSWORD, agents, as, decideOpenTask, saveAndPublish, settled, start, until } from '../../lib/workflow_ui.mjs';
 
 const ID = `uc251_fee_dispute_${Math.random().toString(36).slice(2, 6)}`;
 const DEFINITION = `
@@ -128,14 +128,16 @@ await withUiStack(
       const maya = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);
       await maya.goto(`${consoleUrl}${before.task}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const decided = await decideOpenTask(maya, 'approve');
+      // Read once the run has ended: a write the gateway refuses shows as approved until the refusal arrives.
+      const ended = await settled(await as(JAMES), runId);
       const after = await until(async () => {
         const c = await readCase(james, consoleUrl, caseId);
         return /Nothing is left/.test(c.left) ? c : undefined;
       }, 60);
       check(
-        '4 approved on its task page, the case reads nothing left and the action decided',
-        decided === 200 && !!after && after.actions.length === 1 && after.actions[0] !== 'pending',
-        { decided, after },
+        '4 approved on its task page, the fee is waived and the case reads nothing left and the action approved',
+        decided === 200 && ended?.outcome === 'waived' && JSON.stringify(after?.actions) === JSON.stringify(['approved']),
+        { decided, run: { status: ended?.status, outcome: ended?.outcome }, waive: ended?.steps?.find((s) => s.nodeId === 'waive')?.output, after },
       );
       check('no page errors', errors.length === 0, errors);
     } finally {

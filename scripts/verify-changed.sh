@@ -9,7 +9,13 @@
 set -euo pipefail
 # Takes a base sha, or a file listing the changed paths (verify-head passes one, since its export has no history).
 arg=${1:?usage: verify-changed.sh <base-sha | file of changed paths>}
-if [ -f "$arg" ]; then base="(list)"; mapfile -t changed < "$arg"; else base=$arg; mapfile -t changed < <(git diff --name-only "$base" HEAD); fi
+changed=()
+if [ -f "$arg" ]; then base="(list)"; mapfile -t changed < "$arg"; else
+  base=$arg
+  # Listed first: a failed diff inside `< <(...)` is dropped and reads as nothing changed.
+  names=$(git diff --name-only "$base" HEAD)
+  [ -z "$names" ] || mapfile -t changed <<<"$names"
+fi
 [ "${#changed[@]}" -eq 0 ] && { echo "verify-changed: nothing changed since $base"; exit 0; }
 # VERIFY_CHANGED_PLAN=1 prints what would run and stops (scripts/tests/test_dependants.py).
 plan=${VERIFY_CHANGED_PLAN:-}

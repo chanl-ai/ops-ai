@@ -26,12 +26,24 @@ class WorkflowOwnedError(PermissionError):
 
 
 class StaleWorkingCopy(Exception):
-    """A working copy save named a copy that is no longer the newest: the newest is `version` and `digest`, saved by
-    `saved_by` at `saved_at`. Raised inside the write's transaction, so nothing was written."""
+    """A save, of a working copy or of a version, named a copy that is no longer the newest: the newest is `version`
+    and `digest`, saved by `saved_by` at `saved_at`. Raised inside the write's transaction, so nothing was written."""
 
     def __init__(self, version: int, digest: str, saved_by: str, saved_at: str) -> None:
         super().__init__(f"the newest copy is version {version} {digest[:12]}")
         self.version, self.digest, self.saved_by, self.saved_at = version, digest, saved_by, saved_at
+
+
+class Published(tuple[int, bool]):
+    """What `publish` did, unpacked as (version, created). `replaced` is the version that was the newest before a
+    created one; None for a workflow's first version and when nothing was stored."""
+
+    replaced: int | None
+
+    def __new__(cls, version: int, created: bool, replaced: int | None = None) -> Published:
+        made = super().__new__(cls, (version, created))
+        made.replaced = replaced
+        return made
 
 
 # The stages that serve the workflow: at most one version is in one of them.
@@ -195,17 +207,24 @@ class DefinitionStore:
         team: str | None = None,
         stage: str = "draft",
         reopen: bool = False,
-    ) -> tuple[int, bool]:
+        base: tuple[int, str] | None = None,
+    ) -> Published:
         """Stores the next version at `stage` (a save is a draft; only the dev seed stores one live, through
         `go_live`) with its list columns (`describe`) in the same statement; the same definition again returns its
         version. With `reopen`, a definition stored before only at a superseded version is stored again as the next
-        version, so a restored older version can be published. Returns (version, created)."""
+        version, so a restored older version can be published.
+
+        `base` is the version and digest the definition was made on; a save naming none is not compared. It is
+        compared with the newest version under the workflow's lock, so no save can land between the compare and the
+        write; a definition the newest version already holds writes over nothing and is unchanged. A workflow with no
+        version has nothing to write over. Raises WorkflowOwnedError before StaleWorkingCopy, so another team learns
+        nothing about who saved."""
         t = engine_definitions
         listed = self.describe(definition)
         async with self._writing(workflow_id) as c:
             stored = (
                 await c.execute(
-                    sa.select(t.c.version, t.c.digest, t.c.stage, t.c.team_id)
+                    sa.select(t.c.version, t.c.digest, t.c.stage, t.c.team_id, t.c.created_by, t.c.created_at)
                     .where(t.c.workflow_id == workflow_id)
                     .order_by(t.c.version.desc())
                 )
@@ -213,10 +232,21 @@ class DefinitionStore:
             # A workflow id belongs to the team that first published it.
             if stored and {r.team_id for r in stored} != {team}:
                 raise WorkflowOwnedError(f"workflow id {workflow_id} belongs to another team")
+            newest = stored[0] if stored else None
+            # The newest version already holds this definition: the same save sent again, or one whose answer was lost.
+            # An older version holding it is no such answer, so that save is compared like any other.
+            restored = reopen and newest is not None and newest.stage == "superseded"
+            if newest is not None and newest.digest == digest and not restored:
+                return Published(int(newest.version), False)
+            if base is not None and newest is not None and base != (int(newest.version), str(newest.digest)):
+                raise StaleWorkingCopy(
+                    int(newest.version), str(newest.digest), str(newest.created_by), str(newest.created_at)
+                )
             same = next((r for r in stored if r.digest == digest), None)
             if same is not None and not (reopen and same.stage == "superseded"):
-                return int(same.version), False
-            version = int(stored[0].version) + 1 if stored else 1
+                return Published(int(same.version), False)
+            replaced = int(newest.version) if newest is not None else None
+            version = (replaced or 0) + 1
             await c.execute(
                 t.insert().values(
                     tenant_id=self.tx.tenant(),
@@ -232,7 +262,7 @@ class DefinitionStore:
                     **listed,
                 )
             )
-            return version, True
+            return Published(version, True, replaced)
 
     async def working_copy(self, workflow_id: str, *, team: str | None = None) -> WorkingCopy | None:
         """The workflow's working copy; None when it has none or `team` may not see it."""
@@ -289,7 +319,8 @@ class DefinitionStore:
                 )
             else:
                 token = (int(newest.version), str(newest.digest), str(newest.created_by), str(newest.created_at))
-            if base != token[:2]:
+            # The newest copy already holding this definition is the same save sent again: there is nothing to lose.
+            if base != token[:2] and digest != token[1]:
                 raise StaleWorkingCopy(*token)
             outdated = held if held is not None and current is None else None
             # Another person's outdated copy holds their unpublished change: it is replaced only by a save naming it

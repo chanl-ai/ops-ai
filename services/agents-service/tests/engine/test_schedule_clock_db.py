@@ -137,7 +137,7 @@ async def test_the_worker_starts_the_clock_and_its_relay_and_a_failing_pass_show
         finally:
             worker_stop.set()
             await asyncio.wait_for(worker, 30)
-        await loop_reports_failure(client, "schedule_clock", trip, within_s=10)
+        await loop_reports_failure(client, "schedule_clock", trip)
     finally:
         stop.set()
         for task in running:

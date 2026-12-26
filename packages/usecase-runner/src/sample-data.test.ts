@@ -1,22 +1,16 @@
 // A ui use case fails when a page it opens reads the console's mock beside real services, unless the script declares
 // that page as sample data. Driven through the harness's own chromium, as every ui script imports it.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { runToItsEnd } from './script-run.ts';
 
 const HARNESS = join(import.meta.dirname, 'harness.ts');
 
-// The longest one script may take: a browser start, one page and 300 ms of waiting.
-const SCRIPT_LIMIT_MS = 60_000;
-
-/**
- * Runs one ui script to its end. A script stopped at the limit is not a result: a browser stopped while it starts
- * exits 1 and prints nothing, which reads as a failed check with an empty message, so it is thrown as what it is.
- */
-function runScript(body: string, limitMs = SCRIPT_LIMIT_MS): { code: number | null; out: string } {
+/** Runs one ui script that opens a page reading sample data. */
+function runScript(body: string, limitMs?: number): { code: number; out: string } {
   const dir = mkdtempSync(join(tmpdir(), 'uc-sample-'));
   const file = join(dir, 'script.ts');
   writeFileSync(
@@ -32,13 +26,7 @@ await browser.close();
 finish();
 `,
   );
-  const r = spawnSync(process.execPath, [file], { encoding: 'utf8', timeout: limitMs });
-  const out = `${r.stdout}${r.stderr}`;
-  if (r.error) {
-    const why = (r.error as NodeJS.ErrnoException).code === 'ETIMEDOUT' ? `was stopped at its limit of ${limitMs} ms` : `did not run (${r.error.message})`;
-    throw new Error(`the script ${why}: no check failed, the browser or the machine was too slow; exit ${r.status ?? r.signal}, output: ${out.trim() || 'none'}`);
-  }
-  return { code: r.status, out };
+  return runToItsEnd(file, { limitMs });
 }
 
 test('a page that reads mock data fails the run, and a declared one does not', () => {
@@ -62,4 +50,12 @@ test('a page declared with expectSampleDataOn covers that page only, not the pag
 
 test('a script stopped at its limit is reported as stopped, never as a check that failed', () => {
   assert.throws(() => runScript('', 1), /the script was stopped at its limit of 1 ms: no check failed/);
+});
+
+test('a script that crashed is reported as ended by its signal, not as too slow', () => {
+  assert.throws(() => runScript("process.kill(process.pid, 'SIGKILL');\nawait new Promise(() => {});"), (e: Error) => {
+    assert.match(e.message, /the script was ended by SIGKILL: no check failed/);
+    assert.doesNotMatch(e.message, /too slow/);
+    return true;
+  });
 });

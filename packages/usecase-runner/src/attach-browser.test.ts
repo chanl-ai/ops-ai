@@ -1,7 +1,7 @@
 // A ui use case drives an already running Chrome when OPS_USECASE_CHROME_URL holds its DevTools address, and starts
 // its own browser when the variable is unset. Driven through the harness's own chromium, as every ui script imports it.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium as playwrightChromium } from 'playwright';
+import { runToItsEnd } from './script-run.ts';
 
 const HARNESS = join(import.meta.dirname, 'harness.ts');
 const CHROME_URL_VARIABLE = 'OPS_USECASE_CHROME_URL';
@@ -34,7 +35,7 @@ function runScript(
   title: string,
   chromeUrlInEnvironment: string | undefined,
   pageScript = '',
-): { code: number | null; out: string; listed: boolean } {
+): { code: number; out: string; listed: boolean } {
   const dir = mkdtempSync(join(tmpdir(), 'uc-attach-'));
   const file = join(dir, 'script.ts');
   const html = `<title>${title}</title><script>${pageScript}</script>`;
@@ -61,9 +62,8 @@ finish();
   const env = { ...process.env };
   delete env[CHROME_URL_VARIABLE];
   if (chromeUrlInEnvironment !== undefined) env[CHROME_URL_VARIABLE] = chromeUrlInEnvironment;
-  const r = spawnSync(process.execPath, [file], { encoding: 'utf8', timeout: 60_000, env });
-  const out = `${r.stdout}${r.stderr}`;
-  return { code: r.status, out, listed: /^LISTED true$/m.test(out) };
+  const { code, out } = runToItsEnd(file, { env });
+  return { code, out, listed: /^LISTED true$/m.test(out) };
 }
 
 test('a script drives the running Chrome the variable names, leaves it running, and is watched like a launched one', async () => {
@@ -187,7 +187,7 @@ function startScript(source: (dir: string) => string, chromeUrlInEnvironment: st
   const env = { ...process.env };
   delete env[CHROME_URL_VARIABLE];
   if (chromeUrlInEnvironment !== undefined) env[CHROME_URL_VARIABLE] = chromeUrlInEnvironment;
-  const child = spawn(process.execPath, [file], { env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 45_000 });
+  const child = spawn(process.execPath, [file], { env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 45_000, killSignal: 'SIGKILL' });
   let out = '';
   child.stdout.on('data', (chunk) => (out += String(chunk)));
   child.stderr.on('data', (chunk) => (out += String(chunk)));
@@ -269,7 +269,8 @@ ${LISTED_IN(chromeUrl, title)}${ending}
       );
       const ended = await script.exited;
       assert.match(ended.out, /^LISTED true$/m, `the script that ${how} never had its page in the running Chrome\n${ended.out}`);
-      assert.notEqual(ended.code, 0, ended.out);
+      // Exactly 1: a script ended by a signal has no code at all, which is not 0 either.
+      assert.equal(ended.code, 1, ended.out);
       assert.equal((await fetch(`${chromeUrl}/json/version`)).ok, true, `the running Chrome stopped answering after a script that ${how}`);
       const gone = await until(async () => !(await listedTabs(chromeUrl)).some((listed) => listed.title === title), 3000);
       assert.equal(gone, true, `the page of a script that ${how} is still open in the running Chrome`);

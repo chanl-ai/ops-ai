@@ -25,9 +25,9 @@ from __future__ import annotations
 import asyncio
 import importlib
 import io
-import math
 import re
 import sys
+import time
 import uuid
 from collections.abc import Callable, Collection, Generator, Iterable
 from contextlib import contextmanager, redirect_stdout
@@ -61,8 +61,9 @@ _USER_FOR_LOGIN = re.compile(r"CREATE USER (\w+) FOR LOGIN \1")
 
 # How often the report is read while waiting for the failure to show.
 POLL_S = 0.05
-# The longest wait for a process whose listed interval is longer; its test runs the loop on a short interval.
-WAIT_MAX_S = 10.0
+# The longest wait for a failed pass to show. The wait ends when it shows, so this bounds only a loop that never
+# reports; a process's own interval is no bound, since a busy machine takes longer than that over one pass.
+WAIT_MAX_S = 30.0
 
 
 class Reply(Protocol):
@@ -126,28 +127,29 @@ async def send_all(relay: Relay, *, batch: int = SEND_BATCH) -> int:
 
 
 async def loop_reports_failure(
-    client: HealthClient, key: str, trip: Callable[[], None], *, within_s: float | None = None
+    client: HealthClient, key: str, trip: Callable[[], None], *, within_s: float = WAIT_MAX_S
 ) -> None:
-    """Makes one pass raise, waits one interval, asserts /health/background shows the key with last_error set.
+    """Makes one pass raise and waits until /health/background shows the key with last_error set.
 
     `trip` arranges for the process's next pass to raise (a dependency taken down, a store method that throws). The
-    loop must already be running on the app `client` calls. The wait is the process's listed interval plus its first
-    retry, at most WAIT_MAX_S, or `within_s`. The error has to be newer than any the report showed before `trip`,
-    so an old failure, or a loop that never reaches its heartbeat, fails. The state is not asserted: a pass that
-    fails once has recovered, and reads as running again, by the time the report is read."""
+    loop must already be running on the app `client` calls. It gives up after `within_s`. The error has to be newer
+    than any the report showed before `trip`, so an old failure, or a loop that never reaches its heartbeat, fails. The
+    state is not asserted: a pass that fails once has recovered, and reads as running again, by the time the report is
+    read."""
     process = background.BY_KEY.get(key)
     assert process is not None, f"{key} is not on ops_store.background.PROCESSES"
     before = (await _row(client, key)).get("lastErrorAt") or 0.0
     trip()
-    wait = within_s if within_s is not None else min(WAIT_MAX_S, (process.every_s or 0.0) + background.BACKOFF_START_S)
-    row: dict[str, Any] = {}
-    for _ in range(math.ceil(wait / POLL_S) + 1):
+    give_up = time.monotonic() + within_s
+    while True:
         row = await _row(client, key)
         if row.get("lastError") and (row.get("lastErrorAt") or 0.0) > before:
             return
+        if time.monotonic() >= give_up:
+            break
         await asyncio.sleep(POLL_S)
     raise AssertionError(
-        f"{key} did not report a failed pass on /health/background within {wait:g} s of the trip; its row: {row}"
+        f"{key} did not report a failed pass on /health/background within {within_s:g} s of the trip; its row: {row}"
     )
 
 
@@ -172,13 +174,16 @@ async def lock_awaited(
     this raises, naming which, and from the task's own error when it had one."""
     waiters = sa.text(_LOCK_WAITERS[engine.dialect.name])
     asked = {"table": table} if engine.dialect.name == "postgresql" else {}
+    give_up = time.monotonic() + within_s
     async with engine.connect() as c:
-        for _ in range(math.ceil(within_s / POLL_S) + 1):
+        while True:
             if (await c.execute(waiters, asked)).scalar_one():
                 return
             if by is not None and by.done():
                 error = None if by.cancelled() else by.exception()
                 raise AssertionError(f"the task ended before it waited for a lock on {table}: {error!r}") from error
+            if time.monotonic() >= give_up:
+                break
             await c.rollback()
             await asyncio.sleep(POLL_S)
     raise AssertionError(f"no session waited for a lock on {table} within {within_s:g} s")
