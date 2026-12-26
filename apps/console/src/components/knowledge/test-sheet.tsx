@@ -32,7 +32,7 @@ import { citedPassage } from '@/components/knowledge/cited-passage';
 import { DocumentPanel, useOpenDocument } from '@/components/knowledge/document-panel';
 import { documentHref } from '@/components/knowledge/document-sheet';
 import { passageScore, relevance, relevanceTone } from '@/components/knowledge/passage-score';
-import { noAnswerReason } from '@/components/knowledge/no-answer-reason';
+import { noAnswerReason, WEAK_MATCHES } from '@/components/knowledge/no-answer-reason';
 import { plainFailure } from '@/components/knowledge/plain-failure';
 import { KEYWORD_FLOOR_HINT } from '@/components/knowledge/retrieval-meta';
 import { sameAnswer } from '@/components/knowledge/same-answer';
@@ -42,7 +42,7 @@ import { useAgentsCiting, useAgentTurn, useKbQuery, useUpdateKb } from '@/hooks/
 import { useCanBuild } from '@/hooks/me-queries';
 import { kbDocumentOptions } from '@/hooks/options-queries';
 import { ms, pct, plural } from '@/lib/format';
-import { TRACE_WORDS } from '@/lib/knowledge-words';
+import { pagesOf, TRACE_WORDS } from '@/lib/knowledge-words';
 import type { AgentTestTurn } from '@/lib/types/domain';
 import type { KnowledgeBaseDetail, PlaygroundAnswer } from '@/lib/types/knowledge';
 
@@ -215,12 +215,15 @@ function TestPanel({ kb, initial = '', canSave, narrowing }: { kb: KnowledgeBase
     const r = t.search;
     const sent = t.sent ?? testOptions.start(t.saved ?? saved);
     const lanes = r.lanes ?? { ran: [], skipped: [] };
+    // `noAnswer` says the base gave its no-answer message, or, over chunks no answer was written from, that they are weak matches.
+    const weak = !!r.noAnswer && r.shape === 'chunks' && (r.chunks?.length ?? 0) > 0;
+    const declined = !!r.noAnswer && !weak;
     const answered = !r.noAnswer && r.shape === 'answer_with_citations' && !r.answerSkipped;
     const ranWith = testOptions.ranWith(sent, t.saved ?? saved, { ran: lanes.ran, rerank: !!r.rerank?.ran, answer: answered });
     return (
       <>
         <PiecesUsed result={r} sent={sent} tookMs={r.retrievalMs} />
-        {r.noAnswer && (
+        {declined && (
           <Section title="Answer" description={noAnswerReason(r.chunks?.length ?? 0)}>
             <p className="text-sm" data-testid="pg-no-answer">
               {r.answer}
@@ -229,7 +232,12 @@ function TestPanel({ kb, initial = '', canSave, narrowing }: { kb: KnowledgeBase
         )}
         {/* When the agent said the same as the base, the base's copy is left out so one answer is not read twice. */}
         {answered && !sameAnswer(t.answer?.reply, r.answer) && <WrittenAnswer result={r} onOpen={document.open} />}
-        {!r.noAnswer && r.answerSkipped && (
+        {weak && (
+          <Alert data-testid="pg-weak-matches">
+            <AlertDescription>{WEAK_MATCHES}</AlertDescription>
+          </Alert>
+        )}
+        {!declined && r.answerSkipped && (
           <Alert data-testid="pg-answer-skipped">
             <AlertDescription>No answer was written, so the chunks are shown: {stepReason(r.answerSkipped)}.</AlertDescription>
           </Alert>
@@ -635,7 +643,7 @@ export function WrittenAnswer({ result: r, onOpen }: { result: PlaygroundAnswer;
               <li key={c.n}>
                 <Entry citation={c} onOpen={onOpen}>
                   <span className="font-mono">[{c.n}]</span> {c.title} › {c.section}
-                  {c.page ? ` · page ${c.page}` : ''}
+                  {c.page ? ` · ${pagesOf(c.page, c.pageEnd)}` : ''}
                 </Entry>
                 {c.readBy && <span className="text-muted-foreground" data-testid="pg-read-by"> · {readByWords(c.readBy)}</span>}
               </li>
@@ -761,7 +769,16 @@ function PiecesUsed({ result, sent, tookMs }: { result: PlaygroundAnswer; sent: 
                 </Link>
               }
               description={<Quote text={c.text} source={c.sourceName} />}
-              trailing={<Relevance share={relevance(found(n) ?? c)} detail={[`${passageScore(found(n) ?? c, n + 1).label} ${passageScore(found(n) ?? c, n + 1).value}`, passageScore(found(n) ?? c, n + 1).detail].filter(Boolean).join(' · ')} />}
+              trailing={
+                <span className="flex items-center gap-1.5">
+                  {c.cited && (
+                    <Badge variant="secondary" data-testid="pg-piece-cited">
+                      Cited
+                    </Badge>
+                  )}
+                  <Relevance share={relevance(found(n) ?? c)} detail={[`${passageScore(found(n) ?? c, n + 1).label} ${passageScore(found(n) ?? c, n + 1).value}`, passageScore(found(n) ?? c, n + 1).detail].filter(Boolean).join(' · ')} />
+                </span>
+              }
             />
           ))}
         </Rows>

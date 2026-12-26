@@ -1,3 +1,6 @@
+/** Said over chunks that were found but do not answer the question, when no answer was written from them. */
+export const WEAK_MATCHES = 'None of these chunks clearly answers the question. An agent that finds them is told they are weak matches.';
+
 /** Why a search answered with the base's no-answer message, and what to do: nothing reached the floors, or passages did
  * but none of them supported an answer. The Playground says which, so a declined question that has passages below it is
  * not described as having found nothing. */

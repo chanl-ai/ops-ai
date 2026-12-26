@@ -8,7 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { count, ms } from '@/lib/format';
-import { questionCost, searchNumbers, TRACE_WORDS } from '@/lib/knowledge-words';
+import { pagesOf, questionCost, searchNumbers, TRACE_WORDS } from '@/lib/knowledge-words';
 import type { PlaygroundAnswer, RetrievalSettings, SearchPassage } from '@/lib/types/knowledge';
 
 import { LANE_LABEL, laneScore, passageScore, RANK_LABEL, RERANK_LABEL } from './passage-score';
@@ -46,7 +46,7 @@ const COLUMNS: ColumnDef<SearchPassage>[] = [
         <div className="font-medium">{row.original.section || row.original.title}</div>
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
           {row.original.title} · {row.original.version}
-          {row.original.page ? ` · page ${row.original.page}` : ''}
+          {row.original.page ? ` · ${pagesOf(row.original.page, row.original.pageEnd)}` : ''}
           {row.original.verified && <BadgeCheck className="size-3 text-success-text" aria-label="Verified" />}
         </div>
       </div>

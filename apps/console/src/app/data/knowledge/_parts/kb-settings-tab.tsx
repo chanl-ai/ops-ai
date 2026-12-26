@@ -44,6 +44,8 @@ const SPLITS = [
 const MIN_SIZE = 100;
 const MAX_SIZE = 2000;
 const LIMIT_MAX = 20;
+const PER_DOCUMENT_MAX = 5;
+const RANK_MAX = 10;
 const unit = z.number({ error: 'Between 0 and 1.' }).min(0, 'Between 0 and 1.').max(1, 'Between 0 and 1.');
 const whole = (min: number, max: number, message: string) => z.number({ error: message }).int(message).min(min, message).max(max, message);
 
@@ -66,6 +68,10 @@ const schema = z
       threshold: unit,
       meaningThreshold: unit,
       chunkLimit: whole(1, LIMIT_MAX, `A whole number from 1 to ${LIMIT_MAX}.`),
+      chunksPerDocument: whole(1, PER_DOCUMENT_MAX, `A whole number from 1 to ${PER_DOCUMENT_MAX}.`),
+      answerThreshold: unit,
+      answerMeaningThreshold: unit,
+      rerankThreshold: z.number({ error: `Between 0 and ${RANK_MAX}.` }).min(0, `Between 0 and ${RANK_MAX}.`).max(RANK_MAX, `Between 0 and ${RANK_MAX}.`),
       scopeCollections: z.array(z.string()),
       scopeSourceIds: z.array(z.string()),
       tagsInclude: z.array(z.string()),
@@ -117,6 +123,10 @@ function valuesOf(kb: KnowledgeBaseDetail): Values {
       threshold: r.threshold,
       meaningThreshold: r.meaningThreshold ?? 0.38,
       chunkLimit: r.chunkLimit,
+      chunksPerDocument: r.chunksPerDocument ?? 3,
+      answerThreshold: r.answerThreshold ?? 0.65,
+      answerMeaningThreshold: r.answerMeaningThreshold ?? 0.45,
+      rerankThreshold: r.rerankThreshold ?? 1,
       scopeCollections: r.scopeCollections ?? [],
       scopeSourceIds: r.scopeSourceIds ?? [],
       tagsInclude: r.tagsInclude ?? [],
@@ -294,7 +304,14 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
               <NumberSlider control={control} name="search.threshold" id="set-keyword-floor" label="Keyword floor" hint={KEYWORD_FLOOR_HINT} error={err('search.threshold')?.message} />
               <NumberSlider control={control} name="search.meaningThreshold" id="set-meaning-floor" label="Meaning floor" hint="How close in meaning a chunk must be." error={err('search.meaningThreshold')?.message} />
             </div>
-            <NumberInput control={control} name="search.chunkLimit" id="set-limit" label="Chunks returned" hint={`At most this many, and at most two from one document. 1 to ${LIMIT_MAX}.`} error={err('search.chunkLimit')?.message} />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <NumberSlider control={control} name="search.answerThreshold" id="set-keyword-answer" label="Keyword score that answers" hint="A chunk under both of these scores is a weak match." error={err('search.answerThreshold')?.message} />
+              <NumberSlider control={control} name="search.answerMeaningThreshold" id="set-meaning-answer" label="Meaning score that answers" hint="With only weak matches, an agent is told nothing clearly answers." error={err('search.answerMeaningThreshold')?.message} />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <NumberInput control={control} name="search.chunkLimit" id="set-limit" label="Chunks returned" hint={`At most this many. 1 to ${LIMIT_MAX}.`} error={err('search.chunkLimit')?.message} />
+              <NumberInput control={control} name="search.chunksPerDocument" id="set-per-document" label="Chunks from one document" hint={`At most this many of them. 1 to ${PER_DOCUMENT_MAX}.`} error={err('search.chunksPerDocument')?.message} />
+            </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField id="set-collections" label="Collections searched" hint={collections.length ? `Empty searches every collection: ${collections.join(', ')}.` : 'Empty searches every collection.'}>
                 <Controller control={control} name="search.scopeCollections" render={({ field }) => (
@@ -328,6 +345,9 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
               <Controller control={control} name="search.filters" render={({ field }) => <ConditionEditor value={field.value} onChange={field.onChange} keys={kb.metadataKeys} error={err('search.filters')?.message} />} />
             </FormField>
             <SwitchField control={control} name="search.rerank" id="set-rerank" label="Rerank" description="A model scores the best 20 chunks from 0 to 10 for how well they answer the question, and the chunks returned follow its order." />
+            {v.search.rerank && (
+              <NumberInput control={control} name="search.rerankThreshold" id="set-rank-floor" label="Lowest rerank score" hint={`0 to ${RANK_MAX}. A chunk scored lower is left out.`} error={err('search.rerankThreshold')?.message} />
+            )}
             <SwitchField control={control} name="search.rewrite" id="set-rewrite" label="Rewrite the question" description="A model rewrites the question with your instruction before it is searched. Test shows the question as asked and as searched." />
             {v.search.rewrite && (
               <FormField id="set-instruction" label="Rewrite instruction" hint="For example: name the product the customer asks about, and use the bank’s terms for it." error={err('search.rewriteInstructions')?.message}>

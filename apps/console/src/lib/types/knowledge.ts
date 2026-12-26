@@ -268,6 +268,13 @@ export interface RetrievalSettings {
   threshold: number;
   /** Meaning floor: how close in meaning a piece must be. */
   meaningThreshold?: number;
+  /** At most this many of the chunks returned come from one document. */
+  chunksPerDocument?: number;
+  /** Scores by words and by meaning a chunk needs for the search to say it answers the question; under both it is a weak match. */
+  answerThreshold?: number;
+  answerMeaningThreshold?: number;
+  /** The lowest rerank score, of 10, a chunk is returned with. */
+  rerankThreshold?: number;
   /** Collections this base searches; empty means every collection. */
   scopeCollections?: string[];
   /** Date for `as_of`: only versions in force on it are searched. */
@@ -412,6 +419,8 @@ export interface Citation {
   title: string;
   section: string;
   page?: number;
+  /** The last page the passage reaches, only when it is later than `page`. */
+  pageEnd?: number | null;
   /** The cited piece counted from 1, as the document's pieces tab numbers it; absent for attached files and older answers. */
   pieceNumber?: number | null;
   /** How the cited page was read: text, ocr (text read from the page) or model; absent when the reading is not at hand. */
@@ -446,6 +455,8 @@ export interface ScoredChunk {
   location: string;
   text: string;
   rejected: boolean;
+  /** The written answer cites this chunk. */
+  cited?: boolean;
   readBy?: string | null;
   version: string;
 }

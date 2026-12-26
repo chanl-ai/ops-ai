@@ -56,6 +56,9 @@ export function questionCost(tokens: number): string {
   return `Reading the question cost ${tokens.toLocaleString('en-US')} ${tokens === 1 ? 'token' : 'tokens'} of model use`;
 }
 
+/** The pages a passage covers: "page 3", or "pages 3 to 4" when its text runs on. */
+export const pagesOf = (page: number, pageEnd?: number | null): string => (pageEnd ? `pages ${page} to ${pageEnd}` : `page ${page}`);
+
 /** The base's saved search numbers, for behind a Details control. */
 export function searchNumbers(s: { searchMode: string; hybridWeight: number; threshold: number; chunkLimit: number }): string {
   const weight = s.searchMode === 'hybrid' ? `Weight ${s.hybridWeight} toward meaning · ` : '';
