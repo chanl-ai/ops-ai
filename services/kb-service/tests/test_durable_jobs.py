@@ -1,8 +1,8 @@
 """Syncs and rebuilds run as leased jobs, by failure mode: work lost with its server, or shut out by the dead run's own
-source lease; a clean stop that fails the run; a sync asked for mid-run lost; two servers queueing one source twice; a
-worker that lost its lease still writing; a passing outage failing the run, or each try counting as a failed run; a
-refusal retried; a crash leaving no reason; a lost job leaving its run open; a job outside its team; the minute pass
-syncing inline; and a removed source leaving its jobs.
+source lease; a clean stop that fails the run; a sync asked for mid-run lost; two servers queueing one source twice;
+a worker that lost its lease still writing; a passing outage failing the run, or each try counting as a failed run; a
+refusal retried; what is asked as a run starts lost with it; a crash leaving no reason; a lost job leaving its run
+open; a job outside its team; the minute pass syncing inline; and a removed source leaving its jobs.
 
 A server is the kb app with its lifespan running, which is what starts its job worker; a client without the lifespan
 queues work and runs none."""
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import time
 from collections.abc import AsyncGenerator, Callable, Coroutine
 from contextlib import asynccontextmanager
@@ -21,7 +22,9 @@ from typing import Any
 import httpx
 import pytest
 import sqlalchemy as sa
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.util import await_only
 
 from ops_identity import Auth
 from ops_kb import jobs as kb_job_module
@@ -290,6 +293,99 @@ async def test_sync_now_asked_twice_during_a_run_queues_one_run_that_picks_up_th
         assert one["status"] == "success", one
         assert one["attempt"] == 1, f"waiting for the run before it used tries: {one}"
         assert one["startedAt"] >= (await ended(c, first))["finishedAt"], one
+
+
+def asked_as_a_job_starts(monkeypatch: Any, ask: Callable[[], Coroutine[Any, Any, dict[str, Any]]]) -> list[str]:
+    """Sends `ask` once, when a job has read its run and its source and takes the lease: the run still waits then.
+    Returned is a list that then holds the id of the run the ask was given."""
+    take, given, asked = KnowledgeService.take_lease, list[str](), False
+
+    async def first(self: KnowledgeService, tenant: str, source_id: str) -> Any:
+        nonlocal asked
+        if service.HELD.get() is not None and not asked:
+            asked = True
+            # In a context of its own, as a request has: not the job's team or its hold on the run.
+            given.append((await asyncio.create_task(ask(), context=contextvars.Context()))["id"])
+        return await take(self, tenant, source_id)
+
+    monkeypatch.setattr(KnowledgeService, "take_lease", first)
+    return given
+
+
+@pytest.mark.parametrize("change", [{"ingest": {"size": 300}}, {"parsing": {"ocr": "off"}}], ids=["split", "reading"])
+async def test_settings_saved_as_a_rebuild_starts_are_the_ones_it_builds_with(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any, change: dict[str, Any]
+) -> None:
+    """The save joined the waiting rebuild, which had read its source and what was asked of it already: the documents
+    stayed under the old settings, with no run left to change them."""
+    files = _files(tmp_path)
+    async with server(engine, tenant, files, Gate(files)) as c:
+        src = await two_files(c)
+
+        async def save() -> dict[str, Any]:
+            return data(await c.patch(f"/v1/sources/{src}", json=change))["rebuild"]
+
+        given = asked_as_a_job_starts(monkeypatch, save)
+        with isolation.tenant_wide("test: a rebuild of what was split otherwise", tenant_id=tenant):
+            store = KnowledgeStore(engine)
+            [s] = await store.sources(tenant, [src])
+            who = service.Who(tenant, "knowledge schedule", str(s.team_id))
+            queued = _store_client(engine, tenant, files).queue_run
+            first = await queued(who, s, "rebuild", trigger="settings", options={"reread": False})
+        # The first run ends only once the save has its answer.
+        assert (await ended(c, first))["status"] == "success"
+        assert (await ended(c, given[0]))["status"] == "success"
+        assert data(await c.get(f"/v1/sources/{src}"))["reindexNeeded"] is False
+
+
+@pytest.mark.parametrize("kind", ["files", "app"])
+async def test_a_full_sync_asked_for_as_a_sync_starts_is_a_full_one(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any, kind: str
+) -> None:
+    """It joined the waiting sync, which had read before that it was an ordinary one."""
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+    files = _files(tmp_path)
+    async with server(engine, tenant, files, Gate(files), MovingWiki()) as c:  # type: ignore[arg-type]
+        src = await two_files(c) if kind == "files" else data(await space(c), 201)["id"]
+        await ended(c, data(await c.post(f"/v1/sources/{src}/sync"), 202)["id"])
+
+        async def full() -> dict[str, Any]:
+            return data(await c.post(f"/v1/sources/{src}/sync", json={"full": True}), 202)
+
+        given = asked_as_a_job_starts(monkeypatch, full)
+        await ended(c, data(await c.post(f"/v1/sources/{src}/sync"), 202)["id"])
+        run = await ended(c, given[0])
+        assert (run["status"], run["trigger"]) == ("success", "full"), run
+        # An ordinary sync reads no unchanged file again, and lists only what changed in an app.
+        did = run["counts"]["upserted"] == 2 if kind == "files" else run["counts"]["listed"] == 4
+        assert did, run
+
+
+async def test_a_sync_asked_for_as_the_waiting_one_starts_gets_a_run_of_its_own(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """The ask was written on a run that had started between the ask's read and its write, and nothing read it again."""
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+    files, store, started = _files(tmp_path), KnowledgeStore(engine), False
+
+    def start(_c: object, _cursor: object, statement: str, *_: object) -> None:
+        nonlocal started
+        if statement.startswith("UPDATE kb_runs ") and not started:
+            started = True
+            await_only(store.update_run(tenant, first, {"status": "running", "attempt": 1}))
+
+    async with no_worker(engine, tenant, files) as c:
+        src = (await file_source(c))["id"]
+        first = data(await c.post(f"/v1/sources/{src}/sync"), 202)["id"]
+        event.listen(engine.sync_engine, "before_cursor_execute", start)
+        try:
+            second = data(await c.post(f"/v1/sources/{src}/sync", json={"full": True}), 202)["id"]
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", start)
+        assert started and second != first
+        held = {r["id"]: (r["status"], r["trigger"]) for r in await runs_of(c, src)}
+        assert held == {first: ("running", "manual"), second: ("queued", "full")}
+        assert len(await jobs(engine, tenant)) == 2
 
 
 async def test_a_sync_still_going_when_the_wait_is_up_answers_202_with_the_run_to_read(
