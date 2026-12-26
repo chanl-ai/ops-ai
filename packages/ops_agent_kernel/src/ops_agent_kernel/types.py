@@ -386,9 +386,11 @@ class EarlierRun:
     tool: str
     ok: bool
     output: Any
-    # `ToolOutcome.not_ended` of the run now: None once it has ended.
+    # `ToolOutcome.not_ended` of the run now: set while it holds the step that started it.
     not_ended: str | None = None
-    # The skill step whose call started it (`ports.Calling.step`), when one did.
+    # `ToolOutcome.waits_for_person` of the run now: it holds no step, and it has not ended.
+    waits_for_person: str | None = None
+    # The attempt at a skill step whose call started or took it over (`ports.Calling.step`), when one did.
     step: str | None = None
     # Set when the run was cancelled, which is told apart from a failure.
     cancelled: bool = False

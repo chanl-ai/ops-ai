@@ -71,7 +71,7 @@ class RunRow(Out):
     created_at: str
     updated_at: str
     finished_at: str | None = None
-    # The chat the run was started from and the skill step that made the call; None for any other run.
+    # The chat the run was started from and the id of the attempt at a skill step it belongs to; None for any other run.
     chat_id: str | None = None
     chat_step: str | None = None
 
@@ -162,6 +162,16 @@ class RunStore:
         )
         async with self.tx.tenant_tx() as c:
             return await rows(c, q, RunRow)
+
+    async def set_chat_step(self, run_id: str, chat_step: str) -> None:
+        """The run belongs to the attempt at a skill step `chat_step` from now on: that attempt's call met it."""
+        r = engine_runs
+        async with self.tx.tenant_tx() as c:
+            await c.execute(
+                r.update()
+                .where(r.c.id == run_id, r.c.tenant_id == self.tx.tenant(), team_visible(r))
+                .values(chat_step=chat_step)
+            )
 
     async def get(self, run_id: str) -> dict[str, Any] | None:
         """row() as a mapping, key for key the stored row; only tests still read it, until they read row()."""

@@ -36,6 +36,9 @@ class ToolOutcome:
     # The work the call started goes on, or has stopped part-way, after it answered: the words that name it (a workflow
     # and its run). The call worked, but has no result yet.
     not_ended: str | None = None
+    # The work has not ended either, but it waits for a person who answers it elsewhere: the words that name it. The
+    # step that started it is done with it, and nobody may be told that it finished.
+    waits_for_person: str | None = None
     # The run the call started or met, when it has one: a plan step points to it, and a later reply reads it.
     run_id: str | None = None
 
@@ -45,7 +48,7 @@ class Calling:
     """One tool call as its tool's owner sees it beside the arguments: the skill step that makes it, and a place to
     say what it started before it has answered."""
 
-    # `<skill id>@<version>:<step>` when the running skill's current step makes the call.
+    # The id of the running skill's attempt at its step (`RunningSkill.attempt_id`) when that step makes the call.
     step: str | None = None
     # What the call would answer now, told by the tool's owner once the work it starts exists (`started`): a call
     # the reply's time limit cuts off while it waits is then stored as started, not as never run.
@@ -67,7 +70,7 @@ def stepping(step: str | None) -> Generator[Calling]:
 
 
 def current_step() -> str | None:
-    """The skill step making the running tool call, as `stepping` set it."""
+    """The attempt at a skill step that makes the running tool call, as `stepping` set it."""
     calling = CALLING.get()
     return calling.step if calling is not None else None
 

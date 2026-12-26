@@ -128,7 +128,7 @@ engine_runs = sa.Table(
     sa.Column("finished_at", sa.String(32)),
     # The chat a run was started from (its main conversation's thread id, also when a helper agent made the call),
     # written with the run so no ending of the reply can lose it; null for every other run. And the skill step that
-    # made the call, as `<skill id>@<version>:<step>`, when one did.
+    # made the call or met the open run last, as the id of its attempt at the step, when one did: compared whole.
     sa.Column("chat_id", sa.String(64)),
     sa.Column("chat_step", sa.String(200)),
     sa.UniqueConstraint("tenant_id", "workflow_id", "run_key", name="uq_engine_runs_key"),

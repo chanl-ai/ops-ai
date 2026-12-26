@@ -8,6 +8,7 @@ one. The agent object is built per turn and holds no state between turns.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -17,7 +18,7 @@ from typing import Any, Literal, cast
 from jsonschema import Draft202012Validator
 
 from ops_contracts.knowledge_answer import cited_numbers, only_asks, refusal_only, states_no_answer
-from ops_contracts.skill_run import SkillRunState, grant_token
+from ops_contracts.skill_run import WORKFLOW_TOOL_PREFIX, SkillRunState, grant_token
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import action_id, input_hash
 from ops_service_kit.model_calls import CUT_OFF, EMPTY, FILTERED
@@ -182,10 +183,10 @@ class _TurnState:
     plan_call: str | None = None
     # The model steps (state.step) whose calls to a system succeeded: the plan ticks once each such step ends.
     read_steps: set[int] = field(default_factory=set[int])
-    # The runs this conversation started that are known to have ended (from the request, and from this reply's
-    # calls), by id, and those known to go on. A run a plan step names that is in neither has not been read: it
-    # holds its step as one that goes on.
-    ended_runs: dict[str, EarlierRun] = field(default_factory=dict[str, EarlierRun])
+    # The runs this conversation started that hold no step any more (from the request, and from this reply's calls), by
+    # id: they ended, or wait for a person. And those known to go on. A run a plan step names that is in neither has
+    # not been read: it holds its step as one that goes on.
+    settled_runs: dict[str, EarlierRun] = field(default_factory=dict[str, EarlierRun])
     open_runs: set[str] = field(default_factory=set[str])
     # What the model is told of the conversation's runs, one line each, as they stood when the turn began.
     earlier_runs: list[str] = field(default_factory=list[str])
@@ -220,6 +221,8 @@ class _TurnState:
     # The running-skill record (steps.py) as it stands, the agent's skills that run step by step, and whether the turn
     # returns a record at all: an agent with no such skill and no record carried returns none.
     run: SkillRunState = field(default_factory=SkillRunState)
+    # How many attempts at a workflow's step this turn named (name_attempt).
+    attempts_named: int = 0
     stepped: list[Skill] = field(default_factory=list[Skill])
     tracks: bool = False
     # Skills with steps this turn started, whose guardrails join the check of the answer.
@@ -281,6 +284,7 @@ class _TurnState:
         if (halted := steps.halted(run, self.stepped, self.held)) is not None:
             run = halted.run
         was, self.run, now = self.run.running, run, run.running
+        self.name_attempt()
         self.events.append(SkillRunChanged(run.model_copy(deep=True)))
         if now is None or (was is not None and (was.skill_id, was.version) == (now.skill_id, now.version)):
             return halted.said if halted is not None else None
@@ -307,30 +311,59 @@ class _TurnState:
             always=(SEARCH_KNOWLEDGE,) if knowledge else (),
         )
         if why is None and steps.target(self.run) == tool:
-            going = [r.input_hash for r in self.records.values() if r.tool == tool and r.not_ended]
+            going = [
+                r.input_hash
+                for r in self.records.values()
+                if r.tool == tool and r.not_ended and self.of_this_attempt(r)
+            ]
             why = ALREADY_RUNNING if going and asked not in going else None
         return why
 
     def waits(self) -> bool:
-        """Whether a run of the plan's step being worked is not known to have ended."""
-        return self.plan is not None and any(r not in self.ended_runs for r in planner.step_runs(self.plan))
+        """Whether a run of the plan's step being worked still holds it, or was not read."""
+        return self.plan is not None and any(r not in self.settled_runs for r in planner.step_runs(self.plan))
 
-    def step_name(self) -> str | None:
-        """The running skill's current step as a tool's owner is told it: `<skill id>@<version>:<step>`."""
+    def attempt(self) -> str | None:
+        """The id of the running skill's present attempt at its step, as a tool's owner is told it; None when the step
+        starts no workflow."""
+        return self.run.running.attempt_id if self.run.running is not None else None
+
+    def name_attempt(self) -> None:
+        """A new id for the attempt the running skill now makes, when its step starts a workflow: a run belongs to the
+        attempt that made it, never to a later one. Made from the turn and a count, so a turn replayed after a crash
+        gives the same ids. The id is on the record before the call, so a reply that fails keeps it."""
         r = self.run.running
         if r is None:
-            return None
-        frame = r.sub or r
-        return f"{frame.skill_id}@{frame.version}:{frame.step}"
+            return
+        r.attempt_id = None
+        if (steps.target(self.run) or "").startswith(WORKFLOW_TOOL_PREFIX):
+            self.attempts_named += 1
+            made = f"{self.req.run_id}:{self.req.turn_id}:{self.attempts_named}"
+            r.attempt_id = f"att_{hashlib.sha256(made.encode()).hexdigest()[:24]}"
+
+    def of_this_attempt(self, rec: ToolCallRecord) -> bool:
+        """Whether the present attempt at the step made the call `rec`."""
+        calling = self.calling.get(rec.tool_call_id)
+        return calling is not None and calling.step == self.attempt()
+
+    def holds_run(self) -> bool:
+        """Whether the present attempt at the step has a run that goes on, started in this reply or an earlier one."""
+        attempt = self.attempt()
+        return attempt is not None and (
+            any(e.not_ended and e.step == attempt for e in self.req.earlier_runs)
+            or any(r.not_ended and self.of_this_attempt(r) for r in self.records.values())
+        )
 
     def ran(self, outcome: ToolOutcome) -> None:
-        """A call of this reply started or met a run: it is known as going or ended, and the plan's step being
-        worked points to it."""
+        """A call of this reply started or met a run: it is known as holding its step or not, and the plan's step
+        being worked points to it."""
         if outcome.run_id is None:
             return
         if outcome.not_ended is None:
             self.open_runs.discard(outcome.run_id)
-            self.ended_runs[outcome.run_id] = EarlierRun(outcome.run_id, "", outcome.ok, outcome.output)
+            self.settled_runs[outcome.run_id] = EarlierRun(
+                outcome.run_id, "", outcome.ok, outcome.output, waits_for_person=outcome.waits_for_person
+            )
         else:
             self.open_runs.add(outcome.run_id)
         if self.plan is not None and not planner.finished(self.plan) and self.plan_call in self.records:
@@ -880,13 +913,14 @@ def _plan_left(state: _TurnState, why: str, *, answered: bool = False) -> ToolOu
 
 
 def _run_line(run: EarlierRun, said: str | None = None) -> str:
-    """One of the conversation's runs as the model is told of it: still going, finished with its result, or how it
-    ended otherwise."""
-    if run.not_ended is not None:
+    """One of the conversation's runs as the model is told of it: still going, waiting for a person, finished with its
+    result, or how it ended otherwise."""
+    if (going := run.not_ended or run.waits_for_person) is not None:
+        waits = " It waits for a person, who answers it in Human Tasks." if run.waits_for_person else ""
         return (
-            f"{run.tool}: its run has not ended ({run.not_ended}). Calling {run.tool} with the same input answers "
+            f"{run.tool}: its run has not ended ({going}).{waits} Calling {run.tool} with the same input answers "
             "with this run; call it only if the person asks."
-        )
+        ) + (f" {said}" if said else "")
     result = json.dumps(run.output, ensure_ascii=False)
     if len(result) > EARLIER_RUN_CHARS:
         result = result[: EARLIER_RUN_CHARS - 1] + "…"
@@ -896,30 +930,27 @@ def _run_line(run: EarlierRun, said: str | None = None) -> str:
 
 async def _read_earlier(state: _TurnState) -> None:
     """Before the first model step: the conversation's runs as the request brings them, read again by their owner. A
-    run the running skill's current step started (`EarlierRun.step`) that has ended passes or fails that step as its
-    call's result would have, once; one that goes on leaves the step where it is. The plan's step being worked
-    follows the runs it names: any that goes on (or was not read) holds it, all ended ticks it, and one that did
-    not finish blocks it with how the run ended."""
+    run of the running skill's present attempt at its step (`EarlierRun.step`) passes or fails that step as its call's
+    result would have, when it has ended or waits for a person; the step's next attempt has another id, so a run
+    counts once. One that goes on leaves the step where it is. The plan's step being worked follows the runs it names:
+    any that goes on (or was not read) holds it, none left holding it ticks it, and one that did not finish blocks it
+    with how the run ended."""
     told: dict[str, str] = {}
     for run in state.req.earlier_runs:
         if run.not_ended is None:
-            state.ended_runs[run.run_id] = run
+            state.settled_runs[run.run_id] = run
         else:
             state.open_runs.add(run.run_id)
         told[run.run_id] = _run_line(run)
-    at, step = state.position(), state.step_name()
-    r = state.run.running
-    if r is not None and at is not None:
-        mine = [e for e in state.req.earlier_runs if e.step == step]
-        kept = (r.sub or r).results.get(str(at[1]))
-        last = mine[-1] if mine else None
-        taken = kept is not None and last is not None and kept.value in (last.output, pii.masked(last.output))
-        if last is not None and last.not_ended is None and not taken and not any(e.not_ended for e in mine):
-            said = await state.step_result(BEFORE_THE_TURN, at, last.output, last.ok)
-            told[last.run_id] = _run_line(last, said)
+    at, attempt = state.position(), state.attempt()
+    mine = [e for e in state.req.earlier_runs if attempt is not None and e.step == attempt]
+    if mine and not any(e.not_ended for e in mine):
+        last = mine[-1]
+        said = await state.step_result(BEFORE_THE_TURN, at, last.output, last.ok)
+        told[last.run_id] = _run_line(last, said)
     named = planner.step_runs(state.plan) if state.plan is not None else []
     if state.plan is not None and named and not state.waits():
-        ended = [state.ended_runs[i] for i in named]
+        ended = [state.settled_runs[i] for i in named]
         bad = next((e for e in ended if not e.ok), None)
         if bad is None:
             state.plan = planner.ticked(state.plan)
@@ -1110,6 +1141,10 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             (r for r in state.records.values() if r.tool == grant.name and r.input_hash == asked and r.status in DONE),
             None,
         )
+        if same is not None and same.not_ended and at is not None and not state.of_this_attempt(same):
+            # Another attempt at a step asks for a run that goes on: its owner answers with that run, which then
+            # belongs to this attempt.
+            same = None
         if same is not None:
             # The same call again in one reply is not sent to the system twice, and from here the model is offered no
             # system tool, so it answers from what it has: a summary turn repeated one read until the tool cap ended
@@ -1168,7 +1203,7 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
                 state.sent_searches.add(rec.tool_call_id)
             # The turn's own bases, whatever the arguments say; a code tool's nested search is held to them too.
             grant_of = SearchGrant(tuple(state.req.kb_ids), state.req.all_team_knowledge)
-            with searching(grant_of), stepping(state.step_name() if at is not None else None) as calling:
+            with searching(grant_of), stepping(state.attempt() if at is not None else None) as calling:
                 state.calling[tool_call_id] = calling
                 outcome = await ports.tools.execute(
                     grant.name, arguments, key=rec.key, approval_token=given or (token if approved else None)
@@ -1182,7 +1217,9 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             # A run that goes on has no result yet: the call neither ticks the plan nor passes the skill's step. The
             # run remembers its conversation and its step, so a later reply reads it again.
             state.ran(outcome)
-            at = None if outcome.not_ended else at
+            # A call refused while the step's own run goes on is no attempt: the step still waits for that run.
+            refused = outcome.run_id is None and not outcome.ok and state.holds_run()
+            at = None if outcome.not_ended or refused else at
             if outcome.ok:
                 if outcome.not_ended is None:
                     state.read_steps.add(state.step)
@@ -1757,6 +1794,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         )
         if req.settings.redact_pii and not req.resume:
             state.run = pii.remarked(state.run)
+        if state.attempt() is None:
+            state.name_attempt()
     if req.resume:
         state.held = {k: list(v) for k, v in req.resume.interrupt.held.items()}
     # A plan the turn goes on with: kept at its pause (an approval), or left open by an earlier turn (a Connect card).

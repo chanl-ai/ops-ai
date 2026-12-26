@@ -6529,6 +6529,7 @@ class EnvelopeWorkflowDraft(TypedDict, closed=True):
 
 
 class RunningSkill(TypedDict, closed=True):
+    attemptId: NotRequired[str | None]
     attempts: NotRequired[dict[str, int]]
     inputs: NotRequired[dict[str, str]]
     maskedInputs: NotRequired[list[str]]

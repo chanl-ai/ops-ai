@@ -263,7 +263,10 @@ async def _same_call(
 ) -> RunRow | ToolOutcome | None:
     """The run of `chat` this call meets instead of starting one: the run this very call made before (its key), else
     an unfinished run of the same workflow with the same input. A refusal when a skill step asks for other inputs
-    while its own run is open. None when the call starts a run."""
+    while its own run is open. None when the call starts a run.
+
+    `step` is the attempt at a skill step that makes the call. An open run it meets by the same input is that
+    attempt's from then on, so the step passes on it once it ends; a call no skill step makes leaves it as it is."""
     if (made := await runs.by_key(stored.workflow_id, key)) is not None:
         return made
     try:
@@ -273,6 +276,8 @@ async def _same_call(
     going = [r for r in await runs.of_chat(chat) if r.workflow_id == stored.workflow_id]
     for run in going:
         if input_hash(narrow.json_object(run.input)) == asked:
+            if step is not None and run.chat_step != step:
+                await runs.set_chat_step(run.id, step)
             return run
     if step is not None and (held := next((r for r in going if r.chat_step == step), None)) is not None:
         return ToolOutcome(ok=False, output={"error": STEP_RUN_OPEN.format(run=held.id)})
@@ -309,10 +314,18 @@ def run_outcome(run: RunRow) -> ToolOutcome:
             out |= {"status": "waiting_review", "reviewId": str(payload.get("step_id") or run.id)}
     note = STUCK if run.status == "stuck" else f"{STILL_GOING}{WAITED_FOR.get(waits or '', '')}{CARD_SHOWS}"
     out = {"note": note, **out}
-    # A run that waits for a person is answered in Human Tasks, so the step that started it is done. Any other
-    # wait (a set time, runs it started, something outside) holds the step as a run that still goes does.
-    goes_on = None if waits == "person" else f"workflow {run.workflow_id}, run {run.id}"
-    return ToolOutcome(ok=True, output=out, for_model=out, not_ended=goes_on, run_id=run.id)
+    # A run that waits for a person is answered in Human Tasks, so the step that started it is done, though the run
+    # has not ended. Any other wait (a set time, runs it started, something outside) holds the step as a run that
+    # still goes does.
+    named, person = f"workflow {run.workflow_id}, run {run.id}", waits == "person"
+    return ToolOutcome(
+        ok=True,
+        output=out,
+        for_model=out,
+        not_ended=None if person else named,
+        waits_for_person=named if person else None,
+        run_id=run.id,
+    )
 
 
 async def engine_workflows(rt: Runtime) -> list[dict[str, Any]]:
@@ -536,8 +549,18 @@ class ChildRuns:
         for run in found:
             now = run_outcome(run)
             tool = called_as("workflow", run.workflow_id)
-            cancelled = run.status == "cancelled"
-            runs.append(EarlierRun(run.id, tool, now.ok, now.output, now.not_ended, run.chat_step, cancelled))
+            runs.append(
+                EarlierRun(
+                    run.id,
+                    tool,
+                    now.ok,
+                    now.output,
+                    not_ended=now.not_ended,
+                    waits_for_person=now.waits_for_person,
+                    step=run.chat_step,
+                    cancelled=run.status == "cancelled",
+                )
+            )
         # A run a plan step names that can no longer be read (deleted, or no longer this team's) has ended for the
         # step: it would otherwise wait on it for ever.
         read = {r.run_id for r in runs}
@@ -546,8 +569,9 @@ class ChildRuns:
 
     async def withheld(self, granted: list[str]) -> list[str]:
         """One sentence for each granted, published workflow the turn's person may not run, for the model to say why
-        it is not theirs to start; none for a turn with no person, which acts as its agent."""
-        if TURN_PERSON.get() is None:
+        it is not theirs to start. None for a turn with no person, which acts as its agent, and none on an embedded
+        page, whose visitor is not told what the agent could do for somebody else. No sentence holds an id."""
+        if TURN_PERSON.get() is None or await self._on_a_page():
             return []
         rows = {str(r["id"]): r for r in await published_workflows(self.rt)}
         v2 = {str(r["workflow_id"]): r for r in await engine_workflows(self.rt)}
@@ -560,12 +584,21 @@ class ChildRuns:
             team = str(row.get("team_id") or "") or None
             if await self.refused_for_person(workflow, team) is None:
                 continue
-            whose = f"team {team}" if team else "this workspace"
             said.append(
-                f"{row.get('name') or workflow} (workflow {workflow}): the person in this chat may not run workflows "
-                f"of {whose}; someone whose role runs workflows there can start it."
+                f"{row.get('name') or 'A workflow with no name'}: the person in this chat may not run it; someone "
+                "whose role runs workflows in its team can start it."
             )
         return said
+
+    async def _on_a_page(self) -> bool:
+        """Whether the running turn answers a chat on an embedded page, itself or as a helper asked in one."""
+        thread_id = _parent_thread_id()
+        store = graph_store(self.rt)
+        thread = await store.thread_row(thread_id) if thread_id is not None else None
+        chat = await self._chat_of(thread)
+        if thread is not None and chat is not None and chat != thread.id:
+            thread = await store.thread_row(chat)
+        return thread is not None and bool(thread.meta_object().get("deploymentId"))
 
     async def _chat_of(self, parent: StoredThread | None) -> str | None:
         """The main chat a call on thread `parent` belongs to: the thread itself when it is a chat, the chat at the
@@ -593,7 +626,7 @@ class ChildRuns:
         that run has not ended is answered with that run, however the reply that made it ended. The check and the
         write are one short transaction that holds the chat's thread row, so two same calls at one moment give one
         run; the wait for the run starts after it has committed. Other inputs start another run, except from a skill
-        step whose own run is still open: one step, one run at a time."""
+        step whose present attempt has a run still open: one attempt, one run at a time."""
         parent = await graph_store(self.rt).thread_row(parent_thread_id)
         meta = parent.meta_object() if parent is not None else {}
         chat, step = await self._chat_of(parent), current_step()

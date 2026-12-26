@@ -26621,6 +26621,18 @@
       "RunningSkill": {
         "additionalProperties": false,
         "properties": {
+          "attemptId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Attemptid"
+          },
           "attempts": {
             "additionalProperties": {
               "type": "integer"

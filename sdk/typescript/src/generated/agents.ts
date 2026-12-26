@@ -13901,6 +13901,11 @@ export interface components {
         };
         /** RunningSkill */
         RunningSkill: {
+            /**
+             * Attemptid
+             * @default null
+             */
+            attemptId: string | null;
             /** Attempts */
             attempts?: {
                 [key: string]: number;

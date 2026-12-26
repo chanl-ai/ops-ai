@@ -4,8 +4,13 @@ Revision ID: 20261225_2200_runs_chat
 Revises: 20261224_2359_agent_governance
 
 Two nullable columns on engine_runs, written with the run: `chat_id` (the main conversation's thread) and `chat_step`
-(`<skill id>@<version>:<step>`). A filtered index finds a chat's runs. Runs from before have neither and are not
-listed for any chat; nothing is backfilled. Plain strings and a filtered index, the same on PostgreSQL and SQL Server.
+(the id of the attempt at a skill step that made the call). A filtered index finds a chat's runs. Runs from before have
+neither and are not listed for any chat; nothing is backfilled. Plain strings and a filtered index, the same on
+PostgreSQL and SQL Server.
+
+Rollback: a build without these columns runs on this schema. The skill record a chat keeps gains `attemptId` while its
+step starts a workflow, and an older build refuses a record with a key it does not know, so it cannot open such a chat
+until the skill has left that step.
 """
 
 from __future__ import annotations
