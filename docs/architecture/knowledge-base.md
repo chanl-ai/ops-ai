@@ -225,7 +225,7 @@ degraded while any of its documents failed to index (the base's rule; the state 
 and degraded at once); a status and reason per item; each run's trigger, counts and model spend. A reading that ends
 after its sync moves that sync's counts: the item keeps the run that left it reading (`kb_items.reading_run`), so a
 late failure shows Failed 1, Reading 0 on that run and on no other. The second failed run in a row writes
-`knowledge.source.failing`, which reaches agents-service's events so a workflow can notify the source's owner.
+`knowledge.source.failing`, which agents-service records. No workflow starts from it and nobody is messaged.
 
 ## Source plugin contract
 

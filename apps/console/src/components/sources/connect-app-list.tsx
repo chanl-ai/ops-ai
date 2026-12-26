@@ -50,12 +50,13 @@ const initials = (name: string) =>
  */
 export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (kind: SourceKindOption) => void }) {
   const [search, setSearch] = React.useState('');
+  const [page, setPage] = React.useState(1);
   const asked = useDebounced(search.trim(), 250);
   const offers = useKnowledgeOffers(open);
   const kinds = useSourceKinds(open);
   const connectionKinds = useConnectionKinds();
   const ids = React.useMemo(() => [...new Set((offers.data ?? []).map((o) => o.source))], [offers.data]);
-  const cards = useSystems({ ...appListRequest(asked), enabled: open && ids.length > 0 });
+  const cards = useSystems({ ...appListRequest(asked, page), enabled: open && ids.length > 0 });
   // The app whose next step was started here: when its state lets it be chosen, the dialog moves on with it.
   const [doing, setDoing] = React.useState<string | null>(null);
   const [connecting, setConnecting] = React.useState<SystemCard | null>(null);
@@ -63,6 +64,7 @@ export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (k
   const rows = React.useMemo(() => appRows(offers.data ?? [], cards.data?.data ?? [], kinds.data ?? []), [offers.data, cards.data, kinds.data]);
   // An app with two sources is two rows and one app.
   const apps = cards.data?.pagination?.total ?? 0;
+  const pages = cards.data?.pagination?.totalPages ?? 1;
   const push = (kinds.data ?? []).find((k) => k.type === 'push');
   const pushShown = !!push && (!asked || PUSH.title.toLowerCase().includes(asked.toLowerCase()));
 
@@ -83,6 +85,10 @@ export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (k
   const failed = offers.isError ? offers : kinds.isError ? kinds : cards.isError ? cards : null;
   const state = listState({ pending, failed: !!failed, offering: ids.length, rows: rows.length, pushShown, search: asked });
   const target = connecting ? targetOf(connecting) : null;
+  const find = (text: string) => {
+    setSearch(text);
+    setPage(1);
+  };
   const retry = () => void Promise.all([offers.refetch(), kinds.refetch(), ids.length ? cards.refetch() : null]);
 
   const action = (r: Row) => {
@@ -132,7 +138,7 @@ export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (k
 
   return (
     <div className="flex flex-col gap-3" data-testid="connect-app-list">
-      <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search apps…" aria-label="Search apps" data-testid="connect-app-search" />
+      <Input value={search} onChange={(e) => find(e.target.value)} placeholder="Search apps…" aria-label="Search apps" data-testid="connect-app-search" />
       {state === 'loading' ? (
         <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading the apps" data-testid="connect-app-loading">
           {[0, 1, 2, 3, 4].map((n) => (
@@ -142,7 +148,7 @@ export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (k
       ) : state === 'error' && failed ? (
         <QueryError what="the apps" onRetry={retry} retrying={failed.isFetching} error={failed.error} testId="connect-app-error" />
       ) : state === 'no_match' ? (
-        <EmptyState icon={SearchX} title={`No app matches “${asked}”`} description="Try another word, or clear the search to see every app." action={{ label: 'Clear search', onClick: () => setSearch('') }} testId="connect-app-no-match" />
+        <EmptyState icon={SearchX} title={`No app matches “${asked}”`} description="Try another word, or clear the search to see every app." action={{ label: 'Clear search', onClick: () => find('') }} testId="connect-app-no-match" />
       ) : (
         <>
           {state === 'empty' && (
@@ -181,6 +187,19 @@ export function ConnectAppList({ open, onChoose }: { open: boolean; onChoose: (k
               </Item>
             )}
           </ItemGroup>
+          {pages > 1 && (
+            <div className="flex items-center justify-end gap-2" data-testid="connect-app-pages">
+              <span className="mr-auto text-xs text-muted-foreground tabular-nums">
+                Page {page} of {pages}
+              </span>
+              <Button type="button" size="sm" variant="outline" disabled={page <= 1 || cards.isFetching} onClick={() => setPage(page - 1)}>
+                Previous
+              </Button>
+              <Button type="button" size="sm" variant="outline" disabled={page >= pages || cards.isFetching} onClick={() => setPage(page + 1)}>
+                Next
+              </Button>
+            </div>
+          )}
           {state !== 'empty' && (
             <p className="text-xs text-muted-foreground" data-testid="connect-app-count">
               {asked ? `${plural(apps, 'app')} found.` : `${plural(apps, 'app')} ${apps === 1 ? 'offers' : 'offer'} knowledge.`}{' '}
