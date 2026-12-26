@@ -575,7 +575,7 @@ export interface paths {
         /**
          * Refresh
          * @description Syncs every source of the base. Answers once all have ended, with their counts; one still going after 25 s
-         *     makes the answer 202, its run `queued`.
+         *     makes the answer 202, its run `queued`. `skipped` lists each source that could not sync now, with the reason.
          */
         post: operations["knowledge_bases_refresh"];
         delete?: never;
@@ -2065,16 +2065,6 @@ export interface components {
         Envelope_list_SourceKind__: {
             /** Data */
             data: components["schemas"]["SourceKind"][];
-            /**
-             * Success
-             * @constant
-             */
-            success: true;
-        };
-        /** Envelope[list[SyncRun]] */
-        Envelope_list_SyncRun__: {
-            /** Data */
-            data: components["schemas"]["SyncRun"][];
             /**
              * Success
              * @constant
@@ -3697,6 +3687,21 @@ export interface components {
             removedChars: number;
         };
         /**
+         * RefreshRuns
+         * @description A refresh's reply: the run of each source it synced and, beside them, the sources it skipped.
+         */
+        RefreshRuns: {
+            /** Data */
+            data: components["schemas"]["SyncRun"][];
+            /** Skipped */
+            skipped: components["schemas"]["SkippedSource"][];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /**
          * RerankOut
          * @description Present when a base reranks: whether it ran, on which alias, how many pieces it scored, or why it was skipped.
          */
@@ -3792,6 +3797,20 @@ export interface components {
             rewritten?: string | null;
             /** Skipped */
             skipped?: string | null;
+        };
+        /**
+         * RuleInForce
+         * @description A sync rule as syncs of the source apply it. Bases that share a source share one rule per document, the
+         *     strictest: `bases` are the ones that set it, of those the caller may read; `setInAnotherBase` when it is set only
+         *     in a base the caller may not read.
+         */
+        RuleInForce: {
+            /** Bases */
+            bases: components["schemas"]["NamedRef"][];
+            /** Setinanotherbase */
+            setInAnotherBase: boolean;
+            /** Value */
+            value: boolean | number | string;
         };
         /** RunDocument */
         RunDocument: {
@@ -3982,6 +4001,18 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * SkippedSource
+         * @description A source of the base that a refresh did not sync, and why. A source the caller may not see has no `name`.
+         */
+        SkippedSource: {
+            /** Name */
+            name: string | null;
+            /** Reason */
+            reason: string;
+            /** Sourceid */
+            sourceId: string;
+        };
         /** Source */
         Source: {
             /** Access */
@@ -4170,6 +4201,7 @@ export interface components {
             staleAfterDays: number;
             /** Status */
             status: string;
+            syncRules: components["schemas"]["SyncRulesInForce"];
             /** Tags */
             tags: string[];
             /** Titlefrom */
@@ -4569,6 +4601,13 @@ export interface components {
              * @default false
              */
             retry: boolean;
+        };
+        /** SyncRulesInForce */
+        SyncRulesInForce: {
+            changes: components["schemas"]["RuleInForce"];
+            notifyOnFailure: components["schemas"]["RuleInForce"];
+            removedAtSource: components["schemas"]["RuleInForce"];
+            staleAfterDays: components["schemas"]["RuleInForce"];
         };
         /** SyncRun */
         SyncRun: {
@@ -8287,7 +8326,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_list_SyncRun__"];
+                    "application/json": components["schemas"]["RefreshRuns"];
                 };
             };
             /** @description Accepted */
@@ -8296,7 +8335,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_list_SyncRun__"];
+                    "application/json": components["schemas"]["RefreshRuns"];
                 };
             };
             /** @description Invalid request */
@@ -8399,7 +8438,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_list_SyncRun__"];
+                    "application/json": components["schemas"]["RefreshRuns"];
                 };
             };
             /** @description Accepted */
@@ -8408,7 +8447,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Envelope_list_SyncRun__"];
+                    "application/json": components["schemas"]["RefreshRuns"];
                 };
             };
             /** @description Invalid request */
