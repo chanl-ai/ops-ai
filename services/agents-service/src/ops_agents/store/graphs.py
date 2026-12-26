@@ -619,12 +619,20 @@ class GraphStore(RuntimeStore):
         return {str(d): (int(n or 0), last) for d, team, n, last in rows if teams.get(str(d)) == team}
 
     async def merge_meta(
-        self, thread_id: str, patch: Json, *, updated_at: str | None = None, lock: bool = False
+        self,
+        thread_id: str,
+        patch: Json,
+        *,
+        updated_at: str | None = None,
+        lock: bool = False,
+        generation: int | None = None,
     ) -> None:
         """Merges `patch` into the thread's meta. `lock` takes the row lock for the read and write, so two locked
         patches do not lose one another; it waits on any transaction that holds the row, so a caller inside one
-        must not pass it."""
+        must not pass it. `generation`: the writing run's lease generation, checked in this transaction
+        (ADR-0016)."""
         async with self.tx() as c:
+            await check_fence(c, thread_id, generation)
             q = sa.select(graph_threads.c.meta).where(graph_threads.c.id == thread_id, team_visible(graph_threads))
             if lock:
                 q = locked(q, graph_threads)

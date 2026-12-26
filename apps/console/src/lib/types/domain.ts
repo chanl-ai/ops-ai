@@ -404,6 +404,8 @@ export interface WorkflowTestRun {
   visited: string[];
   output?: string | null;
   endStatus?: string | null;
+  /** Why the last tool step gave no result. */
+  toolError?: { tool: string; status: number | null; code: string | null; message: string } | null;
 }
 
 export interface WorkflowDetail extends Workflow {

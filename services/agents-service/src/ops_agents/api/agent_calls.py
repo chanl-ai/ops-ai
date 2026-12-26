@@ -43,7 +43,7 @@ from ..store.team_defaults import TeamDefaults
 from .agent_registry import registry
 from .auth import caller_of
 from .chat_threads import CHAT_GRAPH
-from .child_runs import TURN_PERSON, refused_with_no_person, run_child
+from .child_runs import TURN_PERSON, refused_with_no_person, run_child, turn_email
 from .deps import Runtime
 from .runs import config, graph_store, pending, resolve
 
@@ -153,8 +153,14 @@ class AgentCalls:
             return ChainRecord.starting(
                 agent_id=agent_id,
                 version=asker.version,
-                # Its person, the service identity it runs under or, with no person, the agent itself.
-                started_for=(person.email or caller_of(person).sub) if person is not None else f"agent:{agent_id}",
+                # Its person, the service identity it runs under or, with no person or for an API key, the
+                # agent itself: a key's email is its creator's, whose rights the key does not hold.
+                started_for=turn_email()
+                or (
+                    (person.email or caller_of(person).sub)
+                    if person is not None and not person.is_key
+                    else f"agent:{agent_id}"
+                ),
                 thread_id=thread.id,
                 run_id=run_id,
             )
@@ -233,7 +239,6 @@ class AgentCalls:
         assert parent is not None, "a tool runs inside its parent's run"
         parent_meta = parent.meta_object()
         caller = asker.agent_id
-        person = TURN_PERSON.get()
         callee = self.rt.catalog.agent(agent)
         on = self._chain(parent, asker, parent_run_id)
         asked = await self._asked(key, parent_thread_id)
@@ -284,8 +289,9 @@ class AgentCalls:
                 "agent_id": callee.id,
                 "message": str(arguments.get("question") or ""),
                 "history": [],
-                # Who an approval's card names as the asker; a run with no person has none to name.
-                "requested_by": started_for if person is not None else "",
+                # Who an approval's card names as the asker, the one its call acts for; a run with no person has
+                # none to name.
+                "requested_by": turn_email(),
             }
             await run_child(self.rt, thread_id, graph_input, run_id=run_id)
         _, graph = await resolve(self.rt, thread_id)

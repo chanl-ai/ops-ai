@@ -18,10 +18,11 @@ import json
 from dataclasses import asdict
 from typing import Any, TypedDict, cast
 
+from ops_access import can, encode_grid
 from ops_agent_kernel.ports import ToolOutcome
 from ops_identity import ActingForPerson, Principal, ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_policy import HmacSigner, TokenError, mint, verify
-from ops_service_kit.errors import ServiceUnavailable, Unauthorized, Unprocessable, ValidationFailed
+from ops_service_kit.errors import Forbidden, ServiceUnavailable, Unauthorized, Unprocessable, ValidationFailed
 from ops_service_kit.http import Json
 
 from .executor import URL_VAR
@@ -53,6 +54,19 @@ class RunClaims(TypedDict):
     key: str
     environment: str | None
     acting_for: dict[str, str] | None
+    # Whether whoever the run was started for may read knowledge files; None for a run with nobody behind it.
+    reads_knowledge_files: bool | None
+
+
+def _reads_knowledge_files(caller: ToolCaller) -> bool | None:
+    reader = caller.reads_as()
+    if reader is None:
+        return None
+    try:
+        can(reader, "knowledge", "view", team=caller.team_id, what="knowledge")
+    except Forbidden:
+        return False
+    return True
 
 
 def failed(code: str, message: str, **more: Any) -> ToolOutcome:
@@ -114,6 +128,7 @@ class CodeExecutor:
             "acting_for": (
                 {k: v for k, v in asdict(caller.acting_for).items() if k != "access"} if caller.acting_for else None
             ),
+            "reads_knowledge_files": _reads_knowledge_files(caller),
         }
         return mint(claims, self.signer, ttl_s=int(float(limits.get("timeS", 10)) + TOKEN_GRACE_S))
 
@@ -209,6 +224,30 @@ def run_acting_for(claims: RunClaims) -> ActingForPerson | None:
         return None
     # Only who the person is: a run's calls never carry the person's roles, so a Workspace tool holds no cell there.
     return ActingForPerson(sub=named["sub"], email=named["email"], name=named["name"], team_id=named["team_id"])
+
+
+def run_reader(claims: RunClaims) -> Principal | None:
+    """Whose rights a code run's calls open knowledge files with: whoever the run was started for, holding that one
+    right or none. None when nobody is behind the run, which reads as its team. A token that does not say is refused
+    unless a service started the run for nobody."""
+    may = claims.get("reads_knowledge_files")
+    if may is None and claims.get("kind") == "service" and not claims.get("acting_for"):
+        return None
+    sub, team = str((claims.get("acting_for") or claims)["sub"]), str(claims.get("team_id") or "")
+    return Principal(
+        kind="person",
+        sub=sub,
+        email="",
+        name=sub,
+        tenant_id=str(claims["tenant_id"]),
+        team_id=team,
+        team_ids=[team],
+        roles={},
+        scopes=[],
+        auth_method="session",
+        access={team: ["code_run"]},
+        grids={"code_run": encode_grid([("knowledge", "view", "all")] if may else [])},
+    )
 
 
 def run_caller(claims: RunClaims) -> Principal:
