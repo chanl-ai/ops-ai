@@ -333,7 +333,9 @@ LINT_IMPORTS_JOBS = ("checks", "repo", "lint-imports")
 
 def _lint_imports_jobs(p: dict[str, str]) -> list[str]:
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
-    return [j for j in LINT_IMPORTS_JOBS if j in jobs and _runs(j, p)]
+    # A started repo job reads them only when its check list is planned: it can hold the SDK entry alone.
+    repo = "repo checks" in _check_list_runs(p)
+    return [j for j in LINT_IMPORTS_JOBS if j in jobs and (repo if j == "repo" else _runs(j, p))]
 
 
 def test_every_run_that_changes_python_under_services_or_packages_reads_the_import_contracts(tmp_path: Path) -> None:
@@ -349,6 +351,7 @@ def test_every_run_that_changes_python_under_services_or_packages_reads_the_impo
         ("packages/ops_identity/src/ops_identity/client.py",),
         ("make/python.mk", renditions),
         ("make/env.mk", ".importlinter"),
+        (renditions, "services/documents-service/openapi.json"),
     ):
         for event in ("pull_request", "merge_group", "push"):
             p = plan(tmp_path, *changed, event=event)
@@ -600,6 +603,33 @@ def test_the_repo_job_is_one_matrix_entry_per_suite_and_check(tmp_path: Path) ->
     assert len(parts) >= 8 and plan(tmp_path, "docs/guide/plugins.md")["repo_jobs"] == "[]"
 
 
+def test_a_change_to_the_sdk_or_a_document_it_is_generated_from_runs_the_sdk_entry_alone(tmp_path: Path) -> None:
+    for changed in ("sdk/python/src/ops_ai/_config.py", "services/kb-service/openapi.json"):
+        for event in ("pull_request", "merge_group"):
+            p = plan(tmp_path, changed, event=event)
+            ran = (p["full"], json.loads(p["repo_jobs"]), _runs("repo", p))
+            assert ran == ("false", [{"part": "sdk"}], True), (event, changed, ran)
+
+
+def test_a_change_no_sdk_is_generated_from_starts_no_repo_job(tmp_path: Path) -> None:
+    for changed in (
+        "services/kb-service/src/ops_kb/app.py",
+        "services/kb-service/tests/openapi.json",
+        "packages/ops_identity/tests/openapi.json",
+    ):
+        for event in ("pull_request", "merge_group"):
+            p = plan(tmp_path, changed, event=event)
+            ran = (p["full"], p["repo_jobs"], _runs("repo", p))
+            assert ran == ("false", "[]", False), (event, changed, ran)
+
+
+def test_a_full_plan_with_an_sdk_change_holds_the_sdk_entry_once_and_waits_for_the_queue(tmp_path: Path) -> None:
+    for event, starts in (("pull_request", False), ("merge_group", True)):
+        p = plan(tmp_path, "make/env.mk", "sdk/python/src/ops_ai/_config.py", event=event)
+        ran = (p["full"], [e["part"] for e in json.loads(p["repo_jobs"])].count("sdk"), _runs("repo", p))
+        assert ran == ("true", 1, starts), (event, ran)
+
+
 def test_a_version_only_pull_request_plans_no_job_but_an_rc_push_still_runs_all(tmp_path: Path) -> None:
     jobs = ("checks", "service", "package", "console", "docs", "repo", "store-mssql", "usecases")
     for event in ("pull_request", "merge_group"):
@@ -654,6 +684,40 @@ def test_the_sql_server_job_has_one_matrix_entry_per_service_with_a_store_and_al
     with_store = {p.parents[2].name for p in (ROOT / "services").glob("*/src/*/store")}
     assert with_store and with_store <= entries and "packages" in entries, (with_store, entries)
     assert plan(tmp_path, "docs/guide/plugins.md")["mssql_jobs"] == "[]"
+
+
+def test_a_hung_sql_server_run_prints_the_hang_report_after_any_number_of_failures(tmp_path: Path) -> None:
+    report = [
+        "hang: main was in tests/store/test_x.py::test_y[mssql] for 300 s",
+        "database: 2 connection(s) to ops_test and its copies",
+        "pid 123 | ops_test | client backend | active | waits on Lock:relation | for 12 s | blocked by 122 | lock t",
+        "machine: memory free 512 MB",
+        "hang: what the tests and the database waited for: /tmp/ops-test-hang/run-1/hang.txt",
+    ]
+    # One SQL Server pass, so the step fails for pytest's exit code and not for a run that tested one database.
+    before = ["tests/store/test_x.py::test_ok[mssql] PASSED [  1%]"]
+    before += [f"tests/store/test_x.py::test_{i}[mssql] FAILED [ 50%]" for i in range(70)]
+    (tmp_path / "pytest.txt").write_text("\n".join([*before, *report]) + "\n")
+    uv = tmp_path / "bin" / "uv"
+    uv.parent.mkdir()
+    uv.write_text(f'#!/bin/sh\n[ "$2" = pytest ] || exit 0\ncat "{tmp_path}/pytest.txt"\nexit 1\n')
+    uv.chmod(0o755)
+    name = "The service's store tests on both databases"
+    step = next(s for s in _ci_job("store-mssql")["steps"] if s.get("name") == name)
+    env = {
+        **os.environ,
+        "PATH": f"{uv.parent}:{os.environ['PATH']}",
+        "SERVICE": "kb-service",
+        "SHARD": "",
+        "OPS_TEST_DATABASE_URL": "postgresql://unused",
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+    }
+    shell = ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]]
+    out = subprocess.run(shell, cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+    assert out.returncode == 1, out.stderr
+    missing = [line for line in report if line not in out.stdout]
+    assert missing == [], out.stdout[-600:]
 
 
 def _gate_repos(tmp_path: Path, weaken: str) -> tuple[Path, str, dict[str, str]]:
