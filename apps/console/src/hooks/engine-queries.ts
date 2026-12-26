@@ -18,6 +18,8 @@ const ek = {
   definition: (id: string, version?: number) => ['engine', 'definition', id, version ?? 'latest'] as const,
   runs: (p: EngineRunsParams = {}) => ['engine', 'runs', p] as const,
   run: (id: string) => ['engine', 'run', id] as const,
+  /** The run as its chat card shows it, which may be masked where the run's page is not; under the run's key, so what refreshes one refreshes both. */
+  runInChat: (id: string) => ['engine', 'run', id, 'chat'] as const,
   options: (source: string) => ['engine', 'options', source] as const,
   sample: (id: string, step: string, digest: string) => ['engine', 'sample', id, step, digest] as const,
 };
@@ -237,8 +239,8 @@ export const useEngineRun = (runId: string) =>
 export function useChatRun({ runId, recorded }: StartedRun, { follow = true }: { follow?: boolean } = {}): ChatRunView & { stopped: boolean } {
   const [openedAt] = React.useState(() => Date.now());
   const q = useTeamQuery({
-    queryKey: ek.run(runId),
-    queryFn: () => api.engine.run(runId),
+    queryKey: ek.runInChat(runId),
+    queryFn: () => api.engine.run(runId, { inChat: true }),
     refetchInterval: ({ state }) => follow && readAgainIn(chatRunView(recorded, state).pollMs, Date.now() - openedAt),
     ...(follow ? {} : { staleTime: Infinity, refetchOnWindowFocus: false, refetchOnReconnect: false }),
   });

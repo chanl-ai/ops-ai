@@ -32,8 +32,9 @@ calls one after the other, so two calls that each wait in full leave it 60 secon
 | Finished | `finished` | `outcome` |
 | Failed or cancelled | `failed`, `cancelled` | `error`; the call is a failed call |
 
-In the console the call's card reads the run (`GET /v1/runs/{id}`) with the reader's own rights and shows its state from
-then on (`lib/chat-run.ts`, `useChatRun`): its status, what a paused run waits for with a link to the task when that is a
+In the console the call's card reads the run (`GET /v1/runs/{id}?inChat=true`) with the reader's own rights. Its values are
+masked when the chat's agent masks personal data or the run's team does; the run's own page follows the team's setting
+alone. The card shows the run's state from then on (`lib/chat-run.ts`, `useChatRun`): its status, what a paused run waits for with a link to the task when that is a
 person, a stuck run's reason, and the run's own result once it has ended. It reads only while the tab is in view, less
 often the longer the card is open (in fixed steps, so drawing the card again does not restart its timer), and stops when the run ends or after an hour. When a later read fails the card keeps
 the last state and says it could not check again. A reader who may not open the run sees that, with the state it had when

@@ -1625,7 +1625,9 @@ export const agentsOperations = {
     "pathParams": [
       "run_id"
     ],
-    "query": [],
+    "query": [
+      "inChat"
+    ],
     "stream": false
   },
   "runs_list_engine": {
