@@ -4,22 +4,27 @@ the definition from a command or an SDK call that did not take it out; a working
 moment instead of the file's; a refused apply does not say which version is newer or who saved it, or is sent again; an
 applied file still names the version before its own, so its next apply is refused; keeping the new version in the file
 rewrites what a person wrote by hand, or fails an apply that was stored; a definition read from a pipe arrives empty,
-because the pipe is read twice, or is answered with a line about a file nobody has; a read-only file is replaced all
+because the pipe is read twice, or a web address in it gets its text taken for a path, or is answered with a line about
+a file nobody has; without PyYAML an exported YAML file is sent with `base` in it; a file that reads back empty, or a
+YAML error, is answered with a traceback's worth of words; a read-only file is replaced all
 the same; a file that already says what was stored is written again; a version a person put in quotes is sent as text
 and fails the command after the apply was stored; a one-line `base` with the copy first keeps its old version; a saved
 copy keeps the version the file held, not the one the service answered."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
-from ops_ai import OpsAI
+import yaml
+from ops_ai import AsyncOpsAI, OpsAI
 from ops_ai._io import dump_definition, load_definition
 from ops_ai.cli import main
 
@@ -58,7 +63,7 @@ def _ok(data: Any, status: int = 200) -> httpx.Response:
 def _write_of(r: httpx.Request) -> tuple[str, Any, Any, Any]:
     """The route a request writes to, the version and digest it names, and its definition (sent parsed or as text)."""
     body = json.loads(r.content)
-    sent = body["definition"] if body.get("definition") is not None else load_definition(body["yaml"] or "{}")
+    sent = body["definition"] if body.get("definition") is not None else yaml.safe_load(body["yaml"] or "{}")
     return r.url.path.rsplit("/", 1)[-1], body.get("baseVersion"), body.get("baseDigest"), sent
 
 
@@ -220,9 +225,104 @@ def test_cli_apply_keeps_the_version_it_stored_in_the_file_and_changes_nothing_e
     assert (file.stat().st_ino, file.stat().st_mtime_ns) == (left.st_ino, left.st_mtime_ns), "written again"
 
 
-@pytest.mark.parametrize("base", [{"version": 4, "digest": DIGEST}, None], ids=["with a base", "without a base"])
-def test_cli_apply_of_a_pipe_sends_the_whole_definition_and_says_nothing_about_a_file(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], base: dict[str, Any] | None
+# A "/" in YAML text is what a path looks like.
+PIPED = {**DEFINITION, "description": "Sorted as https://help.example.test/requests says"}
+BASED = {"version": 4, "digest": DIGEST}
+STORE = ("definitions", 4, DIGEST, PIPED)
+CHECK = ("validate", None, None, PIPED)
+COPIED = ("working-copy", 4, DIGEST, PIPED)
+
+
+def _piped(handler: Any, call: str, path: str) -> None:
+    """Runs `call` on `path`: a command, or a method of the Python or asynchronous Python client."""
+    how, _, name = call.partition(" ")
+    if how == "opsai":
+        argv = ["save-copy", WID, path] if name == "save-copy" else [name, path]
+        assert main(["workflows", *argv]) == 0
+        return
+    args = (WID, path) if name == "save_working_copy" else (path,)
+    if how == "sdk":
+        http = httpx.Client(transport=httpx.MockTransport(handler))
+        ops = OpsAI(api_key="ok_test", base_url="https://ops.test", team="team_a", http=http)
+        getattr(ops.workflows, name)(*args)
+        return
+
+    async def run() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            ops = AsyncOpsAI(api_key="ok_test", base_url="https://ops.test", team="team_a", http=http)
+            await getattr(ops.workflows, name)(*args)
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("call", "base", "written"),
+    [
+        ("opsai apply", BASED, STORE),
+        ("opsai apply", None, ("definitions", None, None, PIPED)),
+        ("opsai plan", BASED, CHECK),
+        ("opsai save-copy", BASED, COPIED),
+        ("sdk apply", BASED, STORE),
+        ("sdk plan", BASED, CHECK),
+        ("sdk save_working_copy", BASED, COPIED),
+        ("async apply", BASED, STORE),
+        ("async plan", BASED, CHECK),
+        ("async save_working_copy", BASED, COPIED),
+    ],
+)
+def test_a_piped_definition_is_sent_whole_and_nothing_is_said_about_a_file(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    call: str,
+    base: dict[str, Any] | None,
+    written: tuple[str, Any, Any, Any],
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        if r.method == "GET":
+            return _ok(STORED)
+        seen.append(r)
+        if r.url.path.endswith("/validate"):
+            return _ok({"ok": True, "workflowId": WID, "digest": DIGEST, "checks": []})
+        if r.url.path.endswith("/working-copy"):
+            return _ok(
+                {"workingCopy": {"digest": APPLIED, "checks": []}, "saveBase": {"version": 4, "digest": APPLIED}}
+            )
+        return _ok({"workflowId": WID, "version": 5, "digest": APPLIED, "created": True, "warnings": []}, 201)
+
+    _acting_through(monkeypatch, handler)
+    reads, feeds = os.pipe()
+    try:
+        # Closed once written, so a second read finds the end of the pipe instead of waiting.
+        with os.fdopen(feeds, "w") as f:
+            f.write(dump_definition({**PIPED, "base": base} if base else PIPED, "yaml"))
+        _piped(handler, call, f"/dev/fd/{reads}")
+        written_back = os.read(reads, 1)
+    finally:
+        os.close(reads)
+    assert [_write_of(r) for r in seen] == [written]
+    assert (capsys.readouterr().err, written_back) == ("", b"")
+
+
+def test_cli_apply_says_nothing_about_a_file_that_reads_back_empty(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    file = tmp_path / "workflow.yaml"
+    file.write_text(dump_definition({**DEFINITION, "base": BASED}, "yaml"))
+
+    def handler(_r: httpx.Request) -> httpx.Response:
+        # As `apply /dev/stdin < file` reads it where the second open shares the first one's place: at the end.
+        file.write_text("")
+        return _ok({"workflowId": WID, "version": 5, "digest": APPLIED, "created": True, "warnings": []}, 201)
+
+    _acting_through(monkeypatch, handler)
+    assert main(["workflows", "apply", str(file)]) == 0
+    assert (capsys.readouterr().err, file.read_text()) == ("", "")
+
+
+def test_cli_apply_of_an_exported_yaml_file_without_pyyaml_asks_for_it_and_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     seen: list[httpx.Request] = []
 
@@ -231,18 +331,29 @@ def test_cli_apply_of_a_pipe_sends_the_whole_definition_and_says_nothing_about_a
         return _ok({"workflowId": WID, "version": 5, "digest": APPLIED, "created": True, "warnings": []}, 201)
 
     _acting_through(monkeypatch, handler)
-    reads, feeds = os.pipe()
-    try:
-        # Closed once written, so a second read finds the end of the pipe instead of waiting.
-        with os.fdopen(feeds, "w") as f:
-            f.write(dump_definition({**DEFINITION, "base": base} if base else DEFINITION, "yaml"))
-        assert main(["workflows", "apply", f"/dev/fd/{reads}"]) == 0
-        written_back = os.read(reads, 1)
-    finally:
-        os.close(reads)
-    named = (base["version"], base["digest"]) if base else (None, None)
-    assert [_write_of(r) for r in seen] == [("definitions", *named, DEFINITION)]
-    assert (capsys.readouterr().err, written_back) == ("", b"")
+    plain, exported = tmp_path / "plain.yaml", tmp_path / "exported.yaml"
+    plain.write_text(dump_definition(DEFINITION, "yaml"))
+    exported.write_text(dump_definition({**DEFINITION, "base": BASED}, "yaml"))
+    monkeypatch.setitem(sys.modules, "yaml", None)
+    assert main(["workflows", "apply", str(exported)]) == 1
+    assert "YAML needs PyYAML" in capsys.readouterr().err
+    assert seen == []
+    # A file with no `base` needs no reading here: the service reads it.
+    assert main(["workflows", "apply", str(plain)]) == 0
+    assert [json.loads(r.content)["yaml"] for r in seen] == [plain.read_text()]
+
+
+def test_cli_says_what_is_wrong_with_a_yaml_file_in_one_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    _acting_through(monkeypatch, lambda _r: _ok({}))
+    file = tmp_path / "workflow.yaml"
+    file.write_text("id: a\nname: [x\n")
+    assert main(["workflows", "plan", str(file)]) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        "while parsing a flow sequence (line 2, column 7): "
+        "expected ',' or ']', but got '<stream end>' (line 3, column 1)"
+    ]
 
 
 @pytest.mark.parametrize(
