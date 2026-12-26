@@ -1,13 +1,14 @@
 // uc-959 a test chat streams typed events and a turn can be stopped, ui layer:
-// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9 and 11 to 21. Headless Chromium against the console
+// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9 and 11 to 22. Headless Chromium against the console
 // with platform sign-in, on the scripted model. Maya's chat draws the turn's plan with its steps' states, a helper the
 // agent asked with a link to that helper's own steps, and a divider where the conversation was handed to another agent.
 // Stop on a running turn calls the run's cancel route once, however often it is pressed, and the reply ends stopped
 // with no tool step after it. A page reloaded during a slow reply, or left and opened again, says the reply is still
 // working and finishes it in place, and Stop still works there: a Stop the server refuses because the reply changed
 // hands is asked again, and a person who leaves chat between two connections of that reply leaves none behind.
-// Steps 16 to 21 are what goes wrong around such a reply: its connection keeps dropping, the server closes its stream,
-// a second tab opens it, the cancel fails, the page is reloaded after Stop, and it goes quiet for two minutes.
+// Steps 16 to 22 are what goes wrong around such a reply: its connection keeps dropping, the server closes its stream,
+// a second tab opens it, the cancel fails, the page is reloaded after Stop, it goes quiet for two minutes, and another
+// run takes it over.
 import { approvePublishRequest, asRole, check, chromium, consoleSignIn, evidenceDir, finish, replyDone, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -101,8 +102,8 @@ await withUiStack(
         let traceOpens = false;
         if (href) {
           await link.click();
-          await page.waitForURL((u) => u.pathname === href, { timeout: 60_000 }).catch(() => undefined);
-          traceOpens = !(await seen(page.getByText(/not found|could not load/i), 5_000)) && (await seen(page.getByText(/Card Dispute Resolver/), 30_000));
+          const arrived = await page.waitForURL((u) => u.pathname === href, { timeout: 60_000 }).then(() => true, () => false);
+          traceOpens = arrived && !(await seen(page.getByText(/not found|could not load/i), 5_000)) && (await seen(page.getByText(/Card Dispute Resolver/), 30_000));
         }
         check('7 a helper the agent asked links to its own steps, and the link opens them', linked && /\/chat\/[^/]+\/runs\/[^/]+$/.test(href ?? '') && traceOpens, { linked, href, traceOpens, turn: (await last(asked))?.turn, content: (await last(asked))?.content?.slice(0, 200) });
 
@@ -324,17 +325,29 @@ await withUiStack(
       const afterRead = (await waitFor(() => follows.length > before, 5_000)) ? follows.length - before : 0;
       const readingStill = (await last(reading.tid))?.running === true;
 
-      // During the pause: the read is answered at once and she leaves within the second after it. A connection the page
-      // opened before she left is closed by her leaving; one opened after it is closed by nothing.
-      const pausing = await begin(60);
-      follows.length = 0;
+      // During the pause: the read is answered at once and she leaves within the second after it. A page slower than
+      // that has opened its next connection before she is gone, which says nothing about the pause: tried again.
+      let pausing;
+      let paused = false;
+      let leftInPause = false;
+      let leftAfterMs = 0;
+      let followsInPause = 0;
       emptyFollows = 1;
-      const reread = armed(page.waitForResponse((r) => r.request().method() === 'GET' && READ.test(r.url()) && follows.length > 0, { timeout: 45_000 }));
-      await page.reload({ waitUntil: 'domcontentloaded' });
-      const paused = await reread.then((r) => r.finished().then(() => true), () => false);
-      await leaveChat();
-      // One trip through the network, so a request the page made as she left has been seen here.
-      await page.evaluate(() => fetch(window.location.href).then(() => undefined, () => undefined));
+      for (let go = 0; go < 3 && !leftInPause; go++) {
+        if (pausing) await endReply(pausing.tid);
+        pausing = await begin(60);
+        follows.length = 0;
+        const reread = armed(page.waitForResponse((r) => r.request().method() === 'GET' && READ.test(r.url()) && follows.length > 0, { timeout: 45_000 }));
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        paused = await reread.then((r) => r.finished().then(() => true), () => false);
+        const readAt = Date.now();
+        await leaveChat();
+        leftAfterMs = Date.now() - readAt;
+        leftInPause = follows.length === 1;
+        // One trip through the network, so a request the page made as she left has been seen here.
+        await page.evaluate(() => fetch(window.location.href).then(() => undefined, () => undefined));
+        followsInPause = (await waitFor(() => follows.length > 1, 3_000)) ? follows.length - 1 : 0;
+      }
       await waitFor(() => open.size === 0, 5_000);
       const leftOpen = open.size;
       const pausingStill = (await last(pausing.tid))?.running === true;
@@ -343,12 +356,14 @@ await withUiStack(
       await page.unroute(FOLLOW);
       await page.unroute(READ);
       page.off('requestfailed', closed);
-      check('15 a person who leaves chat while a rejoined reply is between two connections leaves no follow behind: none after the conversation read, none open after the pause', reading.running && readHeld && readingStill && afterRead === 0 && pausing.running && paused && pausingStill && leftOpen === 0, {
+      check('15 a person who leaves chat while a rejoined reply is between two connections leaves no follow behind: none after the conversation read, none open after the pause', reading.running && readHeld && readingStill && afterRead === 0 && pausing.running && paused && leftInPause && followsInPause === 0 && pausingStill && leftOpen === 0, {
         running: reading.running && pausing.running,
         readHeld,
         followsAfterRead: afterRead,
         paused,
-        followsInPause: follows.length - 1,
+        leftInPause,
+        leftAfterMs,
+        followsInPause,
         leftOpen,
         stillRunning: readingStill && pausingStill,
       });
@@ -356,7 +371,7 @@ await withUiStack(
       await endReply(pausing.tid);
 
       if (!REJOIN_ONLY) {
-        // 16 to 21: each holds its own reply, takes its routes away at its end, and leaves no reply running behind it.
+        // 16 to 22: each holds its own reply, takes its routes away at its end, and leaves no reply running behind it.
         const line = page.getByTestId('running-line');
         const afterOf = (request) => Number(new URL(request.url()).searchParams.get('after'));
         const reloadOnto = async (seconds, ask) => {
@@ -403,8 +418,14 @@ await withUiStack(
         const closes = [];
         const closing = await begin(40);
         const closingRun = (await last(closing.tid))?.runId;
-        const logged = await fetch(`${agents}/v1/threads/${closing.tid}/runs/${closingRun}/events?after=0&follow=false`, { headers: M }).then((r) => r.text(), () => '');
-        const lastSeq = Math.max(0, ...[...logged.matchAll(/"seq":\s*(\d+)/g)].map((m) => Number(m[1])));
+        // The run is stored before its first frame is, so the frames are read until there is one.
+        let logged = '';
+        let lastSeq = 0;
+        await waitFor(async () => {
+          logged = await fetch(`${agents}/v1/threads/${closing.tid}/runs/${closingRun}/events?after=0&follow=false`, { headers: M }).then((r) => r.text(), () => '');
+          lastSeq = Math.max(0, ...[...logged.matchAll(/"seq":\s*(\d+)/g)].map((m) => Number(m[1])));
+          return lastSeq > 0;
+        }, 15_000);
         await page.route(FOLLOW, (route) => {
           if (route.request().method() !== 'GET') return route.continue();
           closes.push(afterOf(route.request()));
@@ -506,6 +527,8 @@ await withUiStack(
         const lineAfter = await line.innerText().catch(() => '');
         const runsOn = (await last(failing.tid))?.stopping !== true && (await last(failing.tid))?.running === true;
         await page.screenshot({ path: join(SHOTS, 'stop-failed.png') });
+        // Pressed once the message has slid in: one that comes to rest over the button takes the press.
+        await page.waitForTimeout(800);
         await stopOnly.click({ timeout: 10_000 }).catch(() => undefined);
         const secondKept = (await seen(stopping, 5_000)) && (await waitFor(async () => (await last(failing.tid))?.stopping === true || (await last(failing.tid))?.stopped === true, 15_000));
         await page.unroute(CANCEL);
@@ -595,6 +618,64 @@ await withUiStack(
           quietFailed,
         });
         await endReply(quiet.tid);
+
+        // 22 Another run takes the reply over, as after its process died. No public route ends a process, so the browser
+        // stands in for the service: the first run's stream closes with no last frame, the conversation then names the
+        // reply under a second run, and what the page asks of that run goes to the one really writing the reply.
+        const taken = 'run_takenover';
+        const asked22 = [];
+        const stops22 = [];
+        const heldFirst = [];
+        const moving = await begin(30, WIRE);
+        const dead = (await last(moving.tid))?.runId;
+        const runOf = (request) => request.url().match(/\/runs\/([^/]+)\//)[1];
+        const real = (request) => request.url().replace(`/runs/${taken}/`, `/runs/${dead}/`);
+        await page.route(FOLLOW, (route) => {
+          if (route.request().method() !== 'GET') return route.continue();
+          asked22.push([runOf(route.request()), afterOf(route.request())]);
+          return runOf(route.request()) === taken ? route.continue({ url: real(route.request()) }) : void heldFirst.push(route);
+        });
+        await page.route(CANCEL, (route) => {
+          if (route.request().method() !== 'POST') return route.continue();
+          stops22.push(runOf(route.request()));
+          if (stops22.at(-1) === taken) return route.continue({ url: real(route.request()) });
+          // The stop named the run that died, so it reached nobody.
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data: { threadId: moving.tid, runId: dead, status: 'stopping' } }) });
+        });
+        let moved = false;
+        await page.route(READ, async (route) => {
+          if (!moved || route.request().method() !== 'GET') return route.continue();
+          const answer = await route.fetch();
+          const body = await answer.json();
+          const messages = body.data?.messages ?? [];
+          const at = messages.findIndex((m) => m.running && m.runId === dead);
+          if (at >= 0) messages.splice(at, 1, { ...messages[at], running: null, stopped: true }, { ...messages[at], id: 'm_takenover', runId: taken });
+          return route.fulfill({ response: answer, json: body });
+        });
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        const joinedFirst = (await seen(line, 45_000)) && (await waitFor(() => heldFirst.length > 0, 10_000));
+        await stop.click({ timeout: 10_000 }).catch(() => undefined);
+        await waitFor(() => stops22.length > 0, 10_000);
+        moved = true;
+        for (const route of heldFirst.splice(0)) await route.fulfill({ status: 200, contentType: 'text/event-stream', body: '' });
+        const secondAsked = await waitFor(() => stops22.length > 1 && asked22.length > 1, 15_000);
+        const keptAcross = await stopping.isVisible().catch(() => false);
+        const movedNotice = await seen(page.getByText(STOPPED), 90_000);
+        const movedReply = await last(moving.tid);
+        await page.screenshot({ path: join(SHOTS, 'taken-over.png') });
+        await page.unroute(FOLLOW);
+        await page.unroute(CANCEL);
+        await page.unroute(READ);
+        check('22 a joined reply another run takes over is followed there from its first frame, a Stop already pressed is asked of that run too, and the reply ends stopped', moving.running && joinedFirst && secondAsked && JSON.stringify(asked22) === JSON.stringify([[dead, 0], [taken, 0]]) && JSON.stringify(stops22) === JSON.stringify([dead, taken]) && keptAcross && movedNotice && movedReply?.stopped === true && !movedReply.running, {
+          running: moving.running,
+          joinedFirst,
+          follows: asked22,
+          cancels: stops22,
+          keptAcross,
+          movedNotice,
+          stopped: movedReply?.stopped,
+        });
+        await endReply(moving.tid);
       }
       check('no page errors', errors.length === 0, errors);
     } finally {

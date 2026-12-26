@@ -47,6 +47,7 @@ scripted model and the seeded fraud assistant (`ag_fraud`).
 | S17 | A person whose Stop failed is told, and can press Stop again | ui | 19 | 19 |
 | S18 | A person who reloads after pressing Stop sees the reply is stopping | ui | 20 | 20 |
 | S19 | A person whose reply says nothing for two minutes still sees it finish | ui | 21 | 21 |
+| S20 | A person's Stop reaches the run that takes a reply over | ui | 22 | 22 |
 
 ## Preconditions
 
@@ -72,15 +73,16 @@ scripted model and the seeded fraud assistant (`ag_fraud`).
 | 12 | Maya asks for the wire hold again with the model call held 30 seconds, reloads, and presses Stop | One `POST /v1/threads/{id}/runs/{runId}/cancel`; once the held call returns, the reply reads "Stopped." and is stored with `stopped: true` |
 | 13 | Maya asks again with a 30 second hold, opens My connections from the sidebar, and goes back | "Still working" shows; then the reply's text arrives once, with one message sent |
 | 14 | Maya asks for the wire hold again with the model call held 30 seconds, reloads, and presses Stop; the browser answers the first cancel with 409 `run_finished`, as the service does when the run named is no longer the one writing the reply, and lets later ones through | The button still reads "Stopping…" after the refusal; a second `POST /v1/threads/{id}/runs/{runId}/cancel` goes out for the run the conversation names as running; the reply reads "Stopped." and is stored with `stopped: true` |
-| 15 | Maya asks twice more with a 60 second hold and reloads each time; the browser answers the follow (`GET /v1/threads/{id}/runs/{runId}/events?after=N&follow=true`) with a stream that closes with no frame. The first time the conversation read that comes next is held, she opens My connections from the sidebar, and the read is then answered. The second time the read is answered at once and she opens My connections within the one second pause after it, with later follows left unanswered | No follow request in the 5 seconds after the held read is answered; no follow left open after she leaves during the pause (one the page opened before she left is closed by her leaving). Each reply is still running when checked |
+| 15 | Maya asks twice more with a 60 second hold and reloads each time; the browser answers the follow (`GET /v1/threads/{id}/runs/{runId}/events?after=N&follow=true`) with a stream that closes with no frame. The first time the conversation read that comes next is held, she opens My connections from the sidebar, and the read is then answered. The second time the read is answered at once and she opens My connections within the one second pause after it, with later follows left unanswered | No follow request in the 5 seconds after the held read is answered; no follow request in the 3 seconds after she leaves during the pause, and none left open. A page that takes longer than the pause to leave says nothing about it, and the step asks again. Each reply is still running when checked |
 | 16 | Maya asks again with a 40 second hold and reloads; the browser fails every follow, as with the network gone | "Still working" shows; four follow requests in all (the first and three more) and none in the 5 seconds after; then "Still working" and Stop go and the reply reads "The answer stopped part-way", with no Retry and nothing offering to send again. The reply is still running on the service |
 | 17 | Maya asks again with a 40 second hold and reloads; the browser answers the first follow with the frames the run has logged so far (`GET /v1/threads/{id}/runs/{runId}/events?after=0&follow=false`) and closes it, closes the next four with no frame, and lets later ones through. After the reply ends she reloads once more | The first follow asks `after=0` and each of the next five asks `after=` the last frame's `seq`; "Still working" stays through the five closes; the reply's text arrives once with no error. The reload after its end sends no follow |
 | 18 | Maya asks, then asks again with a 40 second hold; while it runs she opens the conversation in a second tab, and in the first tab rates the earlier answer "Good answer", which reads the conversation again | The second tab shows "Still working", sends one follow from `after=0` and no `POST` to a run; the first tab sends no follow though the conversation it read names the reply as running; both tabs show the reply's text once per answer, with no error; two messages sent |
 | 19 | Maya asks again with a 40 second hold, reloads, and presses Stop; the browser answers the first cancel with 500 and lets later ones through. She presses Stop again | "The reply could not be stopped. Try again." shows, the button reads "Stop" and can be pressed, and the line beside it reads "Still working"; the reply is still running and not stopping. After the second press the button reads "Stopping…" and the reply is stored as stopping; two cancels in all |
 | 20 | Maya asks for the wire hold again with the model call held 45 seconds, reloads, presses Stop, and reloads again while the held model call keeps the reply running | The cancel answers 200 and the conversation names the reply `running` and `stopping`. After the reload the line beside the button reads "Stopping…" and the button is disabled, with the reply still running; no second cancel in the next 3 seconds; the reply reads "Stopped." and is stored with `stopped: true` |
 | 21 | Maya asks again with a 40 second hold and opens the conversation in a second window whose clock the script controls; the browser leaves that window's first follow unanswered, and the clock is moved on 121 seconds | The window reads the conversation again and sends a second follow; the line still reads "Still working" and nothing offers to send again; the reply's text arrives once with no error |
+| 22 | Maya asks for the wire hold again with the model call held 30 seconds, reloads, and presses Stop. The browser stands in for a service whose process died: it answers that cancel itself, closes the first run's stream with no last frame, and has the conversation read name the reply under a second run, whose requests go to the run really writing it | One follow of each run, both from `after=0`; one cancel of each run; the button still reads "Stopping…" after the move; once the held call returns, the reply reads "Stopped." and is stored with `stopped: true` |
 | Open | A message sent while a rejoined reply runs keeps its own turn | No step: the composer offers only Stop while a reply runs, so nothing can be sent from the screen then |
-| Open | A reply whose process died moves to the run that took it over, and a Stop already pressed reaches that run | No step: no public route ends a run's process. The service's half is `services/agents-service/tests/api/test_chat_running_reply.py` and `tests/engine/test_chat_turns.py` |
+| Open | A reply whose process really died is taken over by another run | Step 22 has the browser stand in for it: no public route ends a run's process. The service's half is `services/agents-service/tests/api/test_chat_running_reply.py` and `tests/engine/test_chat_turns.py` |
 | Open | A turn held at a tool call is stopped and starts no further call | Covered by `services/agents-service/tests/engine/test_turn_stop.py`: no public route holds a scripted call open |
 
 ## Acceptance layers
@@ -101,12 +103,16 @@ end unstopped. Step 15 fails while the page does not look, after the conversatio
 the person left: a follow request comes about a second after the held read is answered, and the one opened as she
 leaves during the pause stays open.
 
-Steps 16 to 21 prove behaviour built before them, so each failure below is read from the code and no red run was made.
-Step 16 fails while a dropped follow is tried without a limit (a fifth request comes and "Still working" stays), and
-while the reply it gives up on is marked as one that can be run again (Retry shows). Step 17 fails while
-a stream closed with no last frame counts as a drop (after three closes the reply reads as failed), and while a new
-connection starts again from `after=0` (the asked seqs stay 0). Step 18 fails while a page follows a reply it is already
-streaming: the first tab sends a follow after it reads the conversation. Step 19 fails while a failed cancel is
-dropped: the button stays "Stopping…" and disabled, so the second press never happens and one cancel is sent. Step 20
-fails while the page ignores `stopping` on the reply it joins: the line reads "Still working" and Stop can be pressed.
-Step 21 fails while a silent follow is left open (one follow, no read) or reads as a failed send.
+Steps 16 to 22 prove behaviour built before them. Each was seen red once with the line it names broken on purpose, step
+17's last check and step 19's second press also before their fixes:
+
+| Step | Fails while |
+|---|---|
+| 15, during the pause | The page does not look after the pause whether the person left: one follow comes and stays open |
+| 16 | A dropped follow is tried without a limit: a fifth request comes and "Still working" stays |
+| 17 | The browser saves a conversation it read mid-reply: the page reloaded after the end shows that copy first and sends a follow |
+| 18 | A page follows a reply it is already streaming: the first tab sends a follow after it reads the conversation |
+| 19 | The message that the stop failed covers the Stop button: the second press reaches no cancel |
+| 20 | The page ignores `stopping` on the reply it joins: the line reads "Still working" and Stop can be pressed |
+| 21 | A silent follow is left open: one follow and no read |
+| 22 | A Stop already pressed is not asked of the run that takes the reply over: one cancel, and the reply ends unstopped |
