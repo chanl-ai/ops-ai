@@ -7,6 +7,8 @@
  * `trial`. Anyone else may only raise a floor, which the search route takes from every caller.
  */
 
+import type { FilterGroup } from '@/lib/types/knowledge-retrieval';
+
 export type TestMode = 'hybrid' | 'keyword' | 'meaning';
 
 /** The search a base has saved, and whether this person may try other settings than these. */
@@ -32,6 +34,8 @@ export interface Narrowing {
   source?: Named | null;
   document?: Named | null;
   tag?: string | null;
+  /** Metadata conditions; one still missing its value is not sent. */
+  filters?: FilterGroup | null;
 }
 
 /** What a person chose for a test: no agent is Search only, no collection is every collection. */
@@ -124,6 +128,8 @@ function trial(options: TestOptions, saved: SavedFloors): Trial {
 }
 
 const settingsChanged = (options: TestOptions, saved: SavedFloors) => Object.keys(trial(options, saved)).length;
+/** The conditions a run carries: those with a value, or that only ask whether the field is set. */
+const heldConditions = (options: TestOptions) => (options.filters?.conditions ?? []).filter((c) => c.op === 'exists' || c.value.trim());
 /** What the test is narrowed to, in words; null when it searches the whole base. */
 function narrowedTo(options: TestOptions): string | null {
   const parts = [
@@ -131,6 +137,7 @@ function narrowedTo(options: TestOptions): string | null {
     options.source ? `source ${options.source.label}` : '',
     options.document ? `document ${options.document.label}` : '',
     options.tag ? `tag ${options.tag}` : '',
+    heldConditions(options).length ? count(heldConditions(options).length, 'metadata condition', 'metadata conditions') : '',
   ].filter(Boolean);
   return parts.length ? parts.join(' and ') : null;
 }
@@ -178,6 +185,7 @@ export const testOptions = {
       ...(options.source ? { sourceIds: [options.source.id] } : {}),
       ...(options.document ? { itemIds: [options.document.id] } : {}),
       ...(options.tag ? { tags: [options.tag] } : {}),
+      ...(heldConditions(options).length ? { filters: { match: options.filters?.match ?? 'all', conditions: heldConditions(options) } } : {}),
     };
     if (!saved.free) return { question: question.trim(), ...narrowed, ...raisedFloors(options, saved) };
     const tried = trial(options, saved);

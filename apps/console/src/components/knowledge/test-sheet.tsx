@@ -36,6 +36,7 @@ import { noAnswerReason } from '@/components/knowledge/no-answer-reason';
 import { plainFailure } from '@/components/knowledge/plain-failure';
 import { KEYWORD_FLOOR_HINT } from '@/components/knowledge/retrieval-meta';
 import { sameAnswer } from '@/components/knowledge/same-answer';
+import { ConditionEditor } from '@/components/knowledge/condition-editor';
 import { MAX_CHUNKS, MODE_WORDS, testOptions, type Narrowing, type SavedFloors, type TestMode, type TestOptions } from '@/components/knowledge/test-options';
 import { useAgentsCiting, useAgentTurn, useKbQuery, useUpdateKb } from '@/hooks/knowledge-queries';
 import { useCanBuild } from '@/hooks/me-queries';
@@ -400,6 +401,11 @@ function TestPanel({ kb, initial = '', canSave, narrowing }: { kb: KnowledgeBase
               </FormField>
             )}
             </div>
+            {kb.metadataKeys.length > 0 && (
+              <FormField id="pg-conditions" label="Metadata conditions" hint="Only documents whose metadata fits are searched, on top of the base’s own conditions.">
+                <ConditionEditor value={options.filters ?? { match: 'all', conditions: [] }} onChange={(v) => form.setValue('filters', v.conditions.length ? v : null)} keys={kb.metadataKeys} />
+              </FormField>
+            )}
           </div>
           {canTest ? (
             <FormField

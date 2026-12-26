@@ -608,6 +608,8 @@ export interface QueryInput {
   sourceIds?: string[];
   itemIds?: string[];
   tags?: string[];
+  /** Only pieces whose metadata passes these, on top of the base's own filters. */
+  filters?: FilterGroup;
   /** A keyword floor for this call, used only when it is above the saved one. */
   threshold?: number;
   /** A meaning floor for this call, used only when it is above the saved one. */
