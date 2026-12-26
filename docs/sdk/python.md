@@ -117,8 +117,9 @@ dictionary typed from the API reference.
 `export`, `save_working_copy`, `diff`, `publish_preview`, `publish`, `pause`, `resume`, `archive`, `run(id, input=,
 mode="test", wait=False)`, `batch`, `start_batch`, `forms` and `test(folder)`. `replay` and `fork` raise
 `NotImplementedError`, because they are planned. `apply(definition, base=)` takes the `version` and `digest` of the
-workflow as last read and raises `StaleBase` when a newer draft was saved since; a file that `opsai workflows export`
-wrote holds them under `base`, which you remove from the definition and pass as the argument. `ops.agents` has `apply`, `update`, `publish`, `test`, `chat`, `run`,
+workflow as last read and raises `StaleBase` when a newer draft was saved since. A file that `opsai workflows export`
+wrote holds them under `base`, and `apply` sends those when you pass none; only the
+command writes the new ones back. `ops.agents` has `apply`, `update`, `publish`, `test`, `chat`, `run`,
 `eval` and the verbs that appear in [Build an agent](../guide/use-cases/build-an-agent.md).
 
 ## Listing with filters and pages

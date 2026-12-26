@@ -34,8 +34,13 @@ as a file and applied with `opsai agents apply` or `opsai workflows apply` can l
 review like code.
 
 `opsai workflows export` writes `base` in the file: the version and digest it was read at. `opsai workflows apply` sends
-them, and when someone saved a newer draft since, it stores nothing and exits 3; export again and repeat your change.
-A file without `base` is not compared, so it replaces the newest draft.
+them and, once the version is stored, writes the new ones back, so the same file can be edited and applied again. When
+someone saved a newer version since, it stores nothing and exits 3: export to another file and carry your change over,
+because exporting over an edited file loses the edit. Remove `base` to replace the newest version, and from a file that
+came from another install.
+
+A workflow file that a pipeline applies from version control goes without `base`. It is not compared, so it replaces the
+newest draft. [Keep an exported file](../guide/workflows.md#keep-an-exported-file) lists each case.
 
 ## Options every command takes
 
