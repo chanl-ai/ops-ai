@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
+import pytest
 
 from ops_access.catalogue import Grant, encode_grid
 from ops_documents_client import DocumentsClient
@@ -515,3 +516,33 @@ async def test_a_name_search_that_stopped_at_its_limit_says_more_files_may_match
     under = await _call(tools, "read_file", file="levy-notice")
     assert not under.ok and len(under.output["files"]) == 2, under.output
     assert "more" not in under.output, under.output
+
+
+async def _several_for_a_person(held_back: int) -> dict[str, Any]:
+    """The reply to a person who may not read knowledge, for a name two files they may read match, beside
+    `held_back` knowledge files of that name; each listed file is told by its name, since ids differ by rig."""
+    tools, files, documents = await _rig()
+    for name in ("levy-notice-march.txt", "levy-notice-april.txt"):
+        await _upload(files, OPS, name, name)
+    for n in range(held_back):
+        await _knowledge_file(files, documents, f"levy-notice-staff-{n}.txt")
+    reply = await _ask(tools, "read_file", _person(CASES), file="levy-notice")
+    assert not reply.ok, reply.output
+    return {**reply.output, "files": sorted(f["name"] for f in reply.output["files"])}
+
+
+@pytest.mark.parametrize("held_back", [1, MATCHES - 2])
+async def test_a_reply_to_a_person_is_the_same_with_and_without_files_held_back_from_them(held_back: int) -> None:
+    """Failure mode: knowledge files of that name, held back from the person, change the reply (it says more files
+    may match only when they fill the search), so the reply tells them such files exist."""
+    alone, beside = await _several_for_a_person(0), await _several_for_a_person(held_back)
+    assert alone["files"] == ["levy-notice-april.txt", "levy-notice-march.txt"], alone
+    assert beside == alone, (beside, alone)
+
+
+async def test_a_reply_to_a_person_always_says_more_files_may_match() -> None:
+    """Failure mode: with a person behind the call, the reply says more files may match only when the search
+    returned as many as its limit, which files held back from them can cause."""
+    for held_back in (0, 1, MATCHES - 2):
+        reply = await _several_for_a_person(held_back)
+        assert reply.get("more") is True, (held_back, reply)
