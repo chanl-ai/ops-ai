@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, ClassVar, cast
 
 import sqlalchemy as sa
@@ -35,6 +36,9 @@ class Repin:
     digest: str
     rerun: frozenset[str]
 
+
+# The most run ids one statement names: under the 2100 parameters SQL Server lets a statement carry.
+IDS_PER_QUERY = 1000
 
 # The most runs one bulk redrive or cancel takes; a larger set is narrowed by its filter or sent again.
 BULK_LIMIT = 500
@@ -330,6 +334,29 @@ class RunStore:
         )
         async with self.tx.tenant_tx() as c:
             return [dict(m) for m in (await c.execute(q)).mappings()]
+
+    async def waits_due(self, run_ids: list[str]) -> dict[str, str]:
+        """When each waiting step of these runs stops waiting, by `<run id>:<node id>:<iteration>`, for the acting
+        team: one query per `IDS_PER_QUERY` runs, so a list of tasks does not read them one run at a time. A step
+        that waits without a limit, or whose limit ends past the last calendar date, is left out."""
+        w = engine_waits
+        out: dict[str, str] = {}
+        for at in range(0, len(run_ids), IDS_PER_QUERY):
+            q = sa.select(w.c.run_id, w.c.node_id, w.c.iteration, w.c.due_at).where(
+                w.c.tenant_id == self.tx.tenant(),
+                w.c.run_id.in_(run_ids[at : at + IDS_PER_QUERY]),
+                w.c.due_at.is_not(None),
+                team_visible(w),
+            )
+            async with self.tx.tenant_tx() as c:
+                for run_id, node, iteration, due in (await c.execute(q)).all():
+                    try:
+                        at_time = datetime.fromtimestamp(float(due), UTC).isoformat(timespec="milliseconds")
+                    except (OverflowError, ValueError, OSError):
+                        # A limit that ends past the last calendar date has no date to show.
+                        continue
+                    out[f"{run_id}:{node}:{iteration}"] = at_time.replace("+00:00", "Z")
+        return out
 
     async def unpark(self, run_id: str, node: str, iteration: int) -> bool:
         """Deletes a step's wait row; whether there was one. Every resume path calls it, so a later wait of the same

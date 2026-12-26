@@ -5,7 +5,7 @@ import type { WidgetPin, WidgetSettings } from './widgets';
 
 export type Risk = 'critical' | 'high' | 'medium' | 'low';
 export type ReviewStatus = 'pending' | 'in_review' | 'approved' | 'rejected' | 'returned';
-export type ReviewKind = 'approval' | 'exception' | 'escalation' | 'policy_override' | 'publish_request' | 'agent_publish' | 'model_validation' | 'skill_publish' | 'template_submission' | 'connect_account' | 'egress_host';
+export type ReviewKind = 'approval' | 'exception' | 'escalation' | 'policy_override' | 'publish_request' | 'agent_publish' | 'model_validation' | 'skill_publish' | 'template_submission' | 'connect_account' | 'question' | 'egress_host';
 export type ReviewDecision = 'approved' | 'rejected' | 'returned';
 export type LifecycleStatus = 'live' | 'draft' | 'paused';
 export type Channel = 'voice' | 'chat' | 'email' | 'api';

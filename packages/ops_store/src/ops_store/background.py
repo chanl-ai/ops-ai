@@ -370,6 +370,7 @@ LOOPS: dict[str, str] = {
 # Functions that wait in a loop but are not background processes: `test_background_registry.py` lets these through.
 EXEMPT: dict[str, str] = {
     "ops_store.background.run": "the one runner every listed process loops through",
+    "ops_store.testing.*": "a test waiting for a state, up to its limit in seconds",
     "ops_documents.job_runner.JobRunner._renew": "one running job's lease renewal, which ends with its job",
     "ops_agents.api.routers.events.*": "a request's event stream, polled while the caller listens",
     "ops_agents.api.routers.tasks.*": "a request waiting up to OPEN_WAIT for its task to open",
@@ -394,6 +395,7 @@ EXEMPT: dict[str, str] = {
     "ops_tools.modules.review_handoff.keep_handing_over": "retries one hand-off at start-up, then ends",
     "ops_documents_client.DocumentsClient.extract": "a caller polling its own extraction until it finishes",
     "ops_store.conformance._until": "the conformance suite waiting for a condition",
+    "ops_service_kit.opa_server._answers": "a test run waiting up to START_S for its own OPA to answer",
     "ops_agents.api.child_runs.ChildRuns._run_engine": "a chat turn waiting for the workflow run it started",
     "ops_tools.file_tools.FileTools._finished": "one file-tool call waiting, within its deadline, for its extraction",
     "ops_documents.renditions.Renditions.scanned": "one reading waiting, up to scan_wait_s, for its drawing's scan",

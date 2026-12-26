@@ -16593,7 +16593,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "approval" | "connect_account";
+            kind: "approval" | "connect_account" | "question";
             /** Option */
             option?: string | null;
             /** Options */
