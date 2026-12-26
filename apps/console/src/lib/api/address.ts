@@ -4,5 +4,5 @@
  * in it. The check runs in the browser: comparing the variable itself would be decided once, while building.
  */
 export function address(value: string | undefined): string | undefined {
-  return value !== undefined && /^https?:\/\//.test(value) ? value : undefined;
+  return value !== undefined && /\S/.test(value) ? value : undefined;
 }
