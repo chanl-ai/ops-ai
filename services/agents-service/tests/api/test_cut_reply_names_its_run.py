@@ -1,10 +1,12 @@
 """A reply that waits for the workflow run its call started, through the chat's routes, by failure mode: the service is
 killed during the wait, and the stored call and its plan step never name the run, so the chat shows no card and no link
-to it; the live stream names the run only once the call ends, or the naming draws the call a second time."""
+to it; the live stream names the run only once the call ends, or the naming draws the call a second time; the agent
+masks personal data, and an email in the waiting call's input is shown as written, live and in the stored chat."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any, cast
@@ -12,15 +14,19 @@ from typing import Any, cast
 import pytest
 from httpx import AsyncClient
 
+from ops_agent_kernel.testing import ToolCall
 from ops_agents.api import child_runs
 from ops_agents.api.deps import Runtime
 from tests.api.test_chat_workflow_runs import (  # noqa: F401
+    AGENT,
     CALL,
+    PLAN,
     TOOL,
     Desk,
     Lines,
     chat,
     desk,  # pyright: ignore[reportUnusedImport]
+    hold,
     messages,
     model,  # pyright: ignore[reportUnusedImport]
     run_named,
@@ -34,6 +40,7 @@ from tests.api.test_workflow_call_next_message import worked
 WAIT_SECONDS = 60.0
 # How long a test looks for what the service writes while the call waits.
 LOOK_SECONDS = 3.0
+EMAIL, MASKED = "mia.tan@example.com", "[email]"
 
 Frames = list[dict[str, Any]]
 
@@ -51,11 +58,18 @@ async def until[T](read: Callable[[], Awaitable[T]], good: Callable[[T], bool], 
 
 @asynccontextmanager
 async def waiting_reply(
-    c: AsyncClient, rt: Runtime, lines: Lines, thread: str, monkeypatch: pytest.MonkeyPatch
+    c: AsyncClient,
+    rt: Runtime,
+    lines: Lines,
+    thread: str,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    made: list[ToolCall] = CALL,
 ) -> AsyncGenerator[tuple[asyncio.Task[Frames], str]]:
-    """A reply whose workflow call waits for a run no worker has taken: the reply under way, and the run's id."""
+    """A reply whose workflow call, the last of `made`, waits for a run no worker has taken: the reply under way, and
+    the run's id."""
     monkeypatch.setattr(child_runs, "ENGINE_WAIT_SECONDS", WAIT_SECONDS)
-    lines.then(CALL, "The report is made.")
+    lines.then(made, "The report is made.")
     sending = asyncio.create_task(say(c, thread, "Make the report, then send it."))
     try:
         found = await until(lambda: runs(rt), lambda rows: bool(rows) or sending.done(), 10)
@@ -128,3 +142,44 @@ async def test_the_stream_names_the_run_while_its_call_waits_and_shows_the_call_
 
     named = [(e["call"]["status"], run_named(e["call"])) for e in sent[:-1] if run_named(e["call"])]
     assert named == [("running", run)], f"the stream does not name run {run} once before the call's end: {sent[:-1]}"
+
+
+async def test_an_email_in_a_waiting_call_is_masked_live_and_in_the_stored_chat(
+    desk: Desk,  # noqa: F811
+    model: Lines,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c, rt = desk
+    hold(rt, AGENT, redact_pii=True)
+    thread = await chat(c)
+    made = [PLAN, ToolCall(TOOL, {"customer": EMAIL})]
+
+    async def reply() -> dict[str, Any]:
+        found = [m for m in await messages(c, thread) if m["role"] == "assistant"]
+        return found[-1] if found else {}
+
+    def naming(found: Frames) -> Frames:
+        return [x for x in found if x["name"] == TOOL and run_named(x)]
+
+    async with waiting_reply(c, rt, model, thread, monkeypatch, made=made) as (sending, run):
+        left = await until(reply, lambda message: bool(naming(stored_calls(message))))
+        assert not sending.done() and await runs(rt) == [(run, "queued")], "the call no longer waits for its run"
+        await worked(rt)
+        events = await asyncio.wait_for(sending, 10)
+
+    def seen(found: Frames) -> list[tuple[object, object]]:
+        return [(run_named(x), x["input"].get("customer")) for x in naming(found)]
+
+    live = [e["call"] for e in events if e["type"] == "tool_start"]
+    shown = {
+        "stored call": seen(stored_calls(left)),
+        "live call": seen(live),
+        "stored message holds the address": EMAIL in json.dumps(left),
+        "live frames that hold the address": [e["type"] for e in events if EMAIL in json.dumps(e)],
+    }
+    assert shown == {
+        "stored call": [(run, MASKED)],
+        "live call": [(run, MASKED)],
+        "stored message holds the address": False,
+        "live frames that hold the address": [],
+    }, f"an email in a call that waits for its run is shown as written: {shown}"
