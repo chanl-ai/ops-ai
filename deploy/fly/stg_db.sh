@@ -41,6 +41,11 @@ stg_require_confirm() {
   [ "${CONFIRM:-}" = staging ] || { echo "staging: this changes the staging database; rerun with CONFIRM=staging" >&2; exit 2; }
 }
 
+# A script that has no dry run would do the real thing for a caller who asked to see it first.
+stg_refuse_dry() {
+  case "${DRY:-0}" in 0) ;; *) echo "$1: DRY=$DRY is refused: this has no dry run, and nothing was changed" >&2; exit 2 ;; esac
+}
+
 # psql reads these when the URL leaves a field out, and PGHOSTADDR and PGSERVICE can send the connection to an address the
 # URL does not name. Refused like STG_DB_DIRECT_URL, not unset: a caller who set one expects that server, and unsetting
 # it would send the statements to a different one than they asked for. Set but empty counts: the check is `set`, not

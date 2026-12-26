@@ -228,7 +228,7 @@ work once `deploy-staging.yml` has reached `main` in a release; until then use `
 whose image an earlier release pushed is not built again (`SKIP_BUILD=1`). After the deploy the job checks every
 process, OCR, plugins and one signed-in request (the first admin signs in and lists agents), then the click walk and the
 smoke check, which `skip_walk` leaves out together. If a step fails after the machine was replaced, the job runs `make stg-rollback TO=<the release
-before>` without the walk and fails either way, except when the deploy added a migration file the release before lacks (`deploy/fly/rollback_safe.sh`): the older image refuses to start on a database it has no revision for, so the job leaves the machine as it is and the summary says to run `make stg-health`. A rollback by hand (`make stg-rollback`) does not make that check. A failure before that point leaves staging as it was. The job summary
+before>` without the walk and fails either way, except when the deploy added a migration file the release before lacks (`deploy/fly/rollback_safe.sh`): the older image refuses to start on a database it has no revision for, so the job leaves the machine as it is and the summary says to run `make stg-health`. `make stg-rollback`, by hand and in the job, then asks the database itself ([Roll back](#roll-back-logs-stop)). A failure before that point leaves staging as it was. The job summary
 shows the commit, the trigger, the reason, any pin it overrode, the URL, each step's seconds, the walk's counts, the smoke
 check's last line (passed and failed counts, and the step and reason when a request stopped it) and the rollback's result. A release is tagged by `release-finish.yml` when its pull request merges into `main`.
 
@@ -417,7 +417,7 @@ account from the key and not from a header the proxy sets.
 | Task | Command |
 |---|---|
 | Logs | `fly logs -a <your-app>`; each line starts with `[<process>]` |
-| Roll back | `make stg-rollback` (the release before) or `TO=<older sha>`; `make stg-deploy-ci REF=<older sha>` does it on GitHub without a build when that sha's image was pushed. Migrations do not roll back: roll back only to an image whose chains the database already has |
+| Roll back | `make stg-rollback` (the release before) or `TO=<older sha>`; `make stg-deploy-ci REF=<older sha>` does it on GitHub without a build when that sha's image was pushed. Migrations do not roll back, and a service starts only on a database that records its chain's newest revision. So before the machine is touched `make stg-rollback` reads the recorded revisions through `fly proxy` and refuses, with nothing changed, unless every chain of that commit would start: a database ahead of it or behind it is refused, and so is one that cannot be reached. `DRY=1` prints each chain with what the database records and what the commit needs, then stops. `STG_ROLLBACK_UNCHECKED=1` leaves the check out, only for a database known to be at the commit's revisions, as after `make stg-db-restore` to a snapshot of then |
 | Stop | `fly machine stop <id> -a <your-app>`; the next request starts it |
 
 ## Check a database for a skipped revision
