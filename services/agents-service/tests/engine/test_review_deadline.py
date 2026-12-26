@@ -1,10 +1,10 @@
 """A review step's deadline on the real worker, on PostgreSQL: a step set to expire leaves on its timeout port
 once its deadline passes, and a person who decides first wins. By failure mode: nothing ever expires the step; a
-timeout queued for a review the person already decided resumes the run a second time."""
+timeout queued for a review the person already decided resumes the run a second time. No test waits for the clock:
+the deadline is a day away, and a test that needs it past moves the queued timeout."""
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import Any
@@ -19,12 +19,13 @@ from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.definition import parse
 from ops_engine.store import DefinitionStore, RunStore
+from ops_engine.store.tables import engine_work
 from ops_service_kit.ids import new_id
 from tests.engine.test_worker import CountingTools, M, drain, worker
 from tests.run_rows import write_run
 
-# About a second and a half: long enough to decide inside it, short enough to wait out.
-SLA_HOURS = 1.5 / 3600
+# A day: however slow the machine, it never passes while a test runs.
+SLA_HOURS = 24.0
 
 FLOW = parse(
     {
@@ -88,6 +89,19 @@ async def ended(engine: AsyncEngine, tenant: str, run_id: str) -> dict[str, Any]
         return await RunStore(EngineTransactions(engine)).get(run_id) or {}
 
 
+async def deadline_passes(engine: AsyncEngine, tenant: str, run_id: str) -> None:
+    """Makes the review's queued timeout due now, as the clock does when its deadline passes."""
+    w = engine_work
+    with tenant_scope(tenant):
+        async with EngineTransactions(engine).tenant_tx() as c:
+            due = await c.execute(
+                w.update()
+                .where(w.c.run_id == run_id, w.c.kind == "timeout", w.c.status == "queued")
+                .values(available_at=0)
+            )
+    assert due.rowcount == 1, "the review queued one timeout"
+
+
 async def test_a_review_past_its_deadline_leaves_on_timeout(engine: AsyncEngine) -> None:
     tenant, saver = f"t-{uuid4().hex[:8]}", InMemorySaver()
     run_id = await start(engine, tenant)
@@ -96,7 +110,7 @@ async def test_a_review_past_its_deadline_leaves_on_timeout(engine: AsyncEngine)
     assert (await ended(engine, tenant, run_id))["status"] == "waiting"
     await drain(w)
     assert (await ended(engine, tenant, run_id))["status"] == "waiting", "the timeout waits for its deadline"
-    await asyncio.sleep(2)
+    await deadline_passes(engine, tenant, run_id)
     await drain(w)
     run = await ended(engine, tenant, run_id)
     assert (run["status"], run["outcome"]) == ("succeeded", "expired")
@@ -111,7 +125,7 @@ async def test_a_person_who_decides_first_wins_over_the_deadline(engine: AsyncEn
     with tenant_scope(tenant):
         await engine_reviews.decide(rt, M, run_id, decision="approved", reason=None)
     await drain(w)
-    await asyncio.sleep(2)
+    await deadline_passes(engine, tenant, run_id)
     await drain(w)
     run = await ended(engine, tenant, run_id)
     assert (run["status"], run["outcome"]) == ("succeeded", "approved")

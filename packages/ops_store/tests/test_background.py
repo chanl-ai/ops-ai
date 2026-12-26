@@ -179,7 +179,7 @@ async def test_the_loop_check_passes_on_a_tripped_loop_and_fails_on_one_whose_er
         await _until(lambda: any((b.last_ok_at or 0) > (b.last_error_at or float("inf")) for b in beats.beats.values()))
         with pytest.raises(AssertionError, match="did not report a failed pass"):
             await loop_reports_failure(client, "files_retention", lambda: None, within_s=0.2)
-        await loop_reports_failure(client, "files_retention", lambda: fail.__setitem__(0, True), within_s=2.0)
+        await loop_reports_failure(client, "files_retention", lambda: fail.__setitem__(0, True))
     finally:
         stop.set()
         await asyncio.wait_for(task, timeout=5)
