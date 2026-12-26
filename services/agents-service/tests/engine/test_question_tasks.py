@@ -2,7 +2,8 @@
 the question is listed as an approval; two questions of one run share one id, so the second hides the first; a
 question that was already waiting, or already answered, keeps the run's id; its deadline is the workspace's review
 deadline instead of the step's own time limit; the store returns another team's time limits; another team reads the
-question; a decision sent with the question's own id is refused."""
+question; a decision sent with the question's own id is refused; a review step whose deadline is past any calendar date
+fails the list; a question assigned under its run's id loses its assignee."""
 
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ from ops_agents.api import engine_reviews
 from ops_agents.api.app import create_app
 from ops_agents.api.deps import Runtime
 from ops_agents.store.engine import EngineTransactions
+from ops_agents.store.review_assignments import ReviewAssignments
 from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
 from ops_engine.definition import WorkflowDefinition, parse
 from ops_engine.store import DefinitionStore, RunStore, Transactions
@@ -65,15 +67,17 @@ def _asks(*steps: tuple[str, str, float | None]) -> WorkflowDefinition:
     return parse({"schemaVersion": 2, "id": f"ask_{uuid4().hex[:8]}", "nodes": nodes, "connections": wires})
 
 
-def _review() -> WorkflowDefinition:
-    """A workflow with one review step, for a task that is an approval."""
+def _review(hours: float | None = None) -> WorkflowDefinition:
+    """A workflow with one review step, for a task that is an approval, due in `hours` or, when None, at the
+    workspace's review deadline."""
+    limit: dict[str, Any] = {} if hours is None else {"slaHours": hours}
     return parse(
         {
             "schemaVersion": 2,
             "id": f"check_{uuid4().hex[:8]}",
             "nodes": [
                 _node("start", "ops.trigger.request", "Start"),
-                _node("review", "ops.flow.humanReview", "Review", title="Check the refund"),
+                _node("review", "ops.flow.humanReview", "Review", title="Check the refund", **limit),
                 _node("ok", "ops.flow.end", "Approved", outcome="approved"),
                 _node("no", "ops.flow.end", "Rejected", outcome="rejected"),
             ],
@@ -294,6 +298,51 @@ async def test_a_question_whose_time_limit_ends_past_any_calendar_date_is_listed
     assert (shown["dueAt"], shown["slaMinutes"]) == (None, None), shown
     assert isinstance(rows[timed]["dueAt"], str), rows[timed]
     assert rows[timed]["slaMinutes"] in (118, 119, 120), rows[timed]
+
+
+async def test_a_review_whose_deadline_is_past_any_calendar_date_is_listed_without_a_deadline(stack: Stack) -> None:
+    """Failure mode: a review step's hours end after the last date a calendar holds, so the list of tasks fails for
+    the whole team while the review waits, and again once it is decided."""
+    c, _, _, _ = stack
+    team = _team()
+    who = _reviewer(team)
+    waiting = await _waiting(stack, team, _review(1e12), "review")
+    closed = await _waiting(stack, team, _review(1e12), "review")
+
+    before = await _tasks(c, who, waiting, "open")
+    sent = await c.post(f"/reviews/{closed}:review:1/decision", json={"decision": "approved"}, headers=who)
+    [still_open] = await _tasks(c, who, waiting, "open")
+    [decided] = await _tasks(c, who, closed, "resolved")
+
+    assert [r["id"] for r in before] == [f"{waiting}:review:1"], before
+    assert sent.status_code == 200, sent.text
+    assert (still_open["id"], still_open["status"]) == (f"{waiting}:review:1", "pending"), still_open
+    assert (decided["id"], decided["status"]) == (f"{closed}:review:1", "approved"), decided
+    for shown in (still_open, decided):
+        assert (shown["dueAt"], shown["slaMinutes"]) == (None, None), shown
+
+
+async def test_an_open_question_assigned_under_its_runs_id_keeps_its_assignee_until_reassigned(stack: Stack) -> None:
+    """Failure mode: an assignment is looked up by the question's full id alone, so a question assigned while its id
+    was the run's shows nobody; or the older assignment hides the one made since."""
+    c, _, _, engine = stack
+    team = _team()
+    who = _reviewer(team)
+    earlier, later = f"earlier.{team}@harborpine.example", f"later.{team}@harborpine.example"
+    run_id = await _waiting(stack, team, _asks(("ask", ACCOUNT, None)), "ask")
+    full = f"{run_id}:ask:1"
+    with tenant_scope(LOCAL_TENANT), acting_as(team):
+        await ReviewAssignments(engine).assign(run_id, earlier, by=earlier)
+
+    [row] = await _tasks(c, who, run_id, "open")
+    opened = await _task(c, who, full)
+    assert (row["id"], row["assignee"], opened["assignee"]) == (full, earlier, earlier), (row, opened)
+
+    sent = data(await c.post("/reviews/assign", json={"ids": [full], "assignee": later}, headers=who))
+    [row] = await _tasks(c, who, run_id, "open")
+    opened = await _task(c, who, full)
+    assert sent == {"updated": [full], "skipped": []}, sent
+    assert (row["assignee"], opened["assignee"]) == (later, later), (row, opened)
 
 
 class _TimeLimits(Protocol):
