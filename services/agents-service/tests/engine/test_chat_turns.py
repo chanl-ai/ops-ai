@@ -254,21 +254,29 @@ async def queue_turn(engine: AsyncEngine, tenant: str, team: str, *, created_at:
     return thread
 
 
+async def drained(queue: WorkQueue) -> list[Work]:
+    """Claims until the queue is empty. A claim outlives the test: on a slow database a short one lapses during the
+    drain, which then takes the same row again. The queue's own ttl is back after; a claim taken here keeps the long
+    one."""
+    got: list[Work] = []
+    kept, queue.ttl = queue.ttl, 600.0
+    try:
+        while (work := await queue.claim()) is not None:
+            got.append(work)
+    finally:
+        queue.ttl = kept
+    return got
+
+
 async def claim_ours(w: Worker, threads: set[str]) -> list[Work]:
     """Claims until the queue is empty, keeping this test's turns; other tests' rows are dropped."""
-    got: list[Work] = []
-    while (work := await w.queue.claim()) is not None:
-        if work.run_id in threads:
-            got.append(work)
-    return got
+    return [work for work in await drained(w.queue) if work.run_id in threads]
 
 
 async def test_a_team_at_its_cap_is_refused_a_reply_while_another_team_starts_one(engine: AsyncEngine) -> None:
     tenant = f"t-{uuid4().hex[:8]}"
     a1 = await queue_turn(engine, tenant, "team_a")
     w = turn_worker(engine, Runs(), cap=1)
-    # The claim must outlive the test: a 5 s claim lapses on the shared SQL Server and stops counting against the cap.
-    w.queue.ttl = 600.0
     (running,) = await claim_ours(w, {a1})
     a2, b1 = await queue_turn(engine, tenant, "team_a"), await queue_turn(engine, tenant, "team_b")
     # Only team_b's turn is claimed while team_a's one slot is busy.
@@ -342,8 +350,7 @@ async def test_a_worker_polling_as_a_reply_is_queued_never_takes_it_from_the_pro
 
     async def raced(self: WorkQueue, *args: Any, **kwargs: Any) -> tuple[dict[str, Any], bool]:
         out = await queued(self, *args, **kwargs)
-        while (work := await rival.queue.claim()) is not None:
-            taken.append(work.run_id)
+        taken.extend(work.run_id for work in await drained(rival.queue))
         return out
 
     monkeypatch.setattr(WorkQueue, "enqueue", raced)
@@ -413,10 +420,6 @@ async def test_a_workflow_a_reply_starts_does_not_wait_on_the_replys_own_place(e
     tenant = f"t-{uuid4().hex[:8]}"
     reply = await queue_turn(engine, tenant, "team_a")
     w = turn_worker(engine, Runs(), cap=1)
-    # The claim outlasts the test instead of the worker's 5 s: claim_ours drains the shared queue one claim per round
-    # trip (about 1 s each on the shared SQL Server), so a 5 s claim on the reply lapsed mid-drain and the drain took
-    # the same row again.
-    w.queue.ttl = 600.0
     (holding,) = await claim_ours(w, {reply})
     run = await queue_start(engine, tenant, "team_a")
     assert [x.run_id for x in await claim_ours(w, {run})] == [run], "the workflow's start row is not claimed"
