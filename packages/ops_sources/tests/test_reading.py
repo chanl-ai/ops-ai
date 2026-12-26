@@ -225,7 +225,7 @@ async def test_a_file_that_fails_every_fetch_is_tried_three_runs_then_left_until
     folder.call = call  # type: ignore[method-assign]
     tools = SourceTools(list="list_files", get="get_file")
     watch, place = Watch({}), Place()
-    said: list[tuple[list[str], list[str], bool]] = []
+    said: list[tuple[list[str], list[str], list[str], bool]] = []
     for _ in range(4):
         counts = {"listed": 0, "unchanged": 0, "skipped": 0, "failed": 0}
         listing = await read_changes(
@@ -235,15 +235,16 @@ async def test_a_file_that_fails_every_fetch_is_tried_three_runs_then_left_until
         )  # fmt: skip
         fetcher = Fetcher(folder, watch, tools, listing, tenant="local", team="team_ap", act="files-check:watch_1")
         done = await fetcher.fetch_changed(place, counts, [], [], on_listed=_none, on_fetched=_none)
-        said.append((done.failed_first, done.retrying, "inv-001.pdf" in listing.seen))
+        said.append((done.failed_first, done.retrying, done.unsettled, "inv-001.pdf" in listing.seen))
         listing.settle(place, "partial" if done.retrying else "success")
-    # One failure said per version; tried on three runs, then left (still listed, so never removed) and the run settles.
+    # One failure said per version; tried on three runs, each naming it unsettled, then left (still listed, so never
+    # removed) and the run settles.
     assert got == ["inv-001.pdf"] * 3
     assert said == [
-        (["inv-001.pdf"], ["inv-001.pdf"], True),
-        ([], ["inv-001.pdf"], True),
-        ([], [], True),
-        ([], [], True),
+        (["inv-001.pdf"], ["inv-001.pdf"], ["inv-001.pdf"], True),
+        ([], ["inv-001.pdf"], ["inv-001.pdf"], True),
+        ([], [], ["inv-001.pdf"], True),
+        ([], [], [], True),
     ]
     assert place.last_full_at == "2026-11-22T00:00:00+00:00"
     # A new version at the source is fetched again.
