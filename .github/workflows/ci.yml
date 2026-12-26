@@ -571,7 +571,7 @@ jobs:
           (cd "services/$SERVICE" && OPS_DATABASE_URL=$OPS_TEST_DATABASE_URL uv run pytest -vv -rs -p no:cacheprovider "${picked[@]}") > "$log" 2>&1 || failed=1
           grep -E " (FAILED|ERROR)|^(FAILED|ERROR|SKIPPED)|^E  " "$log" | head -60 || true
           # A run its hang watch ended (ops_store.hang_watch): the test each worker was in and what the database waited for.
-          grep -E "^(hang|database|machine): |^pid [0-9]+ \|" "$log" | head -60 || true
+          grep -E "^(hang|database|machine): |^pid [0-9]+ \|" "$log" | head -320 || true
           pg=$(grep " PASSED" "$log" | grep -c "postgresql" || true)
           ms=$(grep " PASSED" "$log" | grep -c "mssql" || true)
           result=$(tail -1 "$log")

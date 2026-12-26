@@ -603,8 +603,8 @@ def test_the_repo_job_is_one_matrix_entry_per_suite_and_check(tmp_path: Path) ->
     assert len(parts) >= 8 and plan(tmp_path, "docs/guide/plugins.md")["repo_jobs"] == "[]"
 
 
-def test_a_change_to_the_sdk_or_a_document_it_is_generated_from_runs_the_sdk_entry_alone(tmp_path: Path) -> None:
-    for changed in ("sdk/python/src/ops_ai/_config.py", "services/kb-service/openapi.json"):
+def test_a_change_to_the_sdk_or_a_file_its_tests_read_runs_the_sdk_entry_alone(tmp_path: Path) -> None:
+    for changed in ("sdk/python/src/ops_ai/_config.py", "services/kb-service/openapi.json", "docs/sdk/upgrading.md"):
         for event in ("pull_request", "merge_group"):
             p = plan(tmp_path, changed, event=event)
             ran = (p["full"], json.loads(p["repo_jobs"]), _runs("repo", p))
@@ -689,8 +689,8 @@ def test_the_sql_server_job_has_one_matrix_entry_per_service_with_a_store_and_al
 def test_a_hung_sql_server_run_prints_the_hang_report_after_any_number_of_failures(tmp_path: Path) -> None:
     report = [
         "hang: main was in tests/store/test_x.py::test_y[mssql] for 300 s",
-        "database: 2 connection(s) to ops_test and its copies",
-        "pid 123 | ops_test | client backend | active | waits on Lock:relation | for 12 s | blocked by 122 | lock t",
+        "database: 100 connection(s) to ops_test and its copies",
+        *(f"pid {n} | ops_test | client backend | active | waits on Lock:relation | for 12 s" for n in range(100, 200)),
         "machine: memory free 512 MB",
         "hang: what the tests and the database waited for: /tmp/ops-test-hang/run-1/hang.txt",
     ]

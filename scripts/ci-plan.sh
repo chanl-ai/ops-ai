@@ -11,12 +11,12 @@
 # before staging deploys it. scripts/ci_clock.py says which (CI_NOT_DUE=true plans nothing): the full one goes by the
 # clock, not by every merge. Besides that, only a pull request or queue group that changes nothing against its base
 # (CI_TRIVIAL) plans nothing.
-# heavy=false on a pull request (unless CI_FULL=true): the slow jobs (repo, release-proof) then wait for the merge queue, which runs them before anything reaches develop, and full runs of develop.
+# heavy=false on a pull request (unless CI_FULL=true): the slow jobs (a full plan's repo, release-proof) then wait for the merge queue, which runs them before anything reaches develop, and full runs of develop.
 # mssql=false and, unless the change frees or edits use cases, usecases=false on a pull request and a queue group (unless CI_FULL=true): the use-case shards and the SQL Server copies (store-mssql) run on a full run of develop, in the nightly (use cases) and by hand.
 # The repo job's checks part is `make checks`, so a full plan with heavy=false runs it as ci.yml's `checks` job instead: that job's `if` reads full and heavy, and exactly one of the two runs the list on any plan, except a push to rc/* or hotfix/* (release=true), where the `checks` job's release term and the repo job's checks part both run it.
 # repo_jobs is the repo job's matrix: one entry per suite of the full plan outside the services, plus the check list,
 # the script tests and the SDK/changelog checks, so they run side by side. A narrow plan holds one of them, sdk, and only
-# for a change of sdk/ or of a service's openapi.json.
+# for a change of sdk/ or of a file outside it that its generator or tests read.
 # A full plan runs what `make verify` runs, spread over jobs: every service of its suite list (make/python.mk,
 # VERIFY_POOL) in the service matrix, and the rest of python-verify, sdk-verify and changelog-verify in one job.
 set -euo pipefail
@@ -106,9 +106,10 @@ if [ "$full" = true ]; then
   for p in ${rest[@]+"${rest[@]}"} "checks 1/2" "checks 2/2" "scripts 1/2" "scripts 2/2" sdk; do
     repo_json+=("{\"part\":\"$p\"}")
   done
-elif [ "$(flag '^(sdk/|services/[^/]+/openapi\.json$)')" = true ]; then
+elif [ "$(flag '^(sdk/|services/[^/]+/openapi\.json$|docs/sdk/upgrading\.md$|services/platform-service/seed/(dev-roles|people)\.json$)')" = true ]; then
   # The SDKs' own tests, on a pull request and in the queue: they run in no other job, and an SDK change that broke them
-  # was first seen on a full run of develop. The documents are what the SDKs are generated from.
+  # was first seen on a full run of develop. The documents are what the SDKs are generated from; the page and the two
+  # seed files are read by the Python tests.
   repo_json+=('{"part":"sdk"}')
 fi
 if [ "${#repo_json[@]}" -eq 0 ]; then echo "repo_jobs=[]"; else echo "repo_jobs=[$(IFS=,; echo "${repo_json[*]}")]"; fi

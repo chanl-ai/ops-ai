@@ -169,8 +169,8 @@ and the generator; no model is copied by hand into another service, an SDK or th
 Why: copies drift, and the drift shows in production as a field one side never sends.
 
 Today (`apps/console/src/lib/api/platform-http.ts:70`): the console's area clients hand-write the shapes they expect.
-The SDK drift check runs only on a full CI plan and nightly, so a route change in a narrow pull request can leave the
-SDK stale for a day.
+The SDK drift check is in `make checks`, which every pull request runs, and a changed `openapi.json` also runs both SDKs'
+tests there (`scripts/ci-plan.sh`), so a route change cannot merge with a stale SDK.
 
 Pattern (`apps/console/src/hooks/systems-queries.ts:18`): types come from the SDK's operations.
 
@@ -178,8 +178,7 @@ Pattern (`apps/console/src/hooks/systems-queries.ts:18`): types come from the SD
 type Tools = OpsAI['raw']['tools'];
 ```
 
-Check: `uv run python sdk/generate.py --check` (`make sdk-verify`). Needed: run it in `checks` whenever an
-`openapi.json` changes.
+Check: `uv run python sdk/generate.py --check` (`make sdk-verify`; `sdk-drift` in `make checks`).
 
 ### MD3 Validation is never skipped on outside input
 
