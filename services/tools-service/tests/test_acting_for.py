@@ -12,8 +12,8 @@ import httpx
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import ActingForPerson, Auth, Identity, dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import ActingForPerson, Auth, Identity, dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import Ed25519Signer, HmacSigner, mint
 from ops_service_kit.settings import Settings
 from ops_tools.code_runs import CodeExecutor, run_acting_for, run_claims
@@ -36,7 +36,7 @@ def platform_auth() -> Auth:
 
 
 def service(tenant: str, team: str = TEAM, name: str = "agents") -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(), service=name, audience="tools", tenant_id=tenant, team_id=team, ttl_s=TEST_TOKEN_TTL_S
     )
     return {"Authorization": f"Bearer {token}"}

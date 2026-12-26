@@ -19,8 +19,8 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import input_hash
 from ops_policy.approval import Binding
 from ops_policy.approval import mint_approval as mint
@@ -78,7 +78,7 @@ async def hand_back(
         "runContext": {"thread": thread, "step": step, "act": f"workflow:{workflow}"},
         "approvalToken": mint(binding, REVIEW_KEY, ttl_s=300) if token else None,
     }
-    team_token = mint_service_token(
+    team_token = service_token(
         dev_service_signer(),
         service="agents",
         audience="tools",

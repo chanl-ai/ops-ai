@@ -15,7 +15,8 @@ from ops_agents.store.base import metadata
 from ops_agents.store.reviews import ReviewStore
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.store import metadata as engine_metadata
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import service_token
 from ops_service_kit.settings import Settings
 
 from ..conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model
@@ -41,7 +42,7 @@ async def test_the_route_lists_only_this_inputs_approvers_and_only_to_a_service(
         graph_models=FakeGraphModels(),
         knowledge=fixture_knowledge(),
     )
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="tools",
         audience="agents",
@@ -56,7 +57,7 @@ async def test_the_route_lists_only_this_inputs_approvers_and_only_to_a_service(
         AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c,
     ):
         listed = await c.get("/v1/review-approvals", params=params, headers=tools)
-        bare = mint_service_token(dev_service_signer(), service="tools", audience="agents", tenant_id="local")
+        bare = service_token(dev_service_signer(), service="tools", audience="agents", tenant_id="local")
         unscoped = await c.get("/v1/review-approvals", params=params, headers={"Authorization": f"Bearer {bare}"})
     assert listed.status_code == 200, listed.text
     assert listed.json()["data"] == {"approvers": ["m.okafor@bank.test"], "askedBy": None}, listed.text

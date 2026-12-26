@@ -10,8 +10,8 @@ from typing import Any
 import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 
 from .conftest import kb_client
 from .pdfs import HARDSHIP, RATES
@@ -20,7 +20,7 @@ from .test_sync import file_source, upload
 
 
 def agents(tenant: str, scopes: tuple[str, ...] = ("knowledge:view",)) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="agents",
         audience="kb",

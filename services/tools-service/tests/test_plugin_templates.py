@@ -20,8 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.pool import QueuePool
 
 from ops_contracts.templates import CopyRef, Installed, TemplateRequires
-from ops_identity import Auth, Identity, dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import Auth, Identity, dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_plugin_sdk import Plugin
 from ops_plugin_sdk.loader import discover
 from ops_plugin_sdk.validate import validate
@@ -181,7 +181,7 @@ async def client(
 
 
 def service(tenant: str, team: str | None, name: str = "agents", scopes: list[str] | None = None) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service=name,
         audience="tools",

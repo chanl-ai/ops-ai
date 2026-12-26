@@ -14,7 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_access import POLICIES
 from ops_access.policies import BY_KEY, KINDS
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import service_token
 from ops_platform.store.policies import Expect, PolicyChanged, PolicyStore
 from ops_platform.store.roles import RoleStore
 from ops_platform.store.tables import audit_entries, members, tenants
@@ -227,7 +228,7 @@ async def test_a_team_admin_sets_memory_retention_and_a_service_reads_it_for_its
     assert put.status_code == 200 and put.json()["data"]["value"] == 30, put.text
 
     def service(scopes: list[str], tenant: str) -> dict[str, str]:
-        token = mint_service_token(
+        token = service_token(
             dev_service_signer(), service="agents", audience="platform", tenant_id=tenant, scopes=scopes
         )
         return {"Authorization": f"Bearer {token}"}
@@ -268,7 +269,7 @@ async def test_a_team_admin_sets_their_own_teams_publish_reviews_and_no_other_te
     # Read live on each decision, never from a token: a token leaves it out, a service reads it.
     token = a["Authorization"].removeprefix("Bearer ")
     assert "publishReview" not in json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))["policies"]
-    tools = mint_service_token(
+    tools = service_token(
         dev_service_signer(), service="tools", audience="platform", tenant_id=signin.tenant, scopes=["settings:view"]
     )
     live = await signin.public.get("/v1/policies/publishReview", headers={"Authorization": f"Bearer {tools}"})

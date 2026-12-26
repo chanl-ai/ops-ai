@@ -16,8 +16,8 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_tools.modules.seed import load
 from ops_tools.store.calls import gateway_calls
 from ops_tools.store.modules import ModuleStore
@@ -29,7 +29,7 @@ CARDS = "team_cards"
 
 
 def run_of(tenant: str, team: str) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="agents",
         audience="tools",

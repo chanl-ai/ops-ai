@@ -14,7 +14,7 @@ from typing import Any, cast
 
 import httpx
 
-from ops_identity import mint_service_token
+from ops_identity.testing import service_token
 
 from .conftest import CALLER, DEMO_PASSWORD, Platform
 from .test_permissions import grant
@@ -117,7 +117,7 @@ async def test_the_identity_member_role_and_key_replies_keep_every_key_and_value
     seen["keySummaries"] = data(await c.get("/v1/api-key-summaries", headers=h), run)
     revoked = await c.post(f"/v1/api-keys/{key.json()['data']['key']['id']}/revoke", headers=h)
     seen["keyRevoke"] = data(revoked, run)
-    service = mint_service_token(CALLER, service="agents", audience="platform", tenant_id=owner.tenant_id, ttl_s=60)
+    service = service_token(CALLER, service="agents", audience="platform", tenant_id=owner.tenant_id)
     version = await platform.internal.get("/v1/permission-version", headers={"Authorization": f"Bearer {service}"})
     seen["permissionVersion"] = data(version, run)
     seen["signOut"] = data(await c.post("/v1/auth/sign-out", headers=h), run, 204)

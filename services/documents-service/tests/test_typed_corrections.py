@@ -8,8 +8,8 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_documents.store.extractions import service_outbox
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 
 from .conftest import OPS, Make, tenant_outbox
 from .test_extractions import NOTICE, Floor
@@ -20,7 +20,7 @@ TYPED = [{"field": "invoice", "value": "NWF-88213"}, {"field": "amount", "value"
 
 
 def agents(tenant: str, *scopes: str) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="agents",
         audience="documents",

@@ -20,7 +20,8 @@ from sqlalchemy.pool import QueuePool
 
 from ops_access import ANY_TEAM, BUILTIN_ROLES
 from ops_access.catalogue import ADMIN
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import service_token
 from ops_platform.store.audit import KIND, ROUTE_ACTIONS
 from ops_platform.store.lifecycle import LifecycleStore
 from ops_platform.store.tables import api_keys, audit_entries, members, role_assignments, teams, tenants
@@ -208,7 +209,7 @@ async def test_a_closed_workspace_answers_only_its_owner_until_restored(signin: 
     in_ops = {**signin.admin, "X-Team-Id": signin.ops_team}
     key = await signin.public.post("/v1/api-keys", json={"name": "k", "scopes": ["read"]}, headers=in_ops)
     assert key.status_code == 201, key.text
-    service = mint_service_token(
+    service = service_token(
         dev_service_signer(), service="agents", audience="platform", tenant_id=signin.tenant, scopes=["settings:view"]
     )
     r = await signin.public.post("/v1/workspace/close", json={"name": signin.tenant}, headers=signin.admin)

@@ -31,8 +31,8 @@ from ops_engine import default_registry
 from ops_engine.ports import EnginePorts
 from ops_engine.store import RunStore
 from ops_engine.worker import Worker, WorkerHost
-from ops_identity import ActingForTokens, ServiceClient, dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import ActingForTokens, ServiceClient, dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_service_kit.settings import Settings
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
 from tests.conftest import SEED, FakeGraphModels, emptied, fixture_knowledge, scripted_model, with_sign_in
@@ -61,7 +61,7 @@ class Stack:
 
     async def send(self, name: str, key: str, payload: dict[str, Any]) -> Any:
         """One tool_access event as tools-service's relay posts it."""
-        token = mint_service_token(
+        token = service_token(
             dev_service_signer(),
             service="tools",
             audience="agents",

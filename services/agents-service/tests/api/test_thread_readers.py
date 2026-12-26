@@ -16,8 +16,8 @@ from httpx import AsyncClient
 from ops_access import DEFAULT, Grant, Grids
 from ops_agents.store.graphs import graph_threads
 from ops_agents.store.tenancy import tenant_tx
-from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, mint_service_token, service_verifiers
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, service_verifiers
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import mint
 from ops_service_kit.settings import Settings
 from ops_store import isolation
@@ -99,7 +99,7 @@ def chat_reader(policies: dict[str, Any] | None) -> dict[str, str]:
 
 
 def service(team: str) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="worker",
         audience="agents",
