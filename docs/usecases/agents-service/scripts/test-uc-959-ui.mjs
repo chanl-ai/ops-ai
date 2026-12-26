@@ -42,8 +42,14 @@ await withUiStack(
   async (consoleUrl, stack) => {
     const M = await as(MAYA);
     const A = await as(PRIYA);
+    // A token lasts 15 minutes, which this script can outlast: Maya signs in again when hers has run out.
     const call = async (path, init = {}, h = M) => {
-      const r = await fetch(`${agents}${path}`, { ...init, headers: { ...h, ...(init.headers ?? {}) } });
+      const ask = () => fetch(`${agents}${path}`, { ...init, headers: { ...h, ...(init.headers ?? {}) } });
+      let r = await ask();
+      if (r.status === 401 && h === M) {
+        Object.assign(M, await as(MAYA));
+        r = await ask();
+      }
       return { status: r.status, body: await r.json().catch(() => ({})) };
     };
     const thread = async (agentId) => {
