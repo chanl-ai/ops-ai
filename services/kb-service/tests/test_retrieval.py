@@ -115,6 +115,12 @@ async def test_a_long_question_scores_a_passage_holding_all_its_words_at_most_1(
     assert max(scores) <= 1, f"keyword scores {scores}"
 
 
+async def keyword_hits(client: httpx.AsyncClient, kb: str, question: str) -> list[tuple[str, float]]:
+    body = {"kbIds": [kb], "question": question}
+    passages = data(await client.post("/v1/knowledge-bases/search", json=body))["passages"]
+    return [(p["title"], p["lanes"]["keyword"]) for p in passages]
+
+
 async def test_a_page_is_found_by_the_everyday_words_it_says(client: httpx.AsyncClient) -> None:
     """The stem of each of these words stems again to another one, so a stem read as a word matches no page."""
     kb = await base(client, "Staff handbook", {"searchMode": "keyword", "rerank": False})
@@ -123,13 +129,19 @@ async def test_a_page_is_found_by_the_everyday_words_it_says(client: httpx.Async
     others = ["purchases", "increases", "released", "leased", "university"]
     for n, word in enumerate(others):
         await pushed(client, [kb], f"Note {n}", f"The desk keeps a list about {word}.")
-    found: dict[str, list[tuple[str, float]]] = {}
-    for question in ["early expenses", *others]:
-        body = {"kbIds": [kb], "question": question}
-        passages = data(await client.post("/v1/knowledge-bases/search", json=body))["passages"]
-        found[question] = [(p["title"], p["lanes"]["keyword"]) for p in passages]
+    found = {question: await keyword_hits(client, kb, question) for question in ["early expenses", *others]}
     said = {"early expenses": "Travel claims"} | {word: f"Note {n}" for n, word in enumerate(others)}
     assert found == {question: [(title, 1.0)] for question, title in said.items()}, found
+
+
+async def test_a_page_is_found_by_the_hyphenated_word_it_says(client: httpx.AsyncClient) -> None:
+    """A hyphenated word is kept whole and in parts; read as a word again, it asks for a part no page keeps."""
+    kb = await base(client, "Service desk", {"searchMode": "keyword", "rerank": False})
+    words = ["add-on", "follow-up", "access-rules"]
+    for n, word in enumerate(words):
+        await pushed(client, [kb], f"Note {n}", f"The desk keeps a list about each {word}.")
+    found = {word: await keyword_hits(client, kb, word) for word in words}
+    assert found == {word: [(f"Note {n}", 1.0)] for n, word in enumerate(words)}, found
 
 
 async def test_a_base_given_an_indexed_source_is_indexed_and_answers_at_once(client: httpx.AsyncClient) -> None:
