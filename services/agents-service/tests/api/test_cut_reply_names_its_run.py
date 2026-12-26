@@ -1,7 +1,8 @@
 """A reply that waits for the workflow run its call started, through the chat's routes, by failure mode: the service is
 killed during the wait, and the stored call and its plan step never name the run, so the chat shows no card and no link
-to it; the live stream names the run only once the call ends, or the naming draws the call a second time; the agent
-masks personal data, and an email in the waiting call's input is shown as written, live and in the stored chat."""
+to it; the live stream names the run only once the call ends, or the naming draws the call a second time; the naming
+moves the call behind the calls after it; the agent masks personal data, and an email in the waiting call's input is
+shown as written, live and in the stored chat."""
 
 from __future__ import annotations
 
@@ -15,7 +16,9 @@ import pytest
 from httpx import AsyncClient
 
 from ops_agent_kernel.testing import ToolCall
+from ops_agents.activities.catalog import load_catalog
 from ops_agents.api import child_runs
+from ops_agents.api.chat_threads import AssistantBuilder, MessageDraft
 from ops_agents.api.deps import Runtime
 from tests.api.test_chat_workflow_runs import (  # noqa: F401
     AGENT,
@@ -35,6 +38,7 @@ from tests.api.test_chat_workflow_runs import (  # noqa: F401
     stored_calls,
 )
 from tests.api.test_workflow_call_next_message import worked
+from tests.conftest import SEED
 
 # The call waits far longer than a test takes, so only a worker that ends the run ends the wait.
 WAIT_SECONDS = 60.0
@@ -142,6 +146,18 @@ async def test_the_stream_names_the_run_while_its_call_waits_and_shows_the_call_
 
     named = [(e["call"]["status"], run_named(e["call"])) for e in sent[:-1] if run_named(e["call"])]
     assert named == [("running", run)], f"the stream does not name run {run} once before the call's end: {sent[:-1]}"
+
+
+def test_a_waiting_call_told_again_with_its_run_keeps_its_place_in_the_message() -> None:
+    builder = AssistantBuilder(load_catalog(SEED), MessageDraft(id="m1", role="assistant", content="", at="t"))
+    first: dict[str, Any] = {"id": "call_a", "tool": TOOL, "server": "workflows", "input": {}, "status": "running"}
+    builder.apply("tool_call", first)
+    builder.apply("tool_call", {**first, "id": "call_b", "tool": "lookup_customer"})
+    builder.apply("tool_call", {**first, "output": {"runId": "wfrun_1"}})
+    kept = [(x.id, x.output) for x in builder.message.tool_calls or []]
+    assert kept == [("call_a", {"runId": "wfrun_1"}), ("call_b", None)], (
+        f"the call told again with its run does not keep its place, once, before the call after it: {kept}"
+    )
 
 
 async def test_an_email_in_a_waiting_call_is_masked_live_and_in_the_stored_chat(
