@@ -7,6 +7,7 @@ conversation, and a reply stopped after its process died goes on when it is reco
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 from typing import Any, cast
 
 import pytest
@@ -36,6 +37,9 @@ from tests.model_gateway import platform_through_gateway
 DEAD = "run_died"
 HALF_WRITTEN = "The daily wire limit is"
 
+# The app's own sweeper is off: it would recover a reply left dead here before the test's next step.
+_platform = partial(platform_through_gateway, sweep_interval_seconds=3600)
+
 
 def _runtime(client: AsyncClient) -> Runtime:
     return cast(Runtime, cast(Any, client)._transport.app.state.runtime)
@@ -58,7 +62,7 @@ async def _die_mid_reply(rt: Runtime, tid: str) -> None:
 async def test_a_reply_whose_process_died_stops_reading_as_running_once_the_next_message_is_answered(
     database_url: str,
 ) -> None:
-    async with platform_through_gateway(database_url) as client:
+    async with _platform(database_url) as client:
         tid = await _start(client, OWNER)
         await _turn(client, tid, OWNER, {"message": {"content": QUESTION}})
         await _die_mid_reply(_runtime(client), tid)
@@ -74,7 +78,7 @@ async def test_a_reply_whose_process_died_stops_reading_as_running_once_the_next
 async def test_a_dead_reply_still_stored_as_running_reads_as_stopped_once_a_later_reply_held_the_thread(
     database_url: str,
 ) -> None:
-    async with platform_through_gateway(database_url) as client:
+    async with _platform(database_url) as client:
         tid = await _start(client, OWNER)
         await _turn(client, tid, OWNER, {"message": {"content": QUESTION}})
         rt = _runtime(client)
@@ -159,7 +163,7 @@ async def test_a_thread_read_in_the_instant_a_message_is_edited_shows_the_edited
 ) -> None:
     held = HeldModel()
     held.go.set()
-    async with platform_through_gateway(database_url, held.answer) as client:
+    async with _platform(database_url, held.answer) as client:
         tid = await _start(client, OWNER)
         await _turn(client, tid, OWNER, {"message": {"content": QUESTION}})
         asked = (await _messages(client, tid))[0]["id"]
@@ -203,7 +207,7 @@ async def test_a_thread_read_in_the_instant_a_message_is_edited_shows_the_edited
 async def test_a_reply_whose_process_died_stops_reading_as_running_once_a_spent_budget_is_answered(
     database_url: str,
 ) -> None:
-    async with platform_through_gateway(database_url) as client:
+    async with _platform(database_url) as client:
         tid, _ = await paused(client)
         rt = _runtime(client)
         store, leases = rt.graph_store, rt.leases
@@ -224,7 +228,7 @@ async def test_a_reply_whose_process_died_stops_reading_as_running_once_a_spent_
 
 
 async def test_a_stop_asked_for_after_a_reply_died_stops_the_run_that_recovers_it(database_url: str) -> None:
-    async with platform_through_gateway(database_url) as client:
+    async with _platform(database_url) as client:
         tid = await _start(client, OWNER)
         await _turn(client, tid, OWNER, {"message": {"content": QUESTION}})
         rt = _runtime(client)
@@ -245,7 +249,7 @@ async def test_a_reply_stopped_after_its_process_died_ends_stopped(
 ) -> None:
     held = HeldModel()
     held.go.set()
-    async with platform_through_gateway(database_url, held.answer) as client:
+    async with _platform(database_url, held.answer) as client:
         rt = _runtime(client)
         store, leases = rt.graph_store, rt.leases
         assert store is not None and leases is not None
