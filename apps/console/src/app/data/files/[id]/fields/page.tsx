@@ -9,7 +9,7 @@ import { plural } from '@/lib/format';
 export default function FileFieldsPage() {
   return (
     <FilePage>
-      {({ file, latest, openExtract, canExtract, canCorrect }) => (
+      {({ file, latest, readsState, openExtract, canExtract, canCorrect }) => (
         <div className="flex flex-col gap-3" data-testid="file-fields">
           {latest?.documentType && (
             <p className="text-xs text-muted-foreground" data-testid="file-read-line">
@@ -17,7 +17,7 @@ export default function FileFieldsPage() {
               {typeof latest.pages === 'number' && latest.pages ? ` · ${plural(latest.pages, 'page')}` : ''}
             </p>
           )}
-          <FileFields latest={latest} fileName={file.name} onExtract={openExtract} canExtract={canExtract} canEdit={canCorrect} />
+          {readsState ?? <FileFields latest={latest} fileName={file.name} onExtract={openExtract} canExtract={canExtract} canEdit={canCorrect} />}
         </div>
       )}
     </FilePage>

@@ -17,6 +17,7 @@ import { RecordSkeleton } from '@/components/shared/record-skeleton';
 import { RouteTabs } from '@/components/shared/route-tabs';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useCan } from '@/hooks/me-queries';
 import { useFileExtractions, useFileTextRead } from '@/hooks/extraction-queries';
 import { useFile } from '@/hooks/file-queries';
@@ -30,6 +31,8 @@ export interface FilePageContext {
   extractions: Extraction[];
   /** The newest finished read, the one the page shows. */
   latest: Extraction | null;
+  /** Shown in place of the fields while there is no read to show and that is not known to mean "never read". */
+  readsState: React.ReactNode;
   openExtract: () => void;
   canExtract: boolean;
   /** Whether the person may correct a read's values (`documents.edit`). */
@@ -73,6 +76,15 @@ export function FilePage({ children }: { children: (ctx: FilePageContext) => Rea
   const f = file.data;
   const rows = extractions.data?.data ?? [];
   const latest = rows.find((r) => r.status === 'done' || r.status === 'unreadable') ?? null;
+  // Answers are kept between visits, so an empty one counts only once this visit has asked again.
+  const asking = extractions.isPending || (!rows.length && extractions.isFetching && !extractions.isFetchedAfterMount);
+  const readsState = asking ? (
+    <ReadsSkeleton />
+  ) : extractions.isError && !rows.length ? (
+    <QueryError what="this file’s fields" onRetry={() => extractions.refetch()} retrying={extractions.isFetching} error={extractions.error} testId="file-reads-error" />
+  ) : !latest && (rows[0]?.status === 'queued' || rows[0]?.status === 'running') ? (
+    <EmptyState icon={FileSearch} title="Reading this file" description="Its fields show here when the read finishes." testId="file-reads-running" />
+  ) : null;
   const base = `/data/files/${encodeURIComponent(f.id)}`;
   const blocked = f.scan.status === 'clean' ? undefined : f.scan.status === 'pending' ? 'Still being scanned' : 'Not cleared by the scan';
   const fieldCount = latest?.schema?.length ?? 0;
@@ -116,9 +128,21 @@ export function FilePage({ children }: { children: (ctx: FilePageContext) => Rea
         </Alert>
       )}
       <FileSource file={f} />
-      {children({ file: f, extractions: rows, latest, openExtract: () => setExtracting(true), canExtract, canCorrect })}
+      {children({ file: f, extractions: rows, latest, readsState, openExtract: () => setExtracting(true), canExtract, canCorrect })}
       <ExtractDialog open={extracting} onOpenChange={setExtracting} fileId={f.id} fileName={f.name} onDone={(run) => router.push(`${base}/fields?${new URLSearchParams({ run: run.runId, ...(run.status === 'waiting' ? { waiting: '1' } : run.status === 'reading' ? { reading: '1' } : {}) })}`)} onFullText={(pages) => router.push(`${base}/text${pages ? `?pages=${pages}` : ''}`)} />
     </PageLayout>
+  );
+}
+
+/** The loading shape of a file's fields: a line of counts, then one row per field. */
+function ReadsSkeleton() {
+  return (
+    <div className="flex flex-col gap-3" data-testid="file-reads-loading">
+      <Skeleton className="h-4 w-40" />
+      {[0, 1, 2, 3, 4].map((i) => (
+        <Skeleton key={i} className="h-9 w-full rounded-md" />
+      ))}
+    </div>
   );
 }
 

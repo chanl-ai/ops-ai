@@ -19,9 +19,9 @@ function outcome(r: Extraction): string {
 export default function FileActivityPage() {
   return (
     <FilePage>
-      {({ file, extractions }) =>
+      {({ file, extractions, readsState }) =>
         extractions.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nothing has read this file yet.</p>
+          (readsState ?? <p className="text-sm text-muted-foreground">Nothing has read this file yet.</p>)
         ) : (
           <Rows className="rounded-lg border" testId="file-activity">
             {extractions.map((r) => (
