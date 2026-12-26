@@ -71,15 +71,37 @@ def dependants(member: str, root: Path = ROOT) -> set[str]:
     return found
 
 
-def changed_files(base: str) -> list[str]:
-    """Files changed since the merge base with `base`, working tree included, plus untracked files."""
-    mb = subprocess.run(["git", "merge-base", base, "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True)
-    tracked = _git("diff", "--name-only", mb.stdout.strip())
-    return sorted({*tracked, *_git("ls-files", "--others", "--exclude-standard")})
+class UnknownBaseError(Exception):
+    """The base ref is not in the repository, so no side of the history can be called the base's."""
 
 
-def _git(*args: str) -> list[str]:
-    out = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+def changed_files(base: str, root: Path = ROOT) -> list[str]:
+    """Files the branch changed since its merge base with `base`, working tree included, plus untracked files, so what
+    a merge of `base` into the branch brought in is never counted. A moved file counts where it was and where it
+    went, since the tests of both places can break. On a merge commit `base` already holds (the base branch's own
+    merge) with nothing uncommitted, that is what the merge brought in against its first parent; with an edit on top
+    (a branch just cut from the base) only the edit counts. A base the repository does not have, or one with no
+    history in common, is an error, never a guess: the first parent is the base only in a pull request's merge
+    checkout, which passes `HEAD^1`."""
+
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
+
+    if git("rev-parse", "--verify", "--quiet", f"{base}^{{commit}}").returncode:
+        raise UnknownBaseError(base)
+    fork = git("merge-base", base, "HEAD")
+    if fork.returncode:
+        raise UnknownBaseError(base)
+    side = fork.stdout.strip()
+    untracked = _git("ls-files", "--others", "--exclude-standard", root=root)
+    head, *parents = _git("rev-list", "--parents", "-n", "1", "HEAD", root=root)[0].split()
+    if side == head and len(parents) > 1 and not untracked and not _git("diff", "--name-only", "HEAD", root=root):
+        side = parents[0]
+    return sorted({*_git("diff", "--name-only", "--no-renames", side, root=root), *untracked})
+
+
+def _git(*args: str, root: Path = ROOT) -> list[str]:
+    out = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True).stdout
     return [line for line in out.splitlines() if line]
 
 
@@ -249,7 +271,10 @@ def commands(py: dict[str, list[str]], node: list[tuple[str, str]]) -> list[tupl
             out.append((["uv", "run", "pytest", "-q", *files], ROOT))
         else:
             rel = " ".join(f.removeprefix(member + "/") for f in files)
-            out.append((["make", "-s", "test", f"PKG={member}", f"T={rel}"], ROOT))
+            # Several files of a service: make gives it that many workers, up to its cap, when the suite is on
+            # its list of suites proven safe in parallel (PAR_AUTO, make/env.mk), and one worker otherwise.
+            workers = [f"PAR_AUTO={len(files)}"] if member.startswith("services/") and len(files) > 1 else []
+            out.append((["make", "-s", "test", f"PKG={member}", f"T={rel}", *workers], ROOT))
     grouped: dict[str, list[str]] = {}
     for cwd, f in node:
         if is_script(f):
@@ -267,7 +292,16 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--list", action="store_true", help="print the picks and stop")
     ap.add_argument("--files", nargs="*", help="use these changed files instead of git (for checks)")
     args = ap.parse_args(argv)
-    changed = args.files if args.files is not None else changed_files(args.base)
+    try:
+        changed = args.files if args.files is not None else changed_files(args.base)
+    except UnknownBaseError:
+        print(
+            f"impacted_tests: base {args.base!r} is not in this repository or shares no history with HEAD, so nothing "
+            "is picked. Fetch it or name another (make test-impacted BASE=<ref>; BASE=HEAD^1 in a pull request's "
+            "merge checkout).",
+            file=sys.stderr,
+        )
+        return 2
     py, node, notes = pick(changed)
     print(f"test-impacted: {len(changed)} changed file(s) since {args.base}")
     # Tests picked for one identical reason print as one line, so a whole-package pick stays readable.

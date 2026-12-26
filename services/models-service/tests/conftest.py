@@ -22,9 +22,10 @@ from fastapi import Header, Request
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ops_access import ANY_TEAM, INSTALL_CELL, OWNER, builtin_roles_for, encode_grid
-from ops_identity import Principal, dev_service_signer, mint_service_token
+from ops_identity import Principal, dev_service_signer
 from ops_identity.fastapi import current_principal, current_tenant_caller
 from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity.testing import service_token as lasting_service_token
 from ops_models.app import create_models_app
 from ops_models.seed import seed
 from ops_models.store import Aliases, Providers
@@ -45,7 +46,7 @@ READS = ["settings:view"]
 PRICE = {"inputPerMillion": "1.25", "outputPerMillion": "10"}
 SERVICE = {
     "Authorization": "Bearer "
-    + mint_service_token(
+    + lasting_service_token(
         dev_service_signer(),
         service="agents",
         audience="models",
@@ -119,7 +120,7 @@ async def as_account(engine: AsyncEngine, tenant: str) -> AsyncGenerator[AsyncCo
 
 
 def service_as(tenant: str) -> dict[str, str]:
-    token = mint_service_token(
+    token = lasting_service_token(
         dev_service_signer(),
         service="agents",
         audience="models",

@@ -12,8 +12,8 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
-from ops_identity.resolve import mint_service_token
 from ops_identity.service_keys import dev_service_signer
+from ops_identity.testing import service_token
 from ops_service_kit.settings import Settings
 from ops_tools.modules.seed import load
 from ops_tools.store.egress import EgressStore
@@ -153,7 +153,7 @@ async def test_a_knowledge_sources_new_site_waits_for_an_admin_as_any_new_host_d
     app = build_app(engine, seed, tenant, auth=auth, reviews=REVIEWS, plugins=plugin_host(engine, store))
     james = person(tenant, "James Richardson", {"team_platform": "builder"})
     sam = person(tenant, "Sam Adeyemi", {"team_security": "admin"})
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="kb",
         audience="tools",

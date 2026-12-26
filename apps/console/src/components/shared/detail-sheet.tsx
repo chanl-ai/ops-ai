@@ -100,7 +100,12 @@ export function DetailSheet({
       const target = e.target as HTMLElement | null;
       if (
         target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+        // `nokey` is React Flow's own mark for an element whose keys are not commands. A list or menu uses the arrows and
+        // letters itself, closed or open, and draws its open part outside the sheet, where no mark of the sheet reaches.
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable ||
+          target.closest?.('.nokey, [role="combobox"], [role="listbox"], [role="menu"], [aria-haspopup="menu"]'))
       ) {
         return;
       }

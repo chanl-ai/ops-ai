@@ -46,7 +46,7 @@ import impacted_tests
 ROOT = Path(__file__).resolve().parents[1]
 # Jobs that are not checks of the change: the plan itself, the joins (ready reads GitHub), the bot's commit of the
 # generated files, and the deploy and web scan that follow a green push.
-NOT_CHECKS = ("plan", "ci-ok", "ready", "generated-commit", "staging", "staging-scan")
+NOT_CHECKS = ("plan", "full-run", "ci-ok", "ready", "generated-commit", "staging", "develop-report", "staging-scan")
 # Ports of the shared infrastructure, which every job reaches; the rest are service ports a test may bind.
 SHARED_PORTS = re.compile(r"^OPS_(PG|OPA|GREENMAIL_.*|MAILPIT_.*)_?PORT$|^OPS_PORT_OFFSET$")
 # Long suites first, so the run does not end waiting on one of them alone (as VERIFY_POOL does in make/python.mk).
@@ -147,7 +147,8 @@ def build_jobs(
                 Job(name, name, skipped="its condition reads GitHub's event or branch, which a local run has not")
             )
             continue
-        entries = matrix_entries(body, plan)
+        # The use case shards start a stack per use case, which is for cloud runners: the job runs its local twin.
+        entries = None if name == "usecases" else matrix_entries(body, plan)
         steps = step_ids(body)
         if entries is not None:
             for entry in entries:
@@ -466,6 +467,7 @@ def self_test() -> int:
         "code": "true",
         "checklist": "true",
         "usecases": "true",
+        "usecase_shards": "[1]",
         "scripts": "false",
         "release": "false",
         "console": "false",
@@ -501,6 +503,9 @@ def self_test() -> int:
         "package" in labels,
         "console" not in labels,  # the plan did not enable it
         all(j.skipped for j in jobs if j.name in ("release-proof", "maintainer-review")),
+        # The use case shards are cloud runners' work: here the job is its pick alone, never a run on this machine.
+        labels.count("usecases") == 1
+        and not any("ci_usecases.py run" in c for j in jobs if j.name == "usecases" for c in j.commands),
     ]
     print("plan to jobs:", labels)
     store = mssql_job(["services/kb-service/src/ops_kb/store/rows.py", "docs/x.md"])

@@ -72,7 +72,7 @@ def test_the_checks_job_runs_the_list_on_a_one_file_service_change(tmp_path: Pat
     # The job's own condition holds for a plan that is not full, and it runs the list, not a copy of it.
     assert "needs.plan.outputs.full != 'true'" in job["if"]
     assert "needs.plan.outputs.release == 'true'" in job["if"]
-    assert "make -s checks" in [step.get("run") for step in job["steps"]]
+    assert "make -s checks CHECKS_PART=${{ matrix.half }}/2" in [step.get("run") for step in job["steps"]]
     assert job["steps"][1].get("with", {}).get("fetch-depth", 0) == 0 or job["steps"][0]["with"]["fetch-depth"] == 0
     assert any(step.get("with", {}).get("node") == "true" for step in job["steps"]), (
         "the SDK and console checks need node"
@@ -82,7 +82,10 @@ def test_the_checks_job_runs_the_list_on_a_one_file_service_change(tmp_path: Pat
 def test_every_other_place_that_checks_runs_the_same_list(tmp_path: Path) -> None:
     # A full plan: the repo job's `checks` part runs python-checks, a piece of python-verify whose body calls the list.
     assert plan(tmp_path, "make/env.mk")["full"] == "true"
-    assert "checks) make -k python-lint python-checks" in (ROOT / ".github/workflows/ci.yml").read_text()
+    assert (
+        'checks\\ *) make -k python-lint python-checks CHECKS_PART="${PART#checks }"'
+        in (ROOT / ".github/workflows/ci.yml").read_text()
+    )
     assert "$(KEEP) $(MAKE) -s checks" in (ROOT / "make/python.mk").read_text()
     # What changed since a base, and the commit being made.
     assert "\nmake -s checks\n" in (ROOT / "scripts/verify-changed.sh").read_text()
@@ -180,7 +183,7 @@ def test_types_are_checked_for_the_members_whose_files_are_staged(tmp_path: Path
 
 def test_staging_does_not_skip_when_the_plan_skipped_a_job() -> None:
     assert "!cancelled()" in CI["jobs"]["staging"]["if"]
-    assert CI["jobs"]["staging"]["needs"] == "ci-ok"
+    assert CI["jobs"]["staging"]["needs"] == ["plan", "ci-ok"]
 
 
 def test_the_both_database_run_and_the_release_proof_are_required_with_their_triggers() -> None:

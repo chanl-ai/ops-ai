@@ -25,7 +25,7 @@ attachments in Files first. GreenMail in compose plays the mailbox; a real Gmail
 | 5 | An email with a PDF sent to GreenMail over SMTP | One run within seconds; the PDF as a Files id |
 | 6 | Read the file as James | The PDF's bytes |
 | 7 | The same Message-ID again | No second run |
-| 8 | The secret's record | `lastUsedAt` set; no response carried the password |
+| 8 | The secret's record | `lastUsedAt` is later than the moment the email was sent (step 5 proves this mailbox was read; this proves the secret was used after the send, not by an earlier poll); no response carried the password |
 
 Guards (allow-list, team scope, `deployments:run`, plain IMAP) are `services/tools-service/tests/test_mailboxes.py`;
 first pass and IDLE are `services/agents-service/tests/engine/test_email_trigger_imap.py`.

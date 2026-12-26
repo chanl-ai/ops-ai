@@ -83,7 +83,7 @@ def test_a_path_outside_every_package_and_service_runs_everything_never_nothing(
 def test_a_config_hook_gitignore_or_shell_script_change_picks_the_script_tests_not_every_service(
     tmp_path: Path,
 ) -> None:
-    # ci.yml's checks job runs `make checks` for any code change and `pytest scripts/tests` when scripts/ changes; the
+    # ci.yml runs `make checks` in `checks` for any change and `pytest scripts/tests` in `script-tests`; the
     # script tests are the only pytest that drives these files (hooks, quarantine and leak config, shell gates).
     root = tree(tmp_path)
     (root / "scripts/tests").mkdir(parents=True)

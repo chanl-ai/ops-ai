@@ -13,7 +13,8 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_service_kit.model_calls import ModelCallError, ModelCalls, Usage
 from ops_tools.modules.policy import CheckBeforeSend
 from ops_tools.modules.seed import load
@@ -85,8 +86,14 @@ async def _gateway(
 ) -> AsyncIterator[Call]:
     await load(ModuleStore(engine), seed, tenant_id=tenant, now=datetime.now(UTC), catalog=catalog)
     await SendPolicies(engine).save(tenant, TEAM, POLICY, by="p@x")
-    token = mint_service_token(
-        dev_service_signer(), service="agents", audience="tools", tenant_id=tenant, scopes=["tools:view"], team_id=TEAM
+    token = service_token(
+        dev_service_signer(),
+        service="agents",
+        audience="tools",
+        tenant_id=tenant,
+        scopes=["tools:view"],
+        team_id=TEAM,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     async with opa_client() as opa:
         app = build_app(engine, seed, tenant, opa=opa, send_check=check)

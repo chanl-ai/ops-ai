@@ -20,11 +20,16 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ci_cache  # pyright: ignore[reportMissingImports]
 import ci_local
+import test_shard
 
 ROOT = Path(__file__).resolve().parents[2]
 # Run under `make python-verify VERIFY_POOL=...` (ci.yml's repo job), the inner make would inherit that override
 # through MAKEFLAGS and print the job's pool, not the full one the plan is built from.
 CLEAN_MAKE_ENV = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL")}
+
+
+# clock is 'false' only on a push to develop that planned nothing (scripts/ci_clock.py; test_ci_clock.py).
+CI_OK_IF = "always() && github.event.pull_request.draft != true && needs.plan.outputs.clock != 'false'"
 
 
 class PlanOutput(dict[str, str]):
@@ -88,14 +93,10 @@ def test_a_full_plan_runs_every_suite_make_verify_runs(tmp_path: Path) -> None:
 
 def test_the_long_suites_run_as_shards_beside_their_checks(tmp_path: Path) -> None:
     jobs = json.loads(plan(tmp_path, "make/env.mk")["service_jobs"])
-    agents = sorted(j["part"] for j in jobs if j["service"] == "agents-service")
-    assert agents == ["checks"] + [f"test {i}/4" for i in range(1, 5)], agents
-    tools = sorted(j["part"] for j in jobs if j["service"] == "tools-service")
-    assert tools == ["checks"] + [f"test {i}/4" for i in range(1, 5)], tools
-    kb = sorted(j["part"] for j in jobs if j["service"] == "kb-service")
-    assert kb == ["checks", "test 1/2", "test 2/2"], kb
-    platform = sorted(j["part"] for j in jobs if j["service"] == "platform-service")
-    assert platform == ["checks", "test 1/3", "test 2/3", "test 3/3"], platform
+    for service in ("agents-service", "tools-service", "kb-service", "platform-service"):
+        n = test_shard.parts(ROOT / "services" / service / "tests")
+        parts = sorted(j["part"] for j in jobs if j["service"] == service)
+        assert n > 1 and parts == sorted(["checks", *(f"test {i}/{n}" for i in range(1, n + 1))]), (service, parts)
     # The checks part runs `make checks`, which verify must include so neither runs less than the other.
     for service in {j["service"] for j in jobs if j["part"] == "checks"}:
         makefile = (ROOT / "services" / service / "Makefile").read_text()
@@ -176,7 +177,7 @@ def _gate(needs: dict[str, str]) -> int:
 def test_one_check_named_ci_ok_waits_for_every_other_job_whatever_they_did() -> None:
     job, others = _ci_ok()
     # Runs whatever the other jobs did, except for a draft, which has no job to judge (its conclusion is `skipped`).
-    assert (job.get("name"), job.get("if")) == ("ci-ok", "always() && github.event.pull_request.draft != true"), job
+    assert (job.get("name"), job.get("if")) == ("ci-ok", CI_OK_IF), job
     assert set(job["needs"]) == others, set(job["needs"]) ^ others
 
 
@@ -213,8 +214,8 @@ def test_a_merge_queue_run_is_planned_like_a_pull_request_from_the_queue_base() 
 def test_the_plan_of_a_main_push_starts_from_the_last_green_commit_not_the_event_before() -> None:
     run = _plan_step()["run"]
     assert "ci-last-green.sh" in run and "CI_FULL=true" in run, run
-    # A develop push is a full plan whatever its base, so the workflow looks up no base for it.
-    assert '"$GITHUB_REF" = refs/heads/main' in run and "refs/heads/develop" not in run, run
+    # A develop push is a full plan or none whatever its base, so the workflow looks up no base for it.
+    assert '"$GITHUB_REF" = refs/heads/main' in run and "branch=develop" not in run, run
 
 
 def test_every_output_key_the_plan_writes_or_a_job_reads_is_declared_on_the_plan_job(tmp_path: Path) -> None:
@@ -363,7 +364,10 @@ def _check_list_runs(p: dict[str, str]) -> list[str]:
     part (python-checks calls the list)."""
     runs = ["checks"] if _runs("checks", p) else []
     if _runs("repo", p):
-        runs += [f"repo {e['part']}" for e in json.loads(p["repo_jobs"]) if e["part"] == "checks"]
+        halves = [e["part"] for e in json.loads(p["repo_jobs"]) if e["part"].startswith("checks")]
+        # The full run's list is its two halves, both or neither.
+        assert halves in ([], ["checks 1/2", "checks 2/2"]), halves
+        runs += ["repo checks"] if halves else []
     return runs
 
 
@@ -407,7 +411,9 @@ def test_a_pull_request_that_changes_the_gateway_route_files_runs_them_in_the_ch
             ran = _check_list_runs(plan(tmp_path, *changed, event=event))
             assert len(ran) == 1, f"{event} {changed}: {ran}"
     steps = [s.get("name") or s["run"] for s in _ci_job("checks")["steps"] if "run" in s]
-    assert steps.index("Install the image's Caddy for the gateway route check") < steps.index("make -s checks"), steps
+    assert steps.index("Install the image's Caddy for the gateway route check") < steps.index(
+        "make -s checks CHECKS_PART=${{ matrix.half }}/2"
+    ), steps
 
 
 def test_no_job_runs_one_entry_of_the_check_list_and_the_plan_has_no_key_for_one(tmp_path: Path) -> None:
@@ -423,8 +429,8 @@ def test_no_job_runs_one_entry_of_the_check_list_and_the_plan_has_no_key_for_one
 
 def test_release_proof_waits_for_heavy_and_a_pull_request_still_gets_ci_ok() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
-    script_step = next(s for s in jobs["checks"]["steps"] if s.get("name") == "Script tests")
-    assert "heavy" not in script_step["if"], script_step
+    # The script tests wait for heavy only as the check list does: never on a narrow plan.
+    assert "outputs.full != 'true' || needs.plan.outputs.heavy != 'true'" in jobs["script-tests"]["if"]
     assert "outputs.heavy == 'true'" in jobs["release-proof"]["if"], jobs["release-proof"]["if"]
     # Skipped jobs pass the gate.
     assert _gate({"plan": "success", "repo": "skipped", "store-mssql": "skipped", "release-proof": "skipped"}) == 0
@@ -440,7 +446,7 @@ def test_a_develop_push_plans_every_suite_whatever_changed(tmp_path: Path) -> No
     # A full plan's checks and script tests are repo parts (the `checks` job is for a partial plan), and the pools hold
     # the rest of make verify, the golden SQL Server DDL (pool-deploy) among them.
     parts = [e["part"] for e in json.loads(p["repo_jobs"])]
-    assert parts == [*p["repo_pool"].split(), "checks", "scripts", "sdk"], parts
+    assert parts == [*p["repo_pool"].split(), "checks 1/2", "checks 2/2", "scripts 1/2", "scripts 2/2", "sdk"], parts
     services = {
         f"pool-{svc.removesuffix('-service')}" for j in json.loads(p["service_jobs"]) for svc in j["service"].split()
     }
@@ -468,10 +474,11 @@ def test_a_draft_pull_request_runs_no_job_and_ci_ok_is_skipped_not_failed() -> N
             "staging-scan",
             "staging-batch",
             "generated-commit",
+            "develop-report",
         ):
             continue
         assert "plan" in job["needs"] and "always()" not in str(job.get("if")), name
-    assert jobs["ci-ok"]["if"] == "always() && github.event.pull_request.draft != true", jobs["ci-ok"]["if"]
+    assert jobs["ci-ok"]["if"] == CI_OK_IF, jobs["ci-ok"]["if"]
     assert jobs["ci-ok"]["needs"][0] == "plan"
     assert "push" in jobs["staging"]["if"] and "generated" in jobs["generated-commit"]["needs"]
 
@@ -517,12 +524,40 @@ def test_a_main_push_is_still_planned_from_its_changed_paths(tmp_path: Path) -> 
 
 
 def test_a_pull_request_that_changes_scripts_or_a_workflow_runs_the_script_tests(tmp_path: Path) -> None:
-    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
-    step = next(s for s in jobs["checks"]["steps"] if s.get("name") == "Script tests")
     for changed in ("scripts/pr_flow.py", ".github/workflows/ci.yml", "docs/usecases/lib/deployed_guard.py"):
         p = plan(tmp_path, changed, event="pull_request")
-        assert ci_local.condition(step["if"], p) is True, (changed, p)
-    assert ci_local.condition(step["if"], plan(tmp_path, "apps/console/src/x.ts", event="pull_request")) is False
+        assert _runs("script-tests", p), (changed, p)
+    assert not _runs("script-tests", plan(tmp_path, "apps/console/src/x.ts", event="pull_request"))
+
+
+def test_a_pull_request_that_changes_what_a_script_test_reads_runs_the_script_tests(tmp_path: Path) -> None:
+    """The hooks, the actions, the make files and these config files are read by script tests, so a broken one would
+    otherwise show first on develop's full run."""
+    for changed in (
+        ".githooks/pre-push",
+        ".github/actions/setup/action.yml",
+        ".github/CODEOWNERS",
+        "make/git.mk",
+        "Makefile",
+        "config/quarantine.json",
+        "config/review-levels.txt",
+        "config/docs-public-paths.txt",
+        "config/ci-cache-settings.json",
+        "deploy/database/mssql_local.sh",
+        # Read by test_connect_model.py, test_stg_db_reset.py and test_compose_interpolation.py.
+        "install.sh",
+        "deploy/install/install_api.py",
+        "deploy/compose/compose.yaml",
+    ):
+        p = plan(tmp_path, changed, event="pull_request")
+        assert _runs("script-tests", p), (changed, p)
+    assert not _runs("script-tests", plan(tmp_path, "config/leak-baseline.txt", event="pull_request"))
+
+
+def test_a_release_branch_push_runs_the_script_tests_once(tmp_path: Path) -> None:
+    p = plan(tmp_path, "scripts/pr_flow.py", ref="refs/heads/rc/1.2.3", event="push")
+    assert _runs("repo", p) and {"scripts 1/2", "scripts 2/2"} <= {e["part"] for e in json.loads(p["repo_jobs"])}, p
+    assert not _runs("script-tests", p), p
 
 
 def test_a_change_under_deploy_fly_or_deploy_images_alone_runs_the_script_tests(tmp_path: Path) -> None:
@@ -530,24 +565,38 @@ def test_a_change_under_deploy_fly_or_deploy_images_alone_runs_the_script_tests(
     script test while touching nothing under scripts/. A change of deploy/fly/staging/apps.py alone passed its pull
     request and its queue run with the script tests skipped, and the push to develop, which plans every suite, failed
     on them."""
-    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
-    step = next(s for s in jobs["checks"]["steps"] if s.get("name") == "Script tests")
     for changed in ("deploy/fly/staging/apps.py", "deploy/images/chains"):
         for event in ("pull_request", "merge_group"):
             p = plan(tmp_path, changed, event=event)
-            assert (p["full"], _runs("checks", p), ci_local.condition(step["if"], p)) == ("false", True, True), (
+            assert (p["full"], _runs("checks", p), _runs("script-tests", p)) == ("false", True, True), (
                 event,
                 changed,
                 p,
             )
     # Other files under deploy/ stay out: the compose and k8s proofs have their own checks.
-    assert ci_local.condition(step["if"], plan(tmp_path, "deploy/k8s/base/x.yaml", event="pull_request")) is False
+    assert not _runs("script-tests", plan(tmp_path, "deploy/k8s/base/x.yaml", event="pull_request"))
+
+
+def test_the_script_tests_are_their_own_job_with_the_environment_they_had_in_checks() -> None:
+    checks, scripts = _ci_job("checks"), _ci_job("script-tests")
+    assert scripts["name"] == "script tests ${{ matrix.half }}/2"
+    run = "make -s python-scripts SCRIPTS_PART=${{ matrix.half }}/2"
+    assert [s.get("run") for s in scripts["steps"]].count(run) == 1
+    assert run not in [s.get("run") for s in checks["steps"]]
+    # Nothing the tests had beside them is left behind: a test that skips without a tool would pass unrun.
+    assert scripts["services"] == checks["services"]
+    setup = next(s for s in scripts["steps"] if s.get("uses") == "./.github/actions/setup")
+    assert setup["with"] == {"node": "true", "browser": "true", "infra": "true"}, setup["with"]
+    # No script test runs Caddy (test_stg_deploy.py puts a stub on PATH), so the job does not pull it.
+    assert not any("caddy" in s.get("run", "") for s in scripts["steps"])
+    # A red one blocks the merge.
+    assert "script-tests" in _ci_ok()[0]["needs"] and "script-tests" in _ci_job("ready")["needs"]
 
 
 def test_the_repo_job_is_one_matrix_entry_per_suite_and_check(tmp_path: Path) -> None:
     p = plan(tmp_path, "make/env.mk")
     parts = [e["part"] for e in json.loads(p["repo_jobs"])]
-    assert parts == [*p["repo_pool"].split(), "checks", "scripts", "sdk"], parts
+    assert parts == [*p["repo_pool"].split(), "checks 1/2", "checks 2/2", "scripts 1/2", "scripts 2/2", "sdk"], parts
     assert len(parts) >= 8 and plan(tmp_path, "docs/guide/plugins.md")["repo_jobs"] == "[]"
 
 

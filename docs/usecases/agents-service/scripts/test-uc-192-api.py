@@ -16,6 +16,7 @@ import smtplib
 import socket
 import time
 import uuid
+from datetime import UTC, datetime
 from email.message import EmailMessage
 from typing import Any
 
@@ -129,6 +130,9 @@ time.sleep(float(os.environ.get("OPS_EMAIL_POLL_SECONDS", "3")) * 3)
 check("4 mail already in the mailbox started no run", runs() == [], runs())
 
 try:
+    # Step 5 proves this mailbox was read (the email started a run). Step 8 proves a use of the secret after the
+    # send: seeded mailboxes poll with the same secret, so an earlier use says nothing about this email.
+    sent_at = datetime.now(UTC)
     send(f"Notice of garnishment {RUN}", f"<notice-{RUN}@court.example>")
     started = time.monotonic()
     [run] = until("the run", lambda: runs() or None)
@@ -146,10 +150,13 @@ try:
     time.sleep(float(os.environ.get("OPS_EMAIL_POLL_SECONDS", "3")) * 3)
     check("7 a redelivery started no second run", len(runs()) == 1, runs())
     # A secret belongs to its team, so Operations' own list shows its use; Security's list holds only its own.
-    secret = next((s for s in tools.get("/v1/secrets", headers=james).json()["data"] if s["name"] == SECRET), {})
+    # The list answers one page (`SecretList`, services/tools-service/src/ops_tools/secrets/routes.py), searched by name.
+    listed = tools.get("/v1/secrets", params={"search": SECRET}, headers=james).json()["data"]["data"]
+    secret = next((s for s in listed if s["name"] == SECRET), {})
     check(
-        "8 tools-service read the secret (its use is recorded) and no response carried the password",
-        bool(secret.get("lastUsedAt")) and "app-password" not in str(detail) and "app-password" not in str(secret),
+        "8 tools-service read the secret after the email was sent (its use is recorded) and no response carried the password",
+        datetime.fromisoformat(secret.get("lastUsedAt") or "0001-01-01T00:00:00+00:00") > sent_at
+        and "app-password" not in str(detail) and "app-password" not in str(secret),
         secret,
     )
 except TimeoutError as e:

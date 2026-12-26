@@ -220,9 +220,13 @@ CHECKS_FAILED = $(eval CHECKS_FAILED := $(shell mktemp -t ops-checks.XXXXXX))$(C
 keep-check = $(ROOT)/scripts/keep_going.sh $(CHECKS_FAILED) bash -c '$(check-run.$(1))'
 check-step = $(if $(STAGED),if $(checks-staged) | grep -qE '$(check-paths.$(1))'; then )echo "== $(1)"; $(call keep-check,$(1))$(if $(STAGED),; fi);
 
-checks: ## Every check on the one list (CHECKS), each run to the end and the failures listed; STAGED=1 runs those the staged paths can change; make checks-list prints them
+# CHECKS_PART=i/n runs one part of the list, divided by the seconds in scripts/test_seconds.json: CI runs two parts in
+# two jobs. Unset, the whole list. A part that names nothing is an error, never a run of nothing.
+CHECKS_RUN = $(if $(CHECKS_PART),$(or $(shell python3 $(ROOT)/scripts/test_shard.py --checks '$(CHECKS_PART)' $(CHECKS)),$(error CHECKS_PART=$(CHECKS_PART) is not a part of the check list)),$(CHECKS))
+
+checks: ## Every check on the one list (CHECKS), each run to the end and the failures listed; STAGED=1 runs those the staged paths can change; CHECKS_PART=i/n one part; make checks-list prints them
 	@rm -f $(CHECKS_FAILED)
-	@$(foreach c,$(CHECKS),$(call check-step,$(c)))
+	@$(foreach c,$(CHECKS_RUN),$(call check-step,$(c)))
 	@$(ROOT)/scripts/keep_going.sh --report $(CHECKS_FAILED)
 
 # The checks that read history, as CI's maintainer-review job runs them after scripts/check_review_approval.py has set
@@ -309,6 +313,9 @@ checks-push: ## Before a push: the checks that turn most pull requests red, on w
 checks-list: ## Print each check on the list with the command it runs
 	@$(foreach c,$(CHECKS),printf '%s\t%s\n' '$(c)' '$(check-run.$(c))';)
 
+ci-full-run: ## Start develop's full run when one is owed and nothing has merged to start it (the newest commit has none, the last is over 3 hours old or red); safe to repeat
+	@python3 $(ROOT)/scripts/ci_clock.py start
+
 gha-verify: ## The full `make verify` on GitHub for BRANCH (verify-full.yml): start it, watch it, print the first error line of each failed job; exit 1 when red
 	@test -n "$(BRANCH)" || { echo "usage: make gha-verify BRANCH=<branch>"; exit 2; }
 	@python3 $(ROOT)/scripts/pr_flow.py verify --branch "$(BRANCH)"
@@ -316,3 +323,6 @@ gha-verify: ## The full `make verify` on GitHub for BRANCH (verify-full.yml): st
 requeue: ## Pull request PR=N: out of the merge queue, then back in at the end once its checks pass (after a fix pushed to a queued branch)
 	@test -n "$$PR" || { echo "usage: make requeue PR=<number>"; exit 2; }
 	@env -u BASH_ENV -u ENV bash $(ROOT)/scripts/requeue.sh "$$PR"
+
+test-seconds: ## Refresh scripts/test_seconds.json (the shards' weights) from the newest develop runs' green jobs; needs gh
+	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/test_seconds.py
