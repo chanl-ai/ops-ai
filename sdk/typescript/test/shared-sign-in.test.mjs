@@ -16,7 +16,7 @@ const BASE = 'https://ops.test';
 /** The saved file with one signed-in profile, as $OPS_CONFIG. */
 function savedLogin() {
   const file = join(fs.mkdtempSync(join(tmpdir(), 'ops-shared-')), 'config.json');
-  const local = { baseUrl: BASE, team: 'team_a', accessToken: 'at-1', refreshToken: 'rt-1' };
+  const local = { baseUrl: BASE, team: 'team_a', accessToken: 'at-1', refreshToken: 'ses_1.rt-1' };
   fs.writeFileSync(file, JSON.stringify({ current: 'local', profiles: { local } }));
   process.env.OPS_CONFIG = file;
   return file;
@@ -26,9 +26,9 @@ const answer = (status, body) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 /** The sign-in service as two programs meet it: the saved access token has lapsed, a refresh token works once, and an
- * old one ends the whole sign-in. */
+ * old one ends the whole sign-in. Every refresh token is `ses_1.<secret>`, one session's, as the platform makes them. */
 function platform() {
-  const state = { issued: 1, access: '', refresh: 'rt-1', refreshes: 0, ended: false };
+  const state = { issued: 1, access: '', refresh: 'ses_1.rt-1', refreshes: 0, ended: false };
   const refused = () => answer(401, { success: false, error: { code: 'unauthorized' } });
   state.fetch = async (url, init = {}) => {
     if (new URL(url).pathname.endsWith('/v1/auth/refresh')) {
@@ -40,7 +40,7 @@ function platform() {
       }
       state.issued += 1;
       state.access = `at-${state.issued}`;
-      state.refresh = `rt-${state.issued}`;
+      state.refresh = `ses_1.rt-${state.issued}`;
       return answer(200, { success: true, data: { token: state.access, refreshToken: state.refresh } });
     }
     if (state.access && init.headers?.Authorization === `Bearer ${state.access}`) {

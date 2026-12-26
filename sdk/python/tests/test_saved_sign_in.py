@@ -3,7 +3,9 @@ leaves the sign-in open on the server; a slow renewal outlasts its lock and a se
 token; a program whose lock was taken over saves over the other's pair; a saved file that cannot be locked or moved
 over loses the renewed pair; a running program goes on as whoever signed in to its profile since; a Python and a Node
 program sign each other out; a half-saved file with tokens stays on disk; printing the settings shows the tokens; and
-`opsai logout` is silent about a credential the environment still holds.
+`opsai logout` is silent about a credential the environment still holds; a program started on a file that does not say
+who signed in goes on with a new sign-in it cannot place; and `opsai logout` leaves a sign-in open whose renewal was
+refused, drops the tokens of one the server never ended, or removes them after another program took its lock over.
 
 Every test talks to a sign-in service on this machine that keeps the platform's rules: an access token lapses, a
 refresh token is `<session id>.<secret>` and works once, and an old one ends the session. Tokens are `at-N` and
@@ -17,6 +19,7 @@ import errno
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -37,6 +40,7 @@ from ops_ai.errors import Unauthorized
 REFRESH = "/api/platform/v1/auth/refresh"
 AGENT = {"id": "ag_1"}
 REFUSED = {"success": False, "error": {"code": "unauthorized", "message": "Sign in again."}}
+FAILED = {"success": False, "error": {"code": "internal_error", "message": "Something went wrong."}}
 PEOPLE = {"a@ops.test": "usr_a", "b@ops.test": "usr_b"}
 TYPESCRIPT_SDK = Path(__file__).resolve().parents[2] / "typescript" / "dist" / "index.js"
 
@@ -49,7 +53,9 @@ class Platform:
         self.calls_per_token, self.refresh_takes, self.answer_in = calls_per_token, refresh_takes, answer_in
         self.issued = 0
         self.sessions: dict[str, dict[str, Any]] = {}
-        self.refreshes = self.replays = self.signed_out = 0
+        self.refreshes = self.replays = self.sign_outs = self.signed_out = 0
+        # "refresh" or "sign-out": the request that is answered 500, neither done nor refused.
+        self.failing = ""
         self.refresh_at: list[float] = []
         self.served: list[str] = []
         # Run when a renewal or a sign-out arrives, before it is answered: what another program does meanwhile.
@@ -108,6 +114,7 @@ class Platform:
     def acting(self, bearer: str | None, *, sign_out: bool) -> str | None:
         """The person a call's access token stands for, or None when it has lapsed or its session is over."""
         with self.mu:
+            self.sign_outs += sign_out
             for held in self.sessions.values():
                 if bearer == f"Bearer {held['access']}" and not held["ended"] and held["left"] > 0:
                     held["left"] -= 1
@@ -150,6 +157,8 @@ def _handler(platform: Platform) -> type[BaseHTTPRequestHandler]:
             sent = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
             if self.path.endswith("/v1/auth/sign-in"):
                 return self.answer(200, {"success": True, "data": platform.sign_in(sent["email"])})
+            if self.path.endswith("/v1/auth/" + platform.failing):
+                return self.answer(500, FAILED)
             if self.path.endswith("/v1/auth/refresh"):
                 if platform.at_refresh is not None:
                     platform.at_refresh()
@@ -319,21 +328,96 @@ def test_opsai_logout_with_a_lapsed_access_token_renews_once_and_ends_the_sign_i
     assert not _printed_a_token(said, platform), "opsai logout printed a token"
 
 
-def test_opsai_logout_of_a_sign_in_that_is_already_over_tries_its_refresh_token_then_removes_the_tokens(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, start: Callable[..., Platform], capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("still_open", [True, False], ids=["the sign-in is still open", "the sign-in is already over"])
+def test_opsai_logout_whose_renewal_is_refused_tries_one_sign_out_with_the_saved_access_token_then_removes_the_tokens(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    start: Callable[..., Platform],
+    capsys: pytest.CaptureFixture[str],
+    still_open: bool,
 ) -> None:
     platform = start()
-    config = _saved_login(monkeypatch, tmp_path, platform)
-    platform.sessions["ses_1"]["ended"] = True
+    config = _saved_login(monkeypatch, tmp_path, platform, lapsed=not still_open)
+    if still_open:
+        # The service refuses a refresh token it does not recognise and leaves the sign-in open: the saved access
+        # token still answers.
+        held = json.loads(config.read_text())
+        held["profiles"]["local"]["refreshToken"] = "ses_0.rt-0"
+        config.write_text(json.dumps(held))
+    else:
+        platform.sessions["ses_1"]["ended"] = True
     code = _opsai("logout", "--profile", "local")
     said = capsys.readouterr()
-    assert code == 0, "opsai logout of a sign-in that is already over did not exit 0"
+    assert code == 0, "opsai logout did not exit 0 after its renewal was refused"
     assert platform.refreshes == 1, (
-        f"opsai logout sent the saved refreshToken {platform.refreshes} times before giving the sign-in up, not once"
+        f"opsai logout sent the saved refreshToken {platform.refreshes} times before giving the renewal up, not once"
     )
+    assert platform.sign_outs == 1, (
+        f"after its renewal was refused, opsai logout sent sign-out {platform.sign_outs} times, not once with the "
+        "saved accessToken: a refused renewal does not say the sign-in is over"
+    )
+    assert platform.signed_out == still_open, "opsai logout left a sign-in open on the server that its accessToken ends"
     left = sorted(_profiles(config)["local"])
     assert left == ["baseUrl", "personId", "team"], f"after opsai logout the profile holds {left}"
     assert not _printed_a_token(said, platform), "opsai logout printed a token"
+
+
+@pytest.mark.parametrize("failing", ["refresh", "sign-out"])
+def test_opsai_logout_keeps_the_tokens_and_says_why_in_plain_words_when_the_sign_in_was_neither_ended_nor_refused(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    start: Callable[..., Platform],
+    capsys: pytest.CaptureFixture[str],
+    failing: str,
+) -> None:
+    platform = start()
+    config = _saved_login(monkeypatch, tmp_path, platform)
+    platform.failing = failing
+    code = _opsai("logout", "--profile", "local")
+    said = capsys.readouterr()
+    assert code not in (0, None), f"opsai logout exited 0 although the {failing} request failed: the sign-in is open"
+    assert platform.signed_out == 0
+    assert _holds(config, platform.pair()), (
+        f"opsai logout did not keep the newest pair in the saved file after the {failing} request failed: the sign-in "
+        "is still open and can no longer be ended from here"
+    )
+    assert not _printed_a_token(said, platform), "opsai logout printed a token"
+    assert "local" in said.err, "opsai logout did not say which profile is still signed in"
+    internal = re.search(r"\(\w+\)|(?<!\w)_[A-Za-z]\w*", said.err)
+    assert internal is None, (
+        f"opsai logout shows {internal.group(0)}, a name from the program's code, where a person reads why they are "
+        "still signed in"
+    )
+
+
+def test_opsai_logout_removes_nothing_once_another_program_has_taken_its_lock_over(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, start: Callable[..., Platform]
+) -> None:
+    platform = start()
+    config = _saved_login(monkeypatch, tmp_path, platform)
+    lock = _lock_of(config)
+    after: list[str] = []
+
+    def taken_over() -> None:
+        # opsai logout has stalled past the lock's limit: another program takes the lock as left behind, signs the same
+        # person in again and saves that pair, and still holds the lock when sign-out is answered.
+        lock.write_text("another program")
+        held = json.loads(config.read_text())
+        held["profiles"]["local"].update(accessToken="at-90", refreshToken="ses_9.rt-90")
+        config.write_text(json.dumps(held))
+        after.append(config.read_text())
+
+    platform.at_sign_out = taken_over
+    code = _opsai("logout", "--profile", "local", "--quiet")
+    assert len(after) == 1, "opsai logout sent no sign-out, so its lock was never taken over"
+    unchanged = config.read_text() == after[0]
+    assert unchanged, (
+        "opsai logout changed the saved file after another program took its lock over: the sign-in that program saved "
+        "is gone"
+    )
+    assert code not in (0, None), "opsai logout exited 0 although it removed nothing"
+    kept = lock.exists() and lock.read_text() == "another program"
+    assert kept, "opsai logout removed or replaced the lock of the program that took it over"
 
 
 def test_a_renewal_gives_up_before_its_lock_counts_as_left_behind_however_slowly_the_answer_comes(
@@ -466,12 +550,20 @@ def test_a_saved_file_that_can_be_neither_moved_over_nor_written_is_found_before
     assert str(config) in said and "\n" not in said, "the refusal is not one sentence naming the saved file"
 
 
+@pytest.mark.parametrize(
+    "says_who", [True, False], ids=["its file says who signed in", "its file is an older opsai's and does not say who"]
+)
 def test_a_running_program_stops_when_another_person_signs_in_to_its_profile(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, start: Callable[..., Platform]
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, start: Callable[..., Platform], says_who: bool
 ) -> None:
     platform = start()
     config = _no_login(monkeypatch, tmp_path)
     _opsai_login(monkeypatch, platform, "a@ops.test")
+    if not says_who:
+        # As an older opsai saved it: the tokens and no `personId`. Whose the next sign-in is cannot be told from it.
+        held = json.loads(config.read_text())
+        del held["profiles"]["local"]["personId"]
+        config.write_text(json.dumps(held))
     ops = OpsAI.from_login("local")
     assert ops.agents.get("ag_1") == AGENT and platform.served == ["usr_a"]
     platform.lapse("usr_a")

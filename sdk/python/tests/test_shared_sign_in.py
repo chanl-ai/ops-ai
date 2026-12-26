@@ -32,7 +32,9 @@ SIGN_OUT = "/api/platform/v1/auth/sign-out"
 
 def _saved_login(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **profiles: dict[str, Any]) -> Path:
     """The saved file holding `profiles` (one named local, signed in, when none is given), as $OPS_CONFIG."""
-    held = profiles or {"local": {"baseUrl": BASE, "team": "team_a", "accessToken": "at-1", "refreshToken": "rt-1"}}
+    held = profiles or {
+        "local": {"baseUrl": BASE, "team": "team_a", "accessToken": "at-1", "refreshToken": "ses_1.rt-1"}
+    }
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"current": next(iter(held)), "profiles": held}))
     monkeypatch.setenv("OPS_CONFIG", str(config))
@@ -60,12 +62,13 @@ def _profiles(config: Path) -> dict[str, Any]:
 
 class Platform:
     """The sign-in service as two programs meet it: the saved access token has lapsed, a refresh token works once, and
-    an old one ends the whole sign-in."""
+    an old one ends the whole sign-in. Every refresh token is `ses_1.<secret>`, one session's, as the platform makes
+    them."""
 
     def __init__(self) -> None:
         self.issued = 1
         self.access = ""
-        self.refresh = "rt-1"
+        self.refresh = "ses_1.rt-1"
         self.refreshes = 0
         self.ended = False
 
@@ -76,7 +79,7 @@ class Platform:
                 self.ended, self.access = True, ""
                 return httpx.Response(401, json={"success": False, "error": {"code": "unauthorized"}})
             self.issued += 1
-            self.access, self.refresh = f"at-{self.issued}", f"rt-{self.issued}"
+            self.access, self.refresh = f"at-{self.issued}", f"ses_1.rt-{self.issued}"
             return httpx.Response(
                 200, json={"success": True, "data": {"token": self.access, "refreshToken": self.refresh}}
             )
