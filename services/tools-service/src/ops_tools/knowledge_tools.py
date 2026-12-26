@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from ops_agent_kernel.ports import ToolOutcome
-from ops_contracts.knowledge_answer import search_note
+from ops_contracts.knowledge_answer import LaneSkipped, search_note
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_service_kit.http import Json
 
@@ -150,7 +150,7 @@ class KnowledgeSearch:
         # an uncited answer withheld and replaced by the base's own no-answer message.
         answers = {"answers": found["answers"]} if found.get("answers") else {}
         # A search lane that did not run and why (its model was down), so a trace explains a thin result.
-        skipped = cast(list[Json], cast(Json, found.get("lanes") or {}).get("skipped") or [])
+        skipped = cast(list[LaneSkipped], cast(Json, found.get("lanes") or {}).get("skipped") or [])
         lanes = {"skippedLanes": skipped} if skipped else {}
         out = {"passages": passages, "searched": [names[i] for i in ids], **lanes, **rerank, **answers}
         # Told when none of the passages answers the question, or that a part of the search is missing.

@@ -20,6 +20,8 @@ from typing import Literal, Protocol, TypedDict
 
 from pydantic import JsonValue
 
+from ops_contracts.knowledge_answer import LaneSkipped
+
 from .query_steps import RERANK_FLOOR, RerankTrace, RewriteTrace
 from .store.fulltext import KeywordHit
 from .store.vectors import MeaningHit
@@ -225,11 +227,6 @@ class Search:
         """These settings fused for a reranker: `size` pieces, at most POOL_PER_ITEM of one document, with the bases'
         own limits left for the ranked list (`kept`)."""
         return replace(self, limit=size, per_item=POOL_PER_ITEM, capped=False)
-
-
-class LaneSkipped(TypedDict):
-    lane: str
-    reason: str
 
 
 class LanesOut(TypedDict):

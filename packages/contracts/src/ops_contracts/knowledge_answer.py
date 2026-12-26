@@ -5,8 +5,8 @@ No model client and no service: only text in and text out."""
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
-from typing import Protocol
+from collections.abc import Sequence
+from typing import Protocol, TypedDict
 
 # A tag naming any data block, opening or closing, in any letter case or spacing: text inside one block must neither end
 # it nor start another, or words from a file or a passage would read to the model as outside the data.
@@ -54,12 +54,19 @@ _PARTS = {"keyword": "search by words", "meaning": "search by meaning"}
 _RAN_EMPTY = "no_candidates"
 
 
-def search_note(no_answer: bool, skipped: Sequence[Mapping[str, object]]) -> str:
-    """What to tell a model beside a search's passages, from the reply's `noAnswer` and its `lanes.skipped` rows
-    (`lane`, `reason`); empty when a passage answers. A search with a part missing never says nothing answers."""
+class LaneSkipped(TypedDict):
+    """One row of a search reply's `lanes.skipped`: a part of the search that did not run, and why."""
+
+    lane: str
+    reason: str
+
+
+def search_note(no_answer: bool, skipped: Sequence[LaneSkipped]) -> str:
+    """What to tell a model beside a search's passages, from the reply's `noAnswer` and its `lanes.skipped`
+    rows; empty when a passage answers. A search with a part missing never says nothing answers."""
     if not no_answer:
         return ""
-    missed = [str(row.get("lane")) for row in skipped if row.get("reason") != _RAN_EMPTY]
+    missed = [row["lane"] for row in skipped if row["reason"] != _RAN_EMPTY]
     if not missed:
         return NOTHING_ANSWERS
     return PART_NOT_SEARCHED.format(parts=", ".join(_PARTS.get(lane, lane) for lane in missed))
