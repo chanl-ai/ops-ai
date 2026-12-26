@@ -8,6 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { useSyncSource } from '@/hooks/knowledge-queries';
+import { useCan } from '@/hooks/me-queries';
 import type { ItemWithDetail } from '@/lib/types/knowledge';
 
 import { documentCore, type CoreNotice } from './document-core';
@@ -37,9 +38,11 @@ export function DocumentBadges({ item }: { item: Pick<ItemWithDetail, 'status' |
 }
 
 /** Why a document was not read or is not searched, drawn from `documentCore` in the sheet and on the page alike. A read
- * that failed offers Retry, which syncs the document's source and reads its failed documents again. */
+ * that failed offers Retry to a person who may edit knowledge: it syncs the document's source and reads its failed
+ * documents again. */
 export function DocumentNotices({ item, onOpenItem }: { item: ItemWithDetail; onOpenItem?: (id: string) => void }) {
   const sync = useSyncSource();
+  const canEdit = useCan('knowledge', 'edit') === true;
   const { notices } = documentCore(item);
   if (!notices.length) return <TrustNotices item={item} />;
   return (
@@ -52,7 +55,7 @@ export function DocumentNotices({ item, onOpenItem }: { item: ItemWithDetail; on
           <AlertTitle>{n.title}</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-2">
             <p>{n.body}</p>
-            {n.retry && (
+            {n.retry && canEdit && (
               <LoadingButton size="sm" variant="outline" isLoading={sync.isPending} data-testid="document-retry" onClick={() => toastSync(sync.mutateAsync({ id: item.sourceId, opts: { retry: true } }), 'Retrying…', 'Couldn’t retry')}>
                 Retry
               </LoadingButton>
