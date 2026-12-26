@@ -46,7 +46,7 @@ checkpointer's tables or `deploy/images/chains` (what compiles into a golden fil
 which holds the import contracts and the gateway route test under the image's Caddy) runs in the `checks` job on a
 pull request whose plan is narrow or full and not heavy, and in the `repo` job's checks part on a heavy plan, so any
 plan runs the list once (a push to `rc/*` or `hotfix/*` runs both); the script tests, apart from it, run when `scripts/`, a workflow,
-`deploy/fly` or `deploy/images` changes. A skipped job counts
+`deploy/fly`, `deploy/images` or an install file changes. A skipped job counts
 as passed in `ci-ok`. `[ci full]` in the pull request title, or the `ci:full` label, runs every job.
 
 Before a pull request is pushed, the tests of the files it touches pass (`make test`, which selects from `origin/develop`); the hosted run gates, and the merge queue runs the heavy jobs. `make ci-local FULL=1` reproduces a red heavy job locally.
