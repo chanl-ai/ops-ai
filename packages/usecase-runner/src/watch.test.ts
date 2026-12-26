@@ -8,18 +8,18 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { keeping, passSignalsTo, releaseLock, takeLock, watch, watchRefusal, type WatchDeps } from './watch.ts';
+import { keeping, passSignalsTo, releaseLock, stackStarted, takeLock, watch, watchRefusal, type WatchDeps } from './watch.ts';
 
 const ENV = {
   OPS_PORT_OFFSET: '2700',
   OPS_USECASE_CONSOLE_PORT: '5716',
   OPS_USECASE_AGENTS_PORT: '11400',
   OPS_USECASE_CHROME_URL: 'http://127.0.0.1:5722',
-  OPS_USECASE_WATCH_LOCK: '/nowhere/usecase-watch.pid',
+  OPS_USECASE_WATCH_LOCK: join(mkdtempSync(join(tmpdir(), 'uc-watch-run-')), 'usecase-watch.pid'),
 };
 
 function deps(over: Partial<WatchDeps> = {}): WatchDeps {
-  return { busy: async () => false, holder: () => undefined, chrome: async () => true, watching: () => undefined, ...over };
+  return { busy: async () => false, holder: () => undefined, stack: () => true, chrome: async () => true, watching: () => undefined, ...over };
 }
 
 test('a stack that holds the ports is named with the one command that stops it, and nothing starts', async () => {
@@ -38,6 +38,38 @@ test('a stack that holds the ports is named with the one command that stops it, 
 test('the default stack is stopped with its database left running', async () => {
   const refusal = await watchRefusal({ ...ENV, OPS_PORT_OFFSET: '0' }, deps({ busy: async () => true }));
   assert.match(refusal ?? '', /^ {2}make down KEEP_DB=1$/m);
+});
+
+test('a port held by something make up did not start names that process and advises no make down', async () => {
+  const held = deps({ busy: async (port) => port === 5716, holder: () => 'python3 (pid 99)', stack: () => false });
+  const refusal = (await watchRefusal(ENV, held)) ?? '';
+  assert.match(refusal, /port 5716 \(OPS_USECASE_CONSOLE_PORT\) is held by python3 \(pid 99\)/);
+  assert.doesNotMatch(refusal, /make down/, 'make down was advised for a process no stack owns');
+  assert.match(refusal, /stop the process named above/);
+});
+
+test('a stack counts as started only while one of its recorded processes lives', () => {
+  const run = mkdtempSync(join(tmpdir(), 'uc-watch-stack-'));
+  assert.equal(stackStarted(join(run, 'missing')), false);
+  writeFileSync(join(run, 'agents.pid'), '2147483646\n');
+  writeFileSync(join(run, 'usecase-watch.pid'), `${process.pid}\n`);
+  assert.equal(stackStarted(run), false, 'a dead service or the watch lock counted as a stack');
+  writeFileSync(join(run, 'tools.pid'), `${process.pid}\n`);
+  assert.equal(stackStarted(run), true);
+});
+
+test('a run folder that cannot be written is one plain line, and nothing starts', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'uc-watch-nowrite-'));
+  writeFileSync(join(folder, 'run'), 'a file where the run folder should be');
+  const started: string[] = [];
+  const said: string[] = [];
+  const env = { ...ENV, OPS_USECASE_WATCH_LOCK: join(folder, 'run', 'usecase-watch.pid') };
+  const code = await watch(env, deps(), async () => (started.push('run'), 0), (line) => said.push(line));
+  assert.equal(code, 2);
+  assert.deepEqual(started, []);
+  assert.equal(said.length, 1);
+  assert.match(said[0] ?? '', /^refused: the run folder .*\/run cannot be written \(E[A-Z]+\)/);
+  assert.doesNotMatch(said[0] ?? '', /\n|    at /, 'a stack trace was printed');
 });
 
 test('a second watched run is refused while one goes, with the command that ends the first', async () => {
