@@ -1,5 +1,5 @@
 // uc-392 a tool signs in with a bearer token from its connection, ui layer: docs/usecases/tools-service/connections-bearer.md.
-// Priya, an Operations admin, presses Test on a bearer app page's Keys row: the live account's token works and never
+// Priya, an Operations admin, chooses Test now in the account row's menu on a bearer app's page: the live account's token works and never
 // shows; after its token is replaced with one the bank does not know, Test fails with the bank's 401. Apps are set up through the API (connection_ui.mjs).
 import { check, chromium, consoleSignIn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { CONNECTION_STACK, allowBank, connection, replaceKeys, testTeamAccount } from '../../lib/connection_ui.mjs';

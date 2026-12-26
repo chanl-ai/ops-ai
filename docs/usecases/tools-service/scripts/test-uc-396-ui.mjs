@@ -20,10 +20,6 @@ await withUiStack(
     const server = `https://${stack.bank.host}/mcp/screening`;
     const made = await send('POST', '/v1/apps', P, { serverUrl: server, name: `uc396 screening ${RUN}`, signIn: 'team', sandbox: false });
     if (made.status !== 201) throw new Error(`adding the MCP server: ${made.status}`);
-    // Test reads a path on the server's host with the account's token; the stand-in's /auth/oauth says which client
-    // the token is for.
-    const put = await send('PATCH', `/v1/apps/${made.data.appId}/accounts/${made.data.id}`, P, { revision: made.data.revision, settings: { ...made.data.settings, testPath: '/auth/oauth' } });
-    if (put.status !== 200) throw new Error(`setting the test path: ${put.status}`);
     const app = made.data.appId;
 
     const browser = await chromium.launch();
@@ -43,12 +39,19 @@ await withUiStack(
       const changed = page.waitForResponse((r) => r.request().method() === 'PATCH' && /\/accounts\/[^/]+$/.test(r.url()), { timeout: 30_000 }).catch(() => undefined);
       await everyone.click();
       await changed;
-      // Her own sign-in is on My connections; the app page sends her there (lib/app-state.ts, headerActionFor).
+      // Her own sign-in is on My connections; the app page's link sends her there (lib/app-state.ts, headerActionFor),
+      // and the app's card there opens her page for it.
       const toMine = page.getByTestId('app-own-sign-in');
       const offered = await toMine.waitFor({ timeout: 30_000 }).then(() => true, () => false);
-      check('7 Priya sets the MCP app to each person’s own account, and its page sends her to My connections to sign in', offered, offered);
-
-      await page.goto(`${consoleUrl}/work/connections/${encodeURIComponent(app)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const card = page.getByTestId(`connector-open-${app}`);
+      let arrived = false;
+      if (offered) {
+        await toMine.click();
+        arrived = await card.waitFor({ timeout: 90_000 }).then(() => true, () => false);
+      }
+      check('7 Priya sets the MCP app to each person’s own account, and its page’s link takes her to My connections', offered && arrived, { offered, arrived, at: new URL(page.url()).pathname });
+      await card.click();
+      await page.waitForURL((u) => u.pathname === `/work/connections/${encodeURIComponent(app)}`, { timeout: 90_000 });
       const connect = page.getByTestId(`connector-action-${app}`);
       await connect.waitFor({ timeout: 60_000 });
       const [popup] = await Promise.all([page.waitForEvent('popup', { timeout: 30_000 }), connect.click()]);

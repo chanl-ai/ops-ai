@@ -72,13 +72,12 @@ export async function replaceKeys(headers, account, body, at) {
 }
 
 /**
- * Opens the app's page and runs Test now from the Accounts tab's row menu: the team's default account, or with
- * `{ own: true }` the caller's own sign-in. Answers the test's status from the service's answer and what the page said
+ * Opens the app's page and runs Test now from the Accounts tab's row menu of the team's default account. Answers the test's status from the service's answer and what the page said
  * of it (the toast: whether it works, the HTTP status, the reason and whose sign-in it used).
  */
-export async function testTeamAccount(page, consoleUrl, account, { own = false } = {}) {
+export async function testTeamAccount(page, consoleUrl, account) {
   await page.goto(`${consoleUrl}/integrations/apps/${encodeURIComponent(account.appId)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-  const menu = page.locator(own ? '[data-testid^="account-menu-"][data-mine="true"]' : '[data-testid^="account-menu-"][data-default="true"]').first();
+  const menu = page.locator('[data-testid^="account-menu-"][data-default="true"]').first();
   await menu.waitFor({ timeout: 90_000 });
   await menu.click();
   const item = page.getByRole('menuitem', { name: 'Test now' });
