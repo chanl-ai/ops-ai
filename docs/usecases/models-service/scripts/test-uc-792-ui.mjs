@@ -70,8 +70,8 @@ await withUiStack(
         await dialog.getByTestId('provider-connect-apiKey').fill(FAKE_OPENAI_KEY);
         const keyType = await dialog.getByTestId('provider-connect-apiKey').getAttribute('type');
         await dialog.getByTestId('provider-connect-save').click();
-        // This stack lets a provider test reach this machine (OPS_SIGNIN_FETCH_LOCAL, set by the runner for a stack
-        // with sign-in mail), so the fake answers the test; api step 3 proves a loopback address is refused without it.
+        // A key test may reach the fake at its own address on this machine (OPS_MODELS_FAKE_OPENAI_URL, set by the
+        // runner), so the fake answers it; api step 3 proves a loopback address is refused without that setting.
         const passed = dialog.getByTestId('provider-connect-passed');
         await passed.waitFor();
         const said = ((await passed.innerText()) ?? '').replace(/\s+/g, ' ');
