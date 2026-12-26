@@ -1,0 +1,1 @@
+{"date": "2026-12-26", "title": "A setting you reset stays reset after Reload", "description": "A setting you reset no longer comes back after Reload when someone else saved first, and changing one app's account keeps the other apps' accounts.", "tag": "fix"}

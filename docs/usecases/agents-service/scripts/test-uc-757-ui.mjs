@@ -5,7 +5,7 @@
 // step's tool, and the chat view shows a skill a reviewer's rejection ended. The tracker line draws what the Runtime reports on a reply
 // (`skillRun`); the model here does not run a skill, so the thread read is given that field at the network edge and the
 // server side of it is proved by the api script.
-import { AGENTS_PORT, PLATFORM_PORT, check, chromium, evidenceDir, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, PLATFORM_PORT, TOOLS_PORT, check, chromium, evidenceDir, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { specBody, saveAgent } from '../../lib/agent_save.mjs';
 import { caretAtLineEnd, lineOf as lineOfIn, showView, textBox } from './rich-text.mjs';
 
@@ -511,10 +511,10 @@ await withUiStack(
         now = await deskSpec();
         check('20 a Temperature set under Model is stored by the save that switches the limit off', heldAgain && saves === before + 1 && read && now.modelSettings?.temperature === 0.7 && now.limits?.temperature === undefined, { heldAgain, saves, before, read, modelSettings: now.modelSettings, limit: now.limits?.temperature ?? null });
 
-        // Two people. She saves one limit through the API while he has the page open; his next change to another is
+        // Two people. She saves one setting through the API while he has the page open; his next change to another is
         // refused, and after Reload one save holds both.
         const round = async (hers, his) => {
-          const sent = await saveAgent(agents, P, desk.id, { limits: hers((await deskSpec()).limits ?? {}) });
+          const sent = await saveAgent(agents, P, desk.id, hers(await deskSpec()));
           const refused = lim.waitForResponse(deskSave, { timeout: 60_000 }).then((r) => r.status(), () => 0);
           await his();
           const status = await refused;
@@ -535,7 +535,7 @@ await withUiStack(
         await open();
         const defaultShown = await lim.locator('#lim-temp-default').inputValue();
         let r = await round(
-          (l) => ({ ...l, temperature: { ...l.temperature, max: 0.9 } }),
+          ({ limits: l }) => ({ limits: { ...l, temperature: { ...l.temperature, max: 0.9 } } }),
           async () => {
             await lim.locator('#lim-temp-min').fill('0.2');
             await lim.locator('#lim-temp-min').blur();
@@ -544,7 +544,7 @@ await withUiStack(
         check('20 she lowers Highest while he raises Lowest: one range holds both', clash(r) && r.spec.limits?.temperature?.min === 0.2 && r.spec.limits?.temperature?.max === 0.9 && r.spec.modelSettings?.temperature === 0.7, shown(r));
         const instr = r.spec.limits?.callersMayAddInstructions === true;
         r = await round(
-          (l) => ({ ...l, temperature: { ...l.temperature, max: 0.8 } }),
+          ({ limits: l }) => ({ limits: { ...l, temperature: { ...l.temperature, max: 0.8 } } }),
           async () => {
             await lim.locator('#lim-temp-default').fill('');
             await lim.locator('#lim-instr').click();
@@ -552,15 +552,65 @@ await withUiStack(
         );
         check('20 he empties Default and changes another limit while she changes Highest: her Highest, his limit, and the agent keeps its 0.7', defaultShown === '0.7' && clash(r) && r.spec.limits?.temperature?.min === 0.2 && r.spec.limits?.temperature?.max === 0.8 && r.spec.limits?.callersMayAddInstructions === !instr && r.spec.modelSettings?.temperature === 0.7, { defaultShown, ...shown(r) });
         r = await round(
-          (l) => ({ ...l, callersMayAddInstructions: instr }),
+          ({ limits: l }) => ({ limits: { ...l, callersMayAddInstructions: instr } }),
           () => lim.locator('#lim-temp').click(),
         );
         check('20 he switches the temperature limit off while she changes another limit: the range stays off and her change is kept', clash(r) && r.spec.limits?.temperature === undefined && r.spec.limits?.callersMayAddInstructions === instr && r.spec.modelSettings?.temperature === 0.7, shown(r));
         r = await round(
-          (l) => ({ ...l, callersMayAddInstructions: !instr }),
+          ({ limits: l }) => ({ limits: { ...l, callersMayAddInstructions: !instr } }),
           () => lim.locator('#lim-temp').click(),
         );
         check('20 he switches it on again while she changes another limit: the range is back and her change is kept', clash(r) && r.spec.limits?.temperature?.min === 0 && r.spec.limits?.temperature?.max === 1 && r.spec.limits?.callersMayAddInstructions === !instr && r.spec.modelSettings?.temperature === 0.7, shown(r));
+        r = await round(
+          ({ limits: l }) => ({ limits: { ...l, callersMayAddInstructions: instr } }),
+          async () => {
+            await lim.getByTestId('agent-instructions-tab-trigger').click();
+            await lim.getByTestId('agent-model-button').click();
+            await lim.getByTestId('knob-temperature-reset').click();
+            await lim.getByTestId('agent-model-done').click();
+          },
+        );
+        check('20 he resets Temperature under Model while she changes a limit: the reset stays and her limit is kept', clash(r) && r.spec.modelSettings?.temperature === undefined && r.spec.limits?.callersMayAddInstructions === instr, shown(r));
+
+        // The account picker on Tools draws one app at a time; the account named for the other app is set through the API.
+        // Two apps of the team's own, each with a second account beside its default.
+        const twoApps = [];
+        for (const name of [`Letters ${RUN}`, `Ledger ${RUN}`]) {
+          const send = async (path, body) => (await (await fetch(`http://127.0.0.1:${TOOLS_PORT}${path}`, { method: 'POST', headers: P, body: JSON.stringify(body) })).json()).data;
+          const app = (await send('/v1/apps', { name, authKind: 'none' }))?.id;
+          twoApps.push({ app, account: (await send(`/v1/apps/${app}/accounts`, { name: `South ${name}`, credentials: { baseUrl: 'https://south.example.test' } })) && `South ${name}` });
+        }
+        const [letters, ledger] = twoApps;
+        await saveAgent(agents, J, desk.id, { accounts: { [ledger.app]: ledger.account } });
+        await lim.goto(`${consoleUrl}/build/agents/${desk.id}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const appList = lim.getByTestId('agent-accounts-app');
+        await lim.getByTestId('agent-accounts-account').waitFor({ timeout: 120_000 });
+        const held = async () => JSON.stringify(Object.entries((await deskSpec()).accounts ?? {}).sort());
+        const both = JSON.stringify([letters, ledger].map((x) => [x.app, x.account]).sort());
+        const ledgerOnly = JSON.stringify([[ledger.app, ledger.account]]);
+        before = saves;
+        await appList.click();
+        await lim.getByTestId(`agent-accounts-app-option-${letters.app}`).click();
+        // Longer than the wait after which a changed page saves by itself.
+        await lim.waitForTimeout(5_000);
+        check('20 choosing another app in the account picker saves nothing', saves === before && (await held()) === ledgerOnly && (await appList.innerText()).includes('Letters'), { saves, before, held: await held(), ledgerOnly });
+        await saved(async () => {
+          await lim.getByTestId('agent-accounts-account').click();
+          await lim.getByTestId(`agent-accounts-account-${letters.account}`).click();
+        });
+        check("20 an account chosen for one app is saved beside the other app's", (await held()) === both, { held: await held(), both });
+        await saved(async () => {
+          await lim.getByTestId('agent-accounts-account').click();
+          await lim.getByRole('option', { name: /^Default/ }).click();
+        });
+        check("20 one app put back on its default keeps the other app's account", (await held()) === ledgerOnly, { held: await held(), ledgerOnly });
+        // With no app chosen the picker shows the account that is still named, not each app's default.
+        before = saves;
+        await appList.click();
+        await lim.getByRole('option', { name: 'Each app’s default' }).click();
+        const drawn = await lim.waitForFunction(() => document.querySelector('[data-testid="agent-accounts-app"]')?.textContent?.includes('Ledger'), null, { timeout: 15_000 }).then(() => true, () => false);
+        await lim.waitForTimeout(5_000);
+        check('20 choosing no app shows the account still named and saves nothing', drawn && saves === before && (await held()) === ledgerOnly, { drawn, saves, before, held: await held() });
       } catch (e) {
         check('20 the limits steps ran to their end', false, String(e).slice(0, 600));
       } finally {
