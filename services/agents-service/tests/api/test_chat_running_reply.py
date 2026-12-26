@@ -5,7 +5,8 @@ nothing is left to stop, a page reloaded in the instant a reply ends is shown no
 read saw the reply's frames before it ended and its run after, a page reloaded in the instant a message is edited is
 shown an empty conversation, a reply stopped after its process died goes on when it is recovered, and a worker that
 reaches a dead reply's queued turn after the person's next message was sent takes the conversation from the reply being
-written, or answers again after it."""
+written, or answers again after it, and a page following a reply is kept waiting for good on one whose process died,
+or let go while a quiet one is still being written."""
 
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ import pytest
 from httpx import AsyncClient
 
 from ops_agent_kernel.testing import Answer, last_user_text
+from ops_agents.api import chat_frames
 from ops_agents.api.deps import Runtime
 from ops_agents.api.sweeper import recover
 from ops_agents.api.tenant_tasks import as_thread_tenant
@@ -35,6 +37,7 @@ from tests.api.test_chat_budget import OWNER, paused
 from tests.api.test_chat_route_pins import ANSWER, HeldModel
 from tests.api.test_chat_turn_stream import (
     QUESTION,
+    _follow,  # pyright: ignore[reportPrivateUsage]
     _held_reply,  # pyright: ignore[reportPrivateUsage]
     _messages,  # pyright: ignore[reportPrivateUsage]
     _start,  # pyright: ignore[reportPrivateUsage]
@@ -169,6 +172,56 @@ async def test_a_dead_reply_nobody_has_taken_over_reads_as_stopped_once_its_leas
         assert (dead.get("runId"), dead["content"]) == (DEAD, HALF_WRITTEN), dead
         assert (dead.get("running"), dead.get("stopping"), dead.get("stopped")) == (None, None, True), (
             f"the dead reply does not read as stopped: {dead}"
+        )
+
+
+async def test_a_page_following_a_dead_reply_is_let_go_with_no_last_frame(database_url: str) -> None:
+    async with _platform(database_url) as client:
+        tid = await _die_half_written(client)
+        store = _runtime(client).graph_store
+        assert store is not None
+        with tenant_scope("local"):
+            died = await store.run(DEAD)
+            assert died is not None and died.status == "running", died
+            words = {"type": "text", "delta": HALF_WRITTEN}
+            await EventLog(store.engine).append(
+                thread_id=tid, team_id=died.team_id, run_id=DEAD, type_="chat.text", data=words
+            )
+        # The wait for a reply's last frames is about 2 s.
+        following = asyncio.create_task(_follow(client, tid, DEAD))
+        ended, _ = await asyncio.wait([following], timeout=10)
+        if not ended:
+            following.cancel()
+            await asyncio.wait([following], timeout=10)
+        assert ended, "the page is still following a reply whose process died"
+        frames = following.result()
+        assert [(f["event"], f["data"]["delta"]) for f in frames] == [("chat.text", HALF_WRITTEN)], frames
+
+
+async def test_a_page_follows_a_quiet_reply_past_the_wait_for_last_frames(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _held_reply(database_url) as (client, held, tid, run):
+        monkeypatch.setattr(chat_frames, "POLL_SECONDS", 0.02)
+        read, polls = EventLog.run_events, 0
+
+        async def counted(self: EventLog, *args: Any, **kw: Any) -> Any:
+            nonlocal polls
+            polls += 1
+            return await read(self, *args, **kw)
+
+        monkeypatch.setattr(EventLog, "run_events", counted)
+        following = asyncio.create_task(_follow(client, tid, run))
+
+        async def past_the_wait() -> bool:
+            # The reply says nothing at its model call, so every poll after the first finds no frame.
+            return following.done() or polls > 2 * chat_frames._GRACE_POLLS  # pyright: ignore[reportPrivateUsage]
+
+        await until(past_the_wait, 30)
+        held.go.set()
+        frames = await asyncio.wait_for(following, 60)
+        assert frames[-1]["event"] == "chat.done", (
+            f"the page was let go while the reply was being written: {[f['event'] for f in frames]}"
         )
 
 
