@@ -1006,10 +1006,11 @@ jobs:
           PLAN_MAY_SKIP: ${{ github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')) }}
         run: |
           if grep -qE '"result": "(failure|cancelled)"' <<<"$NEEDS"; then echo "$NEEDS"; exit 1; fi
+          flat=$(tr -d '\n' <<<"$NEEDS")
           # On a pull request that is not a draft, a skipped plan or ready means nothing was tested, and a green here
           # would read as a pass; release-gate judges rc and hotfix.
           if [ "$EVENT" = pull_request ] && [ "$PLAN_MAY_SKIP" != true ] \
-            && tr -d '\n' <<<"$NEEDS" | grep -qE '"(plan|ready)": \{[^}]*"result": "skipped"'; then
+            && grep -qE '"(plan|ready)": \{[^}]*"result": "skipped"' <<<"$flat"; then
             echo "ci-ok: plan or ready was skipped, so no check ran on this commit"; exit 1
           fi
           echo "every check that ran passed"
