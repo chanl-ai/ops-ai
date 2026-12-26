@@ -494,7 +494,7 @@ The **Sync** section holds three settings:
 |---|---|
 | Changes from syncs | **Wait in Changes for review** holds a changed item until a person accepts it, and the version before it stays searchable. **Apply at once** puts it in search when it is indexed |
 | Removed at its source | **Keep and flag it** leaves the last version searchable, marked Removed at source. **Remove it from search** takes it out |
-| Tell the owner when a sync fails | The second failure in a row raises the event `knowledge.source.failing`, which names the source and its owner. A workflow that starts on that event can tell them; without one, nobody is told. Can be turned off |
+| Tell the owner when a sync fails | The second failure in a row is recorded as the event `knowledge.source.failing`, with the source and its owner. No email or task is sent yet: the source's page shows that its syncs fail. Turned off, nothing is recorded |
 
 `opsai kb changes` lists the changes that wait for review. Each line shows the change's id, where it came from (`source_sync` for a
 sync, `generated_faq` for an FAQ draft), its status, the document's title and a summary of what changed. `--view` takes `open` (the default),
