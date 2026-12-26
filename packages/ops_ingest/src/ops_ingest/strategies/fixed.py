@@ -2,15 +2,15 @@
 # Copyright 2026 chanl-ai
 """`fixed`: equal windows of `size` tokens stepping by `size - overlap`, ignoring headings.
 
-Windows are cut at word boundaries. Each chunk records the section and page its first word came from. A window
-that runs over a heading still has that one label, so what is indexed for it also carries the headings of every
-section it holds words of (`headings_over`); its `text` stays the words of the window alone.
+Windows are cut at word boundaries. Each chunk records the section and page its first word came from, and the page
+of its last. A window that runs over a heading still has that one label, so what is indexed for it also carries the
+headings of every section it holds words of (`headings_over`); its `text` stays the words of the window alone.
 """
 
 from __future__ import annotations
 
 from ops_ingest.models import Chunk, ParsedDocument
-from ops_ingest.strategies.base import SplitContext, headings_over, section_words
+from ops_ingest.strategies.base import SplitContext, headings_over, last_page, section_words
 
 
 def split_fixed(document: ParsedDocument, ctx: SplitContext, *, include_tables: bool) -> list[Chunk]:
@@ -39,7 +39,14 @@ def split_fixed(document: ParsedDocument, ctx: SplitContext, *, include_tables: 
         headings = headings_over(named, seen)
         indexed = "\n".join([*headings, "", text]) if headings else text
         chunks.append(
-            Chunk(index=0, text=text, indexed_text=indexed, section_path=list(section.heading_path), page=page)
+            Chunk(
+                index=0,
+                text=text,
+                indexed_text=indexed,
+                section_path=list(section.heading_path),
+                page=page,
+                page_end=last_page([p for _, _, p in words[start:end]]),
+            )
         )
         if end >= len(words):
             break

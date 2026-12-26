@@ -17,8 +17,8 @@ def split_section(section: Section, ctx: SplitContext, *, include_tables: bool) 
     if not text.strip():
         return []
     return [
-        Chunk(index=0, text=p, indexed_text=p, section_path=list(section.heading_path), page=page)
-        for p, page in pack_with_pages(section_words(section, include_tables=include_tables), text, ctx)
+        Chunk(index=0, text=p, indexed_text=p, section_path=list(section.heading_path), page=page, page_end=end)
+        for p, page, end in pack_with_pages(section_words(section, include_tables=include_tables), text, ctx)
     ]
 
 

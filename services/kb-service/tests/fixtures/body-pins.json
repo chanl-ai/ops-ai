@@ -243,7 +243,10 @@
         ],
         "protection": null,
         "retrieval": {
+          "answerMeaningThreshold": 0.45,
+          "answerThreshold": 0.65,
           "chunkLimit": 8,
+          "chunksPerDocument": 3,
           "filters": {
             "conditions": [],
             "match": "all"
@@ -253,6 +256,7 @@
           "meaningThreshold": 0.38,
           "queryModel": "",
           "rerank": true,
+          "rerankThreshold": 1.0,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -364,7 +368,10 @@
         ],
         "protection": null,
         "retrieval": {
+          "answerMeaningThreshold": 0.45,
+          "answerThreshold": 0.65,
           "chunkLimit": 8,
+          "chunksPerDocument": 3,
           "filters": {
             "conditions": [],
             "match": "all"
@@ -374,6 +381,7 @@
           "meaningThreshold": 0.38,
           "queryModel": "",
           "rerank": true,
+          "rerankThreshold": 1.0,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -783,7 +791,10 @@
         ],
         "protection": null,
         "retrieval": {
+          "answerMeaningThreshold": 0.45,
+          "answerThreshold": 0.65,
           "chunkLimit": 8,
+          "chunksPerDocument": 3,
           "filters": {
             "conditions": [],
             "match": "all"
@@ -793,6 +804,7 @@
           "meaningThreshold": 0.38,
           "queryModel": "",
           "rerank": true,
+          "rerankThreshold": 1.0,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -899,7 +911,10 @@
         ],
         "protection": null,
         "retrieval": {
+          "answerMeaningThreshold": 0.45,
+          "answerThreshold": 0.65,
           "chunkLimit": 8,
+          "chunksPerDocument": 3,
           "filters": {
             "conditions": [],
             "match": "all"
@@ -909,6 +924,7 @@
           "meaningThreshold": 0.38,
           "queryModel": "",
           "rerank": true,
+          "rerankThreshold": 1.0,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],

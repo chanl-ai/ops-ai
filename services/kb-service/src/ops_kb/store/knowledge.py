@@ -421,6 +421,8 @@ kb_chunks = sa.Table(
     sa.Column("title", sa.String(400), nullable=False),
     sa.Column("section", sa.String(400), nullable=False),
     sa.Column("page", sa.Integer),
+    # The last page the text reaches; null for a chunk stored before it was kept.
+    sa.Column("page_end", sa.Integer),
     sa.Column("tokens", sa.Integer, nullable=False),
     sa.Column("text", sa.Text, nullable=False),
     # Set when a newer version replaces the item: a withdrawn chunk is never returned, so no answer cites two versions.
@@ -661,6 +663,7 @@ class PieceFields(TypedDict):
     title: str
     section: str
     page: int | None
+    page_end: int | None
     tokens: int
     text: str
     metadata: dict[str, str] | None
@@ -693,6 +696,7 @@ def _with_team(chunks: list[PieceWrite], team: str) -> tuple[list[PieceStored], 
                 title=ch["title"],
                 section=ch["section"],
                 page=ch["page"],
+                page_end=ch["page_end"],
                 tokens=ch["tokens"],
                 text=ch["text"],
                 metadata=ch["metadata"],
@@ -704,12 +708,13 @@ def _with_team(chunks: list[PieceWrite], team: str) -> tuple[list[PieceStored], 
 
 
 # What a kept piece takes from the new split: where it sits and the version it now belongs to.
-MOVED: tuple[Literal["version", "position", "title", "section", "page", "metadata", "tokens"], ...] = (
+MOVED: tuple[Literal["version", "position", "title", "section", "page", "page_end", "metadata", "tokens"], ...] = (
     "version",
     "position",
     "title",
     "section",
     "page",
+    "page_end",
     "metadata",
     "tokens",
 )
@@ -878,6 +883,7 @@ class ChunkRow(Out):
     position: int
     section: str
     page: int | None
+    page_end: int | None
     tokens: int
     text: str
     metadata: dict[str, JsonValue] | None
@@ -2031,6 +2037,7 @@ class KnowledgeStore(Store):
                 kb_chunks.c.position,
                 kb_chunks.c.section,
                 kb_chunks.c.page,
+                kb_chunks.c.page_end,
                 kb_chunks.c.tokens,
                 kb_chunks.c.text,
                 kb_chunks.c.metadata,
@@ -2049,7 +2056,7 @@ class KnowledgeStore(Store):
     async def chunk_page(self, tenant: str, item_id: str, params: ListParams) -> tuple[ListPage, list[ChunkRow]]:
         """One page of the item's live pieces in reading order, searched by text and section in SQL."""
         k = kb_chunks.c
-        q = sa.select(k.id, k.position, k.section, k.page, k.tokens, k.text, k.metadata).where(
+        q = sa.select(k.id, k.position, k.section, k.page, k.page_end, k.tokens, k.text, k.metadata).where(
             k.tenant_id == tenant, k.item_id == item_id, k.withdrawn_at.is_(None), team_visible(kb_chunks)
         )
         async with self.tx() as c:

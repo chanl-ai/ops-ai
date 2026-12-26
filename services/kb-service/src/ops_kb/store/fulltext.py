@@ -191,7 +191,8 @@ def _condition(field: str, op: str, value: str, bind: Callable[[str], str], list
 
 # What a hit carries: the piece, its document and the file of the version that answers.
 _COLUMNS = """\
-        SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
+        SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page,
+               c.page_end, c.position, c.text,
                u.kind AS unit_kind, u.text AS unit_text, i.url, i.verified,
                CASE WHEN cv.file_id = '' THEN NULL WHEN i.status = 'indexed' THEN i.file_id ELSE cv.file_id END
                    AS file_id,
@@ -250,6 +251,7 @@ class PieceHit(TypedDict):
     title: str
     section: str
     page: int | None
+    page_end: int | None
     # The piece's place in the document's reading order, as its pieces tab numbers it.
     position: int
     text: str
@@ -284,6 +286,7 @@ def piece_of(r: RowMapping) -> PieceHit:
         title=r["title"],
         section=r["section"],
         page=r["page"],
+        page_end=r["page_end"],
         position=r["position"],
         text=r["text"],
         unit_kind=r["unit_kind"],

@@ -887,7 +887,8 @@ def _split(tenant: str, item_id: str, texts: list[str]) -> list[PieceWrite]:
         pieces.append(
             {
                 "tenant_id": tenant, "id": piece_id, "item_id": item_id, "version": 1, "position": position,
-                "title": "Wire fees", "section": "Fees", "page": None, "tokens": 4, "text": text, "metadata": None,
+                "title": "Wire fees", "section": "Fees", "page": None, "page_end": None,
+                "tokens": 4, "text": text, "metadata": None,
                 "units": [
                     {
                         "tenant_id": tenant, "id": f"unt_{uuid4().hex[:16]}", "chunk_id": piece_id,

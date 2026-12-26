@@ -31,7 +31,8 @@ def _search_sql(width: int, scope: str = "TRUE", last_copy: str = "TRUE") -> sa.
         f"""
         SELECT h.*, 1 - h.distance AS similarity
         FROM (
-        SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
+        SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page,
+               c.page_end, c.position, c.text,
                u.kind AS unit_kind, u.text AS unit_text, i.url, i.verified,
                CASE WHEN cv.file_id = '' THEN NULL WHEN i.status = 'indexed' THEN i.file_id ELSE cv.file_id END
                    AS file_id,

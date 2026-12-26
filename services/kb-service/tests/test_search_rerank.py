@@ -1,7 +1,7 @@
 """Rerank on the search route, the one agents search through, by failure mode: a base with Rerank on answers agents in
 the fused order; a slow reranker outlasts the search's wait, or the wait its caller says it has left; an agent's
 search scores more pieces than the wait allows; a query asked for an agent scores the larger pool all the same; and
-one long document fills the pool the reranker scores, so the reply holds two passages of it and none of the other
+one long document fills the pool the reranker scores, so the reply holds its passages and none of the other
 documents that answer."""
 
 from __future__ import annotations
@@ -129,7 +129,7 @@ async def test_a_long_document_leaves_room_in_the_rerank_pool_for_the_other_docu
     assert 0 < of_the_long_one <= 5, (
         f"the reranker scored {len(fake.pieces)} passages, {of_the_long_one} of them the long document's"
     )
-    assert len(set(documents)) >= 4 and documents.count(long_id) <= 2, (
+    assert len(set(documents)) >= 4 and documents.count(long_id) <= 3, (
         f"{len(documents)} passages of {len(set(documents))} documents, {documents.count(long_id)} of the long one: "
         f"{[p['title'] for p in found['passages']]}"
     )

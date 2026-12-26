@@ -2,7 +2,8 @@
 the order or the limit, passages the reranker scored 0 filling the list given to the answer model, a passage longer
 than the reranker reads dropped for a score made on its opening alone, a reranker that fails taking the search down
 with it, a rewritten question that is not the one searched or not shown, the agents' search route skipping the steps
-the Playground runs, and a rewrite mode that is not built being saved."""
+the Playground runs, an answer declined because its passage names the subject in other words, and a rewrite mode that
+is not built being saved."""
 
 from __future__ import annotations
 
@@ -392,7 +393,8 @@ def test_a_subject_no_cited_passage_mentions_is_named_so_the_answer_is_declined(
     question = "What is the photo upload success rate for the clinic scheduling service?"
     assert names_absent(question, [claims]) == ["clinic scheduling"]
     assert names_absent("What is the photo upload success rate target for the claims intake redesign?", [claims]) == []
-    assert names_absent("Who owns the reads target of the meter data platform?", ["meter-data-service-levels"]) == []
+    owner = "Who owns the reads target of the meter data platform?"
+    assert names_absent(owner, ["Reads target | 98 percent"], ["meter-data-service-levels"]) == []
 
 
 def test_a_subject_is_still_absent_when_its_initials_are_only_ordinary_words_of_the_passage() -> None:
@@ -422,6 +424,15 @@ def test_a_subject_named_in_other_words_than_its_passage_is_not_absent() -> None
         ("What is the fleet service\u2019s van rule?", "Fleet service The fleet services vans are inspected"),
     ]
     assert [(q, names_absent(q, [passage])) for q, passage in cases] == [(q, []) for q, _ in cases]
+
+
+def test_a_hyphenated_word_names_a_subject_part_by_part_only_in_a_title() -> None:
+    """A title is often a file name, its words between hyphens; "real-time" in a passage is no mention of time."""
+    asked = "Who owns the time to recover the Credit decision engine target for the small business lending portal?"
+    row = "Service levels Measure | Target | Owner Time to recover the Credit decision engine | fifteen minutes"
+    assert names_absent(asked, [row], ["sb-lending-service-levels.xlsx"]) == []
+    alerts = "The desk sends real-time alerts on card payments."
+    assert names_absent("Who owns the time tracking system?", [alerts], ["card-alerts.pdf"]) == ["time tracking"]
 
 
 def test_a_tie_band_of_zero_orders_by_the_rerank_score_alone() -> None:

@@ -34,9 +34,10 @@ RERANK_POOL = 20
 RERANK_MARGIN_S = 0.5
 # A piece's text sent to the reranker is cut to this many characters, so twenty pieces stay one modest call.
 RERANK_CHARS = 1200
-# A piece the reranker scores under this (of 10) does not answer the question: it is dropped, never given to the
-# answer model or returned to fill a place.
+# The lowest rerank score (of 10) a base's piece is returned with unless its `rerankThreshold` says otherwise: a piece
+# under it does not answer the question, so it is dropped, never given to the answer model or returned to fill a place.
 RERANK_FLOOR = 1.0
+RERANK_MAX = 10
 REWRITE_MODES = ("off", "rewrite")
 
 REWRITE_SYSTEM = (
@@ -108,7 +109,7 @@ class RewriteTrace(TypedDict):
 
 class RerankTrace(TypedDict):
     """What the answer shows of the rerank: whether it ran, on which model, how many pieces it scored, and how many
-    of them it scored under RERANK_FLOOR, which were dropped."""
+    of them it scored under their base's lowest rank score, which were dropped."""
 
     ran: bool
     model: str
@@ -269,6 +270,9 @@ _NOT_NAME = frozenset(
 )
 
 
+_HYPHENS = re.compile(r"[-\u2010-\u2013]")
+
+
 def _words(text: str) -> list[str]:
     """Lower-case words with accents folded and in-word hyphens and apostrophes closed up, so "Zürich", "e-commerce"
     and "service\u2019s" match "Zurich", "ecommerce" and "services"."""
@@ -295,13 +299,15 @@ def named_subjects(question: str) -> list[list[str]]:
     return found
 
 
-def names_absent(question: str, cited: Sequence[str]) -> list[str]:
+def names_absent(question: str, cited: Sequence[str], titles: Sequence[str] = ()) -> list[str]:
     """The subjects the question names that none of the cited passages (title, section and text) mention: an answer
     drawn from passages about another subject must be declined, however confident it reads. A subject is absent only
     when none of its words appears and no passage writes it as an acronym of its initials: an extra modifier ("new
     billing portal") or a longer name ("customer support team") still shares a word with the passage that holds the
-    short form. Words match on their first five letters, so a plural or an ending does not hide a mention."""
-    words = {w for text in cited for w in _words(text)}
+    short form. Words match on their first five letters, so a plural or an ending does not hide a mention.
+    A hyphenated word counts closed up. In `titles`, the cited documents' own, it counts part by part too: a title is
+    often a file name ("sb-lending-levels.xlsx"), while "real-time" in a text does not name a time tracking system."""
+    words = {w for text in [*cited, *titles, *(_HYPHENS.sub(" ", t) for t in titles)] for w in _words(text)}
     held = {w[:5] for w in words}
 
     # Only a word the passage writes in capitals can be an abbreviation: "it" or "the" in running text is not one.

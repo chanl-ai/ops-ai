@@ -94,7 +94,20 @@ from .readings import (
     todays,
 )
 from .repeats import lines_of, repeated, without
-from .retrieval import BaseRule, Found, Lane, Passage, Retriever, Scope, Search, kept
+from .retrieval import (
+    ANSWER_FLOOR,
+    ANSWER_MEANING_FLOOR,
+    PER_ITEM,
+    BaseRule,
+    Found,
+    Lane,
+    Passage,
+    Retriever,
+    Scope,
+    Search,
+    kept,
+    none_answers,
+)
 from .schemas import (
     AccessSettings,
     AnswerSettings,
@@ -195,10 +208,11 @@ from .tool_sources import (
     waiting_in,
 )
 
-# A new knowledge base's retrieval settings. searchMode, hybridWeight, chunkLimit and the thresholds decide every search
-# of it (retrieval.py); rerank, rewrite and rewriteInstructions turn on the steps around it (query_steps.py), on the
-# chat-model alias queryModel (empty: the environment's kb_query_alias); the scope and filter fields narrow which of
-# its pieces a search may return. Keys a base stored before they were dropped (model, answerShape, ...) are ignored.
+# A new knowledge base's retrieval settings. searchMode, hybridWeight, chunkLimit, chunksPerDocument and the thresholds
+# decide every search of it (retrieval.py); rerank, rewrite and rewriteInstructions turn on the steps around it
+# (query_steps.py), on the chat-model alias queryModel (empty: the environment's kb_query_alias); the scope and filter
+# fields narrow which of its pieces a search may return. Keys a base stored before they were dropped (model,
+# answerShape, ...) are ignored.
 #
 # The settings sections below are read from what a base stored, which a patch merged in unchecked before the sections
 # were validated: a number may be stored as 8.0, "8" or true, so numbers are read with int()/float() where they are
@@ -214,8 +228,12 @@ class Retrieval(TypedDict):
     hybridWeight: Number
     rerank: JsonValue
     chunkLimit: Number
+    chunksPerDocument: Number
     threshold: Number
     meaningThreshold: Number
+    answerThreshold: Number
+    answerMeaningThreshold: Number
+    rerankThreshold: Number
     rewrite: JsonValue
     rewriteInstructions: JsonValue
     queryModel: JsonValue
@@ -297,8 +315,12 @@ DEFAULT_RETRIEVAL: Retrieval = {
     "hybridWeight": 0.6,
     "rerank": True,
     "chunkLimit": 8,
+    "chunksPerDocument": PER_ITEM,
     "threshold": 0.5,
     "meaningThreshold": 0.38,
+    "answerThreshold": ANSWER_FLOOR,
+    "answerMeaningThreshold": ANSWER_MEANING_FLOOR,
+    "rerankThreshold": RERANK_FLOOR,
     "rewrite": "off",
     "rewriteInstructions": "",
     "queryModel": "",
@@ -357,7 +379,14 @@ PRESETS: dict[str, dict[str, Json]] = {
         "answer": {"shape": "answer_with_citations", "withholdUncited": True},
     },
     "precise": {
-        "retrieval": {"chunkLimit": 5, "threshold": 0.65, "meaningThreshold": 0.45},
+        # Its floors are the defaults' answer floors, so its own answer floors sit above them.
+        "retrieval": {
+            "chunkLimit": 5,
+            "threshold": 0.65,
+            "meaningThreshold": 0.45,
+            "answerThreshold": 0.75,
+            "answerMeaningThreshold": 0.5,
+        },
         "answer": {"shape": "answer_with_citations", "withholdUncited": True},
     },
     "raw": {
@@ -3455,10 +3484,10 @@ class KnowledgeService:
         deadline_ms: int | None = None,
     ) -> Json:
         """Passages for `question` across `kb_ids` in the caller's tenant, best first, by the bases' own retrieval
-        settings; empty when nothing reaches the threshold. Unknown ids are refused, never silently searched as empty,
-        and a base a person may not read is unknown to them; a retired base is skipped, so an agent that still names it
-        answers from its other bases. `limit`, when given, caps the pieces below what the bases allow, and
-        `deadline_ms`, the caller's remaining wait, shortens the search's own."""
+        settings; empty when nothing reaches the threshold, with `noAnswer` true when none of them answers. Unknown ids
+        are refused, never silently searched as empty, and a base a person may not read is unknown to them; a retired
+        base is skipped, so an agent that still names it answers from its other bases. `limit`, when given, caps the
+        pieces below what the bases allow, and `deadline_ms`, the caller's remaining wait, shortens the search's own."""
         tenant = who.tenant_id
         readable = {b.id: b for b in await self.readable_bases(who)}
         retired = await self.store.retired(tenant, [k for k in kb_ids if k not in readable])
@@ -3513,6 +3542,7 @@ class KnowledgeService:
             found = await self._reranked(tenant, found, judged, steps.rerank_alias, how, by=by)
             if found.rerank is not None and found.rerank["ran"]:
                 found.rerank["limits"] = "query" if within_s is None else "agent"
+        found = dataclasses.replace(found, no_answer=none_answers(found, how))
         await usage.record(self.store, tenant, [p.item_id for p in found.passages])
         if not found.passages:
             from . import questions  # noqa: PLC0415 - questions.py builds on this module
@@ -3586,16 +3616,16 @@ class KnowledgeService:
     async def _reranked(
         self, tenant: str, found: Found, question: str, alias: str, how: Search, *, by: float | None = None
     ) -> Found:
-        """The fused pieces in the order the reranker scores them, cut to the call's limit with at most two of one
-        document and each base's own limit of its pieces. A piece scored under RERANK_FLOOR is dropped and counted in
-        the trace, so it never fills a place, unless its text was longer than the model was shown; a
-        piece the reranker's reply left out has no score and follows the scored ones. When the reranker cannot answer
-        the fused order stands, cut the same way, and nothing is dropped. `by` is the time on the event loop's clock a
+        """The fused pieces in the order the reranker scores them, cut by `how`: the call's limit, and each base's own
+        limits of its pieces and of one document's. A piece scored under its base's lowest rank score is dropped and
+        counted in the trace, so it never fills a place, unless its text was longer than the model was shown; a piece
+        the reranker's reply left out has no score and follows the scored ones. When the reranker cannot answer the
+        fused order stands, cut the same way, and nothing is dropped. `by` is the time on the event loop's clock a
         waiting caller's rerank ends; with none left, no call is made."""
         started = time.monotonic()
         pool = found.passages
         rerank: RerankTrace = {"ran": False, "model": alias, "scored": 0}
-        passages = kept(pool, limit=how.limit, per_base=how.base_limit)
+        passages = kept(pool, how)
         if pool:
             try:
                 if self.query_model is None:
@@ -3617,10 +3647,10 @@ class KnowledgeService:
                 answering = [
                     dataclasses.replace(p, reranked=s)
                     for p, s in ranked
-                    if s >= RERANK_FLOOR or len(_judged_text(p)) > RERANK_CHARS
+                    if s >= how.rule(p.kb_id).rerank_threshold or len(_judged_text(p)) > RERANK_CHARS
                 ]
                 unscored = [p for p, s in judged if s is None]
-                passages = kept([*answering, *unscored], limit=how.limit, per_base=how.base_limit)
+                passages = kept([*answering, *unscored], how)
                 rerank["ran"], rerank["scored"] = True, len(pool)
                 rerank["dropped"] = len(ranked) - len(answering)
             except QueryStepFailed as e:
@@ -3673,6 +3703,7 @@ class KnowledgeService:
         read_by = await self._read_by(who, passages, items, sources)
         w = await self._answer_from(who.tenant_id, question, passages, b)
         answer, shape, synthesis_ms, skipped, declined = w.answer, w.shape, w.synthesis_ms, w.skipped, w.declined
+        cites = set(cited_numbers(answer)) if shape == "answer_with_citations" and not declined else set[int]()
         return {
             "id": new_id("qry"),
             "question": question,
@@ -3684,10 +3715,11 @@ class KnowledgeService:
             else [
                 {
                     "n": n + 1,
+                    "cited": n + 1 in cites,
                     "documentId": p.item_id,
                     "title": p.title,
                     "section": p.section,
-                    **cast(CitationParts, {"page": p.page} if p.page else {}),
+                    **page_parts(p.page, p.page_end),
                     **piece_parts(p.position),
                     **cast(CitationParts, {"readBy": r} if (r := read_by.get((p.item_id, p.page or 1))) else {}),
                     **trust_parts(p),
@@ -3704,16 +3736,18 @@ class KnowledgeService:
                     "sourceName": source_name(p),
                     "score": p.score,
                     "lanes": p.lanes,
-                    "location": _location(p.section, p.page),
+                    "location": _location(p.section, p.page, p.page_end),
                     "text": p.text,
                     "rejected": declined,
+                    "cited": n + 1 in cites,
                     "version": f"v{p.version}",
                     **cast(ChunkView, {"readBy": r} if (r := read_by.get((p.item_id, p.page or 1))) else {}),
                 }
                 for n, p in enumerate(passages)
             ],
-            **cast(FoundParts, {"noAnswer": True} if not passages or declined else {}),
-            **cast(FoundParts, found_out(found).model_dump(by_alias=True, exclude_unset=True)),
+            # A written answer says itself whether the passages held it; without one the search's own signal stands.
+            **cast(FoundParts, {"noAnswer": True} if declined or (shape == "chunks" and found.no_answer) else {}),
+            **cast(FoundParts, found_out(found).model_dump(by_alias=True, exclude_unset=True, exclude={"no_answer"})),
             "retrievalMs": retrieval_ms,
             "synthesisMs": synthesis_ms,
             "shape": shape,
@@ -3734,8 +3768,9 @@ class KnowledgeService:
         except QueryStepFailed as e:
             # The passages are listed below; they are not the answer, so the answer says none was written.
             return Written(ANSWER_WORDS.get(e.reason, ANSWER_NOT_WRITTEN), "chunks", 0, e.reason, False)
-        cited = [f"{p.title} {p.section} {p.text}" for n, p in enumerate(passages, 1) if n in cited_numbers(written)]
-        absent = names_absent(question, cited) if cited and rule["declineOtherSubjects"] else []
+        used = [p for n, p in enumerate(passages, 1) if n in cited_numbers(written)]
+        cited = [f"{p.title} {p.section} {p.text}" for p in used]
+        absent = names_absent(question, cited, [p.title for p in used]) if rule["declineOtherSubjects"] and used else []
         # A subject no cited passage mentions is declined whatever the base's withhold setting or message.
         held = (
             (rule["noAnswerMessage"] or NO_ANSWER)
@@ -3772,12 +3807,19 @@ class KnowledgeService:
         unlisted = written and any(n < 1 or n > len(passages) for n in cited_numbers(answer))
         if not passages or (unlisted and not no_answer):
             answer, no_answer = settings_of(bases[0])["answer"]["noAnswerMessage"] or NO_ANSWER, True
+        cites = set(cited_numbers(answer)) if written else set[int]()
         # A declined answer cites nothing: the pieces that matched did not support it.
         citations: list[JsonValue] = []
         for n, p in enumerate([] if no_answer else passages, 1):
-            cited: Json = {"n": n, "kbId": p.kb_id, "documentId": p.item_id, "title": p.title, "section": p.section}
-            if p.page:
-                cited["page"] = p.page
+            cited: Json = {
+                "n": n,
+                "cited": n in cites,
+                "kbId": p.kb_id,
+                "documentId": p.item_id,
+                "title": p.title,
+                "section": p.section,
+            }
+            cited.update(cast(Json, page_parts(p.page, p.page_end)))
             if (piece := piece_parts(p.position).get("pieceNumber")) is not None:
                 cited["pieceNumber"] = piece
             trusted = cast(Json, trust_parts(p))
@@ -3788,7 +3830,9 @@ class KnowledgeService:
             "answer": answer,
             "read": [b.id for b in bases],
             "citations": citations,
-            **({"noAnswer": True} if no_answer else {}),
+            # A written answer says itself whether the passages held it; without one the search's own signal stands.
+            **({"noAnswer": True} if no_answer or (not written and found.no_answer) else {}),
+            "lanes": cast(Json, found.lanes_out()),
             "shape": w.shape,
             **({"answerSkipped": w.skipped} if w.skipped else {}),
             "retrievalMs": retrieval_ms,
@@ -5216,6 +5260,7 @@ def pieces(  # noqa: PLR0917 - each argument a different part of the piece rows
                 title=title,
                 section=" > ".join(c.section_path),
                 page=c.page,
+                page_end=c.page_end,
                 tokens=c.tokens,
                 text=c.text,
                 metadata={**metadata, **c.metadata} or None,
@@ -5476,8 +5521,10 @@ class UnknownFile(ApiError):
     code = "file_not_found"
 
 
-def _location(section: str, page: int | None) -> str:
-    return ", ".join(p for p in (f"p. {page}" if page else "", section) if p)
+def _location(section: str, page: int | None, page_end: int | None) -> str:
+    shown = page_parts(page, page_end)
+    pages = f"pp. {page}-{shown['pageEnd']}" if "pageEnd" in shown else f"p. {page}" if page else ""
+    return ", ".join(p for p in (pages, section) if p)
 
 
 # Items an AI estimate splits, and the output tokens a questions call writes (a few short questions, up to its cap).
@@ -5618,7 +5665,7 @@ def base_scope(retrieval: Mapping[str, JsonValue]) -> Scope:
 
 
 def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search:
-    """One search over several bases: each base's own lanes, floors, weight and piece limit (`rules`), ranked in one
+    """One search over several bases: each base's own lanes, floors, weight and piece limits (`rules`), ranked in one
     list of at most `limit` pieces, else the largest base's limit. Scopes do not merge either."""
     if not bases:
         return Search(limit=limit or int(DEFAULT_RETRIEVAL["chunkLimit"]))
@@ -5632,6 +5679,10 @@ def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search
             float(r["meaningThreshold"]),
             float(r["hybridWeight"]),
             int(r["chunkLimit"]),
+            int(r["chunksPerDocument"]),
+            float(r["answerThreshold"]),
+            float(r["answerMeaningThreshold"]),
+            float(r["rerankThreshold"]),
         )
         for b, r in zip(bases, settings, strict=True)
     }
@@ -5655,6 +5706,7 @@ def tried(b: BaseRow, trial: Trial) -> BaseRow:
         "searchMode": trial.search_mode,
         "rerank": trial.rerank,
         "chunkLimit": trial.limit,
+        "chunksPerDocument": trial.chunks_per_document,
         "threshold": trial.threshold,
         "meaningThreshold": trial.meaning_threshold,
     }
@@ -5699,6 +5751,7 @@ def found_out(found: Found) -> SearchOut:
     return SearchOut.model_validate(
         {
             "passages": [passage_out(p) for p in found.passages],
+            "noAnswer": found.no_answer,
             "lanes": found.lanes_out(),
             "cost": {"embeddingTokens": found.embedding_tokens},
             **({"rewrite": found.rewrite} if found.rewrite is not None else {}),
@@ -6236,6 +6289,7 @@ class ChangeListView(TypedDict):
 
 class CitationParts(TypedDict, total=False):
     page: int
+    pageEnd: int
     pieceNumber: int
     readBy: str
     verified: bool
@@ -6252,6 +6306,14 @@ def trust_parts(p: Passage) -> CitationParts:
     return held
 
 
+def page_parts(page: int | None, page_end: int | None) -> CitationParts:
+    """The page a piece starts on, with the last one it reaches when that is a later page. The end is left out when it
+    is the same page or was never kept, so a chunk of one page reads as it did."""
+    if not page:
+        return {}
+    return {"page": page, "pageEnd": page_end} if page_end and page_end > page else {"page": page}
+
+
 def piece_parts(position: int | None) -> CitationParts:
     """A piece's number as the pieces tab shows it and a citation names it: its split position counted from 1. The one
     place the number is derived; a passage with no position has none."""
@@ -6260,6 +6322,7 @@ def piece_parts(position: int | None) -> CitationParts:
 
 class CitationView(CitationParts):
     n: int
+    cited: bool
     documentId: str
     title: str
     section: str
@@ -6277,12 +6340,14 @@ class ChunkView(TypedDict):
     location: str
     text: str
     rejected: bool
+    cited: bool
     version: str
     readBy: NotRequired[str]
 
 
 class FoundParts(TypedDict, total=False):
-    """`SearchOut` dumped with `exclude_unset`: the passages, lanes and cost, and a rewrite or rerank when asked."""
+    """`SearchOut` dumped with `exclude_unset` and without its `noAnswer`: the passages, lanes and cost, and a rewrite
+    or rerank when asked."""
 
     passages: list[Json]
     lanes: Json
@@ -6398,8 +6463,8 @@ def _chunk_detail(c: ChunkRow, searched: Mapping[str, list[SearchedAs]]) -> Chun
     return {
         "index": c.position,
         "tokens": c.tokens,
-        "location": _location(c.section, c.page),
-        **cast(CitationParts, {"page": c.page} if c.page else {}),
+        "location": _location(c.section, c.page, c.page_end),
+        **page_parts(c.page, c.page_end),
         **piece_parts(c.position),
         "kind": "content",
         "text": c.text,
@@ -6601,8 +6666,8 @@ def passage_out(p: Passage) -> PassageOut:
             "version": f"v{p.version}",
             "title": p.title,
             "section": p.section,
-            **({"page": p.page} if p.page else {}),
-            "location": _location(p.section, p.page),
+            **page_parts(p.page, p.page_end),
+            "location": _location(p.section, p.page, p.page_end),
             **({"chunkIndex": p.position} if p.position is not None else {}),
             **piece_parts(p.position),
             "snippet": p.snippet,

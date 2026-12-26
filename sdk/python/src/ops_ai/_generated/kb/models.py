@@ -63,10 +63,12 @@ class BackgroundProcessOut(TypedDict, closed=True):
 
 
 class BasesCitation(TypedDict, closed=True):
+    cited: bool
     documentId: str
     kbId: str
     n: int
     page: NotRequired[int | None]
+    pageEnd: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
     reviewOverdue: NotRequired[bool | None]
     section: str
@@ -436,6 +438,7 @@ class PassageOut(TypedDict, closed=True):
     location: NotRequired[str]
     matched: NotRequired[str]
     page: NotRequired[int | None]
+    pageEnd: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
     reranked: NotRequired[float | None]
     reviewOverdue: NotRequired[bool | None]
@@ -451,6 +454,7 @@ class PassageOut(TypedDict, closed=True):
 
 class PlaygroundChunk(TypedDict, closed=True):
     chunkId: str
+    cited: bool
     documentId: str
     documentTitle: str
     lanes: dict[str, float]
@@ -464,9 +468,11 @@ class PlaygroundChunk(TypedDict, closed=True):
 
 
 class PlaygroundCitation(TypedDict, closed=True):
+    cited: bool
     documentId: str
     n: int
     page: NotRequired[int | None]
+    pageEnd: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
     readBy: NotRequired[str | None]
     reviewOverdue: NotRequired[bool | None]
@@ -565,13 +571,17 @@ class RetireIn(TypedDict, closed=True):
 
 
 class RetrievalSettings(TypedDict, closed=True):
+    answerMeaningThreshold: float
+    answerThreshold: float
     chunkLimit: int
+    chunksPerDocument: int
     filters: FilterGroup
     hybridWeight: float
     includeUntagged: bool
     meaningThreshold: float
     queryModel: str
     rerank: bool
+    rerankThreshold: float
     rewrite: str
     rewriteInstructions: str
     scopeCollections: list[str]
@@ -882,6 +892,7 @@ class ToolSourceConfig(TypedDict, closed=True):
 
 class Trial(TypedDict, closed=True):
     answer: NotRequired[bool | None]
+    chunksPerDocument: NotRequired[int | None]
     limit: NotRequired[int | None]
     meaningThreshold: NotRequired[float | None]
     rerank: NotRequired[bool | None]
@@ -927,19 +938,6 @@ class AiEstimate(TypedDict, closed=True):
 
 class BackgroundHealthOut(TypedDict, closed=True):
     processes: list[BackgroundProcessOut]
-
-
-class BasesAnswer(TypedDict, closed=True):
-    answer: str
-    answerSkipped: NotRequired[str | None]
-    citations: list[BasesCitation]
-    id: str
-    noAnswer: NotRequired[bool | None]
-    question: str
-    read: list[str]
-    retrievalMs: int
-    shape: str
-    synthesisMs: int
 
 
 class BulkOut(TypedDict, closed=True):
@@ -1049,11 +1047,6 @@ class EnvelopeAddedDocuments(TypedDict, closed=True):
 
 class EnvelopeAiEstimate(TypedDict, closed=True):
     data: AiEstimate
-    success: Literal[True]
-
-
-class EnvelopeBasesAnswer(TypedDict, closed=True):
-    data: BasesAnswer
     success: Literal[True]
 
 
@@ -1197,6 +1190,7 @@ class ItemChunk(TypedDict, closed=True):
     location: str
     metadata: dict[str, JsonValue]
     page: NotRequired[int | None]
+    pageEnd: NotRequired[int | None]
     pieceNumber: int
     text: str
     tokens: int
@@ -1439,6 +1433,7 @@ class SearchOut(TypedDict, closed=True):
     averageRelevance: NotRequired[float | None]
     cost: SearchCost
     lanes: Lanes
+    noAnswer: bool
     passages: list[PassageOut]
     rerank: NotRequired[RerankOut | None]
     rewrite: NotRequired[RewriteOut | None]
@@ -1615,6 +1610,20 @@ class WrittenItem(TypedDict, closed=True):
     run: NotRequired[SyncRun | None]
 
 
+class BasesAnswer(TypedDict, closed=True):
+    answer: str
+    answerSkipped: NotRequired[str | None]
+    citations: list[BasesCitation]
+    id: str
+    lanes: Lanes
+    noAnswer: NotRequired[bool | None]
+    question: str
+    read: list[str]
+    retrievalMs: int
+    shape: str
+    synthesisMs: int
+
+
 class ChangeList(TypedDict, closed=True):
     data: list[KnowledgeChange]
     facets: dict[str, dict[str, int]]
@@ -1627,6 +1636,11 @@ class DocumentList(TypedDict, closed=True):
     data: list[DocumentRow]
     facets: dict[str, dict[str, int]]
     pagination: Pagination
+
+
+class EnvelopeBasesAnswer(TypedDict, closed=True):
+    data: BasesAnswer
+    success: Literal[True]
 
 
 class EnvelopeChangeList(TypedDict, closed=True):

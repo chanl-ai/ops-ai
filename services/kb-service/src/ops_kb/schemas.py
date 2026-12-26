@@ -12,6 +12,9 @@ from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import In, Json, JsonValue, ListResult, Out
 from ops_service_kit.names import Name
 
+from .query_steps import RERANK_MAX
+from .retrieval import POOL_PER_ITEM
+
 # `Json` types a body's section, patch or stage settings: keys checked as a whole by the service (settings sections,
 # source stages), so any JSON object.
 
@@ -34,6 +37,12 @@ class FilterGroup(_Section):
     conditions: list[FilterCondition] = Field(default_factory=list[FilterCondition], max_length=20)
 
 
+CHUNKS_PER_DOCUMENT = (
+    f"At most this many of the passages returned come from one document, from 1 to {POOL_PER_ITEM}: a rerank scores at "
+    f"most {POOL_PER_ITEM} passages of a document, so no search has more of one to return."
+)
+
+
 class RetrievalSettings(_Section):
     """How a search of the base runs (retrieval.py) and which of its pieces it may return."""
 
@@ -41,8 +50,14 @@ class RetrievalSettings(_Section):
     hybrid_weight: float = Field(ge=0, le=1)
     rerank: bool
     chunk_limit: int = Field(ge=1, le=50)
+    chunks_per_document: int = Field(ge=1, le=POOL_PER_ITEM, description=CHUNKS_PER_DOCUMENT)
     threshold: float = Field(ge=0, le=1)
     meaning_threshold: float = Field(ge=0, le=1)
+    # The higher floor of each lane: when no passage reaches either, a search without a rerank says `noAnswer`.
+    answer_threshold: float = Field(ge=0, le=1)
+    answer_meaning_threshold: float = Field(ge=0, le=1)
+    # The lowest score of a rerank, of 10, a passage is returned with.
+    rerank_threshold: float = Field(ge=0, le=RERANK_MAX)
     rewrite: str
     rewrite_instructions: str
     query_model: str
@@ -757,6 +772,8 @@ class ItemChunk(Out):
     tokens: int
     location: str
     page: int | None = None
+    # The last page the text reaches, only when it is a later one than `page`.
+    page_end: int | None = None
     kind: str
     text: str
     units: list[ItemUnit]
@@ -953,6 +970,7 @@ class Trial(In):
     # Whether an answer is written from the chunks.
     answer: bool | None = None
     limit: int | None = Field(default=None, ge=1, le=20)
+    chunks_per_document: int | None = Field(default=None, ge=1, le=POOL_PER_ITEM, description=CHUNKS_PER_DOCUMENT)
     threshold: float | None = Field(default=None, ge=0, le=1)
     meaning_threshold: float | None = Field(default=None, ge=0, le=1)
 
@@ -1017,6 +1035,8 @@ class PassageOut(Out):
     title: str
     section: str
     page: int | None = None
+    # The last page the text reaches, only when it is a later one than `page`.
+    page_end: int | None = None
     # Where the piece sits, as the document's pieces tab shows it: the page and section ("p. 3, Fees"), and its index in
     # reading order, which opens the document at that paragraph. The index counts from 0, as the piece's `index` in the
     # item detail does; the pieces tab counts from 1, so index 2 is piece #3.
@@ -1056,7 +1076,8 @@ class RerankOut(Out):
     ran: bool
     model: str
     scored: int = 0
-    # Pieces the reranker scored under 1 of 10: they do not answer the question and are not returned.
+    # Pieces the reranker scored under their base's `rerankThreshold`: they do not answer the question and are not
+    # returned.
     dropped: int = 0
     # The limits it ran under: an agent's search scores twice the passage limit inside the search's whole wait; a
     # query scores a larger pool with a wait of its own.
@@ -1083,6 +1104,10 @@ class SearchCost(Out):
 
 class SearchOut(Out):
     passages: list[PassageOut]
+    # None of the passages answers the question: the reranker scored none its base's `rerankThreshold` or more, or,
+    # without a rerank, none reaches an answer floor of its base (`answerThreshold`, `answerMeaningThreshold`). They are
+    # returned all the same.
+    no_answer: bool
     lanes: Lanes
     cost: SearchCost
     rewrite: RewriteOut | None = None
@@ -1095,13 +1120,17 @@ class SearchOut(Out):
 
 
 class PlaygroundCitation(Out):
-    """A passage the answer cites, numbered as the answer cites it."""
+    """A passage the answer was written from, numbered as the answer cites it."""
 
     n: int
+    # The written answer cites this passage, as [n].
+    cited: bool
     document_id: str
     title: str
     section: str
     page: int | None = None
+    # The last page the text reaches, only when it is a later one than `page`.
+    page_end: int | None = None
     # The piece's number as the document's pieces tab shows it, when the passage has a position.
     piece_number: int | None = None
     # How the page was read: text (its own text layer), ocr (text read from the page picture) or model (a model
@@ -1125,6 +1154,8 @@ class PlaygroundChunk(Out):
     location: str
     text: str
     rejected: bool
+    # The written answer cites this piece.
+    cited: bool
     read_by: str | None = None
     version: str
 
@@ -1158,14 +1189,18 @@ class AnswersIn(In):
 
 
 class BasesCitation(Out):
-    """A passage the answer cites, numbered as the answer cites it, with the base it came from."""
+    """A passage the answer was written from, numbered as the answer cites it, with the base it came from."""
 
     n: int
+    # The written answer cites this passage, as [n].
+    cited: bool
     kb_id: str
     document_id: str
     title: str
     section: str
     page: int | None = None
+    # The last page the text reaches, only when it is a later one than `page`.
+    page_end: int | None = None
     piece_number: int | None = None
     verified: bool | None = None
     review_overdue: bool | None = None
@@ -1180,7 +1215,10 @@ class BasesAnswer(Out):
     citations: list[BasesCitation]
     # The bases read, in the order asked: a further base the caller may not read, or one deleted, is left out.
     read: list[str]
+    # No answer was found in the passages: a written one was declined, or none was written and none of the passages
+    # answers the question. Passages listed with it are weak matches.
     no_answer: bool | None = None
+    lanes: Lanes
     shape: str
     # Why no answer was written though the first base asks for one; the citations are then the passages that matched.
     answer_skipped: str | None = None

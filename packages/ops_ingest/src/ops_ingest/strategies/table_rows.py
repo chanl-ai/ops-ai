@@ -173,6 +173,7 @@ def split_table(table: Table, section: Section, ctx: SplitContext) -> list[Chunk
                 section_path=list(section.heading_path),
                 metadata=metadata,
                 page=table.page,
+                page_end=table.page,
                 row_band=band,
             )
         )
