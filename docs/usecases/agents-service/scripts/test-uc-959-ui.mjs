@@ -1,5 +1,5 @@
 // uc-959 a test chat streams typed events and a turn can be stopped, ui layer:
-// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9 and 11 to 28. Headless Chromium against the console
+// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9 and 11 to 30. Headless Chromium against the console
 // with platform sign-in, on the scripted model. Maya's chat draws the turn's plan with its steps' states, a helper the
 // agent asked with a link to that helper's own steps, and a divider where the conversation was handed to another agent.
 // Stop on a running turn calls the run's cancel route once, however often it is pressed, and the reply ends stopped
@@ -8,7 +8,7 @@
 // hands is asked again, and a person who leaves chat between two connections of that reply leaves none behind.
 // Steps 16 to 22 are what goes wrong around such a reply: its connection keeps dropping, the server closes its stream,
 // a second tab opens it, the cancel fails, the page is reloaded after Stop, it goes quiet for two minutes, and another
-// run takes it over. Steps 23 to 28 are the page that sent the message: its connection drops during the reply or
+// run takes it over. Steps 23 to 30 are the page that sent the message: its connection drops during the reply or
 // before the message arrives, Retry is refused because the reply is being written, a second tab did not know of it,
 // the service itself is killed mid-reply and started again, and another run recovers a reply that read as ended.
 import { approvePublishRequest, asRole, check, chromium, consoleSignIn, evidenceDir, finish, replyDone, withUiStack } from '@ops-ai/usecase-runner/harness';
@@ -17,7 +17,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { MAYA, PASSWORD, PRIYA, agents, as } from '../../lib/workflow_ui.mjs';
 
-// UC_959_STEPS=rejoin runs steps 11 to 15 and 23 to 28 alone, to look at a reply joined again without the steps around them.
+// UC_959_STEPS=rejoin runs steps 11 to 15 and 23 to 30 alone, to look at a reply joined again without the steps around them.
 const REJOIN_ONLY = process.env.UC_959_STEPS === 'rejoin';
 const SHOTS = evidenceDir('uc-959', 'ui');
 mkdirSync(SHOTS, { recursive: true });
@@ -681,7 +681,7 @@ await withUiStack(
         await endReply(moving.tid);
       }
 
-      // 23 to 28: the page that sent the message. The browser's own offline switch drops its connection.
+      // 23 to 30: the page that sent the message. The browser's own offline switch drops its connection.
       const net = page.context();
       const LOST = page.getByText('The connection is lost. Waiting for it to come back…');
       const LOST_LINE = page.getByText('Connection lost', { exact: true });
@@ -731,7 +731,7 @@ await withUiStack(
       for (const res of relayed) res.destroy();
       const saysLostAgain = await seen(LOST_LINE, 5_000);
       await page.waitForTimeout(9_000);
-      const gaveUp = (await notSent.count()) + (await retry.count()) + (await talk.getByText(DROPPED).count());
+      const gaveUp = (await notSent.count()) + (await retry.count()) + (await page.getByTestId('reply-error').count());
       const stillOutAgain = (await last(cut.tid))?.running === true;
       await net.setOffline(false);
       const joinedAgain = await seen(working, 15_000);
@@ -786,7 +786,8 @@ await withUiStack(
       });
 
       // 25 The message arrives though its connection drops, and the read that follows is answered from before it was
-      // stored, so Retry is offered: the service refuses it, a reply to that very message being written.
+      // stored, so Retry is offered; the read Retry makes is still answered so, and the service refuses the message, a
+      // reply to that very message being written.
       const twice = await thread('ag_fraud');
       await page.goto(`${consoleUrl}/chat/${twice}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await box.waitFor({ timeout: 120_000 });
@@ -795,13 +796,16 @@ await withUiStack(
       const REFUSED = `${HELP} (hold 40 seconds)`;
       const answers = [];
       let early = true;
+      let passed = 0;
       await page.route(MESSAGES, async (route) => {
         if (route.request().method() !== 'POST') return route.continue();
-        if (answers.length === 0 && early) {
+        passed += 1;
+        if (passed === 1) {
           route.fetch().catch(() => undefined);
           await waitFor(async () => (await last(twice))?.running === true, 30_000);
           return route.abort('connectionreset');
         }
+        early = false;
         return route.continue();
       });
       const seeAnswer = (r) => r.request().method() === 'POST' && MESSAGES.test(r.url()) && answers.push(r.status());
@@ -816,7 +820,6 @@ await withUiStack(
       await box.fill(REFUSED);
       await page.getByRole('button', { name: 'Send', exact: true }).click();
       const offeredEarly = await seen(retry, 45_000);
-      early = false;
       await retry.click({ timeout: 5_000 }).catch(() => undefined);
       const joinedOwn = await seen(working, 15_000);
       const ownStillRuns = (await last(twice))?.running === true;
@@ -906,11 +909,13 @@ await withUiStack(
       await box.fill(HELP);
       const sendable = await page.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 10_000 }).then(() => true, () => false);
       const nextAnswered = sendable ? await ended(crashed.tid) : { done: false };
-      check('27 a service killed mid-reply and started again leaves a chat that can be used: the page offers the question again and waits for nothing, also after a reload, and the next message is answered', crashed.running && offeredAfter && !deadRunning && waitingOn === 0 && crashedOnce === 1 && reloadedBox && waitingReloaded === 0 && whole(nextAnswered), {
+      const goneStop = await call(`/v1/threads/${crashed.tid}/runs/${crashedRun}/cancel`, { method: 'POST' });
+      check('27 a service killed mid-reply and started again leaves a chat that can be used: the page offers the question again and waits for nothing, also after a reload, and the next message is answered; a stop asked of the dead reply is kept for a run that recovers it, and refused once the next message was sent', crashed.running && offeredAfter && !deadRunning && deadStop.status === 200 && deadStop.body.data?.status === 'stopping' && goneStop.status === 409 && goneStop.body.error?.code === 'run_finished' && waitingOn === 0 && crashedOnce === 1 && reloadedBox && waitingReloaded === 0 && whole(nextAnswered), {
         running: crashed.running,
         offeredAfter,
         deadRunning,
-        deadStop: deadStop.status,
+        deadStop: [deadStop.status, deadStop.body.data?.status],
+        goneStop: [goneStop.status, goneStop.body.error?.code],
         waitingOn,
         questions: crashedOnce,
         reloadedBox,
@@ -952,6 +957,94 @@ await withUiStack(
         gapRuns,
         ...recoveredReply,
         questions: await gapQuestion.count(),
+      });
+      // 29 The service stores a message only after it has read the conversation's history and files, so a page back
+      // online sooner reads that it never arrived. The reply is written and over by the time Retry is pressed.
+      const late = await thread('ag_fraud');
+      await page.goto(`${consoleUrl}/chat/${late}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await box.waitFor({ timeout: 120_000 });
+      await page.getByText('No messages yet. Ask something below.').waitFor({ timeout: 60_000 });
+      await mark();
+      const answered = (tid) => waitFor(async () => { const m = await last(tid); return m?.role === 'assistant' && !m.running && !!m.content; }, 60_000);
+      let notYet = true;
+      let latePosts = 0;
+      await page.route(MESSAGES, (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        latePosts += 1;
+        if (latePosts > 1) return route.continue();
+        route.fetch().catch(() => undefined);
+        return route.abort('connectionreset');
+      });
+      await page.route(READ, async (route) => {
+        if (!notYet || route.request().method() !== 'GET') return route.continue();
+        const answer = await route.fetch();
+        const body = await answer.json();
+        if (body.data?.messages) body.data.messages = [];
+        return route.fulfill({ response: answer, json: body });
+      });
+      await box.fill(HELP);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      const offeredLate = await seen(notSent.getByText('The connection dropped before the message arrived. Send it again.'), 45_000);
+      const lateDone = await answered(late);
+      notYet = false;
+      const lateReads = reads.length;
+      await retry.click({ timeout: 5_000 }).catch(() => undefined);
+      const readFirst = await waitFor(() => reads.length > lateReads, 10_000);
+      const afterLate = await ended(late);
+      await page.waitForTimeout(2_000);
+      const lateQuestions = await talk.getByText(HELP, { exact: true }).count();
+      await page.screenshot({ path: join(SHOTS, 'retry-reads-first.png') });
+      await page.unroute(MESSAGES);
+      await page.unroute(READ);
+      check('29 Retry on a message that arrived after all reads the conversation first and shows its reply: the message is not sent again, and the question is shown and stored once', offeredLate && lateDone && readFirst && latePosts === 1 && whole(afterLate) && lateQuestions === 1 && (await asked(late)) === 1, {
+        offeredLate,
+        lateDone,
+        readFirst,
+        posts: latePosts,
+        ...afterLate,
+        questions: lateQuestions,
+        stored: await asked(late),
+      });
+
+      // 30 The same after two silent minutes: the message is passed on and its stream left unanswered, in a window whose
+      // clock the script moves on.
+      const window3 = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);
+      await window3.clock.install();
+      const mute = await thread('ag_fraud');
+      const held = [];
+      await window3.route(MESSAGES, (route) => {
+        if (route.request().method() !== 'POST') return route.continue();
+        held.push(route);
+        if (held.length > 1) return route.continue();
+        route.fetch().catch(() => undefined);
+      });
+      await window3.goto(`${consoleUrl}/chat/${mute}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const box3 = window3.getByRole('textbox', { name: 'Message' });
+      await box3.waitFor({ timeout: 120_000 });
+      await box3.fill(HELP);
+      await window3.getByRole('button', { name: 'Send', exact: true }).click();
+      const muteDone = await answered(mute);
+      await window3.clock.fastForward(121_000);
+      const offeredMute = await seen(window3.getByText(/No reply after 2 minutes/), 15_000);
+      await window3.getByRole('button', { name: 'Retry', exact: true }).click({ timeout: 5_000 }).catch(() => undefined);
+      const alertGone = await waitFor(async () => (await window3.getByTestId('send-failed').count()) === 0, 15_000);
+      await answered(mute);
+      await window3.waitForTimeout(2_000);
+      const log3 = window3.getByRole('log');
+      const muteText = (await last(mute))?.content ?? '';
+      const muteReplies = muteText ? await log3.getByText(muteText, { exact: true }).count() : 0;
+      const muteQuestions = await log3.getByText(HELP, { exact: true }).count();
+      const muteStored = await asked(mute);
+      await held[0]?.abort().catch(() => undefined);
+      await window3.context().close();
+      check('30 Retry after two silent minutes reads the conversation first too: the reply that was written meanwhile is shown once and nothing is sent again', muteDone && offeredMute && alertGone && held.length === 1 && muteReplies === 1 && muteQuestions === 1 && muteStored === 1, {
+        muteDone,
+        offeredMute,
+        alertGone,
+        posts: held.length,
+        replies: muteReplies,
+        questions: muteQuestions,
+        stored: muteStored,
       });
       check('no page errors', errors.length === 0, errors);
     } finally {
