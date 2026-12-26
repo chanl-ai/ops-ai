@@ -1,6 +1,7 @@
-"""A registry row marked draft is left out of every run (ci_usecases.NOT_RUN), so the use case lint holds which rows may
-stay one, by failure mode: a draft row with nothing to run is refused; a row with a script or with code tabs passes
-unseen; a row stays on the waiting list after its script is gone or after it is set current; the list grows."""
+"""CI and the nightly leave out a registry row marked draft (ci_usecases.NOT_RUN), so the use case lint holds which rows
+may stay one, by failure mode: a draft row with nothing to run, or with code tabs only for a layer it does not list, is
+refused; a row with a script or with code tabs passes unseen; a row stays on the waiting list after its script is gone
+or after it is set current; the list grows."""
 
 from __future__ import annotations
 
@@ -35,13 +36,21 @@ def _tree(root: Path, *, status: str = "draft", script: bool = False, page: bool
     return root
 
 
+STALE = f"stale baseline entry, delete it from {check_usecases.BASELINE}: draft "
+
+
 def _about_drafts(root: Path) -> list[str]:
     errors, _ = check_usecases.run(root, None)
-    return [e for e in errors if e.startswith(("draft ", "stale baseline entry, delete it: draft "))]
+    return [e for e in errors if e.startswith(("draft ", STALE))]
 
 
-def test_a_draft_row_with_nothing_to_run_is_not_refused(tmp_path: Path) -> None:
-    assert _about_drafts(_tree(tmp_path)) == []
+@pytest.mark.parametrize("tab", [None, "CLI"], ids=["nothing", "a tab for a layer the row does not list"])
+def test_a_draft_row_with_nothing_to_run_is_not_refused(tmp_path: Path, tab: str | None) -> None:
+    root = _tree(tmp_path, page=tab is not None)
+    if tab:
+        page = root / "docs/usecases/agents-service/refuse-a-late-payee.md"
+        page.write_text(PAGE.replace('python tab="Python"', f'bash tab="{tab}"'))
+    assert _about_drafts(root) == []
 
 
 @pytest.mark.parametrize("has", ["script", "page"])
@@ -56,7 +65,7 @@ def test_a_draft_row_that_could_run_is_refused_unless_it_is_listed(tmp_path: Pat
 )
 def test_a_listed_row_that_no_longer_needs_the_list_must_leave_it(tmp_path: Path, status: str, script: bool) -> None:
     root = _tree(tmp_path, status=status, script=script, listed=LISTED)
-    assert _about_drafts(root) == ["stale baseline entry, delete it: draft uc-900"]
+    assert _about_drafts(root) == [STALE + "uc-900"]
 
 
 def test_a_row_added_to_the_list_needs_a_maintainers_review_and_one_taken_off_or_reworded_does_not(

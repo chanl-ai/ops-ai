@@ -18,8 +18,8 @@ Rules (each finding is `<rule> <where>: <detail>`):
                 all a status 200 test, or that has none, is vacuous.
   red-evidence  The use-case ledger (ledger.json, kept outside this repo) holds last_red for the use case. The
                 ledger is private and absent in CI, so the rule runs only when --ledger or OPS_USECASE_LEDGER names it.
-  draft         No run picks a row marked draft (ci_usecases.NOT_RUN), so one with a layer script, or a page with code
-                tabs for a layer it lists, is set current. The rows that wait are listed in the baseline; `--commits`
+  draft         CI and the nightly leave out a row marked draft (ci_usecases.NOT_RUN; `make usecase-test` still runs
+                it), so one with a layer script, or a page with code tabs for a layer it lists, is set current. The rows that wait are listed in the baseline; `--commits`
                 reads its history, where a `draft` row added needs a maintainer's review.
 
 Findings listed in scripts/usecase-lint-baseline.txt (`<rule> <where>: <reason>`) are tolerated; the file only shrinks:
@@ -396,7 +396,11 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
             found.append(Finding("check", uc, "no script or page names a check that can fail"))
         if "draft" in row.get("status", "").lower().split() and uc in could_run:
             found.append(
-                Finding("draft", uc, f"marked draft, so no run picks it, yet {could_run[uc]} can run; set it current")
+                Finding(
+                    "draft",
+                    uc,
+                    f"marked draft, so CI and the nightly leave it out, yet {could_run[uc]} can run; set it current",
+                )
             )
 
     if ledger is not None:
@@ -432,7 +436,7 @@ def run(root: Path, ledger: Mapping[str, Mapping[str, object]] | None) -> tuple[
         if key.startswith("red-evidence") and ledger is None:
             continue
         if key not in live:
-            errors.append(f"stale baseline entry, delete it: {key}")
+            errors.append(f"stale baseline entry, delete it from {BASELINE}: {key}")
     for key, why in base.items():
         if not why:
             errors.append(f"baseline entry without a reason: {key}")
