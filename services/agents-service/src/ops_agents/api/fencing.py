@@ -59,5 +59,5 @@ class DeadRuns:
             await self.store.mark_crashed(
                 run_id, now_iso(), owner=owner, running=[], generation=generation, by_generation=by_generation
             )
-        except Exception as e:  # The takeover must go on; the sweeper still ends a run it finds lapsed.
+        except Exception as e:  # The takeover must go on; reads call the run stopped, as it lost the lease.
             log.warning("dead_run_not_recorded", thread=thread_id, run=run_id, error=type(e).__name__)

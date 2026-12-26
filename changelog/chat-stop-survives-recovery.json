@@ -1,1 +1,1 @@
-{"date": "2026-12-25", "title": "Stop holds for a reply that is being recovered", "description": "A reply stopped after an outage interrupted it now stays stopped when the service picks it up again.", "tag": "fix"}
+{"date": "2026-12-26", "title": "Stop holds for a reply that is being recovered", "description": "Stop says when it could not stop a reply, and holds for a reply the service picks up again after an outage.", "tag": "fix"}

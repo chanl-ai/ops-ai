@@ -1,1 +1,1 @@
-{"date": "2026-12-25", "title": "A chat opened as a reply ends shows it", "description": "Opening a conversation in the instant its reply finishes now always shows that reply.", "tag": "fix"}
+{"date": "2026-12-26", "title": "A chat opened as it changes shows every message", "description": "Opening a chat in the instant a reply ends or a message is edited no longer hides messages.", "tag": "fix"}

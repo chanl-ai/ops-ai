@@ -1,1 +1,0 @@
-{"date": "2026-12-25", "title": "Stop works on a reply picked up after a reload", "description": "Stop now follows a reply to the run that takes it over, says when it could not stop, and a new message keeps its place.", "tag": "fix"}

@@ -1,1 +1,0 @@
-{"date": "2026-12-26", "title": "A finished reply stays finished after a reload", "description": "Reloading a chat after its reply ended no longer shows the reply as still working for a moment.", "tag": "fix"}
