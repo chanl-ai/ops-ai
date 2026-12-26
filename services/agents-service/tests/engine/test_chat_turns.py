@@ -349,6 +349,8 @@ async def test_a_worker_polling_as_a_reply_is_queued_never_takes_it_from_the_pro
     taken: list[str] = []
 
     async def raced(self: WorkQueue, *args: Any, **kwargs: Any) -> tuple[dict[str, Any], bool]:
+        # The reply's own claim outlives the rival's drain, so only a row left unclaimed can be taken.
+        self.ttl = 600.0
         out = await queued(self, *args, **kwargs)
         taken.extend(work.run_id for work in await drained(rival.queue))
         return out
@@ -430,7 +432,8 @@ async def test_a_workers_claims_share_its_places_between_teams(engine: AsyncEngi
     """The half-a-worker rule needs the worker to tell its queue how many places it has (host.concurrency)."""
     tenant, build = f"t-{uuid4().hex[:8]}", f"b-{uuid4().hex[:8]}"
     w = turn_worker(engine, Runs())
-    w.queue.build = build
+    # Claims that lapse between the ones below stop counting as places taken.
+    w.queue.build, w.queue.ttl = build, 600.0
     ids: dict[str, str] = {}
     with tenant_scope(tenant):
         for team in ("team_a",) * 5 + ("team_b",):
