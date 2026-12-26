@@ -56,6 +56,10 @@ export function shouldSave(query: { queryKey: QueryKey; state: { status: string;
   if (SINGLE_RUN.some((prefix) => startsWith(key, prefix))) {
     return FINISHED.has(String((query.state.data as { status?: unknown } | undefined)?.status));
   }
+  // A conversation is saved between replies: a copy taken mid-reply would have a reload follow a reply that has ended.
+  if (startsWith(key, ['chat', 'thread'])) {
+    return !(query.state.data as { messages?: { running?: unknown }[] } | undefined)?.messages?.some((m) => m.running);
+  }
   return true;
 }
 
