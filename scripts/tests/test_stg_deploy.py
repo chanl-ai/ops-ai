@@ -53,7 +53,8 @@ OLDER = "HEAD~1"
 AT_OLDER = {"agents": RUNS, "kb": ITEMS}
 AT_HEAD = {"agents": RUN_NOTES, "kb": ITEMS, "files": UPLOADS}
 # Runs the script it is given with its real arguments, with the staging database replaced by the SQLite file DB_FILE
-# names. It answers only for the proxy's address, so a check that asks another database fails. With no DB_FILE the real
+# names. It answers only for the proxy's address, and only a read-only session whose waits have a limit: SQLite takes
+# neither, so a check that dropped them would pass here and write to, or hang on, the real one. With no DB_FILE the real
 # driver connects, to a port nothing listens on.
 LAUNCHER = """
 import os, runpy, sys
@@ -63,7 +64,11 @@ from sqlalchemy.engine import make_url
 real = aio.create_async_engine
 
 
-def stand_in(url, **_):
+def stand_in(url, connect_args):
+    if connect_args.get("server_settings", {}).get("default_transaction_read_only") != "on":
+        sys.exit("stand-in: the session may write")
+    if not all(0 < connect_args.get(k, 0) <= 30 for k in ("timeout", "command_timeout")):
+        sys.exit("stand-in: a connection or a query may wait for ever")
     u = make_url(url)
     asked = (u.drivername, u.host, u.port, u.database)
     expected = ("postgresql+asyncpg", "127.0.0.1", int(os.environ["STG_PROXY_PORT"]), "d")
@@ -101,7 +106,9 @@ STUBS = {
     "psql": 'echo "psql $*" >> "$LOG"\n',
     "nc": '[ "${NC:-}" != down ] || exit 1\n[ -z "${PROXY_PID:-}" ] || [ -s "$PROXY_PID" ]\n',
     # `uv run ... python <script> <args>`: the script runs under this interpreter, through LAUNCHER.
-    "uv": 'echo "uv $*" >> "$LOG"\nwhile [ $# -gt 0 ] && [ "$1" != python ]; do shift; done\nshift\n'
+    # With SIGNAL set the deploy script gets it while it waits for the check, which then answers as it would have.
+    "uv": 'echo "uv $*" >> "$LOG"\n[ -z "${SIGNAL:-}" ] || kill -s "$SIGNAL" "$PPID"\n'
+    'while [ $# -gt 0 ] && [ "$1" != python ]; do shift; done\nshift\n'
     f'exec "{sys.executable}" "$LAUNCHER" "$@"\n',
     # `python3 -c` (the secrets and port checks) runs for real. The two `python3 -` heredocs would call the public
     # origin: the login page check passes, and the signed-in request, the first step after the model key check, fails,
@@ -319,6 +326,29 @@ def test_dry_on_a_plain_deploy_is_refused_before_it_calls_fly(tmp_path: Path) ->
     assert "fly" not in calls, calls
     assert proc.returncode == 2, proc.stdout + proc.stderr
     assert "DRY" in proc.stderr, proc.stderr
+
+
+def test_dry_on_an_unchecked_rollback_is_refused_before_it_calls_fly(tmp_path: Path) -> None:
+    """Fails when DRY=1 with the check left out ends well: nothing was compared, and exit 0 reads as "may start"."""
+    proc, calls = rollback(tmp_path, STG_ROLLBACK_UNCHECKED="1", DRY="1")
+    assert "fly" not in calls, calls
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert "DRY" in proc.stderr and "STG_ROLLBACK_UNCHECKED=1" in proc.stderr, proc.stderr
+
+
+@pytest.mark.parametrize("signal_name", ["TERM", "HUP"])
+def test_a_rollback_told_to_stop_during_the_check_stops_and_closes_the_proxy(tmp_path: Path, signal_name: str) -> None:
+    """Fails when the script cleans up and then goes on to replace the machine, or dies with the proxy left open."""
+    pid_file = tmp_path / "proxy.pid"
+    proc, calls = rollback(tmp_path, SIGNAL=signal_name, PROXY_PID=str(pid_file))
+    pid = int(pid_file.read_text())
+    try:
+        assert "fly machine" not in calls, calls
+        assert proc.returncode == 130, proc.stdout + proc.stderr
+        assert gone(pid), "fly proxy still runs"
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
 
 
 def gone(pid: int) -> bool:

@@ -26,7 +26,8 @@
 # revisions it records and REF's own chains to that same rule, and one chain that may not start refuses the rollback. A
 # database that cannot be reached or a REF whose chains cannot be read refuses it too. STG_ROLLBACK_UNCHECKED=1 leaves the
 # check out: only when the database is known to be at REF's revisions, as after make stg-db-restore to a snapshot of then.
-# DRY=1 stops a rollback after the check, with each chain printed and nothing changed; any other run refuses DRY.
+# DRY=1 stops a rollback after the check, with each chain printed and nothing changed; any other run, one with
+# STG_ROLLBACK_UNCHECKED=1 included, refuses DRY.
 # Each step prints its seconds; any failure exits non-zero. App names come from ~/.config/ops-ai/staging.env
 # (template deploy/fly/staging.env.example); secrets are read from the same directory and never printed.
 # Runbook: docs/deploy/fly-staging.md.
@@ -40,6 +41,7 @@ ref=${REF:-HEAD}
 rollback=${STG_ROLLBACK:-0}
 conf=$stg_conf
 [ "$rollback" = 1 ] || stg_refuse_dry stg-deploy
+[ "${STG_ROLLBACK_UNCHECKED:-0}" != 1 ] || stg_refuse_dry "stg-rollback with STG_ROLLBACK_UNCHECKED=1"
 sha=$(git -C "$root" rev-parse --verify --short=8 "$ref^{commit}") || {
   echo "stg-deploy: $ref is not a commit in this checkout, so nothing was changed; run git fetch origin" >&2
   exit 2
@@ -64,8 +66,9 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
-# A trap that only cleans up lets the script go on after the signal, here to replacing the machine.
-trap 'exit 130' INT TERM
+# A trap that only cleans up lets the script go on after the signal, here to replacing the machine; with no trap for
+# HUP, dash ends without the cleanup and the proxy stays open.
+trap 'exit 130' HUP INT TERM
 step() { now=$(date +%s); echo "stg-deploy: $1 took $((now - started))s"; started=$now; }
 
 # Staging has one database. A commit that carries a migration develop, main and the release branches lack (a lab or

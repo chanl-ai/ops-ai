@@ -21,7 +21,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from ops_store.schema_version import recorded_revisions, verdict
 
-# A proxy can listen and pass nothing on, so neither the connection nor a query waits for long.
+# A proxy can listen and pass nothing on. Each try gets 20 s and ops_store tries three times, so that is refused after
+# about a minute.
 TIMEOUT_S = 20
 
 
