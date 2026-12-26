@@ -10,7 +10,8 @@ not there before the drop; an unreadable pin file, or a dangling link, read as n
 the drop; a failed restore that leaves the machines stopped without saying so; a proxy that exits, never answers or is
 another process's port; and a deploy with no team ids replacing the roles secret; and the model keys the drop took: the
 deploy's key check left on (it stops the deploy before the role seed) or left off past that one call, keys not issued
-and checked before the provider key is saved, and a smoke check that runs after they failed.
+and checked before the provider key is saved, and a smoke check that runs after they failed; and a DRY=1 that
+neither script knows, which would drop the schema for someone who asked to only look, or stop at the deploy after it.
 Nothing here reaches Fly, GitHub or a database."""
 
 from __future__ import annotations
@@ -357,6 +358,10 @@ GUARDS = [
             },
         ),
         id="database-url-file-unusable",
+    ),
+    pytest.param(
+        Guard(BOTH, {**AT_SNAP, "DRY": "1"}, 2, ("DRY",), (*UNTOUCHED, "fly proxy", "stg_deploy"), snapshot="DUMP"),
+        id="dry-run-asked",
     ),
     pytest.param(Guard((RESTORE,), AT_SNAP, 2, ("empty",), snapshot=""), id="empty-snapshot"),
     pytest.param(

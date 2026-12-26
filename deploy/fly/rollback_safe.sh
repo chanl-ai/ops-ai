@@ -1,7 +1,9 @@
 #!/bin/sh
 # Whether the release before can run on the database this deploy left: sh rollback_safe.sh <release before> <this deploy>.
 # Exit 0 when this deploy added no migration file the release before lacks; 1, printing the files, when it did; 2 when
-# the commits cannot be compared. Read by deploy-staging.yml before it swaps the machine back.
+# the commits cannot be compared. Read by deploy-staging.yml before it swaps the machine back. The files are compared
+# before the database is asked because that needs no connection and names the files for the job's summary; it sees only
+# these two commits, so make stg-rollback then asks the database itself, which holds what any other deploy left too.
 #
 # Migrations do not roll back, and a service refuses to start on a database that records none of its build's revisions
 # (ops_store.schema_version.require_current_schema). Swapping to the older image after a migration leaves its services

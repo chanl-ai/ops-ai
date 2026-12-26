@@ -21,9 +21,13 @@
 #             smoke check fails the deploy, and the GitHub job then rolls the machine back (deploy-staging.yml)
 # STG_ROLLBACK=1 (make stg-rollback) is a different run: REF's image is already pushed, so it only replaces the machine
 # with it (step 2, `fly machine update`, so the release command does not run) and waits for every process (step 4). No grants, OCR, plugin, sign-in or walk step: grants for an older ref are already applied. Migrations do not roll back and
-# an older image refuses to start on a database whose revisions it does not know (ops_store.schema_version), so only
-# a ref that has every migration the running build has can be rolled back to. deploy-staging.yml checks that with
-# rollback_safe.sh before it rolls back by itself; `make stg-rollback` by hand does not.
+# an older image refuses to start on a database whose revisions it does not know (ops_store.schema_version). So before
+# the machine is touched the database itself is asked, through `fly proxy` and reading only: rollback_check.py puts the
+# revisions it records and REF's own chains to that same rule, and one chain that may not start refuses the rollback. A
+# database that cannot be reached or a REF whose chains cannot be read refuses it too. STG_ROLLBACK_UNCHECKED=1 leaves the
+# check out: only when the database is known to be at REF's revisions, as after make stg-db-restore to a snapshot of then.
+# DRY=1 stops a rollback after the check, with each chain printed and nothing changed; any other run, one with
+# STG_ROLLBACK_UNCHECKED=1 included, refuses DRY.
 # Each step prints its seconds; any failure exits non-zero. App names come from ~/.config/ops-ai/staging.env
 # (template deploy/fly/staging.env.example); secrets are read from the same directory and never printed.
 # Runbook: docs/deploy/fly-staging.md.
@@ -36,7 +40,12 @@ app=$STG_APP
 ref=${REF:-HEAD}
 rollback=${STG_ROLLBACK:-0}
 conf=$stg_conf
-sha=$(git -C "$root" rev-parse --short=8 "$ref")
+[ "$rollback" = 1 ] || stg_refuse_dry stg-deploy
+[ "${STG_ROLLBACK_UNCHECKED:-0}" != 1 ] || stg_refuse_dry "stg-rollback with STG_ROLLBACK_UNCHECKED=1"
+sha=$(git -C "$root" rev-parse --verify --short=8 "$ref^{commit}") || {
+  echo "stg-deploy: $ref is not a commit in this checkout, so nothing was changed; run git fetch origin" >&2
+  exit 2
+}
 # An open release PR pins staging to its build so it can be tested and rolled back to before merge.
 # repo.sh snapshot writes the pin and repo.sh merge clears it; STG_UNPIN=1 deploys another build anyway.
 stg_read_pin
@@ -53,10 +62,13 @@ ddl_db="ops-stg-ddl-$$"
 proxy=""
 cleanup() {
   [ -z "$proxy" ] || kill "$proxy" 2>/dev/null || true
-  docker rm -f "$ddl_db" >/dev/null 2>&1 || true
+  [ "$rollback" = 1 ] || docker rm -f "$ddl_db" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+# A trap that only cleans up lets the script go on after the signal, here to replacing the machine; with no trap for
+# HUP, dash ends without the cleanup and the proxy stays open.
+trap 'exit 130' HUP INT TERM
 step() { now=$(date +%s); echo "stg-deploy: $1 took $((now - started))s"; started=$now; }
 
 # Staging has one database. A commit that carries a migration develop, main and the release branches lack (a lab or
@@ -102,6 +114,28 @@ fi
 
 mkdir -p "$work/src"
 git -C "$root" archive "$sha" | tar -x -C "$work/src"
+
+if [ "$rollback" = 1 ]; then
+  unchecked="STG_ROLLBACK_UNCHECKED=1 leaves this check out, only when the database is known to be at $sha's revisions (after make stg-db-restore to a snapshot of then)"
+  if [ "${STG_ROLLBACK_UNCHECKED:-0}" = 1 ]; then
+    echo "stg-rollback: STG_ROLLBACK_UNCHECKED=1: the database was not asked whether $sha may start on it"
+  else
+    # Its guards end the script by themselves, so they run in a subshell first: the refusal then says what to do.
+    { (stg_require_staging_db) && open_db_proxy; } || {
+      echo "stg-rollback: the database could not be asked whether $sha may start on it, so nothing was changed; $unchecked" >&2; exit 2; }
+    rc=0
+    OPS_DATABASE_URL="postgresql+asyncpg://${superuser#*://}" uv run --quiet --project "$root" \
+      python "$root/deploy/fly/rollback_check.py" "$work/src" || rc=$?
+    kill "$proxy" 2>/dev/null || true
+    proxy=""
+    case "$rc" in
+      0) echo "stg-rollback: $sha may start on the database" ;;
+      1) echo "stg-rollback: $sha may not start on the database, so nothing was changed; deploy a fix forward. $unchecked" >&2; exit 1 ;;
+      *) echo "stg-rollback: it is not known whether $sha may start on the database, so nothing was changed; $unchecked" >&2; exit 2 ;;
+    esac
+  fi
+  case "${DRY:-0}" in 0) ;; *) echo "stg-rollback: DRY=$DRY, nothing was changed"; exit 0 ;; esac
+fi
 # Pages baked by experiments/bake-plans.sh are ignored by git, so they join the build context here.
 [ ! -d "$root/experiments/plans" ] || [ ! -d "$work/src/experiments" ] || cp -R "$root/experiments/plans" "$work/src/experiments/plans"
 # fly.toml names the app and its public URLs as <your-app>; fill them in from staging.env in the archive copy.

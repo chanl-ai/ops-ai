@@ -7,6 +7,7 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 . "$root/deploy/fly/stg_env.sh"
 . "$root/deploy/fly/stg_db.sh"
+stg_refuse_dry stg-db-restore
 stg_require_staging_app
 stg_require_confirm
 snap=${SNAP:-}
