@@ -28,6 +28,7 @@ import io
 import math
 import re
 import sys
+import time
 import uuid
 from collections.abc import Callable, Collection, Generator, Iterable
 from contextlib import contextmanager, redirect_stdout
@@ -140,11 +141,13 @@ async def loop_reports_failure(
     assert process is not None, f"{key} is not on ops_store.background.PROCESSES"
     before = (await _row(client, key)).get("lastErrorAt") or 0.0
     trip()
-    row: dict[str, Any] = {}
-    for _ in range(math.ceil(within_s / POLL_S) + 1):
+    give_up = time.monotonic() + within_s
+    while True:
         row = await _row(client, key)
         if row.get("lastError") and (row.get("lastErrorAt") or 0.0) > before:
             return
+        if time.monotonic() >= give_up:
+            break
         await asyncio.sleep(POLL_S)
     raise AssertionError(
         f"{key} did not report a failed pass on /health/background within {within_s:g} s of the trip; its row: {row}"

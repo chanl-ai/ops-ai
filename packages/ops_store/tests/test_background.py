@@ -103,6 +103,16 @@ async def test_many_quick_passes_write_one_heartbeat() -> None:
     assert len(writes) == 2 and writes[-1].done_hour == 101
 
 
+async def test_a_failure_right_after_a_written_pass_is_written_at_once() -> None:
+    now, beats = [1000.0], MemoryHeartbeats()
+    beat = Beat("workflow_worker", beats, clock=lambda: now[0])
+    await beat.ok(1)
+    now[0] += 0.01
+    await beat.failed(ConnectionError("database connection refused"))
+    (written,) = await beats.read()
+    assert written.last_error_at == now[0], "the failure waits for the next heartbeat"
+
+
 def test_state_is_late_after_two_gaps_and_stopped_after_five() -> None:
     """A gap is the interval or the heartbeat's write gap, whichever is longer: the worker polls every 0.5 s and its
     heartbeat is written every 10 s, so it is late after 20 s, not after the second it never wrote."""

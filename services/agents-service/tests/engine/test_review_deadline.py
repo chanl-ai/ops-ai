@@ -5,12 +5,14 @@ the deadline is a day away, and a test that needs it past moves the queued timeo
 
 from __future__ import annotations
 
+import time
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
 import pytest
+import sqlalchemy as sa
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
@@ -92,14 +94,12 @@ async def ended(engine: AsyncEngine, tenant: str, run_id: str) -> dict[str, Any]
 async def deadline_passes(engine: AsyncEngine, tenant: str, run_id: str) -> None:
     """Makes the review's queued timeout due now, as the clock does when its deadline passes."""
     w = engine_work
+    queued = sa.and_(w.c.run_id == run_id, w.c.kind == "timeout", w.c.status == "queued")
     with tenant_scope(tenant):
         async with EngineTransactions(engine).tenant_tx() as c:
-            due = await c.execute(
-                w.update()
-                .where(w.c.run_id == run_id, w.c.kind == "timeout", w.c.status == "queued")
-                .values(available_at=0)
-            )
-    assert due.rowcount == 1, "the review queued one timeout"
+            (due_at,) = (await c.execute(sa.select(w.c.available_at).where(queued))).scalars().all()
+            assert due_at - time.time() == pytest.approx(SLA_HOURS * 3600, abs=600), "it is due at the deadline"
+            await c.execute(w.update().where(queued).values(available_at=0))
 
 
 async def test_a_review_past_its_deadline_leaves_on_timeout(engine: AsyncEngine) -> None:
