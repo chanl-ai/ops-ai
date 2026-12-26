@@ -72,7 +72,8 @@ An AI step or an agent step sends its run out by the `error` port, with no retry
 Each failed step records the model alias it asked for and the model that answered, so you can tell whether the alias fell back to another model. For `schema_error` the message also quotes the first 200 characters of the reply, which usually shows whether the model answered in prose or with the wrong fields. Where your team masks personal data in AI steps ([Data handling and masking](../security/data-handling-and-masking.md)), the quoted text is masked as well.
 
 The sample message ends with the outcome `billing`. A model answer outside the categories leaves by `error` and ends as
-`classify_failed`. `opsai workflows types` lists every step type with its ports and settings.
+`classify_failed`. `opsai workflows types` lists every step type by id, label and group, and
+`opsai workflows type <id>` shows one type's ports and settings.
 
 You do not need the console to build a workflow, but it shows and edits the same graph under **Agent Builder › Workflows**. [Open a workflow step and pick a field](edit-a-workflow-step.md) shows how to read and fill one step there.
 
@@ -146,7 +147,8 @@ on the run's canvas.
 
 A definition has an `id`, a `name`, a list of `nodes` and a list of `connections`. Each node has a `type`, a
 `typeVersion`, its `parameters` and a stable `id`; each connection joins one node's output port to another's input.
-`opsai workflows types` prints every step type with its ports and parameter schema.
+`opsai workflows types` lists the step types; `opsai workflows type <id>` prints one type's ports and parameter
+schema.
 
 ## Troubleshooting
 

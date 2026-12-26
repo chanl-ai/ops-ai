@@ -18,12 +18,12 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } f
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { chromium, ROOT } from '@ops-ai/usecase-runner/harness';
+import { chromium, ROOT, stackUrl } from '@ops-ai/usecase-runner/harness';
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((pairs, arg, i, all) => (arg.startsWith('--') ? [...pairs, [arg.slice(2), all[i + 1] && !all[i + 1].startsWith('--') ? all[i + 1] : '1']] : pairs), []),
 );
-const ORIGIN = (args.origin ?? 'http://localhost:3016').replace(/\/$/, '');
+const ORIGIN = (args.origin ?? stackUrl('console')).replace(/\/$/, '');
 const OUT = resolve(ROOT, args.out ?? 'docs/media');
 const ONLY = args.only ? new Set(args.only.split(',')) : null;
 const VIEW = { width: 1280, height: 800 };

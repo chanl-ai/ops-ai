@@ -1,6 +1,7 @@
 """What a failed tool step tells the case when a name matched several files, by failure mode: the case, which people
 who may not open the team's files read, names those files or their ids, counts them, or repeats the name as it was
-typed; the files are lost to the service's log too; and a failure that lists no files loses the tool's sentence."""
+typed; the files are lost to the service's log too; a failure that lists no files loses the tool's sentence; and
+another tool's failure that lists files loses its own sentence to the file tools' fixed one."""
 
 from __future__ import annotations
 
@@ -21,6 +22,8 @@ MATCHES = [
 ]
 ASK_BY_ID = "Several files match this name. Ask for the file by its id."
 WITHHELD = "tool_failure_files_withheld"
+# The two built-in tools that read a team's file by name; only their failures list files a name matched.
+FILE_TOOLS = ("read_file", "read_document")
 
 
 def _logged(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
@@ -39,12 +42,13 @@ def _logged(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
         pytest.param({"files": MATCHES[:1], "more": True}, id="one-file-more-may-match"),
     ],
 )
-def test_a_name_matching_several_files_is_told_in_one_fixed_sentence(output: dict[str, Any]) -> None:
+@pytest.mark.parametrize("tool", FILE_TOOLS)
+def test_a_name_matching_several_files_is_told_in_one_fixed_sentence(tool: str, output: dict[str, Any]) -> None:
     """Failure mode: the message gives a count of the files, says "At least", or differs by how many are listed or
     by whether more may match, so it tells of files held back. Failure mode: it names a file, gives an id, or
-    repeats the tool's sentence with the name as typed."""
-    failure = _failure(ToolOutcome(False, {"error": SEVERAL, **output}), "read_file")
-    assert failure == {"tool": "read_file", "status": None, "code": None, "message": ASK_BY_ID}, failure
+    repeats the tool's sentence with the name as typed. Failure mode: only one of the two file tools is covered."""
+    failure = _failure(ToolOutcome(False, {"error": SEVERAL, **output}), tool)
+    assert failure == {"tool": tool, "status": None, "code": None, "message": ASK_BY_ID}, failure
     whole = json.dumps(failure)
     for kept_out in ("fil_a1", "fil_b2", "Report.PDF", "report.pdf", "At least", "1", "2"):
         assert kept_out not in whole, whole
@@ -79,6 +83,17 @@ def test_a_failure_that_lists_no_files_is_only_the_tools_sentence(
     with caplog.at_level(logging.DEBUG):
         failure = _failure(ToolOutcome(False, output), "read_file")
     assert failure == {"tool": "read_file", "status": None, "code": None, "message": output["error"]}, failure
+    assert _logged(caplog) == [], caplog.text
+
+
+def test_another_tools_failure_that_lists_files_keeps_its_own_sentence(caplog: pytest.LogCaptureFixture) -> None:
+    """Failure mode: a tool that is not a file tool fails with an output that happens to hold a `files` list, and the
+    step loses the tool's own sentence to the file tools' fixed one, or a line about withheld files is written."""
+    closed = "The archive is closed."
+    output = {"error": closed, "files": [{"fileId": "f_1", "name": "a.txt"}, {"fileId": "f_2", "name": "b.txt"}]}
+    with caplog.at_level(logging.DEBUG):
+        failure = _failure(ToolOutcome(False, output), "search_archive")
+    assert failure == {"tool": "search_archive", "status": None, "code": None, "message": closed}, failure
     assert _logged(caplog) == [], caplog.text
 
 
