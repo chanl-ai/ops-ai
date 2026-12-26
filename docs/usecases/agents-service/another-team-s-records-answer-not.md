@@ -31,7 +31,7 @@ agents-service.
 | 4 | Sam, acting in Security, reads each record by its id | 404 for each |
 | 5 | Sam's answers | Name neither `team_ops` nor Operations |
 
-The ui layer waits for the workflow's name because the editor takes its header away for a moment while it places steps that have no position (known; the wait does not prove the header stays).
+The editor hides its header for a moment while it places steps that have no position. The ui layer therefore waits for the workflow's name; it does not prove that the header stays.
 
 ## Acceptance layers
 

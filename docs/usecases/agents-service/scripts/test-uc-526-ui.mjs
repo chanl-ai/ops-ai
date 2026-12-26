@@ -21,7 +21,7 @@ connections:
 `;
 
 /**
- * A record's page once it shows `wanted`: the record's own name, or the not-found words. The words are looked for and
+ * A record's page once it shows `wanted`: the record's own name, the not-found words, or either. The words are looked for and
  * read in one step, since a page may draw its header again while it loads. When they never come, what the page shows
  * then is returned for the check to print.
  */
@@ -57,9 +57,11 @@ await withUiStack(
       const priya = await consoleSignIn(browser, consoleUrl, PRIYA, PASSWORD, errors);
       const sam = await consoleSignIn(browser, consoleUrl, SAM, PASSWORD, errors);
       for (const [what, url, name] of pages) {
-        const hers = await shown(priya, url, new RegExp(name.replace(/[()]/g, '\\$&')));
+        const itsName = name.replace(/[()]/g, '\\$&');
+        const hers = await shown(priya, url, new RegExp(itsName));
         check(`3 Priya opens ${what} in Operations and sees it`, hers.includes(name) && !NOT_FOUND.test(hers), hers.slice(0, 300));
-        const his = await shown(sam, url, NOT_FOUND);
+        // Whichever comes first, so a record drawn for a moment before the not-found answer fails check 4.
+        const his = await shown(sam, url, new RegExp(`${itsName}|${NOT_FOUND.source}`, NOT_FOUND.flags));
         // The page header names the team Sam is in; the not-found answer itself must name no other team.
         const body = his.replace(/^.*?(Not found|We couldn.t find)/i, '$1');
         check(`4 Sam, in Security, opens ${what} and is told it is not found`, NOT_FOUND.test(his) && !his.includes(name), his.slice(0, 300));
