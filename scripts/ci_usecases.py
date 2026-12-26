@@ -5,7 +5,8 @@
                         [--full-run --owed "ID ..."]     on a full run of develop (scripts/ci_clock.py since): the owed
                                                          ids too, and over the limit the newest merges' first
                                                          (--own: only the use cases the diff frees from the skip list
-                                                         or edits, by layer: a pull request's and a queue group's run)
+                                                         or edits, or whose shared helper it edits, by layer: a pull
+                                                         request's and a queue group's run)
                                                          (REF: the commit the change starts from, which
                                                          scripts/ci-own-base.sh prints in CI; `git merge-base` locally)
     ci_usecases.py all [--shard I/N]                     every runnable use case, or the Ith of N slices of them
@@ -152,22 +153,28 @@ def own_layers(paths: list[str], known: list[str], root: Path = ROOT) -> dict[st
 
 PY_IMPORT = re.compile(r"^\s*(?:from|import)\s+(\w+)", re.MULTILINE)
 JS_IMPORT = re.compile(r"""^\s*(?:import|export)\b[^'";]*['"](\.{1,2}/[^'"]+)['"]""", re.MULTILINE)
+QUOTED_FILE = re.compile(r"""['"](?:[^'"\n]*/)?([\w.-]+\.(?:py|mjs))['"]""")
 
 
-def importers(root: Path) -> dict[Path, set[Path]]:
-    """Each Python or JavaScript file under docs/usecases with the files there that import it. A Python module is one
-    beside its importer or in docs/usecases/lib, the two folders a script's imports are read from."""
+def readers_of(root: Path) -> dict[Path, set[Path]]:
+    """Each Python or JavaScript file under docs/usecases with the files there that read it: import it, or name it in
+    quotes to start it, as `loaders` reads it. A Python module is one beside its importer or in docs/usecases/lib, the
+    two folders a script's imports are read from."""
     base = root / "docs/usecases"
+    files = [file for file in base.rglob("*") if file.suffix in (".py", ".mjs")]
+    named: dict[str, list[Path]] = {}
+    for file in files:
+        named.setdefault(file.name, []).append(file)
     found: dict[Path, set[Path]] = {}
-    for file in base.rglob("*"):
+    for file in files:
+        text = file.read_text(encoding="utf-8", errors="replace")
+        read = [module for name in QUOTED_FILE.findall(text) for module in named.get(name, [])]
         if file.suffix == ".py":
-            names = PY_IMPORT.findall(file.read_text(encoding="utf-8", errors="replace"))
-            read = [folder / f"{name}.py" for name in names for folder in (file.parent, base / "lib")]
-        elif file.suffix == ".mjs":
-            text = file.read_text(encoding="utf-8", errors="replace")
-            read = [Path(os.path.normpath(file.parent / name)) for name in JS_IMPORT.findall(text)]
+            read += [
+                folder / f"{name}.py" for name in PY_IMPORT.findall(text) for folder in (file.parent, base / "lib")
+            ]
         else:
-            continue
+            read += [Path(os.path.normpath(file.parent / name)) for name in JS_IMPORT.findall(text)]
         for module in read:
             found.setdefault(module, set()).add(file)
     return found
@@ -175,7 +182,8 @@ def importers(root: Path) -> dict[Path, set[Path]]:
 
 def helper_layers(paths: list[str], known: list[str], root: Path) -> dict[str, set[str] | None]:
     """The layers whose script reads a changed module under docs/usecases that is no layer script itself, straight or
-    through another module. A module more than MAX_HELPER_PICK use cases read picks none, and one line says so."""
+    through another module. A module more than MAX_HELPER_PICK use cases read picks none, and one line says so; one line
+    also names a module no use case reads."""
     modules = [
         root / p
         for p in paths
@@ -183,7 +191,7 @@ def helper_layers(paths: list[str], known: list[str], root: Path) -> dict[str, s
     ]
     if not modules:
         return {}
-    readers = importers(root)
+    readers = readers_of(root)
     picked: dict[str, set[str] | None] = {}
     for module in modules:
         seen: set[Path] = set()
@@ -196,7 +204,9 @@ def helper_layers(paths: list[str], known: list[str], root: Path) -> dict[str, s
         for script in filter(None, (LAYER_SCRIPT.match(file.name) for file in seen)):
             if script.group(1) in known:
                 reached = merge_own(reached, {script.group(1): {script.group(2)}})
-        if len(reached) > MAX_HELPER_PICK:
+        if not reached:
+            print(f"ci_usecases: no use case reads {module.relative_to(root)}, so it picks none", file=sys.stderr)
+        elif len(reached) > MAX_HELPER_PICK:
             print(
                 f"ci_usecases: {module.relative_to(root)} is read by {len(reached)} use cases, more than the "
                 f"{MAX_HELPER_PICK} a pull request runs for one helper: the nightly runs them",
@@ -770,7 +780,7 @@ def main(argv: list[str]) -> int:
     )
     p.add_argument("--full-run", action="store_true", help="a full run of develop: over the limit, newest merges first")
     p.add_argument("--owed", default="", help="use case ids red on a full run since the base, run whatever changed")
-    p.add_argument("--own", action="store_true", help="only what the diff frees from the skip list or edits, by layer")
+    p.add_argument("--own", action="store_true", help="only what the diff frees, edits or edits a helper of, by layer")
     p.add_argument("--paths", help="--own on the changed paths this file lists, with no base to read a freed case from")
     a = sub.add_parser("all")
     a.add_argument("--shard", default="1/1")

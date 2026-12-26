@@ -162,11 +162,17 @@ def test_a_layer_that_reaches_a_helper_through_another_file_is_picked(monkeypatc
         "a/scripts/test-uc-1-api.py": "from stack import up\n",
         "a/scripts/test-uc-2-api.py": "from desk import rows\n",
         "a/scripts/test-uc-3-ui.mjs": "import { walk } from '../../lib/walk.mjs';\n",
+        # Started by its file name, straight and by another helper.
+        "b/scripts/test-uc-4-ui.mjs": "spawn('python', [join(ROOT, 'docs/usecases/lib/ledger.py')]);\n",
+        "lib/recipe.py": 'START = HERE / "walk.mjs"\n',
+        "b/scripts/test-uc-5-api.py": "from recipe import START\n",
+        "a/scripts/test-uc-6-api.py": "import ledger\n",
     }
     _tree(monkeypatch, tmp_path, files)
     changed = ["docs/usecases/lib/ledger.py", "docs/usecases/lib/ledger.mjs"]
-    _diff(monkeypatch, tmp_path, changed, {"uc-1": "api, ui", "uc-2": "api, ui", "uc-3": "api, ui"}, [], [])
-    assert _picked(capsys) == ["uc-1:api", "uc-2:api", "uc-3:ui"]
+    rows = {f"uc-{n}": "api, ui" for n in range(1, 6)} | {"uc-6": "api, ui | draft"}
+    _diff(monkeypatch, tmp_path, changed, rows, [], [])
+    assert _picked(capsys) == ["uc-1:api", "uc-2:api", "uc-3:ui", "uc-4:ui", "uc-5:api"]
 
 
 def test_a_helper_more_than_twelve_cases_reach_is_named_and_left_to_the_nightly(
@@ -175,11 +181,12 @@ def test_a_helper_more_than_twelve_cases_reach_is_named_and_left_to_the_nightly(
     """The limit counts use cases, not scripts: twelve with two layers each still run."""
     few = [f"uc-{n}" for n in range(1, 13)]
     many = [f"uc-{n}" for n in range(12, 25)]
-    files = {"lib/small.py": "", "lib/wide.py": ""}
+    files = {"lib/small.py": "", "lib/wide.py": "", "lib/alone.py": ""}
     files |= {f"a/scripts/test-{uc}-{layer}.py": "import small\n" for uc in few for layer in ("api", "sdk")}
     files |= {f"a/scripts/test-{uc}-cli.py": "import wide\n" for uc in many}
     _tree(monkeypatch, tmp_path, files)
-    changed = ["docs/usecases/lib/small.py", "docs/usecases/lib/wide.py", "docs/usecases/a/scripts/test-uc-24-cli.py"]
+    changed = [f"docs/usecases/{name}" for name in ("lib/small.py", "lib/wide.py", "a/scripts/test-uc-24-cli.py")]
+    changed.append("docs/usecases/lib/alone.py")
     rows = dict.fromkeys(few, "api, sdk") | dict.fromkeys(many, "cli") | {"uc-12": "api, sdk, cli"}
     _diff(monkeypatch, tmp_path, changed, rows, [], [])
     assert ci_usecases.main(["pick", "--own", "--base", "base"]) == 0
@@ -188,6 +195,8 @@ def test_a_helper_more_than_twelve_cases_reach_is_named_and_left_to_the_nightly(
     named = [line for line in out.err.splitlines() if "wide.py" in line]
     assert len(named) == 1 and re.search(r"\b13\b", named[0]) and "nightly" in named[0], out.err
     assert "small.py" not in out.err, out.err
+    # A helper no case reads is said too, once, so an empty pick is not taken for a checked one.
+    assert len([line for line in out.err.splitlines() if "alone.py" in line]) == 1, out.err
 
 
 def test_a_case_reached_only_through_a_helper_keeps_its_hold(monkeypatch, tmp_path: Path) -> None:
