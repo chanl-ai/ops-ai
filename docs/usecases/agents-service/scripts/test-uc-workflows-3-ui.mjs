@@ -28,6 +28,17 @@ const stateOf = async (page, wanted, ms = 30_000) => {
   return state;
 };
 
+/** The run's state in words, as the card's badge reads. */
+const badgeOf = (page) => cardOf(page).getByTestId('chat-run-status').innerText({ timeout: 15_000 }).then((t) => t.trim(), () => null);
+
+/** Opens the card, and answers the headings of the blocks it then shows. */
+const openedCard = async (page) => {
+  const header = cardOf(page).getByRole('button').first();
+  if ((await header.getAttribute('aria-expanded', { timeout: 15_000 }).catch(() => null)) === 'false') await header.click();
+  await cardOf(page).locator('h4', { hasText: 'Parameters' }).waitFor({ timeout: 15_000 }).catch(() => undefined);
+  return cardOf(page).evaluate((card) => ({ headings: [...card.querySelectorAll('h4')].map((h) => h.textContent.trim()), results: card.querySelectorAll('[data-testid="chat-run-result"]').length }));
+};
+
 /**
  * What a person reads of the reply's plan. A reply that holds its plan part draws the plan once, as the stored steps
  * part ("N of M done", how many steps spin, how many read failed); `turnCards` counts the turn's plan cards drawn
@@ -96,6 +107,11 @@ await withUiStack(
       const runId = await runIdOnCard();
       check('6 with no worker the card says running and links the run', first === 'running' && runId !== '', { state: first, runId });
       const working = await plansOf(page).catch(() => null);
+      const badges = { queued: await badgeOf(page) };
+      // The call recorded only where the run was (its id and `queued`), which is not a result: the open card shows the
+      // parameters and no Result block until the run ends with one (step 9).
+      const early = await openedCard(page).catch(() => null);
+      check('17 the opened card of a run still going shows its parameters and no result', !!early && early.headings.includes('Parameters') && !early.headings.includes('Result') && early.results === 0, early);
 
       await page.reload({ waitUntil: 'domcontentloaded', timeout: 120_000 });
       const reloaded = await stateOf(page, 'running');
@@ -104,14 +120,14 @@ await withUiStack(
       const worker = await stack.startWorker();
       const ended = await stateOf(page, 'success', 90_000);
       check('8 the card says success once the run ends, without a reload', ended === 'success', { state: ended });
+      badges.finished = await badgeOf(page);
       const live = await plansOnce(page, allDone);
       check('13 once the run ends the reply draws its plan once, with every step done and none being worked, without a reload', allDone(live), { while_running: working, now: live });
       await worker.stop();
 
       // The summary is the run's own: the call recorded none, and its input does not hold it.
       const summary = (await (await fetch(`${agents}/v1/runs/${runId}`, { headers: J })).json()).data?.output?.summary;
-      const header = cardOf(page).getByRole('button').first();
-      if ((await header.getAttribute('aria-expanded', { timeout: 15_000 }).catch(() => null)) === 'false') await header.click();
+      await openedCard(page).catch(() => null);
       const drawn = summary ? await cardOf(page).filter({ hasText: JSON.stringify(summary).slice(1, -1) }).waitFor({ timeout: 15_000 }).then(() => true, () => false) : false;
       check('9 the opened card shows the result the run ended with', drawn, { summary, card: (await cardOf(page).innerText().catch(() => '')).slice(0, 400) });
       // On a phone the opened card holds its blocks: what a block draws ends where its nearest clipping box inside the
@@ -137,17 +153,29 @@ await withUiStack(
       const kept = await plansOnce(page, allDone);
       check('14 after a reload the reply still draws its plan once, with every step done and none being worked', allDone(kept), { state: again, now: kept });
 
-      // TODO: the link from a run that waits for a person to its task, once a seeded workflow of ag_advisor holds a
-      // review step (apps/console/src/lib/chat-run-card.test.ts proves the address until then).
+      // TODO: the link from a run that waits for a person to its task in Human Tasks, once a seeded workflow of
+      // ag_advisor holds a review step; no step here shows it.
 
       await ask();
       const second = await stateOf(page, 'running');
       const secondId = await runIdOnCard();
       check('11 a second conversation has its own run, shown as running', second === 'running' && secondId !== '' && secondId !== runId, { state: second, secondId, runId });
 
+      // The person's connection drops for the reads of this run only: the card keeps the last state it read, with its
+      // link, and says that it could not check again. The reads go through again before the run is cancelled.
+      const readOfRun = (url) => url.pathname.endsWith(`/runs/${secondId}`);
+      const dropped = (route) => route.abort('internetdisconnected');
+      await page.route(readOfRun, dropped);
+      const said = await cardOf(page).getByTestId('chat-run-state').filter({ hasText: /could not check it again/i }).waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      const offline = { state: await cardOf(page).getAttribute('data-state', { timeout: 5_000 }).catch(() => null), badge: await badgeOf(page), runId: await runIdOnCard(), line: await cardOf(page).getByTestId('chat-run-state').innerText({ timeout: 5_000 }).catch(() => '') };
+      await page.unroute(readOfRun, dropped);
+      check('18 a card that cannot read its run again keeps the last state and its link, and says it could not check again', said && offline.state === 'running' && offline.badge === 'Queued' && offline.runId === secondId, offline);
+
       const cancelled = await fetch(`${agents}/v1/runs/${secondId}/cancel`, { method: 'POST', headers: J });
       const failed = await stateOf(page, 'failed');
       check('12 the card of a cancelled run says failed, without a reload', cancelled.ok && failed === 'failed', { cancel: cancelled.status, state: failed });
+      badges.cancelled = await badgeOf(page);
+      check('16 the badge names the state of the run in words: queued, then finished, and cancelled for the cancelled run', badges.queued === 'Queued' && badges.finished === 'Finished' && badges.cancelled === 'Cancelled', badges);
       const stopped = await plansOnce(page, noneDone);
       check('15 the one plan of a cancelled run shows its step as failed, not being worked and not done', noneDone(stopped), { state: failed, now: stopped });
 

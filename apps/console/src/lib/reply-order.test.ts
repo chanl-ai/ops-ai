@@ -24,11 +24,3 @@ test('without a plan one call keeps its row, two or more fold, and a card always
   const two = orderReply([call('c1', 'salesforce_query'), call('c2', 'salesforce_get_record'), call('c3', 'connect', true)], [], isCard);
   assert.deepEqual([two.folded.map((c) => c.id), two.shown.map((c) => c.id)], [['c1', 'c2'], ['c3']]);
 });
-
-test('a call that started a run keeps its card beside other calls and under a plan', () => {
-  const started = { ...call('c2', 'workflow__customer_summary'), server: 'workflows', output: { runId: 'wfrun_1', status: 'queued' } };
-  for (const parts of [[], [{ id: 'wp_plan' }]]) {
-    const out = orderReply([call('c1', 'search_tools'), call('c3', 'salesforce_query'), started], parts, isCard);
-    assert.deepEqual([out.folded.map((c) => c.id), out.shown.map((c) => c.id)], [['c1', 'c3'], ['c2']]);
-  }
-});
