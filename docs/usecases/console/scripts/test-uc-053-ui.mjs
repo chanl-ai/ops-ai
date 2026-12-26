@@ -3,11 +3,22 @@
 // people: James requests a workflow's access to an operation, Priya follows the Access tab's link and approves it in
 // Human Tasks, where the request waits as its system workflow run.
 import { AGENTS_PORT, PLATFORM_PORT, TOOLS_PORT, approveToolReview, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { decideOpenTask, saveAndPublish } from '../../lib/workflow_ui.mjs';
 
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const TAG = Math.random().toString(36).slice(2, 6);
 const HOST = `statements-${TAG}.bank.example`;
-const armed = (p) => (p.catch(() => undefined), p);
+const WORKFLOW = `Statement disputes ${TAG}`;
+const DEFINITION = `
+schemaVersion: 2
+id: uc053_${TAG}
+name: ${WORKFLOW}
+nodes:
+  - {id: start, type: ops.trigger.request, typeVersion: 1, name: Request}
+  - {id: done, type: ops.flow.end, typeVersion: 1, name: Done, parameters: {outcome: done}}
+connections:
+  - {from: {node: start, port: payload}, to: {node: done, port: in}}
+`;
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
 const as = (token, team) => ({ Authorization: `Bearer ${token}`, 'X-Team-Id': team, 'Content-Type': 'application/json' });
 async function signIn(browser, consoleUrl, email) {
@@ -35,8 +46,10 @@ await withUiStack(
     await fetch(`${tools}/v1/tool-modules/${id}/operations`, { method: 'POST', headers: J, body: JSON.stringify({ name: op, description: '', access: 'read', method: 'GET', url: `https://${HOST}/v1/x` }) });
     const reviewed = (await (await fetch(`${tools}/v1/tool-modules/${id}/reviews`, { method: 'POST', headers: J, body: JSON.stringify({ note: 'uc-053' }) })).json()).data;
     await approveToolReview(id, N, J);
-    const workflows = (await (await fetch(`http://127.0.0.1:${AGENTS_PORT}/v1/workflows?pageSize=50`, { headers: J })).json()).data;
-    const wf = (workflows.data ?? workflows)[0];
+    // His team's own published workflow, made here: the list also holds workflows no team owns, and access to a module
+    // is refused for one of those.
+    const wf = { name: WORKFLOW, ...(await saveAndPublish(J, DEFINITION)) };
+    if (!wf.live) throw new Error(`setup: the workflow did not go live: ${wf.answer}`);
     const asked = await fetch(`${tools}/v1/tool-modules/${id}/approvals`, { method: 'POST', headers: J, body: JSON.stringify({ workflowId: wf.id, environment: 'test', operations: [op], expiresInDays: 30, justification: 'Statements for disputes' }) });
     const approval = (await asked.json()).data;
     if (asked.status !== 201) throw new Error(`setup: the approval request answered ${asked.status}: ${JSON.stringify(approval).slice(0, 300)}`);
@@ -57,13 +70,15 @@ await withUiStack(
         if (r.status === 200) waiting = (await r.json()).data;
         else await new Promise((done) => setTimeout(done, 500));
       }
-      check('1 its run waits in Human Tasks for the module team', waiting?.status === 'pending' && waiting?.policy?.reviewers === 'team_ops', waiting && { status: waiting.status, policy: waiting.policy });
+      check('1 its run waits in Human Tasks for the module team', waiting?.status === 'pending' && waiting.decidingTeam?.id === 'team_ops', waiting && { status: waiting.status, decidingTeam: waiting.decidingTeam });
       const jp = await signIn(browser, consoleUrl, 'j.richardson@harborpine.example');
       jp.on('pageerror', (e) => errors.push(e.message));
       await jp.goto(`${consoleUrl}/tools/${id}?tab=access`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await row(jp).waitFor({ timeout: 120_000 });
       const link = row(jp).getByRole('link', { name: 'Decide in Human Tasks' });
-      check('2 the Access tab links the request to Human Tasks and offers no Approve', (await link.getAttribute('href')) === `/reviews?runKey=${encodeURIComponent(approval.reviewId)}` && (await row(jp).getByRole('button', { name: 'Approve' }).count()) === 0);
+      const href = await link.getAttribute('href');
+      const approves = await row(jp).getByRole('button', { name: 'Approve' }).count();
+      check('2 the Access tab links the request to Human Tasks and offers no Approve', href === `/work/tasks?runKey=${encodeURIComponent(approval.reviewId)}` && approves === 0, { href, approves });
 
       const pp = await signIn(browser, consoleUrl, 'p.shah@harborpine.example');
       pp.on('pageerror', (e) => errors.push(e.message));
@@ -72,11 +87,8 @@ await withUiStack(
       const sheet = pp.getByTestId('review-sheet');
       await sheet.waitFor({ state: 'visible', timeout: 60_000 });
       check('3 Human Tasks opens the request for another person in the owning team', (await sheet.innerText()).includes(`Let ${wf.name} use Statements ${TAG}?`));
-      const decided = armed(pp.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/decision'), { timeout: 60_000 }));
-      // A workflow step decides by its options; Approve authorises the run's grant (Reject asks for a reason).
-      await pp.getByTestId('option-decision-form').getByTestId('decide-approve').click();
-      const res = await decided;
-      check('4 her approval is accepted', res?.status() === 200, res?.status());
+      const answered = await decideOpenTask(pp);
+      check('4 her approval is accepted', answered === 200, answered);
       // The run's apply step grants it through the gateway once the worker resumes the run.
       let after = null;
       for (let i = 0; i < 120 && after?.status !== 'approved'; i++) {
