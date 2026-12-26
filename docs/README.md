@@ -787,3 +787,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/fair-run-turns.md` | uc-1012: Fair run turns |
 | `usecases/agents-service/chat-gives-the-conversation-the-screen.md` | uc-1014: Chat gives the conversation the screen, on a laptop and on a phone |
 | `usecases/agents-service/an-agent-names-its-owner.md` | uc-agents-8: An agent names its owner, sponsor and data class, and a team can require an owner to publish |
+| `usecases/agents-service/a-builder-works-on-an-agent.md` | uc-1015: A builder works on an agent's page with its limits and accounts |
