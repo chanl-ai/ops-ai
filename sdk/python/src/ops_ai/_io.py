@@ -25,12 +25,19 @@ class Text(str):
     __slots__ = ()
 
 
+class YamlMissing(ValueError):
+    """YAML was to be read and PyYAML, which the client does not need otherwise, is not installed."""
+
+
 def _yaml_load(text: str) -> Any:
     try:
         import yaml  # noqa: PLC0415
     except ImportError as e:
-        raise ValueError("YAML needs PyYAML; pass JSON or install pyyaml") from e
-    return yaml.safe_load(text)
+        raise YamlMissing("YAML needs PyYAML; pass JSON or install pyyaml") from e
+    try:
+        return yaml.safe_load(text)
+    except yaml.YAMLError as e:
+        raise ValueError(str(e).splitlines()[0]) from e
 
 
 def _yaml_dump(data: Any) -> str:
@@ -82,6 +89,11 @@ def read_definition(source: Definition) -> tuple[Definition, dict[str, Any] | No
     held = Text(Path(source).read_text()) if not isinstance(source, dict) and _looks_like_path(source) else source
     try:
         data = load_definition(held)
+    except YamlMissing:
+        # Sent as written, the service would refuse the `base` export wrote, as if it did not belong in the file.
+        if re.search(rf"^{BASE}\s*:", str(held), re.MULTILINE):
+            raise
+        return held, None
     except Exception:  # an unreadable definition is sent as written, so the service says what is wrong with it
         return held, None
     if BASE not in data:
@@ -109,6 +121,9 @@ def keep_base(path: Path, base: dict[str, Any]) -> None:
         return
     with target.open(encoding="utf-8", newline="") as f:
         text = f.read()
+    # `/dev/stdin` over a file reads nothing the second time on some systems: there is no file to write to.
+    if not text:
+        return
     wanted = {**_parsed(text), BASE: base}
     changed = (_json_with_base if _is_json(text) else _yaml_with_base)(text, base)
     if changed is None or _parsed(changed) != wanted:
