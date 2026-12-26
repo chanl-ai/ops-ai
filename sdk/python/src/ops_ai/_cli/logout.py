@@ -12,7 +12,7 @@ from typing import Any
 
 from ops_ai import OpsAI
 from ops_ai._config import CannotSave, config_path, drop_tokens, profile_name, profile_values
-from ops_ai._saved_file import file_lock, remove_leftovers
+from ops_ai._saved_file import file_lock
 from ops_ai.errors import Unauthorized
 
 from .common import emit, parser, refuse
@@ -42,7 +42,6 @@ def _logout(ns: argparse.Namespace) -> int:
         return emit(ns, nothing, text=f"Profile {name} has no saved sign-in.")
     # Held across the calls, so no other program renews or signs in to this profile before its tokens are removed.
     with file_lock(path) as held:
-        remove_leftovers(path)
         saved = profile_values(name)
         token = saved.get("accessToken")
         if not (token or saved.get("refreshToken")):
@@ -53,7 +52,7 @@ def _logout(ns: argparse.Namespace) -> int:
                 ended = _end(name, saved, str(token), held)
             except Exception as exc:
                 # The kind of failure only: a transport error's text can quote the header that holds the token.
-                why = str(exc) if isinstance(exc, CannotSave) else f"({type(exc).__name__}) Try again."
+                why = str(exc) if isinstance(exc, CannotSave) else "The server did not answer as expected. Try again."
                 sys.stderr.write(f"Could not sign out of profile {name}, so its tokens are kept. {why}\n")
                 return 1
         if not held():
@@ -76,9 +75,9 @@ class _StillSignedIn(Exception):
 def _end(name: str, saved: dict[str, Any], token: str, held: Callable[[], bool]) -> bool:
     """Ends the sign-in on the server: renews it once with the saved refresh token, keeps the new pair, then signs out
     with the new access token. The saved access token is never sent first: whether it has lapsed cannot be known here,
-    and a refused sign-out would leave the sign-in open. False when the server says the sign-in is already over (the
-    renewal is refused); raises when it may still be open. A profile with no refresh token signs out with what it
-    has."""
+    and a refused sign-out would leave the sign-in open. When the renewal is refused, one sign-out is tried with the
+    saved access token; False when that is refused too (the sign-in is over). Raises when it may still be open. A
+    profile with no refresh token signs out with what it has."""
     if not saved.get("refreshToken"):
         return _sign_out(saved, token)
     ops = OpsAI.from_login(name, timeout=TIMEOUT_S)
@@ -89,7 +88,9 @@ def _end(name: str, saved: dict[str, Any], token: str, held: Callable[[], bool])
         session.saved.holds = held
         status = ops._refresh_held()  # pyright: ignore[reportPrivateUsage]
         if status == 401:
-            return False
+            # Refused: the sign-in is over, or the server no longer knows this refresh token while the sign-in is
+            # still open. One sign-out with the saved access token ends it in the second case.
+            return _sign_out(saved, token)
         if status != 200 or not _sign_out(saved, session.access_token):
             raise _StillSignedIn
         return True

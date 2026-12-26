@@ -285,7 +285,9 @@ export function savedOptions(name?: string): Partial<Config> & { anonymous?: tru
           const held = unlessMissing(() => ownProfile(readSaved(fs, file), chosen));
           if (!held?.accessToken || !held.refreshToken || address(held) !== address(p)) return undefined;
           const [before, now] = [sessionId(source.seen[1]), sessionId(held.refreshToken)];
-          if (before && now && before !== now && p.personId && held.personId !== p.personId) {
+          // Another sign-in, and not known to be the same person's: a file that does not say who (an older opsai
+          // wrote it) cannot show that, so the program stops rather than go on as whoever signed in.
+          if (before !== now && !(p.personId && held.personId === p.personId)) {
             throw new Unauthorized(
               401,
               'sign_in_changed',

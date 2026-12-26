@@ -119,14 +119,16 @@ class SavedSignIn:
 
     def read(self) -> tuple[str, str] | None:
         """The pair in the file now; None when the profile is signed out there or points somewhere else. Raises
-        `Unauthorized` (`sign_in_changed`) when it is another person's sign-in."""
+        `Unauthorized` (`sign_in_changed`) when it is another sign-in that is not known to be the same person's."""
         profiles = cast(dict[str, dict[str, Any]], _read(self.path).get("profiles") or {})
         profile = profiles.get(self.name) or {}
         access, refresh = profile.get("accessToken"), profile.get("refreshToken")
         if not (access and refresh) or _address(profile) != self.address:
             return None
         before, now = _session_id(self.seen[1]), _session_id(str(refresh))
-        if before and now and before != now and self.person and profile.get("personId") != self.person:
+        # Another sign-in, and not known to be the same person's: a file that does not say who (an older opsai wrote
+        # it) cannot show that, so the program stops rather than go on as whoever signed in.
+        if before != now and not (self.person and profile.get("personId") == self.person):
             raise Unauthorized(
                 401,
                 "sign_in_changed",
