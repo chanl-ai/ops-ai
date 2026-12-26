@@ -688,6 +688,24 @@ class Retry(Exception):
         self.name, self.message, self.errors = name, message, errors
 
 
+# A run the app slowed down waits as long as the app names, this long when it names no wait and never longer than the
+# cap, and carries on; after this many waits it ends partial.
+SLOW_DOWN_WAIT_S = 60.0
+SLOW_DOWN_MAX_S = 900.0
+SLOW_DOWNS = 3
+# The key on a run's job options that counts its waits.
+SLOWED = "slowed"
+
+
+class SlowedDown(Exception):
+    """The app asked a job's run to slow down: the run is queued again after `wait_s`, its `waits`th wait, and carries
+    on from its saved place with no try used. `errors` and `log` are what this part of the run met and said."""
+
+    def __init__(self, wait_s: float, waits: int, errors: list[RunError], log: list[str]) -> None:
+        super().__init__(f"slowed down, wait {waits}")
+        self.wait_s, self.waits, self.errors, self.log = wait_s, waits, errors, log
+
+
 def passing(e: BaseException) -> bool:
     """A refusal stays refused; a 5xx, a timeout, an unreachable service or a crash may not happen again."""
     return not isinstance(e, ApiError) or e.status >= 500
@@ -1865,6 +1883,19 @@ class KnowledgeService:
             raise Retry(name, message, errors)
         if not any(message in line for line in log):
             log.append(message)
+
+    async def or_carry_on(self, tenant: str, named: float | None, errors: list[RunError], log: list[str]) -> str:
+        """A job's run the app slowed down waits and carries on (SlowedDown) before anything is settled. Returned is
+        the line of a run that ends here instead: one outside a job, or one that has waited SLOW_DOWNS times."""
+        held = HELD.get()
+        if held is None:
+            return "Stopped at the system's rate limit; the next run continues from here."
+        run = await self.store.job_run(tenant, held[1].key)
+        waits = int(str((run.job_options or {}).get(SLOWED) or 0)) if run else 0
+        if waits >= SLOW_DOWNS:
+            return f"The app asked to slow down {SLOW_DOWNS} times; the next sync carries on from here."
+        wait = min(SLOW_DOWN_WAIT_S if named is None else max(0.0, named), SLOW_DOWN_MAX_S)
+        raise SlowedDown(wait, waits + 1, errors, log)
 
     @contextlib.asynccontextmanager
     async def kept_tries(self, tenant: str) -> AsyncGenerator[None]:

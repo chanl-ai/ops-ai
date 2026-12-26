@@ -5,8 +5,10 @@ in each person, which a sync with nobody behind it cannot use; and two syncs of 
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from datetime import timedelta
+import asyncio
+from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime, timedelta
+from itertools import repeat
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import Any
@@ -19,15 +21,24 @@ from ops_identity import Auth
 from ops_kb.agents import StaticAgents
 from ops_kb.app import _tools_service, create_kb_app  # pyright: ignore[reportPrivateUsage]
 from ops_kb.files import KnowledgeFiles
+from ops_kb.store import KnowledgeStore
 from ops_kb.tool_sources import Answer
 from ops_service_kit.http import JsonValue
 from ops_service_kit.settings import Settings
+from ops_store import isolation
 
 from .conftest import Serving, first_try_failed, run_end, sync_run
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 
 LIST, GET = "salesforce_list_articles", "salesforce_get_article"
+
+
+def slowed(wait: float) -> Answer:
+    """The app's rate limit as the gateway answers it, naming the seconds to wait."""
+    limited = Answer(False, code="RATE_LIMITED", message="The app asked to slow down.")
+    object.__setattr__(limited, "retry_after_s", wait)
+    return limited
 
 
 class FakeTools:
@@ -48,34 +59,42 @@ class FakeTools:
         self.sign_in = "team"
         self.status = "healthy"
         self.fail: dict[str, str] = {}
+        # By the same key as `fail`: the wait the app names each time that call is rate limited, one per call.
+        self.waits: dict[str, Iterator[float]] = {}
         self.calls: list[tuple[str, dict[str, Any]]] = []
         # "same": every page names itself as the next; "endless": every page names a new one.
         self.pages = ""
         self.get_tool: str | None = GET
+        # The days between two complete listings the plugin declares for the source; None declares none.
+        self.complete_list_days: int | None = None
 
     async def source_hosts(self, tenant_id: str, team_id: str, cfg: dict[str, Any], **_: Any) -> list[dict[str, Any]]:
         return []
 
     async def declared(self, tenant_id: str, team_id: str) -> list[dict[str, Any]]:
-        return [
-            {
-                "plugin": "opsai.salesforce",
-                "source": "articles",
-                "title": "Salesforce Knowledge articles",
-                "listTool": LIST,
-                "getTool": self.get_tool,
-                "deletedTool": None,
-                "schedule": {"kind": "daily", "time": "02:00"},
-                "connectionId": "con_sf",
-                "signIn": self.sign_in,
-                "connectionStatus": self.status,
-            }
-        ]
+        row: dict[str, Any] = {
+            "plugin": "opsai.salesforce",
+            "source": "articles",
+            "title": "Salesforce Knowledge articles",
+            "listTool": LIST,
+            "getTool": self.get_tool,
+            "deletedTool": None,
+            "schedule": {"kind": "daily", "time": "02:00"},
+            "connectionId": "con_sf",
+            "signIn": self.sign_in,
+            "connectionStatus": self.status,
+        }
+        if self.complete_list_days is not None:
+            row["completeListDays"] = self.complete_list_days
+        return [row]
 
     async def call(self, tenant_id: str, team_id: str, tool: str, args: dict[str, Any], *, act: str) -> Answer:
         self.calls.append((tool, dict(args)))
-        if (code := self.fail.pop(f"{tool}:{args.get('cursor') or args.get('id') or 'first'}", None)) is not None:
+        key = f"{tool}:{args.get('cursor') or args.get('id') or 'first'}"
+        if (code := self.fail.pop(key, None)) is not None:
             return Answer(False, code=code, message=code)
+        if (wait := next(self.waits.get(key, iter(())), None)) is not None:
+            return slowed(wait)
         if tool == LIST and self.pages:
             given = str(args.get("cursor") or "p0")
             nxt = given if self.pages == "same" else f"p{int(given[1:]) + 1}"
@@ -141,10 +160,10 @@ async def kb(engine: AsyncEngine, tenant: str, tools: FakeTools) -> AsyncIterato
         yield c
 
 
-async def source(kb: httpx.AsyncClient) -> dict[str, Any]:
+async def source(kb: httpx.AsyncClient, name: str = "Salesforce articles") -> dict[str, Any]:
     body = {
         "type": "tool",
-        "name": "Salesforce articles",
+        "name": name,
         "config": {"plugin": "opsai.salesforce", "source": "articles"},
     }
     return data(await kb.post("/v1/sources", json=body), 201)
@@ -157,6 +176,34 @@ async def items(kb: httpx.AsyncClient, source_id: str) -> dict[str, dict[str, An
 
 async def sync(kb: httpx.AsyncClient, source_id: str, *, full: bool = False) -> dict[str, Any]:
     return await sync_run(kb, source_id, json={"full": full})
+
+
+async def waiting_or_ended(kb: httpx.AsyncClient, source_id: str) -> dict[str, Any]:
+    """Sync now, then the run once it waits to carry on or has ended. Needs `no_sync_wait`."""
+    asked = await kb.post(f"/v1/sources/{source_id}/sync", json={"full": False})
+    run = data(asked, 202)
+    for _ in range(1500):
+        run = data(await kb.get(f"/v1/sync-runs/{run['id']}"))
+        if run["status"] != "running" and (run["status"] != "queued" or run.get("nextTryAt")):
+            return run
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"the sync neither waited nor ended: {run}")
+
+
+def listed_from(tools: FakeTools) -> list[Any]:
+    """The cursor each listing call was asked from, in order; None is the first page."""
+    return [a.get("cursor") for t, a in tools.calls if t == LIST]
+
+
+async def last_complete_listing_was(engine: AsyncEngine, tenant: str, source_id: str, ago: timedelta) -> None:
+    """Moves the source's stored time of its last complete listing back, as the time passing would."""
+    store = KnowledgeStore(engine)
+    with isolation.tenant_wide("test: the source as stored", tenant_id=tenant):
+        [s] = await store.sources(tenant, [source_id])
+    assert s.config is not None and s.config.get("lastFullAt"), s.config
+    config = {**s.config, "lastFullAt": (datetime.now(UTC) - ago).isoformat()}
+    with isolation.scope(tenant, str(s.team_id)):
+        await store.update_source(tenant, source_id, {"config": config})
 
 
 async def test_a_second_sync_fetches_nothing_unchanged(kb: httpx.AsyncClient, tools: FakeTools) -> None:
@@ -199,7 +246,7 @@ async def test_an_article_gone_from_the_listing_goes_with_its_attachment(
 
 async def test_a_rate_limit_mid_listing_resumes_from_the_saved_page(kb: httpx.AsyncClient, tools: FakeTools) -> None:
     src = await source(kb)
-    tools.fail[f"{LIST}:2"] = "RATE_LIMITED"
+    tools.waits[f"{LIST}:2"] = iter([0.01] * 4)
     stopped = await sync(kb, src["id"])
     assert stopped["status"] == "partial", stopped
     tools.calls.clear()
@@ -216,7 +263,7 @@ async def test_a_saved_page_the_system_no_longer_honours_restarts_the_listing(
     # A saved page goes stale: Salesforce drops a query locator after a while (INVALID_ARGUMENTS), and a sealed cursor
     # stops opening once its key changes (INVALID_INPUT). Resending it would fail every run from then on.
     src = await source(kb)
-    tools.fail[f"{LIST}:2"] = "RATE_LIMITED"
+    tools.waits[f"{LIST}:2"] = iter([0.01] * 4)
     assert (await sync(kb, src["id"]))["status"] == "partial"
     tools.fail[f"{LIST}:2"] = code
     tools.calls.clear()
@@ -395,3 +442,134 @@ async def test_an_exclude_rule_on_an_app_source_keeps_its_article_out(kb: httpx.
     run = await sync(kb, src["id"])
     held = sorted(await items(kb, src["id"]))
     assert (run["counts"].get("excluded"), "Travel notices" in held, len(held)) == (1, False, 3), (run["counts"], held)
+
+
+async def test_a_page_gone_from_a_daily_complete_list_leaves_search(
+    kb: httpx.AsyncClient, tools: FakeTools, engine: AsyncEngine, tenant: str
+) -> None:
+    """An app that reports no deletes is listed whole to find them; listed whole once a week, a page deleted there
+    stayed in search for up to seven days, whatever its plugin said about how often to look."""
+    tools.articles["ka2"]["body"] = "<p>Freeze a lost card from the mobile banking app at once.</p>"
+    weekly = await source(kb, "Articles listed whole weekly")
+    tools.complete_list_days = 1
+    daily = await source(kb, "Articles listed whole daily")
+    made = await kb.post(
+        "/v1/knowledge-bases",
+        json={"name": "Cards", "owner": "james@harborpine.example", "sourceIds": [daily["id"]]},
+    )
+    base = data(made, 201)
+    question = {"kbIds": [base["id"]], "question": "freeze a lost card mobile banking app"}
+    for src in (weekly, daily):
+        await sync(kb, src["id"])
+    assert data(await kb.post("/v1/knowledge-bases/search", json=question))["passages"]
+    del tools.articles["ka2"]
+    for src in (weekly, daily):
+        await last_complete_listing_was(engine, tenant, src["id"], timedelta(hours=25))
+        await sync(kb, src["id"])
+    assert "Report a lost card" in await items(kb, weekly["id"]), "a source that declares no days is listed weekly"
+    assert "Report a lost card" not in await items(kb, daily["id"]), "a day passed, so the listing was complete"
+    assert data(await kb.post("/v1/knowledge-bases/search", json=question))["passages"] == []
+
+
+@pytest.mark.usefixtures("no_sync_wait")
+async def test_a_rate_limited_sync_carries_on_after_the_wait(kb: httpx.AsyncClient, tools: FakeTools) -> None:
+    """A sync the app slowed down ended partial and waited for its next schedule or for a person to ask again, so a
+    large first sync took days of someone pressing Sync."""
+    tools.waits[f"{LIST}:2"] = iter([0.2])
+    src = await source(kb)
+    run = await waiting_or_ended(kb, src["id"])
+    assert run["status"] == "queued" and run.get("nextTryAt"), run
+    assert any("carrying on in" in line and "wait 1 of 3" in line for line in run["log"]), run["log"]
+    done = await run_end(kb, run)
+    assert (done["id"], done["status"]) == (run["id"], "success"), done
+    assert set(await items(kb, src["id"])) == {
+        "Reset a card PIN",
+        "pin-steps.txt",
+        "Report a lost card",
+        "Travel notices",
+    }
+    assert listed_from(tools) == [None, "2", "2"], "the listing carries on from its saved page"
+    runs = data(await kb.get(f"/v1/sources/{src['id']}/runs"))["data"]
+    assert [r["id"] for r in runs if r["trigger"] != "settings"] == [run["id"]], runs
+
+
+@pytest.mark.usefixtures("no_sync_wait")
+async def test_a_sync_slowed_down_a_fourth_time_ends_partial_and_says_so(
+    kb: httpx.AsyncClient, tools: FakeTools
+) -> None:
+    tools.waits[f"{LIST}:2"] = repeat(0.05)
+    src = await source(kb)
+    run = await run_end(kb, data(await kb.post(f"/v1/sources/{src['id']}/sync", json={"full": False}), 202))
+    assert run["status"] == "partial", run
+    assert any("asked to slow down 3 times" in line for line in run["log"]), run["log"]
+    assert listed_from(tools).count("2") == 4, "the limited page is asked once, then once after each of three waits"
+
+
+async def test_a_failed_attachment_is_tried_again_when_its_page_did_not_change(
+    kb: httpx.AsyncClient, tools: FakeTools, engine: AsyncEngine, tenant: str
+) -> None:
+    """An attachment whose fetch failed was only counted: the run read as a success, nothing named the file, and it
+    stayed out of search until its page was next edited."""
+    tools.attachments["ka1b"] = {"title": "pin-faq.txt", "updated_at": "2026-10-01T09:00:00Z", "body": "Question 1."}
+    tools.articles["ka1"]["children"] = ["ka1a", "ka1b"]
+    tools.fail[f"{GET}:ka1a"] = "UPSTREAM_ERROR"
+    src = await source(kb)
+    first = await sync(kb, src["id"])
+    named = [(e.get("itemTitle"), e.get("phase"), e.get("errorClass")) for e in first["errors"]]
+    assert named == [("pin-steps.txt", "get", "UPSTREAM_ERROR")], first
+    assert first["status"] == "partial", first
+    held = await items(kb, src["id"])
+    assert "pin-steps.txt" not in held and "pin-faq.txt" in held, sorted(held)
+    tools.calls.clear()
+    second = await sync(kb, src["id"])
+    assert second["status"] == "success", second
+    assert "ka1a" in tools.got() and "ka1b" not in tools.got(), tools.got()
+    assert (await items(kb, src["id"]))["Reset a card PIN"]["version"] == "v1"
+    with isolation.tenant_wide("test: the source's items as stored", tenant_id=tenant):
+        stored = {i.path: i for i in await KnowledgeStore(engine).items(tenant, source_ids=[src["id"]])}
+    assert (stored["ka1a"].status, stored["ka1a"].parent_id) == ("indexed", stored["ka1"].id), stored.get("ka1a")
+
+
+async def test_a_resumed_listing_of_changes_removes_nothing_once_a_complete_one_is_due(
+    kb: httpx.AsyncClient, tools: FakeTools, engine: AsyncEngine, tenant: str
+) -> None:
+    """A listing of changes stopped at a rate limit and resumed after the complete listing fell due was read as that
+    complete listing, so every item it did not name, all of them unchanged, was removed."""
+    src = await source(kb)
+    assert (await sync(kb, src["id"]))["status"] == "success"
+    for n in (4, 5, 6):
+        tools.articles[f"ka{n}"] = {"title": f"Notice {n}", "updated_at": f"2026-10-0{n}T09:00:00Z", "body": "<p>.</p>"}
+    tools.waits[f"{LIST}:2"] = iter([0.01] * 4)
+    assert (await sync(kb, src["id"]))["status"] == "partial"
+    await last_complete_listing_was(engine, tenant, src["id"], timedelta(days=8))
+    resumed = await sync(kb, src["id"])
+    assert (resumed["status"], resumed["counts"]["deleted"]) == ("success", 0), resumed
+    assert set(await items(kb, src["id"])) >= {"Reset a card PIN", "pin-steps.txt", "Report a lost card", "Notice 6"}
+
+
+async def test_a_fetch_slowed_down_on_a_page_the_listing_passed_is_still_indexed(
+    kb: httpx.AsyncClient, tools: FakeTools
+) -> None:
+    """With the listing and one fetch of its first page both rate limited, the sync carried on after that page, ended
+    as a success and moved its watermark, so the item stayed out of search with nothing saying so."""
+    tools.waits[f"{LIST}:2"] = iter([0.01])
+    tools.fail[f"{GET}:ka2"] = "RATE_LIMITED"
+    src = await source(kb)
+    run = await sync(kb, src["id"])
+    held = set(await items(kb, src["id"]))
+    assert run["status"] == "success" and "Report a lost card" in held, (run, sorted(held))
+
+
+async def test_a_page_whose_fetch_could_not_reach_the_app_is_fetched_by_the_next_sync(
+    kb: httpx.AsyncClient, tools: FakeTools
+) -> None:
+    """A fetch that could not reach the app was counted and the run still ended as a success with its watermark moved,
+    so the next sync listed nothing and the page stayed out."""
+    tools.fail[f"{GET}:ka2"] = "UPSTREAM_UNREACHABLE"
+    src = await source(kb)
+    first = await sync(kb, src["id"])
+    assert first["status"] == "partial", first
+    tools.calls.clear()
+    second = await sync(kb, src["id"])
+    assert second["status"] == "success" and "ka2" in tools.got(), (second, tools.got())
+    assert "Report a lost card" in await items(kb, src["id"])

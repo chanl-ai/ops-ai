@@ -1,14 +1,19 @@
 """A website source through kb-service, with the website plugin's answers faked as tools-service gives them, by
 failure mode: a page robots.txt refuses (or a rule excludes) staying in search, a page read while following links
 fetched again, a page that left the site kept until a weekly listing, a whole-site fetch run four at a time, and a
-preview that stores something or never reaches the plugin."""
+preview that stores something or never reaches the plugin. The website plugin's own crawl runs on a fake site for
+its limits: a listing that stops at the source's page limit without saying what it left out, a blank include rule
+that leaves every page out, and a site read only two links deep or only to its first 500 pages when no limit is
+set."""
 
 from __future__ import annotations
 
 import asyncio
+import sys
 import time
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, cast
 
 import httpx
@@ -25,6 +30,8 @@ from ops_kb.service import KnowledgeService, Who
 from ops_kb.store import KnowledgeStore
 from ops_kb.store.knowledge import SourceRow
 from ops_kb.tool_sources import Answer
+from ops_plugin_sdk import Plugin, PluginError
+from ops_plugin_sdk.testing import Fake, call
 from ops_service_kit.errors import Conflict
 from ops_service_kit.settings import Settings
 from ops_store import isolation
@@ -124,21 +131,28 @@ def web() -> WebPlugin:
     return WebPlugin()
 
 
-@pytest.fixture
-async def kb(engine: AsyncEngine, tenant: str, web: WebPlugin, tmp_path: Any) -> AsyncIterator[httpx.AsyncClient]:
+def serving(engine: AsyncEngine, tenant: str, plugin: WebPlugin, tmp_path: Any) -> Serving:
+    """kb-service reading its tool sources through `plugin`."""
     auth = Auth.for_dev(Settings(), audience="kb", name="james", email="james@harborpine.example", tenant_id=tenant)
     files = KnowledgeFiles(tmp_path)
-    app = create_kb_app(engine, auth=auth, files=files, agents=StaticAgents(), tools=web,  # type: ignore[arg-type]
+    app = create_kb_app(engine, auth=auth, files=files, agents=StaticAgents(), tools=plugin,  # type: ignore[arg-type]
                         readings=LocalReadings(files))  # fmt: skip
-    async with Serving(app, base_url="http://kb") as c:
+    return Serving(app, base_url="http://kb")
+
+
+@pytest.fixture
+async def kb(engine: AsyncEngine, tenant: str, web: WebPlugin, tmp_path: Any) -> AsyncIterator[httpx.AsyncClient]:
+    async with serving(engine, tenant, web, tmp_path) as c:
         yield c
 
 
-async def site_source(kb: httpx.AsyncClient) -> tuple[dict[str, Any], dict[str, Any]]:
+async def site_source(
+    kb: httpx.AsyncClient, values: dict[str, Any] | None = None
+) -> tuple[dict[str, Any], dict[str, Any]]:
     body = {
         "type": "tool",
         "name": "Lending help",
-        "config": {"plugin": "opsai.web", "source": "site", "values": {"start": [f"{SITE}/"]}},
+        "config": {"plugin": "opsai.web", "source": "site", "values": values or {"start": [f"{SITE}/"]}},
     }
     src = data(await kb.post("/v1/sources", json=body), 201)
     base = data(
@@ -535,3 +549,113 @@ async def test_a_page_two_website_sources_hold_is_still_found_when_the_newer_cop
             del web.pages[fees]
             assert data(await kb.post(f"/v1/sources/{new['id']}/sync"))["counts"]["deleted"] == 1
         assert await answers() == {"keyword": 1, "meaning": 1}
+
+
+BUILT_IN = Path(__file__).resolve().parents[3] / "builtin-plugins"
+SITEMAP = f"{SITE}/sitemap.xml"
+
+
+def crawler() -> Plugin:
+    """The website plugin as shipped, its functions importable."""
+    if str(BUILT_IN) not in sys.path:
+        sys.path.insert(0, str(BUILT_IN))
+    return Plugin.beside(str(BUILT_IN / "ops_plugin_web" / "__init__.py"))
+
+
+class CrawledSite(WebPlugin):
+    """The website plugin's own listing and fetch, run by the plugin SDK's runner as tools-service runs them, on a
+    site that serves `pages`, a sitemap of the addresses in `sitemap`, and no robots.txt."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.plugin = crawler()
+        self.sitemap: list[str] = []
+        self.site = Fake(httpx.Client(transport=httpx.MockTransport(self.answer)), "none")
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == SITEMAP and self.sitemap:
+            listed = "".join(f"<url><loc>{u}</loc></url>" for u in self.sitemap)
+            return httpx.Response(200, text=f"<urlset>{listed}</urlset>", headers={"content-type": "application/xml"})
+        if url in self.pages:
+            return httpx.Response(200, text=self.pages[url], headers={"content-type": "text/html"})
+        return httpx.Response(404)
+
+    def crawl(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        return call(self.plugin, tool, args, {}, self.site)
+
+    def rows_of(self, source: dict[str, Any]) -> list[dict[str, Any]]:
+        """Every row the plugin lists for a source with these values, read to the listing's end."""
+        rows: list[dict[str, Any]] = []
+        cursor: str | None = None
+        while True:
+            page = self.crawl("list_pages", {"source": source} | ({"cursor": cursor} if cursor else {}))
+            rows += page["items"]
+            cursor = page.get("next_cursor")
+            if not cursor:
+                return rows
+
+    async def declared(self, tenant_id: str, team_id: str) -> list[dict[str, Any]]:
+        [row] = await super().declared(tenant_id, team_id)
+        [source] = self.plugin.manifest.knowledge_sources
+        return [row | {"inputs": {k: f.model_dump(exclude_none=True) for k, f in source.inputs.items()}}]
+
+    async def call(self, tenant_id: str, team_id: str, tool: str, args: dict[str, Any], *, act: str) -> Answer:
+        self.calls.append((tool, dict(args)))
+        try:
+            return Answer(True, await asyncio.to_thread(self.crawl, tool.removeprefix("web_"), args))
+        except PluginError as e:
+            return Answer(False, code=e.code, message=str(e))
+
+
+@pytest.fixture
+def site() -> CrawledSite:
+    return CrawledSite()
+
+
+@pytest.fixture
+async def kb_on_site(
+    engine: AsyncEngine, tenant: str, site: CrawledSite, tmp_path: Any
+) -> AsyncIterator[httpx.AsyncClient]:
+    async with serving(engine, tenant, site, tmp_path) as c:
+        yield c
+
+
+async def test_a_crawl_that_stops_at_its_limit_says_how_many_pages_are_left(
+    kb_on_site: httpx.AsyncClient, site: CrawledSite
+) -> None:
+    """A source stopped at its page limit said only that it stopped, so nobody knew whether one page or thousands
+    were missing from search."""
+    site.pages = {f"{SITE}/help/{n}": html(f"Help {n}", f"Help page number {n} about loans.") for n in range(8)}
+    site.sitemap = list(site.pages)
+    src, _ = await site_source(kb_on_site, {"start": [SITEMAP], "max_pages": 5, "rate": 5})
+    run = await sync_run(kb_on_site, src["id"])
+    assert run["counts"]["upserted"] == 5, run
+    assert [line for line in run["log"] if "Stopped at 5 pages" in line and "3 more" in line], run["log"]
+
+
+async def test_a_blank_include_pattern_leaves_no_page_out(kb_on_site: httpx.AsyncClient, site: CrawledSite) -> None:
+    """An include rule left empty in the form matched only the home page, so a site was saved and synced with every
+    other page left out."""
+    site.sitemap = list(site.pages)
+    rows = site.rows_of({"start": [SITEMAP], "include": ["", "  "], "rate": 5})
+    assert [(r["id"], r.get("skipped")) for r in rows] == [(url, None) for url in site.pages], rows
+    src, _ = await site_source(kb_on_site, {"start": [SITEMAP], "include": [""]})
+    assert not src["config"]["values"].get("include"), src["config"]["values"]
+    rules = {"include": ["  ", "/lending/**"]}
+    saved = data(await kb_on_site.patch(f"/v1/sources/{src['id']}", json={"values": rules}))
+    assert saved["config"]["values"]["include"] == ["/lending/**"], saved["config"]["values"]
+
+
+def test_a_site_with_no_limits_set_is_read_three_links_deep_and_past_500_pages(site: CrawledSite) -> None:
+    site.pages = {
+        f"{SITE}/": '<a href="/one">One</a>',
+        f"{SITE}/one": '<a href="/two">Two</a>',
+        f"{SITE}/two": '<a href="/three">Three</a>',
+        f"{SITE}/three": "<p>Three links from the start page.</p>",
+    }
+    site.sitemap = [f"{SITE}/kb/{n}" for n in range(600)]
+    rows = site.rows_of({"start": [f"{SITE}/"], "follow_links": True, "rate": 5})
+    taken = {r["id"] for r in rows if "skipped" not in r}
+    assert set(site.sitemap) <= taken, [r for r in rows if "skipped" in r]
+    assert f"{SITE}/three" in taken, sorted(taken - set(site.sitemap))

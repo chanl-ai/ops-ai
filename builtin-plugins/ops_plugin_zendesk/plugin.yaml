@@ -1,0 +1,98 @@
+# Zendesk help centre articles as a knowledge source, over the Help Center API with an OAuth sign-in. Every tool is a
+# Python function: the listing walks languages and categories and the changes export is paged by state that data
+# cannot describe.
+schema: ops-ai/plugin@2
+id: opsai.zendesk
+title: Zendesk
+version: 0.1.0
+sdk: "1"
+
+display:
+  category: Knowledge
+  description: Help centre articles and their attachments from Zendesk Guide, kept current from the help centre.
+  docs_url: "https://support.zendesk.com/hc/en-us/articles/4408845965210"
+  logo: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2303363D'/><path fill='white' d='M15 12v11H6zM15 9a4.5 4.5 0 0 1-9 0zM17 23a4.5 4.5 0 0 1 9 0zM17 20V9h9z'/></svg>"
+
+connection:
+  # The team's own OAuth client, made in the Zendesk Admin Center. API tokens are not offered.
+  kinds: [oauth2_auth_code]
+  authorize_url: "{site_url}/oauth/authorizations/new"
+  token_url: "{site_url}/oauth/tokens"
+  scopes:
+    - { id: "hc:read", label: "Read help centre articles", required: true }
+  # A scheduled sync has no person behind it, so the source reads as the account a team admin signed in with.
+  sign_in: [team]
+  sign_in_errors:
+    - error: access_denied
+      say: Access was not given in Zendesk. Connect again to retry.
+      who: person
+    - error: invalid_client
+      say: The client secret for {credential} is wrong, or its client is not in this Zendesk account. Replace it on its Credentials page.
+      who: admin
+  health_check: { path: /api/v2/help_center/locales }
+
+settings:
+  # The account's address (https://acme.zendesk.com). The sign-in pages are on it, so it belongs to the OAuth client.
+  site_url: { type: string, title: Zendesk address, asked: config }
+
+egress: ["{site_url}"]
+endpoint: "{site_url}"
+
+tools:
+  - name: list_articles
+    title: List articles
+    description: The articles of the picked categories and languages, a page at a time. The last page names where changes start.
+    access: read
+    knowledge: list_items
+    function: ops_plugin_zendesk.articles:list_articles
+    input:
+      source: { type: object }
+      since: { type: string, required: false }
+      cursor: { type: string, required: false }
+  - name: get_article
+    title: Read an article
+    description: An article in one language as HTML, or an attachment of one, or unchanged when its version still matches.
+    access: read
+    knowledge: get_item
+    function: ops_plugin_zendesk.articles:get_article
+    input:
+      source: { type: object }
+      id: { type: string }
+      tag: { type: string, required: false }
+  - name: list_article_changes
+    title: List article changes
+    description: Articles of the picked categories and languages added or edited since a cursor, from the incremental export.
+    access: read
+    knowledge: list_changes
+    function: ops_plugin_zendesk.articles:list_article_changes
+    input:
+      source: { type: object }
+      cursor: { type: string, required: false }
+  - name: list_categories
+    title: Find categories
+    description: Help centre categories whose name contains a text. A category has no children to pick, so a parent answers nothing.
+    access: read
+    knowledge: list_scopes
+    function: ops_plugin_zendesk.articles:list_categories
+    input:
+      source: { type: object, required: false }
+      query: { type: string, required: false }
+      parent: { type: string, required: false }
+      cursor: { type: string, required: false }
+
+knowledge_sources:
+  - name: help_center
+    title: Zendesk
+    list: list_articles
+    get: get_article
+    changes: list_article_changes
+    scopes: list_categories
+    # A fetch is one call for an article and one more with attachments.
+    fetch_at_once: 4
+    # The export does not report archived articles, so the help centre is listed whole once a day to find them.
+    complete_list_days: 1
+    inputs:
+      categories: { type: array, required: false, picker: category, description: "Categories to take in. None picked takes in every category" }
+      languages: { type: array, required: false, description: "Language codes to take in, such as en-us. None named takes in the help centre's default language" }
+      attachments: { type: boolean, required: false, description: "Also take in each article's attachments" }
+    schedule: { kind: daily, time: "03:00" }

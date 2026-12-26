@@ -412,3 +412,6 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1310 | knowledge | See a failed job and try it again from one page | api, sdk, cli, ui | `knowledge/see-a-failed-job-and-try-it-again.md` |
 | uc-1014 | agents-service | A person reads more of a chat at once, and on a phone finds its controls in the more menu | ui | `agents-service/chat-gives-the-conversation-the-screen.md` |
 | uc-agents-8 | agents-service | An agent names its owner | api, ui | `agents-service/an-agent-names-its-owner.md` |
+| uc-1304 | kb-service | An app that starts with the stack syncs, changes and loses a page | api | `knowledge/an-app-on-the-stack-syncs-changes-and-loses-a-page.md` |
+| uc-1312 | kb-service | Bring in Confluence and keep it current | api, ui | `knowledge/bring-in-confluence-and-keep-it-current.md` |
+| uc-1313 | kb-service | Bring in Zendesk and keep it current | api, ui | `knowledge/bring-in-zendesk-and-keep-it-current.md` |

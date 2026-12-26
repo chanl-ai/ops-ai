@@ -106,6 +106,7 @@ export const SITE = [
           { page: 'guide/integrations/github.md', title: 'GitHub', icon: 'git-branch' },
           { page: 'guide/integrations/sharepoint.md', title: 'SharePoint and OneDrive', icon: 'folder-open' },
           { page: 'guide/integrations/confluence.md', title: 'Confluence', icon: 'book-open-text' },
+          { page: 'guide/integrations/zendesk.md', title: 'Zendesk', icon: 'life-buoy' },
           { page: 'guide/integrations/website.md', title: 'Website', icon: 'globe' },
           { page: 'guide/integrations/s3.md', title: 'Amazon S3', icon: 'folder-open' },
           { page: 'guide/integrations/sign-in-oauth.md', title: 'Sign in with OAuth', icon: 'log-in' },

@@ -44,7 +44,7 @@ and its Microsoft sign-in, which a fake Graph and a fake Microsoft sign-in serve
 |---|---|
 | PostgreSQL and OPA | `make db-up` |
 | The SharePoint plugin with `files: true` on its files source | the built-in copy (`builtin-plugins/ops_plugin_sharepoint`, which every stack ships); both scripts pass `OPS_PLUGIN_PATHS=[]` so no working copy replaces it |
-| Its fake Graph | the plugins checkout's tests (`OPS_PLUGINS_REPO`; beside the main checkout by default) |
+| Its fake Graph | `services/tools-service/scripts/fake_apps/graph.py`, started by `docs/usecases/lib/fake_sharepoint_confluence.py` |
 | platform-service, tools-service, files-service, kb-service | api: started by the script; ui: by `withUiStack` with platform sign-in |
 | People | the dev seed; password `northfield-demo` |
 

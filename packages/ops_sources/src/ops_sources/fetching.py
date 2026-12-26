@@ -57,10 +57,15 @@ class Fetched:
     gone_now: list[str] = field(default_factory=list[str])
     # A fetch hit the system's rate limit, so the run is partial.
     rate_limited: bool = False
+    # The longest wait the system named at that limit, when it named one.
+    retry_after_s: float | None = None
     # Ids whose fetch failed for the first time on their current version: each is said once, as one failure.
     failed_first: list[str] = field(default_factory=list[str])
     # Ids whose fetch failed and are tried again on the next run, so the run must not settle as a success.
     retrying: list[str] = field(default_factory=list[str])
+    # Every id this run fetched and did not settle (any failure, a first answer of gone): each is kept in the place and
+    # fetched again, and the run must not end as a success.
+    unsettled: list[str] = field(default_factory=list[str])
 
 
 class Fetcher:
@@ -142,6 +147,7 @@ class Fetcher:
                     }
                 else:
                     log.append(f"{held.title}: answered gone once; removed if it answers so again")
+                    self._failed(place, done, r, got, final=False, counted=False)
                 continue
             if not got.ok:
                 counts["failed"] += 1
@@ -155,8 +161,10 @@ class Fetcher:
                 )
                 if got.code == "RATE_LIMITED":
                     done.rate_limited = True
-                if got.code not in PASSING:
-                    self._failed(place, done, r, got, final=got.code in final)
+                    if got.retry_after_s is not None:
+                        done.retry_after_s = max(done.retry_after_s or 0.0, got.retry_after_s)
+                # A failure that may pass (a rate limit, an app out of reach) uses no try.
+                self._failed(place, done, r, got, final=got.code in final, counted=got.code not in PASSING)
                 continue
             place.failed_fetches.pop(item_id, None)
             item = an_object(got.output, "fetched item")
@@ -168,19 +176,24 @@ class Fetcher:
             await on_fetched(r, item)
         return done
 
-    def _failed(self, place: Place, done: Fetched, r: Json, got: Answer, *, final: bool) -> None:
-        """Keeps a failed fetch in the place for the version it failed on, counting the runs in a row that tried it."""
+    def _failed(self, place: Place, done: Fetched, r: Json, got: Answer, *, final: bool, counted: bool = True) -> None:
+        """Keeps an unsettled fetch in the place for the version it failed on, with its row so a later run fetches it
+        whether or not its listing names it, counting the runs in a row that tried it when `counted`."""
         item_id, marker = str(r["id"]), str(r["marker"])
         before = json_object(place.failed_fetches.get(item_id))
         same = before.get("marker") == marker
         tried = before.get("tries") if same else 0
-        tries = FETCH_TRIES if final else (tried if isinstance(tried, int) else 0) + 1
+        tries = FETCH_TRIES if final else (tried if isinstance(tried, int) else 0) + (1 if counted else 0)
+        done.unsettled.append(item_id)
         place.failed_fetches[item_id] = {
             "marker": marker,
             "tries": tries,
             "at": self.listing.started.isoformat(),
             "reason": (got.message or got.code)[:300],
+            "row": {k: v for k, v in r.items() if k not in ("content", "marker")},
         }
+        if not counted:
+            return
         if not same:
             done.failed_first.append(item_id)
         if tries < FETCH_TRIES:

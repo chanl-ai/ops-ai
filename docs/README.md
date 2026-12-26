@@ -650,6 +650,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/integrations/sharepoint.md` | SharePoint and OneDrive: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
 | `guide/integrations/s3.md` | Amazon S3: turn it on, what it brings, settings, permissions the key needs, limits |
 | `guide/integrations/confluence.md` | Confluence: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
+| `guide/integrations/zendesk.md` | Zendesk: turn it on, what it brings, source options, the permission asked, sign-in errors, limits |
 | `guide/integrations/website.md` | Website: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
 | `guide/integrations/sign-in-oauth.md` | Sign in with OAuth: team or personal sign-in, your own OAuth app |
 | `guide/integrations/sign-in-keys.md` | Sign in with an API key, username and password, or bearer token; each person's own key |
@@ -701,6 +702,9 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/tools-service/add-account-lives-on-the-accounts-tab.md` | uc-703: Add account is on the Accounts tab for whoever manages apps, and never for a member |
 | `usecases/kb-service/typed-text-and-pushed-items.md` | uc-676: Typed text and pushed items become cited knowledge |
 | `usecases/knowledge/rerank-and-rewrite.md` | uc-677: A knowledge owner turns on rerank and query rewrite |
+| `usecases/knowledge/an-app-on-the-stack-syncs-changes-and-loses-a-page.md` | uc-1304: An app that starts with the stack syncs, changes and loses a page |
+| `usecases/knowledge/bring-in-confluence-and-keep-it-current.md` | uc-1312: Bring in Confluence and keep it current |
+| `usecases/knowledge/bring-in-zendesk-and-keep-it-current.md` | uc-1313: Bring in Zendesk and keep it current |
 | `usecases/knowledge/sharepoint-and-confluence.md` | uc-678: A team takes in SharePoint libraries and Confluence spaces |
 | `usecases/knowledge/try-a-search-with-other-options.md` | uc-1307: A knowledge owner tries a search with other options for one run and saves a changed floor |
 | `usecases/knowledge/see-a-failed-job-and-try-it-again.md` | uc-1310: A member sees background jobs, tries a failed one again and stops a running one |

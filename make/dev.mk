@@ -1,6 +1,6 @@
 # The local stack: compose (PostgreSQL, OPA), migrations, then the agents service, tools service and console in the
 # background. scripts/stack.sh is the process manager: logs in .logs/<svc>.log, pids in .run/<svc>.pid.
-.PHONY: stack-guard db-owner-guard offset-guard port-list converter-up converter-down up sample-install down restart reset-db health logs ports demo-model docs-accuracy docs-baseline sample-team sample-library sample-teams demo-walk demo demo-salesforce demo-salesforce-templates demo-salesforce-walk
+.PHONY: stack-guard db-owner-guard offset-guard port-list converter-up converter-down up sample-install down restart reset-db health logs ports demo-model docs-accuracy docs-baseline sample-team sample-library sample-teams demo-walk demo demo-salesforce demo-salesforce-templates demo-salesforce-walk fake-apps
 
 ##@ Stack (one per machine)
 
@@ -121,7 +121,7 @@ restart: ## Restart the services `make up` started (SVC=agents|worker|tools|kb|f
 	@$(call files_only_refuse,box-dev)
 	@if [ -n "$(SVC)" ]; then \
 		$(STACK) stop $(SVC) && \
-		{ case "$(SVC)" in console|worker|embed|apidocs|runner|fakeai|fakebank) ;; *) $(BEGIN_REVISIONS) && { $(call MIGRATE_NOTING,-s,$(SVC_DIR_$(SVC))); };; esac; } && \
+		{ case "$(SVC)" in console|worker|embed|apidocs|runner|fakeai|fakebank|fakeapps) ;; *) $(BEGIN_REVISIONS) && { $(call MIGRATE_NOTING,-s,$(SVC_DIR_$(SVC))); };; esac; } && \
 		$(STACK) start $(SVC); \
 	else \
 		$(STACK) down && $(BEGIN_REVISIONS) && \
@@ -168,6 +168,10 @@ endif
 
 demo-risk-walk: ## After demo-risk: walk the bank story (project, owner, assessment, hand-set level, inventory, audit export, evidence file) and print PASS/FAIL per step; files in .logs/demo-risk-walk. ENV=staging behind the same CONFIRM gate
 	@$(if $(filter staging,$(ENV)),DEMO_ENV=staging CONFIRM=$(CONFIRM)) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_risk_walk.py
+
+fake-apps: ## The fake SharePoint, Confluence and Zendesk that start with the stack: with no DO, allows their addresses as Security, signs SharePoint and Zendesk in for the team (AS=admin) and prints Confluence's made-up address, email and token; APP=confluence|sharepoint|zendesk DO=edit|delete|restrict|sign-out|slow-down|fail|reset [PAGE=<title>] changes an app
+	@cd $(ROOT)/services/tools-service/scripts && uv run --quiet --project $(ROOT) python -m fake_apps.setup \
+		$(if $(APP),--app '$(APP)') $(if $(DO),--do '$(DO)') $(if $(PAGE),--page '$(PAGE)') $(if $(AS),--admin '$(AS)') $(if $(SECURITY),--security '$(SECURITY)')
 
 demo-salesforce: ## The Salesforce plugin demo on the stack: plugin installed, fake Salesforce (SF=real: the owner's org), model alias, account switch; RESET=1 starts the team admin's steps again
 	@SF=$(SF) RESET=$(RESET) PLUGIN_REF=$(PLUGIN_REF) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_salesforce.py

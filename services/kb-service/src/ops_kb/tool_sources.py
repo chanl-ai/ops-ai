@@ -4,11 +4,12 @@ A "tool" source names a plugin's knowledge source: its list tool and its get too
 gateway like any agent's call. kb-service holds no token and loads no plugin code: tools-service signs each call with
 the team's sign-in and sends it through the egress policy, and every page and fetch is in the call log. A sync lists
 the changed items page by page from the last watermark, saving the cursor after each page, fetches only those whose
-marker moved, and decides unchanged or next version by the content's digest. A full listing (the first, and weekly)
-removes items the system no longer lists. Salesforce's rate limit ends the run partial and the next run resumes from
-the saved page; a refused sign-in pauses the source until Test connection passes again. The listing and the paced
-fetch are `ops_sources`, shared with every service that reads a source; this module is its knowledge state (the place
-in the source's config, the held items as knowledge items) and what a fetched item becomes."""
+marker moved, and decides unchanged or next version by the content's digest. A full listing (the first, then weekly
+or as often as the plugin declares) removes items the system no longer lists. At an app's rate limit a job's run
+waits as long as the app names and carries on from the saved page, three times at most; a refused sign-in pauses the
+source until Test connection passes again. The listing and the paced fetch are `ops_sources`, shared with every
+service that reads a source; this module is its knowledge state (the place in the source's config, the held items as
+knowledge items) and what a fetched item becomes."""
 
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ import base64
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, TypedDict, cast
 from urllib.parse import urlsplit
 
@@ -28,8 +29,10 @@ from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.narrow import a_list, an_object, as_json, json_object
 from ops_sources import (
     AT_ONCE,
+    FETCH_TRIES,
     FULL_EVERY,
     MAX_PAGES,
+    PASSING,
     Answer,
     Declared,
     Fetcher,
@@ -116,6 +119,9 @@ class SourceConfig(TypedDict, total=False):
     listsWhole: bool | None
     # Read with int(); a string or float an older writer stored still reads.
     fetchAtOnce: int | float | str | None
+    # The days between two complete listings, as the plugin declared them when the source was made or first synced
+    # after the plugin said; without it the listing is complete every FULL_EVERY.
+    completeListDays: int | None
     site: bool | None
     getTakesTag: bool | None
     connectionId: str | None
@@ -225,6 +231,7 @@ async def source_config(reader: ToolReader | None, who: Who, wanted: dict[str, J
         "previewTool": found.previewTool,
         "listsWhole": found.listsWhole,
         "fetchAtOnce": found.fetchAtOnce or AT_ONCE,
+        "completeListDays": found.completeListDays,
         # Its items are a website's pages, so it starts with a website's cleaning and splitting.
         "site": found.site,
         "getTakesTag": found.getTakesTag,
@@ -355,6 +362,24 @@ async def _exclude(
     return removed
 
 
+async def _complete_every(reader: ToolReader, cfg: SourceConfig, tenant: str, team: str) -> timedelta:
+    """How long after a complete listing the next one is due: the days the source's plugin declares, else FULL_EVERY.
+    A source made before plugins declared them asks once and keeps the answer, so an app that reports no deletes is
+    listed whole daily without the source being made again."""
+    if "completeListDays" not in cfg:
+        named = next(
+            (
+                d.completeListDays
+                for d in await declared_sources(reader, tenant, team)
+                if d.plugin == cfg.get("plugin") and d.source == cfg.get("source")
+            ),
+            None,
+        )
+        cfg["completeListDays"] = named
+    days = cfg.get("completeListDays")
+    return timedelta(days=days) if days else FULL_EVERY
+
+
 class _KnowledgeState:
     """ops_sources' state port on a knowledge source: the place in the source's config, saved key by key, and the held
     items as the source's knowledge items, read live so an item written earlier in the run answers as written."""
@@ -436,7 +461,7 @@ async def sync_tool_source(
         counts=counts,
         clock=clock,
         max_pages=MAX_PAGES,
-        full_every=FULL_EVERY,
+        full_every=await _complete_every(reader, cfg, tenant, team),
     )
     started, full, seen, log = listing.started, listing.full, listing.seen, listing.log
     errors = cast(list[RunError], listing.errors)
@@ -444,11 +469,15 @@ async def sync_tool_source(
     removed_at_source = listing.removed_at_source
     tombstones = place.tombstones
     gone = [i.path for i in known.values() if not i.parent_id] if full and listing.whole else []
+    # The app's rate limit stopped the listing or a fetch, and the longest wait it named.
+    slowed, wait = listing.rate_limited, listing.retry_after_s
     if status == "success" or listing.resumes:
 
         async def cancelled() -> bool:
             return bool(await service.cancelled_by(tenant, run_id))
 
+        # What an earlier run fetched and did not settle is fetched again, wherever this listing started.
+        listing.retry_kept(place)
         fetcher = Fetcher(reader, state, tools, listing, tenant=tenant, team=team, act=act, stop=cancelled)
         taken = 0
 
@@ -494,6 +523,7 @@ async def sync_tool_source(
                 log=log,
                 tries=tries,
             )
+            parents.add(str(item["id"]))
             if not kept:
                 # Its attachments go with it.
                 return
@@ -507,32 +537,87 @@ async def sync_tool_source(
                 if marker and ex is not None and ex.marker == marker and ex.status == "indexed":
                     counts["unchanged"] += 1
                     continue
-                kid = await fetcher.fetch(kid_id)
-                if kid.stopped:
+                if await attached(kid_id, marker, str(child.get("title") or kid_id), str(item["id"])):
                     break
-                if kid.ok:
-                    await _put(
-                        service,
-                        who,
-                        s,
-                        known,
-                        an_object(kid.output, "fetched item"),
-                        marker=marker,
-                        parent=str(item["id"]),
-                        counts=counts,
-                        errors=errors,
-                        run_id=run_id,
-                        log=log,
-                        tries=tries,
-                    )
-                else:
-                    counts["failed"] += 1
+
+        # Attachments this run fetched, and whether the fetch of one failed.
+        tried: set[str] = set()
+        again = False
+        # Items fetched whole by this run: each named its attachments, so one it no longer names is let go.
+        parents: set[str] = set()
+
+        async def attached(kid_id: str, marker: str, title: str, parent: str) -> bool:
+            """Fetches one attachment and keeps it under its parent; true when the run was asked to stop. One whose
+            fetch fails is named in the run's errors and kept in the place with its parent, so the next sync tries it
+            again though its page did not change."""
+            nonlocal again, slowed, wait
+            tried.add(kid_id)
+            kid = await fetcher.fetch(kid_id)
+            if kid.stopped:
+                return True
+            if kid.ok:
+                place.failed_fetches.pop(kid_id, None)
+                await _put(
+                    service,
+                    who,
+                    s,
+                    known,
+                    an_object(kid.output, "fetched item"),
+                    marker=marker,
+                    parent=parent,
+                    counts=counts,
+                    errors=errors,
+                    run_id=run_id,
+                    log=log,
+                    tries=tries,
+                )
+                return False
+            counts["failed"] += 1
+            errors.append({"itemTitle": title, "phase": "get", "errorClass": kid.code, "message": kid.message})
+            before = json_object(place.failed_fetches.get(kid_id))
+            earlier = before.get("tries") if before.get("marker") == marker else 0
+            count = earlier if isinstance(earlier, int) else 0
+            if kid.code == "RATE_LIMITED":
+                slowed = True
+                if kid.retry_after_s is not None:
+                    wait = max(wait or 0.0, kid.retry_after_s)
+            elif kid.code not in PASSING:
+                count += 1
+            place.failed_fetches[kid_id] = {
+                "marker": marker,
+                "tries": count,
+                "at": started.isoformat(),
+                "reason": (kid.message or kid.code)[:300],
+                "parent": parent,
+                "title": title,
+            }
+            again = True
+            return False
 
         done = await fetcher.fetch_changed(place, counts, listing.errors, log, on_listed=listed, on_fetched=fetched)
+        # An attachment whose fetch failed on an earlier run and whose page this run did not fetch is tried here.
+        for kid_id, kept in [(k, json_object(v)) for k, v in place.failed_fetches.items()]:
+            parent = kept.get("parent")
+            if not isinstance(parent, str) or kid_id in tried:
+                continue
+            if parent in parents or parent not in known or parent in tombstones or parent in removed_at_source:
+                place.failed_fetches.pop(kid_id)
+                continue
+            seen.add(kid_id)
+            count = kept.get("tries")
+            if isinstance(count, int) and count >= FETCH_TRIES:
+                continue
+            if await attached(kid_id, str(kept.get("marker") or ""), str(kept.get("title") or kid_id), parent):
+                break
         if done.rate_limited:
+            slowed = True
+            if done.retry_after_s is not None:
+                wait = max(wait or 0.0, done.retry_after_s)
+        if slowed:
             status = "partial"
-        elif done.retrying and status == "success":
-            # The watermark stays, so the next sync lists the items whose fetch failed and tries them again.
+        elif (done.unsettled or again) and status == "success":
+            # Nothing a run did not settle lets it end as a success: the watermark stays, and each such item is kept in
+            # the place and fetched again by the next sync.
             status = "partial"
             stopped = stopped or "Some items could not be fetched; the next sync tries them again."
         stopped_by = await service.cancelled_by(tenant, run_id)
@@ -594,14 +679,17 @@ async def sync_tool_source(
                 log.append(f"{i.title}: {why}")
         counts["excluded"] += len(out)
         removed_by_rule = await _exclude(service, who, s, held, out)
-    if stopped:
+    if stopped and not slowed:
         log.append(stopped)
     if by := await service.cancelled_by(tenant, run_id):
         # The next run lists from the start: a saved page would skip what this one left unfetched.
         place.cursor = place.seen_so_far = None
         log.append(f"Cancelled by {by}.")
-    tries.count(counts)
     await state.save(place)
+    if slowed and not by:
+        # A job's run waits and carries on from the place just saved; any other says where it stopped.
+        log.append(await service.or_carry_on(tenant, wait, errors, log))
+    tries.count(counts)
     run_status: RunStatus = "partial" if status == "partial" else "failed" if status == "failed" else "success"
     if status == "skipped":
         run_status = "skipped"

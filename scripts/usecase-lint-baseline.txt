@@ -158,6 +158,7 @@ target docs/usecases/kb-service/scripts/test-uc-1307-api.py: a test search is th
 target docs/usecases/kb-service/scripts/test-uc-984-api.py: queries a knowledge base, which reranks through the model, so it stays local-only; its proof moves to a box run
 target docs/usecases/kb-service/scripts/test-uc-985-api.py: asserts the model's written answer to a knowledge base query, so it stays local-only; its proof moves to a box run
 target docs/usecases/kb-service/scripts/test-uc-994-api.py: not on the runner's target yet (client and scratch); it starts its own models-service with a fake model that writes the card; moves in its section's batch
+target docs/usecases/kb-service/scripts/test-uc-1304-api.py: starts the fake apps as a stack runs them and moves a source's last complete listing back a day in its own database; a run on the shared stack can do neither, so it stays local until the runner can start a fake and age a source
 target docs/usecases/models-service/scripts/test-uc-060-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/models-service/scripts/test-uc-605-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/models-service/scripts/test-uc-791-api.py: not on the runner's target yet (client and scratch); moves in its section's batch

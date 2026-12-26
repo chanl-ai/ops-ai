@@ -312,6 +312,8 @@ knowledge_sources:
     title: Salesforce Knowledge articles
     list: list_articles
     get: get_article
+    # The listing does not report deleted articles, so it is read whole once a day to find them.
+    complete_list_days: 1
     schedule: { kind: daily, time: "02:00" }
 
 templates:

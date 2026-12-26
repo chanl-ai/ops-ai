@@ -480,6 +480,9 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1307 | kb-service | Try a search with other options before saving them | api | draft |
 | uc-1306 | kb-service | Add data in four ways without leaving the page | api, ui | draft |
 | uc-1400 | kb-service | See how far a sync is, what failed and try it again | api, ui | draft |
+| uc-1304 | kb-service | An app that starts with the stack syncs, changes and loses a page | api | draft |
+| uc-1312 | kb-service | Bring in Confluence and keep it current | api, ui | draft |
+| uc-1313 | kb-service | Bring in Zendesk and keep it current | api, ui | draft |
 | uc-kb-1 | kb-service | A knowledge sync survives a stopped server | api, ui | draft | |
 | uc-kb-2 | kb-service | Keep a document's trust current | api, cli, ui | draft | |
 | uc-kb-3 | kb-service | Clean up a knowledge base's documents | api, cli, ui | draft | |

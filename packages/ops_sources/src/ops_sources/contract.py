@@ -47,6 +47,8 @@ class Answer:
     message: str = ""
     # Not called: the run was asked to stop first.
     stopped: bool = False
+    # At a rate limit, the seconds the system asked to wait, when it named them.
+    retry_after_s: float | None = None
 
 
 class ToolNames(TypedDict, total=False):
@@ -116,6 +118,8 @@ class Declared(BaseModel):
     previewTool: str | None = None  # noqa: N815
     listsWhole: bool = False  # noqa: N815
     fetchAtOnce: int | None = None  # noqa: N815
+    # The days between two complete listings the plugin declares; None from a tools-service that does not say.
+    completeListDays: int | None = None  # noqa: N815
     site: bool = False
     files: bool = False
     getTakesTag: bool = False  # noqa: N815
@@ -156,11 +160,19 @@ def refusal_of(found: Declared) -> tuple[str, str] | None:
     return None
 
 
+def without_blanks(value: JsonValue) -> JsonValue:
+    """A list setting without its blank entries (an empty row of a form's list of rules or addresses), which would
+    otherwise be saved and read as a rule; any other value as given. The one place that decides what is blank."""
+    if not isinstance(value, list):
+        return value
+    return [v for v in value if not (isinstance(v, str) and not v.strip())]
+
+
 def source_values(declared: Declared, given: JsonValue) -> dict[str, JsonValue]:
     """A source's own settings checked against the inputs its plugin declares: a required one present, each of its
-    declared type, and nothing undeclared."""
+    declared type, and nothing undeclared. A list is kept without its blank entries."""
     inputs = declared.inputs
-    values = given if isinstance(given, dict) else {}
+    values = {k: without_blanks(v) for k, v in given.items()} if isinstance(given, dict) else {}
     if unknown := sorted(set(values) - set(inputs)):
         raise ValidationFailed(f"{declared.title} takes no {', '.join(unknown)}.", code="invalid_source_values")
     for name, declared_input in inputs.items():

@@ -40,6 +40,7 @@ from ops_plugin_sdk import (
 from ops_plugin_sdk import EgressDenied as PluginEgressDenied
 from ops_plugin_sdk import paging as paged
 from ops_plugin_sdk.answers import answer_error
+from ops_plugin_sdk.errors import retry_after_s
 from ops_plugin_sdk.formats import InputRefused
 from ops_plugin_sdk.knowledge import source_hosts as knowledge_source_hosts
 from ops_plugin_sdk.knowledge import source_of
@@ -64,8 +65,13 @@ DEADLINE_S = 30.0
 MAX_RESPONSE_BYTES = 25 * 1024 * 1024
 
 
-def _failure(code: str, message: str, status: int | None = None, side: str | None = None) -> ToolOutcome:
+def _failure(
+    code: str, message: str, status: int | None = None, side: str | None = None, *, retry_after_s: float | None = None
+) -> ToolOutcome:
     error: Json = {"code": code, "message": message}
+    if retry_after_s is not None:
+        # The wait the system named at its rate limit, so a reader waits that long and no longer.
+        error["retryAfterS"] = retry_after_s
     if status is not None:
         error["status"] = status
     if side is not None:
@@ -196,7 +202,9 @@ class PluginExecutor:
                 if r.status_code == 401:
                     raise NeedsReconnect(f"{urlsplit(url).hostname} refused the connection's sign-in.")
                 if r.status_code == 429:
-                    raise RateLimited(f"{urlsplit(url).hostname} answered 429: its rate limit was reached.")
+                    raise RateLimited(
+                        f"{urlsplit(url).hostname} answered 429: its rate limit was reached.", retry_after_s(r.headers)
+                    )
                 content = await capped_body(r, MAX_RESPONSE_BYTES)
             finally:
                 await r.aclose()
@@ -245,7 +253,7 @@ class PluginExecutor:
         except NeedsReconnect as e:
             return _failure("AUTH_EXPIRED", str(e), 401)
         except RateLimited as e:
-            return _failure("RATE_LIMITED", str(e), 429)
+            return _failure("RATE_LIMITED", str(e), 429, retry_after_s=e.retry_after_s)
         except BadInput as e:
             return _failure("INVALID_INPUT", str(e), 422, OURS)
         except Refused as e:

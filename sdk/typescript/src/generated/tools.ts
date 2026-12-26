@@ -4233,6 +4233,11 @@ export interface components {
             appState?: string | null;
             /** Changestool */
             changesTool?: string | null;
+            /**
+             * Completelistdays
+             * @default 7
+             */
+            completeListDays: number;
             /** Connectionid */
             connectionId: string | null;
             /** Connectionstatus */
