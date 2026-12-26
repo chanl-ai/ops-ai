@@ -18,6 +18,7 @@ from typing import Any, cast
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import Auth
@@ -28,7 +29,7 @@ from ops_kb.schedule import due
 from ops_kb.search import HybridRetriever
 from ops_kb.service import KnowledgeService, Who
 from ops_kb.store import KnowledgeStore
-from ops_kb.store.knowledge import SourceRow
+from ops_kb.store.knowledge import SourceRow, kb_items
 from ops_kb.tool_sources import Answer
 from ops_plugin_sdk import Plugin, PluginError
 from ops_plugin_sdk.testing import Fake, call
@@ -249,6 +250,32 @@ async def test_a_line_on_most_pages_of_the_site_is_dropped_and_pages_rebuilt_wit
     assert web.calls == [], "the rebuild reads the snapshots"
     assert await search(kb, base["id"], "trading name Northbank plc registered England") == []
     assert await search(kb, base["id"], "loan step 2 borrowers")
+
+
+async def test_pages_an_older_reader_read_are_rebuilt_once_after_a_sync_without_a_fetch(
+    engine: AsyncEngine, tenant: str, kb: httpx.AsyncClient, web: WebPlugin
+) -> None:
+    """A page that did not change is not fetched, so a sync has the pages an older reader read built again from their
+    snapshots, in the background; the next sync finds them read by today's reader and starts no rebuild."""
+    src, _ = await site_source(kb)
+    await sync_run(kb, src["id"])
+    mine = (kb_items.c.tenant_id == tenant, kb_items.c.source_id == src["id"])
+    with isolation.tenant_wide("test: pages read by an older reader", tenant_id=tenant):
+        async with isolation.isolated_tx(engine) as c:
+            await c.execute(sa.update(kb_items).where(*mine).values(read_with="reading-1:auto:eng"))
+    web.calls.clear()
+
+    async def rebuilds() -> list[dict[str, Any]]:
+        """The rebuilds recorded, once every run of the source has ended."""
+        runs = data(await kb.get(f"/v1/sources/{src['id']}/runs"))["data"]
+        return [await finished(kb, r["id"]) for r in runs if r["trigger"] == "settings"]
+
+    await sync_run(kb, src["id"])
+    first = await rebuilds()
+    fetched = [c for c in web.calls if c[0] == GET]
+    await sync_run(kb, src["id"])
+    seen = ([(r["status"], r["counts"]["rebuilt"]) for r in first], fetched, len(await rebuilds()))
+    assert seen == ([("success", 2)], [], 1), f"the rebuilds, the pages fetched, the rebuilds a sync later: {seen}"
 
 
 async def test_source_kinds_list_the_built_in_kinds_then_each_apps_knowledge_source(kb: httpx.AsyncClient) -> None:

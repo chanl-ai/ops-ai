@@ -119,6 +119,26 @@ async def test_skip_keeps_a_second_copy_out_of_search(client: httpx.AsyncClient)
     assert kept["status"] == "indexed" and "duplicateOf" not in kept
 
 
+async def test_a_document_a_rebuild_leaves_out_as_a_copy_is_counted_skipped_not_failed(
+    client: httpx.AsyncClient,
+) -> None:
+    """The first source skips copies, and its page was indexed before the second source held the same one. A new split
+    builds it again and leaves it out for the other: the run counts one skipped, says why and fails nothing."""
+    kb = await base_of(client)
+    first = await source_in(client, [kb], "Help centre", cleaning={"duplicates": "skip"})
+    second = await source_in(client, [kb], "Policy pages")
+    for source_id in (first["id"], second["id"]):
+        await html_file(client, source_id, "late.html", PAGE)
+        await sync_run(client, source_id)
+    body = {"ingest": {"strategies": ["fixed"], "size": 150}}
+    saved = data(await client.patch(f"/v1/sources/{first['id']}", json=body))
+    run = await finished(client, saved["rebuild"]["id"])
+    [item] = data(await client.get(f"/v1/sources/{first['id']}/items"))["data"]
+    seen = (item["status"], run["status"], run["counts"]["skipped"], run["counts"]["failed"], run["errors"])
+    assert seen == ("skipped", "success", 1, 0, []), (seen, run["log"])
+    assert any("the same text is already in" in line for line in run["log"]), run["log"]
+
+
 MENU_ONLY = b"""<html><head><title>Claims menu</title></head><body>
 <nav class="site-nav"><a href="/">Home</a> <a href="/claims">Claims</a> <a href="/contact">Contact</a></nav>
 <div class="cookie-banner"><p>We use cookies to remember your claim preferences.</p></div>

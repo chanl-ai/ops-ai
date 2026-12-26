@@ -1,6 +1,7 @@
 """What a knowledge base answers from, by failure mode: a retired document keeping a live copy of its text out of
 search, when the copy arrives after it, when the retired document is rebuilt, and when the document that was kept
-is retired while its copy is left out or was never indexed."""
+is retired while its copy is left out or was never indexed; a retired document skipped for its live copy and still
+skipped once restored; and a copy skipped in a base that does not read the document it repeats."""
 
 from __future__ import annotations
 
@@ -258,3 +259,76 @@ async def test_an_attachment_retired_with_its_document_frees_the_copy_left_out_f
     assert freed.get("duplicateOf") is None, freed
     if searches:
         assert await _answering(client, kb["id"]) == [freed["id"]]
+
+
+async def test_an_attachment_retired_with_its_document_has_the_copy_skipped_for_it_read(
+    engine: AsyncEngine, tenant: str, client: httpx.AsyncClient
+) -> None:
+    """The depot page is an attachment of the handbook. A source that skips copies never indexed its own depot page;
+    retiring the handbook retires the attachment with it, and the skipped page is read and indexed."""
+    kb = data(await client.post("/v1/knowledge-bases", json={"name": "Logistics", "owner": OWNER}), 201)
+    kept = await source_in(client, [kb["id"]], "Carrier handbook")
+    skips = await source_in(client, [kb["id"]], "Depot pages", cleaning={"duplicates": "skip"})
+    await html_file(client, kept["id"], "handbook.html", HANDBOOK)
+    await html_file(client, kept["id"], "depot.html", DEPOT)
+    await sync_run(client, kept["id"])
+    by_title = {i["title"]: i for i in data(await client.get(f"/v1/sources/{kept['id']}/items"))["data"]}
+    await html_file(client, skips["id"], "depot.html", DEPOT)
+    await sync_run(client, skips["id"])
+    assert (await _only_item(client, skips["id"]))["status"] == "skipped"
+    with isolation.tenant_wide("test: make an attachment", tenant_id=tenant):
+        async with isolation.isolated_tx(engine) as c:
+            mine = (kb_items.c.tenant_id == tenant, kb_items.c.id == by_title["Depot opening"]["id"])
+            await c.execute(sa.update(kb_items).where(*mine).values(parent_id=by_title["Carrier handbook"]["id"]))
+
+    data(await client.put(f"/v1/items/{by_title['Carrier handbook']['id']}/retired"))
+    again = await _indexed_again(client, skips["id"])
+    assert again["status"] == "indexed", f"the skipped copy is {again['status']}: {again.get('warning')}"
+
+
+async def test_a_retired_document_built_again_answers_once_restored_after_its_copy_is_deleted(
+    client: httpx.AsyncClient, searches: bool
+) -> None:
+    """The first source skips copies. Its page is retired, the same page is indexed in the second source, and a
+    settings change builds the retired page again: it is not skipped for the other, so when that one is deleted and
+    this one restored, the base answers from it."""
+    kb = data(await client.post("/v1/knowledge-bases", json={"name": "Logistics", "owner": OWNER}), 201)
+    first = await source_in(client, [kb["id"]], "Depot pages", cleaning={"duplicates": "skip"})
+    second = await source_in(client, [kb["id"]], "Carrier handbook")
+    await html_file(client, first["id"], "depot.html", DEPOT)
+    await sync_run(client, first["id"])
+    retired = await _only_item(client, first["id"])
+    data(await client.put(f"/v1/items/{retired['id']}/retired"))
+    await html_file(client, second["id"], "depot.html", DEPOT)
+    await sync_run(client, second["id"])
+
+    cleaning = {"duplicates": "skip", "furniture": False}
+    saved = data(await client.patch(f"/v1/sources/{first['id']}", json={"cleaning": cleaning}))
+    await finished(client, saved["rebuild"]["id"])
+    copy = await _only_item(client, second["id"])
+    assert (await client.delete(f"/v1/items/{copy['id']}")).status_code == 204
+    data(await client.delete(f"/v1/items/{retired['id']}/retired"))
+    restored = await _only_item(client, first["id"])
+    assert restored["status"] == "indexed", restored
+    if searches:
+        assert await _answering(client, kb["id"]) == [retired["id"]]
+
+
+async def test_a_copy_is_not_skipped_while_a_base_reads_it_and_not_the_document_it_repeats(
+    client: httpx.AsyncClient, searches: bool
+) -> None:
+    """Two bases read the second source, which skips copies; only one of them reads the first source, which holds the
+    same page. Skipping the copy would leave the other base with nothing, so it is indexed and that base answers."""
+    both, alone = [
+        data(await client.post("/v1/knowledge-bases", json={"name": name, "owner": OWNER}), 201)["id"]
+        for name in ("Logistics", "Drivers")
+    ]
+    first = await source_in(client, [both], "Depot pages")
+    second = await source_in(client, [both, alone], "Carrier handbook", cleaning={"duplicates": "skip"})
+    for source_id in (first["id"], second["id"]):
+        await html_file(client, source_id, "depot.html", DEPOT)
+        await sync_run(client, source_id)
+    copy = await _only_item(client, second["id"])
+    assert copy["status"] == "indexed", copy
+    if searches:
+        assert await _answering(client, alone) == [copy["id"]]

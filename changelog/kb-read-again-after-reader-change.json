@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Documents are read again when the reader improves",
+  "description": "The next sync reads unchanged files again after a change to how their type is read, so older documents get the better text too.",
+  "tag": "fix"
+}
