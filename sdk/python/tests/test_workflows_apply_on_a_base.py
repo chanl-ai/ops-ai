@@ -3,7 +3,11 @@ names no version, so the service cannot refuse it once someone saved a newer dra
 the definition from a command or an SDK call that did not take it out; a working copy is saved on the copy of that
 moment instead of the file's; a refused apply does not say which version is newer or who saved it, or is sent again; an
 applied file still names the version before its own, so its next apply is refused; keeping the new version in the file
-rewrites what a person wrote by hand, or fails an apply that was stored."""
+rewrites what a person wrote by hand, or fails an apply that was stored; a definition read from a pipe arrives empty,
+because the pipe is read twice, or is answered with a line about a file nobody has; a read-only file is replaced all
+the same; a file that already says what was stored is written again; a version a person put in quotes is sent as text
+and fails the command after the apply was stored; a one-line `base` with the copy first keeps its old version; a saved
+copy keeps the version the file held, not the one the service answered."""
 
 from __future__ import annotations
 
@@ -16,7 +20,7 @@ from typing import Any
 import httpx
 import pytest
 from ops_ai import OpsAI
-from ops_ai._io import load_definition
+from ops_ai._io import dump_definition, load_definition
 from ops_ai.cli import main
 
 WID = "normalize_support_request"
@@ -54,7 +58,7 @@ def _ok(data: Any, status: int = 200) -> httpx.Response:
 def _write_of(r: httpx.Request) -> tuple[str, Any, Any, Any]:
     """The route a request writes to, the version and digest it names, and its definition (sent parsed or as text)."""
     body = json.loads(r.content)
-    sent = body["definition"] if body.get("definition") is not None else load_definition(body["yaml"])
+    sent = body["definition"] if body.get("definition") is not None else load_definition(body["yaml"] or "{}")
     return r.url.path.rsplit("/", 1)[-1], body.get("baseVersion"), body.get("baseDigest"), sent
 
 
@@ -165,7 +169,7 @@ def _edited_by_hand(exported: str, form: str, version: int, digest: str) -> str:
 @pytest.mark.parametrize(
     ("form", "writable"),
     [("yaml", True), ("json", True), ("yaml", False)],
-    ids=["yaml", "json", "file that cannot be written"],
+    ids=["yaml", "json", "read-only file"],
 )
 def test_cli_apply_keeps_the_version_it_stored_in_the_file_and_changes_nothing_else_there(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, form: str, writable: bool
@@ -186,11 +190,11 @@ def test_cli_apply_keeps_the_version_it_stored_in_the_file_and_changes_nothing_e
     file.write_text(before)
     assert load_definition(file) == {**DEFINITION, "base": {"version": 4, "digest": DIGEST}}, "the edit broke the file"
 
-    def refuse_write(*_a: Any, **_kw: Any) -> None:
-        raise PermissionError(13, "Permission denied")
-
     if not writable:
-        monkeypatch.setattr(os, "replace", refuse_write)
+        file.chmod(0o444)
+        if os.access(file, os.W_OK):
+            pytest.skip("this user writes read-only files")
+    mode = file.stat().st_mode
     # The version is stored whether or not the file can say so: the command succeeds and names the file it left behind.
     assert main(["workflows", "apply", str(file)]) == 0
     said = capsys.readouterr()
@@ -200,11 +204,92 @@ def test_cli_apply_keeps_the_version_it_stored_in_the_file_and_changes_nothing_e
 
     after = _edited_by_hand(exported, form, 5, APPLIED) if writable else before
     assert file.read_bytes().decode() == after
+    assert file.stat().st_mode == mode
 
+    file.chmod(0o644)
     file.write_text(after.replace("Normalize a support request", "Normalize any request"))
     assert main(["workflows", "apply", str(file)]) == 0
     named = (5, APPLIED) if writable else (4, DIGEST)
     assert _write_of(writes[-1]) == ("definitions", *named, {**DEFINITION, "name": "Normalize any request"})
+
+    # The file now says what the service answers, so applying it once more leaves it alone. The old time shows a write
+    # in place, the inode a file moved over it.
+    os.utime(file, ns=(10**18, 10**18))
+    left = file.stat()
+    assert main(["workflows", "apply", str(file)]) == 0
+    assert (file.stat().st_ino, file.stat().st_mtime_ns) == (left.st_ino, left.st_mtime_ns), "written again"
+
+
+@pytest.mark.parametrize("base", [{"version": 4, "digest": DIGEST}, None], ids=["with a base", "without a base"])
+def test_cli_apply_of_a_pipe_sends_the_whole_definition_and_says_nothing_about_a_file(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], base: dict[str, Any] | None
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return _ok({"workflowId": WID, "version": 5, "digest": APPLIED, "created": True, "warnings": []}, 201)
+
+    _acting_through(monkeypatch, handler)
+    reads, feeds = os.pipe()
+    try:
+        # Closed once written, so a second read finds the end of the pipe instead of waiting.
+        with os.fdopen(feeds, "w") as f:
+            f.write(dump_definition({**DEFINITION, "base": base} if base else DEFINITION, "yaml"))
+        assert main(["workflows", "apply", f"/dev/fd/{reads}"]) == 0
+        written_back = os.read(reads, 1)
+    finally:
+        os.close(reads)
+    named = (base["version"], base["digest"]) if base else (None, None)
+    assert [_write_of(r) for r in seen] == [("definitions", *named, DEFINITION)]
+    assert (capsys.readouterr().err, written_back) == ("", b"")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        dump_definition(DEFINITION, "yaml") + f"base:\n  version: '4'\n  digest: {DIGEST}\n",
+        json.dumps({**DEFINITION, "base": {"version": "4", "digest": DIGEST}}, indent=2),
+        dump_definition(DEFINITION, "yaml") + f"base: {{copy: {'a' * 64}, version: 4, digest: {DIGEST}}}\n",
+    ],
+    ids=["yaml, version in quotes", "json, version in quotes", "yaml on one line, copy first"],
+)
+def test_cli_apply_reads_and_updates_a_base_a_person_wrote_another_way(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, text: str
+) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return _ok({"workflowId": WID, "version": 5, "digest": APPLIED, "created": True, "warnings": []}, 201)
+
+    _acting_through(monkeypatch, handler)
+    file = tmp_path / "workflow.txt"
+    file.write_text(text)
+    code = main(["workflows", "apply", str(file)])
+    assert (code, capsys.readouterr().err) == (0, "")
+    # The version is sent as the number the service takes, quoted in the file or not.
+    assert [_write_of(r) for r in seen] == [("definitions", 4, DIGEST, DEFINITION)]
+    held = load_definition(file)
+    kept = held.pop("base")
+    assert {**kept, "version": int(str(kept["version"]))} == {"version": 5, "digest": APPLIED}
+    assert held == DEFINITION
+
+
+def test_cli_save_copy_keeps_the_version_the_service_answered_in_the_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    copy = "a" * 64
+
+    def handler(_r: httpx.Request) -> httpx.Response:
+        return _ok({"workingCopy": {"digest": copy, "checks": []}, "saveBase": {"version": 6, "digest": copy}})
+
+    _acting_through(monkeypatch, handler)
+    file = tmp_path / "workflow.yaml"
+    file.write_text(dump_definition({**DEFINITION, "base": {"version": 4, "digest": DIGEST}}, "yaml"))
+    assert main(["workflows", "save-copy", WID, str(file)]) == 0
+    kept = load_definition(file)["base"]
+    assert (kept["version"], kept["copy"]) == (6, copy)
 
 
 def test_cli_apply_refused_as_stale_exits_3_naming_the_newer_version_and_who_saved_it_and_asks_once(
