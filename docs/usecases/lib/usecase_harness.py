@@ -1418,10 +1418,14 @@ class Demo:
         agents_url: str,
         *,
         stop_provider: Callable[[], None],
+        restart_agents: Callable[[], None],
     ) -> None:
         self.api, self.gw, self.kb_url, self.files_url, self.agents_url = api, gw, kb_url, files_url, agents_url
         # Stops the fake OpenAI behind models-service, so every model call fails as in a provider outage.
         self.stop_provider = stop_provider
+        # Stops the agents service as a deploy does, whatever it is doing, and starts a new process on the same address
+        # and database; `api` goes on answering.
+        self.restart_agents = restart_agents
 
 
 @contextmanager
@@ -1443,21 +1447,43 @@ def demo() -> Generator[Demo]:
         kb_client = stack.enter_context(kb(Path(files)))
         kb_url = str(kb_client.base_url).rstrip("/")
         seed_fixture_knowledge(kb_url, kb_client.files_url)
-        api = stack.enter_context(
-            agents(
-                gateway_url=f"http://127.0.0.1:{TOOLS_PORT}",
-                models_url=models_url,
-                models_key="mk_dev_agents",
-                kb_url=kb_url,
-                env={"OPS_AGENTS_SEED_FILE": "seed/chat_agents.json"},
+        process = ExitStack()
+        stack.callback(lambda: process.close())
+
+        def start_agents() -> httpx.Client:
+            return process.enter_context(
+                agents(
+                    gateway_url=f"http://127.0.0.1:{TOOLS_PORT}",
+                    models_url=models_url,
+                    models_key="mk_dev_agents",
+                    kb_url=kb_url,
+                    env={"OPS_AGENTS_SEED_FILE": "seed/chat_agents.json"},
+                )
             )
-        )
+
+        def restart_agents() -> None:
+            nonlocal process
+            process.close()
+            process = ExitStack()
+            start_agents()
+
+        start_agents()
+        # Its own client, so it outlives the process it was first answered by.
+        api = stack.enter_context(httpx.Client(base_url=agents_url, timeout=60))
         gw.post("/v1/egress/hosts", json={"value": bank["host"], "note": "demo stack"})
         gw.post("/v1/egress/ranges", json={"value": bank["range"], "note": "demo stack"})
         gw.post("/v1/secrets", json={"name": "BANK_API_KEY", "value": "dev-bank-key"})
         publish_bank_module(gw, bank["host"])
         seed_demo_knowledge(kb_url, kb_client.files_url, agents_url=agents_url)
-        yield Demo(api, gw, kb_url, kb_client.files_url, agents_url, stop_provider=provider.close)
+        yield Demo(
+            api,
+            gw,
+            kb_url,
+            kb_client.files_url,
+            agents_url,
+            stop_provider=provider.close,
+            restart_agents=restart_agents,
+        )
 
 
 def chat(
