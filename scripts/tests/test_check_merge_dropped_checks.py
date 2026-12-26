@@ -61,15 +61,15 @@ def test_a_check_one_side_added_and_the_merge_lacks_is_named(tmp_path: Path) -> 
 
     out = said(tmp_path, base)
 
-    assert 'drops check "3 ours" from test-uc-1-api.py' in out, out
-    assert 'drops check "3 reads at 390" from test-uc-1-ui.mjs' in out, out
+    assert 'drops from test-uc-1-api.py: "3 ours"' in out, out
+    assert 'drops from test-uc-1-ui.mjs: "3 reads at 390"' in out, out
 
 
 def test_a_check_one_side_removed_is_not_reported(tmp_path: Path) -> None:
     base = merged(tmp_path, (["1 opens", "2 saves"], ["1 shows", "2 closes"]), (["1 opens"], ["2 closes"]))
     commit(tmp_path, ["1 opens"], ["2 closes"])
 
-    assert "drops check" not in said(tmp_path, base)
+    assert " drops " not in said(tmp_path, base)
 
 
 def test_a_check_put_back_after_the_merge_is_not_reported(tmp_path: Path) -> None:
@@ -77,7 +77,7 @@ def test_a_check_put_back_after_the_merge_is_not_reported(tmp_path: Path) -> Non
     commit(tmp_path, ["1 opens", "2 saves"], [])
     commit(tmp_path, ["1 opens", "2 saves", "3 kept"], [])
 
-    assert "drops check" not in said(tmp_path, base)
+    assert " drops " not in said(tmp_path, base)
 
 
 def test_a_renumbered_check_is_not_reported(tmp_path: Path) -> None:
@@ -114,3 +114,13 @@ def test_a_check_each_side_removed_in_a_crossed_history_is_not_reported(tmp_path
     commit(tmp_path, ["1 opens"], [])
 
     assert " drops " not in said(tmp_path, base)
+
+
+def test_one_line_names_every_check_a_script_lost(tmp_path: Path) -> None:
+    base = merged(tmp_path, (["1 opens", "3 at 100% width", "4 also"], []), (["1 opens"], []))
+    commit(tmp_path, ["1 opens"], [])
+
+    lines = [line for line in said(tmp_path, base, GITHUB_ACTIONS="true").splitlines() if " drops " in line]
+
+    assert len(lines) == 1, lines
+    assert '"3 at 100%25 width", "4 also"' in lines[0], lines

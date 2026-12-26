@@ -149,9 +149,19 @@ def main(argv: list[str]) -> int:
         unread = f"the merges since {base[:9]} cannot be read, so none is checked: {err}"
         print(f"{annotate}check-merge-dropped-checks: {unread}")
         return 0
+    # One line for a merge and a script: GitHub shows few annotations of a step.
+    lines: dict[tuple[str, str], list[tuple[str, str]]] = {}
     for merge, file, name, parent in found:
         if (file, name) not in back:
-            print(f'{annotate}merge {merge[:9]} drops check "{name}" from {file}; parent {parent[:9]} has it')
+            lines.setdefault((merge, file), []).append((name, parent))
+    for (merge, file), lost in lines.items():
+        named = ", ".join(f'"{name}"' for name, _ in lost)
+        had = " and ".join(sorted({parent[:9] for _, parent in lost}))
+        line = f"merge {merge[:9]} drops from {file}: {named} (had by parent {had})"
+        # An annotation reads %25 as a percent sign, and a line break would end it.
+        if os.environ.get("GITHUB_ACTIONS"):
+            line = line.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(annotate + line)
     print(f"check-merge-dropped-checks: read {len(merges)} merge(s) since {base[:9]}")
     return 0
 
