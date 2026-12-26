@@ -21,7 +21,7 @@ only as a form body behind a Bearer key.
 | S9 | In the console a tool's address comes from its app, and New module names the app it calls with no type | ui | 15 | 15 |
 | S10 | A tool saved before sign-in headers were refused says to move its key to the app; a clean tool says nothing | ui | 16 | 16 |
 | S11 | A refused run's Request sent says why nothing went out | ui | 17 | 17 |
-| S8 | Through the Python SDK a builder adds a custom REST app with its base address and key, and a tool addressed by its path runs Real with both | sdk | 14 | 14 |
+| S8 | Through the Python SDK an admin adds a custom REST app with its base address and key, and a builder's tool addressed by its path runs Real with both | sdk | 14 | 14 |
 
 ## Preconditions
 
@@ -47,7 +47,7 @@ only as a form body behind a Bearer key.
 | 11 | James makes a module bound to the payments connection whose operation's address is the path `/auth/bearer/customers/search?email={email}` and runs it Real | 201; the answer lists the customer from step 5, read with the connection's key from its base address |
 | 12 | He makes a module naming its own base address (`endpoint`) beside the connection | 400 or 422 |
 | 13 | He saves `Authorization: Bearer sk_test_literal`, then `Authorization: Bearer {{PAYMENTS_KEY}}`, on `create_customer` | Both 400; the second names the connection |
-| 14 | (sdk, on the Apps stack) James adds a custom REST app (`ops.apps.add_custom` with the fake's base address and token), a tool `/bearer/records/{id}`, and runs it Real (`ops.tools.run`) | The record comes back; the fake received the app's token; the token in no answer |
+| 14 | (sdk, on the Apps stack) Priya, an admin, adds a custom REST app (`ops.apps.add_custom` with the fake's base address and token); James adds a tool `/bearer/records/{id}`, a Security approver approves it in Reviews, and James runs it Real (`ops.tools.run`) | The record comes back; the fake received the app's token; the token in no answer |
 | 15 | On the tool page the connection field reads App and the address starts with the app's base address; James presses New module, names it, picks the payments app and saves | The request carries `connectionId` and no `type`; the module's connection is the app, and its page shows the app's base address |
 | 16 | A tool whose saved headers still carry `X-Api-Key` (written into the run's database, as a tool saved before the refusal was left) is opened, then a clean tool | The first shows "This tool sends a sign-in header; move it to the app" naming X-Api-Key, and the module answer's `signInHeader` is X-Api-Key; the clean tool shows nothing |
 | 17 | A run the gateway refuses before sending (answered as a refusal in the browser) | Request sent says nothing was sent because the call was refused, with the reason; it never says a mock answered |
