@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs only the checks the changes since BASE can affect: the suites of changed services, the packages that changed and
 # every service or package that depends on them, the console and docs gates when their files changed, and the fast
-# generated-file checks always. A change to uv.lock, pyproject.toml or the Makefiles runs the full `make verify`.
+# generated-file checks always. A change to uv.lock, pyproject.toml or a make file runs the full
+# `make verify`; make/checks.mk and the guide under make/ do not.
 # The member suites run side by side, each on its own test database (<db>_<member>), and print in a fixed order.
 # VERIFY_CHANGED_DEPTH=direct stops at the members that depend on a changed package themselves: the push check
 # (.githooks/pre-push) runs that, and the full suite on each new HEAD covers the rest. VERIFY_CHANGED_DEPTH=self runs
@@ -24,6 +25,9 @@ full() { echo "verify-changed: $1, running the full suite"; [ -n "$plan" ] && { 
 declare -A pkgs=() svcs=(); console=0; docs=0
 for f in "${changed[@]}"; do
   case "$f" in
+    # The guide and the check list decide no suite: the list and the script tests, which read them, run on their own.
+    make/*.md) docs=1 ;;
+    make/checks.mk) ;;
     uv.lock|pyproject.toml|Makefile|make/*) full "$f changed" ;;
     packages/usecase-runner/*) ;;
     packages/*/*) p=${f#packages/}; pkgs[packages/${p%%/*}]=1 ;;

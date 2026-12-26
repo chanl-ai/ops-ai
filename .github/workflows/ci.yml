@@ -436,7 +436,7 @@ jobs:
     # sdk-verify and changelog-verify; with the service, console and docs jobs, everything `make verify` runs. One job
     # per entry of the plan's repo_jobs (a suite, the check list, the script tests, the SDK checks) side by side: in one
     # job they took 31 minutes. A full plan's entries do not run on a pull request: the merge queue and develop pushes
-    # run them (heavy). A narrow plan's one entry, sdk, runs on both.
+    # run them (heavy). A narrow plan's entries (sdk, and a migration's pool-store and pool-deploy) run on both.
     needs: plan
     if: needs.plan.outputs.repo_jobs != '[]' && (needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy == 'true')
     strategy:
