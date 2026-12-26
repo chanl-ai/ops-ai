@@ -26,7 +26,7 @@ commands: [../CLAUDE.md](../CLAUDE.md); repo-wide rules: [../../CLAUDE.md](../..
 | `contract` | `response_checker(app)`: an httpx hook that checks every test response against the app's own OpenAPI document; `boundaries(app)`: each route whose body is not an `In` or reply not an `Out` (`scripts/check_typed_boundaries.py`) | service tests (`testing` extra) |
 | `openapi` | `report(...)`: the OpenAPI gate each `services/<x>/scripts/check_openapi.py` runs | service scripts (`testing` extra) |
 | `testdb` | `refusal` and `isolate_from_stack`: a test refuses any PostgreSQL database except `OPS_TEST_DATABASE_URL` | service conftests |
-| `opa_server`, `harness_containers` | A private OPA container per test session, and container cleanup for killed runs | tests and use cases only |
+| `opa_server`, `harness_containers` | A private OPA per test session (a container, or with `OPS_INFRA=external` a process of the `opa` on PATH), and container cleanup for killed runs | tests and use cases only |
 | `testapps` | Frees the FastAPI app a test built | tests |
 | `template_merge` | `merge(base, yours, template, fields)` and `apply(...)`: the field-by-field rule a team's copy of a template takes an update by (kept, taken, conflict); pure, no input or output | agents-service, documents-service |
 
