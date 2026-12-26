@@ -53,6 +53,8 @@ test('a setting that is not an object in all three copies is carried whole', () 
   assert.deepEqual(keptEditsByGroup(read, edited, newer), { limits: { ...newer.limits, temperature: { min: 0, max: 1 } } });
   // Switched off: the range is gone from the draft, so the newer copy's is not put back key by key.
   const on = { limits: { ...limits, temperature: { min: 0, max: 1, default: 0 } } };
-  const lists = { limits: { ...limits, allowedModels: ['deep'] } };
-  assert.deepEqual(keptEditsByGroup({ ...on }, lists, on).limits.allowedModels, ['deep']);
+  const off = { limits: { ...limits, allowedModels: ['deep'], temperature: undefined } };
+  const carried = keptEditsByGroup<{ limits: typeof limits & { temperature?: { min: number; max: number; default?: number } } }>({ ...on }, off, on);
+  assert.deepEqual(carried.limits.allowedModels, ['deep']);
+  assert.equal(carried.limits.temperature, undefined);
 });

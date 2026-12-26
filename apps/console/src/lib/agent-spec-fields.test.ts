@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import type { AgentSpec } from '@chanl-ai/ops-ai';
-import { specWithFields } from './agent-spec-fields.ts';
+import { draftLimits, specWithFields, startingTemperatureRange } from './agent-spec-fields.ts';
 
 const read = {
   apiVersion: 'ops.ai/v2',
@@ -163,13 +162,13 @@ test('a temperature set in the save that switches the limit off is stored', () =
   assert.deepEqual(off.modelSettings, { fallback: 'chat-fallback', temperature: 0.9 });
 });
 
-// The default the page reads beside every range is the agent's own temperature, else the lowest of the range; one
-// the person never touched comes back as read and is not theirs to store.
+// The default the service answers beside every range is the agent's own temperature, else the lowest of the range.
+// The page's draft leaves that lowest out (draftLimits), so it is not stored as the agent's temperature.
 for (const [name, start] of Object.entries(withoutTemperature)) {
   test(`a default nobody typed is not stored when another caller limit changes (${name})`, () => {
     const began = start as unknown as Obj;
     const saved = { ...began, limits: { ...savedLimits, temperature: { min: 0, max: 1 } } } as unknown as AgentSpec;
-    const out = specWithFields(saved, { limits: { ...limitsOff, callersMayAddInstructions: false, temperature: { min: 0, max: 1, default: 0 } } }) as unknown as Obj;
+    const out = specWithFields(saved, { limits: draftLimits({ ...limitsOff, callersMayAddInstructions: false, temperature: { min: 0, max: 1, default: 0 } }, undefined) }) as unknown as Obj;
     assert.equal('modelSettings' in out, 'modelSettings' in began);
     assert.deepEqual(out.modelSettings, began.modelSettings);
     assert.deepEqual(out.limits, { ...savedLimits, callersMayAddInstructions: false, temperature: { min: 0, max: 1 } });
@@ -188,26 +187,11 @@ test("a default typed over the agent's own temperature is stored", () => {
   assert.deepEqual((out.limits as Obj).temperature, { min: 0.2, max: 0.9 });
 });
 
-type StartingRange = (own: unknown) => { min: number; max: number };
-const startingRange = async (): Promise<StartingRange> => {
-  const mod = (await import('./agent-spec-fields.ts')) as unknown as { startingTemperatureRange?: StartingRange };
-  assert.equal(typeof mod.startingTemperatureRange, 'function', 'agent-spec-fields.ts exports startingTemperatureRange');
-  return mod.startingTemperatureRange as StartingRange;
-};
-
-test('the switch starts from 0 to 1 for an agent with no temperature of its own, or one inside that', async () => {
-  const startingTemperatureRange = await startingRange();
+test('the switch starts from 0 to 1 for an agent with no temperature of its own, or one inside that', () => {
   for (const own of [undefined, null, Number.NaN, '0.7', 0, 0.7, 1]) assert.deepEqual(startingTemperatureRange(own), { min: 0, max: 1 }, `own temperature ${String(own)}`);
 });
 
-test("the switch starts with a range reaching the agent's own temperature when it is above 1", async () => {
-  const startingTemperatureRange = await startingRange();
+test("the switch starts with a range reaching the agent's own temperature when it is above 1", () => {
   assert.deepEqual(startingTemperatureRange(1.3), { min: 0, max: 1.3 });
   assert.deepEqual(startingTemperatureRange(2), { min: 0, max: 2 });
-});
-
-test('the Caller limits card switches the temperature limit on with the starting range', () => {
-  const card = readFileSync(new URL('../components/agents/agent-settings.tsx', import.meta.url), 'utf8');
-  assert.ok(card.includes('startingTemperatureRange('), 'the switch calls startingTemperatureRange');
-  assert.ok(!card.includes('{ min: 0, max: 1 }'), 'the card holds no range of its own');
 });

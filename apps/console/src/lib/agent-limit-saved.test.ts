@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { AgentSpec } from '@chanl-ai/ops-ai';
-import { specWithFields } from './agent-spec-fields.ts';
+import { draftLimits, sameLimits, specWithFields } from './agent-spec-fields.ts';
 import { sameValue } from './autosave.ts';
 import { keptEditsByGroup } from './kept-edits.ts';
 
@@ -25,7 +25,10 @@ interface Draft {
 
 const obj = (v: unknown): Obj => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : {});
 
-/** A stored spec as the service answers it: every range with a default beside it, the agent's own, else the lowest. */
+/**
+ * A stored spec as the page's draft reads it: the service answers every range with a default beside it, the agent's
+ * own, else the lowest, and the draft leaves out a default that is only the lowest.
+ */
 function served(spec: AgentSpec): Draft {
   const stored = structuredClone(spec) as unknown as Obj;
   const modelSettings = obj(stored.modelSettings) as Draft['modelSettings'];
@@ -35,12 +38,12 @@ function served(spec: AgentSpec): Draft {
     const own = modelSettings.temperature;
     limits.temperature = { min: range.min, max: range.max, default: typeof own === 'number' ? own : range.min };
   }
-  return { modelSettings, limits };
+  return { modelSettings, limits: draftLimits(limits, modelSettings.temperature) };
 }
 
 /** The draft's fields that differ from the saved agent: what the page sends, and why it shows as unsaved. */
 function unsaved(saved: Draft, draft: Draft): (keyof Draft)[] {
-  return (Object.keys(draft) as (keyof Draft)[]).filter((k) => !sameValue(saved[k], draft[k]));
+  return (Object.keys(draft) as (keyof Draft)[]).filter((k) => !(k === 'limits' ? sameLimits(saved.limits, draft.limits, sameValue) : sameValue(saved[k], draft[k])));
 }
 
 /** One save as the page makes it: the changed fields are written, and the draft is carried onto the stored copy. */
@@ -74,8 +77,8 @@ test('switched on with Default left empty, an agent with no temperature of its o
   const { next, moved } = save(agent(undefined), (d) => {
     d.limits.temperature = { min: 0, max: 1 };
   });
-  // The service answers the range with its lowest as the default; nobody typed it.
-  assert.deepEqual(next.limits.temperature, { min: 0, max: 1, default: 0 });
+  // The service answers the range with its lowest as the default; nobody typed it, and the draft leaves it out.
+  assert.deepEqual(next.limits.temperature, { min: 0, max: 1 });
   assert.deepEqual(unsaved(next, moved), []);
 });
 
@@ -102,9 +105,9 @@ test('Lowest raised on an agent with no temperature of its own has nothing left 
   const { draft, next, moved } = save(agent(undefined, { min: 0, max: 1 }), (d) => {
     d.limits.temperature = { ...(d.limits.temperature as Range), min: 0.2 };
   });
-  // The draft still holds the default it read, 0; the stored range now serves its new lowest.
-  assert.deepEqual(draft.limits.temperature, { min: 0.2, max: 1, default: 0 });
-  assert.deepEqual(next.limits.temperature, { min: 0.2, max: 1, default: 0.2 });
+  // The draft holds no default: the lowest the service serves beside the range is not the agent's temperature.
+  assert.deepEqual(draft.limits.temperature, { min: 0.2, max: 1 });
+  assert.deepEqual(next.limits.temperature, { min: 0.2, max: 1 });
   assert.equal('temperature' in next.modelSettings, false);
   assert.deepEqual(unsaved(next, moved), []);
 });

@@ -29,7 +29,7 @@ import { relativeTime } from '@/lib/format';
 import { type AgentKnowledge, DISCOVERY_CAP_MAX, type KnowledgeReach, knowledgeReach, parseDiscoveryCap, pinsGranted, searchesKnowledge, type ToolUseDraft, type ToolUseProblems, toolUseDraftOf } from '@/lib/tool-use';
 import type { WidgetPin, WidgetSettings } from '@/lib/types/widgets';
 import { sameValue } from '@/lib/autosave';
-import { startingTemperatureRange } from '@/lib/agent-spec-fields';
+import { draftLimits, emptyLimitNumbers, sameLimits, startingTemperatureRange } from '@/lib/agent-spec-fields';
 import type { Agent, AgentControls, AgentGuardrails, AgentLimits, AgentPatterns, AgentPublicKeyOverride, AgentRun, Channel, GrantableTool, MemorySettings, ModelAlias, ModelSettings, SkillMenu } from '@/lib/types/domain';
 
 
@@ -71,7 +71,7 @@ export const draftOf = (a: Agent): AgentDraft => ({
   accounts: a.accounts ?? {},
   guardrails: a.guardrails,
   guardrailPins: (a.guardrailPins ?? []).map((p) => ({ guardrailId: p.guardrailId, version: p.version, enabled: p.enabled ?? true })),
-  limits: a.limits,
+  limits: draftLimits(a.limits, a.modelSettings?.temperature),
   widgetPins: a.widgetPins ?? [],
   widgets: a.widgets ?? { compose: false, perTurn: null },
   memory: a.memory ?? { enabled: true, kinds: ['fact', 'preference', 'episode'] },
@@ -122,11 +122,19 @@ export function followPins(d: AgentDraft, toolIds: string[]): AgentDraft {
   return toolUse === d.toolUse ? d : { ...d, toolUse };
 }
 
+/** The draft's fields whose values differ from the saved agent's: what the page counts as unsaved and what a save sends. */
+export function changedFields(saved: AgentDraft, draft: AgentDraft): (keyof AgentDraft)[] {
+  const same = (k: keyof AgentDraft) => (k === 'limits' ? sameLimits(saved.limits, draft.limits, sameValue) : sameValue(saved[k], draft[k]));
+  return (Object.keys(draft) as (keyof AgentDraft)[]).filter((k) => !same(k));
+}
+
 /** Section names whose values differ between the saved agent and the draft. */
 export function changedSections(saved: AgentDraft, draft: AgentDraft) {
-  const keys = (Object.keys(draft) as (keyof AgentDraft)[]).filter((k) => !sameValue(saved[k], draft[k]));
-  return [...new Set(keys.map((k) => SECTION[k]))];
+  return [...new Set(changedFields(saved, draft).map((k) => SECTION[k]))];
 }
+
+/** The limit numbers left empty, by field id: each blocks saving until a number is typed (`emptyLimitNumbers`). */
+export const limitErrors = (draft: AgentDraft): Record<string, string> => emptyLimitNumbers(draft.limits);
 
 
 type Set = <K extends keyof AgentDraft>(k: K, v: AgentDraft[K]) => void;
@@ -516,7 +524,7 @@ function withTemperature(t: TemperatureLimit, key: 'min' | 'default' | 'max', ty
 /** Under an empty Default: what the agent answers with until a number is typed. */
 function defaultTemperatureHint(typed: number | undefined, own: unknown): string | undefined {
   if (typed !== undefined) return undefined;
-  return typeof own === 'number' ? `Empty keeps the agent’s ${own}.` : 'Empty starts at the lowest.';
+  return typeof own === 'number' ? `Empty keeps the agent’s ${own}.` : 'Empty uses Lowest.';
 }
 
 /**
@@ -531,6 +539,7 @@ export function LimitsSection({ draft, set, models, tools, toolIds, collections 
   const granted = tools.filter((t) => toolIds.includes(t.id));
   const t = l.temperature;
   const b = l.budget;
+  const empty = limitErrors(draft);
   return (
     <div data-testid="agent-limits">
     <SettingsSection title="Caller limits" description="What callers may change when they use this agent. Published with the version through its review; a request outside them is refused.">
@@ -555,7 +564,7 @@ export function LimitsSection({ draft, set, models, tools, toolIds, collections 
             {t && (
               <div className="grid grid-cols-3 gap-2">
                 {(['min', 'default', 'max'] as const).map((k) => (
-                  <FormField key={k} id={`lim-temp-${k}`} label={k === 'default' ? 'Default' : k === 'min' ? 'Lowest' : 'Highest'} hint={k === 'default' ? defaultTemperatureHint(t.default, draft.modelSettings.temperature) : undefined}>
+                  <FormField key={k} id={`lim-temp-${k}`} label={k === 'default' ? 'Default' : k === 'min' ? 'Lowest' : 'Highest'} hint={k === 'default' ? defaultTemperatureHint(t.default, draft.modelSettings.temperature) : undefined} error={empty[`lim-temp-${k}`]}>
                     <Input id={`lim-temp-${k}`} type="number" step="0.1" min={0} max={2} value={t[k] === undefined || Number.isNaN(t[k]) ? '' : t[k]} onChange={(e) => put({ temperature: withTemperature(t, k, e.target.value) })} className="bg-background" />
                   </FormField>
                 ))}
@@ -569,10 +578,10 @@ export function LimitsSection({ draft, set, models, tools, toolIds, collections 
             </label>
             {b && (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <FormField id="lim-budget-default" label="Default (USD)">
+                <FormField id="lim-budget-default" label="Default (USD)" error={empty['lim-budget-default']}>
                   <Input id="lim-budget-default" type="number" step="0.05" min={0} value={Number.isNaN(b.defaultUsd) ? '' : b.defaultUsd} onChange={(e) => put({ budget: { ...b, defaultUsd: num(e.target.value) } })} className="bg-background" />
                 </FormField>
-                <FormField id="lim-budget-ceiling" label="Ceiling (USD)" hint="Callers may only lower it.">
+                <FormField id="lim-budget-ceiling" label="Ceiling (USD)" hint="Callers may only lower it." error={empty['lim-budget-ceiling']}>
                   <Input id="lim-budget-ceiling" type="number" step="0.05" min={0} value={Number.isNaN(b.ceilingUsd) ? '' : b.ceilingUsd} onChange={(e) => put({ budget: { ...b, ceilingUsd: num(e.target.value) } })} className="bg-background" />
                 </FormField>
               </div>
