@@ -454,6 +454,119 @@ await withUiStack(
       page.off('response', note);
       check('21 after his own save elsewhere the change saves with no message', answers.join() === '409,200' && mine?.patterns?.thinking === 'high' && mine?.skillMenu === 'team' && (await page.getByTestId('agent-stale-base').count()) === 0, { answers, thinking: mine?.patterns?.thinking, skillMenu: mine?.skillMenu });
 
+      // 20, the limits. An agent on a model that takes a temperature, opened by James on a page of its own: two fields
+      // of his go in one save, and what Priya saves to one limit while he changes another is kept beside his.
+      const lim = await page.context().newPage();
+      try {
+        lim.setDefaultTimeout(30_000);
+        const alias = (await (await fetch(`${agents}/v1/model-aliases`, { headers: J })).json()).data[0].name;
+        const desk = await made('/v1/agents', { name: `Limits desk ${RUN}`, role: 'Answers within its limits', model: alias });
+        const P = as(await tokenFor(PRIYA));
+        const deskSave = (r) => r.request().method() === 'PUT' && r.url().endsWith(`/v1/agents/${desk.id}/spec`);
+        const deskSpec = async () => (await (await fetch(`${agents}/v1/agents/${desk.id}/spec`, { headers: J })).json()).data.spec;
+        const settled = () => lim.locator('[data-testid="save-state"][data-state="saved"]').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        const range = (spec) => JSON.stringify(spec.limits?.temperature ?? null);
+        let saves = 0;
+        lim.on('request', (r) => { if (r.method() === 'PUT' && r.url().endsWith(`/v1/agents/${desk.id}/spec`)) saves += 1; });
+        const open = async () => {
+          await lim.goto(`${consoleUrl}/build/agents/${desk.id}/settings`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await lim.locator('#lim-temp').waitFor({ timeout: 120_000 });
+        };
+        // One save of his own: armed first, then the edit, then the page reading Saved.
+        const saved = async (edit) => {
+          const done = lim.waitForResponse((r) => deskSave(r) && r.ok(), { timeout: 60_000 }).catch(() => undefined);
+          await edit();
+          await done;
+          return settled();
+        };
+        // The model's settings open from the Instructions tab; the draft is kept across tabs.
+        const modelTemperature = async (value) => {
+          await lim.getByTestId('agent-instructions-tab-trigger').click();
+          await lim.getByTestId('agent-model-button').click();
+          await lim.getByTestId('knob-temperature').fill(value);
+          await lim.getByTestId('agent-model-done').click();
+          await lim.getByTestId('agent-settings-tab-trigger').click();
+          await lim.locator('#lim-temp').waitFor({ timeout: 60_000 });
+        };
+        await open();
+        await saved(() => lim.locator('#lim-temp').click());
+        // While Highest is empty nothing saves; the Temperature set under Model meanwhile goes with the range.
+        let before = saves;
+        await lim.locator('#lim-temp-max').fill('');
+        await modelTemperature('0.5');
+        await lim.waitForTimeout(5_000);
+        const heldBack = saves === before && (await lim.locator('#lim-temp-max').inputValue()) === '';
+        let read = await saved(async () => {
+          await lim.locator('#lim-temp-max').fill('1');
+          await lim.locator('#lim-temp-max').blur();
+        });
+        let now = await deskSpec();
+        check('20 a Temperature set under Model while Highest was empty is stored with the range in one save', heldBack && saves === before + 1 && read && now.modelSettings?.temperature === 0.5 && now.limits?.temperature?.min === 0 && now.limits?.temperature?.max === 1, { heldBack, saves, before, read, modelSettings: now.modelSettings, limit: now.limits?.temperature });
+        before = saves;
+        await lim.locator('#lim-temp-max').fill('');
+        await modelTemperature('0.7');
+        await lim.waitForTimeout(5_000);
+        const heldAgain = saves === before;
+        read = await saved(() => lim.locator('#lim-temp').click());
+        now = await deskSpec();
+        check('20 a Temperature set under Model is stored by the save that switches the limit off', heldAgain && saves === before + 1 && read && now.modelSettings?.temperature === 0.7 && now.limits?.temperature === undefined, { heldAgain, saves, before, read, modelSettings: now.modelSettings, limit: now.limits?.temperature ?? null });
+
+        // Two people. She saves one limit through the API while he has the page open; his next change to another is
+        // refused, and after Reload one save holds both.
+        const round = async (hers, his) => {
+          const sent = await saveAgent(agents, P, desk.id, { limits: hers((await deskSpec()).limits ?? {}) });
+          const refused = lim.waitForResponse(deskSave, { timeout: 60_000 }).then((r) => r.status(), () => 0);
+          await his();
+          const status = await refused;
+          await lim.getByTestId('agent-instructions-tab-trigger').click();
+          const told = await lim.getByTestId('agent-stale-base').waitFor({ timeout: 30_000 }).then(() => true, () => false);
+          const resent = lim.waitForResponse((r) => deskSave(r) && r.ok(), { timeout: 60_000 }).then(() => true, () => false);
+          await lim.getByTestId('agent-stale-reload').click();
+          const landed = await resent;
+          const readSaved = await settled();
+          await lim.getByTestId('agent-settings-tab-trigger').click();
+          await lim.locator('#lim-temp').waitFor({ timeout: 60_000 });
+          return { hers: sent.status, status, told, landed, readSaved, spec: await deskSpec() };
+        };
+        const clash = (r) => r.hers === 200 && r.status === 409 && r.told && r.landed && r.readSaved;
+        const shown = (r) => ({ ...r, spec: undefined, limits: r.spec.limits, modelSettings: r.spec.modelSettings });
+        // The range is on again and the page opened again, so Default shows the agent's own 0.7.
+        await saved(() => lim.locator('#lim-temp').click());
+        await open();
+        const defaultShown = await lim.locator('#lim-temp-default').inputValue();
+        let r = await round(
+          (l) => ({ ...l, temperature: { ...l.temperature, max: 0.9 } }),
+          async () => {
+            await lim.locator('#lim-temp-min').fill('0.2');
+            await lim.locator('#lim-temp-min').blur();
+          },
+        );
+        check('20 she lowers Highest while he raises Lowest: one range holds both', clash(r) && r.spec.limits?.temperature?.min === 0.2 && r.spec.limits?.temperature?.max === 0.9 && r.spec.modelSettings?.temperature === 0.7, shown(r));
+        const instr = r.spec.limits?.callersMayAddInstructions === true;
+        r = await round(
+          (l) => ({ ...l, temperature: { ...l.temperature, max: 0.8 } }),
+          async () => {
+            await lim.locator('#lim-temp-default').fill('');
+            await lim.locator('#lim-instr').click();
+          },
+        );
+        check('20 he empties Default and changes another limit while she changes Highest: her Highest, his limit, and the agent keeps its 0.7', defaultShown === '0.7' && clash(r) && r.spec.limits?.temperature?.min === 0.2 && r.spec.limits?.temperature?.max === 0.8 && r.spec.limits?.callersMayAddInstructions === !instr && r.spec.modelSettings?.temperature === 0.7, { defaultShown, ...shown(r) });
+        r = await round(
+          (l) => ({ ...l, callersMayAddInstructions: instr }),
+          () => lim.locator('#lim-temp').click(),
+        );
+        check('20 he switches the temperature limit off while she changes another limit: the range stays off and her change is kept', clash(r) && r.spec.limits?.temperature === undefined && r.spec.limits?.callersMayAddInstructions === instr && r.spec.modelSettings?.temperature === 0.7, shown(r));
+        r = await round(
+          (l) => ({ ...l, callersMayAddInstructions: !instr }),
+          () => lim.locator('#lim-temp').click(),
+        );
+        check('20 he switches it on again while she changes another limit: the range is back and her change is kept', clash(r) && r.spec.limits?.temperature?.min === 0 && r.spec.limits?.temperature?.max === 1 && r.spec.limits?.callersMayAddInstructions === !instr && r.spec.modelSettings?.temperature === 0.7, shown(r));
+      } catch (e) {
+        check('20 the limits steps ran to their end', false, String(e).slice(0, 600));
+      } finally {
+        await lim.close();
+      }
+
       // 17. The test panel shows the step tracker after a reply.
       // A live agent of the demo: the agent written above is a draft, and only a test chat reaches a draft.
       const plain = await made('/chat/threads', { agentId: 'ag_advisor', kbIds: [] });
