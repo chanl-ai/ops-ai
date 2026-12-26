@@ -8,6 +8,8 @@ from typing import Any
 import httpx
 import pytest
 
+from ops_kb.service import Who
+
 from .test_bases_and_sources import data
 
 SECTIONS = ("retrieval", "answer", "sync", "access", "sourceDefaults")
@@ -90,3 +92,28 @@ async def test_a_base_lists_the_details_its_sources_map_sorted_and_once(client: 
     data(await client.post("/v1/sources", json={"type": "push", "name": "Notices feed", "kbIds": [plain["id"]]}), 201)
     assert data(await client.get(f"/v1/knowledge-bases/{mapped['id']}"))["metadataKeys"] == ["product_line", "region"]
     assert data(await client.get(f"/v1/knowledge-bases/{plain['id']}"))["metadataKeys"] == []
+
+
+async def test_a_source_names_the_base_whose_sync_rule_is_in_force(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bases that share a source share one rule per document, the strictest. The source names the bases that set each
+    rule in force, and says a base sets it, with no name, when that base is not one the caller may read."""
+    src = data(await client.post("/v1/sources", json={"type": "push", "name": "Fees"}), 201)["id"]
+    loose = await base(client, name="Branch help", sourceIds=[src])
+    strict = await base(client, name="Policies", sourceIds=[src])
+    rules = {"changes": "review", "removedAtSource": "keep", "staleAfterDays": 30}
+    data(await client.patch(f"/v1/knowledge-bases/{strict['id']}", json={"sync": rules}))
+    data(await client.patch(f"/v1/knowledge-bases/{loose['id']}", json={"sync": {"changes": "apply"}}))
+    got = data(await client.get(f"/v1/sources/{src}"))["syncRules"]
+    named = {"bases": [{"id": strict["id"], "name": "Policies"}], "setInAnotherBase": False}
+    assert {k: got[k] for k in rules} == {k: {"value": v, **named} for k, v in rules.items()}, got
+    assert [b["name"] for b in got["notifyOnFailure"]["bases"]] == ["Branch help", "Policies"], got
+
+    def reads_none(_: Who, team_id: str | None) -> bool:
+        return False
+
+    monkeypatch.setattr(Who, "reads", reads_none)
+    unseen = data(await client.get(f"/v1/sources/{src}"))["syncRules"]
+    assert unseen["changes"] == {"value": "review", "bases": [], "setInAnotherBase": True}, unseen
+    assert "Policies" not in str(unseen) and strict["id"] not in str(unseen), unseen
