@@ -3195,8 +3195,10 @@ class KnowledgeService:
                 late=late and waiting is not None,
             )  # fmt: skip
         except ItemSettled:
+            # Another worker settled it, or a version was approved since this read: that one stands, with its picture.
+            # A newer file is found again by the next sync.
             assert existing is not None
-            return settled_row(existing, {}, unchanged=True)
+            return replace(settled_row(existing, {}, unchanged=True), set_aside=True)
         if existing is not None and existing.answering_file_id not in (existing.file_id, file_id):
             # The version that answered while this one was read is replaced now.
             await self._let_go_unused(who, s, [existing.answering_file_id])
@@ -3364,12 +3366,15 @@ class KnowledgeService:
         if now is None or now.version != change.from_version:
             return False
         [s] = await self.store.sources(who.tenant_id, [change.source_id])
-        async with isolation.request_transaction():
-            # First: a second decision waits on this row and then finds it decided, before anything is indexed.
-            await self._decide(who, change.id, {**decided, "status": "approved"})
-            await self.store.index_version(
-                who.tenant_id, held["item"], held["version"], held["chunks"], new=False, change=None,
-            )  # fmt: skip
+        try:
+            async with isolation.request_transaction():
+                # First: a second decision waits on this row and then finds it decided, before anything is indexed.
+                await self._decide(who, change.id, {**decided, "status": "approved"})
+                await self.store.index_version(
+                    who.tenant_id, held["item"], held["version"], held["chunks"], new=False, change=None,
+                )  # fmt: skip
+        except ItemSettled:
+            return False
         try:
             await self._let_go_unused(who, s, [now.answering_file_id])
             await self._keep_rendition(who, s, now, now.id, await self._rendition_of(who, s, held["item"]["file_id"]))

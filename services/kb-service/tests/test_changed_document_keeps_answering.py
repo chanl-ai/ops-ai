@@ -1063,3 +1063,32 @@ async def test_a_file_indexed_as_an_earlier_change_is_approved_becomes_the_versi
         text = " ".join(c["text"] for c in data(await client.get(f"/v1/items/{item['id']}"))["detail"]["chunks"])
     seen = (decided, first, between, second, item["version"], "6.42" in text)
     assert seen == ([["approved"]], ("success", []), "v2", "success", "v3", True), seen
+
+
+async def test_an_approval_that_meets_a_version_written_since_it_looked_is_recorded_as_superseded(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The document takes its next version between an approval's look at it and the approval's write: the change is
+    recorded as superseded and the version written first stands."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    plain = KnowledgeStore.index_version
+
+    async def index_version(self: KnowledgeStore, tenant_id: str, item: Any, *a: Any, **k: Any) -> Any:
+        async def other() -> None:
+            with isolation.tenant_wide("test: another writer's version", tenant_id=tenant):
+                async with isolation.isolated_tx(engine) as c:
+                    mine = sa.update(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.id == item["id"])
+                    await c.execute(mine.values(version=2, title="Written first"))
+
+        await asyncio.create_task(other(), context=contextvars.Context())
+        return await plain(self, tenant_id, item, *a, **k)
+
+    async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
+        _, src, held, _ = await _held_rate_change(client, fake, files, tenant)
+        monkeypatch.setattr(KnowledgeStore, "index_version", index_version)
+        asked = await _approve(client, held["id"])
+        monkeypatch.undo()
+        item = await only_item(client, src["id"])
+    assert (asked, item["version"], item["title"]) == (["superseded"], "v2", "Written first"), (asked, item)

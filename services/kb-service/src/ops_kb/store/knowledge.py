@@ -2081,10 +2081,11 @@ class KnowledgeStore(Store):
     ) -> int | None:
         """Writes one version of an item with its chunks, and withdraws the previous version's chunks, in one
         transaction: a reader sees the old version or the new one, never both, and the change row lands with the
-        version it records. Returns the version it replaced. With `only_if`, an existing item is written only while it
-        still has that status; otherwise ItemSettled is raised and nothing is written. `late` moves the counts of the
-        run that left it reading, as `update_item` does. What the passages take from their source is read here, not
-        taken from `chunks`: the source may have been saved since the caller read it."""
+        version it records. Returns the version it replaced. An existing item is written only while it is at the
+        version this one follows, and with `only_if` while it still has that status; otherwise ItemSettled is raised
+        and nothing is written, so of two writers that read one version the second learns it. `late` moves the counts
+        of the run that left it reading, as `update_item` does. What the passages take from their source is read here,
+        not taken from `chunks`: the source may have been saved since the caller read it."""
         async with self.tx() as c:
             # The document, its version, chunks and change take its source's team.
             team = await self._team_of(c, kb_sources, tenant, str(item["source_id"]))
@@ -2098,7 +2099,9 @@ class KnowledgeStore(Store):
                 replaced = (
                     await c.execute(sa.select(kb_items.c.version).where(*key, team_visible(kb_items)))
                 ).scalar_one()
-                guard = () if only_if is None else (kb_items.c.status == only_if,)
+                guard = [kb_items.c.version == version["version"] - 1]
+                if only_if is not None:
+                    guard.append(kb_items.c.status == only_if)
                 # Its key columns never change. Named even so, `source_id` makes SQL Server read the source's row to
                 # check the foreign key after the document's row is taken.
                 kept = {k: v for k, v in item.items() if k not in ("tenant_id", "id", "source_id")}
