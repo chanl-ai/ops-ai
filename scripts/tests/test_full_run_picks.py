@@ -70,7 +70,7 @@ def test_a_full_run_picks_what_every_merge_since_the_last_green_one_touched(tmp_
         "FULL_RUN": "true",
         "GITHUB_OUTPUT": str(out),
     }
-    script = step["run"].replace("${{ matrix.shard }}/${OF:-4}", "1/1")
+    script = step["run"].replace("${{ matrix.shard }}/$OF", "1/1")
     subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, env=env, check=True, capture_output=True)
     assert out.read_text().strip() == "ids=uc-001 uc-002 uc-003"
     # A case red on a full run since the base runs though nothing after that base touched it.
@@ -178,3 +178,14 @@ def test_the_plan_asks_once_and_only_on_a_full_run_of_develop() -> None:
     assert 'if [ "$clock" = true ]; then python3 scripts/ci_clock.py since >> "$GITHUB_OUTPUT"; fi' in run
     for name in ("usecase_base", "usecase_owed"):
         assert plan["outputs"][name] == f"${{{{ steps.plan.outputs.{name} }}}}"
+
+
+def test_a_case_cut_off_between_two_of_its_layers_is_still_owed(monkeypatch, capsys, tmp_path: Path) -> None:
+    monkeypatch.setattr(ci_usecases.usecase_batch, "run", lambda item, timeout: (item, 0, 0.0, 1.0, tmp_path / "x"))
+    monkeypatch.setattr(ci_usecases.usecase_batch, "LOGS", tmp_path / "batch")
+    ci_usecases.run_ids(["uc-005:api", "uc-005:ui"], 1, 1, held=set())
+    # The log of a runner stopped after the first layer: everything printed but the second layer's result.
+    said = "".join(x for x in capsys.readouterr().out.splitlines(True) if not x.startswith("PASSED        uc-005:ui"))
+    log = "Z use cases: uc-005\n" + said
+    read = history((9, {"full-run": ""}), (8, red("cancelled")), (5, GREEN))
+    assert ci_clock.since(read, lambda job: log, current=9)[:2] == ("sha5", ["uc-005"])

@@ -15,7 +15,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import ci_usecases  # pyright: ignore[reportMissingImports]
-from test_ci_plan import _runs, plan  # pyright: ignore[reportMissingImports]
+from test_ci_plan import _plan_step, _pull_request_test_merge, _runs, plan  # pyright: ignore[reportMissingImports]
 from test_full_run_picks import CI, develop  # pyright: ignore[reportMissingImports]
 
 # The files of the two pull requests that showed the gap.
@@ -87,10 +87,10 @@ def test_a_script_edit_that_lifts_a_skip_plans_the_use_case_job_and_a_change_to_
     neither = plan(tmp_path, "services/kb-service/src/ops_kb/app.py", "docs/guide/plugins.md", event=event)
     assert (_runs("usecases", neither), neither.get("usecases_own")) == (False, "false"), neither
     # A few cases take one runner, so a pull request holds few of the jobs the queue is waiting for.
-    assert edited.get("usecase_shards") == "[1]", edited
+    assert (edited.get("usecase_shards"), edited.get("usecase_of")) == ("[1]", "1"), edited
     many = sorted(Path(ci_usecases.ROOT).glob("docs/usecases/*/scripts/test-uc-*-api.py"))[:80]
     wide = plan(tmp_path, *(p.relative_to(ci_usecases.ROOT).as_posix() for p in many), event=event)
-    assert wide.get("usecase_shards") == "[1,2,3,4]", wide
+    assert (wide.get("usecase_shards"), wide.get("usecase_of")) == ("[1,2,3,4]", "4"), wide
 
 
 def test_a_page_edit_picks_the_layers_the_page_runs(monkeypatch, tmp_path: Path, capsys) -> None:
@@ -121,6 +121,10 @@ def test_the_job_is_told_to_pick_only_the_changes_own_cases(tmp_path: Path) -> N
     step = next(s for s in job["steps"] if s.get("id") == "pick")
     assert step["env"].get("OWN") == "${{ needs.plan.outputs.usecases_own }}", step["env"]
     assert CI["jobs"]["plan"]["outputs"].get("usecases_own") == "${{ steps.plan.outputs.usecases_own }}"
+    # With no count the step must fail, not run the first quarter and pass.
+    assert step["env"].get("OF") == "${{ needs.plan.outputs.usecase_of }}", step["env"]
+    assert CI["jobs"]["plan"]["outputs"].get("usecase_of") == "${{ steps.plan.outputs.usecase_of }}"
+    assert '--shard "${{ matrix.shard }}/$OF"' in step["run"], step["run"]
     # The step on three merges, the last script alone edited since: the map's cases for the others are not picked.
     _, _, _, third = develop(tmp_path)
     (tmp_path / "docs/usecases/svc/scripts/test-uc-002-api.py").write_text("x = 1\n")
@@ -131,6 +135,28 @@ def test_the_job_is_told_to_pick_only_the_changes_own_cases(tmp_path: Path) -> N
         subprocess.run([*git, *args], env=clean, check=True, capture_output=True)
     out = tmp_path / "out"
     env = clean | {"BASE_SHA": third, "USECASE_BASE": "", "USECASE_OWED": "", "FULL_RUN": "", "OWN": "true"}
-    script = step["run"].replace("${{ matrix.shard }}/${OF:-4}", "1/1")
+    script = step["run"].replace("${{ matrix.shard }}/$OF", "1/1")
     subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, env=env | {"GITHUB_OUTPUT": str(out)}, check=True)
     assert out.read_text().strip() == "ids=uc-002"
+
+
+def test_a_plan_whose_pick_fails_ends_the_plan_step_red(tmp_path: Path) -> None:
+    """A step that ends green with no `usecases` line skips the job, so the change merges unrun."""
+    repo, base = _pull_request_test_merge(tmp_path, "docs/usecases/a/scripts/test-uc-1-api.py")
+    stubs = {"ci_trivial.py": "print('false')\n", "ci-own-base.sh": '#!/bin/sh\necho "$1"\n'}
+    for name, body in stubs.items():
+        (repo / "scripts" / name).write_text(body)
+    for script in (repo / "scripts").iterdir():
+        script.chmod(0o755)
+    step = _plan_step()
+    # The shells GitHub starts: with `shell: bash` a pipe fails on any command in it, without only on the last.
+    shell = ["bash", "--noprofile", "--norc", "-eo", "pipefail"] if step.get("shell") == "bash" else ["bash", "-e"]
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GITHUB_", "CI_"))}
+    env |= {"GITHUB_EVENT_NAME": "pull_request", "BASE_SHA": base, "GITHUB_OUTPUT": str(tmp_path / "out")}
+    ends = {}
+    for pick in ("print('uc-1')\n", "raise SystemExit(3)\n"):
+        (repo / "scripts" / "ci_usecases.py").write_text(pick)
+        done = subprocess.run([*shell, "-c", step["run"]], cwd=repo, env=env, capture_output=True, check=False)
+        ends[pick] = done.returncode
+    worked, failed = ends.values()
+    assert worked == 0 and failed != 0, ends
