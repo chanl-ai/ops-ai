@@ -24,7 +24,10 @@ export function pgUrl(db: string, driver = 'postgresql+asyncpg', env: NodeJS.Pro
   // The side container's address is whatever OPS_DATABASE_URL names: `postgres:5432` in the devcontainer, `localhost:5477`
   // on a hosted runner, where no `postgres` name resolves.
   if (env.OPS_INFRA === 'external') return `${driver}://ops:ops@${externalHostPort(env)}/${db}`;
-  return `${driver}://ops:ops@localhost:${env.OPS_PG_PORT ?? 5477}/${db}`;
+  // `infra_port`: 5477 plus OPS_PORT_OFFSET, and the base on OPS_INFRA=shared, where an offset stack reuses the default
+  // stack's PostgreSQL.
+  const port = env.OPS_PG_PORT || 5477 + (env.OPS_INFRA === 'shared' ? 0 : Number(env.OPS_PORT_OFFSET || 0));
+  return `${driver}://ops:ops@localhost:${port}/${db}`;
 }
 // The local stack's default ports (make/env.mk). A run never takes one, even when the OS offers it.
 const STACK_VARS = ['OPS_CONSOLE_PORT', 'OPS_CONSOLE_RUNTIME_PORT', 'OPS_AGENTS_PORT', 'OPS_TOOLS_PORT', 'OPS_KB_PORT', 'OPS_OPA_PORT', 'OPS_PG_PORT', 'OPS_PLATFORM_PORT', 'OPS_PLATFORM_INTERNAL_PORT', 'OPS_FILES_PORT', 'OPS_DOCUMENTS_PORT'];

@@ -6,12 +6,13 @@ from __future__ import annotations
 
 import argparse
 import sys
+from typing import Any
 
 from ops_ai import OpsAI
 from ops_ai._transport import every_page
 
 from .chat import start_thread, turn
-from .common import client, emit, parser, refuse, table, verb_options
+from .common import client, emit, parser, refuse, short, table, verb_options
 
 
 def people_main(argv: list[str]) -> int:
@@ -49,7 +50,15 @@ def _people(ns: argparse.Namespace, ops: OpsAI) -> int:
         return table(ns, every_page(platform.roles_list), "id", "name", "assignmentCount", "permissionCount")
     if ns.verb == "role":
         return emit(ns, platform.roles_read(ns.role))
-    return emit(ns, platform.me_get())
+    me = platform.me_get()
+    return emit(ns, me, text=me_text(me))
+
+
+def me_text(me: dict[str, Any]) -> str:
+    """Who is signed in and their teams, one line each; the permissions, policies and flags are in `--json`."""
+    user = me.get("user") or {}
+    teams = [f"  {short(t.get('id'))}  {short(t.get('name'))}  {short(t.get('role'))}" for t in me.get("teams") or []]
+    return "\n".join([f"{short(user.get('name'))}  {short(user.get('email'))}", *teams])
 
 
 def invite_body(emails: list[str], role: str) -> dict[str, object]:

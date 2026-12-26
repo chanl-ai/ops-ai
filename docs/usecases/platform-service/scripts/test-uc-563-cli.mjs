@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   AGENTS_PORT, DOCUMENTS_PORT, FILES_PORT, KB_PORT, MODELS_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, evidenceDir, finish, withUiStack,
+  FAKE_OPENAI_PORT,
 } from '@ops-ai/usecase-runner/harness';
 
 const TAG = Math.random().toString(36).slice(2, 6);
@@ -28,7 +29,7 @@ function install(adminEnv, consoleUrl, extra = []) {
     ...process.env,
     OPS_PLATFORM_PORT: String(PLATFORM_PORT), OPS_AGENTS_PORT: String(AGENTS_PORT), OPS_TOOLS_PORT: String(TOOLS_PORT),
     OPS_KB_PORT: String(KB_PORT), OPS_FILES_PORT: String(FILES_PORT), OPS_DOCUMENTS_PORT: String(DOCUMENTS_PORT),
-    OPS_MODELS_PORT: String(MODELS_PORT), OPS_FAKE_OPENAI_PORT: process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? '8795',
+    OPS_MODELS_PORT: String(MODELS_PORT), OPS_FAKE_OPENAI_PORT: String(FAKE_OPENAI_PORT),
   };
   const argv = ['run', '--quiet', 'python', 'scripts/sample_team.py', 'install', '--origin', consoleUrl, '--admin-env', adminEnv, '--name', TEAM, '--no-levy', ...extra];
   return new Promise((done) => {

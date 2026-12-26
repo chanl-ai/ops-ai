@@ -5,9 +5,9 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { KB_PORT, MODELS_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { FAKE_OPENAI_PORT, KB_PORT, MODELS_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, shootBothWidths, withUiStack, stackUrl } from '@ops-ai/usecase-runner/harness';
 
-process.env.OPS_DOCUMENTS_CONVERTER_URL ??= `http://127.0.0.1:${8780 + Number(process.env.OPS_PORT_OFFSET || 0)}`;
+process.env.OPS_DOCUMENTS_CONVERTER_URL ??= stackUrl('converter');
 const worker = process.env.OPS_DOCUMENTS_CONVERTER_URL;
 const up = await fetch(`${worker}/health`).then((r) => r.ok, () => false);
 if (!up) {
@@ -65,7 +65,7 @@ await withUiStack(
       const platformAdmin = await signedIn('w.kamau@harborpine.example');
       // An alias names the account's own connection (never the install's shared one); both are an account admin's.
       const A = { Authorization: `Bearer ${platformAdmin.token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' };
-      const fake = `http://127.0.0.1:${process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795}/v1`;
+      const fake = `http://127.0.0.1:${FAKE_OPENAI_PORT}/v1`;
       const connection = await fetch(`http://127.0.0.1:${MODELS_PORT}/v1/models/providers`, { method: 'POST', headers: A, body: JSON.stringify({ name: 'uc957-fake', type: 'openai-compatible', baseUrl: fake }) });
       const connectionId = (await connection.json()).data?.id;
       const alias = await fetch(`http://127.0.0.1:${MODELS_PORT}/v1/models/aliases`, { method: 'POST', headers: A, body: JSON.stringify({ name: 'extract', providerId: connectionId, modelId: 'default', images: true, clearedSensitivity: 'confidential', inputPerMillion: '1.25', outputPerMillion: '10' }) });

@@ -8,7 +8,6 @@ the run needs the converter worker (CONVERTER=1 on the box, or make converter-up
 
 from __future__ import annotations
 
-import os
 import sys
 import tempfile
 import time
@@ -16,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from usecase_harness import ROOT, check, finish, in_team, kb, put_in_files
+from usecase_harness import ROOT, check, converter_url, finish, in_team, kb, put_in_files
 
 sys.path.insert(0, str(ROOT / "sdk" / "python" / "src"))
 from ops_ai import OpsAI
@@ -32,11 +31,6 @@ SAMPLES = [
     ("pilot_deck.pptm", "application/vnd.ms-powerpoint.presentation.macroenabled.12", ["Branch pilot"]),
     ("risk_form_legacy.doc", "application/msword", ["Risk owner: Treasury operations"]),
 ]  # fmt: skip
-
-
-def converter_url() -> str:
-    given = os.environ.get("OPS_DOCUMENTS_CONVERTER_URL")
-    return given or f"http://127.0.0.1:{8780 + int(os.environ.get('OPS_PORT_OFFSET') or 0)}"
 
 
 def text(kb_api: Any, item_id: str) -> str:

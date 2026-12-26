@@ -201,6 +201,8 @@ class WorkflowTools:
 MEMORY_TOOL = "search_memory"
 # The Ops tools: the team default agent's reads of the person's cases, Human Tasks, runs and workflows.
 OPS_SERVER = "ops"
+# The built-in tools that find one of the team's files by name (tools-service file_tools).
+FILE_TOOLS = ("read_file", "read_document")
 
 
 class OpsRunner(Protocol):
