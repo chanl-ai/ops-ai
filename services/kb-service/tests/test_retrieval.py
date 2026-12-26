@@ -250,8 +250,9 @@ async def test_a_search_nothing_answers_says_so_and_still_returns_what_it_found(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
     """The base admits every passage, so a question on another subject still returns some. `noAnswer` is asked of one
-    base with both outcomes, in each lane, with the base's two answer thresholds moved, and after a rerank, whose
-    score decides in place of the lanes: a long passage the reranker saw only the start of is returned, scored 0."""
+    base with both outcomes, in each lane, with the base's two answer thresholds moved, and after a rerank. The rerank
+    score decides in place of the lanes for a passage the reranker read whole; for one longer than it is shown, whose
+    start it scored 0, the lane scores decide."""
     with isolation.tenant_wide("test: whether the database has pgvector", tenant_id=tenant):
         has_vectors = await PgVectorStore(engine).ready()
     if not has_vectors:
@@ -296,8 +297,15 @@ async def test_a_search_nothing_answers_says_so_and_still_returns_what_it_found(
 
         steps = " ".join(f"Step {n} of a returned payment is logged by the desk before the next." for n in range(1, 30))
         await pushed(http, [kb], "Returned payments", steps, ingest={"size": 800})
-        await save(rerank=True)
-        answered, other = await search(asked), await search("returned payment")
+        await save(rerank=True, answerThreshold=0.65)
+        answered = await search(asked)
         assert answered["rerank"]["ran"] and answered["passages"] and answered["noAnswer"] is False, answered
-        assert [(p["title"], p["reranked"]) for p in other["passages"]] == [("Returned payments", 0)], other
-        assert other["passages"][0]["lanes"] == {"keyword": 1.0} and other["noAnswer"] is True, other
+        for question, lane_score, no_answer in (
+            ("returned payment", 1.0, False),
+            ("returned payment forecast Lisbon", 0.5, True),
+        ):
+            cut = await search(question)
+            assert [(p["title"], p["reranked"]) for p in cut["passages"]] == [("Returned payments", 0)], cut
+            assert len(cut["passages"][0]["text"]) > 1200, "the reranker is shown only the start of the passage"
+            assert cut["passages"][0]["lanes"] == {"keyword": lane_score}, cut
+            assert cut["noAnswer"] is no_answer, f"keyword {lane_score} on a passage cut for the reranker: {cut}"
