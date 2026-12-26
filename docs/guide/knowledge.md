@@ -471,13 +471,18 @@ opsai kb set <kb-id> --rewrite rewrite --rewrite-instructions "Use the terms of 
 | `--keyword-floor` | **Keyword floor** | 0 to 1 |
 | `--meaning-floor` | **Meaning floor** | 0 to 1 |
 | `--passages` | How many chunks come back | 1 to 50 |
+| `--chunks-per-document` | The most chunks of one document that come back (3 unless set) | 1 to 5 |
+| `--answer-keyword-floor` | The keyword score at which a chunk answers the question (0.65 unless set) | 0 to 1 |
+| `--answer-meaning-floor` | The meaning score at which a chunk answers the question (0.45 unless set) | 0 to 1 |
 | `--rerank` | **Rerank** | `on` or `off` |
+| `--rank-floor` | The lowest rerank score a chunk comes back with (1 unless set) | 0 to 10 |
 | `--query-model` | The model alias rerank and rewrite call | An alias name |
 | `--rewrite` | Rewriting the question before it is searched | `rewrite` or `off` |
 | `--rewrite-instructions` | What the rewrite is told | Up to 1,000 characters |
 
 The command with no option is refused, because it would save nothing. A value out of range is refused by the service,
-and the command prints its reason. Filters, and the **Answer**, **Sync** and **Access** sections, are set in the console.
+and the command prints its reason. When no chunk that comes back reaches an answer floor, or the lowest rerank score
+after a rerank, a search says that nothing answers the question and returns the chunks as weak matches. Filters, and the **Answer**, **Sync** and **Access** sections, are set in the console.
 
 The **Answer** section holds four settings:
 
