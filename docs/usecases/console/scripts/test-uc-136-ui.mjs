@@ -67,6 +67,8 @@ await withUiStack(
         one,
       );
       await james.keyboard.press('Escape');
+      // The dialog stays on screen while it closes, and a click then reopens it only for it to close again.
+      await james.getByRole('dialog').waitFor({ state: 'hidden' });
 
       // The origin is the page's as the browser sends it; a bare host is refused in the dialog and nothing is sent.
       await james.getByTestId('widget-embed-open').click({ timeout: 60_000 });
