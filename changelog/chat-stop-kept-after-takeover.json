@@ -1,0 +1,1 @@
+{"date": "2026-12-26", "title": "Stop holds when a reply moves on", "description": "Stop on a reply joined after a reload now holds when the reply moves to another run. A joined reply reads Still working.", "tag": "fix"}

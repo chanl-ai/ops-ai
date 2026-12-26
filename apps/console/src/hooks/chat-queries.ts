@@ -103,6 +103,8 @@ export interface LiveTurn {
   runId?: string;
   /** Stop was pressed and the cancel sent; the stream ends on its own with the reply marked stopped. */
   stopping?: boolean;
+  /** The page joined this reply while it ran (opened or reloaded mid-reply) instead of sending its message. */
+  rejoined?: boolean;
 }
 
 let turns: Record<string, LiveTurn> = {};
@@ -243,6 +245,8 @@ export function useLiveTurn(threadId: string | undefined) {
 const REJOIN_TRIES = 3;
 const DROPPED = 'The connection dropped before the reply finished. Reload the page to see how it ended.';
 const runningReply = (thread: ChatThread | undefined) => thread?.messages?.findLast((m) => m.role === 'assistant' && !!m.running && !!m.runId);
+/** Per followed reply: closes its connection and has the thread read again, keeping the turn as it is. */
+const rereads = new WeakMap<AbortController, () => void>();
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
     const timer = setTimeout(resolve, ms);
@@ -256,7 +260,7 @@ async function rejoin(qc: QueryClient, threadId: string, running: ChatMessage) {
   controllers[threadId] = ctrl;
   let stored = running;
   let from = { after: 0 };
-  const joined = (m: ChatMessage): LiveTurn => ({ threadId, assistant: { id: m.id, role: 'assistant', content: '', at: m.at }, phase: 'thinking', streaming: true, runId: m.runId, stopping: m.stopping || undefined });
+  const joined = (m: ChatMessage): LiveTurn => ({ threadId, assistant: { id: m.id, role: 'assistant', content: '', at: m.at }, phase: 'thinking', streaming: true, rejoined: true, runId: m.runId, stopping: m.stopping || undefined });
   let draft = joined(stored);
   // The replay starts empty: the stored text stays until the replayed text is as long, so nothing shrinks or doubles.
   const shown = () => (draft.assistant.content.length >= stored.content.length ? draft.assistant : stored);
@@ -270,26 +274,30 @@ async function rejoin(qc: QueryClient, threadId: string, running: ChatMessage) {
   const mine = () => controllers[threadId] === ctrl;
   let ended = false;
   let tries = 0;
+  // A stop the run refused as ended (another run may have taken the reply over): the thread says which run to stop.
+  let refused = false;
   try {
     while (!ended) {
       // One connection: closed by itself when it goes quiet, and with the reply when the person leaves chat.
       const conn = new AbortController();
       const leave = () => conn.abort();
       ctrl.signal.addEventListener('abort', leave, { once: true });
+      rereads.set(ctrl, () => ((refused = true), conn.abort()));
       let read = false;
       let dropped = false;
       try {
-        for await (const ev of withIdleTimeout(follow(threadId, draft.runId!, from, conn.signal), REPLY_IDLE_MS)) {
-          read = true;
-          tries = 0;
-          // The question is in the thread already; only the reply is live.
-          draft = { ...applyFrame(draft, ev), userMessage: undefined };
-          show();
-          if (ev.type === 'done' || ev.type === 'error') ended = true;
-        }
+        if (!refused)
+          for await (const ev of withIdleTimeout(follow(threadId, draft.runId!, from, conn.signal), REPLY_IDLE_MS)) {
+            read = true;
+            tries = 0;
+            // The question is in the thread already; only the reply is live.
+            draft = { ...applyFrame(draft, ev), userMessage: undefined };
+            show();
+            if (ev.type === 'done' || ev.type === 'error') ended = true;
+          }
       } catch (e) {
         if (e instanceof IdleTimeout) conn.abort();
-        else dropped = true;
+        else if (!refused) dropped = true;
       } finally {
         ctrl.signal.removeEventListener('abort', leave);
       }
@@ -308,19 +316,27 @@ async function rejoin(qc: QueryClient, threadId: string, running: ChatMessage) {
         continue;
       }
       // Closed with no last frame, or quiet: that says nothing about the reply, so the thread is read again.
+      const again = refused;
+      refused = false;
       await qc.invalidateQueries({ queryKey: ['chat'] });
+      // The person left during the read: no further connection opens for them.
+      if (ctrl.signal.aborted) return mine() ? clear(threadId) : undefined;
       const now = runningReply(qc.getQueryData<ChatThread>(teamKey(ck.thread(threadId))));
       if (!now) return mine() ? clear(threadId) : undefined;
-      if (now.runId !== draft.runId) {
+      const stopping = turns[threadId]?.stopping;
+      const moved = now.runId !== draft.runId;
+      if (moved) {
         // Another run took the reply over: it is followed from its own first frame.
-        const stopping = turns[threadId]?.stopping;
         stored = now;
         from = { after: 0 };
         draft = { ...joined(now), stopping: stopping || now.stopping || undefined };
         show();
-        // Stop was pressed on the run that died: the run that took the reply over is stopped too, unless it already is.
-        if (stopping && !now.stopping && now.runId) cancelRun(threadId, now.runId);
-      } else if (!read) await pause(1_000, ctrl.signal);
+      } else if (!read || again) {
+        await pause(1_000, ctrl.signal);
+        if (ctrl.signal.aborted) return mine() ? clear(threadId) : undefined;
+      }
+      // Stop was pressed on a run that died or refused it: the run the thread names is stopped, unless it already is.
+      if (stopping && !now.stopping && now.runId && (moved || again)) cancelRun(threadId, now.runId);
     }
   } finally {
     if (controllers[threadId] === ctrl) delete controllers[threadId];
@@ -348,11 +364,19 @@ export function useStreamingThreadIds() {
   return React.useMemo(() => new Set(ids ? ids.split(',') : []), [ids]);
 }
 
-/** Asks the server to cancel the reply's run. When the run already ended (409) the stream is closed; any other failure is told to the person. */
+/**
+ * Asks the server to cancel the reply's run. When the run already ended (409) the stream is closed; a reply this page
+ * joined keeps its stop and reads the thread again, since another run may have taken it over. Any other failure is told
+ * to the person.
+ */
 function cancelRun(threadId: string, runId: string) {
   api.chat.stop(threadId, runId).catch((e: unknown) => {
-    // The run already ended (409): the stream closes by itself, or is closed here.
-    if (e instanceof ApiError && e.status === 409) return controllers[threadId]?.abort();
+    if (e instanceof ApiError && e.status === 409) {
+      const ctrl = controllers[threadId];
+      const reread = ctrl && rereads.get(ctrl);
+      // The run already ended: the stream closes by itself, or is closed here.
+      return reread ? reread() : ctrl?.abort();
+    }
     // The stop did not reach the run, which goes on: say so and let the person press Stop again.
     toast.error('The reply could not be stopped. Try again.');
     patch(threadId, (t) => ({ ...t, stopping: false }));
