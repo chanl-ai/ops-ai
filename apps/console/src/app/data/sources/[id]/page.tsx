@@ -41,6 +41,8 @@ import { appPageHref } from '@/lib/app-links';
 
 /** Lower-cases a label for use inside a sentence, leaving acronyms such as FAQ alone. */
 const midSentence = (l: string) => (/^[A-Z]{2}/.test(l) ? l : l.charAt(0).toLowerCase() + l.slice(1));
+/** Where a source belongs: the Sources tab of the one knowledge base that reads it, else the list of knowledge bases. */
+const sourceHome = (s?: { readers: { id: string }[] }) => (s?.readers.length === 1 ? `/data/knowledge/${s.readers[0]!.id}?tab=sources` : '/data/knowledge');
 
 const TABS = ['overview', 'items', 'history', 'settings'] as const;
 type Tab = (typeof TABS)[number];
@@ -66,13 +68,13 @@ export default function SourcePage() {
 
   if (query.isPending)
     return (
-      <PageLayout title="Source" backHref="/data/connectors">
+      <PageLayout title="Source" backHref={sourceHome()}>
         <PageSkeleton statCards={5} tableRows={5} showToolbar={false} />
       </PageLayout>
     );
   if (query.isError)
     return (
-      <PageLayout title="Source" backHref="/data/connectors">
+      <PageLayout title="Source" backHref={sourceHome()}>
         <QueryError what="this source" onRetry={() => query.refetch()} retrying={query.isFetching} error={query.error} back={{ label: 'Back to sources', href: '/sources' }} />
       </PageLayout>
     );
@@ -105,7 +107,7 @@ export default function SourcePage() {
             {s.reindexNeeded && <span className="text-warning-text">Re-index needed</span>}
           </span>
         }
-        backHref="/data/connectors"
+        backHref={sourceHome(s)}
         actions={
           s.canEdit === false ? undefined : (
           <div className="flex items-center gap-2">
@@ -329,7 +331,7 @@ export default function SourcePage() {
               try {
                 await remove.mutateAsync(s.id);
                 toast.success(`Deleted ${s.name}`);
-                router.push('/data/connectors');
+                router.push(sourceHome(s));
               } catch (e) {
                 toast.error(`Couldn’t delete ${s.name}`, { description: (e as Error).message });
               }
