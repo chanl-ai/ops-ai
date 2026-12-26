@@ -15,7 +15,7 @@ import type { operations as DocumentsOps } from './generated/documents.js';
 import { documentsOperations } from './generated/documents-operations.js';
 import type { operations as FilesOps } from './generated/files.js';
 import { filesOperations } from './generated/files-operations.js';
-import type { operations as KbOps } from './generated/kb.js';
+import type { components as KbTypes, operations as KbOps } from './generated/kb.js';
 import { kbOperations } from './generated/kb-operations.js';
 import type { operations as PlatformOps } from './generated/platform.js';
 import { platformOperations } from './generated/platform-operations.js';
@@ -365,6 +365,9 @@ async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   return Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+type SyncRun = KbTypes['schemas']['SyncRun'];
+type SkippedSource = KbTypes['schemas']['SkippedSource'];
+
 export class Knowledge extends Resource {
   constructor(t: Transport, private readonly raw: Raw) {
     super(t, NOUNS.knowledge);
@@ -392,6 +395,16 @@ export class Knowledge extends Resource {
   /** Puts one item into a push source. The same name and text again answers `unchanged`. */
   push(sourceId: string, name: string, item: { title: string; text: string } & Record<string, unknown>) {
     return this.raw.kb.sources_put_item({ path: { source_id: sourceId }, body: { ...item, name } as never });
+  }
+
+  /**
+   * Syncs every source of the base (`failedOnly`: reads only its failed documents again). `runs` holds the run of each
+   * source it synced; `skipped`, each it could not sync now, with the `reason`.
+   */
+  async refresh(kbId: string, { failedOnly = false }: { failedOnly?: boolean } = {}): Promise<{ runs: SyncRun[]; skipped: SkippedSource[] }> {
+    const op = kbOperations[failedOnly ? 'knowledge_bases_retry_failed' : 'knowledge_bases_refresh'];
+    const answer = (await this.t.call('kb', op as Operation, { path: { kb_id: kbId }, whole: true })) as { data: SyncRun[]; skipped?: SkippedSource[] };
+    return { runs: answer.data, skipped: answer.skipped ?? [] };
   }
 
   /** A document's card: type, author, date, a summary and the claims it makes, each with the page that states it. `status` is `none` with a `reason` when no card was written for the current version. */

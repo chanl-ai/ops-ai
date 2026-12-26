@@ -356,6 +356,52 @@ opsai kb search "$CLAIMS" "phone the claims desk" --json \
 
 Expected: the first passage is Claims contact and its `url` is the address the push gave.
 
+### 10. A refresh says which sources it skipped
+
+The owner pauses last year's product sheets, then refreshes the handbook. The sources that can sync do, and the paused
+one is named with the reason, so nobody takes it for up to date.
+
+```python tab="Python" tab-group="language"
+old = ops.knowledge.add_source("Last year's sheets", [handbook["id"]])
+ops.raw.kb.sources_pause(old["id"])
+
+# The paused source stands beside the runs, never among them.
+refreshed = ops.knowledge.refresh(handbook["id"])
+assert feed["id"] in [run["sourceId"] for run in refreshed["runs"]]
+reason = "Last year's sheets is paused; resume it to sync."
+assert refreshed["skipped"] == [{"sourceId": old["id"], "name": "Last year's sheets", "reason": reason}]
+
+# Reading only the failed documents again skips it too.
+assert ops.knowledge.refresh(handbook["id"], failed_only=True)["skipped"] == refreshed["skipped"]
+```
+
+```ts tab="TypeScript"
+const old = await ops.knowledge.addSource("Last year's sheets", [handbook.id]);
+await ops.raw.kb.sources_pause({ path: { source_id: old.id } });
+
+// The paused source stands beside the runs, never among them.
+const refreshed = await ops.knowledge.refresh(handbook.id);
+assert.ok(refreshed.runs.some((run) => run.sourceId === feed.id));
+const reason = "Last year's sheets is paused; resume it to sync.";
+assert.deepEqual(refreshed.skipped, [{ sourceId: old.id, name: "Last year's sheets", reason }]);
+
+// Reading only the failed documents again skips it too.
+assert.deepEqual((await ops.knowledge.refresh(handbook.id, { failedOnly: true })).skipped, refreshed.skipped);
+```
+
+```bash tab="CLI"
+OLD=$(opsai kb add-source "Last year's sheets" --kb "$HANDBOOK" --json | jq -r .id)
+# The command line has no verb to pause a source, so the SDK does it.
+python3 -c "from ops_ai import OpsAI; OpsAI.from_login('builder').raw.kb.sources_pause('$OLD')"
+
+# The runs are printed as before; each skipped source is one line on stderr.
+opsai kb sync "$HANDBOOK" --json 2> skipped.txt \
+  | jq -e --arg feed "$FEED" --arg old "$OLD" '[.[].sourceId] | (index($feed) != null) and (index($old) == null)'
+grep -qx "skipped Last year's sheets: Last year's sheets is paused; resume it to sync." skipped.txt
+```
+
+Expected: a run for each source that can sync; the paused source is skipped, with its name and the reason.
+
 ## Gaps
 
 No product gap is open for this page's steps: the named knowledge calls, `opsai kb create`, `add-source`, `set-source` and `push`, and the
@@ -377,6 +423,8 @@ extracts these tabs and runs them (`make usecase-extract`), so the registry keep
 > Step 7 fails if `opsai kb add-source` drops `--access`: the command makes a team source and exits 0.
 >
 > Step 9 fails if `opsai kb push` drops `--url`: the passage's `url` is empty.
+>
+> Step 10 fails if a refresh leaves a source it could not sync out of its answer, or the command prints nothing for it.
 >
 > Step 8 fails if `opsai kb set-source` sends a setting that was not named, or if `opsai kb search` drops
 > `--collection`: the source's name changes, or the search kept to `motor` returns the claims page. Step 12 of the cli

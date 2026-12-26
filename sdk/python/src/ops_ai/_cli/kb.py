@@ -306,7 +306,11 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
         if ns.target.startswith("src_"):
             run = kb.sources_sync(ns.target, {"full": ns.full})
             return emit(ns, _ended(kb, run) if ns.wait else run)
-        runs = kb.knowledge_bases_refresh(ns.target)
+        done = ops.knowledge.refresh(ns.target)
+        runs = done["runs"]
+        for s in done["skipped"]:
+            # Beside the runs, never among them: what a script reads on stdout stays the list of runs.
+            sys.stderr.write(f"skipped {s['name'] or s['sourceId']}: {s['reason']}\n")
         return emit(ns, [_ended(kb, r) for r in runs] if ns.wait else runs)
     if ns.verb == "unanswered":
         if ns.act == "list":
