@@ -14,7 +14,7 @@ from ops_store.dialect import upsert, vector_distance_sql, vector_search_setup, 
 from ops_store.store import Store
 from ops_store.team_scope import team_visible
 
-from .fulltext import ANSWERS, Narrowing, PieceHit, last_copy_sql, piece_of, scope_sql
+from .fulltext import ANSWERING_FILE, ANSWERS, Narrowing, PieceHit, last_copy_sql, piece_of, scope_sql
 from .knowledge import ROLE, kb_chunks, kb_unit_vectors, kb_units
 
 # Units read per piece asked for, as the keyword lane reads them: a piece's text, children and questions can all be
@@ -33,8 +33,7 @@ def _search_sql(width: int, scope: str = "TRUE", last_copy: str = "TRUE") -> sa.
         FROM (
         SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
                u.kind AS unit_kind, u.text AS unit_text, i.url, i.verified,
-               CASE WHEN cv.file_id = '' THEN NULL WHEN i.status = 'indexed' THEN i.file_id ELSE cv.file_id END
-                   AS file_id,
+               {ANSWERING_FILE} AS file_id,
                i.content_digest, COALESCE(i.processed_at, i.created_at) AS settled_at, {distance} AS distance
         FROM kb_unit_vectors v
         JOIN kb_units u ON u.tenant_id = v.tenant_id AND u.id = v.unit_id

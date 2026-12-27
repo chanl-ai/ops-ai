@@ -71,6 +71,9 @@ TERM_CAP = 6
 # read or failed still answers from the version before, unless that version was a skipped copy (`service.SKIPPED_COPY`,
 # the empty marker). A document that `duplicate_of` names is not read: it may be gone, or out of the searched base.
 ANSWERS = "({i}.status = 'indexed' OR ({i}.status IN ('reading', 'failed') AND {i}.duplicate_of IS DISTINCT FROM ''))"
+# The file a passage of item `i` was read from: the item's own once it is indexed, else that of its current version
+# `cv`, because the item then names the newer file. NULL when the version kept no file.
+ANSWERING_FILE = "CASE WHEN cv.file_id = '' THEN NULL WHEN i.status = 'indexed' THEN i.file_id ELSE cv.file_id END"
 
 
 def last_copy_sql(kb_ids: list[str], how: Narrowing | None) -> str:
@@ -167,8 +170,7 @@ _SEARCH = """
     hits AS (
         SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
                u.kind AS unit_kind, u.text AS unit_text, i.url, i.verified,
-               CASE WHEN cv.file_id = '' THEN NULL WHEN i.status = 'indexed' THEN i.file_id ELSE cv.file_id END
-                   AS file_id,
+               {answering_file} AS file_id,
                i.content_digest, COALESCE(i.processed_at, i.created_at) AS settled_at,
                (SELECT count(*) FROM unnest(q.terms) t WHERE u.tsv @@ to_tsquery('english', quote_literal(t)))
                    AS shared,
@@ -278,7 +280,7 @@ class KeywordLane(Store):
             return []
         scope, scoped = scope_sql(kb_ids, how)
         sql = _SEARCH.replace("{answers}", ANSWERS.format(i="i")).replace("{scope}", scope)
-        sql = sql.replace("{last_copy}", last_copy_sql(kb_ids, how))
+        sql = sql.replace("{answering_file}", ANSWERING_FILE).replace("{last_copy}", last_copy_sql(kb_ids, how))
         search = sa.text(sql).bindparams(sa.bindparam("kb_ids", expanding=True))
         params = {
             **scoped,
