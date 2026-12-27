@@ -7,7 +7,7 @@ const SEED: WorkspacePolicy[] = [
   { key: 'stepUp', value: false, default: false, shownOn: 'policies', changedBy: 'settings.manage', effect: 'Every approver confirms their sign-in again before deciding. Off: only operations that ask for it.' },
   { key: 'publishReview', value: {}, default: {}, shownOn: 'policies', changedBy: 'reviews.manage', effect: "Which of a team's publishes wait for review: always, major changes only (the default), or never." },
   { key: 'chatThreadsOwnerOnly', value: true, default: true, shownOn: 'policies', changedBy: 'settings.manage', effect: "Each chat thread is read only by the person who started it. Off: the team's admins read them too." },
-  { key: 'memoryRetentionDays', value: null, default: null, shownOn: 'policies', changedBy: 'chat.manage', effect: 'How long agents keep what they remember about each person. Unset: kept until the person removes it.' },
+  { key: 'memoryRetentionDays', value: null, default: null, shownOn: 'policies', changedBy: 'settings.manage', effect: 'How long agents keep what they remember about each person. Unset: kept until the person removes it.' },
   { key: 'reviewSlaHours', value: 8, default: 8, shownOn: 'policies', changedBy: 'reviews.manage', effect: 'How long a publish review may wait, in wall-clock hours, before it shows as overdue.' },
   {
     key: 'ownerRequired',
