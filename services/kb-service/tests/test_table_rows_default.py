@@ -1,9 +1,10 @@
 """Table rows as the default split of a file source, by failure mode: items built before they recorded their settings
 that are never rebuilt once the default gains `table_rows`, a base that saved the old default pinning new sources to it,
 the switch back to the old split, and the knowledge schedule that moves existing sources over: one that never upgrades
-a source saved with the old steps, starts a run on every pass for an item that cannot be rebuilt, starts every rebuild
-at once, or leaves a document card naming the pieces the rows replaced; two rebuilds whose writes deadlock; and one
-that cannot tell a person's choice of steps from the old default, so a rollback or a choice is undone on the next pass.
+a source saved with the old steps, starts a run on every pass for an item that cannot be rebuilt, queues every
+rebuild of a team at once, or leaves a document card naming the pieces the rows replaced; two rebuilds whose writes
+deadlock; and one that cannot tell a person's choice of steps from the old default, so a rollback or a choice is undone
+on the next pass.
 The schedule is driven as its background process runs it (`keep_syncing`), one pass at a time, over a real store."""
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 from tempfile import mkdtemp
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import httpx
@@ -26,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.util import await_only
 
 from ops_identity.fastapi import DEV_TEAM
-from ops_kb import schedule
+from ops_kb import jobs, schedule
 from ops_kb.agents import StaticAgents
 from ops_kb.files import KnowledgeFiles
 from ops_kb.search import HybridRetriever
@@ -35,9 +36,13 @@ from ops_kb.store import KnowledgeStore
 from ops_kb.store.knowledge import (
     CardWrite,
     ChunkRow,
+    ItemRow,
     PieceWrite,
+    heartbeats,
     kb_bases,
     kb_items,
+    kb_jobs,
+    kb_runs,
     kb_sources,
     outbox_relay,
 )
@@ -45,10 +50,11 @@ from ops_kb.store.vectors import PgVectorStore
 from ops_service_kit.http import JsonValue
 from ops_service_kit.narrow import json_object
 from ops_service_kit.settings import Settings
-from ops_store import isolation
+from ops_store import background, isolation
+from ops_store.job_runner import JobRunner
 from ops_store.team_scope import acting_as
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run, written
 from .pdfs import HARDSHIP
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -78,20 +84,9 @@ def rows_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(SWITCH, "true")
 
 
-async def _written(engine: AsyncEngine, tenant: str, reason: str, *updates: sa.Update) -> None:
-    """Runs updates the API cannot make, in the tenant's scope as the store's own writes run, and checks that each one
-    matched a row. SQL Server's row filter hides every row from a connection that carries no session context, so an
-    update on `engine.begin()` there matches nothing and raises nothing, so a test starts from the wrong state."""
-    with isolation.tenant_wide(reason, tenant_id=tenant):
-        async with isolation.isolated_tx(engine) as c:
-            for update in updates:
-                done = await c.execute(update)
-                assert done.rowcount > 0, f"{reason}: no row matched"
-
-
 async def _as_first_built(engine: AsyncEngine, tenant: str, source_id: str) -> None:
     """The source and its item as they were before settings were saved and items recorded what they were built with."""
-    await _written(
+    await written(
         engine,
         tenant,
         "test: a source and item from before settings were saved",
@@ -107,7 +102,7 @@ async def _as_first_built(engine: AsyncEngine, tenant: str, source_id: str) -> N
 async def _as_saved_before_table_rows(engine: AsyncEngine, tenant: str, kb_id: str) -> None:
     """The base as every one was stored before table rows: its source defaults hold the old default steps and nothing
     says a person chose them. A create that names the steps is a choice, so this cannot be made over the API."""
-    await _written(
+    await written(
         engine,
         tenant,
         "test: a base saved before table rows",
@@ -119,7 +114,7 @@ async def _as_saved_before_table_rows(engine: AsyncEngine, tenant: str, kb_id: s
 
 async def _read_under_other_ocr(engine: AsyncEngine, tenant: str, source_id: str) -> None:
     """The source's items as they were read when the environment's OCR mode was another one."""
-    await _written(
+    await written(
         engine,
         tenant,
         "test: an item read under another OCR mode",
@@ -131,7 +126,7 @@ async def _read_under_other_ocr(engine: AsyncEngine, tenant: str, source_id: str
 
 async def _without_file(engine: AsyncEngine, tenant: str, source_id: str) -> None:
     """The item as an app connection's fetch made it before fetched content was kept as a file."""
-    await _written(
+    await written(
         engine,
         tenant,
         "test: an item that kept no file",
@@ -149,7 +144,7 @@ async def fee_source(client: httpx.AsyncClient, kb_id: str, name: str = "Fee pag
 
 class OneTenantStore(KnowledgeStore):
     """The store the schedule visits one tenant of. A pass visits every tenant holding a source, and the sources other
-    tests left in the database are stale too: the cap of two rebuilds would hand them out before the test's own."""
+    tests left in the database are stale too: their rebuilds would run before the test's own."""
 
     def __init__(self, engine: AsyncEngine, tenant: str) -> None:
         super().__init__(engine)
@@ -177,21 +172,7 @@ def beat_service(
         embedder=embedder,
         vectors=PgVectorStore(engine) if embedder is not None else None,
     )
-    service.rebuilds = Started()
     return service
-
-
-class Started(set[asyncio.Task[None]]):
-    """The service's running rebuilds, also keeping each one until `settled` reads it: one that ended before then
-    has left the set, and its error would go unread."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.unread: list[asyncio.Task[None]] = []
-
-    def add(self, element: asyncio.Task[None]) -> None:
-        self.unread.append(element)
-        super().add(element)
 
 
 async def one_pass(service: KnowledgeService, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -213,13 +194,32 @@ async def one_pass(service: KnowledgeService, monkeypatch: pytest.MonkeyPatch) -
         monkeypatch.setattr(schedule, "purge_scores", last)
 
 
+def job_worker(service: KnowledgeService) -> JobRunner:
+    """The job runner a server runs, over this service."""
+    return jobs.worker(service, beats=heartbeats(service.store.engine))
+
+
+async def _jobs_in(service: KnowledgeService, *states: str) -> int:
+    """How many of the tenant's jobs are in one of these states."""
+    tenant = cast(OneTenantStore, service.store).only
+    count = sa.select(sa.func.count()).select_from(kb_jobs)
+    count = count.where(kb_jobs.c.tenant_id == tenant, kb_jobs.c.status.in_(states))
+    with isolation.tenant_wide("test: count the jobs", tenant_id=tenant):
+        async with isolation.isolated_tx(service.store.engine) as c:
+            return int((await c.execute(count)).scalar_one())
+
+
 async def settled(service: KnowledgeService) -> None:
-    """The rebuilds a pass started, and any they started in turn, run to their end; one that raised fails the test."""
-    rebuilds = service.rebuilds
-    assert isinstance(rebuilds, Started)
-    while rebuilds.unread:
-        batch, rebuilds.unread = rebuilds.unread, []
-        await asyncio.gather(*batch)
+    """The rebuilds a pass queued, and any they queued in turn, run to their end."""
+    async with background.supervisor():
+        worker = job_worker(service)
+        for _ in range(1500):
+            await worker.pump()
+            await worker.drain()
+            if not await _jobs_in(service, "queued", "claimed"):
+                return
+            await asyncio.sleep(0.02)
+    raise AssertionError("the queued rebuilds never ended")
 
 
 async def settings_runs(client: httpx.AsyncClient, source_id: str) -> list[dict[str, Any]]:
@@ -237,13 +237,13 @@ async def test_items_with_no_recorded_settings_are_rebuilt_once_the_default_gain
     async with kb_client(engine, tenant, files=intake) as before:
         src = await file_source(before)
         await upload(before, src["id"], "hardship.pdf", HARDSHIP)
-        data(await before.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(before, src["id"])
         await _as_first_built(engine, tenant, src["id"])
         assert data(await before.get(f"/v1/sources/{src['id']}"))["reindexNeeded"] is False
     monkeypatch.setenv(SWITCH, "true")
     async with kb_client(engine, tenant, files=intake) as after:
         assert data(await after.get(f"/v1/sources/{src['id']}"))["reindexNeeded"] is True
-        data(await after.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(after, src["id"])
         assert data(await after.get(f"/v1/sources/{src['id']}"))["reindexNeeded"] is False
 
 
@@ -361,9 +361,10 @@ async def test_a_source_whose_items_cannot_be_rebuilt_starts_no_run_on_the_passe
     readings = BrokenReadings(intake)
     readings.broken = frozenset({file_id})
     service = beat_service(engine, tenant, intake, readings)
+    # The queue tries a crashed rebuild again: at once here, not after the backoff's minutes.
+    monkeypatch.setattr(jobs, "BACKOFF_S", (0.0, 0.0, 0.0))
     await one_pass(service, monkeypatch)
-    with pytest.raises(RuntimeError, match="cannot be split"):
-        await settled(service)
+    await settled(service)
     for _ in range(2):
         await one_pass(service, monkeypatch)
         await settled(service)
@@ -381,42 +382,67 @@ async def test_a_source_whose_items_cannot_be_rebuilt_starts_no_run_on_the_passe
     assert no_file_runs == [] and no_file_steps == [*WITH_ROWS, "card"], (no_file_runs, no_file_steps)
 
 
-async def test_the_schedule_never_runs_more_than_two_rebuilds_at_once(
+async def test_a_pass_that_finds_nothing_to_rebuild_reads_no_document(
     engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Every source of every tenant is stale after a deploy, and each rebuild splits and embeds its documents: started
-    together they would hold a process's database connections and the model's calls. The rest wait for a later pass."""
+    """The pass runs every minute: it asks which splits the documents of each source have, not for the documents."""
     intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
     async with kb_client(engine, tenant, files=intake) as client:
         kb_id = await base(client, "Wire fees")
-        mine = [await fee_source(client, kb_id, f"Fee pages {n}") for n in range(3)]
-        for src in mine:
-            await _as_first_built(engine, tenant, src["id"])
-        gate = asyncio.Event()
-        embed_now = KnowledgeService.embed_now
+        for n in range(2):
+            await fee_source(client, kb_id, f"Fee pages {n}")
+    service = beat_service(engine, tenant, intake)
+    await schedule.rebuild_stale(service)
+    read: list[int] = []
+    items = service.store.items
 
-        async def held_embed(self: KnowledgeService, tenant_id: str) -> int:
-            if tenant_id == tenant:
-                await gate.wait()
-            return await embed_now(self, tenant_id)
+    async def counted(*args: Any, **kwargs: Any) -> list[ItemRow]:
+        found = await items(*args, **kwargs)
+        read.append(len(found))
+        return found
 
-        monkeypatch.setattr(KnowledgeService, "embed_now", held_embed)
-        service = beat_service(engine, tenant, intake)
-        running: list[int] = []
-        for _ in range(2):
-            await one_pass(service, monkeypatch)
-            running.append(len(service.rebuilds))
-        stale = [s["id"] for s in mine if data(await client.get(f"/v1/sources/{s['id']}"))["reindexNeeded"]]
-        gate.set()
-        await settled(service)
-        for _ in range(3):
-            await one_pass(service, monkeypatch)
-            running.append(len(service.rebuilds))
-            await settled(service)
-        left = [s["id"] for s in mine if data(await client.get(f"/v1/sources/{s['id']}"))["reindexNeeded"]]
-        runs = {i: data(await client.get(f"/v1/sources/{i}/runs"))["data"] for i in left}
-    assert running[:2] == [2, 2] and len(stale) >= 1 and max(running) <= 2, (running, stale)
-    assert left == [], f"the rebuilds that waited were started by a later pass; runs of those left: {runs}"
+    monkeypatch.setattr(service.store, "items", counted)
+    started = await schedule.rebuild_stale(service)
+    assert (started, read) == ([], []), (started, read)
+
+
+async def test_the_schedule_queues_one_rebuild_of_a_team_at_a_time_on_two_servers(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every source is stale after a deploy. Queued together, a team's rebuilds would hold up the syncs it asks for
+    after them. Two servers' passes at the same moment queue one for the team, and the next follows once it ended;
+    another team's rebuild does not wait for it."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    fraud = {"X-Team-Id": "team_fraud"}
+    async with kb_client(engine, tenant, files=intake) as client:
+        kb_id = await base(client, "Wire fees")
+        mine = [(await fee_source(client, kb_id, f"Fee pages {n}"))["id"] for n in range(3)]
+        made = {"name": "Fraud fees", "owner": "maya@harborpine.example"}
+        theirs = data(await client.post("/v1/knowledge-bases", json=made, headers=fraud), 201)["id"]
+        page = {"title": "Fees", "text": "## Fees\n\n| Item | Fee |\n| --- | --- |\n| Wire | 30 |\n| Card | 5 |"}
+        added = await client.post(f"/v1/knowledge-bases/{theirs}/pages", json=page, headers=fraud)
+        assert added.is_success, added.text
+        [other] = [s["id"] for s in data(await client.get("/v1/sources", headers=fraud))["data"]]
+    for source_id in (*mine, other):
+        await _as_first_built(engine, tenant, source_id)
+
+    async def rebuilds() -> list[str]:
+        r = kb_runs
+        q = sa.select(r.c.source_id).where(r.c.tenant_id == tenant, r.c.trigger == "settings").order_by(r.c.started_at)
+        with isolation.tenant_wide("test: the rebuilds queued", tenant_id=tenant):
+            async with isolation.isolated_tx(engine) as c:
+                return [str(i) for i in (await c.execute(q)).scalars()]
+
+    servers = [beat_service(engine, tenant, intake) for _ in range(2)]
+    seen: list[tuple[int, int]] = []
+    for _ in range(3):
+        await asyncio.gather(*(schedule.rebuild_stale(s) for s in servers))
+        ran = await rebuilds()
+        seen.append((sum(i in mine for i in ran), ran.count(other)))
+        await settled(servers[0])
+    async with kb_client(engine, tenant, files=intake) as client:
+        left = [i for i in mine if data(await client.get(f"/v1/sources/{i}"))["reindexNeeded"]]
+    assert (seen, left) == ([(1, 1), (2, 1), (3, 1)], []), (seen, left)
 
 
 async def test_a_card_kept_for_the_same_text_points_its_claims_at_the_rows_that_replaced_the_table(
@@ -777,7 +803,7 @@ async def test_the_pieces_a_rebuild_writes_are_those_a_new_source_writes(
 async def test_a_question_asked_while_a_moved_source_waits_for_its_vectors_is_answered_by_the_row(
     engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A rebuild withdraws the table's piece and writes its rows, and the rows are embedded after the run ends. In
+    """A rebuild withdraws the table's piece and writes its rows, and the rows are embedded after that. In
     between the rows have no meaning vector, so the keyword lane has to answer, and never with the withdrawn piece;
     afterwards every unit of the base is embedded."""
     with isolation.tenant_wide("test: whether the database has pgvector", tenant_id=tenant):
@@ -806,19 +832,19 @@ async def test_a_question_asked_while_a_moved_source_waits_for_its_vectors_is_an
     await one_pass(service, monkeypatch)
     try:
         async with kb_client(engine, tenant, files=intake, embedder=embedder) as client:
-            for _ in range(200):
+            working = asyncio.create_task(settled(service))
+            for _ in range(500):
                 runs = await settings_runs(client, src["id"])
-                if runs and runs[0]["status"] != "running":
-                    break
+                if runs and runs[0]["counts"].get("rebuilt"):
+                    break  # the rows are written and their embedding is held
                 await asyncio.sleep(0.02)
             else:
                 raise AssertionError("the rebuild never reached its embedding")
-            assert service.rebuilds, "the rebuild is held before the rows are embedded"
             body = {"kbIds": [kb_id], "question": ASK}
             found = data(await client.post("/v1/knowledge-bases/search", json=body))
             waiting = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["embedding"]
             gate.set()
-            await settled(service)
+            await working
             done = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["embedding"]
     finally:
         # A failed check above must not leave the held rebuild holding the source's lease.
@@ -831,6 +857,53 @@ async def test_a_question_asked_while_a_moved_source_waits_for_its_vectors_is_an
     assert done["embedded"] == done["units"] > 0, done
 
 
+async def test_table_rows_a_person_turns_on_for_a_base_read_back_on_while_the_switch_is_off(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An install with the switch off still shows Table rows on a base's settings. The person who turns it on and
+    saves reads it back on, and the base's next source splits tables by row."""
+    monkeypatch.setenv(SWITCH, "false")
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    async with kb_client(engine, tenant, files=intake) as client:
+        kb_id = await base(client, "Fee schedules")
+        data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"strategies": WITH_ROWS}}))
+        shown = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["sourceDefaults"]["strategies"]
+        body = {"type": "push", "name": "Fee sheets", "kbIds": [kb_id]}
+        src = data(await client.post("/v1/sources", json=body), 201)
+    seen = (shown, "table_rows" in src["ingest"]["strategies"])
+    assert seen == (WITH_ROWS, True), f"the base's steps read back, and whether its new source splits by row: {seen}"
+
+
+async def test_a_base_that_holds_rows_only_as_the_default_follows_the_switch_when_it_goes_off(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A base made while rows are the default saves them with the rest of its settings. Nobody chose them, so with the
+    switch off it reads the old steps and its new source gets them, while a base a person then turns on keeps rows."""
+    async with kb_client(engine, tenant) as client:
+        kb_id = await base(client, "Fee schedules")
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant) as client:
+        shown = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["sourceDefaults"]["strategies"]
+        src = data(await client.post("/v1/sources", json={"type": "push", "name": "Fee sheets", "kbIds": [kb_id]}), 201)
+        assert (shown, "table_rows" in src["ingest"]["strategies"]) == (LEGACY, False), (shown, src["ingest"])
+        data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"strategies": WITH_ROWS}}))
+        assert data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["sourceDefaults"]["strategies"] == WITH_ROWS
+
+
+async def test_table_rows_a_person_turned_on_stay_on_when_another_setting_of_the_base_is_saved(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A save that names no steps keeps what the base had: with the switch off, a save of the passage size alone
+    must not drop the record that a person turned Table rows on, or the base reads back off."""
+    monkeypatch.setenv(SWITCH, "false")
+    async with kb_client(engine, tenant) as client:
+        kb_id = await base(client, "Fee schedules")
+        data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"strategies": WITH_ROWS}}))
+        data(await client.patch(f"/v1/knowledge-bases/{kb_id}", json={"sourceDefaults": {"size": 500}}))
+        shown = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))["sourceDefaults"]
+    assert (shown["strategies"], shown["size"]) == (WITH_ROWS, 500), shown
+
+
 def _split(tenant: str, item_id: str, texts: list[str]) -> list[PieceWrite]:
     """A new split of an item: one piece per text, each searched as its own text."""
     pieces: list[PieceWrite] = []
@@ -839,7 +912,8 @@ def _split(tenant: str, item_id: str, texts: list[str]) -> list[PieceWrite]:
         pieces.append(
             {
                 "tenant_id": tenant, "id": piece_id, "item_id": item_id, "version": 1, "position": position,
-                "title": "Wire fees", "section": "Fees", "page": None, "tokens": 4, "text": text, "metadata": None,
+                "title": "Wire fees", "section": "Fees", "page": None, "page_end": None,
+                "tokens": 4, "text": text, "metadata": None,
                 "units": [
                     {
                         "tenant_id": tenant, "id": f"unt_{uuid4().hex[:16]}", "chunk_id": piece_id,
@@ -849,6 +923,12 @@ def _split(tenant: str, item_id: str, texts: list[str]) -> list[PieceWrite]:
             }
         )  # fmt: skip
     return pieces
+
+
+async def _rebuild(store: KnowledgeStore, tenant: str, source_id: str, item_id: str, texts: list[str]) -> None:
+    """A rebuild of a document's first version into one piece per text."""
+    pieces = _split(tenant, item_id, texts)
+    await store.reindex(tenant, item_id, {"chunk_count": len(texts)}, pieces, source_id=source_id, version=1)
 
 
 # Pieces a rebuild withdraws in the tests of writes that run side by side.
@@ -869,7 +949,7 @@ async def test_two_documents_of_a_base_rebuilt_at_once_both_finish_with_their_ow
     with acting_as(DEV_TEAM):
         for n, item_id in enumerate(items):
             first = [f"document {n} keeps this", *(f"document {n} drops piece {k}" for k in range(DROPPED))]
-            await store.reindex(tenant, item_id, {"chunk_count": len(first)}, _split(tenant, item_id, first))
+            await _rebuild(store, tenant, sources[n]["id"], item_id, first)
 
     arrived = 0
     both = asyncio.Event()
@@ -891,8 +971,8 @@ async def test_two_documents_of_a_base_rebuilt_at_once_both_finish_with_their_ow
         with acting_as(DEV_TEAM):
             done = await asyncio.gather(
                 *(
-                    store.reindex(tenant, item_id, {"chunk_count": 2}, _split(tenant, item_id, texts_))
-                    for item_id, texts_ in zip(items, wanted, strict=True)
+                    _rebuild(store, tenant, source["id"], item_id, texts_)
+                    for source, item_id, texts_ in zip(sources, items, wanted, strict=True)
                 ),
                 return_exceptions=True,
             )
@@ -914,7 +994,7 @@ async def test_a_document_rebuilt_and_deleted_at_once_ends_deleted(engine: Async
         item_id = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
     with acting_as(DEV_TEAM):
         first = [f"drops piece {k}" for k in range(DROPPED)]
-        await store.reindex(tenant, item_id, {"chunk_count": len(first)}, _split(tenant, item_id, first))
+        await _rebuild(store, tenant, src["id"], item_id, first)
 
     rebuilding, deleting = asyncio.Event(), asyncio.Event()
 
@@ -935,7 +1015,7 @@ async def test_a_document_rebuilt_and_deleted_at_once_ends_deleted(engine: Async
     try:
         with acting_as(DEV_TEAM):
             done = await asyncio.gather(
-                store.reindex(tenant, item_id, {"chunk_count": 1}, _split(tenant, item_id, ["gains this"])),
+                _rebuild(store, tenant, src["id"], item_id, ["gains this"]),
                 delete(),
                 return_exceptions=True,
             )
@@ -956,7 +1036,7 @@ async def test_a_rebuild_sends_its_withdrawals_to_sql_server_together(engine: As
         item_id = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
     with acting_as(DEV_TEAM):
         first = [f"drops piece {k}" for k in range(DROPPED)]
-        await store.reindex(tenant, item_id, {"chunk_count": len(first)}, _split(tenant, item_id, first))
+        await _rebuild(store, tenant, src["id"], item_id, first)
 
     sent: list[tuple[bool, bool]] = []
 
@@ -967,10 +1047,95 @@ async def test_a_rebuild_sends_its_withdrawals_to_sql_server_together(engine: As
     event.listen(engine.sync_engine, "after_cursor_execute", seen)
     try:
         with acting_as(DEV_TEAM):
-            await store.reindex(tenant, item_id, {"chunk_count": 1}, _split(tenant, item_id, ["gains this"]))
+            await _rebuild(store, tenant, src["id"], item_id, ["gains this"])
     finally:
         event.remove(engine.sync_engine, "after_cursor_execute", seen)
     assert sent == [(True, engine.dialect.name == "mssql")]
+
+
+async def test_a_change_of_collection_while_a_document_is_rebuilt_waits_for_it_and_both_finish(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """A change of a source's collection rewrites the passages of its documents. It takes each document's row before
+    its passages, as a rebuild does; taking passages first, the two hold one passage each and wait for the other."""
+    store = KnowledgeStore(engine)
+    keeps = [f"keeps {k}" for k in range(DROPPED)]
+    async with kb_client(engine, tenant) as client:
+        kb_id = await base(client, "Wire fees")
+        source = (await fee_source(client, kb_id))["id"]
+        item = data(await client.get(f"/v1/sources/{source}/items"))["data"][0]["id"]
+        with acting_as(DEV_TEAM):
+            await _rebuild(store, tenant, source, item, [*keeps, *(f"drops {k}" for k in range(DROPPED))])
+        moving, started = asyncio.Event(), asyncio.Event()
+        moved = 0
+
+        def hold(_c: object, _cur: object, statement: str, *_: object) -> None:
+            if re.match(r"UPDATE kb_chunks\b", statement) and "metadata" in statement and "section" not in statement:
+                moving.set()
+
+        def after(_c: object, _cur: object, statement: str, *_: object) -> None:
+            nonlocal moved
+            if re.match(r"UPDATE kb_chunks\b", statement) and "section" in statement:
+                moved += 1
+                if moved == 1:
+                    started.set()
+                    # The rebuild holds one kept passage; the change starts and takes what it can.
+                    with contextlib.suppress(TimeoutError):
+                        await_only(asyncio.wait_for(moving.wait(), timeout=5))
+                    await_only(asyncio.sleep(0.5))
+
+        async def rebuild() -> None:
+            with acting_as(DEV_TEAM):
+                await _rebuild(store, tenant, source, item, list(reversed(keeps)))
+
+        async def change() -> int:
+            await started.wait()
+            return (await client.patch(f"/v1/sources/{source}", json={"collection": "Lending"})).status_code
+
+        event.listen(engine.sync_engine, "before_cursor_execute", hold)
+        event.listen(engine.sync_engine, "after_cursor_execute", after)
+        try:
+            done = await asyncio.gather(rebuild(), change(), return_exceptions=True)
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", hold)
+            event.remove(engine.sync_engine, "after_cursor_execute", after)
+    assert done == [None, 200], done
+
+
+async def test_a_sensitivity_change_whose_passages_could_not_be_written_is_not_half_saved(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """A source and its passages each hold the sensitivity a condition reads. When writing the passages fails, the
+    source keeps the old value with them, and saving again changes both."""
+    failing = True
+
+    def fail(_c: object, _cur: object, statement: str, *_: object) -> None:
+        if failing and re.match(r"UPDATE kb_chunks\b", statement) and "metadata" in statement:
+            raise RuntimeError("the passages could not be written")
+
+    async with kb_client(engine, tenant) as client:
+        src = await fee_source(client, await base(client, "Wire fees"))
+        item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
+        change = {"sensitivity": "confidential"}
+
+        async def held() -> tuple[str, set[str]]:
+            with acting_as(DEV_TEAM):
+                pieces = await KnowledgeStore(engine).chunks(tenant, item)
+            shown = str(data(await client.get(f"/v1/sources/{src['id']}"))["sensitivity"])
+            return shown, {str((p.metadata or {}).get("sensitivity")) for p in pieces}
+
+        before = await held()
+        event.listen(engine.sync_engine, "before_cursor_execute", fail)
+        try:
+            with contextlib.suppress(RuntimeError):
+                assert (await client.patch(f"/v1/sources/{src['id']}", json=change)).status_code == 500
+            failed = await held()
+            failing = False
+            assert (await client.patch(f"/v1/sources/{src['id']}", json=change)).status_code == 200
+            again = await held()
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", fail)
+    assert (failed, again) == (before, ("confidential", {"confidential"})), before
 
 
 async def test_withdrawals_and_deletes_take_their_row_locks_in_key_order(engine: AsyncEngine, tenant: str) -> None:
@@ -982,7 +1147,7 @@ async def test_withdrawals_and_deletes_take_their_row_locks_in_key_order(engine:
         item_id = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
     with acting_as(DEV_TEAM):
         first = [f"drops piece {k}" for k in range(DROPPED)]
-        await store.reindex(tenant, item_id, {"chunk_count": len(first)}, _split(tenant, item_id, first))
+        await _rebuild(store, tenant, src["id"], item_id, first)
 
     ran: dict[str, list[str]] = {}
     together: dict[str, bool] = {}
@@ -999,7 +1164,7 @@ async def test_withdrawals_and_deletes_take_their_row_locks_in_key_order(engine:
     event.listen(engine.sync_engine, "after_cursor_execute", seen)
     try:
         with acting_as(DEV_TEAM):
-            await store.reindex(tenant, item_id, {"chunk_count": 1}, _split(tenant, item_id, ["gains this"]))
+            await _rebuild(store, tenant, src["id"], item_id, ["gains this"])
             await store.remove_items(tenant, handed)
     finally:
         event.remove(engine.sync_engine, "after_cursor_execute", seen)

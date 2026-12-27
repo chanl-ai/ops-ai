@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Document reads and corrections in the audit log",
+  "description": "The audit log records who read, corrected or confirmed the fields of a document, naming the file and the fields but never the values.",
+  "tag": "new"
+}

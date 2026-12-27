@@ -89,12 +89,12 @@ export function TestsPanel({
           icon={FlaskConical}
           title={`No test of v${version.version} yet`}
           description={
-            type.samples.length
+            type.samples.length + type.hiddenSamples
               ? "Run a test to see how this version reads the samples."
               : "Add a sample on the Samples tab, then run a test."
           }
           action={
-            type.canEdit && type.samples.length
+            type.canEdit && type.samples.length + type.hiddenSamples
               ? { label: "Run test", onClick: () => setOpen(true) }
               : undefined
           }
@@ -190,6 +190,15 @@ function TestResult({
           tone={r.samples.some((s) => s.status !== "done") ? "bad" : "default"}
         />
       </div>
+      {run.hiddenSamples > 0 && (
+        <p
+          className="text-sm text-muted-foreground"
+          data-testid="test-hidden-samples"
+        >
+          {plural(run.hiddenSamples, "sample")} left out of these figures: you
+          can’t open {run.hiddenSamples === 1 ? "its file" : "their files"}.
+        </p>
+      )}
       <Section title="By field" flush>
         <Table>
           <TableHeader>

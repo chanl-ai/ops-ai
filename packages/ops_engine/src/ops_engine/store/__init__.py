@@ -12,6 +12,7 @@ from .definitions import (
 from .runs import (
     CHILD_PREFIX,
     REDRIVABLE,
+    RETRY_PREFIX,
     TERMINAL,
     DefinitionGoneError,
     ListedRun,
@@ -31,6 +32,7 @@ __all__ = [
     "CHILD_PREFIX",
     "ENGINE_BUILD",
     "REDRIVABLE",
+    "RETRY_PREFIX",
     "RUN_PREFIX",
     "RUN_PRIORITY",
     "TERMINAL",

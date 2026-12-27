@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "Attached sources can be searched at once",
+  "description": "A knowledge base given an indexed source answers straight away, with no refresh.",
+  "tag": "fix"
+}

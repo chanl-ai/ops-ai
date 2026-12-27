@@ -20,6 +20,7 @@ from ops_kb.tool_sources import Answer
 from ops_service_kit.http import JsonValue
 from ops_service_kit.settings import Settings
 
+from .conftest import Serving, sync_run
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 
@@ -92,9 +93,9 @@ async def kb(engine: AsyncEngine, tenant: str, wiki: Wiki, tmp_path: Any) -> Asy
     files = KnowledgeFiles(tmp_path)
     app = create_kb_app(
         engine, auth=auth, files=files, agents=StaticAgents(), tools=wiki,  # type: ignore[arg-type]
-        readings=LocalReadings(files), schedule=False,
+        readings=LocalReadings(files),
     )  # fmt: skip
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as c:
+    async with Serving(app, base_url="http://kb") as c:
         yield c
 
 
@@ -109,7 +110,7 @@ async def space(kb: httpx.AsyncClient, values: dict[str, Any] | None = None) -> 
 
 
 async def sync(kb: httpx.AsyncClient, source_id: str, *, full: bool = False) -> dict[str, Any]:
-    return data(await kb.post(f"/v1/sources/{source_id}/sync", json={"full": full}))
+    return await sync_run(kb, source_id, json={"full": full})
 
 
 async def test_a_sources_values_are_checked_and_sent_to_every_call(kb: httpx.AsyncClient, wiki: Wiki) -> None:

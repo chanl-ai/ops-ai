@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from usecase_harness import OPS_ENV, check, client, data, finish, person, scratch
+from usecase_harness import OPS_ENV, check, client, data, finish, person, scratch, sync_now
 
 PAGES = [
     {"name": "wire-fees", "title": "Wire fees", "text": "## Fees\n\nAn outgoing domestic wire costs 25 dollars."},
@@ -65,7 +65,7 @@ def main() -> None:
             gone.status_code == 204 and all("Wire fees" not in t for t in after.values()),
             {"status": gone.status_code, "text": gone.text[:200], "after": after},
         )
-        data(k.post(f"/v1/sources/{src['id']}/sync"))
+        sync_now(k, src['id'])
         held = {i["title"] for i in data(k.get(f"/v1/sources/{src['id']}/items"))["data"]}
         check(
             "4 a sync of its source does not bring it back, and the other page stays",

@@ -1,8 +1,9 @@
 """Search by meaning beside keywords, by failure mode: a question in other words than the page's is missed; a lane
 that could not run is reported as run (or not reported at all); a down embedding model fails the sync or the search;
 units left unembedded stay so; a change of embedding model keeps the old vectors in use or reads every file again;
-the threshold lets a weak meaning match through; the bases' own limit and mode are ignored for a caller's; and a
-source taken out of a base is still found by its vectors."""
+the threshold lets a weak meaning match through; the bases' own limit and mode are ignored for a caller's; a
+source taken out of a base is still found by its vectors; and equally near chunks come in whatever order the database
+reads them."""
 
 from __future__ import annotations
 
@@ -32,10 +33,12 @@ from ops_service_kit.model_calls import ModelCalls
 from ops_store import isolation
 from ops_store.dialect import vector_index_ddl
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
+from .test_retrieval import ask
+from .test_search_filters import base, pushed
 from .test_sync import file_source, upload
 from .vectors_fake import ConceptEmbedder, concept_vector
 
@@ -67,7 +70,7 @@ class Stack:
         if retrieval:
             data(await self.client.patch(f"/v1/knowledge-bases/{kb['id']}", json={"retrieval": retrieval}))
         await upload(self.client, src["id"], "help.pdf", HELP)
-        assert data(await self.client.post(f"/v1/sources/{src['id']}/sync"))["status"] == "success"
+        assert (await sync_run(self.client, src["id"]))["status"] == "success"
         return src, kb
 
     async def search(self, kb_id: str, question: str, **extra: Any) -> dict[str, Any]:
@@ -165,6 +168,30 @@ async def test_the_bases_own_settings_decide_lanes_threshold_and_limit(stack: St
     assert (await stack.search(one["id"], "weather forecast tomorrow"))["passages"] == []
 
 
+async def test_equally_near_chunks_come_in_the_order_of_their_ids(stack: Stack) -> None:
+    """Six pages differ only in their numbers, which the test's embedding model leaves out, so their vectors are equal
+    and nothing but the chunk id tells them apart. The limit cuts that order: a base that returns three gives the first
+    three. Six is far under the units a search reads before it sorts them, so all of them are in that sort."""
+    kb = await base(stack.client, "Loan desks", {"searchMode": "meaning", "rerank": False})
+    for n in range(1, 7):
+        await pushed(stack.client, [kb], f"Desk {n}", f"Desk {n} takes the early repayment of a loan.")
+
+    async def hits() -> list[tuple[str, float]]:
+        found = await stack.search(kb, PARAPHRASE)
+        assert found["lanes"]["ran"] == ["meaning"], found["lanes"]
+        return [(p["title"], p["lanes"]["meaning"]) for p in found["passages"]]
+
+    # A search passage carries no chunk id; the base's test query names each page's one.
+    ids = {c["documentTitle"]: c["chunkId"] for c in (await ask(stack.client, kb, PARAPHRASE))["chunks"]}
+    assert len(ids) == 6, ids
+    near = await hits()
+    assert len(near) == 6 and len({score for _, score in near}) == 1, near
+    in_order = sorted(ids.values())
+    assert [ids[title] for title, _ in near] == in_order, "equally near chunks are not in the order of their ids"
+    data(await stack.client.patch(f"/v1/knowledge-bases/{kb}", json={"retrieval": {"chunkLimit": 3}}))
+    assert [ids[title] for title, _ in await hits()] == in_order[:3], "the limit cuts another order"
+
+
 async def test_a_source_taken_out_of_the_base_is_not_found_by_its_vectors(stack: Stack) -> None:
     src, kb = await stack.base()
     data(await stack.client.delete(f"/v1/knowledge-bases/{kb['id']}/sources/{src['id']}"))
@@ -189,7 +216,7 @@ async def test_a_changed_document_keeps_the_ids_and_vectors_of_its_unchanged_pie
     embedded = stack.embedder.texts
     changed = [*SECTIONS[:2], ("Late fees", "A late fee of five percent applies when a payment is past due.")]
     await upload(stack.client, src["id"], "help.pdf", policy_pdf("Customer help", changed))
-    data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(stack.client, src["id"])
     after = await pieces()
     kept = set(before) & set(after)
     assert len(kept) == len(before) - 1 and len(after) == len(before), (before, after)
@@ -221,7 +248,7 @@ async def test_a_small_base_beside_a_large_one_still_gets_its_nearest_piece(
     body = {"name": "Crowd", "owner": "james@harborpine.example", "sourceIds": [src["id"]]}
     data(await stack.client.post("/v1/knowledge-bases", json=body), 201)
     await upload(stack.client, src["id"], "crowd.pdf", policy_pdf("Crowd", crowd))
-    assert data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))["status"] == "success"
+    assert (await sync_run(stack.client, src["id"]))["status"] == "success"
     # The HNSW index for the test model's width (the chain makes the environment's), and a planner made to use it with
     # few candidates, as it does on a large table.
     async with engine.begin() as c:
@@ -247,8 +274,8 @@ async def test_a_meaning_lane_with_no_candidate_says_so_instead_of_ran(engine: A
         async def ready(self) -> bool:
             return True
 
-        async def coverage(self, *_: Any, **__: Any) -> tuple[int, int]:
-            return 3, 3
+        async def any_embedded(self, *_: Any, **__: Any) -> bool:
+            return True
 
         async def nearest(self, *_: Any, **__: Any) -> list[VectorHit]:
             return []

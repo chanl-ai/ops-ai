@@ -57,7 +57,21 @@
       "tests/test_list_routes.py",
       "tests/test_statement_budget.py",
       "tests/test_table_rows_default.py",
-      "tests/test_failed_document_shown_everywhere.py"
+      "tests/test_failed_document_shown_everywhere.py",
+      "tests/test_durable_jobs.py",
+      "tests/test_doc_trust.py",
+      "tests/test_retire_and_clean_up.py",
+      "tests/test_unused_documents.py",
+      "tests/test_fix_list.py",
+      "tests/test_fix_list_expiry.py",
+      "tests/test_source_settings.py",
+      "tests/test_changed_document_keeps_answering.py",
+      "tests/test_copy_on_a_base_page.py",
+      "tests/test_what_answers.py",
+      "tests/test_cleaning.py",
+      "tests/test_rebuild.py",
+      "tests/test_repeats_lease.py",
+      "tests/test_unusable_reading.py"
     ],
     "platform-service": [
       "tests/test_store_both_databases.py",

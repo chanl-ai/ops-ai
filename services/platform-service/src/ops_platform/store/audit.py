@@ -80,6 +80,10 @@ KIND = {
     "risk_project.risk_level_set": "edited",
     # A question asked of AI Risk, counted for the per-person limit; the entry names the base asked, not the question.
     "risk.ask": "checked",
+    # documents-service's entries, delivered by its relay with their own summary.
+    "document.read": "read",
+    "document.corrected": "edited",
+    "document.confirmed": "approved",
     # Written by agents-service with each publish and each step of its request.
     "publish.requested": "requested",
     "publish.approved": "approved",
@@ -127,7 +131,7 @@ SIGN_INS = frozenset(a for a, k in KIND.items() if k == "login")
 
 # The audit page's views, as the platform actions each holds. A view in EVERYTHING_BUT holds every action except the
 # ones named.
-EVERYTHING_BUT: dict[str, frozenset[str]] = {"changes": SIGN_INS}
+EVERYTHING_BUT: dict[str, frozenset[str]] = {"changes": SIGN_INS | {"document.read"}}
 VIEWS: dict[str, frozenset[str]] = {
     "sign_ins": SIGN_INS,
     "access": frozenset(a for a in KIND if a.startswith(("member.", "key.", "role."))),
@@ -412,8 +416,13 @@ def _entries(team_id: str, account: bool, filters: dict[str, str | None]) -> tup
     # Names are joined here so the page shows people and targets without a second request per row; an actor or
     # target removed since keeps its id and shows no name. audit_entries first: list_page pages by its id.
     actor, person, target = users.alias("actor_user"), users.alias("target_user"), audit_entries.c.target_kind
+    # Another service's entry names its person by email, which is unique in the account; this service's own by id.
+    named = sa.and_(
+        actor.c.tenant_id == audit_entries.c.tenant_id,
+        sa.or_(actor.c.id == audit_entries.c.actor, actor.c.email == audit_entries.c.actor),
+    )
     joined = (
-        audit_entries.outerjoin(actor, actor.c.id == audit_entries.c.actor)
+        audit_entries.outerjoin(actor, named)
         .outerjoin(teams, teams.c.id == audit_entries.c.team_id)
         .outerjoin(members, sa.and_(target == "member", members.c.id == audit_entries.c.target_id))
         .outerjoin(api_keys, sa.and_(target == "api_key", api_keys.c.id == audit_entries.c.target_id))

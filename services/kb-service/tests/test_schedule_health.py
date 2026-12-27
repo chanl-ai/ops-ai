@@ -30,7 +30,7 @@ from ops_kb.tool_sources import Answer
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
-from .conftest import kb_client
+from .conftest import Serving, kb_client, run_end, sync_run
 from .pdfs import HARDSHIP
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -60,7 +60,7 @@ async def test_a_scheduled_file_source_syncs_on_its_own_and_a_manual_or_paused_o
             ran = await run_due(service, datetime.now(UTC))
         mine = {hourly["id"], manual["id"], paused["id"]}
         assert [r for r in ran if r in mine] == [hourly["id"]], ran
-        run = data(await client.get(f"/v1/sources/{hourly['id']}/runs"))["data"][0]
+        run = await run_end(client, data(await client.get(f"/v1/sources/{hourly['id']}/runs"))["data"][0])
         assert (run["trigger"], run["counts"]["upserted"]) == ("schedule", 1), run
         assert data(await client.get(f"/v1/sources/{hourly['id']}"))["health"]["state"] == "healthy"
 
@@ -136,8 +136,8 @@ async def kb(engine: AsyncEngine, tenant: str, web: WebPlugin, tmp_path: Any) ->
     auth = Auth.for_dev(Settings(), audience="kb", name="james", email="james@harborpine.example", tenant_id=tenant)
     files = KnowledgeFiles(tmp_path)
     app = create_kb_app(engine, auth=auth, files=files, agents=StaticAgents(), tools=web,  # type: ignore[arg-type]
-                        readings=LocalReadings(files), schedule=False)  # fmt: skip
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as c:
+                        readings=LocalReadings(files))  # fmt: skip
+    async with Serving(app, base_url="http://kb") as c:
         yield c
 
 
@@ -151,10 +151,12 @@ async def site(kb: httpx.AsyncClient) -> dict[str, Any]:
 
 
 async def test_a_failing_source_shows_it_and_alerts_once_on_its_second_failure(
-    engine: AsyncEngine, kb: httpx.AsyncClient, web: WebPlugin
+    engine: AsyncEngine, kb: httpx.AsyncClient, web: WebPlugin, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The tries of one run follow each other at once, not after the backoff's minutes.
+    monkeypatch.setattr("ops_kb.jobs.BACKOFF_S", (0.0, 0.0, 0.0))
     src = await site(kb)
-    assert data(await kb.post(f"/v1/sources/{src['id']}/sync"))["status"] == "success"
+    assert (await sync_run(kb, src["id"]))["status"] == "success"
     real = web.call
 
     async def broken(tenant_id: str, team_id: str, tool: str, args: dict[str, Any], *, act: str) -> Answer:
@@ -164,7 +166,7 @@ async def test_a_failing_source_shows_it_and_alerts_once_on_its_second_failure(
 
     web.call = broken  # type: ignore[method-assign]
     for _ in range(3):
-        assert data(await kb.post(f"/v1/sources/{src['id']}/sync"))["status"] == "failed"
+        assert (await sync_run(kb, src["id"]))["status"] == "failed"
     health = data(await kb.get(f"/v1/sources/{src['id']}"))["health"]
     assert (health["state"], health["failedRuns"], health["daysFailing"]) == ("failing", 3, 0), health
     assert health["lastGoodSyncAt"] and health["failingSince"]
@@ -176,7 +178,7 @@ async def test_a_failing_source_shows_it_and_alerts_once_on_its_second_failure(
     mine = [e for e in agents.events if e["payload"].get("sourceId") == src["id"]]
     assert [(e["name"], e["payload"]["failedRuns"]) for e in mine] == [("knowledge.source.failing", 2)], mine
     web.call = real  # type: ignore[method-assign]
-    assert data(await kb.post(f"/v1/sources/{src['id']}/sync"))["status"] == "success"
+    assert (await sync_run(kb, src["id"]))["status"] == "success"
     assert data(await kb.get(f"/v1/sources/{src['id']}"))["health"]["state"] == "healthy"
 
 
@@ -185,7 +187,7 @@ async def test_a_page_gone_twice_is_removed_tombstoned_and_back_only_once_lifted
 ) -> None:
     src = await site(kb)
     gone = f"{SITE}/lending/fees"
-    await kb.post(f"/v1/sources/{src['id']}/sync")
+    await sync_run(kb, src["id"])
     body = web.pages[gone]
     web.pages[gone] = body + " "  # its listing moves, so it is fetched, and then it answers gone
     real = web.call
@@ -196,16 +198,16 @@ async def test_a_page_gone_twice_is_removed_tombstoned_and_back_only_once_lifted
         return await real(tenant_id, team_id, tool, args, act=act)
 
     web.call = missing  # type: ignore[method-assign]
-    first = data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+    first = await sync_run(kb, src["id"])
     titles = {i["path"] for i in data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]}
     assert gone in titles and first["counts"]["deleted"] == 0, "one miss removes nothing"
-    second = data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+    second = await sync_run(kb, src["id"])
     assert second["counts"]["deleted"] == 1, second
     assert [t["id"] for t in data(await kb.get(f"/v1/sources/{src['id']}/tombstones"))] == [gone]
     web.call = real  # type: ignore[method-assign]
-    third = data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+    third = await sync_run(kb, src["id"])
     assert gone not in {i["path"] for i in data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]}, third
     data(await kb.post(f"/v1/sources/{src['id']}/tombstones/lift", json={"ids": [gone]}))
-    data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(kb, src["id"])
     assert gone in {i["path"] for i in data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]}
     assert data(await kb.get(f"/v1/sources/{src['id']}"))["health"]["tombstoned"] == 0

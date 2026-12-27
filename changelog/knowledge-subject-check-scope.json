@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "What the subject check covers",
+  "description": "The setting that declines a question about an unnamed subject now says it covers the base's own answer, not an agent's reply.",
+  "tag": "fix"
+}

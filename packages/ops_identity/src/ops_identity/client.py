@@ -19,7 +19,8 @@ connection broke.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, cast
 from urllib.parse import quote
@@ -60,6 +61,20 @@ def segment(value: str) -> str:
 
 def _none() -> str | None:
     return None
+
+
+class Arriving:
+    """An answer still being sent, read once: ServiceUnreachable when it ends before the length it named."""
+
+    def __init__(self, audience: str, response: httpx.Response) -> None:
+        self._audience, self._response = audience, response
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        try:
+            async for chunk in self._response.aiter_bytes():
+                yield chunk
+        except httpx.HTTPError as e:
+            raise ServiceUnreachable(f"{self._audience} stopped answering: {type(e).__name__}") from e
 
 
 @dataclass
@@ -174,6 +189,32 @@ class ServiceClient:
         except httpx.TransportError as e:
             raise ServiceUnreachable(f"{self.audience} did not answer: {type(e).__name__}") from e
         return r.status_code, r.content, r.headers.get("Retry-After")
+
+    @asynccontextmanager
+    async def streamed(
+        self, path: str, json: Any, *, media_type: str, team: str | None = None, tenant: str | None = None
+    ) -> AsyncGenerator[Arriving | Any]:
+        """A POST whose answer is read as it arrives: its bytes, for as long as this is open, when it is `media_type`,
+        else the callee's `data` as `request` gives it. Never tried again. The endpoint's timeout is on each wait: for
+        the answer to start, then between two parts of it, never on the whole."""
+        sent = self.http.build_request(
+            "POST", path, json=json, headers=self.headers(team=team, tenant=tenant), timeout=self.timeout
+        )
+        try:
+            r = await self.http.send(sent, stream=True)
+        except httpx.TransportError as e:
+            raise ServiceUnreachable(f"{self.audience} did not answer: {type(e).__name__}") from e
+        try:
+            if r.headers.get("content-type", "").split(";")[0] == media_type:
+                yield Arriving(self.audience, r)
+                return
+            try:
+                await r.aread()
+            except httpx.TransportError as e:
+                raise ServiceUnreachable(f"{self.audience} did not answer: {type(e).__name__}") from e
+            yield _data(self.audience, r)
+        finally:
+            await r.aclose()
 
     async def get(self, path: str, **kw: Any) -> Any:
         return await self.request("GET", path, **kw)

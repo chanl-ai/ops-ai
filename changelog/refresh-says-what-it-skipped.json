@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "A refresh says which sources it skipped",
+  "description": "Refreshing a knowledge base lists each source it could not sync and why. A source names the base whose sync rule applies to its documents.",
+  "tag": "fix"
+}

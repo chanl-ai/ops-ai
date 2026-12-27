@@ -79,6 +79,7 @@ from .types import (
     GuardrailFired,
     GuardrailRef,
     Interrupt,
+    KnowledgeFound,
     LoadedSkill,
     ModeName,
     Passage,
@@ -214,6 +215,8 @@ class _TurnState:
     sent_searches: set[str] = field(default_factory=set[str])
     # Each searched base's answer settings by id, in search order, from the knowledge block and search_knowledge.
     kb_answers: dict[str, BaseAnswer] = field(default_factory=dict[str, BaseAnswer])
+    # What the model is told beside the knowledge block when none of its passages answers.
+    knowledge_note: str = ""
     # Calls being made now, by (tool, input hash): the same call made twice in one step waits for the first.
     inflight: dict[tuple[str, str], asyncio.Event] = field(default_factory=dict[tuple[str, str], asyncio.Event])
     # How many of `loads` were journalled before this turn's own loads (kept at a pause, or carried from a reply).
@@ -1330,6 +1333,8 @@ def _numbered(state: _TurnState, output: JsonValue) -> Any:
                 kb_id=str(p.get("knowledgeBase") or ""),
                 page=page if isinstance(page := p.get("page"), int) else None,
                 piece_number=piece if isinstance(piece := p.get("pieceNumber"), int) else None,
+                verified=bool(p.get("verified")) and not p.get("reviewOverdue"),
+                review_overdue=bool(p.get("reviewOverdue")),
             )
         )
         numbered.append({"n": len(state.passages), **p})
@@ -1343,7 +1348,9 @@ async def _retrieve(req: TurnRequest, ports: KernelPorts, state: _TurnState) -> 
     if not req.kb_ids or not query:
         return []
     found = await ports.knowledge.search(query, req.kb_ids)
-    state.kb_answers.update(getattr(found, "answers", None) or {})
+    if isinstance(found, KnowledgeFound):
+        state.kb_answers.update(found.answers)
+        state.knowledge_note = found.note
     return list(found)
 
 
@@ -2023,6 +2030,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 variables=req.variables,
                 attachments=req.attachments,
                 today=req.today,
+                knowledge_note=state.knowledge_note,
             )
             digest = ctx.digest
             history, system_prompt, user_prompt = ctx.history, ctx.system_prompt, ctx.user_prompt

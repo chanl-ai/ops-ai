@@ -154,12 +154,21 @@ class AppCards(Store):
             await c.execute(t.update().where(*ours).values(cards_stamp=stamp))
 
     async def page(
-        self, tenant_id: str, team_id: str, params: ListParams, *, builtins: bool, person: str, is_person: bool
+        self,
+        tenant_id: str,
+        team_id: str,
+        params: ListParams,
+        *,
+        builtins: bool,
+        person: str,
+        is_person: bool,
+        among: list[str] | None = None,
     ) -> tuple[ListPage, dict[str, int]]:
         """One page of the team's cards by name ignoring case, then id, with the facets (appState, category, kind) and
         each tab's count over the searched and filtered cards; `search` matches the name and category, `ids` names
-        cards exactly, `view` (all, connected or available) picks a tab, `accountId` keeps the cards of those
-        accounts, `hasAccount` (true or false) those with or without a default account,
+        cards exactly, `among` keeps those cards and, unlike `ids`, is searched too,
+        `view` (all, connected or available) picks a tab, `accountId` keeps the cards of those accounts,
+        `hasAccount` (true or false) those with or without a default account,
         `sortBy=connected` puts the connected cards first (then by name), and the built-in apps are left out
         unless `builtins`. A card's appState is the caller's: on a card whose `own_account` is set, `person`'s own
         sign-in there decides it when the app signs in per person, or per person or team and `is_person`."""
@@ -196,6 +205,8 @@ class AppCards(Store):
         )
         if not builtins:
             q = q.where(k.kind != BUILTIN)
+        if among is not None:
+            q = q.where(k.id.in_(among))
         if params.ids is not None:
             # The table is keyed by (tenant, team, id) and list_page's `ids` needs a one-column key, so the ids are
             # matched here: every read names one team, so an id is one row.

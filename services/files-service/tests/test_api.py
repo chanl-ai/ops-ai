@@ -449,6 +449,15 @@ async def test_a_retried_upload_with_one_idempotency_key_is_one_file(client: Cli
         again = _data(await c.post("/v1/files", params=params, content=PDF, headers=service))
         assert again["file"]["id"] == one["file"]["id"] and again["deduplicated"] is False
 
+        # The key named a file that is gone, so the same upload stores it afresh, and is one file again from then on.
+        assert (await c.delete(f"/v1/files/{one['file']['id']}", headers=OPS)).status_code == 204
+        after = await c.post("/v1/files", params=params, content=PDF, headers=service)
+        assert after.status_code == 201, after.text
+        stored = _data(after)["file"]["id"]
+        assert stored != one["file"]["id"]
+        repeat = _data(await c.post("/v1/files", params=params, content=PDF, headers=service))
+        assert repeat["file"]["id"] == stored
+
 
 async def test_the_detail_says_who_may_delete_and_a_chat_only_member_cannot(client: Client) -> None:
     """A chat-only member reads a team file but neither sees Delete nor deletes it; a builder does both."""

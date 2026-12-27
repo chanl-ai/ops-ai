@@ -9,7 +9,8 @@ are generated from each service's openapi.json (service host and deployment, ope
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterable, AsyncIterator
+from datetime import datetime
 from typing import Any, Literal, cast
 
 import httpx
@@ -80,6 +81,8 @@ class FileInfo(_In):
     purpose: str
     team: str
     uploaded_by: str
+    # When the newest version was uploaded.
+    uploaded_at: datetime | None = None
     scan: FileScan
     reference_count: int = 0
     # public, internal, confidential or restricted (files-service's label); internal when an older service sends none.
@@ -218,7 +221,7 @@ class FilesClient:
         self,
         tenant: str,
         team: str,
-        data: bytes,
+        data: bytes | AsyncIterable[bytes],
         *,
         name: str,
         mime: str,
@@ -226,16 +229,23 @@ class FilesClient:
         uploaded_by: str,
         idempotency_key: str | None = None,
         sensitivity: str | None = None,
+        size: int | None = None,
     ) -> StoredFile:
         """Stores `data` as a new file of `team`, or returns the team's file with the same bytes (`deduplicated`).
         A retry with the same `idempotency_key` returns the file the first call stored. A file made from another one
-        passes that file's `sensitivity`; left out, files-service gives it `internal`."""
+        passes that file's `sensitivity`; left out, files-service gives it `internal`. A file read as it
+        arrives names its `size`: files-service keeps nothing of one that is shorter or longer, and an error `data`
+        raises is raised here."""
         params = {"name": name, "purpose": purpose, "uploadedBy": uploaded_by}
         if sensitivity is not None:
             params["sensitivity"] = sensitivity
         headers = {**self._files.headers(tenant=tenant, team=team), "Content-Type": mime}
         if idempotency_key is not None:
             headers["Idempotency-Key"] = idempotency_key
+        if not isinstance(data, bytes):
+            if size is None:
+                raise ValueError("A file read as it arrives names its size.")
+            headers["Content-Length"] = str(size)
         response = await self._files.http.post("/v1/files", params=params, content=data, headers=headers)
         _raise_for(response)
         return StoredFile.model_validate(response.json()["data"])

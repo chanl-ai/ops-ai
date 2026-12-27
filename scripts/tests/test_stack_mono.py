@@ -253,7 +253,8 @@ def test_tools_service_is_started_with_the_fake_banks_certificate_on_a_new_stack
     (tmp_path / "scripts/stack.sh").write_text(head + STARTS + found + verbs)
     run = tmp_path / "run"
     env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "OPS_STACK_MONO": mono}
-    env |= {"OPS_RUN_DIR": str(run), "OPS_LOG_DIR": str(tmp_path / "logs")}
+    # Off skips the wait for the fake apps' own certificate; `up` still asks for their start in its place.
+    env |= {"OPS_RUN_DIR": str(run), "OPS_LOG_DIR": str(tmp_path / "logs"), "OPS_FAKEAPPS": "off"}
     env |= free_ports()
     done = subprocess.run(
         ["bash", "scripts/stack.sh", "up"], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
@@ -263,7 +264,9 @@ def test_tools_service_is_started_with_the_fake_banks_certificate_on_a_new_stack
     starts = (run / "starts").read_text().split()
     assert "OPS_EGRESS_CA_FILE=" in given, f"tools-service got no certificate; started in the order {starts}"
     if mono == "0":
-        assert starts[:4] == ["fakeai", "models", "fakebank", "platform"]
+        assert starts[:5] == ["fakeai", "models", "fakebank", "fakeapps", "platform"]
+    else:
+        assert starts[:4] == ["fakeai", "fakebank", "fakeapps", "mono"]
 
 
 def test_health_says_the_worker_is_held_and_fails_until_it_has_its_go_ahead(tmp_path: Path) -> None:

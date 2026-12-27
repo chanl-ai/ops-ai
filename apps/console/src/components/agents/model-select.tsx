@@ -36,7 +36,7 @@ export function ModelSelect({ id, value, onValueChange, aliases, className, inva
         {value && !offered && (
           <SelectItem value={value}>
             {value}
-            {aliases.length > 0 && <span className="text-muted-foreground"> · no longer offered, choose another to publish</span>}
+            {aliases.length > 0 && <span className="text-muted-foreground"> · no longer offered, choose another</span>}
           </SelectItem>
         )}
         {aliases.map((a) => (

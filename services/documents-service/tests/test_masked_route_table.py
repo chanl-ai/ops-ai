@@ -94,6 +94,10 @@ NO_TEXT_ROUTES: dict[str, str] = {
     f"GET {COPY}/{{copy}}/update": "the team's saved field definitions beside the template's; no file is read",
     f"POST {COPY}/{{copy}}/update": "the team's saved field definitions beside the template's; no file is read",
     f"POST {COPY}/{{copy}}/detach": "the copy's ids; no file is read",
+    **dict.fromkeys(
+        ("GET /v1/jobs", "GET /v1/jobs/{job_id}", "POST /v1/jobs/{job_id}/retry", "POST /v1/jobs/{job_id}/cancel"),
+        "the state of a reading, an extraction or a split: ids, names, times, page counts and an error by its code",
+    ),
 }
 
 MASKED_ROUTES: dict[str, str] = {
@@ -116,6 +120,11 @@ A_COPY = "an id, a source or a date of the team's copy of a template"
 
 def _marked(reason: str, *paths: str) -> dict[str, str]:
     return dict.fromkeys(paths, reason)
+
+
+def _job(reason: str, names: str) -> dict[str, str]:
+    """`reason` for each of `names` (parted by spaces) of a job, alone and in the list."""
+    return _marked(reason, *(f"{at}.{name}" for at in ("JobOut", "JobsPage.data[]") for name in names.split()))
 
 
 NO_TEXT: dict[str, str] = {
@@ -147,9 +156,18 @@ NO_TEXT: dict[str, str] = {
         "FileReading.readingTier.reason",
         "FileReading.markdownWithheld",
         "FileReading.pages[].unreadReason",
+        "Layout.pages[].unreadReason",
         "FileReading.pages[].warnings[]",
     ),
     **_marked(TYPED_BY_THE_TEAM, "DocumentTypeList.data[].name", "DocumentTypeList.data[].description"),
+    **_marked(A_CODE, "FileReading.readAgain.error.code", "JobsPage.unreachable[]"),
+    **_marked(A_SENTENCE, "FileReading.readAgain.error.message"),
+    **_job(AN_ID, "id subject.id teamId startedBy.id"),
+    **_job(A_CODE, "subject.kind progress.unit error.code"),
+    **_job("the sentence the service keeps for the error's code (jobs_routes.SENTENCES)", "error.message"),
+    **_job("a time the service noted", "queuedAt startedAt finishedAt nextTryAt"),
+    **_job("the name of a person or a team, from platform-service", "startedBy.name teamName"),
+    **_job("the file's name, which Files shows every reader of the file", "subject.name"),
     "FileReading.facts.filename": "the file's name as its uploader gave it, which Files shows every reader of the file",
     **_marked("a date the file's own properties hold", "FileReading.facts.created", "FileReading.facts.modified"),
     **_marked(
@@ -591,8 +609,9 @@ async def stored(make: Make) -> Stored:
     """Answers made through the service and fetched whole, as a service: a read of a saved type with a crossed-out
     value, two readers and a judge, a group, a list and a correction; a read of several records; a read that proposes
     its fields; reads of a type with a template, one from its zones and one of a page the template does not match; and
-    that type with its sample, its versions, the suggestion its template came from, a finished test run and the
-    examples a correction left."""
+    that type with its sample, its versions, the suggestion its template came from, a finished test run, the
+    examples a correction left and the prompt that carries them; and a try of a version, as it starts and once it read
+    a file beside its stored read and failed on one no reader opens."""
     s = make(Reads(), Floor(0.5), Prices(), second_opinion=True)
     reads: list[str] = []
     async with s.client as c:
@@ -639,6 +658,13 @@ async def stored(make: Make) -> Stored:
         data(await c.post(f"{visit}/samples", json=sample, headers=OPS), 201)
         run: Json = data(await c.post(f"{visit}/versions/{version['version']}/test-runs", headers=OPS), 202)
         await s.types.drain()
+        broken = await s.stored(b"%PDF-1.4 not a pdf", name="broken.pdf", mime="application/pdf")
+        tries = f"{TYPES}/{ACCOUNT['id']}/tries"
+        trial = {"version": {"fields": ACCOUNT["fields"]}, "fileIds": [account["fileId"], broken]}
+        started: Json = data(await c.post(tries, json=trial, headers=step), 202)
+        await s.extractor.drain()
+        tried: Json = await whole(f"{tries}/{started['id']}")
+        assert [(f["status"], len(f["records"])) for f in tried["files"]] == [("done", 1), ("unreadable", 0)], tried
         return {
             "Extraction": [await whole(f"{EXTRACTIONS}/{eid}") for eid in reads],
             "TemplateSuggestion": [suggestion, checked],
@@ -646,6 +672,8 @@ async def stored(make: Make) -> Stored:
             "DocumentTypeVersion": [await whole(f"{visit}/versions/{version['version']}")],
             "TestRun": [await whole(f"{visit}/test-runs/{run['id']}")],
             "DocumentTypeExample": await whole(f"{TYPES}/{ACCOUNT['id']}/examples"),
+            "DocumentTypePrompt": [await whole(f"{TYPES}/{ACCOUNT['id']}/versions/1/prompt")],
+            "DocumentTypeTry": [started, tried],
         }
 
 

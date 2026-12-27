@@ -17,7 +17,7 @@ from ops_kb.store.fulltext import KeywordLane
 from ops_kb.store.vectors import PgVectorStore
 from ops_store import isolation
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import HARDSHIP, RATES, policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -97,7 +97,7 @@ async def test_search_and_retrieval_return_the_same_pieces_in_the_same_order(
     await upload(client, lending_src["id"], "rates.pdf", RATES)
     await upload(client, notes_src["id"], "notes.pdf", NOTES)
     for src in (lending_src, notes_src):
-        assert data(await client.post(f"/v1/sources/{src['id']}/sync"))["status"] == "success"
+        assert (await sync_run(client, src["id"]))["status"] == "success"
     names = {help_kb["id"]: "Help", lending_kb["id"]: "Lending"}
     for src in (help_src, lending_src, notes_src):
         for item in data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]:
@@ -129,7 +129,8 @@ async def test_search_and_retrieval_return_the_same_pieces_in_the_same_order(
         seen["coverage"] = list(await vectors.coverage(tenant, both, model=model, width=width))
         seen["pendingCount"] = await vectors.pending_count(tenant, model=model, width=width)
         seen["pendingOtherModel"] = [
-            sorted(p) for p in await vectors.pending(tenant, model="other-embed", width=width, limit=3)
+            sorted(p)
+            for p in await vectors.take(tenant, model="other-embed", width=width, limit=3, owner="pins", seconds=0)
         ]
     if not seen["both:paraphrase"]["passages"]:
         pytest.fail("the meaning lane found nothing, so the pin would not cover vectors.py")

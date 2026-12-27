@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Date rules skip website pages without a date",
+  "description": "A Modified after rule took a page whose site gives no date as changed today; the source's other rules now decide.",
+  "tag": "fix"
+}

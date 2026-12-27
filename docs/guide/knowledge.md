@@ -1,6 +1,6 @@
 # Knowledge
 
-Status: current. Rows marked planned are designed and not built.
+Status: current.
 
 If your agents need to answer from your team's procedures, product sheets and handbooks, a knowledge base holds that content and keeps it in step with the place where it lives. The agent can then search it and name the page and section each answer came from. This page shows how to set one up, search it and keep it current. It also covers how to check an answer against its
 source document and how to add model-written steps to a source.
@@ -13,9 +13,9 @@ A model only knows what it learned when it was trained, so an agent that answers
 1. **Create a base** for one body of content, such as your branch policy or your claims wording.
 2. **Add sources.** You can upload files, write pages, push items from another system, or read a website, SharePoint
    or Confluence.
-3. **Search it** with **Test**, using a few real questions, and keep going until the passages it returns are the
+3. **Search it** with **Test**, using a few real questions, and keep going until the chunks it returns are the
    ones you expect.
-4. **Give it to an agent.** The agent then answers from the base and cites the page each passage came from.
+4. **Give it to an agent.** The agent then answers from the base and cites the page each chunk came from.
 
 ## Try it from the command line
 
@@ -29,11 +29,33 @@ opsai kb search <kb-id> "What is the daily cash withdrawal limit?"
 ```
 
 `kb create` prints the id of the new base, which the other two commands take. The search prints the answer the base
-writes from what it found, then the passages it used, each with its score. You can run the same search in the
+writes from what it found, then the chunks it used, each with its score. You can run the same search in the
 console from the base's **Test** button under **Knowledge bases**.
 
 To let an agent use the base, open the agent, add the base under **Knowledge** and publish the agent. From then on, its
 answers cite the base.
+
+### Narrow one search
+
+A search can be kept to part of a base for one question, as the **Test** sheet's filters do:
+
+```bash
+opsai kb search <kb-id> "How much notice ends a lease?" --collection leases
+opsai kb search <kb-id> "Who covers the night shift?" --filter site=hull-depot --filter region=north --match any
+opsai kb search <kb-id> "What does a missed visit cost?" --keyword-floor 0.7 --meaning-floor 0.5
+```
+
+| Option | What it does |
+|---|---|
+| `--collection <name>` | Returns only chunks from sources in that collection |
+| `--filter <key>=<value>` | Returns only chunks whose document detail `key` is exactly `value`. Repeat it for several conditions |
+| `--match all` or `--match any` | With several filters, a chunk must pass all of them (the default) or any one |
+| `--keyword-floor <0 to 1>` | Raises the keyword floor for this question |
+| `--meaning-floor <0 to 1>` | Raises the meaning floor for this question |
+| `--limit <1 to 20>` | Returns at most this many chunks |
+
+These options only narrow. They apply on top of the base's own scope and filters, and a floor under the base's own or a
+limit over it changes nothing. A filter written without `=` is refused before anything is searched.
 
 ## Keep answers current
 
@@ -47,8 +69,8 @@ flowchart TD
 ```
 
 Each source syncs on a schedule or whenever you ask it to, and an item that has not changed since the last sync is
-skipped. Passages are indexed by meaning and by keywords together, and every search result shows which kind of search
-found it.
+skipped. Chunks are indexed by meaning and by keywords together, and every search result shows which kind of search
+found it. [How search works](how-search-works.md) explains each step and its limits.
 
 Search by meaning needs an embedding model. A new install creates the alias for it when it starts, using the model
 named in `OPS_PROVIDER_EMBEDDING_MODEL_ID`, or `text-embedding-3-small` on OpenAI, so its documents are embedded
@@ -60,61 +82,85 @@ In the **Answers with sources** and **Fewer, safer answers** starting points, an
 default. An agent searches only the bases it has been given, unless its **All team knowledge bases** option is turned on. Each base belongs to a team, so
 people and agents outside that team cannot search it.
 
-## Read an answer and its passages
+### Keep documents trusted
 
-Bases started from **Answers with sources** or **Fewer, safer answers** write an answer from the passages they find and
-cite those passages by number. In the **Test** sheet the answer appears under **Answer · written by this base**, and `opsai kb search` prints
-it too. From code, the query route `POST /v1/knowledge-bases/{id}/query` returns it in `answer`, with the passages in
+| Task | What happens |
+|---|---|
+| Verify a document | It is marked **Verified** and gets a review date: the day you choose, or the base's review period from today |
+| Set or clear a review date | Past the date the document reads **Review overdue** and shows in its owner's **Needs my check** view. It still answers. No message is sent; a workflow can start from the event `knowledge.document.review_due` |
+| Flag a document | Anyone who can read the base can say it looks outdated or needs a check. It shows in its owner's **Needs my check** view, and answers do not change until a builder or admin acts |
+| Mark a document outdated | Search and answers leave it out until the mark is cleared. A base can turn that off in **Settings**. A document skipped as a copy of it is read again |
+| Retire a document | It leaves search, answers and the default list, with its attachments, until you restore it. A sync keeps it retired |
+| Find unused documents | The **Unused** filter lists documents no search has returned in 90 days. It stays empty until the team has been counted that long |
+
+The document list also runs these on several documents at once.
+
+### Questions to fix
+
+A base lists the questions it could not answer and the answers marked wrong, on its **Changes** tab under **Questions to
+fix**. Personal data is removed, no asker is kept, and a question nobody asks again for 90 days is dropped. A builder or
+admin of the base's team assigns a question, marks it solved or discards it; viewers do not see the list. Turn **Keep
+unanswered questions** off in a base's **Settings** to stop listing them.
+
+## Read an answer and its chunks
+
+Bases started from **Answers with sources** or **Fewer, safer answers** write an answer from the chunks they find and
+cite those chunks by number. In the **Test** sheet the answer appears under **Answer · written by this base**, and `opsai kb search` prints
+it too. From code, the query route `POST /v1/knowledge-bases/{id}/query` returns it in `answer`, with the chunks in
 `chunks` and `citations`. If an answer cites nothing, the base shows its no-answer message instead.
 
-When no model can write the answer, you get the passages on their own, and `answerSkipped` gives the reason. The
+When no model can write the answer, you get the chunks on their own, and `answerSkipped` gives the reason. The
 knowledge service may have no model service, the model may have taken too long, the model provider may not have been
 reachable (`model_unavailable: provider_unreachable`, where a slow provider reads `provider_timeout`), its answer may
-have been unreadable, or it may not have answered at all. The **Test** sheet shows the same reason above the passages. A base that gives back
-**Passages only** never writes an answer and returns passages alone.
+have been unreadable, or it may not have answered at all. The **Test** sheet shows the same reason above the chunks. A base that gives back
+**Chunks only** never writes an answer and returns chunks alone.
+
+`opsai kb search` also says which steps did not run and why, one line each, such as `skipped rerank: timeout`. Its last
+line is what the question cost, in tokens by step: `cost: 6 embedding, 226 rewrite, 1,940 rerank, 410 answer tokens`. A
+step that asked no model is not named. From code, read them in `cost`.
 
 Three behaviours shape what a search returns and what the base says.
 
 | Behaviour | What the base does | Where you change it |
 |---|---|---|
-| Rerank | A model scores the best 20 passages from 0 to 10 for how well they answer the question, and the passages follow its order. A new base starts with it on | **Settings › Search › Rerank** |
-| Subject check | A question that names a subject by two or more words before a word such as service, platform, portal, redesign, project, system or team (such as "the clinic scheduling service") gets the base's no-answer message when none of the cited passages mention it, however sure the answer reads | **Settings › Answer › Decline a question about a subject no passage names** |
+| Rerank | A model scores the best chunks from 0 to 10 for how well they answer the question, and the chunks follow its order. Test scores 20, and an agent's search scores twice the chunks it returns. A new base starts with it on | **Settings › Search › Rerank** |
+| Subject check | A question that names a subject by two or more words before a word such as service, platform, portal, redesign, project, system or team (such as "the clinic scheduling service") gets the base's no-answer message when none of the cited chunks mention it, however sure the answer reads | **Settings › Answer › Decline a question about a subject no chunk names** |
 | A reply that cannot answer | On a base that gives back an answer, a reply that says the base does not hold the answer, such as "The provided documents do not say", is replaced by the base's no-answer message and cites nothing. In a chat such a reply cites nothing whatever the base's settings. A reply that answers and also names a gap keeps its citations | **Settings › Answer › Gives back** |
 
-Rerank waits 6 seconds for the model. If the model is slower or cannot answer, the passages keep the order the search
+Rerank waits 6 seconds for the model. If the model is slower or cannot answer, the chunks keep the order the search
 gave them, and the **Test** sheet's trace says why.
 
-Rerank applies to the **Test** sheet, `opsai kb search` and the query route. An agent or a workflow that searches a
-base reads the search order, because those callers wait only about 5 seconds for passages.
+Rerank applies to the **Test** sheet, `opsai kb search`, the query route, and an agent or a workflow that searches a
+base. Those two wait only about 5 seconds for the whole search, so their rerank gets what is left of that time; when none is left, they read the search order.
 
 The subject check matches English words, so turn it off for a base written in another language.
 
-Each passage in a search result names where it sits. `location` holds the page and section, such as `p. 3, Fees`, and
-`chunkIndex` is the passage's place in the document's reading order, counted from 0. `pieceNumber` is the same
-place counted from 1, which is the number the **Passages** tab shows, so a passage with `chunkIndex` 4 has `pieceNumber` 5
-and is passage #5 there. Citations in a query answer, in chat and in an agent's **Test** panel carry `pieceNumber` too,
-so a reader can find the cited passage without adding 1. A passage with no position has no `pieceNumber`, and neither
+Each chunk in a search result names where it sits. `location` holds the page and section, such as `p. 3, Fees`, and
+`chunkIndex` is the chunk's place in the document's reading order, counted from 0. `pieceNumber` is the same
+place counted from 1, which is the number the **Chunks** tab shows, so a chunk with `chunkIndex` 4 has `pieceNumber` 5
+and is chunk #5 there. Citations in a query answer, in chat and in an agent's **Test** panel carry `pieceNumber` too,
+so a reader can find the cited chunk without adding 1. A chunk with no position has no `pieceNumber`, and neither
 does a citation of a file attached in a chat or a message sent before this field existed. Your own app can use these fields to
 open the document at the cited paragraph.
 
-## Open a cited passage
+## Open a cited chunk
 
 If you want to check an answer against its source, press the citation in the chat. The popover names the section, page,
-passage and version, and its button opens the document where the passage sits.
+chunk and version, and its button opens the document where the chunk sits.
 
 <!-- site: steps -->
 1. **Press a citation marker** in the answer, or a document's name in the list of sources under the answer.
-2. **Press the button in the popover.** It reads **Open at passage 5** when the citation names a passage, **Open at p.3**
+2. **Press the button in the popover.** It reads **Open at chunk 5** when the citation names a chunk, **Open at p.3**
    when it names only a page, and **Open document** otherwise.
-3. **Read the marked passage.** The document opens on its **Passages** tab at the cited passage, marked **Cited passage**. If
-   the passage is far down the list, press **Show earlier** to load the passages above it.
+3. **Read the marked chunk.** The document opens on its **Chunks** tab at the cited chunk, marked **Cited chunk**. If
+   the chunk is far down the list, press **Show earlier** to load the chunks above it.
 
-A passage number belongs to one version of a document. If the document has changed since the answer cited it, the
-passage number may now point to a different passage. In that case the document opens at the cited page instead, marked
+A chunk number belongs to one version of a document. If the document has changed since the answer cited it, the
+chunk number may now point to a different chunk. In that case the document opens at the cited page instead, marked
 **Cited page**. A citation of a file attached in the chat shows **Open in Files** instead of these buttons.
 
 The popover shows the open button only to a reader whose role holds **knowledge.view**. A Chat user does not hold it, so
-the popover still names the title, section, page and version and quotes the passage, but it has no button. That role
+the popover still names the title, section, page and version and quotes the chunk, but it has no button. That role
 also cannot choose which knowledge bases a chat searches, and it is not told which ones the chat uses, because the chat
 uses the agent's own bases without naming them ([Choose the knowledge a chat
 searches](ops-assistant.md#choose-the-knowledge-a-chat-searches)).
@@ -169,6 +215,9 @@ drawn on. Choosing a paragraph highlights its whole slide or page. Without the c
 text only, and a slide that is only a picture is not described. A Word file with bold or numbered lines and no heading
 styles is split into sections at those lines.
 
+A sheet of an Excel workbook that holds only a picture is described too, under the sheet's name, with or without the
+converter. When it is not, the document says which sheet and why. A chart on a sheet of its own is not described.
+
 ### Fix an unreadable file
 
 A file that cannot be read stops processing and shows the reason on the document, in plain words:
@@ -178,9 +227,10 @@ A file that cannot be read stops processing and shows the reason on the document
 | The file is locked with a password. This covers a PDF that needs a password to open and a Word, Excel or PowerPoint file saved with one | Upload a copy saved without a password |
 | A number of pages have no text that could be read (the document is labelled "No readable text", where a locked or damaged file is labelled "Parse") | Upload a PDF with selectable text, or the original document. A scan on a server without OCR gets the same message without a page count |
 | The document has no text to index | Check that the file is the right one |
+| Cleaning removed all of this document's text, with the number of characters removed | Turn off Remove page furniture, Main content only or Lines repeated across the site in the source's settings |
 
 A file made only of pictures (a floor plan, a photograph) is not a failure. Every page was looked at and none holds
-words, so the document is indexed with no passages and a note that no text was found in its pictures. Nothing needs
+words, so the document is indexed with no chunks and a note that no text was found in its pictures. Nothing needs
 fixing; agents cannot cite it.
 
 ### Read a document card
@@ -245,8 +295,8 @@ and any builder or admin of the team that owns the source can give it. If that i
 
 | Step | What the model writes | Review |
 |---|---|---|
-| Likely questions | One to five questions each passage answers. Search matches them, and the passage is returned and cited | None |
-| FAQ drafts | Question and answer pairs, each citing its passage | A person approves each under **Changes** |
+| Likely questions | One to five questions each chunk answers. Search matches them, and the chunk is returned and cited | None |
+| FAQ drafts | Question and answer pairs, each citing its chunk | A person approves each under **Changes** |
 | Document cards | One card for each document, shown above it ([Read a document card](#read-a-document-card)) | None |
 
 <!-- site: steps -->
@@ -259,11 +309,12 @@ and any builder or admin of the team that owns the source can give it. If that i
 
 A new source starts with **Document cards** chosen. It writes none until someone approves the steps. A card costs one
 model call for each document, and one more each time the document's text changes. Turning cards on or off changes no
-passage.
+chunk.
 
 One sync or rebuild stops asking the model once it has spent the source's ceiling, and the rest of the run goes on
-without the steps. The ceiling is 5 by default in the install's currency, and the source's `aiCeiling` setting changes
-it, from 0.1 to 500. The console has no control for it, so send it in a source update, `PATCH /v1/sources/{id}`. Your
+without the steps. The ceiling is 5 by default in the price table's currency. Change it, from 0.1 to 500, under
+**Spending limit per run** on the source's **Settings** tab, or as `aiCeiling` in a source update,
+`PATCH /v1/sources/{id}`. **Model**, beside it, picks which model runs the steps; a change writes them again. Your
 operator reads the cost from the models service's call log
 ([Model calls](../security/model-calls.md)), where likely questions appear under the step `kb:questions` and cards under
 `kb:card`.
@@ -301,42 +352,196 @@ command line, run `opsai kb delete-document <id>` with the id `opsai kb document
 | File | Files uploaded to the base, including scans, read by OCR | built |
 | Text | Pages written in the console or with `opsai kb add-text`; the same title saves a new version | built |
 | Push | Items another system sends one at a time with `opsai kb push`, each with an optional link that search cites | built |
-| Website, SharePoint, Confluence | Pages read through an installed plugin, picked in **Add source** | built, not yet run against a customer's own tenant |
+| Website, SharePoint, Confluence, Zendesk | Pages read through an installed plugin, picked in **Add data source** | built, not yet run against a customer's own tenant |
+
+### Add files and folders
+
+`opsai kb add-file` uploads files from disk into a base and syncs them. A folder stands for every file in it:
+
+```bash
+opsai kb add-file <kb-id> lease-unit-4.pdf shift-rota.md
+opsai kb add-file <kb-id> ./handbook
+```
+
+| What you add | What the base keeps |
+|---|---|
+| A file named by itself | A document under the file's name |
+| A folder | One document for each file in it, named by its path from the folder, such as `handbook/leases/unit-4.md`, so two files of one name in different subfolders stay two documents |
+| Two folders with the same name, such as `north/docs` and `south/docs` | Each folder's documents, named with as many parent folders as it takes to tell the two apart: `north/docs/fees.md` and `south/docs/fees.md`. A folder added alone keeps the short name, `docs/fees.md` |
+| A hidden file or folder, whose name starts with a dot | Nothing. It is left out |
+| A system file or folder (`Thumbs.db`, `desktop.ini`, `__MACOSX`, `node_modules`), or an open document's lock file (`~$fees.docx`) | Nothing. It is left out |
+| A file the service refuses, or one whose path is longer than 400 characters | Nothing. The command prints one line with the reason, adds the other files, and exits 3 |
+| A link that leads out of the folder | Nothing. The command never reads or sends anything outside the folder you named, and prints one line for each link it left out, with the code `outside_folder` |
+| A link to a file or folder inside the same folder | Nothing more. The file it points at is sent once, under its own path |
+
+The lines about what was left out go to the error stream, so `--json` still prints the service's reply alone.
+
+### Connect an app
+
+Connect an app reads a space, a library or a help centre into a base and keeps it current. In the console, open the
+base and choose **Add data source > Connect an app**. Every app that offers knowledge is listed with its state and its
+next step:
+
+| The app is | Who | Do this |
+|---|---|---|
+| Not turned on for the team | An admin of the team's apps | **Turn on**. Confluence asks for its address, an account's email and an API token. For SharePoint or Zendesk, press **Sign in the team login** next and sign in on the page that opens |
+| Without a sign-in set up | An admin of the team's apps | **Add an auth config** with the client id and secret from the app |
+| On, with no account signed in | An admin of the team's apps | **Sign in** |
+| Connected | Anyone who may add a source | **Choose** |
+
+Each step is done in the dialog, and once the app is connected the dialog goes on to **Set it up**. Name the source,
+pick what it reads, such as one space, choose a schedule, and press **Create and sync**. The first sync starts at once
+and shows on the base's **Sources** tab. Anyone else sees **Ask an admin** on an app that is not connected.
+
+A sync takes files up to 50 MB. A larger one is named on the source's **Sync history** tab with its size, the others
+still come in, and a copy brought in before stays searchable. One sync brings in at most 2 GB; the next one continues
+where it stopped.
+
+### Push an item with its link
+
+A push source takes one item at a time from another system, and the source's history marks each run as `pushed`. `--url` stores the address of the page the item came
+from, and a chunk of the item carries it, so an answer that cites the chunk links back to that page:
+
+```bash
+opsai kb add-source "Depot notices" --kb <kb-id>
+opsai kb push <source-id> --name notices/gate-hours --title "Gate hours" \
+  --text "The Hull depot gate is open from 06:00 to 20:00." --url https://intranet.example/depots/hull/gate-hours
+```
+
+The same name with the same text again answers `unchanged`, and new text under the same name is the item's next
+version. An item pushed without `--url` has no link until it is pushed again with one. From code, pass `url` to
+`ops.knowledge.push` ([Python SDK](../sdk/python.md#knowledge-templates-and-connectors),
+[TypeScript SDK](../sdk/typescript.md#knowledge-templates-and-connectors)).
+
+### Add a website source
+
+A source read through an installed app is made with `--plugin`, `--source` and one `--value` for each of its inputs:
+
+```bash
+opsai kb add-source "Clinic help pages" --kb <kb-id> --plugin opsai.web --source site \
+  --value start=https://help.clinic.example/ --value follow_links=true --value max_pages=200 --value rate=2
+```
+
+Each value is sent in the type the source declares for that input, as **Add source** in the console sends it:
+
+| The input is | Write it as | Example |
+|---|---|---|
+| A yes or no | `true` or `false` | `--value follow_links=true` |
+| A whole number or a number | The number | `--value max_pages=200`, `--value rate=0.5` |
+| A list, such as start pages, include rules or picked sites | The items with commas between them | `--value include=/fees/**,/opening-hours/**` |
+
+A value that does not fit its input's type, such as `max_pages=many`, is refused with the input named, and no source
+is made. An input the source does not declare is sent as a list and the service decides. `opsai kb scopes` lists
+what a picker offers, such as a SharePoint site's libraries.
+
+### Change a source's settings
+
+`opsai kb source <source-id>` prints a source with its settings, and `opsai kb set-source` changes them. It saves only
+the options you name. `opsai kb add-source` takes the same options when it makes a source.
+
+```bash
+opsai kb set-source <source-id> --collection leases --sensitivity confidential --tags depot,north
+opsai kb set-source <source-id> --ocr always
+opsai kb set-source <source-id> --furniture on --split structure,context_headers,table_rows
+opsai kb set-source <source-id> --settings @source-settings.json
+opsai kb add-source "Shift rotas" --kb <kb-id> --collection rotas --ocr off
+```
+
+| Option | What it sets | After a change |
+|---|---|---|
+| `--collection`, `--owner`, `--sensitivity` | The collection a search can be kept to, the person who answers for the source, and how sensitive its documents are | |
+| `--tags a,b` | The source's tags, replacing the ones it has. `--tags ""` removes them all | |
+| `--ocr off`, `auto` or `always` | Whether text is read from page pictures: never, when a page needs it, or always | Every file of the source is read again |
+| `--furniture`, `--main-content`, `--site-repeats`, each `on` or `off` | What is removed before splitting: page headers, footers and page numbers; everything but a page's main content; lines repeated across a website's pages | The stored readings are split again. No file is read |
+| `--duplicates flag` or `skip` | What happens to a document whose text another document already holds | The stored readings are split again. No file is read |
+| `--split <step>,<step>` | The steps documents are split by, such as `structure,context_headers,table_rows`. The list replaces the one the source has, so name every step to keep. The reply's `ingest.preset` names the preset those steps match | The stored readings are split again. No file is read |
+| `--settings @file.json` | Settings with many parts, written as the source update of the API takes them: `rules`, `metadataMapping`, `schedule`, `ingest`, `aiCeiling`. A named option wins over the same setting in the file. A file that names the source itself, such as its `name` or `type`, is refused | A change to `metadataMapping` splits the stored readings again. Rules apply at the next sync |
+
+#### Try settings on one document first
+
+`opsai kb preview-split` splits one of the source's documents with other cleaning and split settings and prints what
+would change. Nothing is saved.
+
+```bash
+opsai kb preview-split <source-id> --item <document-id> --furniture on --split fixed
+```
+
+It prints how many chunks the document has now and how many it would have, the first ones, and each part cleaning would
+remove with the reason. It takes `--furniture`, `--main-content`, `--site-repeats`, `--split`, and `--settings` with
+`cleaning` or `ingest` in the file. A step that asks a model, such as likely questions, is left out and named. The
+document must have been read already. You need the right to change the source.
+
+#### What happens after a change
+
+Reading again and splitting again run in the background. The command with no option is refused, because it would save
+nothing. AI steps are approved in the console ([Add AI steps to a source](#add-ai-steps-to-a-source)).
 
 ## Settings
 
-A base's **Settings** tab has six sections:
+A base's **Settings** tab lists its sections beside the settings; choose one to go to it. A dot marks a section with
+unsaved changes, and an alert marks one with a value to correct. The sections are:
 
 | Section | What it controls |
 |---|---|
-| **Passages** | Defaults for each new source of the base: how it is split into passages. A source keeps its own copy |
+| **Chunks** | Defaults for each new source of the base: how it is split into chunks. A source keeps its own copy |
 | **Embedding** | The one embedding model for the whole installation, so every base can be searched together |
-| **Search** | How every search of the base works: the mix of keywords and meaning, the **Keyword floor** and **Meaning floor**, how many passages come back, filters, **Rerank** and rewriting the question |
+| **Search** | How every search of the base works: the mix of keywords and meaning, the **Keyword floor** and **Meaning floor**, the scores that count as an answer, how many chunks come back and how many from one document, **Rerank** and rewriting the question |
+| **Filters** | Which documents a search of the base looks at: collections, sources, tags and metadata conditions. A filter is not access |
 | **Answer** | What a search gives back |
 | **Sync** | How the base takes changes from its sources |
+| **Trust and upkeep** | The review period of verified documents, whether outdated documents are left out, and whether unanswered questions are kept |
 | **Access** | Everyone in the team may search the base, and its builders and admins change it |
 
-A floor is the least a passage must match to be returned: the **Keyword floor** is the share of the question's words it
+A floor is the least a chunk must match to be returned: the **Keyword floor** is the share of the question's words it
 must hold, and the **Meaning floor** is how close in meaning it must be.
 
-The starting point you pick when you create the base fills in how many passages come back, the floors and what the base
+The starting point you pick when you create the base fills in how many chunks come back, the floors and what the base
 gives back. The base does not remember which one it started from, and every value stays editable on **Settings**. Every
-base also starts with **Rerank** and **Decline a question about a subject no passage names** on.
+base also starts with **Rerank** and **Decline a question about a subject no chunk names** on.
 
 | Starting point | What it does |
 |---|---|
-| Answers with sources (default) | Up to 8 passages, an answer with citations, an uncited answer withheld |
-| Fewer, safer answers | Up to 5 passages with higher floors, an answer with citations, an uncited answer withheld |
-| Passages only | Up to 10 passages with lower floors, returned as passages; nothing withheld |
+| Answers with sources (default) | Up to 8 chunks, an answer with citations, an uncited answer withheld |
+| Fewer, safer answers | Up to 5 chunks with higher floors, an answer with citations, an uncited answer withheld |
+| Chunks only | Up to 10 chunks with lower floors, returned as chunks; nothing withheld |
+
+`opsai kb set <kb-id>` changes the **Search** settings from the command line. It saves only the options you name and
+leaves the rest as they are:
+
+```bash
+opsai kb set <kb-id> --keyword-floor 0.6 --passages 5
+opsai kb set <kb-id> --rerank on --query-model default
+opsai kb set <kb-id> --rewrite rewrite --rewrite-instructions "Use the terms of the tenancy handbook."
+```
+
+| Option | Search setting | Takes |
+|---|---|---|
+| `--mode` | Keywords, meaning or both | `keyword`, `meaning` or `hybrid` |
+| `--meaning-weight` | The mix of keywords and meaning in a hybrid search | 0 (all keywords) to 1 (all meaning) |
+| `--keyword-floor` | **Keyword floor** | 0 to 1 |
+| `--meaning-floor` | **Meaning floor** | 0 to 1 |
+| `--passages` | How many chunks come back | 1 to 50 |
+| `--chunks-per-document` | **Chunks from one document**: the most that come back (3 unless set) | 1 to 5 |
+| `--answer-keyword-floor` | **Keyword score that answers** (0.65 unless set) | 0 to 1 |
+| `--answer-meaning-floor` | **Meaning score that answers** (0.45 unless set) | 0 to 1 |
+| `--rerank` | **Rerank** | `on` or `off` |
+| `--rank-floor` | **Lowest rerank score** a chunk comes back with (1 unless set) | 0 to 10 |
+| `--query-model` | The model alias rerank and rewrite call | An alias name |
+| `--rewrite` | Rewriting the question before it is searched | `rewrite` or `off` |
+| `--rewrite-instructions` | What the rewrite is told | Up to 1,000 characters |
+
+The command with no option is refused, because it would save nothing. A value out of range is refused by the service,
+and the command prints its reason. When no chunk that comes back reaches an answer floor, or the lowest rerank score
+after a rerank, a search says that nothing answers the question and returns the chunks as weak matches. Filters, and the **Answer**, **Sync** and **Access** sections, are set in the console.
 
 The **Answer** section holds four settings:
 
 | Answer setting | What it does |
 |---|---|
-| Gives back | **An answer with citations**, or **Passages only** |
-| Withhold an answer with no cited passage | An answer that cites nothing from this base is replaced by the no-answer message. Shown only when the base gives back an answer |
-| Decline a question about a subject no passage names | A question naming a service, platform, portal, redesign, project, system or team that no cited passage mentions gets the no-answer message. The check reads English words, so turn it off for a base in another language. Shown only when the base gives back an answer |
-| When nothing is found | The no-answer message, said when no passage passes the floors or an answer is withheld |
+| Gives back | **An answer with citations**, or **Chunks only** |
+| Withhold an answer with no cited chunk | An answer that cites nothing from this base is replaced by the no-answer message. Shown only when the base gives back an answer |
+| Decline a question about a subject no chunk names | A question naming a service, platform, portal, redesign, project, system or team that no cited chunk mentions gets the no-answer message. It covers the answer the base writes itself, not an agent's reply. The check reads English words, so turn it off for a base in another language. Shown only when the base gives back an answer |
+| When nothing is found | The no-answer message, said when no chunk passes the floors or an answer is withheld |
 
 The **Sync** section holds three settings:
 
@@ -344,26 +549,31 @@ The **Sync** section holds three settings:
 |---|---|
 | Changes from syncs | **Wait in Changes for review** holds a changed item until a person accepts it, and the version before it stays searchable. **Apply at once** puts it in search when it is indexed |
 | Removed at its source | **Keep and flag it** leaves the last version searchable, marked Removed at source. **Remove it from search** takes it out |
-| Tell the owner when a sync fails | An email and a Human Tasks item go to the base's owner. Can be turned off |
+| Raise an event when syncs keep failing | After two failed syncs in a row, an event naming the source and its owner is recorded. No message is sent. Can be turned off |
+
+`opsai kb changes` lists the changes that wait for review. Each line shows the change's id, where it came from (`source_sync` for a
+sync, `generated_faq` for an FAQ draft), its status, the document's title and a summary of what changed. `--view` takes `open` (the default),
+`mine`, `resolved` or `all`, and `--kb <kb-id>` keeps the changes to one base's documents. `opsai kb change <id>`
+prints one change in full.
 
 ## Tables in a file
 
-A file source splits each lookup table into one passage per row, so an answer that cites a fee or a rate cites its
+A file source splits each lookup table into one chunk per row, so an answer that cites a fee or a rate cites its
 whole row, down to the last cell. A lookup table has at least two columns, at least two rows with a cell filled and at
-most 500 rows. Any other table stays in the text of its section. The **Table rows** switch under **Passages**, on a base
+most 500 rows. Any other table stays in the text of its section. The **Table rows** switch under **Chunks**, on a base
 or on one source, turns this off.
 
 The knowledge schedule moves a source that was saved with the old default (headings and context headers only) to table
 rows, once. It rebuilds the source's items in the background from their stored readings and fetches nothing from where
-they came from. The new row passages are searched by keyword at once and by meaning once they are embedded. A source
+they came from. The new row chunks are searched by keyword at once and by meaning once they are embedded. A source
 on any other steps, and a website's pages, are not moved, and a person who turns **Table rows** off on a moved source is
-not moved again. A document card keeps a claim only while one passage holds its quote whole, so a claim whose quote
+not moved again. A document card keeps a claim only while one chunk holds its quote whole, so a claim whose quote
 spans cells, in one row or in two, is dropped from its card, and the run's log counts the cards that lost one.
 
-Table rows are off for the whole install: `OPS_KB_TABLE_ROWS_DEFAULT` is `false` in kb-service's code and in the deploy
+Table rows are off for the whole install: `OPS_KB_TABLE_ROWS_DEFAULT` is `false` in the code and in the deploy
 files, so a fresh install, a local stack included, keeps the old split and moves nothing. There is no per-team switch.
-After the table eval shows row passages score no lower, **Table rows** is turned on for one source at a time, in that
-source's own **Passages** settings. Setting the variable to `true` and restarting kb-service turns rows on as the
+After the table eval shows row chunks score no lower, **Table rows** is turned on for one source at a time, in that
+source's own **Chunks** settings. Setting the variable to `true` and restarting the knowledge service turns rows on as the
 default for every source on the install, which starts the move below.
 
 | The switch is | What happens |
@@ -377,14 +587,14 @@ default for every source on the install, which starts the move below.
 
 - Per-item visibility, which sets who may see a single document, is stored but not enforced. Until it is, anyone who
   may search a base sees every item in it. Enforcement is planned.
-- Drafting and then publishing knowledge content, a query log and a list of unanswered questions are all planned.
-- Search runs on PostgreSQL only. It is not built for SQL Server yet, so a search there returns no passages and reports
+- Drafting and then publishing knowledge content and a query log are both planned.
+- Search runs on PostgreSQL only. It is not built for SQL Server yet, so a search there returns no chunks and reports
   that both kinds of search were skipped.
 - Pages that need a browser to render, such as pages built with heavy JavaScript, are not read yet. Support is planned.
 
 ## Expected result
 
-When you search a base, you get passages with their scores and the page each one came from. An agent given the base
+When you search a base, you get chunks with their scores and the page each one came from. An agent given the base
 cites those pages in its answers. When it finds nothing to cite, the base can withhold the answer and send its
 no-answer message instead. Because a page that changes at the source is read again on the next sync, the agent's
 answers keep up with the handbook.

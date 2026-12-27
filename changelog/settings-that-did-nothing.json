@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Two settings that did nothing are gone",
+  "description": "Extract with AI is no longer offered for metadata, and turning tables off is refused. Neither changed how a document was read.",
+  "tag": "fix"
+}

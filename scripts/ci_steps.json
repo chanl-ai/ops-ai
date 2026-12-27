@@ -21,7 +21,8 @@
       {"step": "make -s python-scripts SCRIPTS_PART=${{ matrix.half }}/2", "twin": "uv run pytest -q -n auto --dist loadfile scripts/tests"}
     ],
     "golden-ddl": [
-      {"step": "The golden SQL Server DDL is what the models compile to", "twin": "uv run pytest -q deploy/database/tests/test_mssql_ddl.py"}
+      {"step": "The golden SQL Server DDL is what the models compile to", "twin": "uv run pytest -q deploy/database/tests/test_mssql_ddl.py"},
+      {"step": "SQL Server's grants are PostgreSQL's", "twin": "uv run pytest -q deploy/database/tests/test_model_parity.py"}
     ],
     "service": [
       {"step": "S3 test store", "twin": "make -s s3-test-store"},

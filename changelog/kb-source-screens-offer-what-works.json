@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Source screens offer only what works",
+  "description": "Sync buttons show only where a sync can run, the unused JavaScript switch is gone, and the failing-sync setting says what it does.",
+  "tag": "fix"
+}

@@ -2074,6 +2074,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List
+         * @description The acting team's workflow runs as jobs, newest first, then by id. Waiting, running and stuck runs are always
+         *     listed; `since` (30 days ago when left out) narrows the finished ones. `team=all` lists every team's and needs
+         *     activity.view in every team. The total counts under every filter; `counts` leave `state` and `kind` out. An API
+         *     key scoped to one workflow lists that workflow's runs only.
+         *     One transaction for this service's reads; the names of people and teams come from platform-service after it.
+         */
+        get: operations["jobs_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get
+         * @description One workflow run as a job; a run the caller may not see is not found.
+         */
+        get: operations["jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel
+         * @description Cancels a run that has not ended; a cancelled run is returned as it is, one that succeeded or failed is refused
+         *     (409 run_finished). No request transaction: the run's change commits first, as on the run routes.
+         */
+        post: operations["jobs_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{job_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry
+         * @description Tries the run again: a Failed run from its failed step (redrive), a Stuck one from its last recorded step
+         *     (retry). No second run is made and recorded steps are not run again. A run in any other state is refused (409).
+         *     No request transaction: the run's change commits first, as on the run routes, so a worker can claim it.
+         */
+        post: operations["jobs_retry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/knowledge-usage": {
         parameters: {
             query?: never;
@@ -7414,6 +7501,11 @@ export interface components {
              * @default null
              */
             precedenceNote: string | null;
+            /**
+             * Reviewoverdue
+             * @default null
+             */
+            reviewOverdue: boolean | null;
             /** Section */
             section: string;
             /** Snippet */
@@ -7435,15 +7527,24 @@ export interface components {
              * @default null
              */
             url: string | null;
+            /**
+             * Verified
+             * @default null
+             */
+            verified: boolean | null;
             /** Version */
             version: string;
         };
         /** CitationView */
         CitationView: {
+            /** Documentid */
+            documentId?: string | null;
             /** Kbid */
             kbId?: string | null;
             /** Kbname */
             kbName?: string | null;
+            /** N */
+            n?: number | null;
             /** Page */
             page?: number | null;
             /** Piecenumber */
@@ -7454,6 +7555,8 @@ export interface components {
             section: string;
             /** Source */
             source: string;
+            /** Version */
+            version?: string | null;
         };
         /** CitationsEvent */
         CitationsEvent: {
@@ -8648,6 +8751,24 @@ export interface components {
         /** Envelope[JobArmed] */
         Envelope_JobArmed_: {
             data: components["schemas"]["JobArmed"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[JobOut] */
+        Envelope_JobOut_: {
+            data: components["schemas"]["JobOut"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[JobsPage] */
+        Envelope_JobsPage_: {
+            data: components["schemas"]["JobsPage"];
             /**
              * Success
              * @constant
@@ -11059,6 +11180,30 @@ export interface components {
             /** Timerid */
             timerId?: string | null;
         };
+        /**
+         * JobCounts
+         * @description How many jobs are in each state and of each kind; a value with no jobs may be left out.
+         */
+        JobCounts: {
+            /** Bykind */
+            byKind: {
+                [key: string]: number;
+            };
+            /** Bystate */
+            byState: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * JobError
+         * @description Why the job failed; built with `job_error`, never from an exception's text.
+         */
+        JobError: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
         /** JobInput */
         JobInput: {
             /** Dueat */
@@ -11073,6 +11218,88 @@ export interface components {
              * @default Review held wires.
              */
             message: string;
+        };
+        /**
+         * JobOut
+         * @description One background job. Times are ISO strings as `ops_service_kit.ids.now_iso` writes them, so they sort as text.
+         */
+        JobOut: {
+            /** Attempt */
+            attempt: number;
+            /** Cancancel */
+            canCancel: boolean;
+            /** Canretry */
+            canRetry: boolean;
+            error: components["schemas"]["JobError"] | null;
+            /** Finishedat */
+            finishedAt: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "knowledge_sync" | "knowledge_rebuild" | "document_reading" | "document_extraction" | "packet_split" | "workflow_run" | "event_delivery";
+            /** Nexttryat */
+            nextTryAt: string | null;
+            progress: components["schemas"]["JobProgress"] | null;
+            /** Queuedat */
+            queuedAt: string;
+            /** Startedat */
+            startedAt: string | null;
+            startedBy: components["schemas"]["JobPerson"] | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "waiting" | "running" | "done" | "failed" | "stuck" | "cancelled";
+            /** Statereason */
+            stateReason: ("person" | "worker" | "next_try") | null;
+            subject: components["schemas"]["JobSubject"];
+            /** Teamid */
+            teamId: string | null;
+            /** Teamname */
+            teamName: string | null;
+        };
+        /** JobPerson */
+        JobPerson: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * JobProgress
+         * @description How far the job is; `total` is null while it is not known.
+         */
+        JobProgress: {
+            /** Done */
+            done: number;
+            /** Total */
+            total: number | null;
+            /** Unit */
+            unit: string;
+        };
+        /**
+         * JobSubject
+         * @description What the job works on: a source, a file, a workflow.
+         */
+        JobSubject: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+        };
+        /** JobsPage */
+        JobsPage: {
+            counts: components["schemas"]["JobCounts"];
+            /** Data */
+            data: components["schemas"]["JobOut"][];
+            pagination: components["schemas"]["Pagination"];
+            /** Unreachable */
+            unreachable: string[];
         };
         JsonValue: unknown;
         /**
@@ -15744,6 +15971,7 @@ export interface components {
          * @description What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from
          *     the model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on
          *     a reply from its run starting to finishing, model on a test turn as the alias it ran on.
+         *     `unreported` counts the calls sent that came back with no token count, and is left out when there are none.
          */
         StepUsage: {
             /** Calls */
@@ -15767,6 +15995,11 @@ export interface components {
              * @default null
              */
             seconds: number | null;
+            /**
+             * Unreported
+             * @default null
+             */
+            unreported: number | null;
         };
         /** Stopped */
         Stopped: {
@@ -30531,6 +30764,424 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Guardrail_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    jobs_list: {
+        parameters: {
+            query?: {
+                state?: ("waiting" | "running" | "done" | "failed" | "stuck" | "cancelled")[] | null;
+                kind?: ("knowledge_sync" | "knowledge_rebuild" | "document_reading" | "document_extraction" | "packet_split" | "workflow_run" | "event_delivery")[] | null;
+                team?: string | null;
+                since?: string | null;
+                search?: string | null;
+                page?: number;
+                pageSize?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_JobsPage_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_JobOut_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    jobs_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_JobOut_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Degraded: no model, or the graph runtime did not start */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    jobs_retry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_JobOut_"];
                 };
             };
             /** @description Invalid request */

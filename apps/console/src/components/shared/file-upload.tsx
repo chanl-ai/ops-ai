@@ -33,13 +33,27 @@ export function uploadsBlocker(items: UploadItem[]): string | undefined {
   return undefined;
 }
 
-/** Hidden files a folder carries (.DS_Store, Thumbs.db) are left out rather than listed as refused. */
-const hidden = (f: File) => f.name.startsWith('.') || f.name === 'Thumbs.db' || f.name === 'desktop.ini';
+const SYSTEM_NAMES = new Set(['thumbs.db', 'desktop.ini', '__macosx', 'node_modules']);
 
-type Entry = { isFile: boolean; isDirectory: boolean; file?: (ok: (f: File) => void, err: (e: unknown) => void) => void; createReader?: () => { readEntries: (ok: (es: Entry[]) => void, err: (e: unknown) => void) => void } };
+/**
+ * Hidden and system files a folder carries, and an open document's lock file (`~$fees.docx`), are left out rather than
+ * listed as refused, at any depth. The chosen folder's own name is not judged. `opsai kb add-file` leaves out the same
+ * names (sdk/python/src/ops_ai/folder.py).
+ */
+const hidden = (f: File) => {
+  const parts = (f.webkitRelativePath || f.name).split('/');
+  return (parts.length > 1 ? parts.slice(1) : parts).some((n) => n.startsWith('.') || n.startsWith('~$') || SYSTEM_NAMES.has(n.toLowerCase()));
+};
+
+type Entry = { isFile: boolean; isDirectory: boolean; fullPath?: string; file?: (ok: (f: File) => void, err: (e: unknown) => void) => void; createReader?: () => { readEntries: (ok: (es: Entry[]) => void, err: (e: unknown) => void) => void } };
 
 async function walk(entry: Entry): Promise<File[]> {
-  if (entry.isFile && entry.file) return [await new Promise<File>((ok, err) => entry.file!(ok, err))];
+  if (entry.isFile && entry.file) {
+    const file = await new Promise<File>((ok, err) => entry.file!(ok, err));
+    // A dropped file has no relative path of its own; give it the one a folder chooser would.
+    if (entry.fullPath) Object.defineProperty(file, 'webkitRelativePath', { value: entry.fullPath.replace(/^\//, '') });
+    return [file];
+  }
   if (!entry.isDirectory || !entry.createReader) return [];
   const reader = entry.createReader();
   const out: File[] = [];
@@ -249,6 +263,11 @@ export function FileUpload({
                 <span className="truncate font-medium">{it.name}</span>
                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{bytes(it.size)}</span>
               </div>
+              {it.path && (
+                <div className="truncate text-xs text-muted-foreground" title={it.path} data-testid="upload-folder">
+                  {it.path.split('/').slice(0, -1).join('/')}
+                </div>
+              )}
               <div className="text-xs">
                 <StatusLine item={it} />
               </div>
@@ -260,7 +279,7 @@ export function FileUpload({
                 <RotateCcw className="size-3.5" /> Retry
               </Button>
             )}
-            <Button variant="ghost" size="icon" className="size-7" onClick={() => up.remove(it.key)} aria-label={`Remove ${it.name}`}>
+            <Button variant="ghost" size="icon" className="size-7" onClick={() => up.remove(it.key)} aria-label={`Remove ${it.path ?? it.name}`}>
               <X className="size-3.5" />
             </Button>
           </li>

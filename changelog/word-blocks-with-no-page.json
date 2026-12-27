@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Word passages not on a drawn page cite no page",
+  "description": "A passage of a Word file that cannot be found on its drawn pages no longer names the page before it.",
+  "tag": "fix"
+}

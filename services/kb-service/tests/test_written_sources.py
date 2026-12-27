@@ -10,7 +10,9 @@ from typing import Any
 
 import httpx
 
+from .conftest import sync_run
 from .test_bases_and_sources import data
+from .test_rebuild import finished
 
 BASE = {"name": "Card disputes", "owner": "james@harborpine.example"}
 ITEM = {
@@ -92,3 +94,32 @@ async def test_writing_one_item_reads_only_that_item(client: httpx.AsyncClient) 
     data(await client.post(f"/v1/sources/{src['id']}/items", json={**ITEM, "text": "Within 90 days."}))
     latest = data(await client.get(f"/v1/sources/{src['id']}/runs"))["data"][0]
     assert latest["counts"]["listed"] == 1 and latest["counts"]["upserted"] == 1, latest["counts"]
+
+
+async def test_a_title_sent_with_a_page_or_plain_text_names_it_through_a_rebuild_and_a_sync(
+    client: httpx.AsyncClient,
+) -> None:
+    kb, src = await written_source(client)
+    page = "<html><head><title>Untitled 1</title></head><body><h1>Hours</h1><p>The vault opens at 9.</p></body></html>"
+    sent = [
+        {"name": "vault", "title": "Vault opening hours", "text": page, "mime": "text/html"},
+        {"name": "couriers", "title": "Courier pickup", "text": "Couriers collect at noon.", "mime": "text/plain"},
+    ]
+
+    async def titles() -> list[str]:
+        docs = data(await client.get(f"/v1/knowledge-bases/{kb['id']}/documents"))["data"]
+        return sorted(d["title"] for d in docs)
+
+    for item in sent:
+        data(await client.post(f"/v1/sources/{src['id']}/items", json=item))
+    assert await titles() == ["Courier pickup", "Vault opening hours"]
+    saved = data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"size": 300}}))
+    assert (await finished(client, saved["rebuild"]["id"]))["status"] == "success"
+    await sync_run(client, src["id"])
+    assert await titles() == ["Courier pickup", "Vault opening hours"]
+    # The same content under a better title is a change to its title only.
+    renamed = data(await client.post(f"/v1/sources/{src['id']}/items", json={**sent[1], "title": "Courier times"}))
+    assert (renamed["outcome"], renamed["item"]["version"]) == ("updated", "v1"), renamed
+    question = {"question": "When do couriers collect?"}
+    found = data(await client.post(f"/v1/knowledge-bases/{kb['id']}/query", json=question))
+    assert found["citations"][0]["title"] == "Courier times", found["citations"]

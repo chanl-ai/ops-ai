@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "PDFs printed from a browser read without doubled letters", "description": "Bold text and tables that a browser draws twice are read once. PDFs are read again on their next sync.", "tag": "fix"}

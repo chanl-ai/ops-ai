@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Sync buttons show only to people who can sync",
+  "description": "Resume schedule, Activate and sync, and the first Sync now no longer show to people who cannot change the source.",
+  "tag": "fix"
+}

@@ -6,10 +6,11 @@ import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { dateTime } from '@/lib/format';
 import type { KnowledgeChange } from '@/lib/types/knowledge-changes';
 
-import { FaqCheck } from './change-chips';
-import { decidable } from './change-columns';
+import { FaqCheck, statusWord } from './change-chips';
+import { editable as canEdit } from './change-decisions';
 
 type Act = 'save' | 'approve' | 'reject';
 
@@ -28,7 +29,7 @@ export function FaqDraftEditor({ change: c, busy, onAct, reasonError }: { change
   React.useEffect(() => {
     setReason('');
   }, [c.id]);
-  const editable = decidable(c);
+  const editable = canEdit(c);
   const edited = question.trim() !== (c.faq?.question ?? '') || answer.trim() !== (c.faq?.answer ?? '');
   const missing = !question.trim() ? 'Write the question.' : !answer.trim() ? 'Write the answer.' : undefined;
   const pair = { question: question.trim(), answer: answer.trim() };
@@ -38,11 +39,11 @@ export function FaqDraftEditor({ change: c, busy, onAct, reasonError }: { change
       <FormField id="faq-question" label="Question" error={!question.trim() ? missing : undefined}>
         <Input id="faq-question" value={question} onChange={(e) => setQuestion(e.target.value)} disabled={!editable} maxLength={300} />
       </FormField>
-      <FormField id="faq-answer" label="Answer" hint="Only what the passage says. The citation points at the passage." error={question.trim() && !answer.trim() ? missing : undefined}>
+      <FormField id="faq-answer" label="Answer" hint="Only what the chunk says. The citation points at the chunk." error={question.trim() && !answer.trim() ? missing : undefined}>
         <Textarea id="faq-answer" value={answer} onChange={(e) => setAnswer(e.target.value)} disabled={!editable} rows={4} />
       </FormField>
       <div className="flex flex-col gap-1.5">
-        <p className="text-sm font-medium">Source passage</p>
+        <p className="text-sm font-medium">Source chunk</p>
         <blockquote className="rounded-md border bg-muted/30 p-3 text-sm">“{c.before}”</blockquote>
         <p className="text-xs text-muted-foreground">
           {c.faq?.sectionPath.length ? c.faq.sectionPath.join(' › ') : `${c.documentTitle} › ${c.section}`} · {c.sourceName} · {c.toVersion}
@@ -71,7 +72,12 @@ export function FaqDraftEditor({ change: c, busy, onAct, reasonError }: { change
         </div>
       ) : (
         <div className="flex flex-col gap-1">
-          <p className="text-sm text-muted-foreground">{c.canDecide ? 'This draft is decided.' : `Only the knowledge owner of ${c.sourceName} decides this draft.`}</p>
+          <p className="text-sm text-muted-foreground" data-testid="faq-decided">
+            {/* `canDecide` is false for a decided draft too, so the status says which of the two it is. */}
+            {c.status === 'pending' || c.status === 'source_changed'
+              ? `Only the knowledge owner of ${c.sourceName} decides this draft.`
+              : `${statusWord(c.status)}${c.decidedBy ? ` by ${c.decidedBy}` : ''}${c.decidedAt ? ` · ${dateTime(c.decidedAt)}` : ''}`}
+          </p>
           {c.decisionReason && <p className="text-sm" data-testid="faq-decision-reason">Reason: “{c.decisionReason}”</p>}
         </div>
       )}

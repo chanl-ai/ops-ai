@@ -187,7 +187,9 @@ class Chunk(_Model):
     children: list[str] | None = None
     metadata: dict[str, str] = Field(default_factory=dict[str, str])
     tokens: int = 0
+    #: The page its text starts on, and the last page it reaches; the same page when it crosses no break.
     page: int | None = None
+    page_end: int | None = None
     #: Numeric band parsed from a band, amount or range column (spec 14.6); `None` upper means open.
     row_band: tuple[float, float | None] | None = None
     #: Prefix `context_headers` adds to every unit of this chunk.

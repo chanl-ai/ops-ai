@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, NamedTuple, cast
 
 import httpx
@@ -99,7 +100,7 @@ class FakeFilesService:
                 "id": fid, "tenant": tenant, "team": team, "name": p["name"], "mime": request.headers["Content-Type"],
                 "size": len(data), "digest": digest, "purpose": p["purpose"], "uploadedBy": p["uploadedBy"],
                 "scan": {"status": "clean" if p["purpose"] in self.clean_on_write else "pending"}, "referenceCount": 0,
-                "sensitivity": p.get("sensitivity", "internal"),
+                "sensitivity": p.get("sensitivity", "internal"), "uploadedAt": datetime.now(UTC).isoformat(),
             }  # fmt: skip
             self.blobs[fid] = data
             return httpx.Response(201, json={"data": {"file": self._info(self.files[fid]), "deduplicated": False}})

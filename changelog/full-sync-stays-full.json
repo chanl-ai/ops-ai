@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "A waiting full sync stays full",
+  "description": "Retry failed, asked while a full sync waits its turn, no longer turns it into a retry of the failed documents alone.",
+  "tag": "fix"
+}

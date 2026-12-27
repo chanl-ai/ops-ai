@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { BadgeCheck, BookOpen, ExternalLink, Search, Trash2, UserRound } from 'lucide-react';
+import { BookOpen, ExternalLink, Search, Trash2, UserRound } from 'lucide-react';
 
 import { FileDownloadButton } from '@/components/files/file-actions';
 import { DetailSheet, type DetailSheetNavigation } from '@/components/shared/detail-sheet';
@@ -30,13 +30,14 @@ import { PRESET_LABEL, STRATEGY_LABEL } from '@/components/sources/ingest-meta';
 import { drawnAsPages, previewKind } from '@/components/shared/document-preview';
 
 import { documentCore } from './document-core';
+import { documentHref } from './document-href';
 import { DocumentNotices } from './document-notices';
+import { DocumentTrustActions, TrustBadges } from './document-trust';
 import { FreshnessBadge, ItemStatusBadge, MimeIcon, SensitivityBadge } from './knowledge-meta';
 import { SheetOriginal } from './sheet-original';
 
+export { documentHref };
 export const READ_BY: Record<string, string> = { text: 'Text', ocr: 'Text read from the page', mixed: 'Text and text read from the page', model: 'Read by a model' };
-/** The document view of an item, opened at `page` when a citation names one. */
-export const documentHref = (id: string, page?: number) => `/data/knowledge/documents/${id}${page ? `?page=${page}` : ''}`;
 const BLOCK_WORD: Record<string, [string, string]> = { title: ['title', 'titles'], heading: ['heading', 'headings'], paragraph: ['paragraph', 'paragraphs'], table: ['table', 'tables'], list: ['list', 'lists'], image: ['image', 'images'] };
 
 /** A page's kept blocks in words, such as "1 title, 2 headings, 6 paragraphs". */
@@ -48,7 +49,7 @@ const blocksText = (blocks: Record<string, number>) =>
 /** What search matches a piece as, counted by kind: "1 piece · 3 questions". */
 function unitsText(units: { kind: string }[]) {
   const by = units.reduce<Record<string, number>>((m, u) => ({ ...m, [u.kind]: (m[u.kind] ?? 0) + 1 }), {});
-  const word: Record<string, [string, string]> = { self: ['passage', 'passages'], text: ['passage', 'passages'], child: ['child', 'children'], question: ['question', 'questions'], faq: ['FAQ pair', 'FAQ pairs'] };
+  const word: Record<string, [string, string]> = { self: ['chunk', 'chunks'], text: ['chunk', 'chunks'], child: ['child', 'children'], question: ['question', 'questions'], faq: ['FAQ pair', 'FAQ pairs'] };
   return Object.entries(by).map(([k, n]) => plural(n, word[k]?.[0] ?? k, word[k]?.[1])).join(' · ') || 'Its text';
 }
 
@@ -65,7 +66,6 @@ export function DocumentSheet({
   navigation,
   owners,
   busy,
-  onVerify,
   onSetOwner,
   onDelete,
   onOpenItem,
@@ -80,15 +80,14 @@ export function DocumentSheet({
   navigation?: DetailSheetNavigation;
   owners: string[];
   busy: boolean;
-  onVerify: (verified: boolean) => void;
   onSetOwner: (owner: string) => Promise<unknown>;
   /** Deletes the document; the sheet closes when it resolves. */
   onDelete: () => Promise<unknown>;
   /** Opens another item in this sheet, such as an earlier version. */
   onOpenItem?: (id: string) => void;
-  /** Opens on the Passages tab at the first passage of this page, marked as the cited page. */
+  /** Opens on the Chunks tab at the first chunk of this page, marked as the cited page. */
   page?: number;
-  /** Opens on the Passages tab at this passage, marked as the cited passage, while the cited version is the item's current one; otherwise `page` decides. */
+  /** Opens on the Chunks tab at this chunk, marked as the cited chunk, while the cited version is the item's current one; otherwise `page` decides. */
   piece?: CitedPiece;
 }) {
   const [chunkQuery, setChunkQuery] = React.useState('');
@@ -100,8 +99,8 @@ export function DocumentSheet({
   const [owner, setOwner] = React.useState('');
   // A piece number names a piece of one version; once the document has a newer version it may point elsewhere, so the cited page is shown instead.
   const citedPiece = piece && item && piece.version === item.version ? piece.number : undefined;
-  // A citation opens the original at its page when the original is drawn as pages (a PDF or a picture); the Passages tab
-  // holds the list, with the cited passage marked. Any other document opens its Passages at the citation, as before.
+  // A citation opens the original at its page when the original is drawn as pages (a PDF or a picture); the Chunks tab
+  // holds the list, with the cited chunk marked. Any other document opens its Chunks at the citation.
   const asPages = !!item?.fileId && drawnAsPages(previewKind(item.mimeType, item.path));
   const atPage = asPages ? (page ?? (citedPiece ? item?.detail?.chunks.find((c) => c.pieceNumber === citedPiece)?.page ?? undefined : undefined)) : undefined;
   // The starting tab is worked out here, not set by an effect: with the file's details cached the Content tab would mount
@@ -142,12 +141,8 @@ export function DocumentSheet({
             <>
               <ItemStatusBadge status={item.status} />
               <SensitivityBadge level={item.sensitivity} />
-              <FreshnessBadge reviewBy={item.reviewBy} freshness={item.freshness} />
-              {item.verified && (
-                <Badge variant="outline" className="gap-1 font-normal">
-                  <BadgeCheck className="size-3 text-success-text" /> Verified
-                </Badge>
-              )}
+              {item.staleReason !== 'Review overdue' && <FreshnessBadge reviewBy={item.reviewBy} freshness={item.freshness} />}
+              <TrustBadges item={item} />
               {item.version && item.version !== 'v0' && (
                 <Badge variant="outline" className="font-mono text-[11px] font-normal">
                   {item.version}
@@ -163,16 +158,14 @@ export function DocumentSheet({
           item && (
             <>
               <Button size="sm" variant="outline" asChild>
-                <Link href={documentHref(item.id, page)}>
+                <Link href={documentHref(item.id, page, citedPiece)}>
                   <BookOpen className="size-3.5" /> Open document
                 </Link>
               </Button>
               {item.fileId && <FileDownloadButton fileId={item.fileId} name={item.path.split('/').pop() ?? item.title} label="Download original" />}
+              <DocumentTrustActions item={item} size="sm" />
               {canEdit && (
                 <>
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => onVerify(!item.verified)}>
-                    <BadgeCheck className="size-3.5" /> {item.verified ? 'Remove verification' : 'Mark verified'}
-                  </Button>
                   <Button
                     size="sm"
                     variant="outline"
@@ -215,7 +208,7 @@ export function DocumentSheet({
               <TabsList>
                 <TabsTrigger value="content">Content</TabsTrigger>
                 <TabsTrigger value="pieces">
-                  Passages <span className="ml-1 text-muted-foreground">{d.chunks.length}</span>
+                  Chunks <span className="ml-1 text-muted-foreground">{d.chunks.length}</span>
                 </TabsTrigger>
                 <TabsTrigger value="questions">
                   Questions <span className="ml-1 text-muted-foreground">{questions.length}</span>
@@ -289,7 +282,7 @@ export function DocumentSheet({
               <TabsContent value="pieces" className="flex flex-col gap-2 pt-3">
                 <div className="relative">
                   <Search className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-muted-foreground" />
-                  <Input value={chunkQuery} onChange={(e) => setChunkQuery(e.target.value)} placeholder="Search within passages" className="h-8 pl-8" aria-label="Search within passages" />
+                  <Input value={chunkQuery} onChange={(e) => setChunkQuery(e.target.value)} placeholder="Search within chunks" className="h-8 pl-8" aria-label="Search within chunks" />
                 </div>
                 {pieces.hasPreviousPage && (
                   <Button variant="ghost" size="sm" className="self-start" disabled={pieces.isFetchingPreviousPage} onClick={() => void pieces.fetchPreviousPage()}>
@@ -307,7 +300,7 @@ export function DocumentSheet({
                       <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
                         <span className="font-mono">#{c.pieceNumber}</span>
                         <span>{c.location}</span>
-                        {isCited(c) && <Badge className="h-4 px-1 text-[10px]">{citedPiece ? 'Cited passage' : 'Cited page'}</Badge>}
+                        {isCited(c) && <Badge className="h-4 px-1 text-[10px]">{citedPiece ? 'Cited chunk' : 'Cited page'}</Badge>}
                       </div>
                       <p className="text-xs leading-relaxed whitespace-pre-wrap">{c.text}</p>
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -324,9 +317,9 @@ export function DocumentSheet({
                     </li>
                   ))}
                   {pieces.isPending && [0, 1, 2].map((i) => <Skeleton key={i} className="my-3 h-12 w-full" />)}
-                  {!pieces.isPending && !pieces.isError && chunks.length === 0 && <li className="py-6 text-center text-sm text-muted-foreground">{chunkQuery ? 'No passage matches.' : 'No passages yet.'}</li>}
+                  {!pieces.isPending && !pieces.isError && chunks.length === 0 && <li className="py-6 text-center text-sm text-muted-foreground">{chunkQuery ? 'No chunk matches.' : 'No chunks yet.'}</li>}
                 </ol>
-                {pieces.isError && <QueryError what="passages" error={pieces.error} onRetry={() => pieces.refetch()} retrying={pieces.isFetching} />}
+                {pieces.isError && <QueryError what="chunks" error={pieces.error} onRetry={() => pieces.refetch()} retrying={pieces.isFetching} />}
                 {pieces.hasNextPage && (
                   <div className="flex justify-center">
                     <LoadingButton variant="ghost" size="sm" isLoading={pieces.isFetchingNextPage} onClick={() => void pieces.fetchNextPage()} data-testid="item-pieces-more">
@@ -343,14 +336,14 @@ export function DocumentSheet({
                       <li key={i} className="flex flex-col gap-0.5 py-2.5">
                         <span className="text-sm">{q.text}</span>
                         <span className="text-xs text-muted-foreground">
-                          Passage #{q.piece.pieceNumber} · {q.piece.location}
+                          Chunk #{q.piece.pieceNumber} · {q.piece.location}
                         </span>
                       </li>
                     ))}
                   </ol>
                 ) : (
                   <p className="py-6 text-center text-sm text-muted-foreground" data-testid="item-no-questions">
-                    No questions. Likely questions are off for {item.sourceName}, or its passages are still waiting for them.
+                    No questions. Likely questions are off for {item.sourceName}, or its chunks are still waiting for them.
                   </p>
                 )}
               </TabsContent>
@@ -358,6 +351,7 @@ export function DocumentSheet({
               <TabsContent value="metadata" className="flex flex-col pt-1">
                 <FieldSectionLabel>Governance</FieldSectionLabel>
                 <FieldRow label="Owner" value={item.ownerName || item.owner} />
+                {item.typedBy && <FieldRow label="Typed by" value={item.typedByName || item.typedBy} />}
                 <FieldRow label="Version" value={item.version} mono />
                 <FieldRow label="Effective" value={dateOnly(item.effectiveDate)} />
                 <FieldRow label="Supersedes" value={item.supersedes} />

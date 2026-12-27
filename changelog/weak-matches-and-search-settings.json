@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Test shows weak matches, and four more search settings",
+  "description": "Test says when the chunks found are weak matches and marks cited ones. Settings gain chunks per document, answer scores and a lowest rerank score.",
+  "tag": "improved"
+}

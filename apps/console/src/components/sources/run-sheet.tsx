@@ -1,15 +1,17 @@
 'use client';
 
+import Link from 'next/link';
 import { RefreshCw, RotateCcw, Square } from 'lucide-react';
 
-import { ERROR_CLASS_LABEL, RunStatusBadge, stepLabel, triggerLabel } from '@/components/knowledge/knowledge-meta';
+import { ERROR_CLASS_LABEL, RunStatusBadge, stepLabel, triggerLabel, waitingWords } from '@/components/knowledge/knowledge-meta';
 import { DetailSheet, type DetailSheetNavigation } from '@/components/shared/detail-sheet';
 import { FieldRow, FieldSectionLabel } from '@/components/shared/field-row';
 import { LoadingButton } from '@/components/shared/loading-button';
+import { labelOf } from '@/components/shared/readable-value';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { count, dateTime, duration } from '@/lib/format';
+import { count, dateTime, duration, ms } from '@/lib/format';
 import type { RunCounts, SyncRun } from '@/lib/types/knowledge';
 
 /** What a run looked at: a sync's listing, or the items a settings rebuild has checked. */
@@ -34,6 +36,8 @@ export function runModelSteps(r: SyncRun): [string, string][] {
   });
 }
 
+const CHANGE_LABEL = { added: 'Added', updated: 'Updated', removed: 'Removed' } as const;
+
 const COUNT_LABEL: [keyof RunCounts, string][] = [
   ['listed', 'Listed'],
   ['total', 'To rebuild'],
@@ -48,11 +52,12 @@ const COUNT_LABEL: [keyof RunCounts, string][] = [
   ['failed', 'Failed'],
 ];
 
-/** One run: its counts, model use, each error with its step and reason, and the log. */
+/** One run: its counts, model use, the documents it changed, each error with its step and reason, and the log. */
 export function RunSheet({
   run,
   onOpenChange,
   navigation,
+  canEdit,
   blocked,
   busy,
   cancelling,
@@ -63,6 +68,8 @@ export function RunSheet({
   run: SyncRun | null;
   onOpenChange: (open: boolean) => void;
   navigation?: DetailSheetNavigation;
+  /** Whether the reader may start and cancel runs; without it the sheet only shows the run. */
+  canEdit: boolean;
   /** Why new runs cannot start (connection revoked, another run in progress); undefined when they can. */
   blocked?: string;
   busy: boolean;
@@ -81,12 +88,13 @@ export function RunSheet({
       onOpenChange={onOpenChange}
       title={run ? `Run ${dateTime(run.startedAt)}` : 'Run'}
       description={run && <span className="font-mono text-xs">{run.id}</span>}
-      tags={run && <RunStatusBadge status={run.status} />}
+      tags={run && <RunStatusBadge status={run.status} label={waitingWords(run)} />}
       navigation={navigation}
       scrollKey={run?.id}
       testId="run-sheet"
       footerActions={
         run &&
+        canEdit &&
         (running ? (
           <LoadingButton size="sm" variant="outline" isLoading={cancelling} onClick={onCancel}>
             <Square className="size-3.5" /> Cancel run
@@ -105,12 +113,15 @@ export function RunSheet({
     >
       {run && (
         <div className="flex flex-col gap-5">
-          {blocked && !running && <p className="text-xs text-muted-foreground">New runs can’t start: {blocked.toLowerCase()}.</p>}
+          {canEdit && blocked && !running && <p className="text-xs text-muted-foreground">New runs can’t start: {blocked.toLowerCase()}.</p>}
 
           <div>
             <FieldRow label="Trigger" value={triggerLabel(run.trigger)} />
             <FieldRow label="Started" value={dateTime(run.startedAt)} />
             <FieldRow label="Duration" value={running ? 'Running' : duration(run.durationSec)} />
+            {run.phases.map((stage) => (
+              <FieldRow key={stage.name} label={stepLabel(stage.name)} value={ms(stage.durationMs)} className="pl-4" testId="run-stage" />
+            ))}
             {run.cancelledBy && <FieldRow label="Cancelled by" value={run.cancelledBy} />}
             <FieldRow label="Model use" value={model ?? 'None'} />
             {model &&
@@ -136,6 +147,39 @@ export function RunSheet({
             </div>
           )}
 
+          {run.documents && (
+            <div data-testid="run-documents">
+              <FieldSectionLabel>Documents changed</FieldSectionLabel>
+              {run.documents.total === 0 ? (
+                <p className="text-sm text-muted-foreground">Nothing changed in this run.</p>
+              ) : (
+                <>
+                  <ul className="divide-y rounded-md border text-sm">
+                    {run.documents.rows.map((d) => (
+                      <li key={d.itemId} className="flex items-center justify-between gap-3 px-3 py-1.5">
+                        {d.change === 'removed' ? (
+                          <span className="min-w-0 truncate">{d.title}</span>
+                        ) : (
+                          <Link href={`/data/knowledge/documents/${d.itemId}`} className="min-w-0 truncate underline-offset-2 hover:underline">
+                            {d.title}
+                          </Link>
+                        )}
+                        <Badge variant="outline" className="shrink-0 font-normal">
+                          {CHANGE_LABEL[d.change]}
+                        </Badge>
+                      </li>
+                    ))}
+                  </ul>
+                  {run.documents.total > run.documents.rows.length && (
+                    <p className="mt-1.5 text-xs text-muted-foreground">
+                      The first {count(run.documents.rows.length)} of {count(run.documents.total)}.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
           <div>
             <FieldSectionLabel>Errors</FieldSectionLabel>
             {run.errors.length === 0 ? (
@@ -157,7 +201,7 @@ export function RunSheet({
                         <TableCell>{stepLabel(e.phase)}</TableCell>
                         <TableCell className="max-w-64 text-xs whitespace-normal">
                           <Badge variant="outline" className="mr-1 font-normal">
-                            {(ERROR_CLASS_LABEL as Record<string, string>)[e.errorClass] ?? e.errorClass}
+                            {(ERROR_CLASS_LABEL as Record<string, string>)[e.errorClass.toLowerCase()] ?? labelOf(e.errorClass)}
                           </Badge>
                           <span className="text-muted-foreground">{e.message}</span>
                         </TableCell>

@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "The sync panel says when a retry is still reading", "description": "While a retry is queued or running, the source's page says the failed files are named when it ends.", "tag": "fix"}

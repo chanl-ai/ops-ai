@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "See which matching chunks a test left out, and why",
+  "description": "A test question on a knowledge base now also lists up to ten chunks that matched but were not returned, each with its reason.",
+  "tag": "new"
+}

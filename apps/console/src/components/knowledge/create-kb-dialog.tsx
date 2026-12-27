@@ -16,6 +16,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import type { UploadItem } from '@/hooks/file-queries';
+import { folderNames } from '@/lib/added-files';
 import { KB_PRESETS, TRACE_WORDS } from '@/lib/knowledge-words';
 import type { KnowledgeBaseInput, RetrievalPreset } from '@/lib/types/knowledge';
 
@@ -35,7 +36,7 @@ type Values = { name: string; owner: string; description: string; preset: Retrie
 /**
  * New knowledge base in one screen: its name, an optional description, files to index straight away, and the preset
  * that fills its settings as a starting point. Every value stays editable on the Settings tab. Uploaded files go to
- * Files first; the caller adds them to the base once it exists.
+ * Files first; the caller adds them to the base once it exists, through the same file control as Upload files.
  */
 export function CreateKbDialog({
   open,
@@ -49,7 +50,7 @@ export function CreateKbDialog({
   isPending: boolean;
   /** The signed-in person's email. */
   defaultOwner: string;
-  onSubmit: (input: KnowledgeBaseInput, fileIds: string[]) => Promise<unknown>;
+  onSubmit: (input: KnowledgeBaseInput, fileIds: string[], names: Record<string, string>) => Promise<unknown>;
 }) {
   const schema = React.useMemo(() => schemaFor(!defaultOwner), [defaultOwner]);
   const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { name: '', owner: defaultOwner, description: '', preset: 'balanced' } });
@@ -70,7 +71,7 @@ export function CreateKbDialog({
 
   const submit = handleSubmit(async (v) => {
     try {
-      await onSubmit({ name: v.name.trim(), owner: v.owner.trim(), description: v.description.trim(), color: 'teal', sourceIds: [], preset: v.preset, collections: [] }, fileIds);
+      await onSubmit({ name: v.name.trim(), owner: v.owner.trim(), description: v.description.trim(), color: 'teal', sourceIds: [], preset: v.preset, collections: [] }, fileIds, folderNames(uploads));
     } catch (err) {
       // The service refuses a name the team already uses (409); it is shown under the name, not in the footer.
       if ((err as { status?: number }).status === 409) setError('name', { message: 'A knowledge base with this name already exists.' });
@@ -111,7 +112,7 @@ export function CreateKbDialog({
           <Textarea id="kb-desc" rows={2} {...register('description')} placeholder="e.g. Dispute reason codes, chargeback timelines and provisional credit rules" aria-invalid={!!formState.errors.description} />
         </FormField>
         <FormField id="kb-files" label="Files" optional hint="Indexed as soon as the base exists. Add websites and apps from its Sources tab.">
-          <FileUpload key={uploadKey} id="kb-files" purpose="knowledge_source" multiple onChange={setUploads} title="Drop files here, or choose files" testId="kb-create-files" />
+          <FileUpload key={uploadKey} id="kb-files" purpose="knowledge_source" multiple onChange={setUploads} title="Drop files or a folder here, or choose files" testId="kb-create-files" folder />
         </FormField>
         <FormField id="kb-preset" label="Start from" hint="The preset only fills values. Change any of them later on the Settings tab; the base does not remember which preset it started from.">
           <Controller

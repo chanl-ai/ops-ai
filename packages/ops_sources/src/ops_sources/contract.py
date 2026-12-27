@@ -16,6 +16,8 @@ module names them for every reader and turns each answer into the shape the loop
 
 from __future__ import annotations
 
+import math
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import TypedDict, cast
 
@@ -33,6 +35,30 @@ AT_ONCE = 4
 # A passing fault (a lock held for an edit, a timeout) clears within a few runs; one that outlasts three is the
 # system refusing that version, and trying it every run would keep each run partial and its place from moving on.
 FETCH_TRIES = 3
+# An item refused for its size, by a listing (`skipped_code`) or at its fetch.
+TOO_LARGE = {"TOO_LARGE", "RESPONSE_TOO_LARGE", "PAYLOAD_TOO_LARGE"}
+MB = 1024 * 1024
+# The largest file a fetch carries inside its answer, which the gateway holds whole (tools-service, MAX_RESPONSE_BYTES);
+# one the system lists as larger is streamed.
+WHOLE_BYTES = 25 * MB
+
+
+def broke_off(e: BrokeOff) -> Answer:
+    """The failed fetch of a file that stopped arriving: tried again, as any failure that says something of the file."""
+    return Answer(False, code="BROKE_OFF", message=str(e))
+
+
+def larger_than(most: int) -> str:
+    """Why a file over the reading service's limit is left out."""
+    return f"Larger than {most // MB} MB"
+
+
+def too_large_said(why: str, size: int) -> str:
+    """The failure of a file left out for its size, with the size when it is known."""
+    named = f"{why}: the file is {math.ceil(size / MB * 10) / 10} MB" if size else why
+    return f"{named}. Make it smaller or split it."
+
+
 # A fetch that failed for one of these says nothing about the item: it is not counted as a try.
 PASSING = {"RATE_LIMITED", "UPSTREAM_UNREACHABLE"}
 
@@ -45,6 +71,17 @@ class Answer:
     output: JsonValue = None
     code: str = ""
     message: str = ""
+    # Not called: the run was asked to stop first.
+    stopped: bool = False
+    # At a rate limit, the seconds the system asked to wait, when it named them.
+    retry_after_s: float | None = None
+    # A streamed file's bytes, as many as the output's `size`, read once and only while the call is open
+    # (`ToolReader.opened`).
+    body: AsyncIterator[bytes] | None = None
+
+
+class BrokeOff(Exception):
+    """A streamed file stopped before its last byte: nothing of it may be kept."""
 
 
 class ToolNames(TypedDict, total=False):
@@ -105,6 +142,7 @@ class Declared(BaseModel):
     needsConnection: bool = True  # noqa: N815 - the wire names follow
     connectionId: str | None = None  # noqa: N815
     connectionStatus: str | None = None  # noqa: N815
+    appState: str | None = None  # noqa: N815 - set only on a source of an app that is off
     signIn: str | None = None  # noqa: N815
     listTool: str | None = None  # noqa: N815
     getTool: str | None = None  # noqa: N815
@@ -113,6 +151,8 @@ class Declared(BaseModel):
     previewTool: str | None = None  # noqa: N815
     listsWhole: bool = False  # noqa: N815
     fetchAtOnce: int | None = None  # noqa: N815
+    # The days between two complete listings the plugin declares; None from a tools-service that does not say.
+    completeListDays: int | None = None  # noqa: N815
     site: bool = False
     files: bool = False
     getTakesTag: bool = False  # noqa: N815
@@ -153,11 +193,19 @@ def refusal_of(found: Declared) -> tuple[str, str] | None:
     return None
 
 
+def without_blanks(value: JsonValue) -> JsonValue:
+    """A list setting without its blank entries (an empty row of a form's list of rules or addresses), which would
+    otherwise be saved and read as a rule; any other value as given. The one place that decides what is blank."""
+    if not isinstance(value, list):
+        return value
+    return [v for v in value if not (isinstance(v, str) and not v.strip())]
+
+
 def source_values(declared: Declared, given: JsonValue) -> dict[str, JsonValue]:
     """A source's own settings checked against the inputs its plugin declares: a required one present, each of its
-    declared type, and nothing undeclared."""
+    declared type, and nothing undeclared. A list is kept without its blank entries."""
     inputs = declared.inputs
-    values = given if isinstance(given, dict) else {}
+    values = {k: without_blanks(v) for k, v in given.items()} if isinstance(given, dict) else {}
     if unknown := sorted(set(values) - set(inputs)):
         raise ValidationFailed(f"{declared.title} takes no {', '.join(unknown)}.", code="invalid_source_values")
     for name, declared_input in inputs.items():

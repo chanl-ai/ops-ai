@@ -503,6 +503,10 @@ function mk(
     collection: src.collection,
     verified: rnd() > 0.85,
     queries30d: Math.floor(rnd() * rnd() * 120),
+    reviewDue: "",
+    state: "unverified",
+    staleReason: "",
+    openFlags: [],
     pageCount: mime === "application/pdf" ? 2 + Math.floor(rnd() * 40) : undefined,
     digest: "",
     // Repo paths and crawled pages are distinct documents even when titles repeat (copies per folder, translations).
@@ -708,7 +712,7 @@ export function buildItems(): Item[] {
   {
     const src = bySrc.src_branch_faq
     // Typed by a person: the stored owner is the user id kb-service keeps, the name is what the service reads for it.
-    const it = mk(rnd, src, 0, "Branch FAQ", "Branch FAQ.md", "text/markdown", { metadata: { audience: "branch-staff" }, chunkCount: 58, owner: "usr_branch_lead", ownerName: "Priya Nair" })
+    const it = mk(rnd, src, 0, "Branch FAQ", "Branch FAQ.md", "text/markdown", { metadata: { audience: "branch-staff" }, chunkCount: 58, owner: "usr_branch_lead", ownerName: "Priya Nair", typedBy: "usr_branch_lead", typedByName: "Priya Nair" })
     it.modifiedAt = daysAgo(6)
     out.push(it)
   }

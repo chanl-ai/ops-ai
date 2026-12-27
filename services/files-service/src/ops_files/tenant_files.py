@@ -489,6 +489,10 @@ class TenantFiles:
                     "request_hash": request_hash,
                 }
                 held = await self._files.idempotent_upload(claim["key_hash"])
+                if held is not None and await self._files.get(held[0]) is None:
+                    # The SDKs build the key from the file itself, so the same file sent after its delete has this key.
+                    await self._files.release_upload_key(claim["key_hash"], held[0])
+                    held = None
             now = self._clock()
             file_id = self._new_id()
             key = f"{who.tenant_id}/{who.team}/{request.purpose}/{now:%Y}/{now:%m}/{file_id}"

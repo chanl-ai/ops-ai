@@ -85,6 +85,7 @@ def assemble(
     variables: dict[str, str],
     attachments: Sequence[AttachedFile] = (),
     today: str | None = None,
+    knowledge_note: str = "",
 ) -> AssembledContext:
     stable = [f.text for f in settings.instructions if f.stable]
     volatile = [_fill(f.text, variables) for f in settings.instructions if not f.stable]
@@ -99,7 +100,9 @@ def assemble(
     attached = [p for p in passages if p.kb_id == ATTACHMENT_KB]
     found = [p for p in passages if p.kb_id != ATTACHMENT_KB]
     files = attachments_block(attachments, attached) + "\n\n" if attachments else ""
-    data = knowledge_block(found, first=len(attached) + 1) + "\n\n" if found else ""
+    # The note is the platform's own word on the passages, so it stands outside the block that holds data.
+    block = knowledge_block(found, first=len(attached) + 1) if found else ""
+    data = "".join(f"{part}\n\n" for part in (block, knowledge_note) if part)
     user_prompt = f"{files}{data}{user_turn}"
     digest = {
         "instructions": _sha(system_prompt),

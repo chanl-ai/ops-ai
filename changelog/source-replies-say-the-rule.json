@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "A source always shows its sync rules",
+  "description": "Creating, saving or pausing a source, and opening a base, now show the sync rules in force instead of the default ones.",
+  "tag": "fix"
+}

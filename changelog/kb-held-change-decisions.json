@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "Approve or reject a changed document",
+  "description": "A changed document held for review now has Approve and Reject in Changes, with its text before and after.",
+  "tag": "fix"
+}

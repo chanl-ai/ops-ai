@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Apps show as connected only after sign-in",
+  "description": "In Connect an app, an app whose keys are saved but whose team login is not signed in now offers Sign in, not Choose.",
+  "tag": "fix"
+}

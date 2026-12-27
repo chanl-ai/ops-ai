@@ -18,7 +18,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate
-from usecase_harness import in_team, KB_PORT, agents, check, data, every_page, finish, kb, put_in_files, save_agent, sse, until, new_agent
+from usecase_harness import in_team, KB_PORT, agents, check, data, every_page, finish, kb, put_in_files, save_agent, sse, until, new_agent, sync_now
 
 # The team kb-service's dev caller makes the base in (team_ops): a chat sees only its own team's bases.
 TEAM = in_team("team_ops")
@@ -118,7 +118,7 @@ def main() -> None:
         )
         for name, body in uploads:
             upload(k, src["id"], name, body)
-        run = data(k.post(f"/v1/sources/{src['id']}/sync"))
+        run = sync_now(k, src['id'])
         items = {i["path"]: i for i in every_page(k, f"/v1/sources/{src['id']}/items")}
         check(
             "sync indexes the two text PDFs with their pages",
@@ -211,7 +211,7 @@ def main() -> None:
         )
 
         upload(k, src["id"], "rates.pdf", RATES_V2)
-        data(k.post(f"/v1/sources/{src['id']}/sync"))
+        sync_now(k, src['id'])
         rates = ask(k, kb_id, "five-year fixed mortgage rate")
         texts = " ".join(c["snippet"] for c in rates["citations"])
         check(

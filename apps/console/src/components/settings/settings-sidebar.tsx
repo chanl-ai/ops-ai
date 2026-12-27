@@ -9,6 +9,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 
 import { Kbd } from '@/components/ui/kbd';
 import { Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarInput, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, useSidebar } from '@/components/ui/sidebar';
+import { ClosesOnLink } from '@/components/shared/closes-on-link';
 import { SidebarRowAction } from '@/components/shared/sidebar-row-action';
 import { useFlagOffers } from '@/hooks/flag-queries';
 import { useNavAllows } from '@/hooks/me-queries';
@@ -65,135 +66,137 @@ export function SettingsSidebar({ tree, ...props }: React.ComponentProps<typeof 
 
   return (
     <Sidebar collapsible="offcanvas" {...props}>
-      <SidebarHeader className="gap-3">
-        <div className="flex items-center gap-2 px-1">
-          <Link href="/" aria-label="Back to the console" className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
-            <ArrowLeft className="size-4" />
-          </Link>
-          <Link
-            href={tree.home}
-            data-active={current === tree.home}
-            aria-current={current === tree.home ? 'location' : undefined}
-            className="rounded-md px-1 text-sm font-semibold data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground"
-          >
-            Settings
-          </Link>
-        </div>
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <SidebarInput
-            ref={find}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && (setQuery(''), find.current?.blur())}
-            placeholder="Find a setting"
-            aria-label="Find a setting"
-            data-testid="settings-find"
-            className="h-9 bg-card pr-9 pl-8"
-          />
-          <Kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">F</Kbd>
-        </div>
-      </SidebarHeader>
-      <SidebarContent>
-        {query.trim() ? (
-          <SidebarGroup>
-            <SidebarGroupLabel>{hits.length ? `${hits.length} found` : 'Nothing found'}</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu data-testid="settings-find-results">
-                {hits.map((h) => (
-                  <SidebarMenuItem key={`${h.label}-${h.href}`}>
-                    <SidebarMenuButton asChild className="h-auto flex-col items-start gap-0 py-1.5">
-                      <Link href={h.href} onClick={() => setQuery('')}>
-                        <span className="text-sm">{h.label}</span>
-                        <span className="text-xs text-muted-foreground">{h.where}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        ) : (
-          groups.map((g) => (
-            <SidebarGroup key={g.label}>
-              <SidebarGroupLabel>{g.label}</SidebarGroupLabel>
+      <ClosesOnLink>
+        <SidebarHeader className="gap-3">
+          <div className="flex items-center gap-2 px-1">
+            <Link href="/" aria-label="Back to the console" className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+              <ArrowLeft className="size-4" />
+            </Link>
+            <Link
+              href={tree.home}
+              data-active={current === tree.home}
+              aria-current={current === tree.home ? 'location' : undefined}
+              className="rounded-md px-1 text-sm font-semibold data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground"
+            >
+              Settings
+            </Link>
+          </div>
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <SidebarInput
+              ref={find}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && (setQuery(''), find.current?.blur())}
+              placeholder="Find a setting"
+              aria-label="Find a setting"
+              data-testid="settings-find"
+              className="h-9 bg-card pr-9 pl-8"
+            />
+            <Kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">F</Kbd>
+          </div>
+        </SidebarHeader>
+        <SidebarContent>
+          {query.trim() ? (
+            <SidebarGroup>
+              <SidebarGroupLabel>{hits.length ? `${hits.length} found` : 'Nothing found'}</SidebarGroupLabel>
               <SidebarGroupContent>
-                <SidebarMenu>
-                  {g.items.map((s) => {
-                    const within = (href: string) => href === current;
-                    const active = s.children ? s.children.some((c) => within(c.href)) : within(s.href);
-                    if (!s.children)
-                      return (
-                        <SidebarMenuItem key={s.id}>
-                          <SidebarMenuButton asChild isActive={active}>
-                            <Link href={s.href}>
-                              <s.icon />
-                              <span>{s.label}</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      );
-                    // A section folds, open to start with.
-                    return (
-                      <Collapsible key={s.id} asChild defaultOpen>
-                        <SidebarMenuItem>
-                          <CollapsibleTrigger asChild>
-                            <SidebarMenuButton>
-                              <s.icon />
-                              <span>{s.label}</span>
-                            </SidebarMenuButton>
-                          </CollapsibleTrigger>
-                          <CollapsibleTrigger asChild>
-                            <SidebarRowAction className="data-[state=open]:rotate-90" aria-label={`Show or hide ${s.label}`}>
-                              <ChevronRight />
-                            </SidebarRowAction>
-                          </CollapsibleTrigger>
-                          <CollapsibleContent>
-                            <SidebarMenuSub>
-                              {s.children.map((c) => (
-                                <SidebarMenuSubItem key={c.id}>
-                                  <SidebarMenuSubButton asChild isActive={within(c.href)} className="h-auto min-h-7 py-1">
-                                    <Link href={c.href}>
-                                      <c.icon />
-                                      {/* A long name wraps rather than cut off: the sub-row is indented and holds an icon. */}
-                                      <span className="overflow-visible! whitespace-normal!">{c.label}</span>
-                                    </Link>
-                                  </SidebarMenuSubButton>
-                                </SidebarMenuSubItem>
-                              ))}
-                            </SidebarMenuSub>
-                          </CollapsibleContent>
-                        </SidebarMenuItem>
-                      </Collapsible>
-                    );
-                  })}
+                <SidebarMenu data-testid="settings-find-results">
+                  {hits.map((h) => (
+                    <SidebarMenuItem key={`${h.label}-${h.href}`}>
+                      <SidebarMenuButton asChild className="h-auto flex-col items-start gap-0 py-1.5">
+                        <Link href={h.href} onClick={() => setQuery('')}>
+                          <span className="text-sm">{h.label}</span>
+                          <span className="text-xs text-muted-foreground">{h.where}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>
-          ))
-        )}
-        {/* The person's own pages close the one scrolling list rather than sit in a fixed footer, which covered the
-            list's last rows until it was scrolled. */}
-        {!query.trim() && (
-          <SidebarGroup>
-            <SidebarGroupLabel>You</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {tree.personal.filter((s) => flagOn(s.flag)).map((s) => (
-                  <SidebarMenuItem key={s.id}>
-                    <SidebarMenuButton asChild isActive={pathname === link(s.href)}>
-                      <Link href={s.href}>
-                        <s.icon />
-                        <span>{s.label}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
-      </SidebarContent>
+          ) : (
+            groups.map((g) => (
+              <SidebarGroup key={g.label}>
+                <SidebarGroupLabel>{g.label}</SidebarGroupLabel>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    {g.items.map((s) => {
+                      const within = (href: string) => href === current;
+                      const active = s.children ? s.children.some((c) => within(c.href)) : within(s.href);
+                      if (!s.children)
+                        return (
+                          <SidebarMenuItem key={s.id}>
+                            <SidebarMenuButton asChild isActive={active}>
+                              <Link href={s.href}>
+                                <s.icon />
+                                <span>{s.label}</span>
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
+                        );
+                      // A section folds, open to start with.
+                      return (
+                        <Collapsible key={s.id} asChild defaultOpen>
+                          <SidebarMenuItem>
+                            <CollapsibleTrigger asChild>
+                              <SidebarMenuButton>
+                                <s.icon />
+                                <span>{s.label}</span>
+                              </SidebarMenuButton>
+                            </CollapsibleTrigger>
+                            <CollapsibleTrigger asChild>
+                              <SidebarRowAction className="data-[state=open]:rotate-90" aria-label={`Show or hide ${s.label}`}>
+                                <ChevronRight />
+                              </SidebarRowAction>
+                            </CollapsibleTrigger>
+                            <CollapsibleContent>
+                              <SidebarMenuSub>
+                                {s.children.map((c) => (
+                                  <SidebarMenuSubItem key={c.id}>
+                                    <SidebarMenuSubButton asChild isActive={within(c.href)} className="h-auto min-h-7 py-1">
+                                      <Link href={c.href}>
+                                        <c.icon />
+                                        {/* A long name wraps rather than cut off: the sub-row is indented and holds an icon. */}
+                                        <span className="overflow-visible! whitespace-normal!">{c.label}</span>
+                                      </Link>
+                                    </SidebarMenuSubButton>
+                                  </SidebarMenuSubItem>
+                                ))}
+                              </SidebarMenuSub>
+                            </CollapsibleContent>
+                          </SidebarMenuItem>
+                        </Collapsible>
+                      );
+                    })}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            ))
+          )}
+          {/* The person's own pages close the one scrolling list rather than sit in a fixed footer, which covered the
+              list's last rows until it was scrolled. */}
+          {!query.trim() && (
+            <SidebarGroup>
+              <SidebarGroupLabel>You</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {tree.personal.filter((s) => flagOn(s.flag)).map((s) => (
+                    <SidebarMenuItem key={s.id}>
+                      <SidebarMenuButton asChild isActive={pathname === link(s.href)}>
+                        <Link href={s.href}>
+                          <s.icon />
+                          <span>{s.label}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          )}
+        </SidebarContent>
+      </ClosesOnLink>
     </Sidebar>
   );
 }

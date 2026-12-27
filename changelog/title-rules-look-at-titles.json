@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Title rules look at document titles",
+  "description": "A “Title contains” rule on uploaded files now looks at titles as well as file names, so an exclude rule may leave out more.",
+  "tag": "improved"
+}

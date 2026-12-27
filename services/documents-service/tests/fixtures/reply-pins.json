@@ -55,6 +55,7 @@
       "removedChars": 0,
       "sizeBytes": 64,
       "title": null,
+      "unplacedBlocks": 0,
       "warnings": []
     },
     "fileId": "fil_0001",
@@ -74,7 +75,8 @@
             "order": 0,
             "readBy": "text",
             "sheet": null,
-            "text": "Invoice INV-2207 Amount due: 1,250.00 CAD Customer: Marcus Bell"
+            "text": "Invoice INV-2207 Amount due: 1,250.00 CAD Customer: Marcus Bell",
+            "unplaced": false
           }
         ],
         "durationMs": "<ms>",
@@ -95,7 +97,7 @@
     ],
     "pagesDone": 1,
     "pagesTotal": 1,
-    "readerVersion": "reading-7",
+    "readerVersion": "reading-8",
     "renditionId": null,
     "settings": {
       "language": "eng",
@@ -767,6 +769,153 @@
       "totalPages": 1
     }
   },
+  "olderReading": {
+    "digest": "d8ededd9803cae93d8af41d8091088ae3bcffe439b8628f3902720bb2fc9184d",
+    "durationMs": "<ms>",
+    "facts": {
+      "author": null,
+      "created": null,
+      "filename": "rates.html",
+      "mimeType": "text/html",
+      "modified": null,
+      "pageCount": 1,
+      "paged": false,
+      "removedChars": 0,
+      "sizeBytes": 395,
+      "title": "Savings rates",
+      "unplacedBlocks": 0,
+      "warnings": []
+    },
+    "fileId": "fil_0002",
+    "pages": [
+      {
+        "blocks": [
+          {
+            "box": null,
+            "caption": null,
+            "cells": [],
+            "furniture": false,
+            "id": "p1.b0",
+            "kind": "heading",
+            "level": 1,
+            "lines": [],
+            "main": false,
+            "order": 0,
+            "readBy": "text",
+            "sheet": null,
+            "text": "Savings rates",
+            "unplaced": false
+          },
+          {
+            "box": null,
+            "caption": null,
+            "cells": [],
+            "furniture": false,
+            "id": "p1.b1",
+            "kind": "paragraph",
+            "level": null,
+            "lines": [],
+            "main": false,
+            "order": 1,
+            "readBy": "text",
+            "sheet": null,
+            "text": "The easy access account pays 3.1 percent a year on any balance.",
+            "unplaced": false
+          },
+          {
+            "box": null,
+            "caption": null,
+            "cells": [],
+            "furniture": false,
+            "id": "p1.b2",
+            "kind": "paragraph",
+            "level": null,
+            "lines": [],
+            "main": false,
+            "order": 2,
+            "readBy": "text",
+            "sheet": null,
+            "text": "The one year fixed account pays 4.4 percent a year on balances over 1,000 dollars.",
+            "unplaced": false
+          },
+          {
+            "box": null,
+            "caption": null,
+            "cells": [],
+            "furniture": false,
+            "id": "p1.b3",
+            "kind": "paragraph",
+            "level": null,
+            "lines": [],
+            "main": false,
+            "order": 3,
+            "readBy": "text",
+            "sheet": null,
+            "text": "Interest is paid on the last working day of each month.",
+            "unplaced": false
+          },
+          {
+            "box": null,
+            "caption": null,
+            "cells": [],
+            "furniture": false,
+            "id": "p1.b4",
+            "kind": "heading",
+            "level": 2,
+            "lines": [],
+            "main": true,
+            "order": 4,
+            "readBy": "text",
+            "sheet": null,
+            "text": "News",
+            "unplaced": false
+          },
+          {
+            "box": null,
+            "caption": null,
+            "cells": [],
+            "furniture": false,
+            "id": "p1.b5",
+            "kind": "paragraph",
+            "level": null,
+            "lines": [],
+            "main": true,
+            "order": 5,
+            "readBy": "text",
+            "sheet": null,
+            "text": "The Quay Street branch reopens in March.",
+            "unplaced": false
+          }
+        ],
+        "durationMs": "<ms>",
+        "formFields": [],
+        "height": null,
+        "imageShare": 0.0,
+        "number": 1,
+        "ocr": null,
+        "source": "text",
+        "text": "Savings rates\nThe easy access account pays 3.1 percent a year on any balance.\nThe one year fixed account pays 4.4 percent a year on balances over 1,000 dollars.\nInterest is paid on the last working day of each month.\nNews\nThe Quay Street branch reopens in March.",
+        "turn": null,
+        "unreadCode": null,
+        "unreadReason": null,
+        "warnings": [],
+        "width": null,
+        "words": []
+      }
+    ],
+    "pagesDone": 1,
+    "pagesTotal": 1,
+    "readAgain": {
+      "status": "none"
+    },
+    "readerVersion": "reading-7",
+    "renditionId": null,
+    "settings": {
+      "language": "eng",
+      "ocr": "auto"
+    },
+    "status": "done"
+  },
   "reading": {
     "digest": "a3dedc2b30264d92f482189fd65998ca46a3db72ac059ec596b8e50e2e485a06",
     "durationMs": "<ms>",
@@ -781,6 +930,7 @@
       "removedChars": 0,
       "sizeBytes": 64,
       "title": null,
+      "unplacedBlocks": 0,
       "warnings": []
     },
     "fileId": "fil_0001",
@@ -800,7 +950,8 @@
             "order": 0,
             "readBy": "text",
             "sheet": null,
-            "text": "Invoice INV-2207 Amount due: 1,250.00 CAD Customer: Marcus Bell"
+            "text": "Invoice INV-2207 Amount due: 1,250.00 CAD Customer: Marcus Bell",
+            "unplaced": false
           }
         ],
         "durationMs": "<ms>",
@@ -822,7 +973,7 @@
     ],
     "pagesDone": 1,
     "pagesTotal": 1,
-    "readerVersion": "reading-7",
+    "readerVersion": "reading-8",
     "readingTier": {
       "pages": [
         {

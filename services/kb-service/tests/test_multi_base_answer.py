@@ -1,8 +1,9 @@
 """The answer over several bases (a risk project's own base and its team's corpus, or the corpus alone), by failure
 mode: a citation that does not say which base it came from; a second base the person cannot read, or one deleted,
 read and cited; a first base the person cannot read, or one deleted, answered from the others; nothing found answered
-with a guess; an answer citing a passage number the reply does not list; and a service token answered, though only a
-person asks a question here."""
+with a guess; weak matches given back with no word that none of them answers, or that a lane was skipped; an answer
+citing a passage number the reply does not list; and a service token answered, though only a person asks a question
+here."""
 
 from __future__ import annotations
 
@@ -38,10 +39,10 @@ async def _client(
         yield client
 
 
-async def _base(client: httpx.AsyncClient, name: str, text: str, team: dict[str, str]) -> str:
+async def _base(client: httpx.AsyncClient, name: str, text: str, team: dict[str, str], **answer: Any) -> str:
     """A base of `team` holding one page; rerank off, so the scripted chat is asked only for the written answer."""
     kb = data(await client.post("/v1/knowledge-bases", json={"name": name, "owner": "j@x.com"}, headers=team), 201)
-    patch = {"answer": {"noAnswerMessage": NO_ANSWER}, "retrieval": {"rerank": False}}
+    patch = {"answer": {"noAnswerMessage": NO_ANSWER, **answer}, "retrieval": {"rerank": False}}
     data(await client.patch(f"/v1/knowledge-bases/{kb['id']}", json=patch, headers=team))
     page = {"title": name, "text": f"## International wires\n\n{text}"}
     data(await client.post(f"/v1/knowledge-bases/{kb['id']}/pages", json=page, headers=team), 201)
@@ -123,6 +124,33 @@ async def test_nothing_found_says_the_first_bases_no_answer_message_with_no_cita
         got = data(await _answer(client, [corpus], question="Weather in Lisbon tomorrow?"))
     assert got["answer"] == NO_ANSWER and got["citations"] == [] and got["noAnswer"] is True, got
     assert got["read"] == [corpus] and chat.asked == [], got
+
+
+async def test_weak_matches_with_no_written_answer_say_so_and_name_the_lane_that_did_not_run(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """No answer is written when the model is down or the base gives back pieces only. The passages are then the reply,
+    which says when none of them answers and, as the query route does, which lanes ran. This install has no embedding
+    model, so the meaning lane is skipped."""
+    weak = "international wire forecast Lisbon"
+    chat = ScriptedChat(down=True)
+    async with _client(engine, tenant, tmp_path, chat) as client:
+        text = f"{LEAD}{FACT} The fee is set every year."
+        no_model = await _base(client, "Wire policy", text, OPS)
+        pieces = await _base(client, "Wire pieces", text, OPS, shape="chunks")
+        for kb_id in (no_model, pieces):
+            got = data(await _answer(client, [kb_id], question=weak))
+            assert got["shape"] == "chunks" and got["citations"], got
+            assert got.get("noAnswer") is True, f"weak matches alone, and the reply holds {[*got]}"
+            asked = {"question": weak}
+            query = data(await client.post(f"/v1/knowledge-bases/{kb_id}/query", json=asked, headers=OPS))
+            assert got["lanes"] == query["lanes"] and got["lanes"]["ran"] == ["keyword"], got
+            assert [s["lane"] for s in got["lanes"]["skipped"] if s["reason"]] == ["meaning"], got["lanes"]
+            good = data(await _answer(client, [kb_id]))
+            assert good["citations"] and "noAnswer" not in good, good
+        chat.down = False
+        written = data(await _answer(client, [no_model], question=weak))
+        assert FACT in written["answer"] and "noAnswer" not in written, written
 
 
 async def test_an_answer_citing_a_number_the_reply_does_not_list_is_declined(

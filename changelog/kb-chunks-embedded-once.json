@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Each chunk is embedded once with several servers",
+  "description": "Two knowledge servers no longer both pay to embed the same new chunks. They share the waiting chunks, so a second server makes indexing faster.",
+  "tag": "fix"
+}

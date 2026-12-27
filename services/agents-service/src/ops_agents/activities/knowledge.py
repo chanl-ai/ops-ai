@@ -17,6 +17,7 @@ from typing import Protocol, cast
 
 from ops_agent_kernel.ports import KnowledgeUnavailableError
 from ops_agent_kernel.types import BaseAnswer, KnowledgeFound, Passage
+from ops_contracts.knowledge_answer import NOTHING_ANSWERS, LaneSkipped, search_note
 from ops_engine.ports import outside_call
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_service_kit.errors import ApiError
@@ -82,12 +83,19 @@ class KbService:
                 kb_id=str(p["kbId"]),
                 page=cast(int | None, p.get("page")),
                 piece_number=cast(int | None, p.get("pieceNumber")),
+                verified=bool(p.get("verified")) and not p.get("reviewOverdue"),
+                review_overdue=bool(p.get("reviewOverdue")),
             )
             for p in cast(list[Json], found["passages"])
         ]
         # Each base's answer settings, which the kernel applies to the answer written from these passages.
         answers = cast(dict[str, Json], found.get("answers") or {})
-        return KnowledgeFound(passages, {k: BaseAnswer.of(a) for k, a in answers.items()})
+        skipped = cast(list[LaneSkipped], cast(Json, found.get("lanes") or {}).get("skipped") or [])
+        note = search_note(found.get("noAnswer") is True, skipped, listed=bool(passages))
+        # Every message is searched, so one no passage came near (a greeting) is not told that nothing answers it.
+        if note == NOTHING_ANSWERS:
+            note = ""
+        return KnowledgeFound(passages, {k: BaseAnswer.of(a) for k, a in answers.items()}, note=note)
 
 
 class NoKnowledgeService:

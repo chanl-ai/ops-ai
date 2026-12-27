@@ -327,10 +327,13 @@ class Jobs:
         """Due again at once with its try returned: this worker stops, or has no handler for the job's kind."""
         await self.snooze(job, 0.0)
 
-    async def retry(self, job: Job, seconds: float, *, error: str | None = None) -> None:
-        """Queued again after `seconds`, the try used: it failed and may be tried again."""
+    async def retry(
+        self, job: Job, seconds: float, *, error: str | None = None, conn: AsyncConnection | None = None
+    ) -> None:
+        """Queued again after `seconds`, the try used: it failed and may be tried again. On `conn` it is put back in
+        the transaction of the write that says so, as `finish` ends it."""
         await self._fenced(
-            job, None, status=QUEUED, available_at=self.now() + seconds, claimed_by=None, lease_expires_at=None,
+            job, conn, status=QUEUED, available_at=self.now() + seconds, claimed_by=None, lease_expires_at=None,
             error=error[:2000] if error else None,
         )  # fmt: skip
 

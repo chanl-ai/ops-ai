@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from docx import Document
 from openpyxl import Workbook
+from pptx import Presentation
 
 from ops_ingest.parsers import UnsupportedFormatError, parse
 from ops_ingest.reading import read
@@ -152,3 +153,40 @@ def test_a_file_that_cannot_be_read_says_which_files_can() -> None:
 
     assert "model.numbers is a type of file that cannot be read" in str(e.value)
     assert "Excel" in str(e.value)
+
+
+def _without_properties(document: Any) -> bytes:
+    """The file as a tool that writes no properties part leaves it."""
+    saved, out = io.BytesIO(), io.BytesIO()
+    document.save(saved)
+    with zipfile.ZipFile(saved) as src, zipfile.ZipFile(out, "w") as z:
+        for item in src.infolist():
+            body = src.read(item.filename)
+            if item.filename == "docProps/core.xml":
+                continue
+            if item.filename == "_rels/.rels":
+                body = re.sub(rb"<Relationship [^>]*core-properties[^>]*/>", b"", body)
+            if item.filename == "[Content_Types].xml":
+                body = re.sub(rb"<Override [^>]*docProps/core[^>]*/>", b"", body)
+            z.writestr(item.filename, body)
+    return out.getvalue()
+
+
+def test_an_office_file_without_properties_is_titled_by_its_first_heading_and_names_no_author_or_date() -> None:
+    memo = Document()
+    memo.add_heading("Escrow release memo", 1)
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[5])
+    assert slide.shapes.title is not None
+    slide.shapes.title.text = "Branch pilot results"
+    rates = Workbook()
+    assert rates.active is not None
+    rates.active.append(["Product", "Rate"])
+    found = {
+        name: parse(_without_properties(file), filename=name)
+        for name, file in (("memo.docx", memo), ("deck.pptx", deck), ("rates.xlsx", rates))
+    }
+    assert found["memo.docx"].title == "Escrow release memo"
+    assert found["deck.pptx"].title == "Branch pilot results"
+    for name, doc in found.items():
+        assert (doc.source.title, doc.source.author, doc.source.modified) == (None, None, None), (name, doc.source)

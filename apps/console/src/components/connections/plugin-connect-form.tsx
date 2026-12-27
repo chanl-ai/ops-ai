@@ -210,18 +210,21 @@ export function PluginConnectForm({
   };
 
   /**
-   * Save saves and stops: it never opens a sign-in, even for a kind that signs in. Signing in is its own action (Sign
+   * Connect saves keys, tests them and closes when they work. Save, for a kind that signs in, saves and stops: it
+   * never opens a sign-in, even for a kind that signs in. Signing in is its own action (Sign
    * in and test here, Sign in on the account's row, or each person's Connectors › Mine), so an admin saving the team's
    * setting is never asked to connect an account of their own.
    */
   const finish = async () => {
     if (state.busy) return;
     // A team setting typed on an app already made is saved with the account.
-    const teamTyped = Boolean(card.connectionId) && Object.entries(team).some(([k, v]) => v.trim() !== '' && v !== first[k]);
+    const teamTyped = Boolean(state.connectionId) && Object.entries(team).some(([k, v]) => v.trim() !== '' && v !== first[k]);
     const saving = teamTyped || state.draft.status === 'dirty' || !state.saved || !state.connectionId;
     dispatch({ type: 'start', status: 'saving' });
     try {
-      if (saving) await write();
+      const id = saving ? await write() : state.connectionId;
+      // Keys count as signed in once their test passes; one that fails keeps the form open with the reason.
+      if (id && !kind.signsIn && kind.id !== 'none' && (saving || state.draft.status !== 'working') && !(await runTest(id))) return;
       dispatch({ type: 'done' });
       const next = !kind.signsIn
         ? undefined
@@ -295,7 +298,7 @@ export function PluginConnectForm({
                 <SelectContent>
                   {offered.map((k) => (
                     <SelectItem key={k.id} value={k.id}>
-                      {k.label}
+                      {plugin.labels?.[k.id] ?? k.label}
                     </SelectItem>
                   ))}
                 </SelectContent>

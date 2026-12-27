@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "A file says when its fields are loading",
+  "description": "A file's tabs show loading, a failed load with Try again, or a read in progress, where they said Not read yet.",
+  "tag": "fix"
+}

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "A test says how many samples it left out",
+  "description": "A document type's Samples and Tests tabs show how many samples are left out because you can't open their files.",
+  "tag": "fix"
+}

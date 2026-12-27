@@ -7,13 +7,22 @@ loop the two services."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Protocol
 
 from pydantic import BaseModel
 
 from ops_documents_client import READING_PENDING, DocumentsClient
 from ops_ingest import ParsedDocument
-from ops_ingest.reading import FileFacts, Page, Reading, ReadingSettings, to_parsed_document
+from ops_ingest.reading import (
+    FileFacts,
+    Page,
+    Reading,
+    ReadingSettings,
+    to_parsed_document,
+    version_for,
+    version_number,
+)
 from ops_service_kit.http import JsonValue
 
 __all__ = ["READING_PENDING", "DocumentsReadings", "ReadingAnswer", "Readings", "parsed_of", "read_with"]
@@ -68,10 +77,35 @@ class ReadingAnswer(BaseModel):
     renditionId: str | None = None  # noqa: N815 - the wire name
 
 
+def never_read_again(raw: Mapping[str, JsonValue] | None) -> bool:
+    """Whether a reading looked at is one an older reader kept of a file today's reader was never asked to read, so
+    it is asked for like a file with no reading."""
+    again = None if raw is None else raw.get("readAgain")
+    return isinstance(again, dict) and again.get("status") == "none"
+
+
+def todays(raw: Mapping[str, JsonValue]) -> Mapping[str, JsonValue]:
+    """A reading looked at, as today's reader left the file: an older reader's reading shown while the new one waits
+    or after it failed answers the new one's state and reason, never the older pages, so nothing is indexed from
+    them."""
+    again = raw.get("readAgain")
+    if not isinstance(again, Mapping):
+        return raw
+    kept = {k: v for k, v in raw.items() if k in ("fileId", "digest", "settings")}
+    return {**kept, "status": again.get("status"), "error": again.get("error")}
+
+
 def read_with(answer: ReadingAnswer) -> str:
     """How an item was read: the reader version and its settings, so a change to either reads it again."""
     settings = answer.settings
     return f"{answer.readerVersion}:{settings.ocr if settings else None}:{settings.language if settings else None}"
+
+
+def older_reader(read_with: str | None, name: str, mime: str) -> bool:
+    """Whether an item kept as read with `read_with` was read before the reader last changed how a file of this name
+    and type is read. An item that names no reader version is not one: what read it is not known."""
+    kept, todays_own = version_number((read_with or "").split(":")[0]), version_number(version_for(name, mime))
+    return kept is not None and todays_own is not None and kept < todays_own
 
 
 def page_readers(answer: ReadingAnswer) -> dict[str, str]:
@@ -86,9 +120,13 @@ def parsed_of(
     furniture: bool = False,
     main_content: bool = False,
 ) -> ParsedDocument:
-    """A finished reading as the document `split` takes, with the blocks the source's cleaning drops left out."""
+    """A finished reading as the document `split` takes, with the blocks the source's cleaning drops left out. The
+    values typed into a form are source fields by their field names, so "From a source field" can map them to a
+    document detail; a field the caller sends wins over a form value of the same name."""
     if answer.facts is None:
         raise ValueError("a finished reading names the file's facts")
+    typed = {f.name: f.value for page in answer.pages for f in page.form_fields if f.name and f.value}
+    fields = {**typed, **(fields or {})} or None
     reading = Reading(
         reader_version=str(answer.readerVersion),
         settings=answer.settings or ReadingSettings(),

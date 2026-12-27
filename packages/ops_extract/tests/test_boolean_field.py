@@ -3,7 +3,8 @@ reads false counted as empty, so Confirm refuses it; "yes" or "checked" kept as 
 a JSON Schema boolean imported as a two-option enum that a document type then cannot save as a boolean;
 a quote that only looks like a yes or a no ("Policy No.", "not checked") backing an invented value at full confidence;
 a required-if check fired by a box that reads unticked; a quote that holds both a yes word and a no word, or a negated
-true, backing a value at full confidence."""
+true, backing a value at full confidence; a plainly ticked box or signature mark of a scanned page backing nothing, or a
+faint one backing a value."""
 
 from __future__ import annotations
 
@@ -93,3 +94,30 @@ def test_a_negated_true_does_not_back_true() -> None:
     """Negation before a tick word already flips it ("Box not checked"); "Not true" says the opposite of true too."""
     assert scored(CONSENT, {"value": True, "quote": "Not true", "page": 1})["confidence"] == 0.0
     assert scored(CONSENT, {"value": True, "quote": "Consent given: true", "page": 1})["confidence"] == 1.0
+
+
+def test_a_box_or_signature_mark_backs_what_it_shows_and_a_faint_one_backs_nothing() -> None:
+    """A transcribed page prints a box as [x], [ ] or [?] and a signature line as [signed], [not signed] or [?]. Beside
+    yes and no, the ticked option answers. A label that is itself a negation leaves open what its tick means."""
+    says: dict[str, bool | None] = {
+        "[x] Smoker": True,
+        "[ ] Smoker": False,
+        "☒ Smoker": True,
+        "☐ Smoker": False,
+        "Do you smoke? [x] Yes [ ] No": True,
+        "Do you smoke? [ ] Yes [x] No": False,
+        "Signature of applicant: [signed]": True,
+        "Signature of applicant: [not signed]": False,
+        "[?] Smoker": None,
+        "Signature of applicant: [?]": None,
+        "Do you smoke? [ ] Yes [ ] No": None,
+        "[x] I do not smoke": None,
+        "[x] No changes to my address": None,
+    }
+    for quote, want in says.items():
+        for value in (True, False):
+            read = score(
+                SMOKER, {"value": value, "quote": quote, "page": 1}, {1: quote}, set(), file_id="fil_1",
+                schema_below=None, floor=0.8,
+            )  # fmt: skip
+            assert (read["confidence"] == 1.0) is (value is want), (quote, value, read["confidence"])

@@ -534,8 +534,10 @@ class GatewayToolExecutor:
         if data["ok"] and view is None:
             # A shaped result is drawn by the console's widget registry; the chat names it after the call (wp_<id>).
             op = await self._operation(tool)
-            if op is not None and op.output_shape == NO_CARD:
-                # The tool draws no card of its own: a save the agent reports with its own card, for one.
+            if tool == SEARCH_TOOL or (op is not None and op.output_shape == NO_CARD):
+                # The tool draws no card of its own: a save the agent reports with its own card, for one. A knowledge
+                # search is shown by the answer's citations; teams hold their own copy of that tool, which declares no
+                # shape, so it is named here.
                 return ToolOutcome(True, data["output"], None, signed_in=signed_in)
             part = shape_part(
                 data["output"],

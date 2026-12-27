@@ -14,7 +14,7 @@ from reportlab.pdfgen import canvas
 
 from ops_identity.fastapi import DEV_TEAM
 
-from .conftest import intakes
+from .conftest import intakes, sync_run
 from .test_bases_and_sources import data
 from .test_sync import file_source
 
@@ -45,7 +45,7 @@ async def synced(client: httpx.AsyncClient, files: list[tuple[str, bytes, str]])
         for name, body, mime in files
     ]
     data(await client.post(f"/v1/sources/{src['id']}/files", json={"fileIds": ids}))
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     return {i["path"]: i for i in data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]}
 
 

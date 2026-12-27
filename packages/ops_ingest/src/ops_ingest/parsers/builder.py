@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from ops_ingest.models import Paragraph, ParsedDocument, Section, SourceMetadata, Table
 
@@ -25,6 +25,19 @@ class UnreadableFileError(ValueError):
 
     def __init__(self, filename: str, kind: str) -> None:
         super().__init__(f"{filename} is not {kind} file that can be opened")
+
+
+_CORE_PROPERTIES = "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties"
+
+
+def package_properties(package: Any) -> Any | None:
+    """The title, author and dates a Word or PowerPoint file carries; None for a file with no properties part, where
+    python-docx and python-pptx would make one titled "Word Document" or "PowerPoint Presentation" and dated now."""
+    try:
+        package.part_related_by(_CORE_PROPERTIES)
+    except KeyError:
+        return None
+    return package.core_properties
 
 
 class DocumentBuilder:

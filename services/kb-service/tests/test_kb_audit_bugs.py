@@ -20,6 +20,7 @@ from ops_kb.store.knowledge import kb_sources
 from ops_service_kit.http import Json
 from ops_store import isolation
 
+from .conftest import refreshed, sync_run
 from .pdfs import HARDSHIP
 from .test_bases_and_sources import data
 from .test_sync import file_source, upload
@@ -33,7 +34,7 @@ async def base_of(client: httpx.AsyncClient, source_id: str) -> dict[str, Any]:
 async def test_a_source_counts_its_items_not_their_pieces(client: httpx.AsyncClient) -> None:
     src = await file_source(client)
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
     assert item["chunkCount"] > 1, item  # the fixture has pieces to over-count
     assert data(await client.get(f"/v1/sources/{src['id']}"))["itemCount"] == 1
@@ -45,11 +46,11 @@ async def test_refresh_index_records_a_job_the_overview_lists_beside_the_precede
     src = await file_source(client)
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
     kb_row = await base_of(client, src["id"])
-    refreshed = data(await client.post(f"/v1/knowledge-bases/{kb_row['id']}/refresh"))
+    [run] = await refreshed(client, kb_row["id"])
+    assert run["status"] == "success", run
     detail = data(await client.get(f"/v1/knowledge-bases/{kb_row['id']}"))
-    for shown in (refreshed, detail):
-        [job, *_] = shown["jobs"]
-        assert (job["status"], job["processed"], job["trigger"]) == ("success", 1, "manual"), shown["jobs"]
+    [job, *_] = detail["jobs"]
+    assert (job["status"], job["processed"], job["trigger"]) == ("success", 1, "manual"), detail["jobs"]
     assert detail["precedence"], "the newer-version rule the index applies is listed"
 
 
@@ -73,7 +74,7 @@ async def test_documents_are_fresh_stale_or_without_a_schedule_from_the_sources_
 ) -> None:
     src = await file_source(client)
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     kb_row = await base_of(client, src["id"])
     assert await _freshness(client, kb_row["id"]) == ["no_schedule"]  # a manual source is never "fresh"
     # A daily slot two hours ago: past the one-hour grace, so a sync before it makes the source stale.
@@ -135,7 +136,7 @@ async def test_freshness_is_read_on_the_databases_clock_not_the_services(
 ) -> None:
     src = await file_source(client)
     await upload(client, src["id"], "hardship.pdf", HARDSHIP)
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     kb_row = await base_of(client, src["id"])
     # The slot sits two hours before now, so three days on it is past the one-hour grace at any time of day.
     slot = (datetime.now(UTC) - timedelta(hours=2)).strftime("%H:%M")

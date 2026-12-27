@@ -1,0 +1,1 @@
+{"date": "2026-12-24", "title": "Bad file names are refused with a reason", "description": "A name with a NUL character, or for a file not being added, is refused and nothing is added.", "tag": "fix"}

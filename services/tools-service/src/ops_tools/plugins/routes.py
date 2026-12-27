@@ -18,13 +18,14 @@ from pydantic import Field
 from ops_identity.fastapi import Tx
 from ops_plugin_sdk import Plugin
 from ops_plugin_sdk.knowledge import source_hosts
-from ops_plugin_sdk.manifest import Setting
+from ops_plugin_sdk.manifest import KnowledgeSource, Manifest, Setting
 from ops_plugin_sdk.versions import declarations, diff, digest, tools_of
 from ops_service_kit.errors import Conflict, NotFound, ServiceUnavailable, Unprocessable, ValidationFailed
 from ops_service_kit.http import Envelope, In, Json, JsonValue, Out, ok
 
 from ..auth.kinds import Kind, kind_of
 from ..callers import caller_in
+from ..connections.records import CONNECTED, account_state, shown_status
 from ..connections.schemas import CREDENTIAL_MAX, AccountIn
 from ..connections.service import ConnectionService, connection_rights
 from ..held_hosts import HostGate, HostHeld
@@ -182,6 +183,8 @@ class KnowledgeSourceView(Out):
     # Every listing names every item, so each run finds what left the source.
     lists_whole: bool = False
     fetch_at_once: int = 4
+    # The days between two complete listings of the source, which find what was deleted there.
+    complete_list_days: int = 7
     # Its items are pages of one website.
     site: bool = False
     # Its items are files a watched folder can copy into Files.
@@ -199,6 +202,8 @@ class KnowledgeSourceView(Out):
     sign_in: str | None
     # healthy, needs_reconnect, error, ...: a source paused for a reconnect resumes once Test connection passes.
     connection_status: str | None
+    # The app card's appState, on a source listed because its app is off for the team; absent while it is on.
+    app_state: str | None = None
 
 
 def _split(plugin: Plugin, given: Json) -> tuple[Json, Json]:
@@ -745,6 +750,43 @@ class PluginAccounts:
         return readable(plugin.manifest, self.host.settings(plugin, dict(b.settings) if b else {}, own))[0]
 
 
+def knowledge_source_view(
+    m: Manifest,
+    s: KnowledgeSource,
+    connection_id: str | None,
+    conn: Account | None,
+    *,
+    status: str | None = None,
+    app_state: str | None = None,
+) -> KnowledgeSourceView:
+    """One knowledge source as declared for a team, with the account it would read through and that account's status."""
+    return KnowledgeSourceView(
+        plugin=m.id,
+        source=s.name,
+        title=s.title,
+        list_tool=m.operation(s.list),
+        get_tool=m.operation(s.get),
+        deleted_tool=m.operation(s.deleted) if s.deleted else None,
+        changes_tool=m.operation(s.changes) if s.changes else None,
+        scopes_tool=m.operation(s.scopes) if s.scopes else None,
+        preview_tool=m.operation(s.preview) if s.preview else None,
+        lists_whole=s.lists_whole,
+        fetch_at_once=s.fetch_at_once,
+        complete_list_days=s.complete_list_days,
+        site=s.site,
+        files=s.files,
+        inputs={k: f.model_dump(exclude_none=True) for k, f in s.inputs.items()},
+        egress_from=s.egress_from,
+        get_takes_tag=(getter := m.tool(s.get)) is not None and "tag" in getter.input,
+        needs_connection=m.connection.kinds != ["none"],
+        schedule=s.schedule.model_dump(),
+        connection_id=connection_id,
+        sign_in=(conn.sign_in if conn else None),
+        connection_status=status,
+        app_state=app_state,
+    )
+
+
 def plugins_router(
     accounts: PluginAccounts,
     directory: Directory,
@@ -873,41 +915,29 @@ def plugins_router(
     async def knowledge_sources(who: Annotated[Caller, Depends(caller)], _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The knowledge sources a team can create from its plugins that are on, with the account each would read
         through: kb-service lists them and syncs by calling the two tools named here."""
+        store = accounts.connections.store
         out: list[Json] = []
         for plugin in host.plugins.values():
             m = plugin.manifest
-            if await host.off_reason(who.tenant_id, who.team.id, plugin) is not None:
+            if not m.knowledge_sources or await host.off_reason(who.tenant_id, who.team.id, plugin) is not None:
                 continue
             b = await host.bindings.get(who.tenant_id, who.team.id, m.id)
-            conn = None
+            conn, status = None, None
             if b and b.connection_id:
-                conn = await accounts.connections.store.get(who.tenant_id, b.connection_id)
-            for s in m.knowledge_sources:
-                out.append(
-                    KnowledgeSourceView(
-                        plugin=m.id,
-                        source=s.name,
-                        title=s.title,
-                        list_tool=m.operation(s.list),
-                        get_tool=m.operation(s.get),
-                        deleted_tool=m.operation(s.deleted) if s.deleted else None,
-                        changes_tool=m.operation(s.changes) if s.changes else None,
-                        scopes_tool=m.operation(s.scopes) if s.scopes else None,
-                        preview_tool=m.operation(s.preview) if s.preview else None,
-                        lists_whole=s.lists_whole,
-                        fetch_at_once=s.fetch_at_once,
-                        site=s.site,
-                        files=s.files,
-                        inputs={k: f.model_dump(exclude_none=True) for k, f in s.inputs.items()},
-                        egress_from=s.egress_from,
-                        get_takes_tag=(getter := m.tool(s.get)) is not None and "tag" in getter.input,
-                        needs_connection=m.connection.kinds != ["none"],
-                        schedule=s.schedule.model_dump(),
-                        connection_id=b.connection_id if b else None,
-                        sign_in=(conn.sign_in if conn else None),
-                        connection_status=(conn.status if conn else None),
-                    ).model_dump(by_alias=True)
-                )
+                conn = await store.get(who.tenant_id, b.connection_id)
+            if conn is not None:
+                status = conn.status
+                if kind_of(conn.auth_kind).signs_in:
+                    # Saved keys are stored as healthy before anyone signs in, so the sign-in itself decides.
+                    token = (await store.team_tokens(who.tenant_id, [str(conn.id)])).get(str(conn.id))
+                    now = accounts.connections.clock()
+                    if (state := account_state(conn, token, now)) != CONNECTED:
+                        status = shown_status(conn, state, now)
+            account = b.connection_id if b else None
+            out += [
+                knowledge_source_view(m, s, account, conn, status=status).model_dump(by_alias=True)
+                for s in m.knowledge_sources
+            ]
         return ok(out)
 
     return r

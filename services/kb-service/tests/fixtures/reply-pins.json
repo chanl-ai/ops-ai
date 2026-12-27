@@ -7,8 +7,8 @@
         "aiStepsWaiting": [],
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "",
@@ -220,7 +220,10 @@
         ],
         "protection": null,
         "retrieval": {
+          "answerMeaningThreshold": 0.45,
+          "answerThreshold": 0.65,
           "chunkLimit": 8,
+          "chunksPerDocument": 3,
           "filters": {
             "conditions": [],
             "match": "all"
@@ -230,6 +233,7 @@
           "meaningThreshold": 0.38,
           "queryModel": "",
           "rerank": true,
+          "rerankThreshold": 1.0,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -268,6 +272,8 @@
         },
         "sync": {
           "changes": "apply",
+          "keepUnansweredQuestions": true,
+          "leaveOutOutdated": true,
           "notifyOnFailure": true,
           "removedAtSource": "remove",
           "staleAfterDays": 365
@@ -334,7 +340,10 @@
         ],
         "protection": null,
         "retrieval": {
+          "answerMeaningThreshold": 0.45,
+          "answerThreshold": 0.65,
           "chunkLimit": 8,
+          "chunksPerDocument": 3,
           "filters": {
             "conditions": [],
             "match": "all"
@@ -344,6 +353,7 @@
           "meaningThreshold": 0.38,
           "queryModel": "",
           "rerank": true,
+          "rerankThreshold": 1.0,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -382,6 +392,8 @@
         },
         "sync": {
           "changes": "apply",
+          "keepUnansweredQuestions": true,
+          "leaveOutOutdated": true,
           "notifyOnFailure": true,
           "removedAtSource": "remove",
           "staleAfterDays": 365
@@ -402,8 +414,8 @@
         ],
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "",
@@ -412,6 +424,7 @@
         },
         "createdAt": "<time+00:00>",
         "deletedAtSource": "remove",
+        "files": [],
         "health": {
           "daysFailing": 0,
           "degraded": false,
@@ -553,7 +566,10 @@
         ],
         "protection": null,
         "retrieval": {
+          "answerMeaningThreshold": 0.45,
+          "answerThreshold": 0.65,
           "chunkLimit": 8,
+          "chunksPerDocument": 3,
           "filters": {
             "conditions": [],
             "match": "all"
@@ -563,6 +579,7 @@
           "meaningThreshold": 0.38,
           "queryModel": "",
           "rerank": true,
+          "rerankThreshold": 1.0,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -595,6 +612,8 @@
         },
         "sync": {
           "changes": "apply",
+          "keepUnansweredQuestions": true,
+          "leaveOutOutdated": true,
           "notifyOnFailure": true,
           "removedAtSource": "remove",
           "staleAfterDays": 365
@@ -608,6 +627,7 @@
   "documents": {
     "body": {
       "data": {
+        "bulkMax": 200,
         "data": [
           {
             "acl": [],
@@ -624,6 +644,7 @@
             "metadata": {},
             "mimeType": "application/pdf",
             "modifiedAt": "<time+00:00>",
+            "openFlags": [],
             "owner": "james@harborpine.example",
             "ownerName": "james@harborpine.example",
             "pageCount": 2,
@@ -631,10 +652,13 @@
             "processedAt": "<time+00:00>",
             "queries30d": 0,
             "reviewBy": "",
+            "reviewDue": "",
             "sensitivity": "internal",
             "sizeBytes": 2284,
             "sourceId": "<src>",
             "sourceName": "Lending PDFs",
+            "staleReason": "",
+            "state": "unverified",
             "status": "indexed",
             "tags": [],
             "title": "Mortgage Hardship Policy",
@@ -657,6 +681,7 @@
             "metadata": {},
             "mimeType": "application/pdf",
             "modifiedAt": "<time+00:00>",
+            "openFlags": [],
             "owner": "james@harborpine.example",
             "ownerName": "james@harborpine.example",
             "pageCount": 1,
@@ -664,10 +689,13 @@
             "processedAt": "<time+00:00>",
             "queries30d": 0,
             "reviewBy": "",
+            "reviewDue": "",
             "sensitivity": "internal",
             "sizeBytes": 1664,
             "sourceId": "<src>",
             "sourceName": "Lending PDFs",
+            "staleReason": "",
+            "state": "unverified",
             "status": "indexed",
             "tags": [],
             "title": "Rate Sheet",
@@ -683,8 +711,14 @@
           "docType": {
             "pdf": 2
           },
+          "empty": {
+            "false": 2
+          },
           "freshness": {
             "no_schedule": 2
+          },
+          "owner": {
+            "james@harborpine.example": 2
           },
           "sensitivity": {
             "internal": 2
@@ -692,10 +726,17 @@
           "sourceId": {
             "<src>": 2
           },
+          "staleReason": {},
+          "state": {
+            "unverified": 2
+          },
           "status": {
             "indexed": 2
           },
-          "tags": {}
+          "tags": {},
+          "unused": {
+            "false": 2
+          }
         },
         "pagination": {
           "hasNext": false,
@@ -768,8 +809,8 @@
               ],
               "cleaning": {
                 "duplicates": "flag",
-                "furniture": false,
-                "mainContent": false,
+                "furniture": true,
+                "mainContent": true,
                 "siteRepeats": false
               },
               "collection": "Lending",
@@ -902,7 +943,10 @@
         ],
         "protection": null,
         "retrieval": {
+          "answerMeaningThreshold": 0.45,
+          "answerThreshold": 0.65,
           "chunkLimit": 8,
+          "chunksPerDocument": 3,
           "filters": {
             "conditions": [],
             "match": "all"
@@ -912,6 +956,7 @@
           "meaningThreshold": 0.38,
           "queryModel": "",
           "rerank": true,
+          "rerankThreshold": 1.0,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -954,6 +999,8 @@
         "suggestedQuestions": [],
         "sync": {
           "changes": "apply",
+          "keepUnansweredQuestions": true,
+          "leaveOutOutdated": true,
           "notifyOnFailure": true,
           "removedAtSource": "remove",
           "staleAfterDays": 365
@@ -1080,6 +1127,7 @@
         "metadata": {},
         "mimeType": "application/pdf",
         "modifiedAt": "<time+00:00>",
+        "openFlags": [],
         "owner": "james@harborpine.example",
         "ownerName": "james@harborpine.example",
         "pageCount": 2,
@@ -1108,13 +1156,14 @@
               "removedChars": 0
             }
           ],
-          "readerVersion": "reading-7"
+          "readerVersion": "reading-12"
         },
         "reviewBy": "",
+        "reviewDue": "",
         "sensitivity": "internal",
         "settingsUsed": {
           "current": true,
-          "indexedWith": "ef690a3fb05fb453",
+          "indexedWith": "4c645afe6f80e742",
           "preset": "documents",
           "strategies": [
             "structure",
@@ -1126,6 +1175,8 @@
         "sourceId": "<src>",
         "sourceName": "Lending PDFs",
         "sourceType": "file",
+        "staleReason": "",
+        "state": "unverified",
         "status": "indexed",
         "tags": [
           "mortgage"
@@ -1142,6 +1193,8 @@
   "getRun": {
     "body": {
       "data": {
+        "attempt": 1,
+        "attempts": 3,
         "counts": {
           "deleted": 0,
           "excluded": 0,
@@ -1152,11 +1205,38 @@
           "unchanged": 1,
           "upserted": 1
         },
+        "documents": {
+          "rows": [
+            {
+              "change": "updated",
+              "itemId": "<itm>",
+              "title": "Rate Sheet"
+            }
+          ],
+          "total": 1
+        },
         "durationSec": "<durationSec>",
         "errors": [],
+        "finishedAt": "<time+00:00>",
         "id": "<run>",
         "log": [],
-        "phases": [],
+        "phases": [
+          {
+            "durationMs": "<durationMs>",
+            "name": "cleaning",
+            "status": "done"
+          },
+          {
+            "durationMs": "<durationMs>",
+            "name": "reading",
+            "status": "done"
+          },
+          {
+            "durationMs": "<durationMs>",
+            "name": "splitting",
+            "status": "done"
+          }
+        ],
         "sourceId": "<src>",
         "startedAt": "<time+00:00>",
         "status": "success",
@@ -1179,8 +1259,8 @@
         "canPublish": false,
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "Lending",
@@ -1268,6 +1348,8 @@
         ],
         "recentRuns": [
           {
+            "attempt": 1,
+            "attempts": 3,
             "counts": {
               "deleted": 0,
               "excluded": 0,
@@ -1278,17 +1360,46 @@
               "unchanged": 1,
               "upserted": 1
             },
+            "documents": {
+              "rows": [
+                {
+                  "change": "updated",
+                  "itemId": "<itm>",
+                  "title": "Rate Sheet"
+                }
+              ],
+              "total": 1
+            },
             "durationSec": "<durationSec>",
             "errors": [],
+            "finishedAt": "<time+00:00>",
             "id": "<run>",
             "log": [],
-            "phases": [],
+            "phases": [
+              {
+                "durationMs": "<durationMs>",
+                "name": "cleaning",
+                "status": "done"
+              },
+              {
+                "durationMs": "<durationMs>",
+                "name": "reading",
+                "status": "done"
+              },
+              {
+                "durationMs": "<durationMs>",
+                "name": "splitting",
+                "status": "done"
+              }
+            ],
             "sourceId": "<src>",
             "startedAt": "<time+00:00>",
             "status": "success",
             "trigger": "manual"
           },
           {
+            "attempt": 1,
+            "attempts": 3,
             "counts": {
               "deleted": 0,
               "excluded": 0,
@@ -1299,11 +1410,43 @@
               "unchanged": 0,
               "upserted": 2
             },
+            "documents": {
+              "rows": [
+                {
+                  "change": "added",
+                  "itemId": "<itm>",
+                  "title": "Mortgage Hardship Policy"
+                },
+                {
+                  "change": "added",
+                  "itemId": "<itm>",
+                  "title": "Rate Sheet"
+                }
+              ],
+              "total": 2
+            },
             "durationSec": "<durationSec>",
             "errors": [],
+            "finishedAt": "<time+00:00>",
             "id": "<run>",
             "log": [],
-            "phases": [],
+            "phases": [
+              {
+                "durationMs": "<durationMs>",
+                "name": "cleaning",
+                "status": "done"
+              },
+              {
+                "durationMs": "<durationMs>",
+                "name": "reading",
+                "status": "done"
+              },
+              {
+                "durationMs": "<durationMs>",
+                "name": "splitting",
+                "status": "done"
+              }
+            ],
             "sourceId": "<src>",
             "startedAt": "<time+00:00>",
             "status": "success",
@@ -1321,6 +1464,64 @@
         "sensitivity": "internal",
         "staleAfterDays": 365,
         "status": "active",
+        "syncRules": {
+          "changes": {
+            "bases": [
+              {
+                "id": "<kb>",
+                "name": "Lending"
+              },
+              {
+                "id": "<kb>",
+                "name": "Snake"
+              }
+            ],
+            "setInAnotherBase": false,
+            "value": "apply"
+          },
+          "notifyOnFailure": {
+            "bases": [
+              {
+                "id": "<kb>",
+                "name": "Lending"
+              },
+              {
+                "id": "<kb>",
+                "name": "Snake"
+              }
+            ],
+            "setInAnotherBase": false,
+            "value": true
+          },
+          "removedAtSource": {
+            "bases": [
+              {
+                "id": "<kb>",
+                "name": "Lending"
+              },
+              {
+                "id": "<kb>",
+                "name": "Snake"
+              }
+            ],
+            "setInAnotherBase": false,
+            "value": "remove"
+          },
+          "staleAfterDays": {
+            "bases": [
+              {
+                "id": "<kb>",
+                "name": "Lending"
+              },
+              {
+                "id": "<kb>",
+                "name": "Snake"
+              }
+            ],
+            "setInAnotherBase": false,
+            "value": 365
+          }
+        },
         "tags": [],
         "titleFrom": "heading",
         "type": "file",
@@ -1352,6 +1553,7 @@
             "metadata": {},
             "mimeType": "application/pdf",
             "modifiedAt": "<time+00:00>",
+            "openFlags": [],
             "owner": "james@harborpine.example",
             "ownerName": "james@harborpine.example",
             "pageCount": 2,
@@ -1359,9 +1561,12 @@
             "processedAt": "<time+00:00>",
             "queries30d": 0,
             "reviewBy": "",
+            "reviewDue": "",
             "sensitivity": "internal",
             "sizeBytes": 2284,
             "sourceId": "<src>",
+            "staleReason": "",
+            "state": "unverified",
             "status": "indexed",
             "tags": [
               "mortgage"
@@ -1385,6 +1590,7 @@
             "metadata": {},
             "mimeType": "application/pdf",
             "modifiedAt": "<time+00:00>",
+            "openFlags": [],
             "owner": "james@harborpine.example",
             "ownerName": "james@harborpine.example",
             "pageCount": 1,
@@ -1392,9 +1598,12 @@
             "processedAt": "<time+00:00>",
             "queries30d": 0,
             "reviewBy": "",
+            "reviewDue": "",
             "sensitivity": "internal",
             "sizeBytes": 1664,
             "sourceId": "<src>",
+            "staleReason": "",
+            "state": "unverified",
             "status": "indexed",
             "tags": [
               "mortgage"
@@ -1484,7 +1693,10 @@
             ],
             "protection": null,
             "retrieval": {
+              "answerMeaningThreshold": 0.45,
+              "answerThreshold": 0.65,
               "chunkLimit": 8,
+              "chunksPerDocument": 3,
               "filters": {
                 "conditions": [],
                 "match": "all"
@@ -1494,6 +1706,7 @@
               "meaningThreshold": 0.38,
               "queryModel": "",
               "rerank": true,
+              "rerankThreshold": 1.0,
               "rewrite": "off",
               "rewriteInstructions": "",
               "scopeCollections": [],
@@ -1535,6 +1748,8 @@
             },
             "sync": {
               "changes": "apply",
+              "keepUnansweredQuestions": true,
+              "leaveOutOutdated": true,
               "notifyOnFailure": true,
               "removedAtSource": "remove",
               "staleAfterDays": 365
@@ -1598,7 +1813,10 @@
             ],
             "protection": null,
             "retrieval": {
+              "answerMeaningThreshold": 0.45,
+              "answerThreshold": 0.65,
               "chunkLimit": 8,
+              "chunksPerDocument": 3,
               "filters": {
                 "conditions": [],
                 "match": "all"
@@ -1608,6 +1826,7 @@
               "meaningThreshold": 0.38,
               "queryModel": "",
               "rerank": true,
+              "rerankThreshold": 1.0,
               "rewrite": "off",
               "rewriteInstructions": "",
               "scopeCollections": [],
@@ -1649,6 +1868,8 @@
             },
             "sync": {
               "changes": "apply",
+              "keepUnansweredQuestions": true,
+              "leaveOutOutdated": true,
               "notifyOnFailure": true,
               "removedAtSource": "remove",
               "staleAfterDays": 365
@@ -1735,7 +1956,10 @@
             ],
             "protection": null,
             "retrieval": {
+              "answerMeaningThreshold": 0.45,
+              "answerThreshold": 0.65,
               "chunkLimit": 8,
+              "chunksPerDocument": 3,
               "filters": {
                 "conditions": [],
                 "match": "all"
@@ -1745,6 +1969,7 @@
               "meaningThreshold": 0.38,
               "queryModel": "",
               "rerank": true,
+              "rerankThreshold": 1.0,
               "rewrite": "off",
               "rewriteInstructions": "",
               "scopeCollections": [],
@@ -1786,6 +2011,8 @@
             },
             "sync": {
               "changes": "apply",
+              "keepUnansweredQuestions": true,
+              "leaveOutOutdated": true,
               "notifyOnFailure": true,
               "removedAtSource": "remove",
               "staleAfterDays": 365
@@ -1823,8 +2050,8 @@
             ],
             "cleaning": {
               "duplicates": "flag",
-              "furniture": false,
-              "mainContent": false,
+              "furniture": true,
+              "mainContent": true,
               "siteRepeats": false
             },
             "collection": "",
@@ -1888,6 +2115,28 @@
             "sensitivity": "internal",
             "staleAfterDays": 365,
             "status": "active",
+            "syncRules": {
+              "changes": {
+                "bases": [],
+                "setInAnotherBase": false,
+                "value": "apply"
+              },
+              "notifyOnFailure": {
+                "bases": [],
+                "setInAnotherBase": false,
+                "value": true
+              },
+              "removedAtSource": {
+                "bases": [],
+                "setInAnotherBase": false,
+                "value": "remove"
+              },
+              "staleAfterDays": {
+                "bases": [],
+                "setInAnotherBase": false,
+                "value": 365
+              }
+            },
             "tags": [],
             "titleFrom": "heading",
             "type": "file",
@@ -1903,8 +2152,8 @@
             ],
             "cleaning": {
               "duplicates": "flag",
-              "furniture": false,
-              "mainContent": false,
+              "furniture": true,
+              "mainContent": true,
               "siteRepeats": false
             },
             "collection": "Lending",
@@ -1974,6 +2223,64 @@
             "sensitivity": "internal",
             "staleAfterDays": 365,
             "status": "active",
+            "syncRules": {
+              "changes": {
+                "bases": [
+                  {
+                    "id": "<kb>",
+                    "name": "Lending"
+                  },
+                  {
+                    "id": "<kb>",
+                    "name": "Snake"
+                  }
+                ],
+                "setInAnotherBase": false,
+                "value": "apply"
+              },
+              "notifyOnFailure": {
+                "bases": [
+                  {
+                    "id": "<kb>",
+                    "name": "Lending"
+                  },
+                  {
+                    "id": "<kb>",
+                    "name": "Snake"
+                  }
+                ],
+                "setInAnotherBase": false,
+                "value": true
+              },
+              "removedAtSource": {
+                "bases": [
+                  {
+                    "id": "<kb>",
+                    "name": "Lending"
+                  },
+                  {
+                    "id": "<kb>",
+                    "name": "Snake"
+                  }
+                ],
+                "setInAnotherBase": false,
+                "value": "remove"
+              },
+              "staleAfterDays": {
+                "bases": [
+                  {
+                    "id": "<kb>",
+                    "name": "Lending"
+                  },
+                  {
+                    "id": "<kb>",
+                    "name": "Snake"
+                  }
+                ],
+                "setInAnotherBase": false,
+                "value": 365
+              }
+            },
             "tags": [],
             "titleFrom": "heading",
             "type": "file",
@@ -2173,7 +2480,10 @@
         ],
         "protection": null,
         "retrieval": {
+          "answerMeaningThreshold": 0.45,
+          "answerThreshold": 0.65,
           "chunkLimit": 8,
+          "chunksPerDocument": 3,
           "filters": {
             "conditions": [],
             "match": "all"
@@ -2183,6 +2493,7 @@
           "meaningThreshold": 0.38,
           "queryModel": "",
           "rerank": true,
+          "rerankThreshold": 1.0,
           "rewrite": "off",
           "rewriteInstructions": "",
           "scopeCollections": [],
@@ -2221,6 +2532,8 @@
         },
         "sync": {
           "changes": "apply",
+          "keepUnansweredQuestions": true,
+          "leaveOutOutdated": true,
           "notifyOnFailure": true,
           "removedAtSource": "remove",
           "staleAfterDays": 365
@@ -2255,8 +2568,8 @@
         ],
         "cleaning": {
           "duplicates": "flag",
-          "furniture": false,
-          "mainContent": false,
+          "furniture": true,
+          "mainContent": true,
           "siteRepeats": false
         },
         "collection": "Lending",
@@ -2346,9 +2659,11 @@
       "data": {
         "answer": "An answer could not be written just now. The passages that matched are listed below.",
         "answerSkipped": "no_query_model",
+        "averageRelevance": 1.0,
         "chunks": [
           {
             "chunkId": "<chk>",
+            "cited": false,
             "documentId": "<itm>",
             "documentTitle": "Mortgage Hardship Policy",
             "lanes": {
@@ -2365,6 +2680,7 @@
         ],
         "citations": [
           {
+            "cited": false,
             "documentId": "<itm>",
             "n": 1,
             "page": 1,
@@ -2395,6 +2711,34 @@
             }
           ]
         },
+        "leftOut": [
+          {
+            "floor": 0.5,
+            "itemId": "<itm>",
+            "lanes": {
+              "keyword": 0.333
+            },
+            "location": "p. 2, 2 Interest",
+            "page": 2,
+            "reason": "below_floor",
+            "score": 0.0,
+            "section": "2 Interest",
+            "title": "Mortgage Hardship Policy"
+          },
+          {
+            "floor": 0.5,
+            "itemId": "<itm>",
+            "lanes": {
+              "keyword": 0.167
+            },
+            "location": "p. 1, 1 Fixed rates",
+            "page": 1,
+            "reason": "below_floor",
+            "score": 0.0,
+            "section": "1 Fixed rates",
+            "title": "Rate Sheet"
+          }
+        ],
         "matchers": [],
         "passages": [
           {
@@ -2473,6 +2817,7 @@
             }
           ]
         },
+        "leftOut": [],
         "matchers": [],
         "noAnswer": true,
         "passages": [],
@@ -2512,6 +2857,8 @@
       "data": {
         "data": [
           {
+            "attempt": 1,
+            "attempts": 3,
             "counts": {
               "deleted": 0,
               "excluded": 0,
@@ -2522,17 +2869,46 @@
               "unchanged": 1,
               "upserted": 1
             },
+            "documents": {
+              "rows": [
+                {
+                  "change": "updated",
+                  "itemId": "<itm>",
+                  "title": "Rate Sheet"
+                }
+              ],
+              "total": 1
+            },
             "durationSec": "<durationSec>",
             "errors": [],
+            "finishedAt": "<time+00:00>",
             "id": "<run>",
             "log": [],
-            "phases": [],
+            "phases": [
+              {
+                "durationMs": "<durationMs>",
+                "name": "cleaning",
+                "status": "done"
+              },
+              {
+                "durationMs": "<durationMs>",
+                "name": "reading",
+                "status": "done"
+              },
+              {
+                "durationMs": "<durationMs>",
+                "name": "splitting",
+                "status": "done"
+              }
+            ],
             "sourceId": "<src>",
             "startedAt": "<time+00:00>",
             "status": "success",
             "trigger": "manual"
           },
           {
+            "attempt": 1,
+            "attempts": 3,
             "counts": {
               "deleted": 0,
               "excluded": 0,
@@ -2543,11 +2919,43 @@
               "unchanged": 0,
               "upserted": 2
             },
+            "documents": {
+              "rows": [
+                {
+                  "change": "added",
+                  "itemId": "<itm>",
+                  "title": "Mortgage Hardship Policy"
+                },
+                {
+                  "change": "added",
+                  "itemId": "<itm>",
+                  "title": "Rate Sheet"
+                }
+              ],
+              "total": 2
+            },
             "durationSec": "<durationSec>",
             "errors": [],
+            "finishedAt": "<time+00:00>",
             "id": "<run>",
             "log": [],
-            "phases": [],
+            "phases": [
+              {
+                "durationMs": "<durationMs>",
+                "name": "cleaning",
+                "status": "done"
+              },
+              {
+                "durationMs": "<durationMs>",
+                "name": "reading",
+                "status": "done"
+              },
+              {
+                "durationMs": "<durationMs>",
+                "name": "splitting",
+                "status": "done"
+              }
+            ],
             "sourceId": "<src>",
             "startedAt": "<time+00:00>",
             "status": "success",
@@ -2583,6 +2991,7 @@
             "withholdUncited": true
           }
         },
+        "averageRelevance": 1.0,
         "cost": {
           "embeddingTokens": 0
         },
@@ -2601,6 +3010,7 @@
             }
           ]
         },
+        "noAnswer": false,
         "passages": [
           {
             "chunkIndex": 0,
@@ -2646,6 +3056,7 @@
             "withholdUncited": true
           }
         },
+        "averageRelevance": 1.0,
         "cost": {
           "embeddingTokens": 0
         },
@@ -2664,6 +3075,7 @@
             }
           ]
         },
+        "noAnswer": false,
         "passages": [
           {
             "chunkIndex": 0,
@@ -2701,6 +3113,8 @@
   "sync": {
     "body": {
       "data": {
+        "attempt": 1,
+        "attempts": 3,
         "counts": {
           "deleted": 0,
           "excluded": 0,
@@ -2711,11 +3125,43 @@
           "unchanged": 0,
           "upserted": 2
         },
+        "documents": {
+          "rows": [
+            {
+              "change": "added",
+              "itemId": "<itm>",
+              "title": "Mortgage Hardship Policy"
+            },
+            {
+              "change": "added",
+              "itemId": "<itm>",
+              "title": "Rate Sheet"
+            }
+          ],
+          "total": 2
+        },
         "durationSec": "<durationSec>",
         "errors": [],
+        "finishedAt": "<time+00:00>",
         "id": "<run>",
         "log": [],
-        "phases": [],
+        "phases": [
+          {
+            "durationMs": "<durationMs>",
+            "name": "cleaning",
+            "status": "done"
+          },
+          {
+            "durationMs": "<durationMs>",
+            "name": "reading",
+            "status": "done"
+          },
+          {
+            "durationMs": "<durationMs>",
+            "name": "splitting",
+            "status": "done"
+          }
+        ],
         "sourceId": "<src>",
         "startedAt": "<time+00:00>",
         "status": "success",

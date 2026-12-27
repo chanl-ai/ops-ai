@@ -1,7 +1,8 @@
 """An item's text beside its original, by failure mode: the text loses its sections, so a person cannot read it
 section by section; a paragraph carries no place on the page, so selecting it highlights nothing; a page a model
 described is shown as the author's words, or is not citable at its own page; a page left unread says nothing about
-why; and a file without pages (Markdown, Word) claims places on a page it does not have."""
+why; a file without pages (Markdown, Word) claims places on a page it does not have; and a sheet that holds
+only a picture is called a page, or left out without a word."""
 
 from __future__ import annotations
 
@@ -13,28 +14,45 @@ from typing import Any
 import httpx
 import pytest
 import sqlalchemy as sa
+from openpyxl import Workbook
+from openpyxl.drawing.image import Image as SheetImage
+from PIL import Image
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_contracts import readings as readings_contract
+from ops_identity import Auth
 from ops_identity.fastapi import DEV_TEAM
-from ops_ingest.reading import READER_VERSION
+from ops_ingest import ParsedDocument
+from ops_ingest.models import Paragraph, SourceMetadata
+from ops_ingest.parsers.builder import DocumentBuilder
+from ops_ingest.parsers.spreadsheet import XLSX_MIME
+from ops_ingest.reading import version_of
+from ops_kb.agents import StaticAgents
+from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
 from ops_kb.item_text import item_text
+from ops_kb.repeats import line_digest, lines_of, repeated, without
 from ops_kb.source_settings import Cleaning
 from ops_kb.store.knowledge import kb_items
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import json_list, json_object
+from ops_service_kit.settings import Settings
 
-from .conftest import kb_client
+from .conftest import Serving, kb_client, sync_run
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_readings import base_with, documents
+from .test_rebuild import finished
 from .test_retrieval import ask
+from .test_sync import file_source, upload
+from .test_web_source import SITE, WebPlugin, site_source
 
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 DIAGRAM = "Three boxes, Mobile app, Intake service and Event queue, joined left to right by arrows."
+# The version a PDF is read and kept under, later than READER_VERSION once its reading changed.
+PDF_READER = version_of("application/pdf")
 
 
 def review_pdf() -> bytes:
@@ -70,7 +88,7 @@ async def test_item_text_has_sections_line_boxes_and_the_model_page_marked(
     readings.described = {2: DIAGRAM}
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
         src, kb = await base_with(client, ("review.pdf", review_pdf()))
-        await client.post(f"/v1/sources/{src['id']}/sync")
+        await sync_run(client, src["id"])
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
         text: dict[str, Any] = data(await client.get(f"/v1/items/{item['id']}/text"))
         second: dict[str, Any] = data(await client.get(f"/v1/items/{item['id']}/text", params={"page": 2}))
@@ -118,21 +136,41 @@ async def test_text_of_a_file_without_pages_has_sections_and_no_boxes(client: ht
     assert all(b["page"] is None and b["boxes"] == [] for s in text["sections"] for b in s["blocks"])
 
 
+async def test_a_sheet_that_holds_only_a_picture_is_named_with_why_it_was_not_read(client: httpx.AsyncClient) -> None:
+    book = Workbook()
+    rates = book.active
+    assert rates is not None
+    rates.append(["Term", "Rate"])
+    rates.append(["One year", "3.1"])
+    png = io.BytesIO()
+    Image.new("RGB", (90, 50), "white").save(png, "PNG")
+    book.create_sheet("Flow plan").add_image(SheetImage(png), "B2")
+    out = io.BytesIO()
+    book.save(out)
+    src = await file_source(client)
+    await upload(client, src["id"], "rates.xlsx", out.getvalue(), mime=XLSX_MIME)
+    await sync_run(client, src["id"])
+    item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
+    text = data(await client.get(f"/v1/items/{item['id']}/text"))
+    said = "Flow plan: This sheet holds only a picture."
+    assert (item["status"], text["notes"]) == ("indexed", [said]) and item["warning"] == said, (item, text)
+
+
 async def test_a_page_described_on_a_retry_reaches_search(engine: AsyncEngine, tenant: str, tmp_path: Path) -> None:
     intake = KnowledgeFiles(tmp_path)
     readings = LocalReadings(intake, engine=_NoWords())
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
         src, kb = await base_with(client, ("review.pdf", review_pdf()))
-        await client.post(f"/v1/sources/{src['id']}/sync")
+        await sync_run(client, src["id"])
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
         # documents-service describes page 2 on a retry and says so again, as its own event for that reading.
         readings.described, readings.kept = {2: DIAGRAM}, {}
 
         async def finished(key: str) -> int:
-            said = {"fileId": item["fileId"], "readerVersion": READER_VERSION, "settingsKey": key, "redescribed": True}
+            said = {"fileId": item["fileId"], "readerVersion": PDF_READER, "settingsKey": key, "redescribed": True}
             name = readings_contract.FINISHED
             at = readings_contract.event_key(
-                name, digest=item["digest"], reader_version=READER_VERSION, settings_key=key, file_id=item["fileId"],
+                name, digest=item["digest"], reader_version=PDF_READER, settings_key=key, file_id=item["fileId"],
                 described=1,
             )  # fmt: skip
             event = {"name": name, "key": at, "teamId": DEV_TEAM, "payload": said}
@@ -327,7 +365,7 @@ async def test_a_pdf_s_page_number_footer_never_merges_into_another_block(
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
         src, _ = await base_with(client, ("footer.pdf", FOOTED.read_bytes()))
         data(await client.patch(f"/v1/sources/{src['id']}", json={"cleaning": {"furniture": cleaned}}))
-        await client.post(f"/v1/sources/{src['id']}/sync")
+        await sync_run(client, src["id"])
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
         stored = data(await client.get(f"/v1/items/{item['id']}"))["detail"]
         shown = [data(await client.get(f"/v1/items/{item['id']}/text", params={"page": page})) for page in (1, 2, 3)]
@@ -341,3 +379,85 @@ async def test_a_pdf_s_page_number_footer_never_merges_into_another_block(
         assert not [t for t in blocks if number.search(t)], blocks
     else:
         assert all(f"Page {n} of 3" in texts[n - 1] for n in (1, 2, 3)), texts
+
+
+REGULATED = "Harbour Insurance is authorised and regulated by the Financial Conduct Authority."
+NEWSLETTER = "Subscribe to our newsletter"
+LATE_CLAIM = "You can still claim after the 30 day window if the delay did not harm our assessment."
+
+
+def _site_page(title: str, *paragraphs: str) -> str:
+    """A page whose every line is a plain paragraph of its main element, so no tag marks any of it as furniture."""
+    body = "".join(f"<p>{p}</p>" for p in paragraphs)
+    return f"<html><head><title>{title}</title></head><body><main><h1>{title}</h1>{body}</main></body></html>"
+
+
+async def test_a_site_line_and_a_newsletter_line_cleaning_dropped_are_counted_and_left_out_of_the_text(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """Search leaves out a line the site repeats on every page and a newsletter line; a document view that still shows
+    both and counts nothing removed tells a person the cleaning did nothing."""
+    web = WebPlugin()
+    web.pages = {
+        f"{SITE}/claims/step-{n}": _site_page(f"Step {n}", f"Adjuster {n} checks step {n} of a claim.", REGULATED)
+        for n in range(3)
+    }
+    late = f"{SITE}/claims/late"
+    web.pages[late] = _site_page("Telling us late", LATE_CLAIM, REGULATED, NEWSLETTER)
+    auth = Auth.for_dev(Settings(), audience="kb", name="james", email="james@harborpine.example", tenant_id=tenant)
+    files = KnowledgeFiles(tmp_path)
+    app = create_kb_app(engine, auth=auth, files=files, agents=StaticAgents(), tools=web,  # type: ignore[arg-type]
+                        readings=LocalReadings(files))  # fmt: skip
+    async with Serving(app, base_url="http://kb") as kb:
+        src, _ = await site_source(kb)
+        data(await kb.post(f"/v1/sources/{src['id']}/sync"))
+        runs = data(await kb.get(f"/v1/sources/{src['id']}/runs"))["data"]
+        await finished(kb, next(r for r in runs if r["trigger"] == "settings")["id"])
+        items = data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]
+        item = next(i for i in items if i["url"] == late)
+        detail = data(await kb.get(f"/v1/items/{item['id']}"))
+        text = data(await kb.get(f"/v1/items/{item['id']}/text"))
+    indexed = " ".join(c["text"] for c in detail["detail"]["chunks"])
+    assert LATE_CLAIM in indexed and REGULATED not in indexed and NEWSLETTER not in indexed, indexed
+    removed = sum(p["removedChars"] for p in detail["reading"]["pages"])
+    assert removed > 0, f"cleaning dropped two lines of this page and the document says it removed {removed} characters"
+    shown = [b["text"] for s in text["sections"] for b in s["blocks"]]
+    assert LATE_CLAIM in shown and REGULATED not in shown and NEWSLETTER not in shown, shown
+
+
+CARD_LINE = "- Bring your membership card to the branch."
+HELPLINE = "Call our helpline on 0800 555 0100 any day."
+
+
+def test_a_line_repeated_across_a_site_inside_a_list_is_found_and_dropped() -> None:
+    """A list is one paragraph, a line per item; a line the site repeats as one item of a list on every page is still
+    a repeated line, and dropping it leaves the page's own items."""
+    firsts = [
+        CARD_LINE,
+        "- Order a replacement card from your account page.",
+        "- Tell us your new address within a month.",
+    ]
+    docs: list[ParsedDocument] = []
+    for number, first in enumerate(firsts):
+        builder = DocumentBuilder()
+        builder.heading(f"Branch help {number}", 1)
+        builder.paragraph(f"{first}\n- {HELPLINE}")
+        source = SourceMetadata(filename=f"help-{number}.html", mime_type="text/html", size_bytes=0)
+        docs.append(builder.build(title=f"Branch help {number}", source=source))
+    found = repeated([lines_of(d) for d in docs])
+    assert line_digest(HELPLINE) in found, found
+    cleaned = without(docs[0], set(found))
+    shown = [b.text for s in cleaned.sections for b in s.blocks if isinstance(b, Paragraph)]
+    assert shown == [CARD_LINE] and cleaned.removed_chars > 0, (shown, cleaned.removed_chars)
+
+
+def test_the_document_view_hides_a_repeated_line_inside_a_list() -> None:
+    """Search leaves out a list line the site repeats on every page; a document view that still shows it tells a
+    person the line was indexed."""
+    digest = line_digest(HELPLINE)
+    assert digest is not None
+    block: Json = {"id": "p1.b0", "kind": "paragraph", "text": f"{CARD_LINE}\n- {HELPLINE}", "box": [0, 0, 1, 1]}
+    answer: Json = {"status": "done", "facts": {}, "pages": [{"number": 1, "source": "text", "blocks": [block]}]}
+    got = item_text("it1", "f1", "text/html", answer, Cleaning(site_repeats=True), repeats=[digest])
+    shown = [b["text"] for b in _blocks(got)]
+    assert shown == [CARD_LINE], shown

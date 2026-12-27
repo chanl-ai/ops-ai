@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Sync history shows pushed documents",
+  "description": "A run that reads a document another system pushed now says so, instead of reading as a sync someone started.",
+  "tag": "improved"
+}

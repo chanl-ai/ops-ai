@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Document type ids move under View",
+  "description": "The document types list leaves the id out until you turn it on under View, and lets you copy it, like every other list.",
+  "tag": "improved"
+}

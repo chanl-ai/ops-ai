@@ -65,11 +65,42 @@ export const kbOperations = {
     "query": [],
     "stream": false
   },
+  "items_bulk": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/items/bulk",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "items_clear_outdated": {
+    "body": null,
+    "headers": [],
+    "method": "DELETE",
+    "path": "/v1/items/{item_id}/outdated",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "items_delete": {
     "body": null,
     "headers": [],
     "method": "DELETE",
     "path": "/v1/items/{item_id}",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "items_flag": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/items/{item_id}/flags",
     "pathParams": [
       "item_id"
     ],
@@ -107,7 +138,8 @@ export const kbOperations = {
       "item_id"
     ],
     "query": [
-      "page"
+      "page",
+      "removed"
     ],
     "stream": false
   },
@@ -129,6 +161,39 @@ export const kbOperations = {
     ],
     "stream": false
   },
+  "items_mark_outdated": {
+    "body": "json",
+    "headers": [],
+    "method": "PUT",
+    "path": "/v1/items/{item_id}/outdated",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "items_restore": {
+    "body": null,
+    "headers": [],
+    "method": "DELETE",
+    "path": "/v1/items/{item_id}/retired",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "items_retire": {
+    "body": "json",
+    "headers": [],
+    "method": "PUT",
+    "path": "/v1/items/{item_id}/retired",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "items_set_owner": {
     "body": "json",
     "headers": [],
@@ -140,6 +205,28 @@ export const kbOperations = {
     "query": [],
     "stream": false
   },
+  "items_set_review_by": {
+    "body": "json",
+    "headers": [],
+    "method": "PATCH",
+    "path": "/v1/items/{item_id}/review-by",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "items_settle_flag": {
+    "body": "json",
+    "headers": [],
+    "method": "PATCH",
+    "path": "/v1/knowledge-flags/{flag_id}",
+    "pathParams": [
+      "flag_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "items_verify": {
     "body": "json",
     "headers": [],
@@ -147,6 +234,56 @@ export const kbOperations = {
     "path": "/v1/items/{item_id}/verify",
     "pathParams": [
       "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "jobs_cancel": {
+    "body": null,
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/jobs/{job_id}/cancel",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "jobs_get": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/jobs/{job_id}",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "jobs_list": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/jobs",
+    "pathParams": [],
+    "query": [
+      "state",
+      "kind",
+      "team",
+      "since",
+      "search",
+      "page",
+      "pageSize"
+    ],
+    "stream": false
+  },
+  "jobs_retry": {
+    "body": null,
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/jobs/{job_id}/retry",
+    "pathParams": [
+      "job_id"
     ],
     "query": [],
     "stream": false
@@ -193,6 +330,17 @@ export const kbOperations = {
     "query": [],
     "stream": false
   },
+  "knowledge_bases_change": {
+    "body": "json",
+    "headers": [],
+    "method": "PATCH",
+    "path": "/v1/knowledge-unanswered/{question_id}",
+    "pathParams": [
+      "question_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "knowledge_bases_create": {
     "body": "json",
     "headers": [],
@@ -232,6 +380,8 @@ export const kbOperations = {
     "path": "/v1/knowledge-bases",
     "pathParams": [],
     "query": [
+      "templateId",
+      "health",
       "page",
       "pageSize",
       "search",
@@ -259,7 +409,33 @@ export const kbOperations = {
       "docType",
       "freshness",
       "sensitivity",
-      "tags"
+      "tags",
+      "state",
+      "owner",
+      "empty",
+      "unowned",
+      "needsCheck",
+      "staleReason",
+      "unused",
+      "format"
+    ],
+    "stream": false
+  },
+  "knowledge_bases_list_unanswered": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/knowledge-bases/{kb_id}/unanswered",
+    "pathParams": [
+      "kb_id"
+    ],
+    "query": [
+      "page",
+      "pageSize",
+      "search",
+      "status",
+      "kind",
+      "assignee"
     ],
     "stream": false
   },
@@ -283,6 +459,19 @@ export const kbOperations = {
       "cursor",
       "limit",
       "ids"
+    ],
+    "stream": false
+  },
+  "knowledge_bases_page_lookup": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/knowledge-bases/{kb_id}/pages/lookup",
+    "pathParams": [
+      "kb_id"
+    ],
+    "query": [
+      "title"
     ],
     "stream": false
   },
@@ -434,6 +623,19 @@ export const kbOperations = {
     "query": [],
     "stream": false
   },
+  "sources_item_lookup": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/sources/{source_id}/items/lookup",
+    "pathParams": [
+      "source_id"
+    ],
+    "query": [
+      "title"
+    ],
+    "stream": false
+  },
   "sources_kinds": {
     "body": null,
     "headers": [],
@@ -461,6 +663,9 @@ export const kbOperations = {
     "path": "/v1/sources",
     "pathParams": [],
     "query": [
+      "notInKb",
+      "type",
+      "status",
       "page",
       "pageSize",
       "search",
@@ -479,6 +684,7 @@ export const kbOperations = {
       "source_id"
     ],
     "query": [
+      "status",
       "page",
       "pageSize",
       "search",
@@ -508,6 +714,7 @@ export const kbOperations = {
       "source_id"
     ],
     "query": [
+      "status",
       "page",
       "pageSize",
       "search",
@@ -545,6 +752,17 @@ export const kbOperations = {
     "method": "POST",
     "path": "/v1/sources/preview",
     "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "sources_preview_split": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/sources/{source_id}/preview-split",
+    "pathParams": [
+      "source_id"
+    ],
     "query": [],
     "stream": false
   },

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "A cut or wrong-sized file is never kept",
+  "description": "When an app sends more or less of a file than it lists, the file is named as failed instead of cut short.",
+  "tag": "fix"
+}

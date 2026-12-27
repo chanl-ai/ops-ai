@@ -53,6 +53,18 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
+  "document_types_get_prompt": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/document-types/{type_id}/versions/{version}/prompt",
+    "pathParams": [
+      "type_id",
+      "version"
+    ],
+    "query": [],
+    "stream": false
+  },
   "document_types_get_test": {
     "body": null,
     "headers": [],
@@ -61,6 +73,18 @@ export const documentsOperations = {
     "pathParams": [
       "type_id",
       "test_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "document_types_get_try": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/document-types/{type_id}/tries/{try_id}",
+    "pathParams": [
+      "type_id",
+      "try_id"
     ],
     "query": [],
     "stream": false
@@ -136,6 +160,17 @@ export const documentsOperations = {
     "pathParams": [
       "type_id",
       "version"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "document_types_start_try": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/document-types/{type_id}/tries",
+    "pathParams": [
+      "type_id"
     ],
     "query": [],
     "stream": false
@@ -274,6 +309,23 @@ export const documentsOperations = {
     ],
     "stream": false
   },
+  "documents_file_splits": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/documents/splits",
+    "pathParams": [],
+    "query": [
+      "fileId",
+      "page",
+      "pageSize",
+      "search",
+      "sortBy",
+      "sortOrder",
+      "ids"
+    ],
+    "stream": false
+  },
   "documents_get_extraction": {
     "body": null,
     "headers": [],
@@ -392,6 +444,17 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
+  "documents_split_differences": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/documents/splits/{split_id}/differences",
+    "pathParams": [
+      "split_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "documents_start_split": {
     "body": "json",
     "headers": [],
@@ -416,6 +479,56 @@ export const documentsOperations = {
     "method": "GET",
     "path": "/health",
     "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "jobs_cancel": {
+    "body": null,
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/jobs/{job_id}/cancel",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "jobs_get": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/jobs/{job_id}",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "jobs_list": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/jobs",
+    "pathParams": [],
+    "query": [
+      "state",
+      "kind",
+      "team",
+      "since",
+      "search",
+      "page",
+      "pageSize"
+    ],
+    "stream": false
+  },
+  "jobs_retry": {
+    "body": null,
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/jobs/{job_id}/retry",
+    "pathParams": [
+      "job_id"
+    ],
     "query": [],
     "stream": false
   },

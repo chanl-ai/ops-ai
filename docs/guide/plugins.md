@@ -151,6 +151,7 @@ paging, knowledge sources and templates.
 | `connection.after_sign_in` | One lookup after sign-in that fills a setting (Salesforce's instance from UserInfo); see Headers, forms and sign-in steps |
 | `connection.client_auth`, `authorize_params` | How the OAuth client is sent on the token call, and extra parameters on the sign-in address |
 | `connection.health_check` | The path Test connection calls |
+| `connection.labels` | The system's own words on the Connect form, by a sign-in kind's id or a field's name, such as `{password: API token}`. Without it the form says ours, such as Username and Password |
 | `connection.sign_in_errors` | What a refused sign-in says, by the system's error code: `{error, description_contains?, say, who}`; see Where a team signs in |
 | `connection.credential_settings` | Settings that belong to the OAuth app's registration (a Microsoft tenant, an Okta domain): the team's app credential holds them, and every account signing in with it reads them from there |
 | `connection.identity` | Up to three settings whose values tell one account of the app from another (Salesforce's `instance_url`), shown under each account's name on every screen and in what the model is told. Never a secret. With none declared, the platform shows what the sign-in filled, then the account's own sign-in address, then who signed in, so every account shows something |
@@ -414,6 +415,7 @@ and `cursor` with `required: false`, because its first page has neither.
 |---|---|
 | `ctx.settings.<name>` | The team's settings, with defaults and locked values applied |
 | `ctx.http.get/post/patch/request` | The only way out. It adds the connection's sign-in, and refuses a host the manifest's `egress` does not list or the workspace's allow-list does not hold (`EgressDenied`) |
+| `ctx.http.download(url)` | A file, for `knowledge.carried`. A knowledge sync takes it as it arrives; on any other call it is `get`. A redirect is answered, not followed: follow it with another `download` |
 
 Raise `BadInput` for an input the tool refuses, `NeedsReconnect` when the system rejects the sign-in, and
 `RateLimited` when it asks to slow down. A list tool's `next_cursor` is sealed by tools-service before it leaves, so a
@@ -499,7 +501,7 @@ A list item may carry `content` and `mime` when listing had to read it anyway (a
 does not fetch it again. A listed item with `skipped: "<reason>"` is not taken in, and an indexed copy leaves search
 with the reason in the run's log. An item skipped for its size also carries `skipped_code: "TOO_LARGE"`: a watched
 folder records it as a failed file with its size, while an item a rule leaves out (no code) is not a failure. `lists_whole: true` says every listing names every item, so each run finds what
-left the source; `fetch_at_once` (1 to 16, 4) is how many items kb-service fetches from the source at once; `site:
+left the source; `fetch_at_once` (1 to 16, 4) is how many items kb-service fetches from the source at once; `complete_list_days` (1 to 30, 7) is how often a sync lists the whole source to find what was deleted there, so an app that does not report deletes says 1 and a deleted page is gone within a day; `site:
 true` says the items are one website's pages, so a source starts with a website's cleaning; `files: true` says the
 items are files with bytes (documents, not pages or records), so Files › Watch a folder offers the source and keeps each
 item as an entry with a version per change (the SharePoint app sets it).
@@ -507,6 +509,15 @@ item as an entry with a version per change (the SharePoint app sets it).
 A Python tool may set its own `If-None-Match`, `If-Modified-Since`, `Accept` and `Accept-Language` on a request
 (`ctx.http.get(url, headers=...)`); any other header is refused. `Response.content` holds the body's bytes for an
 answer that is not text, and a function raises `NotFound` (NOT_FOUND) for an item gone at its source. The answer to one request is read as it streams in and refused past 25 MB with `RESPONSE_TOO_LARGE` (`TooLarge` in the SDK); redirects are not followed for a tool, which follows them itself (the website plugin follows up to five on its own site).
+
+A source with large files fetches each with `ctx.http.download(url)` and returns `**knowledge.carried(response,
+size=size)` among the item's fields, `size` being the bytes the system lists for the file. A file carried whole comes
+back as `encoding` and `content`; one a sync takes as it arrives comes back as `encoding: "stream"` and `size`, and its
+bytes follow without being held in memory. When they do not match `size` the sync keeps the earlier copy and names the
+file. List `size` on each item and child too, so a sync can refuse a file over its limit before it is downloaded. A
+plugin that returns `content` keeps working, up to 25 MB. In a plugin that declares `error_when`, a download is checked
+too: an answer that names 25 MB or less, or names no size and says it is JSON, is read whole first, and one that holds
+an error fails the call instead of becoming the file.
 
 SharePoint and OneDrive (`plugins/sharepoint`) and Confluence Cloud and Data Center (`plugins/confluence`) are on the
 same contract, pinned in `deploy/plugins.json`. SharePoint lists picked sites' document libraries (or picked libraries)
@@ -518,7 +529,9 @@ sync path; neither has been run against a real tenant or site.
 
 The Website plugin (`plugins/web` in the plugins repository, pinned in `deploy/plugins.json`) is the first source on
 this contract: a site's pages from its sitemaps and links, robots.txt obeyed, one request a second, a conditional
-fetch per changed page, and a preview that flags pages showing their text only with JavaScript.
+fetch per changed page, and a preview that flags pages showing their text only with JavaScript. It ships as part of the
+product: it is on for every team, has no switch and is in no list of apps. A plugin you install keeps its switch, even
+when it says `site: true`.
 
 kb-service keeps each fetched item as a `knowledge_snapshot` file before reading it, fetches only items whose marker
 moved, sends back the version tag it holds so an unchanged item costs no transfer, saves its place after every page,
@@ -604,7 +617,6 @@ limit to Stripe in test mode.
 | A console page for the install's plugins and locked settings | Install config only (`OPS_PLUGINS_DIR`, `OPS_PLUGIN_LOCKED`); the team's switch and sign-in are the App's Connect window |
 | An end-to-end use case in a plugin's own repository | A plugin repository has `opsai plugin test`; end-to-end proof is ops-ai's use cases above, or a walk through [Try a plugin on a local stack](#try-a-plugin-locally) |
 | Per-person access lists | Stored on the binding, not enforced |
-| Adding a plugin knowledge source from the console | kb-service API only; the source page syncs and shows it |
 | Plugins running out of process | Python tools run inside tools-service |
 | Inbound webhooks a plugin declares | Designed; not built yet |
 | One rate window per connection, Retry-After, and recorded fakes with standard cases | Planned |

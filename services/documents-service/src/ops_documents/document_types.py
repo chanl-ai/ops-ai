@@ -32,6 +32,7 @@ from ops_documents.extraction import (
     Extractor,
     ResolvedVersion,
     fields_of,
+    first_ask,
     no_placeholder,
     request_of,
 )
@@ -72,6 +73,8 @@ MAX_TEST_SAMPLES = 20
 # What one extraction call is assumed to spend, for the estimate before a test: a few pages in, the fields out.
 TOKENS_IN_PER_CALL = 4000
 TOKENS_OUT_PER_CALL = 600
+# Stands for the document in a prompt shown with none.
+DOCUMENT_HERE = "[the text of the page, then every other page of the document the same way]"
 _ID = re.compile(r"[a-z][a-z0-9_]{2,63}")
 # A failed test run keeps one of these codes, never the exception's text: that text can quote the page or the model's
 # reply, which a person who lost the file may not read. The words come from the code, so every viewer reads the same.
@@ -274,6 +277,27 @@ def _test_view(t: TestRow) -> Json:
     return out
 
 
+def _resolved(name: str, found: VersionRow) -> ResolvedVersion:
+    """A version as an extraction reads with it."""
+    return {
+        "id": found.type_id,
+        "name": name,
+        "version": found.version,
+        "fields": dated(found.fields, found.date_order),
+        "many": found.many,
+        "reviewBelow": found.review_below,
+        "dateOrder": found.date_order or DEFAULT_DATE_ORDER,
+        # The templates extraction tries; one flagged for a rebuild reads a field the version lacks.
+        "templates": [t for t in found.templates or [] if not t.get(templates.NEEDS_REBUILD)],
+        "allTemplates": found.templates or [],
+        "checks": found.checks or [],
+        "pageImages": bool(found.page_images),
+        "readingTier": tier_of(found.page_images),
+        "instructions": found.instructions,
+        "offerAt": found.offer_at or DEFAULT_OFFER_AT,
+    }
+
+
 def example_view(e: ExampleRow) -> Json:
     """An example as a read is given it and a person sees it: its record's position, or none for a read of one."""
     return {
@@ -405,11 +429,8 @@ class DocumentTypes:
         what the one before held, or turning them off, needs only documents.edit."""
         may_show_pages(who, asked=bool(version["page_images"]) and not held)
 
-    async def add_version(self, who: Who, type_id: str, body: Json) -> Json | None:
-        self._may_write(who)
-        if await self._own(who, type_id) is None:
-            return None
-        latest = await self.resolve(who, type_id, None)
+    def _next(self, who: Who, body: Json, latest: ResolvedVersion) -> VersionOptions:
+        """The version `body` asks for, checked: what it leaves out carries forward from the latest one."""
         body = from_schema(body)
         keys = {str(an_object(f, "a field")["key"]) for f in entries(body.get("fields"))}
         carried_forward = body.get("templates") is None
@@ -429,12 +450,52 @@ class DocumentTypes:
             body = {**body, "instructions": latest["instructions"]}
         if body.get("offerAt") is None:
             body = {**body, "offerAt": latest["offerAt"]}
+        # Going back to the defaults here would read 03/04/2026 as another day, or one record of several, unasked.
+        if body.get("dateOrder") is None:
+            body = {**body, "dateOrder": latest["dateOrder"]}
+        if body.get("many") is None:
+            body = {**body, "many": latest["many"]}
         version = self._checked(body, carried_forward=carried_forward)
         self._may_show_pages(who, version, held=bool(latest["pageImages"]))
+        return version
+
+    async def draft(self, who: Who, type_id: str, body: Json) -> ResolvedVersion | None:
+        """The version `add_version` would save from `body`, as a read uses it, with nothing saved."""
+        try:
+            latest = await self.resolve(who, type_id, None)
+        except DocumentTypeMissingError:
+            return None
+        row = VersionRow.model_validate(
+            {
+                **self._next(who, body, latest),
+                "tenant_id": who.tenant_id,
+                "type_id": type_id,
+                "team": who.team,
+                "version": latest["version"] + 1,
+                "created_by": who.actor,
+                "created_at": self.clock(),
+            }
+        )
+        return _resolved(latest["name"], row)
+
+    async def add_version(self, who: Who, type_id: str, body: Json) -> Json | None:
+        self._may_write(who)
+        if await self._own(who, type_id) is None:
+            return None
+        version = self._next(who, body, await self.resolve(who, type_id, None))
         n = await self.store.add_version(type_id, {**version, "created_by": who.actor, "created_at": self.clock()})
         found = await self.store.version(type_id, n)
         assert found is not None
         return _version_view(found)
+
+    async def release_samples(self, who: Who, found: Json) -> None:
+        """Lets go of every file the samples of a type (`get`) keep, before the type is deleted: the delete drops the
+        samples' rows, and nothing could name the files to release afterwards. A call files-service refuses leaves the
+        type as it is, and a second delete releases the rest."""
+        self._may_write(who)
+        for sample in entries(found["samples"]):
+            row = an_object(sample, "a sample")
+            await self.files.release(who, str(row["fileId"]), ref_id=str(row["id"]))
 
     async def delete(self, who: Who, type_id: str) -> bool:
         """Deletes the team's type. Whoever keeps the team's document types (documents.edit) removes one too, so a
@@ -515,22 +576,7 @@ class DocumentTypes:
             found = await self.store.version(type_id, n)
         if found is None:
             raise DocumentTypeMissingError(f"{type_id} v{n}")
-        return {
-            "id": type_id,
-            "name": row.name,
-            "version": n,
-            "fields": dated(found.fields, found.date_order),
-            "many": found.many,
-            "reviewBelow": found.review_below,
-            # The templates extraction tries; one flagged for a rebuild reads a field the version lacks.
-            "templates": [t for t in found.templates or [] if not t.get(templates.NEEDS_REBUILD)],
-            "allTemplates": found.templates or [],
-            "checks": found.checks or [],
-            "pageImages": bool(found.page_images),
-            "readingTier": tier_of(found.page_images),
-            "instructions": found.instructions,
-            "offerAt": found.offer_at or DEFAULT_OFFER_AT,
-        }
+        return _resolved(row.name, found)
 
     # ── template suggestions ──
 
@@ -741,6 +787,34 @@ class DocumentTypes:
             rows = [masking.seen("DocumentTypeExample", r, masking.NO_FIELDS) for r in rows]
         return rows, len(found) - len(kept)
 
+    async def prompt(self, who: Who, type_id: str, version: int) -> Json | None:
+        """What the first reader is asked for a document read with the version, with a marker where its pages go. A
+        correction it is given that was made on a read of a file `who` may not read is left out and counted, as in
+        `list_examples`; a person in a team that masks personal data reads each one hidden. The rows are read in one
+        transaction, closed before Files is asked."""
+        async with isolation.request_transaction():
+            try:
+                t = await self.resolve(who, type_id, version)
+            except DocumentTypeMissingError:
+                return None
+            fields = [FIELD(f) for f in t["fields"]]
+            given = await self.examples(who.tenant_id, who.team, type_id, [f["key"] for f in fields], fields)
+            files = await self.extractor.store.files_of(who.team, [str(e["extractionId"]) for e in given])
+        hidden = await self.files.unreadable(who, files.values())
+        kept = [e for e in given if files.get(str(e["extractionId"])) not in (None, *hidden)]
+        if await self.extractor.sees_masked(who):
+            kept = [masking.seen("DocumentTypeExample", e, masking.NO_FIELDS) for e in kept]
+        asked = first_ask(fields, {1: DOCUMENT_HERE}, many=t["many"], examples=kept, instructions=t["instructions"])
+        return {
+            "typeId": type_id,
+            "version": version,
+            "system": asked.system,
+            "user": asked.user,
+            "answerSchema": asked.schema,
+            "examples": len(kept),
+            "hiddenExamples": len(given) - len(kept),
+        }
+
     async def remove_example(self, who: Who, type_id: str, example_id: str) -> bool:
         self._may_write(who)
         if await self._own(who, type_id) is None:
@@ -757,28 +831,33 @@ class DocumentTypes:
             if await self._own(who, type_id) is None or await self.store.version(type_id, version) is None:
                 return None
             samples = min(len(await self.store.samples(type_id)), MAX_TEST_SAMPLES)
-            # A reasoning model's output dwarfs a fixed guess (2,300 tokens a call against 600 on the baseline), so a
-            # type read before is priced at what reading it measured, then the tenant's reads, then the guess.
-            tokens, basis = (float(TOKENS_IN_PER_CALL), float(TOKENS_OUT_PER_CALL)), "default"
-            extractions = self.extractor.store
-            if (measured := await extractions.tokens_per_call(type_id)) is not None:
-                tokens, basis = measured, "type"
-            elif (measured := await extractions.tokens_per_call(None)) is not None:
-                tokens, basis = measured, "tenant"
+            tokens, basis = await self._measured(type_id)
+        return {**await self._cost(who, samples, tokens, basis), "samples": samples, "capped": MAX_TEST_SAMPLES}
+
+    async def spend(self, who: Who, type_id: str, files: int) -> Json:
+        """What reading `files` files with a version of the type spends, by the estimate a test is given."""
+        async with isolation.request_transaction():
+            tokens, basis = await self._measured(type_id)
+        return await self._cost(who, files, tokens, basis)
+
+    async def _measured(self, type_id: str) -> tuple[tuple[float, float], str]:
+        """The input and output tokens of one call, and where they come from. A reasoning model's output dwarfs a
+        fixed guess (2,300 tokens a call against 600 on the baseline), so a type read before is priced at what reading
+        it measured, then the tenant's reads, then the guess."""
+        store = self.extractor.store
+        if (measured := await store.tokens_per_call(type_id)) is not None:
+            return measured, "type"
+        if (measured := await store.tokens_per_call(None)) is not None:
+            return measured, "tenant"
+        return (float(TOKENS_IN_PER_CALL), float(TOKENS_OUT_PER_CALL)), "default"
+
+    async def _cost(self, who: Who, files: int, tokens: tuple[float, float], basis: str) -> Json:
         price = await self.prices.price(ALIAS, tenant=who.tenant_id) if self.prices is not None else None
-        out: Json = {
-            "samples": samples,
-            "calls": samples,
-            "maxCalls": samples * 2,
-            "alias": ALIAS,
-            "capped": MAX_TEST_SAMPLES,
-            "estimatedCost": None,
-            "basis": basis,
-        }
+        out: Json = {"calls": files, "maxCalls": files * 2, "alias": ALIAS, "estimatedCost": None, "basis": basis}
         if price is not None:
             per_call = (price[0] * Decimal(str(tokens[0])) + price[1] * Decimal(str(tokens[1]))) / Decimal(1_000_000)
-            out["estimatedCost"] = str((per_call * samples).quantize(Decimal("0.0001")))
-            out["maxCost"] = str((per_call * samples * 2).quantize(Decimal("0.0001")))
+            out["estimatedCost"] = str((per_call * files).quantize(Decimal("0.0001")))
+            out["maxCost"] = str((per_call * files * 2).quantize(Decimal("0.0001")))
         return out
 
     async def start_test(self, who: Who, type_id: str, version: int) -> Json | None:

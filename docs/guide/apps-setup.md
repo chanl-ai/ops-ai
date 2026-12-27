@@ -57,7 +57,7 @@ and opens no sign-in. Connecting is its own button, and the admin who turned the
 
 | Step | What happens |
 |---|---|
-| 1. On **Connected apps › Team setup**, press **Turn on** on the app's card. The app's page has the same button | An app that asks for something, such as a key or a place to sign in, opens the Turn on window. An app that asks for nothing, such as a template pack like Core or Website, turns on at once with no window, and its card reads Connected |
+| 1. On **Connected apps › Team setup**, press **Turn on** on the app's card. The app's page has the same button | An app that asks for something, such as a key or a place to sign in, opens the Turn on window. An app that asks for nothing, such as a template pack like Core, turns on at once with no window, and its card reads Connected |
 | 2. For an app that asks where you sign in, such as Salesforce, pick the place: login.salesforce.com, test.salesforce.com, or your company's address (My Domain) typed as its host | The choice is saved on the app's auth config |
 | 3. Pick who signs in: **Everyone uses the team's login** or **Each person signs in** | Ops AI asks this once, when the app is first turned on |
 | 4. Keep **Give the team's assistant this app's read tools** ticked, or untick it | The assistant gets the app's read tools when the app is saved |

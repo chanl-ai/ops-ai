@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "A changed document keeps answering",
+  "description": "While a new version is read, or cannot be, agents answer from the last indexed one. The document page and lists say so.",
+  "tag": "fix"
+}

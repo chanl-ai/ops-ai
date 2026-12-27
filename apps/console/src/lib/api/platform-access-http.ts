@@ -32,14 +32,17 @@ type PlatformInvite = Omit<InvitePreview, 'invitedBy' | 'sso' | 'mfaRequired' | 
 // People read reviewer for the stored approver (roles-and-permissions, open question 1). `chat_user` is the membership a
 // first SSO sign-in gives a person new to the workspace.
 const ROLE_LABEL: Record<string, string> = { admin: 'Admin', builder: 'Builder', approver: 'Reviewer', viewer: 'Viewer', chat_user: 'Chat user' };
-const TARGETS = new Set<string>(['member', 'api_key', 'session', 'team', 'agent', 'workflow', 'skill', 'guardrail', 'widget', 'case_type', 'task_type', 'deployment', 'tool_module', 'tool_access', 'egress_host']);
+const TARGETS = new Set<string>(['member', 'api_key', 'session', 'team', 'role', 'agent', 'workflow', 'tool', 'file', 'knowledge_base', 'source', 'skill', 'guardrail', 'widget', 'case_type', 'task_type', 'deployment', 'tool_module', 'tool_access', 'egress_host']);
+// The service's word for a target where the page's differs.
+const SERVICE_TARGET: Record<string, string> = { source: 'knowledge_source' };
+const pageTarget = (kind: string) => Object.keys(SERVICE_TARGET).find((k) => SERVICE_TARGET[k] === kind) ?? kind;
 
 /** The page's Action and Target filters, as the service's `kind` and `targetKind`; the list and the export share them. */
 function withFilters(q: URLSearchParams, p: ListParams<AuditFilters>) {
   const kind = p.filters?.action?.[0];
   const target = p.filters?.targetType?.[0];
   if (kind) q.set('kind', kind);
-  if (target) q.set('targetKind', target);
+  if (target) q.set('targetKind', SERVICE_TARGET[target] ?? target);
 }
 
 const entry = (r: PlatformAuditRow): AuditEntry => ({
@@ -47,7 +50,7 @@ const entry = (r: PlatformAuditRow): AuditEntry => ({
   at: r.at,
   actor: { kind: 'person', name: r.actorName ?? r.actor, detail: r.actorEmail ?? '' },
   action: r.kind,
-  target: { type: (TARGETS.has(r.targetKind) ? r.targetKind : 'member') as AuditTargetType, name: r.targetName ?? r.targetId },
+  target: { type: (TARGETS.has(pageTarget(r.targetKind)) ? pageTarget(r.targetKind) : 'member') as AuditTargetType, name: r.targetName ?? r.targetId },
   teamId: r.teamId ?? '',
   team: r.team ?? '',
   summary: r.summary,

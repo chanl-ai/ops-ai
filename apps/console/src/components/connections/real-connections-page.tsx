@@ -6,17 +6,8 @@ import { type SystemCard, useConnectionKinds } from '@/hooks/systems-queries';
 import type { Kinds } from '@/lib/connect-plan';
 
 import { ConnectWindow, connectsInWindow } from './connect-window';
-import { ConnectSystemDialog, type ConnectMode, type ConnectTarget } from './connect-system-dialog';
+import { ConnectSystemDialog, targetOf, type ConnectMode, type ConnectTarget } from './connect-system-dialog';
 import { SystemsGrid } from './systems-grid';
-
-/** What a card's Connect opens the dialog on: the card's default account, its module with none yet, or a new app. */
-function targetOf(system: SystemCard | null): ConnectTarget | null {
-  if (!system) return { kind: 'new' };
-  if (system.connectionId) return { kind: 'account', account: { appId: system.id, accountId: system.connectionId } };
-  if (system.kind === 'plugin' && system.plugin) return { kind: 'plugin', card: system };
-  if (system.kind === 'module' && system.moduleIds[0]) return { kind: 'module', moduleId: system.moduleIds[0], name: system.name };
-  return null;
-}
 
 /**
  * The apps catalog. A plugin that signs in with an account connects in the Connect window, through Ops AI's app or the

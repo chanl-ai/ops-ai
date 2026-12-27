@@ -196,7 +196,7 @@ PROCESSES: list[Process] = [
         "documents_relay",
         "documents",
         "Document hand-off",
-        "Tells other services what a document read found.",
+        "Tells other services what a document read found and who changed it, the latter for the audit log.",
         2.0,
         "It delivers every team's document events, each as its own team.",
     ),
@@ -264,6 +264,23 @@ PROCESSES: list[Process] = [
         "Embeds knowledge pieces that have no vector of the environment's embedding model yet.",
         30.0,
         "Every team's pieces are embedded, each in its own team; a model that is down is tried again next pass.",
+    ),
+    Process(
+        "knowledge_job",
+        "kb",
+        "Knowledge sync",
+        "Runs queued syncs and rebuilds of knowledge sources.",
+        None,
+        "Runs queued before a restart are resumed for every team, each in its own team.",
+    ),
+    Process(
+        "knowledge_jobs",
+        "kb",
+        "Knowledge job claims",
+        "Claims queued syncs and rebuilds for this server and retakes those whose server was lost.",
+        5.0,
+        "Claims every team's queued jobs, each then run in its own team.",
+        per_instance=True,
     ),
     Process(
         "knowledge_schedule",
@@ -363,14 +380,14 @@ def retention(table: sa.Table, at: sa.Column[float], keep_s: float, *, key: str,
 LOOPS: dict[str, str] = {
     "ops_engine.worker.Worker.run_forever": "workflow_worker",
     "ops_agents.api.email_trigger.EmailTriggers.run_forever": "mail_listener",
-    "ops_documents.job_runner.JobRunner.poll": "document_jobs",
+    "ops_store.job_runner.JobRunner.poll": "document_jobs",
 }
 
 # Functions that wait in a loop but are not background processes: `test_background_registry.py` lets these through.
 EXEMPT: dict[str, str] = {
     "ops_store.background.run": "the one runner every listed process loops through",
+    "ops_store.job_runner.JobRunner._renew": "one running job's lease renewal, which ends with its job",
     "ops_store.testing.*": "a test waiting for a state, up to its limit in seconds",
-    "ops_documents.job_runner.JobRunner._renew": "one running job's lease renewal, which ends with its job",
     "ops_agents.api.routers.events.*": "a request's event stream, polled while the caller listens",
     "ops_agents.api.routers.tasks.*": "a request waiting up to OPEN_WAIT for its task to open",
     "ops_agents.api.routers.engine.*": "a request's run stream, polled while the caller listens",
@@ -382,11 +399,13 @@ EXEMPT: dict[str, str] = {
     "ops_agents.api.routers.chat._renew": "renews one chat turn's claim while the reply streams; part of the workflow "
     "worker's queue",
     "ops_engine.worker.Worker._heartbeat": "renews one run's claim while a pass runs; part of the workflow worker",
+    "ops_kb.embedding.embed_pending": "one sync waiting, up to wait_s, for units another pass embeds",
     "ops_kb.service.Lease._keep": "renews one sync's source lease while the sync or rebuild runs",
     "ops_engine.compiler.*": "waits inside one compiled step",
     "ops_tools.transform.*": "waits on one call's child process",
     "ops_runner.wasm.*": "waits inside one code run, for its guest's pipes and lines, bounded by the run's time limit",
     "ops_tools.opa.*": "retries loading the policy at start-up",
+    "ops_kb.service.KnowledgeService.waited": "one sync request waiting, up to kb_sync_wait_s, for its runs to end",
     "ops_kb.__main__.wait_for_files": "start-up probe of files-service, bounded by ready_wait_s, then ends",
     "ops_mono.__main__._when_exists*": "the worker's wait for its go-ahead file when it shares a process, then ends",
     "ops_identity.client.*": "pages through one list call",
@@ -696,6 +715,9 @@ async def supervisor() -> AsyncGenerator[None]:
             yield
         finally:
             mine.remove(held)
+            # A task cancelled before its first step never runs, so it could not give back what it holds (a job's
+            # lease, a slot): each one takes that step first.
+            await asyncio.sleep(0)
             for task in held.tasks:
                 task.cancel()
 

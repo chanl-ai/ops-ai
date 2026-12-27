@@ -92,7 +92,7 @@ async def test_search_and_pages_read_the_same_documents_under_each_scope(engine:
         paged = sorted(
             name
             for name, (collection, tags, metadata) in DOCUMENTS.items()
-            if scope.reads(sources[name]["id"], collection, tags, [metadata])
+            if scope.reads(sources[name]["id"], collection, tags, [metadata], outdated=False)
         )
         if searched != paged:
             differs[label] = (searched, paged)
@@ -114,4 +114,4 @@ async def test_search_and_pages_read_the_same_documents_under_each_scope(engine:
             )
             read = sorted((str(title), str(kb)) for title, kb in both)
     assert read == sorted([("plain", base["id"]), *((name, other["id"]) for name in DOCUMENTS)])
-    assert [n for n in DOCUMENTS if named.reads(sources[n]["id"], "Policies", [], [])] == ["plain"]
+    assert [n for n in DOCUMENTS if named.reads(sources[n]["id"], "Policies", [], [], outdated=False)] == ["plain"]

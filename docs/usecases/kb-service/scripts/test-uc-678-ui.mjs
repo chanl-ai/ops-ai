@@ -11,6 +11,8 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { KB_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, chromium, finish, ownPage, shootBothWidths, videoToGif, withUiStack } from '@ops-ai/usecase-runner/harness';
 
+import { CONNECT_APP, notOffered } from '../../lib/connect_app_switch.mjs';
+
 const kb = `http://127.0.0.1:${KB_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
 const TAG = Math.random().toString(36).slice(2, 6);
@@ -62,6 +64,7 @@ try {
         await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
 
         const started = Date.now();
+        let clipMs = 0;
         await page.goto(`${consoleUrl}/data/knowledge`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByRole('button', { name: 'New knowledge base' }).first().click({ timeout: 120_000 });
         await page.getByLabel('Name').fill(`Policies ${TAG}`);
@@ -70,95 +73,96 @@ try {
         const kbId = (await (await made).json()).data.id;
         await page.waitForURL(`**/knowledge/${kbId}**`, { timeout: 60_000 });
 
-        // Steps 10-11: the sites picker searched, Select all, then the picked site's libraries.
-        await page.getByTestId('kb-add-source').click({ timeout: 60_000 });
-        await page.getByTestId('kb-add-apps').click();
-        const add = page.getByTestId('add-source-wizard');
-        await add.getByTestId('add-source-kind-files').click({ timeout: 60_000 });
-        await add.getByTestId('add-source-next').click();
-        await add.getByTestId('add-source-name').fill(`HR libraries ${TAG}`);
-        const sites = add.getByTestId('as-sites-picker');
-        const libraries = add.getByTestId('as-libraries-picker');
-        // Before a search the picker lists every site the connection reads; the search's answer leaves Human Resources.
-        await sites.getByTestId('as-sites-option').filter({ hasText: 'Operations' }).waitFor({ timeout: 60_000 });
-        await sites.locator('input').fill('human');
-        await sites.getByTestId('as-sites-option').filter({ hasText: 'Operations' }).waitFor({ state: 'detached', timeout: 60_000 });
-        await sites.getByTestId('as-sites-option').filter({ hasText: 'Human Resources' }).waitFor({ timeout: 60_000 });
-        const offered = await sites.getByTestId('as-sites-option').allInnerTexts();
-        check('10 the sites picker searched for "human" lists Human Resources only', offered.length === 1 && offered[0].includes('Human Resources'), offered);
+        if (CONNECT_APP) {
+          // Steps 10-11: the sites picker searched, Select all, then the picked site's libraries.
+          await page.getByTestId('kb-add-source').click({ timeout: 60_000 });
+          await page.getByTestId('kb-add-apps').click();
+          const add = page.getByTestId('add-source-wizard');
+          await add.locator('[data-testid^="connect-app-choose-"][data-testid$="/files"]').click({ timeout: 60_000 });
+          await add.getByTestId('add-source-name').fill(`HR libraries ${TAG}`);
+          const sites = add.getByTestId('as-sites-picker');
+          const libraries = add.getByTestId('as-libraries-picker');
+          // Before a search the picker lists every site the connection reads; the search's answer leaves Human Resources.
+          await sites.getByTestId('as-sites-option').filter({ hasText: 'Operations' }).waitFor({ timeout: 60_000 });
+          await sites.locator('input').fill('human');
+          await sites.getByTestId('as-sites-option').filter({ hasText: 'Operations' }).waitFor({ state: 'detached', timeout: 60_000 });
+          await sites.getByTestId('as-sites-option').filter({ hasText: 'Human Resources' }).waitFor({ timeout: 60_000 });
+          const offered = await sites.getByTestId('as-sites-option').allInnerTexts();
+          check('10 the sites picker searched for "human" lists Human Resources only', offered.length === 1 && offered[0].includes('Human Resources'), offered);
 
-        await sites.getByRole('button', { name: 'Select all' }).click();
-        await libraries.getByText(/^0 picked · 2 listed/).waitFor({ timeout: 60_000 });
-        await libraries.getByRole('button', { name: 'Select all' }).click();
-        const libs = await libraries.getByTestId('as-libraries-option').allInnerTexts();
-        const sitesCount = await sites.getByText(/^\d+ picked/).innerText();
-        const libsCount = await libraries.getByText(/^\d+ picked/).innerText();
-        // Picking libraries asks the sites picker again for what they hold; it settles back on the site.
-        await sites.getByTestId('as-sites-option').filter({ hasText: 'Human Resources' }).waitFor({ timeout: 60_000 });
-        check(
-          '11 Select all picks the site, and the libraries picker lists its two libraries, both picked by Select all',
-          sitesCount.startsWith('1 picked · 1 listed') && libsCount.startsWith('2 picked · 2 listed') && libs.some((t) => t.includes('Policies Library')) && libs.some((t) => t.includes('Handbook')),
-          { sitesCount, libsCount, libs },
-        );
+          await sites.getByRole('button', { name: 'Select all' }).click();
+          await libraries.getByText(/^0 picked · 2 listed/).waitFor({ timeout: 60_000 });
+          await libraries.getByRole('button', { name: 'Select all' }).click();
+          const libs = await libraries.getByTestId('as-libraries-option').allInnerTexts();
+          const sitesCount = await sites.getByText(/^\d+ picked/).innerText();
+          const libsCount = await libraries.getByText(/^\d+ picked/).innerText();
+          // Picking libraries asks the sites picker again for what they hold; it settles back on the site.
+          await sites.getByTestId('as-sites-option').filter({ hasText: 'Human Resources' }).waitFor({ timeout: 60_000 });
+          check(
+            '11 Select all picks the site, and the libraries picker lists its two libraries, both picked by Select all',
+            sitesCount.startsWith('1 picked · 1 listed') && libsCount.startsWith('2 picked · 2 listed') && libs.some((t) => t.includes('Policies Library')) && libs.some((t) => t.includes('Handbook')),
+            { sitesCount, libsCount, libs },
+          );
 
-        // Step 13: a search nothing matches, then one Graph answers 503 for.
-        await sites.locator('input').fill('zebra');
-        const none = sites.getByText('No site called “zebra” that this connection can read.');
-        await none.waitFor({ timeout: 60_000 });
-        check('13a a search nothing matches says no site of that name can be read', await none.isVisible());
-        await sites.locator('input').fill(fakes.info.failingQuery);
-        const failed = sites.getByText(/Couldn’t list the sites:/);
-        await failed.waitFor({ timeout: 60_000 });
-        const said = await failed.innerText();
-        await page.waitForTimeout(800);
-        const clipMs = Date.now() - started;
-        check('13b a search Graph refuses says the sites could not be listed, with the reason', said.includes('503'), said);
-        await shootBothWidths(page, 'knowledge', 'uc-678-sites-picker-error', async () => page.waitForTimeout(600));
-        await page.setViewportSize({ width: 1440, height: 900 });
-        await sites.locator('input').fill('');
-        await sites.getByTestId('as-sites-option').filter({ hasText: 'Human Resources' }).waitFor({ timeout: 60_000 });
+          // Step 13: a search nothing matches, then one Graph answers 503 for.
+          await sites.locator('input').fill('zebra');
+          const none = sites.getByText('No site called “zebra” that this connection can read.');
+          await none.waitFor({ timeout: 60_000 });
+          check('13a a search nothing matches says no site of that name can be read', await none.isVisible());
+          await sites.locator('input').fill(fakes.info.failingQuery);
+          const failed = sites.getByText(/Couldn’t list the sites:/);
+          await failed.waitFor({ timeout: 60_000 });
+          const said = await failed.innerText();
+          await page.waitForTimeout(800);
+          clipMs = Date.now() - started;
+          check('13b a search Graph refuses says the sites could not be listed, with the reason', said.includes('503'), said);
+          await shootBothWidths(page, 'knowledge', 'uc-678-sites-picker-error', async () => page.waitForTimeout(600));
+          await page.setViewportSize({ width: 1440, height: 900 });
+          await sites.locator('input').fill('');
+          await sites.getByTestId('as-sites-option').filter({ hasText: 'Human Resources' }).waitFor({ timeout: 60_000 });
 
-        // Step 12: Create and sync indexes the libraries' files.
-        await add.getByTestId('add-source-next').click();
-        const creating = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/sources'), { timeout: 60_000 }));
-        await add.getByTestId('add-source-create').click({ timeout: 60_000 });
-        const created = await creating;
-        const source = created ? (await created.json()).data : undefined;
-        const picked = created?.request().postDataJSON()?.config?.values;
-        const H = { Authorization: `Bearer ${await tokenFor(JAMES)}`, 'X-Team-Id': 'team_ops' };
-        // The first sync lists items as it reads them, so a list with one item settled can still be short of the
-        // next: wait for the run to end, then read the items once.
-        const get = async (path) => (await (await fetch(`${kb}/v1/sources/${source.id}${path}`, { headers: H })).json()).data?.data ?? [];
-        for (let i = 0; i < 240 && source; i++) {
-          const runs = await get('/runs');
-          if (runs.length && runs.every((r) => r.status !== 'running')) break;
-          await new Promise((r) => setTimeout(r, 500));
+          // Step 12: Create and sync indexes the libraries' files.
+          const creating = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/sources'), { timeout: 60_000 }));
+          await add.getByTestId('add-source-create').click({ timeout: 60_000 });
+          const created = await creating;
+          const source = created ? (await created.json()).data : undefined;
+          const picked = created?.request().postDataJSON()?.config?.values;
+          const H = { Authorization: `Bearer ${await tokenFor(JAMES)}`, 'X-Team-Id': 'team_ops' };
+          // The first sync lists items as it reads them, so a list with one item settled can still be short of the
+          // next: wait for the run to end, then read the items once.
+          const get = async (path) => (await (await fetch(`${kb}/v1/sources/${source.id}${path}`, { headers: H })).json()).data?.data ?? [];
+          for (let i = 0; i < 240 && source; i++) {
+            const runs = await get('/runs');
+            if (runs.length && runs.every((r) => r.status !== 'running')) break;
+            await new Promise((r) => setTimeout(r, 500));
+          }
+          const rows = source ? await get('/items?pageSize=100') : [];
+          const indexed = rows.filter((r) => r.status === 'indexed').map((r) => r.title).sort();
+          check(
+            '12 Create and sync makes the source on the site and both libraries, and its first sync indexes their text files',
+            created?.status() === 201 && JSON.stringify(picked?.libraries?.slice().sort()) === JSON.stringify([fakes.info.libraries.handbook, fakes.info.libraries.policies].sort()) && picked?.sites?.[0] === fakes.info.sites.hr && indexed.includes('leave.md') && indexed.includes('expenses.txt'),
+            { status: created?.status(), values: picked, items: rows.map((r) => [r.title, r.status]) },
+          );
+
+          // Step 14: Confluence's spaces picker.
+          await page.getByTestId('kb-add-source').click({ timeout: 60_000 });
+          await page.getByTestId('kb-add-apps').click();
+          await add.locator('[data-testid^="connect-app-choose-"][data-testid$="/spaces"]').click({ timeout: 60_000 });
+          const spaces = add.getByTestId('as-spaces-picker');
+          await spaces.getByTestId('as-spaces-option').filter({ hasText: 'Legal' }).waitFor({ timeout: 60_000 });
+          await spaces.locator('input').fill('eng');
+          await spaces.getByTestId('as-spaces-option').filter({ hasText: 'Legal' }).waitFor({ state: 'detached', timeout: 60_000 });
+          // The old rows leave before the search answers; a slow answer leaves the list empty in between.
+          await spaces.getByTestId('as-spaces-option').filter({ hasText: 'Engineering' }).waitFor({ timeout: 60_000 }).catch(() => undefined);
+          const spaceRows = await spaces.getByTestId('as-spaces-option').allInnerTexts();
+          await shootBothWidths(page, 'knowledge', 'uc-678-spaces-picker', async () => page.waitForTimeout(600));
+          check('14 the spaces picker searched for "eng" lists the Engineering space only', spaceRows.length === 1 && spaceRows[0].includes('Engineering'), spaceRows);
+        } else {
+          check('10 Connect an app is not offered while its switch is off, so the pickers of steps 10 to 14 are not walked', await notOffered(page));
         }
-        const rows = source ? await get('/items?pageSize=100') : [];
-        const indexed = rows.filter((r) => r.status === 'indexed').map((r) => r.title).sort();
-        check(
-          '12 Create and sync makes the source on the site and both libraries, and its first sync indexes their text files',
-          created?.status() === 201 && JSON.stringify(picked?.libraries?.slice().sort()) === JSON.stringify([fakes.info.libraries.handbook, fakes.info.libraries.policies].sort()) && picked?.sites?.[0] === fakes.info.sites.hr && indexed.includes('leave.md') && indexed.includes('expenses.txt'),
-          { status: created?.status(), values: picked, items: rows.map((r) => [r.title, r.status]) },
-        );
-
-        // Step 14: Confluence's spaces picker.
-        await page.getByTestId('kb-add-source').click({ timeout: 60_000 });
-        await page.getByTestId('kb-add-apps').click();
-        await add.getByTestId('add-source-kind-spaces').click({ timeout: 60_000 });
-        await add.getByTestId('add-source-next').click();
-        const spaces = add.getByTestId('as-spaces-picker');
-        await spaces.getByTestId('as-spaces-option').filter({ hasText: 'Legal' }).waitFor({ timeout: 60_000 });
-        await spaces.locator('input').fill('eng');
-        await spaces.getByTestId('as-spaces-option').filter({ hasText: 'Legal' }).waitFor({ state: 'detached', timeout: 60_000 });
-        // The old rows leave before the search answers; a slow answer leaves the list empty in between.
-        await spaces.getByTestId('as-spaces-option').filter({ hasText: 'Engineering' }).waitFor({ timeout: 60_000 }).catch(() => undefined);
-        const spaceRows = await spaces.getByTestId('as-spaces-option').allInnerTexts();
-        await shootBothWidths(page, 'knowledge', 'uc-678-spaces-picker', async () => page.waitForTimeout(600));
-        check('14 the spaces picker searched for "eng" lists the Engineering space only', spaceRows.length === 1 && spaceRows[0].includes('Engineering'), spaceRows);
         check('no page errors', errors.length === 0, errors);
         await context.close();
-        videoToGif(videos, 'knowledge', 'uc-678-pick-libraries', started - recording, clipMs);
+        if (CONNECT_APP) videoToGif(videos, 'knowledge', 'uc-678-pick-libraries', started - recording, clipMs);
         rmSync(videos, { recursive: true, force: true });
       } catch (e) {
         // What the console showed when a step could not go on, so the failure says why.

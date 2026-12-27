@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "A finished sync frees its source at once", "description": "A source no longer shows a sync as ended while still refusing the next one for a moment.", "tag": "fix"}

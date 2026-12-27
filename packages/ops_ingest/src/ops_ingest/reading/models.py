@@ -18,6 +18,54 @@ from pydantic.alias_generators import to_camel
 #: Part of every stored reading's key. Raised whenever the output for the same bytes and settings changes, so an old
 #: reading is read again rather than served.
 READER_VERSION = "reading-7"
+#: The version in which the reading of some file types last changed, with those types. A reading of one of them is
+#: stored under that version when it is later than READER_VERSION, so only files of those types are read again and a
+#: scan, whose reading did not change and costs money, keeps the reading it has.
+CHANGED_IN: dict[str, frozenset[str]] = {
+    "reading-8": frozenset({"text/html", "application/xhtml+xml", "text/markdown", "text/plain"}),
+    # Letters drawn twice on a PDF page are read once, and a table with lines between its rows only is read as a table.
+    "reading-12": frozenset({"application/pdf"}),
+    # A deck that carries no properties is titled by its first heading.
+    "reading-13": frozenset(
+        {
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/vnd.ms-powerpoint.presentation.macroenabled.12",
+        }
+    ),
+    # An OpenDocument or rich text file attached to an email is read, not named as unread.
+    "reading-14": frozenset({"message/rfc822"}),
+    # A sheet that holds only a picture is a page of its own, for a model to describe.
+    "reading-15": frozenset(
+        {
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.ms-excel.sheet.macroenabled.12",
+        }
+    ),
+    # A text box in the body of a Word file is text, not page furniture.
+    "reading-16": frozenset(
+        {
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.ms-word.document.macroenabled.12",
+        }
+    ),
+}
+
+
+def version_number(version: str) -> int | None:
+    """The count at the end of a reader version; None for a version that carries none."""
+    _, _, count = version.rpartition("-")
+    return int(count) if count.isdecimal() else None
+
+
+def version_of(mime_type: str | None, newest: str = READER_VERSION) -> str:
+    """The reader version a file of this type is read and stored under: `newest`, or the later version that last
+    changed how the type is read (CHANGED_IN)."""
+    base = version_number(newest)
+    if base is None:
+        return newest
+    later = [(n, v) for v, types in CHANGED_IN.items() if mime_type in types and (n := version_number(v)) and n > base]
+    return max(later)[1] if later else newest
+
 
 OcrMode = Literal["off", "auto", "always"]
 #: How a page was read: its text layer, OCR of the whole page, its text layer plus OCR of its picture areas, a model
@@ -102,6 +150,9 @@ class Block(_Model):
     #: the main or article element. Kept in the reading so a cleaning change splits it again without reading it again.
     furniture: bool = False
     main: bool = False
+    #: The file was drawn as pages and this block's words are on none of them: it keeps its place in the reading order
+    #: beside the blocks of the page before it, and nothing may cite a page for it.
+    unplaced: bool = False
 
 
 #: A page number on its own: "Page 3", "Page 3 of 12", "- 3 -", "3 / 12".
@@ -166,6 +217,9 @@ class Page(_Model):
     #: The clockwise turn, in degrees, that shows the page upright as drawn, from OCR's orientation check; none when OCR
     #: did not read the whole page. A page image sent to a model is turned by it, so the page is checked once.
     turn: int | None = None
+    #: The Markdown an extraction kept for the page. An answer carries it beside the reading, so it is accepted here and
+    #: never written with the page: a stored reading holds only what the reader read.
+    markdown: str | None = Field(default=None, exclude=True)
     unread_reason: str | None = None
     unread_code: UnreadCode | None = None
     warnings: list[str] = Field(default_factory=list[str])
@@ -195,6 +249,8 @@ class FileFacts(_Model):
     paged: bool = True
     #: Characters a parser dropped as page furniture.
     removed_chars: int = 0
+    #: Blocks of a file drawn as pages that were found on no page (`Block.unplaced`).
+    unplaced_blocks: int = 0
     warnings: list[str] = Field(default_factory=list[str])
 
     @model_validator(mode="after")
@@ -258,6 +314,7 @@ ReadingErrorCode = Literal[
     "ocr_unavailable",
     "unreadable_file",
     "locked_file",
+    "too_slow",
 ]
 
 

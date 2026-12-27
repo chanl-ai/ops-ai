@@ -1,12 +1,14 @@
 """The query route's written answer, by failure mode: a base whose shape is answer_with_citations gets the first
 passage's 280-character snippet instead of an answer, so a fact further into the passage is never said; an answer that
 cites no passage is shown though the base withholds one; a model that cannot answer fails the query instead of giving
-the passages back with the reason."""
+the passages back with the reason; the reply does not say which of the passages it lists the answer came from, or
+marks one when no answer was written."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +18,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.files import KnowledgeFiles
-from ops_kb.query_steps import ModelsQuery
+from ops_kb.query_steps import RERANK_SYSTEM, REWRITE_SYSTEM, ModelsQuery
 from ops_kb.store.knowledge import kb_bases
 from ops_service_kit.model_calls import ModelCalls
 
@@ -43,6 +45,8 @@ class ScriptedChat:
         found: bool = True,
         says: str | None = None,
         no_temperature: bool = False,
+        silent: str | None = None,
+        late: str | None = None,
     ) -> None:
         # names_passages: the model lists the passage numbers it used and leaves [n] out of its sentence, as
         # gpt-4.1-mini does when a tool call forces the shape of its answer.
@@ -51,6 +55,8 @@ class ScriptedChat:
         self.found = found
         self.says = says
         self.no_temperature = no_temperature
+        # The step (rewrite, rerank or answer) whose reply comes without a token count, or after its caller's wait.
+        self.silent, self.late = silent, late
         self.asked: list[dict[str, Any]] = []
 
     async def answer(self, request: httpx.Request) -> httpx.Response:
@@ -69,9 +75,17 @@ class ScriptedChat:
             args = json.dumps({"answer": said, "cited": [1]})
         else:
             args = json.dumps({"answer": f"{said} [1]" if self.cite else said, "found": self.found})
+        step = {REWRITE_SYSTEM: "rewrite", RERANK_SYSTEM: "rerank"}.get(body["messages"][0]["content"], "answer")
+        if step == self.late:
+            await asyncio.sleep(5)
+        if step == "rewrite":
+            args = json.dumps({"question": "international wire fee"})
+        elif step == "rerank":
+            args = json.dumps({"scores": [{"n": 1, "score": 9}]})
         call = {"id": "c1", "type": "function", "function": {"name": "final_result", "arguments": args}}
         reply = {"choices": [{"message": {"role": "assistant", "tool_calls": [call]}, "finish_reason": "tool_calls"}]}
-        return httpx.Response(200, json={**reply, "usage": {"prompt_tokens": 40, "completion_tokens": 9}})
+        usage = {} if step == self.silent else {"usage": {"prompt_tokens": 40, "completion_tokens": 9}}
+        return httpx.Response(200, json={**reply, **usage})
 
 
 async def ask(
@@ -82,6 +96,8 @@ async def ask(
     *,
     question: str = "international wire fee",
     answer: dict[str, Any] | None = None,
+    pages: Sequence[tuple[str, str]] = (("Wire fees", f"{LEAD}{FACT}"),),
+    retrieval: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     http = httpx.AsyncClient(transport=httpx.MockTransport(chat.answer), base_url="http://models")
     query = ModelsQuery(ModelCalls(http, "kb-key"))
@@ -91,10 +107,12 @@ async def ask(
             201,
         )
         # Rerank is on by default and asks the same scripted chat; these tests count only the written answer's call.
-        patch = {"answer": {"noAnswerMessage": NO_ANSWER, **(answer or {})}, "retrieval": {"rerank": False}}
+        patch = {"answer": {"noAnswerMessage": NO_ANSWER, **(answer or {})},
+                 "retrieval": {"rerank": False, **(retrieval or {})}}  # fmt: skip
         data(await client.patch(f"/v1/knowledge-bases/{kb['id']}", json=patch))
-        page = {"title": "Wire fees", "text": f"## International wires\n\n{LEAD}{FACT}"}
-        data(await client.post(f"/v1/knowledge-bases/{kb['id']}/pages", json=page), 201)
+        for title, text in pages:
+            page = {"title": title, "text": f"## International wires\n\n{text}"}
+            data(await client.post(f"/v1/knowledge-bases/{kb['id']}/pages", json=page), 201)
         return data(await client.post(f"/v1/knowledge-bases/{kb['id']}/query", json={"question": question}))
 
 
@@ -254,3 +272,52 @@ async def test_a_base_saved_before_the_subject_check_reads_it_on_and_keeps_it_on
         assert data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))["answer"]["declineOtherSubjects"] is True
         data(await client.patch(f"/v1/knowledge-bases/{kb['id']}", json={"answer": {"withholdUncited": False}}))
         assert data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))["answer"]["declineOtherSubjects"] is True
+
+
+@pytest.mark.parametrize(
+    ("chat", "shape", "says", "cited"),
+    [
+        (ScriptedChat(cite=False, says=f"{FACT} [2]"), "answer_with_citations", "[2]", [False, True]),
+        (ScriptedChat(), "chunks", "[2]", [False, False]),
+        (ScriptedChat(down=True), "answer_with_citations", "could not be reached", [False, False]),
+    ],
+    ids=["written", "chunks-shape", "model-down"],
+)
+async def test_the_reply_marks_the_passages_the_written_answer_cites_and_no_others(
+    *, engine: AsyncEngine, tenant: str, tmp_path: Path, chat: ScriptedChat, shape: str, says: str, cited: list[bool]
+) -> None:
+    """Two passages match and the answer cites the second. Both passages hold a "[2]" of their own, so a base that
+    returns chunks shows one in its answer though nothing was written."""
+    pages = [(f"Wire fees {n}", f"See note [2]. The international wire fee is {n}5 dollars.") for n in (3, 4)]
+    got = await ask(engine, tenant, tmp_path, chat, answer={"shape": shape}, pages=pages)
+    assert says in got["answer"], got["answer"]
+    assert [c.get("cited") for c in got["citations"]] == cited, got["citations"]
+    assert [c.get("cited") for c in got["chunks"]] == cited, got["chunks"]
+
+
+STEPS = {"rewrite": "rewrite", "rerank": True, "queryModel": "query"}
+ONE_CALL = {"calls": 1, "inputTokens": 40, "outputTokens": 9, "model": "query"}
+
+
+async def test_a_test_questions_cost_names_each_step_that_asked_a_model(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    got = await ask(engine, tenant, tmp_path, ScriptedChat(), retrieval=STEPS)
+    assert got["cost"] == {"embeddingTokens": 0, "rewrite": ONE_CALL, "rerank": ONE_CALL, "answer": ONE_CALL}, got
+
+
+async def test_a_step_that_asked_no_model_is_left_out_of_the_cost(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    got = await ask(engine, tenant, tmp_path, ScriptedChat(), retrieval={**STEPS, "rewrite": "off"})
+    assert set(got["cost"]) == {"embeddingTokens", "rerank", "answer"}, got["cost"]
+
+
+@pytest.mark.parametrize("chat", [{"silent": "answer"}, {"late": "answer"}], ids=["no count", "late reply"])
+async def test_a_model_call_with_no_token_count_is_counted_as_unreported(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chat: dict[str, Any]
+) -> None:
+    monkeypatch.setenv("OPS_KB_ANSWER_WAIT_S", "1")
+    got = await ask(engine, tenant, tmp_path, ScriptedChat(**chat), retrieval=STEPS)
+    assert got["cost"]["answer"] == {**ONE_CALL, "inputTokens": 0, "outputTokens": 0, "unreported": 1}, got["cost"]
+    assert got["cost"]["rerank"] == ONE_CALL, got["cost"]

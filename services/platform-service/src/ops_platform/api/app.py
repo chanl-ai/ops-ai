@@ -96,6 +96,7 @@ from ..team_usage import AgentsUsage, UsageReader, team_usage
 from ..teams import Members
 from ..tenants import install_account
 from ..workspace_lifecycle import WorkspaceLifecycle
+from .jobs_routes import install_jobs_routes
 from .risk_routes import install_risk_decision_route, install_risk_routes
 from .schemas import (
     DOMAIN,
@@ -659,6 +660,7 @@ def create_public_app(
         policy_store=PolicyStore(store.db),
         audit=AuditReader(AuditLog(store.db), team_store, people),
     )
+    install_jobs_routes(app, acting, settings, RoleStore(store.db))
 
     readers = services or ServiceAuth(
         audience="platform", verifiers=service_verifiers(settings, "platform"), scopes=settings.service_scopes

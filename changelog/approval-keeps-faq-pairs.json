@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "FAQ pairs stay when a new version is approved",
+  "description": "Approving a new version of a document keeps its approved FAQ pairs in search, and marks for a second look those whose section changed.",
+  "tag": "fix"
+}

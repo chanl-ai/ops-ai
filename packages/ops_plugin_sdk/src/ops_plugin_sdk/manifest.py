@@ -162,6 +162,9 @@ class Connection(Strict):
     from_token: dict[str, str] = Field(default_factory=dict[str, str])
     token_hosts: list[str] = Field(default_factory=list[str])
     health_check: HealthCheck | None = None
+    # The system's own words for a sign-in kind or one of its fields, by the kind's id or the field's name
+    # ({password: API token}), shown on the Connect form in place of ours.
+    labels: dict[str, str] = Field(default_factory=dict[str, str])
     # Required when `kinds` lists api_key (validate.py).
     api_key: ApiKey | None = None
     # Added to the sign-in address (Atlassian's audience and prompt); fixed text or {setting}, never a platform one.
@@ -352,13 +355,15 @@ class KnowledgeSource(Strict):
     """A kind of knowledge source the plugin offers (the knowledge-source contract, docs/guide/plugins.md). kb-service
     owns the sync, the snapshots, versions, deletes and schedule; the plugin owns only how to talk to its system:
 
-    - `list` (list_items): items with id, title, updated_at, and optionally url, folder, marker (a version tag such as
-      an ETag, md5 or revision) and metadata, paged by `next_cursor`, with a `watermark` on the last page;
+    - `list` (list_items): items with id, title, updated_at (empty when the system gives no date; then with a
+      marker), and optionally url, folder, marker (a version tag such as an ETag, md5 or revision) and metadata,
+      paged by `next_cursor`, with a `watermark` on the last page;
     - `get` (get_item): one item's content, mime, metadata and `allowed` (who can see it at the source), or
       `{"unchanged": true}` when the `tag` it is sent matches the item's version tag;
     - `changes` (list_changes, optional): items added or changed since a cursor and the next cursor, so a sync lists
       only what changed; without it each sync lists from the watermark;
-    - `deleted` (list_deleted, optional): ids removed since a time; without it the weekly full listing finds deletes;
+    - `deleted` (list_deleted, optional): ids removed since a time; without it a complete listing finds deletes,
+      every `complete_list_days` days;
     - `scopes` (list_scopes, optional): what a person picks when adding the source (sites and libraries, spaces),
       searched by `query`;
     - `preview` (preview, optional): what a source with these settings would take in, before anything is stored:
@@ -389,6 +394,10 @@ class KnowledgeSource(Strict):
     files: bool = False
     # How many items kb-service fetches at once from this source; a website's crawler asks one at a time per site.
     fetch_at_once: int = Field(default=4, ge=1, le=16)
+    # The days between two complete listings, which find what was deleted at an app that does not report deletes: 1
+    # for such an app, so a deleted page is gone within a day. Only changed items are fetched, so its cost is the
+    # listing's calls.
+    complete_list_days: int = Field(default=7, ge=1, le=30)
     inputs: dict[str, InputField] = Field(default_factory=dict[str, InputField])
     egress_from: str | None = None
     schedule: Schedule = Field(default_factory=Schedule)

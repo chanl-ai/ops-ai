@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { ChevronDown, FlaskConical, RefreshCw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { toastSync } from '@/components/knowledge/sync-toast';
 import { documentCore } from '@/components/knowledge/document-core';
 import { ApiError } from '@/lib/api/contract';
 
@@ -32,7 +33,7 @@ import { KbSettingsTab } from '../_parts/kb-settings-tab';
 import { KbSourcesTab } from '@/components/knowledge/kb-sources-tab';
 import { KnowledgeChangesQueue } from '@/components/knowledge/knowledge-changes-queue';
 import { useReopenOnBack } from '@/components/knowledge/ask-memory';
-import { REOPEN_TEST, TestSheet } from '@/components/knowledge/test-sheet';
+import { REOPEN_TEST, type StartNarrowing, TestSheet } from '@/components/knowledge/test-sheet';
 
 // Documents first, Overview last. `?tab=playground` (older links) opens the Test sheet over Documents.
 const TABS = ['documents', 'sources', 'changes', 'settings', 'overview', 'playground'] as const;
@@ -55,6 +56,7 @@ export default function KnowledgeBasePage() {
   // history entry (test-sheet.tsx), so only a return to that entry finds the mark; a visit by address is a new entry
   // and starts with the sheet closed.
   const [testing, setTesting] = React.useState(false);
+  const [narrowing, setNarrowing] = React.useState<StartNarrowing>();
   useReopenOnBack(REOPEN_TEST, () => setTesting(true), id);
   React.useEffect(() => {
     if (tab !== 'playground') return;
@@ -89,7 +91,7 @@ export default function KnowledgeBasePage() {
   const canBuild = kb.canEdit ?? teamCanBuild;
   const canDelete = kb.canDelete ?? teamCanBuild;
   const fail = (what: string) => (e: Error) => toast.error(`Couldn’t ${what}`, { description: e.message });
-  const doRefresh = () => refresh.mutate(kb.id, { onSuccess: () => toast.success(kb.health === 'never' ? 'Index build started' : 'Index refresh started'), onError: fail('refresh the index') });
+  const doRefresh = () => toastSync(refresh.mutateAsync(kb.id), kb.health === 'never' ? 'Building the index…' : 'Refreshing the index…', 'Couldn’t refresh the index');
   const tabHref = (t: string, q?: string) => `/data/knowledge/${kb.id}?tab=${t}${q ? `&${q}` : ''}`;
 
   return (
@@ -158,16 +160,16 @@ export default function KnowledgeBasePage() {
               kb={kb}
               busy={refresh.isPending || retry.isPending}
               onRefresh={doRefresh}
-              onRetryFailed={() => retry.mutate(kb.id, { onSuccess: () => toast.success('Retrying failed documents'), onError: fail('retry') })}
+              onRetryFailed={() => toastSync(retry.mutateAsync(kb.id), 'Retrying failed documents…', 'Couldn’t retry')}
               tabHref={tabHref}
             />
           )}
           {tab === 'sources' && <KbSourcesTab kb={kb} canBuild={canBuild} />}
           {tab === 'settings' && <KbSettingsTab kb={kb} />}
           </BuilderFieldset>
-          {(tab === 'documents' || tab === 'playground') && <KbDocumentsTab kb={kb} canBuild={canBuild} />}
-          <TestSheet kb={kb} open={testing} onOpenChange={setTesting} />
-          {tab === 'changes' && <KnowledgeChangesQueue kbId={kb.id} />}
+          {(tab === 'documents' || tab === 'playground') && <KbDocumentsTab kb={kb} canBuild={canBuild} onNarrowed={setNarrowing} />}
+          <TestSheet kb={kb} open={testing} onOpenChange={setTesting} canSave={canBuild} narrowing={narrowing} />
+          {tab === 'changes' && <KnowledgeChangesQueue kb={kb} />}
 
           <DeleteDialog
             open={deleteOpen}

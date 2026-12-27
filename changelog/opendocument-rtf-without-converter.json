@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "OpenDocument and RTF files read everywhere",
+  "description": "Knowledge now reads .odt and .rtf files with their headings and tables on installs that do not run the converter.",
+  "tag": "fix"
+}

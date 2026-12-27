@@ -3,13 +3,19 @@ console owns the shape of (retrieval, access, ingest) are documented as objects;
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated, Literal, cast
 
-from pydantic import Field, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
+from ops_contracts.chat import StepUsage
 from ops_service_kit.errors import ValidationFailed
-from ops_service_kit.http import In, Json, JsonValue, ListResult, Out
+from ops_service_kit.http import Envelope, In, Json, JsonValue, ListResult, Out
 from ops_service_kit.names import Name
+
+from .item_text import RemovalRule
+from .query_steps import RERANK_MAX
+from .retrieval import POOL_PER_ITEM
 
 # `Json` types a body's section, patch or stage settings: keys checked as a whole by the service (settings sections,
 # source stages), so any JSON object.
@@ -33,6 +39,12 @@ class FilterGroup(_Section):
     conditions: list[FilterCondition] = Field(default_factory=list[FilterCondition], max_length=20)
 
 
+CHUNKS_PER_DOCUMENT = (
+    f"At most this many of the passages returned come from one document, from 1 to {POOL_PER_ITEM}: a rerank scores at "
+    f"most {POOL_PER_ITEM} passages of a document, so no search has more of one to return."
+)
+
+
 class RetrievalSettings(_Section):
     """How a search of the base runs (retrieval.py) and which of its pieces it may return."""
 
@@ -40,8 +52,14 @@ class RetrievalSettings(_Section):
     hybrid_weight: float = Field(ge=0, le=1)
     rerank: bool
     chunk_limit: int = Field(ge=1, le=50)
+    chunks_per_document: int = Field(ge=1, le=POOL_PER_ITEM, description=CHUNKS_PER_DOCUMENT)
     threshold: float = Field(ge=0, le=1)
     meaning_threshold: float = Field(ge=0, le=1)
+    # The higher floor of each lane: when no passage reaches either, a search without a rerank says `noAnswer`.
+    answer_threshold: float = Field(ge=0, le=1)
+    answer_meaning_threshold: float = Field(ge=0, le=1)
+    # The lowest score of a rerank, of 10, a passage is returned with.
+    rerank_threshold: float = Field(ge=0, le=RERANK_MAX)
     rewrite: str
     rewrite_instructions: str
     query_model: str
@@ -75,6 +93,10 @@ class SyncSettings(_Section):
     removed_at_source: Literal["remove", "keep"]
     stale_after_days: int = Field(ge=1, le=3650)
     notify_on_failure: bool
+    # Off: documents marked outdated are searched and cited like any other.
+    leave_out_outdated: bool
+    # Stored for the unanswered-questions list; nothing records questions yet.
+    keep_unanswered_questions: bool
 
 
 class McpAccess(_Section):
@@ -297,6 +319,11 @@ class AttachIn(In):
     source_ids: list[str]
 
 
+# The name to keep a file's document under, by file id, such as its path inside an added folder. Files keeps base
+# names only.
+FileNames = dict[str, Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]] | None
+
+
 class SourceIn(In):
     type: str
     name: Name
@@ -309,6 +336,7 @@ class SourceIn(In):
     status: str | None = None
     tags: list[str] = Field(default=[])
     file_ids: list[str] = Field(default=[])
+    names: FileNames = None
     kb_ids: list[str] = Field(default=[])
     sync: bool = False
     # A "tool" source's plugin and source names: {"plugin": "opsai.salesforce", "source": "articles"}. Any
@@ -376,7 +404,8 @@ class KnowledgeBaseRow(KnowledgeBase):
 
 
 class RunPhase(Out):
-    """One step of a run as the console draws it; no run records its steps yet, so the list is empty."""
+    """One stage of a run and the time it took over all the run's documents: reading, cleaning, splitting and
+    embedding, in that order, each only when the run did it. A run from before stages were timed has none."""
 
     name: str
     duration_ms: int
@@ -394,6 +423,19 @@ class RunError(Out):
     message: str
 
 
+class RunDocument(Out):
+    item_id: str
+    title: str
+    change: Literal["added", "updated", "removed"]
+
+
+class RunDocuments(Out):
+    """The documents a sync changed: how many, and the first 200 of them."""
+
+    total: int
+    rows: list[RunDocument]
+
+
 class SyncRun(Out):
     id: str
     source_id: str
@@ -405,9 +447,32 @@ class SyncRun(Out):
     phases: list[RunPhase]
     errors: list[RunError]
     log: list[str]
+    # Left out on a rebuild and on a run from before it was kept.
+    documents: RunDocuments | None = None
     # A run in the background (a rebuild after a settings change): when it ended, and who asked it to stop.
     finished_at: str | None = None
     cancelled_by: str | None = None
+    # A run waiting for or on a try: which, of how many, and when a failed one is tried again.
+    attempt: int | None = None
+    attempts: int | None = None
+    next_try_at: str | None = None
+    # What a queued run waits for, and why its last try failed, while another is due.
+    waiting: Literal["worker", "run"] | None = None
+    retry_reason: str | None = None
+
+
+class SkippedSource(Out):
+    """A source of the base that a refresh did not sync, and why. A source the caller may not see has no `name`."""
+
+    source_id: str
+    name: str | None
+    reason: str
+
+
+class RefreshRuns(Envelope[list[SyncRun]]):
+    """A refresh's reply: the run of each source it synced and, beside them, the sources it skipped."""
+
+    skipped: list[SkippedSource]
 
 
 class FileSourceConfig(Out):
@@ -527,11 +592,6 @@ class PluginSource(Out):
     kb_ids: list[str]
 
 
-class SourceRow(Source):
-    used_by: list[NamedRef]
-    running: bool
-
-
 class KbSourceView(KbSourceLink):
     source: Source
     # A sync or rebuild holds the source now.
@@ -569,7 +629,31 @@ class Reader(Out):
     health: str
 
 
+class RuleInForce(Out):
+    """A sync rule as syncs of the source apply it. Bases that share a source share one rule per document, the
+    strictest: `bases` are the ones that set it, of those the caller may read; `setInAnotherBase` when it is set only
+    in a base the caller may not read."""
+
+    value: bool | int | str
+    bases: list[NamedRef]
+    set_in_another_base: bool
+
+
+class SyncRulesInForce(Out):
+    changes: RuleInForce
+    removed_at_source: RuleInForce
+    stale_after_days: RuleInForce
+    notify_on_failure: RuleInForce
+
+
+class SourceRow(Source):
+    used_by: list[NamedRef]
+    running: bool
+    sync_rules: SyncRulesInForce
+
+
 class SourceDetail(Source):
+    sync_rules: SyncRulesInForce
     readers: list[Reader]
     last_run_duration_sec: float | None = None
     running: SyncRun | None = None
@@ -590,6 +674,18 @@ class DuplicateCopy(Out):
 
     title: str
     source_name: str
+
+
+class ItemFlag(Out):
+    id: str
+    item_id: str
+    kind: str
+    note: str
+    raised_by: str
+    # The person's name; what was stored while the directory cannot answer.
+    raised_by_name: str
+    raised_at: str
+    status: str
 
 
 class Item(Out):
@@ -622,7 +718,13 @@ class Item(Out):
     # The owner's display name, read from platform-service: "Former member" when the workspace no longer knows them,
     # text typed as an owner (a team's name) as written, and the stored value while the directory cannot answer.
     owner_name: str
+    # Who typed a typed page's newest file, and their name as `owner_name` is worked out. Absent for anything else,
+    # and for a page typed before this was kept.
+    typed_by: str | None = None
+    typed_by_name: str | None = None
     version: str
+    # The earlier version search still answers from while the newest file is being read or has failed, else absent.
+    answering_version: str | None = None
     effective_date: str
     review_by: str
     # fresh, stale (its source missed its schedule) or no_schedule (the source only syncs when asked).
@@ -636,12 +738,59 @@ class Item(Out):
     digest: str
     family: str
     version_status: str
+    # When a person verified it, kept after the review date passes.
+    verified_at: str | None = None
+    retired_at: str | None = None
+    retired_by_name: str | None = None
+    retired_by: str | None = None
+    # On one outdated document's page: a base reading it turned "Leave out outdated documents" off.
+    outdated_still_used: bool | None = None
+    # The day its review is due, blank with none. `review_by` stays the source's next sync.
+    review_due: str
+    # One of retired, outdated, check_requested, verification_expired, stale, verified, unverified.
+    state: str
+    # Why `freshness` is stale: "Sync overdue" or "Review overdue"; blank otherwise.
+    stale_reason: str
+    open_flags: list[ItemFlag]
 
 
 class DocumentRow(Item):
     source_name: str
     # What the document is, for the Documents table's Type column and filter (store.document_list.doc_type).
     doc_type: Literal["pdf", "word", "spreadsheet", "slides", "web", "text", "typed", "app", "other"]
+
+
+class RetireIn(In):
+    reason: str = Field(default="", max_length=500)
+
+
+class BulkIn(In):
+    """One action on many documents. `until` goes with verify, `owner` with owner, `reviewDue` with review."""
+
+    ids: list[str] = Field(min_length=1)
+    action: Literal["verify", "owner", "review", "retire", "restore"]
+    until: date | None = None
+    owner: str | None = None
+    review_due: date | None = None
+
+
+class BulkResult(Out):
+    id: str
+    title: str | None = None
+    ok: bool
+    code: str | None = None
+    message: str | None = None
+
+
+class BulkOut(Out):
+    results: list[BulkResult]
+    done: int
+    skipped: int
+
+
+class DocumentList(ListResult[DocumentRow]):
+    # The most documents one bulk action takes, as this install set it.
+    bulk_max: int
 
 
 class ItemUnit(Out):
@@ -658,6 +807,8 @@ class ItemChunk(Out):
     tokens: int
     location: str
     page: int | None = None
+    # The last page the text reaches, only when it is a later one than `page`.
+    page_end: int | None = None
     kind: str
     text: str
     units: list[ItemUnit]
@@ -738,6 +889,9 @@ class TextBlock(Out):
     read_by: str
     # One per line of a paragraph read from a page; the whole block's box for a table; none without a page.
     boxes: list[TextBox]
+    # Text cleaning removed, answered only when asked for, with why.
+    removed: bool | None = None
+    rule: RemovalRule | None = None
 
 
 class TextSection(Out):
@@ -797,6 +951,8 @@ class ItemText(Out):
     # Every page's summary; only `page`'s sections are in `sections`.
     pages: list[TextPage]
     sections: list[TextSection]
+    # How many parts of the text answered cleaning removed; `removed=true` shows each in its place.
+    removed_count: int
     notes: list[str]
 
 
@@ -821,11 +977,19 @@ class Narrowed(In):
     question: str
     # Only pieces of this collection, on top of the base's own scope (the Test sheet's filter).
     collection: str | None = Field(default=None, min_length=1, max_length=120)
+    # Only pieces of these sources, of these documents, and of sources with any of these tags; empty narrows nothing.
+    source_ids: list[str] = Field(default=[], max_length=50)
+    item_ids: list[str] = Field(default=[], max_length=50)
+    tags: list[str] = Field(default=[], max_length=50)
     # Only pieces whose metadata passes these, on top of the base's own filters.
     filters: FilterGroup | None = None
     # The least score a piece needs in the keyword and in the meaning lane; below the base's own it changes nothing.
     threshold: float | None = Field(default=None, ge=0, le=1)
     meaning_threshold: float | None = Field(default=None, ge=0, le=1)
+    # Only documents a person verified and whose review date has not passed.
+    verified_only: bool = False
+    # At most this many pieces; left out, the bases' own limit (their retrieval settings' chunkLimit) decides.
+    limit: int | None = Field(default=None, ge=1, le=20)
 
     @model_validator(mode="before")
     @classmethod
@@ -839,13 +1003,39 @@ class Narrowed(In):
         return body
 
 
+class Trial(In):
+    """Settings one test query runs with in place of the base's saved ones. Nothing is saved, and only a person who may
+    edit the base may send it: a trial can widen the search, which `Narrowed` never does."""
+
+    search_mode: Literal["hybrid", "keyword", "meaning"] | None = None
+    rerank: bool | None = None
+    # Whether an answer is written from the chunks.
+    answer: bool | None = None
+    limit: int | None = Field(default=None, ge=1, le=20)
+    chunks_per_document: int | None = Field(default=None, ge=1, le=POOL_PER_ITEM, description=CHUNKS_PER_DOCUMENT)
+    threshold: float | None = Field(default=None, ge=0, le=1)
+    meaning_threshold: float | None = Field(default=None, ge=0, le=1)
+
+
 class QueryIn(Narrowed):
+    trial: Trial | None = None
     also_kb_ids: list[str] | None = None
+    # Rerank as an agent's search does (twice the passage limit, inside the search's whole wait), so the result can be
+    # compared with what an agent gets; the reply's rerank says which limits ran.
+    agent_limits: bool = False
 
 
 class PageIn(In):
     title: Name
     text: str = Field(max_length=100_000)
+
+
+class TitleLookup(Out):
+    """What writing a page or item under a title would meet: the document it would replace, since the stored name
+    is made from the title, and the other documents that already carry the title."""
+
+    replaces: Item | None
+    same_title: list[Item]
 
 
 class WrittenItemIn(In):
@@ -864,15 +1054,16 @@ class WrittenItemIn(In):
 
 
 class WrittenItem(Out):
-    # created: a new item; updated: its next version; unchanged: the same content, so no sync ran.
-    outcome: Literal["created", "updated", "unchanged"]
-    item: Item
+    # created: a new item; updated: its next version; unchanged: the same content, so no sync ran; queued: stored,
+    # and `run` indexes it once the rebuild or sync holding the source ends (`item` is then the version still held,
+    # or null for a new one).
+    outcome: Literal["created", "updated", "unchanged", "queued"]
+    item: Item | None
+    run: SyncRun | None = None
 
 
 class SearchIn(Narrowed):
     kb_ids: list[str]
-    # At most this many pieces; left out, the bases' own limit (their retrieval settings' chunkLimit) decides.
-    limit: int | None = Field(default=None, ge=1, le=20)
     # How long the caller will still wait: the search's model steps end inside it, or inside kb's own wait when shorter.
     deadline_ms: int | None = Field(default=None, ge=1)
 
@@ -884,6 +1075,8 @@ class PassageOut(Out):
     title: str
     section: str
     page: int | None = None
+    # The last page the text reaches, only when it is a later one than `page`.
+    page_end: int | None = None
     # Where the piece sits, as the document's pieces tab shows it: the page and section ("p. 3, Fees"), and its index in
     # reading order, which opens the document at that paragraph. The index counts from 0, as the piece's `index` in the
     # item detail does; the pieces tab counts from 1, so index 2 is piece #3.
@@ -902,6 +1095,7 @@ class PassageOut(Out):
     # Each lane's own score: keyword, the share of the question's terms; meaning, cosine similarity.
     lanes: dict[str, float] = Field(default_factory=dict[str, float])
     verified: bool = False
+    review_overdue: bool | None = None
     # The reranker's score from 0 to 10, when a rerank ran; the order then follows it.
     reranked: float | None = None
 
@@ -922,6 +1116,12 @@ class RerankOut(Out):
     ran: bool
     model: str
     scored: int = 0
+    # Pieces the reranker scored under their base's `rerankThreshold`: they do not answer the question and are not
+    # returned.
+    dropped: int = 0
+    # The limits it ran under: an agent's search scores twice the passage limit inside the search's whole wait; a
+    # query scores a larger pool with a wait of its own.
+    limits: Literal["agent", "query"] | None = None
     skipped: str | None = None
     ms: int = 0
 
@@ -939,33 +1139,53 @@ class Lanes(Out):
 
 
 class SearchCost(Out):
+    """`embeddingTokens` is what reading the question cost. A step that asked no model is left out: one that is off, or
+    a rerank whose scores were all kept from an earlier ask. Only a question a base writes an answer to has `answer`.
+    A step's `calls` counts every call sent, also one that failed or answered too late, and `model` is the alias that
+    answered; `cost` and `seconds` are not measured here and are left out."""
+
     embedding_tokens: int
+    rewrite: StepUsage | None = None
+    rerank: StepUsage | None = None
+    answer: StepUsage | None = None
 
 
 class SearchOut(Out):
     passages: list[PassageOut]
+    # None of the passages answers the question: the reranker scored none its base's `rerankThreshold` or more, or,
+    # without a rerank, none reaches an answer floor of its base (`answerThreshold`, `answerMeaningThreshold`). They are
+    # returned all the same.
+    no_answer: bool
     lanes: Lanes
     cost: SearchCost
     rewrite: RewriteOut | None = None
     rerank: RerankOut | None = None
+    # The mean match strength of the passages, from 0 to 1: a rerank score of 10 as a share, else the better lane score.
+    average_relevance: float | None = None
     # Each searched base's answer settings by id, which the agents kernel applies to the answer it writes from them:
     # an uncited answer withheld and replaced by the base's no-answer message.
     answers: dict[str, AnswerSettings] = Field(default_factory=dict[str, AnswerSettings])
 
 
 class PlaygroundCitation(Out):
-    """A passage the answer cites, numbered as the answer cites it."""
+    """A passage the answer was written from, numbered as the answer cites it."""
 
     n: int
+    # The written answer cites this passage, as [n].
+    cited: bool
     document_id: str
     title: str
     section: str
     page: int | None = None
+    # The last page the text reaches, only when it is a later one than `page`.
+    page_end: int | None = None
     # The piece's number as the document's pieces tab shows it, when the passage has a position.
     piece_number: int | None = None
     # How the page was read: text (its own text layer), ocr (text read from the page picture) or model (a model
     # described the picture); None when the reading is not at hand.
     read_by: str | None = None
+    verified: bool | None = None
+    review_overdue: bool | None = None
     version: str
     snippet: str
 
@@ -982,8 +1202,30 @@ class PlaygroundChunk(Out):
     location: str
     text: str
     rejected: bool
+    # The written answer cites this piece.
+    cited: bool
     read_by: str | None = None
     version: str
+
+
+class LeftOutChunk(Out):
+    """A chunk that matched the question and is not among those returned, and why."""
+
+    item_id: str
+    title: str
+    section: str
+    page: int | None = None
+    page_end: int | None = None
+    location: str
+    # The fused score the order follows; 0 for a chunk under a floor, which the lanes did not rank.
+    score: float
+    lanes: dict[str, float]
+    # below_floor: under the floor of every lane that found it. document_cap: its document already gave as many chunks
+    # as it may. limit: past the number of chunks a search returns. reranked_out: the reranker scored it too low.
+    # same_text: a document with the same text answers in its place.
+    reason: Literal["below_floor", "document_cap", "limit", "reranked_out", "same_text"]
+    # The floor a below_floor chunk came nearest.
+    floor: float | None = None
 
 
 class PlaygroundAnswer(Out):
@@ -993,12 +1235,15 @@ class PlaygroundAnswer(Out):
     answer: str
     citations: list[PlaygroundCitation]
     chunks: list[PlaygroundChunk]
+    # What matched and was left out, best first, at most 10; at most 3 of them under a floor, the nearest.
+    left_out: list[LeftOutChunk]
     no_answer: bool | None = None
     passages: list[PassageOut]
     lanes: Lanes
     cost: SearchCost
     rewrite: RewriteOut | None = None
     rerank: RerankOut | None = None
+    average_relevance: float | None = None
     retrieval_ms: int
     synthesis_ms: int
     shape: str
@@ -1014,15 +1259,21 @@ class AnswersIn(In):
 
 
 class BasesCitation(Out):
-    """A passage the answer cites, numbered as the answer cites it, with the base it came from."""
+    """A passage the answer was written from, numbered as the answer cites it, with the base it came from."""
 
     n: int
+    # The written answer cites this passage, as [n].
+    cited: bool
     kb_id: str
     document_id: str
     title: str
     section: str
     page: int | None = None
+    # The last page the text reaches, only when it is a later one than `page`.
+    page_end: int | None = None
     piece_number: int | None = None
+    verified: bool | None = None
+    review_overdue: bool | None = None
     version: str
     snippet: str
 
@@ -1034,7 +1285,10 @@ class BasesAnswer(Out):
     citations: list[BasesCitation]
     # The bases read, in the order asked: a further base the caller may not read, or one deleted, is left out.
     read: list[str]
+    # No answer was found in the passages: a written one was declined, or none was written and none of the passages
+    # answers the question. Passages listed with it are weak matches.
     no_answer: bool | None = None
+    lanes: Lanes
     shape: str
     # Why no answer was written though the first base asks for one; the citations are then the passages that matched.
     answer_skipped: str | None = None
@@ -1147,8 +1401,11 @@ class SourceKind(Out):
     # cannot (a connection that signs in each person, no connection).
     can_create: bool = True
     cannot_create_because: str | None = None
-    # Why as a code (connection_missing, sign_in_not_team), so a screen can offer the fix that fits.
+    # Why as a code (connection_missing, sign_in_not_team, app_off), so a screen can offer the fix that fits.
     cannot_create_code: str | None = None
+    # An app kind's app as the team has it, and whether the caller may turn apps on and set them up.
+    state: Literal["off", "needs_sign_in_setup", "not_connected", "ready"] | None = None
+    may_manage: bool | None = None
     previews: bool = False
     pickers: bool = False
     # What a source of this kind is set up with (start addresses, sites, spaces).
@@ -1179,6 +1436,58 @@ class AiEstimate(Out):
     output_tokens: TokenRange
     # What the numbers rest on and what they leave out, in words.
     basis: str
+
+
+class PreviewSplitIn(In):
+    """A document of the source, with the cleaning and split settings to try on it: the same objects a source's
+    update takes, merged over the saved ones."""
+
+    item_id: str
+    cleaning: Json | None = None
+    ingest: Json | None = None
+
+
+class PreviewedChunk(Out):
+    position: int
+    title: str
+    section: str
+    page: int | None
+    page_end: int | None
+    text: str
+    tokens: int
+
+
+class PreviewedChunks(Out):
+    """How many chunks the document has, and the first 50 of them in reading order."""
+
+    count: int
+    chunks: list[PreviewedChunk]
+
+
+class RemovedText(Out):
+    page: int
+    text: str
+    rule: RemovalRule
+
+
+class RemovedTexts(Out):
+    """How many parts of the text cleaning removes, and the first 50 of them."""
+
+    count: int
+    blocks: list[RemovedText]
+
+
+class SplitPreview(Out):
+    """One document split under the source's saved settings (`now`) and under the ones tried (`then`)."""
+
+    now: PreviewedChunks
+    then: PreviewedChunks
+    # Whether search would find the document by the same text either way, its child chunks included.
+    same: bool
+    # What cleaning removes under the settings tried.
+    removed: RemovedTexts
+    # Steps among the settings that ask a model, which a preview leaves out of both sides.
+    not_applied: list[str]
 
 
 class Tombstone(Out):
@@ -1220,6 +1529,8 @@ class ScopesPage(Out):
 class PreviewIn(In):
     # The plugin, its source and the source's own settings, as a create would send them.
     config: dict[str, JsonValue]
+    # Who will read what is previewed, whose size limit judges each file: 50 MB for knowledge, 25 MB for a folder.
+    reader: Literal["knowledge", "watchedFolder"] = "knowledge"
 
 
 class PreviewPage(Out):
@@ -1259,11 +1570,32 @@ class SourcePatch(In):
 
 class FileIdsIn(In):
     file_ids: list[str] = Field(min_length=1, max_length=50)
+    names: FileNames = None
+    # False refuses an add that would replace a document of the same name (409 `would_replace`, its names in
+    # `details.names`) and adds nothing, so a person can be asked first.
+    replace: bool = True
+
+
+class AddDocumentsIn(FileIdsIn):
+    """The files to add to a knowledge base's documents."""
 
 
 class AddedFile(Out):
     file_id: str
     name: str
+    # Another file already had this name in the source: this one takes that document's place.
+    replaced: bool
+    # A document held under this file's base name alone, from an add without its folder. It stays and still answers.
+    beside: str | None = None
+    # The source held this content before the add, as the document `name`: no second document is made.
+    already_held: bool | None = None
+    # That document is retired, so the content answers nothing until it is restored.
+    retired: bool | None = None
+
+
+class CreatedSource(Source):
+    # The files named at creation, as the add routes answer them.
+    files: list[AddedFile] = Field(default=[])
 
 
 class AddedDocuments(Out):
@@ -1274,6 +1606,26 @@ class AddedDocuments(Out):
 
 class VerifyIn(In):
     verified: bool
+    # The day the next review is due; left out, today plus the bases' review period.
+    until: date | None = None
+
+
+class ReviewByIn(In):
+    # Null clears the date.
+    review_due: date | None
+
+
+class OutdatedIn(In):
+    note: str = Field(default="", max_length=2000)
+
+
+class FlagIn(In):
+    kind: Literal["outdated", "check"]
+    note: str = Field(default="", max_length=2000)
+
+
+class FlagStatusIn(In):
+    status: Literal["resolved", "dismissed"]
 
 
 class OwnerIn(In):

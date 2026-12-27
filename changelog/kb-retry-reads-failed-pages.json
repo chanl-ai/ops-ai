@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Retry reads the failed pages of a site or app",
+  "description": "Retry failed now reads a page that did not change, and other syncs no longer read an unreadable page again each time.",
+  "tag": "fix"
+}

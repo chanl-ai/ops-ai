@@ -20,6 +20,8 @@ In this example we will add a file that is already in Files and a file we have j
 ## Before you start
 
 ```python tab="Python" tab-group="language"
+import time
+
 from ops_ai import OpsAI
 
 ops = OpsAI.from_login("builder")
@@ -81,7 +83,11 @@ manual = ops.upload(
 manual_id = manual.get("id") or manual.get("fileId")
 
 added = ops.raw.kb.knowledge_bases_add_documents(branch["id"], {"fileIds": [sheet_id, manual_id]})
-assert added["run"]["counts"]["upserted"] == 2
+run = added["run"]
+while run["status"] in ("queued", "running"):
+    time.sleep(1)
+    run = ops.raw.kb.sources_get_run(run["id"])
+assert run["counts"]["upserted"] == 2
 ```
 
 ```ts tab="TypeScript"
@@ -96,14 +102,19 @@ const added = (await ops.raw.kb.knowledge_bases_add_documents({
   path: { kb_id: branch.id },
   body: { fileIds: [sheetId, manualId] } as never,
 })) as any;
-assert.equal(added.run.counts.upserted, 2);
+let run = added.run;
+while (['queued', 'running'].includes(run.status)) {
+  await new Promise((done) => setTimeout(done, 1000));
+  run = (await ops.raw.kb.sources_get_run({ path: { run_id: run.id } })) as any;
+}
+assert.equal(run.counts.upserted, 2);
 ```
 
 ```bash tab="CLI"
 BRANCH=$(opsai kb create "Branch documents" --owner branch.ops@harborpine.example --json | jq -r .id)
 printf '# Branch operations\n\nTwo tellers open every night deposit bag.\n' > "$WORK/branch-operations-manual.md"
 MANUAL=$(opsai files upload "$WORK/branch-operations-manual.md" --purpose knowledge_source --json | jq -er '.id // .fileId')
-ADDED=$(opsai kb add-file "$BRANCH" --file-id "$SHEET" --file-id "$MANUAL" --json)
+ADDED=$(opsai kb add-file "$BRANCH" --file-id "$SHEET" --file-id "$MANUAL" --wait --json)
 echo "$ADDED" | jq -e '.run.counts.upserted == 2'
 ```
 

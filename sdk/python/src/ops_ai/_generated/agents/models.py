@@ -584,23 +584,28 @@ class Citation(TypedDict, closed=True):
     page: int | None
     pieceNumber: int | None
     precedenceNote: str | None
+    reviewOverdue: bool | None
     section: str
     snippet: str
     stale: bool | None
     supersededToday: bool | None
     title: str
     url: str | None
+    verified: bool | None
     version: str
 
 
 class CitationView(TypedDict, closed=True):
+    documentId: NotRequired[str | None]
     kbId: NotRequired[str | None]
     kbName: NotRequired[str | None]
+    n: NotRequired[int | None]
     page: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
     quote: NotRequired[str | None]
     section: str
     source: str
+    version: NotRequired[str | None]
 
 
 class CitationsEvent(TypedDict, closed=True):
@@ -1347,10 +1352,37 @@ class JobArmed(TypedDict, closed=True):
     timerId: NotRequired[str | None]
 
 
+class JobCounts(TypedDict, closed=True):
+    byKind: dict[str, int]
+    byState: dict[str, int]
+
+
+class JobError(TypedDict, closed=True):
+    code: str
+    message: str
+
+
 class JobInput(TypedDict, closed=True):
     dueAt: NotRequired[str | None]
     key: NotRequired[str]
     message: NotRequired[str]
+
+
+class JobPerson(TypedDict, closed=True):
+    id: str
+    name: str
+
+
+class JobProgress(TypedDict, closed=True):
+    done: int
+    total: int | None
+    unit: str
+
+
+class JobSubject(TypedDict, closed=True):
+    id: str
+    kind: str
+    name: str
 
 
 JsonValue: TypeAlias = Any
@@ -2905,11 +2937,12 @@ class StepUpToken(TypedDict, closed=True):
 
 class StepUsage(TypedDict, closed=True):
     calls: int
-    cost: str | None
+    cost: NotRequired[str | None]
     inputTokens: int
-    model: str | None
+    model: NotRequired[str | None]
     outputTokens: int
-    seconds: float | None
+    seconds: NotRequired[float | None]
+    unreported: NotRequired[int | None]
 
 
 class Stopped(TypedDict, closed=True):
@@ -4915,6 +4948,41 @@ class GuardrailList(TypedDict, closed=True):
     pagination: Pagination
 
 
+class JobOut(TypedDict, closed=True):
+    attempt: int
+    canCancel: bool
+    canRetry: bool
+    error: JobError | None
+    finishedAt: str | None
+    id: str
+    kind: Literal[
+        "knowledge_sync",
+        "knowledge_rebuild",
+        "document_reading",
+        "document_extraction",
+        "packet_split",
+        "workflow_run",
+        "event_delivery",
+    ]
+    nextTryAt: str | None
+    progress: JobProgress | None
+    queuedAt: str
+    startedAt: str | None
+    startedBy: JobPerson | None
+    state: Literal["waiting", "running", "done", "failed", "stuck", "cancelled"]
+    stateReason: Literal["person", "worker", "next_try"] | None
+    subject: JobSubject
+    teamId: str | None
+    teamName: str | None
+
+
+class JobsPage(TypedDict, closed=True):
+    counts: JobCounts
+    data: list[JobOut]
+    pagination: Pagination
+    unreachable: list[str]
+
+
 class Limits(TypedDict, closed=True):
     allowedKnowledgeBaseIds: NotRequired[list[str] | None]
     allowedModels: NotRequired[list[str] | None]
@@ -5956,6 +6024,16 @@ class EnvelopeGuardrailList(TypedDict, closed=True):
 
 class EnvelopeGuardrail(TypedDict, closed=True):
     data: Guardrail
+    success: Literal[True]
+
+
+class EnvelopeJobOut(TypedDict, closed=True):
+    data: JobOut
+    success: Literal[True]
+
+
+class EnvelopeJobsPage(TypedDict, closed=True):
+    data: JobsPage
     success: Literal[True]
 
 

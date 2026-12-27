@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Values that differ between documents in one file",
+  "description": "Find a file's splits from the file, see which are out of date, and list values its documents disagree on, each with its page.",
+  "tag": "new"
+}

@@ -44,6 +44,26 @@ const STEP_MS = 1200;
 
 const OWNERS = ['Financial Crime Ops', 'Compliance', 'Fraud Strategy', 'Fraud Operations', 'Model Risk', 'Card Services', 'Lending Ops', 'Retail Product', 'Branch Network', 'Customer Care', 'James Richardson'];
 
+/** Each sync rule as the service applies it to a source several bases read: the strictest wins, with the bases that set it. */
+function rulesInForce(readers: Pick<KnowledgeBase, 'id' | 'name' | 'sync'>[]): SourceDetail['syncRules'] {
+  const rules = readers.length ? readers.map((k) => k.sync) : [defaultSync];
+  const inForce = <T>(value: T, has: (k: Pick<KnowledgeBase, 'sync'>) => boolean) => ({
+    value,
+    bases: readers.filter(has).map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
+    setInAnotherBase: false,
+  });
+  const changes = rules.some((r) => r.changes === 'review') ? 'review' : 'apply';
+  const removedAtSource = rules.some((r) => r.removedAtSource === 'keep') ? 'keep' : 'remove';
+  const staleAfterDays = Math.min(...rules.map((r) => r.staleAfterDays));
+  const notifyOnFailure = rules.some((r) => r.notifyOnFailure);
+  return {
+    changes: inForce(changes, (k) => k.sync.changes === changes),
+    removedAtSource: inForce(removedAtSource, (k) => k.sync.removedAtSource === removedAtSource),
+    staleAfterDays: inForce(staleAfterDays, (k) => k.sync.staleAfterDays === staleAfterDays),
+    notifyOnFailure: inForce(notifyOnFailure, (k) => k.sync.notifyOnFailure === notifyOnFailure),
+  };
+}
+
 /**
  * In-memory knowledge backend. Index refreshes and sync runs advance in the background on every request, so a
  * page that polls while a job runs sees it progress and finish.
@@ -176,6 +196,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
     connection: deps.connection(s.connectionId),
     usedBy: kbs.filter((k) => k.sources.some((l) => l.sourceId === s.id)).map((k) => ({ id: k.id, name: k.name })),
     running: !!runningRun(s.id),
+    syncRules: rulesInForce(kbs.filter((k) => k.sources.some((l) => l.sourceId === s.id))),
   });
   const accessOf = (k: KnowledgeBase) =>
     [k.access.members.mode === 'all' ? 'members' : 'selected', k.access.anyApiKey ? 'api' : '', k.access.mcp.enabled ? 'mcp' : '', k.access.publicLink.enabled ? 'public' : ''].filter(Boolean);
@@ -455,13 +476,6 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           copy.sources.forEach((l) => sources.find((s) => s.id === l.sourceId)?.usedByKbIds.push(copy.id));
           return copy;
         }),
-      refresh: (kid) =>
-        run(() => {
-          const k = kbOr404(kid);
-          if (k.indexing) throw new ApiError('A refresh is already running.', 409);
-          startRefresh(k);
-          return k;
-        }),
       cancelJob: (kid) =>
         run(() => {
           const k = kbOr404(kid);
@@ -471,18 +485,6 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           k.healthReasons = ['Last index refresh was cancelled'];
           const job = k.jobs[0];
           if (job?.status === 'running') Object.assign(job, { status: 'failed', trigger: `${job.trigger} (cancelled)`, durationSec: secondsSince(job.startedAt) });
-          return k;
-        }),
-      retryFailed: (kid) =>
-        run(() => {
-          const k = kbOr404(kid);
-          const ids = new Set(k.sources.map((l) => l.sourceId));
-          items.forEach((it) => {
-            if (it.status === 'failed' && ids.has(it.sourceId)) Object.assign(it, { status: 'indexed', error: undefined, errorClass: undefined, chunkCount: 6 });
-          });
-          k.stats.failures = 0;
-          k.health = k.stats.stale > k.stats.documents * 0.1 ? 'degraded' : 'healthy';
-          k.healthReasons = k.stats.stale > 0 ? [`${k.stats.stale} items older than the freshness threshold`] : ['Last refresh succeeded and no failed items'];
           return k;
         }),
       attachSources: (kid, sourceIds) =>
@@ -514,18 +516,31 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           link.rules = rules;
           return k;
         }),
+      // Nothing asks the sample bases, so their list is empty.
+      unanswered: (_, p) => run(() => ({ data: [], pagination: { page: p.page, pageSize: p.pageSize, total: 0, totalPages: 0, hasNext: false, hasPrev: false }, facets: {} })),
+      changeQuestion: (questionId) =>
+        run(() => {
+          throw new ApiError(`No question with id ${questionId}.`, 404);
+        }),
       documents: (kid, p) =>
         run((m) => {
           const k = kbOr404(kid);
           const ids = new Set(k.sources.map((l) => l.sourceId));
           const rows: DocumentRow[] = items
-            .filter((it) => ids.has(it.sourceId) && it.status !== 'excluded')
+            .filter((it) => ids.has(it.sourceId) && it.status !== 'excluded' && (it.state === 'retired') === !!p.filters?.state?.includes('retired'))
+            .filter((it) => (!p.filters?.empty || it.chunkCount === 0) && (!p.filters?.unowned || !it.owner) && (!p.filters?.needsCheck || it.state === 'check_requested') && !p.filters?.unused)
             .map((it) => ({ ...it, sourceName: sources.find((s) => s.id === it.sourceId)?.name ?? it.sourceId, freshness: isStale(it) ? 'stale' : 'fresh', docType: mockDocType(it.mimeType, sources.find((s) => s.id === it.sourceId)?.type) }));
           return list(rows, p, {
             text: (d) => `${d.title} ${d.path}`,
             value: (d, key) => (key === 'tags' ? d.tags : String((d as unknown as Record<string, unknown>)[key])),
             facetKeys: ['sourceId', 'status', 'collection', 'docType', 'freshness', 'sensitivity', 'tags'],
           }, m);
+        }),
+      exportDocuments: (kid) =>
+        run(() => {
+          const ids = new Set(kbOr404(kid).sources.map((l) => l.sourceId));
+          const lines = ['Title', ...items.filter((it) => ids.has(it.sourceId)).map((it) => `"${it.title.replaceAll('"', '""')}"`)];
+          return { url: URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })), name: 'documents.csv' };
         }),
       query: (kid, input) =>
         run(() => {
@@ -590,6 +605,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
             itemCount: items.filter((i) => i.sourceId === sid).length,
             reindexNeeded: s.status !== 'draft' && settingsDigest({ ...s }) !== s.indexedSettingsDigest,
             requiredMetadata: Array.from(new Set(kbs.filter((k) => k.sources.some((l) => l.sourceId === sid)).flatMap((k) => k.metadataProfile.required))).filter((k) => !['owner', 'effective_date', 'version'].includes(k)),
+            syncRules: rulesInForce(kbs.filter((k) => k.sources.some((l) => l.sourceId === sid))),
             aiStepsWaiting: waitingSteps({ ...s }),
             approval: s.ingest.approval.status === 'pending' ? approvalView(sourceOr404(sid)) : undefined,
             governance: {
@@ -837,6 +853,25 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           if (verified) it.reviewBy = new Date(Date.now() + 90 * 86400_000).toISOString().slice(0, 10);
           return it;
         }),
+      // The sample data keeps no review marks: these answer without changing it.
+      markOutdated: (iid) => run(() => itemOr404(iid)),
+      retire: (iid) => run(() => Object.assign(itemOr404(iid), { state: 'retired' as const, retiredAt: new Date().toISOString(), retiredByName: 'You' })),
+      restore: (iid) => run(() => Object.assign(itemOr404(iid), { state: 'unverified' as const, retiredAt: undefined, retiredByName: undefined })),
+      bulk: (input) =>
+        run(() => {
+          const results = input.ids.map((iid) => {
+            const it = itemOr404(iid);
+            if (input.action === 'retire') it.state = 'retired';
+            if (input.action === 'restore') it.state = 'unverified';
+            if (input.action === 'verify') it.verified = true;
+            if (input.action === 'owner') it.owner = input.owner ?? it.owner;
+            if (input.action === 'review') it.reviewBy = input.reviewDue ?? it.reviewBy;
+            return { id: iid, title: it.title, ok: true };
+          });
+          return { results, done: results.length, skipped: 0 };
+        }),
+      flag: (iid, input) => run(() => ({ id: `flag_${iid}`, itemId: itemOr404(iid).id, kind: input.kind, note: input.note, raisedBy: 'you', raisedByName: 'You', raisedAt: new Date().toISOString(), status: 'open' })),
+      settleFlag: (flagId, status) => run(() => ({ id: flagId, itemId: '', kind: 'check', note: '', raisedBy: 'you', raisedByName: 'You', raisedAt: new Date().toISOString(), status })),
       setTags: (iid, tags) =>
         run(() => {
           const it = itemOr404(iid);

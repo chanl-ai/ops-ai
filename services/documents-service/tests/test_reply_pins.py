@@ -21,6 +21,7 @@ from .conftest import OPS, Make
 from .test_classify import Models as Classifier
 from .test_document_types import FIELDS, TYPE, Models, Prices
 from .test_extractions import NOTICE, Floor
+from .test_older_readings import RATES, read_before
 from .test_templates_install import LETTER, SOURCE, install, listed, wire
 
 PINS = Path(__file__).parent / "fixtures" / "reply-pins.json"
@@ -48,7 +49,9 @@ def data(r: httpx.Response, status: int = 200) -> Any:
     return scrubbed(r.json()["data"])
 
 
-async def test_the_document_type_extraction_and_reading_replies_keep_every_key_and_value(make: Make) -> None:
+async def test_the_document_type_extraction_and_reading_replies_keep_every_key_and_value(
+    make: Make, engine: AsyncEngine
+) -> None:
     s = make(Models(), Floor(0.5), Prices())
     seen: dict[str, Any] = {}
     async with s.client as c:
@@ -79,6 +82,10 @@ async def test_the_document_type_extraction_and_reading_replies_keep_every_key_a
         seen["examples"] = data(await c.get(f"{base}/examples", headers=OPS))
         seen["askReading"] = data(await c.post("/v1/documents/readings", json={"fileId": fid}, headers=OPS))
         seen["reading"] = data(await c.get(f"/v1/documents/readings/{fid}", headers=OPS))
+        # A page kept by the reader before this one: shown as it is, and saying it has not been read again.
+        page = await s.stored(RATES, name="rates.html", mime="text/html")
+        await read_before(s, engine, page)
+        seen["olderReading"] = data(await c.get(f"/v1/documents/readings/{page}", headers=OPS))
     assert seen == json.loads(PINS.read_text()), json.dumps(seen, indent=2, sort_keys=True)
 
 
@@ -224,6 +231,8 @@ _BODIES: list[tuple[str, str, dict[str, Any], int]] = [
     (f"{_TYPES}/templates/suggest", "post", {"extraction_ids": ["ext_1"]}, 404),
     (f"{_TYPES}/samples", "post", {"fileId": _MISSING, "expected": {}}, 404),
     (f"{_TYPES}/samples", "post", {"file_id": _MISSING, "expected": {}}, 404),
+    (f"{_TYPES}/tries", "post", {"version": {"fields": FIELDS, "offerAt": 5}, "fileIds": [_MISSING]}, 404),
+    (f"{_TYPES}/tries", "post", {"version": {"fields": FIELDS, "offer_at": 5}, "file_ids": [_MISSING]}, 404),
 ]
 
 

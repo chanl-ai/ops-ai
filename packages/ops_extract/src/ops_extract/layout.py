@@ -34,6 +34,8 @@ def layout_of(reading: Reading) -> Layout:
         drawn: LayoutPage = {"number": n, "width": page.width, "height": page.height, "source": page.source}
         if page.turn is not None:
             drawn["turn"] = page.turn
+        if page.source == "none" and page.unread_reason and page.unread_code != "no_words":
+            drawn["unreadReason"] = page.unread_reason
         pages.append(drawn)
         found: list[tuple[str, str, Rect | None, list[LayoutCell] | None]] = []
         for b in page.blocks:

@@ -12,7 +12,7 @@ const files = `http://127.0.0.1:${FILES_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
 const TAG = Math.random().toString(36).slice(2, 6);
 const PDFS = join(ROOT, 'services/kb-service/seed/pdfs');
-const GONE = 'This document was not found. It may have been deleted. Go back and choose another.';
+const GONE = 'This document was not found. It may have been deleted, or belong to another team. Go back and choose another.';
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
 
 async function putInFiles(H, name, bytes) {
@@ -78,8 +78,8 @@ await withUiStack(
 
       // 2 the same text
       await sheetOf(okRow.id);
-      // The sheet opens on the original; the text read from it is on the Passages tab.
-      await page.getByRole('tab', { name: /^Passages/ }).click({ timeout: 30_000 }).catch(() => undefined);
+      // The sheet opens on the original; the text read from it is on the Chunks tab.
+      await page.getByRole('tab', { name: /^Chunks/ }).click({ timeout: 30_000 }).catch(() => undefined);
       await page.getByTestId('item-pieces').waitFor({ timeout: 30_000 }).catch(() => undefined);
       const firstPiece = (await page.getByTestId('item-pieces').locator('li').first().innerText().catch(() => '')).replace(/\s+/g, ' ');
       const sheetWords = firstPiece.split(' ').filter((w) => /^[A-Za-z]{4,}$/.test(w)).slice(0, 3).join(' ');
@@ -126,19 +126,21 @@ await withUiStack(
       await retry.click();
       const status = await synced;
       check('6 Retry on a failed document syncs its source', status >= 200 && status < 300, status);
-      // 8 the owner dialog and the verify toast promise only what happens: no stale notice, no new review date
+      // 8 the owner dialog says what an owner does, and Verify asks for a review date and repeats the one it saved
       await sheetOf(okRow.id);
       await page.getByRole('button', { name: 'Set owner' }).click({ timeout: 30_000 });
       const ownerDialog = page.getByRole('dialog').filter({ hasText: 'Save owner' });
       const ownerSays = (await ownerDialog.innerText({ timeout: 30_000 })).replace(/\s+/g, ' ');
       check('8 the owner dialog says the owner answers for what the document says', ownerSays.includes('The owner answers for what this document says.'), ownerSays);
       await ownerDialog.getByRole('button', { name: 'Cancel' }).click();
-      await page.getByRole('button', { name: 'Mark verified' }).click({ timeout: 30_000 });
-      const toast = page.locator('[data-sonner-toast]').filter({ hasText: /Marked .+ verified/ });
+      await page.getByTestId('document-verify').click({ timeout: 30_000 });
+      await page.getByLabel('Review date').fill('2031-03-14');
+      await page.getByTestId('document-verify-confirm').click({ timeout: 30_000 });
+      const toast = page.locator('[data-sonner-toast]').filter({ hasText: /Review due/ });
       const toastSays = (await toast.innerText({ timeout: 30_000 }).catch(() => '')).replace(/\s+/g, ' ');
-      check('8b the verify toast promises no review date', toastSays !== '' && !/review/i.test(toastSays), toastSays);
+      check('8b Verify saves the review date it was given and says it', toastSays.includes('2031'), toastSays);
 
-      // 7 a view-only member sees no Mark verified, Set owner or Delete in the sheet
+      // 7 a view-only member sees no Verify, Set owner or Delete in the sheet
       const viewerPage = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
       viewerPage.on('pageerror', (e) => errors.push(`viewer: ${e.message}`));
       await viewerPage.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -148,8 +150,8 @@ await withUiStack(
       await viewerPage.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
       await viewerPage.goto(`${consoleUrl}/data/knowledge/${base.id}?tab=documents&doc=${okRow.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const opened = await viewerPage.getByRole('link', { name: 'Open document' }).waitFor({ timeout: 30_000 }).then(() => true, () => false);
-      const edits = await viewerPage.getByRole('button', { name: /Mark verified|Set owner|^Delete/ }).count();
-      check('7 a view-only member sees the sheet without Mark verified, Set owner or Delete', opened && edits === 0, { opened, edits });
+      const edits = await viewerPage.getByRole('button', { name: /^Verify|Set owner|^Delete/ }).count();
+      check('7 a view-only member sees the sheet without Verify, Set owner or Delete', opened && edits === 0, { opened, edits });
 
       // 8 at 1440 the text and the original sit side by side, for an admin and a member; the member gets the switch at 390
       const sideBySide = async (p) => {

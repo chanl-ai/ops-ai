@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Keyword search finds words such as early and expenses",
+  "description": "Some everyday words, such as early, expenses, released and university, were missed in documents that say them. Keyword search now finds them.",
+  "tag": "fix"
+}

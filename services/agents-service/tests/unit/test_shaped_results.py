@@ -56,6 +56,15 @@ async def test_a_result_declared_none_draws_no_card() -> None:
     assert out.ok and out.view is None and out.output == saved
 
 
+async def test_a_knowledge_search_draws_no_card() -> None:
+    # Its result was drawn as a card of counts ("passages 1 passage, answers 1 answer") above every answer.
+    found = {"passages": [{"text": "A wire costs 25.00.", "itemId": "itm_1"}], "searched": ["Fees"]}
+    out = await GatewayToolExecutor(Gateway({"ok": True, "output": found}), None).execute(  # type: ignore[arg-type]
+        "search_knowledge", {"query": "wire fee"}, key="k", approval_token=None
+    )
+    assert out.ok and out.view is None and out.output == found
+
+
 async def test_a_failed_call_or_a_legacy_view_is_left_alone() -> None:
     failed = await GatewayToolExecutor(Gateway({"ok": False, "output": ROWS}), None).execute(  # type: ignore[arg-type]
         "daily", {}, key="k", approval_token=None

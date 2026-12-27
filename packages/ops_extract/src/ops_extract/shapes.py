@@ -25,6 +25,8 @@ class LayoutPage(TypedDict):
     source: str
     # The clockwise turn that shows the page upright as drawn, when OCR read the whole page and recorded it.
     turn: NotRequired[int]
+    # Why the page was not read; absent on a page that was read, and on one that was looked at and holds no words.
+    unreadReason: NotRequired[str]
 
 
 class LayoutCell(TypedDict):

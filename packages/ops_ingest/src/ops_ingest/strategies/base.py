@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import TypedDict, cast
+from typing import NamedTuple, TypedDict, cast
 
 from ops_ingest.model_client import ModelClient
 from ops_ingest.models import Block, Chunk, IngestSettings, IngestStrategy, Paragraph, ParsedDocument, Section
@@ -78,7 +79,9 @@ def set_furniture_apart(document: ParsedDocument) -> tuple[ParsedDocument, list[
         for run in runs:
             text = "\n".join(p.text for p in run)
             path = list(section.heading_path)
-            pieces.append(Chunk(index=0, text=text, indexed_text=text, section_path=path, page=run[0].page))
+            pieces.append(
+                Chunk(index=0, text=text, indexed_text=text, section_path=path, page=run[0].page, page_end=run[-1].page)
+            )
     return document.model_copy(update={"sections": sections}), pieces
 
 
@@ -92,6 +95,14 @@ def section_text(section: Section, *, include_tables: bool) -> str:
     return "\n".join(parts)
 
 
+class PagedText(NamedTuple):
+    """A piece's text with the page it starts on and the last one it reaches."""
+
+    text: str
+    page: int | None
+    page_end: int | None
+
+
 def section_words(section: Section, *, include_tables: bool) -> list[tuple[str, int | None]]:
     """Each word of `section_text`, in order, with the page of the block it is in."""
     words: list[tuple[str, int | None]] = []
@@ -103,13 +114,33 @@ def section_words(section: Section, *, include_tables: bool) -> list[tuple[str, 
     return words
 
 
-def pack_with_pages(words: list[tuple[str, int | None]], text: str, ctx: SplitContext) -> list[tuple[str, int | None]]:
-    """`text` packed into pieces, each with the page of its first word. A section is not cut at page breaks, so a
-    piece that runs over one is labelled where its text starts. `words` is `text.split()` with pages, and the packer
-    gives each piece's start in it."""
+def headings_over(sections: list[Section], seen: list[str] | None = None) -> list[str]:
+    """The headings of `sections` in reading order, each once, without those in `seen`: what a piece that holds text
+    of several sections must carry besides its one label, or a question in a heading's words cannot find it."""
+    out: dict[str, None] = {}
+    for section in sections:
+        out.update(dict.fromkeys(h for h in section.heading_path if h not in (seen or [])))
+    return list(out)
+
+
+def last_page(pages: Sequence[int | None]) -> int | None:
+    """The last page known among `pages`, those of a piece's words in order: a generated word has none."""
+    return next((page for page in reversed(pages) if page is not None), None)
+
+
+def pack_with_pages(words: list[tuple[str, int | None]], text: str, ctx: SplitContext) -> list[PagedText]:
+    """`text` packed into pieces, each with the pages of its first and last words. A section is not cut at page breaks,
+    so a piece may run over one. `words` is `text.split()` with pages, and the packer gives each piece's start in it."""
     size, overlap = ctx.settings.size, ctx.settings.overlap
     starts = [(text, 0)] if ctx.count(text) <= size else pack_sentence_starts(text, size, overlap, ctx.count)
-    return [(piece, words[at][1] if at < len(words) else None) for piece, at in starts]
+    return [
+        PagedText(
+            piece,
+            words[at][1] if at < len(words) else None,
+            last_page([page for _, page in words[at : at + len(piece.split())]]),
+        )
+        for piece, at in starts
+    ]
 
 
 class ModelReply(TypedDict, total=False):

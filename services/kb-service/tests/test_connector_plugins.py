@@ -29,6 +29,7 @@ from ops_plugin_sdk import PluginError
 from ops_plugin_sdk.testing import Fake, call
 from ops_service_kit.settings import Settings
 
+from .conftest import Serving, sync_run
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 
@@ -90,9 +91,9 @@ async def kb_on(engine: AsyncEngine, tenant: str, reader: PluginReader, tmp: Pat
     files = KnowledgeFiles(tmp)
     app = create_kb_app(
         engine, auth=auth, files=files, agents=StaticAgents(), tools=reader,  # type: ignore[arg-type]
-        readings=LocalReadings(files), schedule=False,
+        readings=LocalReadings(files),
     )  # fmt: skip
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as c:
+    async with Serving(app, base_url="http://kb") as c:
         yield c
 
 
@@ -129,7 +130,7 @@ async def sharepoint(engine: AsyncEngine, tenant: str, tmp_path: Path) -> AsyncI
 async def test_sharepoint_files_sync_once_change_by_delta_and_leave_when_deleted(sharepoint: Any) -> None:
     kb, reader, (graph, fakes) = sharepoint
     kb_id, src = await made(kb, reader, {"sites": [fakes.SITE_HR]})
-    run1 = data(await kb.post(f"/v1/sources/{src}/sync", json={}))
+    run1 = await sync_run(kb, src, json={})
     first = await items(kb, src)
     leave = next(
         (r for k, r in first.items() if k.endswith(":p1")),
@@ -140,7 +141,7 @@ async def test_sharepoint_files_sync_once_change_by_delta_and_leave_when_deleted
     before = len(reader.fetched())
     graph.edit(fakes.LIB_POLICIES, "p2", b"Claim within 14 days.\n")
     graph.remove(fakes.LIB_POLICIES, "p1")
-    run = data(await kb.post(f"/v1/sources/{src}/sync", json={}))
+    run = await sync_run(kb, src, json={})
     again = reader.fetched()[before:]
     assert [i.split(":")[-1] for i in again] == ["p2"], (again, run["counts"])
     assert any("14 days" in p["text"] for p in await search(kb, kb_id, "claim expenses within days"))
@@ -167,12 +168,12 @@ async def test_confluence_pages_sync_and_an_edit_is_the_only_page_fetched_again(
     reader = PluginReader(mod.plugin, "spaces", {"site_url": site.site_url}, site)
     async for kb in kb_on(engine, tenant, reader, tmp_path):
         kb_id, src = await made(kb, reader, {"spaces": ["ENG"]})
-        data(await kb.post(f"/v1/sources/{src}/sync", json={}))
+        await sync_run(kb, src, json={})
         first = await items(kb, src)
         assert first and all(r["status"] == "indexed" for r in first.values()), first
         assert any("pipeline" in p["text"] for p in await search(kb, kb_id, "deploy pipeline"))
         before = len(reader.fetched())
         site.edit("101", "<p>Deploy with the release train.</p>")
-        data(await kb.post(f"/v1/sources/{src}/sync", json={}))
+        await sync_run(kb, src, json={})
         assert reader.fetched()[before:] == ["101"], reader.fetched()[before:]
         assert any("release train" in p["text"] for p in await search(kb, kb_id, "deploy release train"))

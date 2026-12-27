@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "The Text tab says why a page was not read",
+  "description": "A page the reader could not read is marked Not read, with the reason, instead of being called blank.",
+  "tag": "fix"
+}

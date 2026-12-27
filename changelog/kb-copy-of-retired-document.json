@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Adding a copy of a retired document says so",
+  "description": "Adding or sending the same content as a retired document now names that document and says to restore it.",
+  "tag": "fix"
+}

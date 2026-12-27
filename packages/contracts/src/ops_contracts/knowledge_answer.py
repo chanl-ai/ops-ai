@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from typing import Protocol
+from typing import Protocol, TypedDict
 
 # A tag naming any data block, opening or closing, in any letter case or spacing: text inside one block must neither end
 # it nor start another, or words from a file or a passage would read to the model as outside the data.
@@ -37,6 +37,51 @@ def knowledge_block(passages: Sequence[BlockPassage], *, first: int = 1) -> str:
         for i, p in enumerate(passages, first)
     ]
     return "<knowledge>\n" + "\n".join(rows) + "\n</knowledge>"
+
+
+# What a model is told when kb-service says none of a search's passages answers the question: with passages listed, with
+# none, and with a part of the search missing, which never says that the knowledge bases hold no answer.
+WEAK_MATCHES = (
+    "The passages listed are weak matches for this question. Answer from one only if it states the answer; otherwise "
+    "say the knowledge bases do not hold it."
+)
+NOTHING_ANSWERS = (
+    "Nothing in the knowledge bases answers this question. Any passages listed are weak matches: do not answer from "
+    "them."
+)
+PART_NOT_SEARCHED = (
+    "Part of the knowledge search did not run ({parts}), so what answers this question may have been missed. {then}"
+)
+_WEAK_THEN = (
+    "The passages listed are weak matches: answer from one only if it states the answer; otherwise say the search was "
+    "incomplete, not that the knowledge bases hold no answer."
+)
+_NONE_THEN = (
+    "Any passages listed are weak matches: do not answer from them, and say the search was incomplete, not that the "
+    "knowledge bases hold no answer."
+)
+_PARTS = {"keyword": "search by words", "meaning": "search by meaning"}
+# A lane that did run and matched no passage at all; kb-service lists it as skipped.
+_RAN_EMPTY = "no_candidates"
+
+
+class LaneSkipped(TypedDict):
+    """One row of a search reply's `lanes.skipped`: a part of the search that did not run, and why."""
+
+    lane: str
+    reason: str
+
+
+def search_note(no_answer: bool, skipped: Sequence[LaneSkipped], *, listed: bool) -> str:
+    """What to tell a model beside a search's passages, from the reply's `noAnswer` and its `lanes.skipped`
+    rows, and whether it `listed` any passage; empty when a passage answers."""
+    if not no_answer:
+        return ""
+    missed = [row["lane"] for row in skipped if row["reason"] != _RAN_EMPTY]
+    if not missed:
+        return WEAK_MATCHES if listed else NOTHING_ANSWERS
+    parts = ", ".join(_PARTS.get(lane, lane) for lane in missed)
+    return PART_NOT_SEARCHED.format(parts=parts, then=_WEAK_THEN if listed else _NONE_THEN)
 
 
 def cited_numbers(text: str) -> list[int]:

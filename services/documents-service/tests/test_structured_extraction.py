@@ -24,6 +24,7 @@ import sqlalchemy as sa
 from fastapi import Header, Request
 from PIL import Image
 from reportlab.lib.pagesizes import LETTER
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -427,6 +428,37 @@ async def test_11_a_flat_read_keeps_its_shape_and_an_absent_optional_field_stays
     invoice = body["fields"]["invoice"]
     assert {"value", "extractedValue", "confidence", "needsReview", "citation"} <= set(invoice), invoice
     assert invoice["value"] == "INV-77" and "rows" not in invoice
+
+
+async def test_11b_an_empty_field_goes_to_a_person_when_a_page_could_not_be_read(make: Make) -> None:
+    need("tesseract")
+    out = io.BytesIO()
+    c = Canvas(out, pagesize=LETTER)
+    c.drawString(72, 700, "Invoice INV-77")
+    c.showPage()
+    # A scanned page: a picture and no text.
+    c.drawImage(ImageReader(Image.new("L", (600, 800), 255)), 0, 0, *LETTER)  # pyright: ignore[reportUnknownMemberType]
+    c.save()
+    fields = [{"key": "invoice", "type": "text"}, {"key": "po", "type": "text"}]
+    said = {"invoice": leaf("INV-77", "Invoice INV-77"), "po": leaf(None, None)}  # type: ignore[arg-type]
+    s = service(make, Models(extract=said, extract_second=said))
+    s.extractor.page_image_policy = None
+    fid = await s.stored(out.getvalue(), name="invoice.pdf", mime=PDF)
+    async with s.client as c:
+        looked = await read(c, fid, fields=fields, pageImages=False)
+        body = await read(c, fid, fields=fields, pageImages=False, ocr=False)
+        r = await c.patch(
+            f"/v1/documents/extractions/{body['id']}/fields/invoice",
+            json={"value": "INV-78", "revision": body["revision"]},
+            headers=OPS,
+        )
+    assert r.status_code == 200, r.text
+    assert (looked["outcome"], looked["fields"]["po"]["status"]) == ("ok", "not_on_page"), "OCR found the page blank"
+    assert (body["outcome"], body["needsReview"]) == ("review", ["po"]), body
+    po = body["fields"]["po"]
+    assert (po["status"], po["reason"]) == ("page_unread", "Page 2 could not be read"), po
+    after = r.json()["data"]
+    assert (after["needsReview"], after["fields"]["po"]["status"]) == (["po"], "page_unread"), after
 
 
 async def test_12_the_tier_is_the_calls_then_the_types_then_the_teams_then_what_page_images_allow(

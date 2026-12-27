@@ -9,9 +9,12 @@ tables with their header row, caption and worksheet, and page numbers.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from ops_ingest.models import ParsedDocument, ParsingSettings, SourceMetadata, Table
 from ops_ingest.parsers import parse
 from ops_ingest.parsers.builder import DocumentBuilder
+from ops_ingest.parsers.spreadsheet import XLSX_MIME, picture_sheets
 from ops_ingest.reading.models import (
     NO_WORDS,
     Block,
@@ -22,8 +25,14 @@ from ops_ingest.reading.models import (
     page_text,
 )
 
+#: Why cleaning drops a whole block of a reading: page furniture, or outside the page's main content.
+BlockRule = Literal["furniture", "outside_main"]
+
 #: The section a filled form's fields are listed under, so typed values are searchable.
 FORM_FIELDS_HEADING = "Form fields"
+
+#: Why a sheet with pictures and no cells has no text, until a model describes it.
+PICTURE_SHEET = "This sheet holds only a picture"
 
 
 def _table_block(table: Table, page: int, index: int) -> Block:
@@ -70,6 +79,20 @@ class ParsedFile:
             for i, block in enumerate(blocks):
                 block.order = i
             self._pages.append(Page(number=number, source="text", text=page_text(blocks), blocks=blocks))
+        if doc.source.mime_type == XLSX_MIME and (pictures := picture_sheets(data)):
+            if not self._pages[0].blocks:
+                self._pages.clear()
+            self._pages += [
+                Page(
+                    number=p.page,
+                    source="none",
+                    blocks=[Block(id=f"p{p.page}.b0", kind="heading", text=p.sheet, level=1)],
+                    unread_reason=PICTURE_SHEET,
+                    unread_code="other",
+                )
+                for p in pictures
+            ]
+            count = len(self._pages)
         self.facts = FileFacts(
             filename=filename,
             mime_type=doc.source.mime_type,
@@ -84,6 +107,9 @@ class ParsedFile:
             warnings=list(doc.warnings),
         )
 
+    def measure(self) -> None:
+        """Nothing: each page is read from itself."""
+
     def needs_ocr(self, number: int) -> bool:
         del number
         return False
@@ -95,13 +121,30 @@ class ParsedFile:
         return None
 
 
-def _rows(cells: list[Cell]) -> list[list[str]]:
-    """A table's cells as rows of text, a merged cell's covered columns left empty."""
+def unread_sheet(sheet: str | None, reason: str | None) -> str:
+    """What is said of a sheet no text was read from: its name and why."""
+    said = f"{(reason or 'It could not be read').rstrip('.')}."
+    return f"{sheet}: {said}" if sheet else said
+
+
+def table_rows(cells: list[Cell]) -> list[list[str]]:
+    """A table's cells as rows of text, a merged cell's covered columns left empty and a row with no text left out.
+    The one reading of a table block's rows: the split and the document view both show a table by it."""
     width = max((c.col + c.col_span for c in cells), default=0)
     rows: dict[int, list[str]] = {}
     for cell in cells:
         rows.setdefault(cell.row, [""] * width)[cell.col] = cell.text
-    return [rows[r] for r in sorted(rows)]
+    return [rows[r] for r in sorted(rows) if any(t.strip() for t in rows[r])]
+
+
+def cleaned_out(*, kind: str, in_furniture: bool, in_main: bool, furniture: bool, only_main: bool) -> BlockRule | None:
+    """The rule by which a source's cleaning drops a block of a reading, None for one it keeps: page furniture when
+    `furniture` is on, and with `only_main` (main content only, on a file that has main content) anything outside it
+    except the title. The one test of it: the split and the document view both ask here, so what is shown is what was
+    indexed."""
+    if furniture and in_furniture:
+        return "furniture"
+    return "outside_main" if only_main and not in_main and kind != "title" else None
 
 
 def to_parsed_document(
@@ -121,22 +164,29 @@ def to_parsed_document(
     has_main = main_content and any(b.main for p in reading.pages for b in p.blocks)
     dropped = 0
     for page in reading.pages:
-        at = page.number if paged else None
+        on_page = page.number if paged else None
         if page.source in ("model", "ocr", "mixed"):
             # Words a model described or OCR read from a picture are their own evidence: cited at their page, never
             # folded into the author's text of the page before it.
-            builder.break_at(at)
+            builder.break_at(on_page)
         for block in page.blocks:
-            if (furniture and block.furniture) or (has_main and not block.main and block.kind != "title"):
+            at = None if block.unplaced else on_page
+            if cleaned_out(
+                kind=block.kind,
+                in_furniture=block.furniture,
+                in_main=block.main,
+                furniture=furniture,
+                only_main=has_main,
+            ):
                 dropped += len(block.text)
                 continue
             match block.kind:
                 case "title" | "heading":
                     builder.heading(block.text, block.level or 1, at)
                 case "paragraph":
-                    builder.paragraph(block.text, at, furniture=paged and block.furniture)
+                    builder.paragraph(block.text, at, furniture=block.furniture)
                 case "table":
-                    rows = [r for r in _rows(block.cells) if any(t.strip() for t in r)]
+                    rows = table_rows(block.cells)
                     if rows:
                         builder.table(
                             rows[0],
@@ -146,7 +196,10 @@ def to_parsed_document(
                             sheet=block.sheet,
                             keep_as_table=keep_tables,
                         )
-        if page.source == "none":
+        if page.source == "none" and not paged:
+            # A sheet that holds only a picture: a workbook has no page number to name, so its sheet is named.
+            builder.warnings.append(unread_sheet(page.blocks[0].text if page.blocks else None, page.unread_reason))
+        elif page.source == "none":
             builder.pages_without_text.append(page.number)
             if page.unread_code == NO_WORDS:
                 builder.pages_without_words.append(page.number)

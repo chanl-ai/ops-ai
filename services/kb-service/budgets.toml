@@ -6,11 +6,12 @@
 queries = 0
 
 ["GET /health/background"]
-queries = 0
+# One read of the processes' rows.
+queries = 1
 
 # The item, its source, pieces, versions and copy in one transaction; documents-service is asked with none open.
 ["GET /v1/items/{item_id}"]
-queries = 6
+queries = 7
 
 # The item, its source, its reading reference, and its index units with their line boxes, in one transaction;
 # documents-service is asked for the reading with none open.
@@ -25,6 +26,13 @@ queries = 4
 ["GET /v1/items/{item_id}/chunks"]
 queries = 4
 
+# The counts by status and trigger, and the page, in one transaction; names are asked with none open.
+["GET /v1/jobs"]
+queries = 2
+
+["GET /v1/jobs/{job_id}"]
+not_budgeted = "the budget seed names no job id yet; one run is one statement, whatever the team holds"
+
 # The page, its count, the health GROUP BY, the page's links, and its sources with their item counts.
 ["GET /v1/knowledge-bases"]
 queries = 6
@@ -37,12 +45,18 @@ queries = 1
 
 # The base's reads in one transaction; agents-service is asked who uses the base with none open.
 ["GET /v1/knowledge-bases/{kb_id}"]
-queries = 8
+queries = 7
 
 ["GET /v1/knowledge-bases/{kb_id}/documents"]
 # The base, its links and sources, then the page in SQL: a count, the page, and one per facet (seven); then which
 # copy of each text on the page answers, in one statement. Rows are not all read, so the number holds at any size.
-queries = 14
+queries = 9
+
+["GET /v1/knowledge-bases/{kb_id}/unanswered"]
+# The base check and the page are read in one transaction.
+queries = 5
+transactions = 1
+connections = 1
 
 ["GET /v1/knowledge-changes"]
 queries = 8
@@ -66,13 +80,19 @@ not_budgeted = "requires the plugin query parameter, which the budget's call by 
 ["GET /v1/sources/{source_id}"]
 # Two of these ask which copy of each of the source's texts answers, for the count of copies left out: who reads what,
 # then the documents from their own table alone, so no row estimate can pair every document with every link.
-queries = 10
+queries = 9
 
 # Two transactions, one per store read (the source, its items); the sampled files are read from storage with none open.
 ["GET /v1/sources/{source_id}/ai-estimate"]
 queries = 3
 transactions = 2
 connections = 2
+
+["GET /v1/knowledge-bases/{kb_id}/pages/lookup"]
+not_budgeted = "requires the title query parameter, which the budget's call by path cannot send"
+
+["GET /v1/sources/{source_id}/items/lookup"]
+not_budgeted = "requires the title query parameter, which the budget's call by path cannot send"
 
 ["GET /v1/sources/{source_id}/items"]
 # One of these asks which copy of each text on the page answers.

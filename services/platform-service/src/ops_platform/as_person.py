@@ -1,4 +1,5 @@
-"""platform-service's calls to kb-service and agents-service made as the person who asked, for saved risk projects.
+"""platform-service's calls to another service made as the person who asked: `acting_as` for any of them, and
+`PersonCalls`, the calls to kb-service and agents-service for saved risk projects.
 
 The person's own sign-in and the team the platform resolved for the request (never the raw header, which a person
 with one team does not send) are forwarded, so the callee decides as that person: their team, their cells, the
@@ -54,6 +55,15 @@ class Acting(TypedDict):
     token_header: str
 
 
+def acting_as(person: Person) -> Acting:
+    return {
+        "headers": {"Authorization": person.authorization, "X-Team-Id": person.team_id},
+        "tenant": person.tenant_id,
+        "team": person.team_id,
+        "token_header": "X-Service-Authorization",
+    }
+
+
 class NewBase(TypedDict):
     """The body of kb-service's create, as the Risk area writes it."""
 
@@ -93,6 +103,8 @@ class KbCitation(_Reply):
     section: str
     page: int | None = None
     piece_number: int | None = None
+    verified: bool | None = None
+    review_overdue: bool | None = None
     version: str
     snippet: str
 
@@ -154,14 +166,7 @@ class PersonCalls:
         agents.retries = 0
         return cls(kb, agents, settings.risk_subject_read_timeout_s, settings.risk_answer_timeout_s)
 
-    @staticmethod
-    def _as(person: Person) -> Acting:
-        return {
-            "headers": {"Authorization": person.authorization, "X-Team-Id": person.team_id},
-            "tenant": person.tenant_id,
-            "team": person.team_id,
-            "token_header": "X-Service-Authorization",
-        }
+    _as = staticmethod(acting_as)
 
     async def make_base(self, person: Person, body: NewBase) -> None:
         """kb-service's create, as the person. ServiceCallError for its refusal, ServiceUnreachable when it did not

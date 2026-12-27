@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "A moved website source shows the host it waits on", "description": "Changing a website source's start address to a host that needs approval now shows the wait on the source, as a new source does.", "tag": "fix"}

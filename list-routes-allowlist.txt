@@ -53,6 +53,7 @@ tools-service GET /v1/apps/{app_id}/accounts  # owed: every account of an app
 tools-service GET /v1/apps/{app_id}/resources  # bounded: one app's resources
 tools-service GET /v1/grantable-operations  # owed: every operation a grant may name
 tools-service GET /v1/knowledge-sources  # bounded: the plugins' knowledge source kinds
+tools-service GET /v1/knowledge-sources/off  # bounded: the knowledge source kinds of plugins that are off
 tools-service GET /v1/me/accounts  # owed: every account the person holds
 tools-service GET /v1/me/connections  # owed: every connection the person holds
 tools-service GET /v1/plugin-templates  # bounded: one plugin's templates

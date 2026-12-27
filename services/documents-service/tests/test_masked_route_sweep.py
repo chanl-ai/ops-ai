@@ -10,12 +10,13 @@ route the app no longer has: a new route gets a call in the sample that fits it.
 
 Each call is made twice, by the same person: while their team masks nothing, where the answer must hold a marked value
 (or the call proves nothing), and while it masks, where the answer must hold none. `NOTHING_READ_YET` names a route
-whose answer holds no value at the moment it is called, and why.
+whose answer holds no value at the moment it is called, and why, and `REFUSED` one that refuses a person in a team that
+masks.
 
 The samples are the ones the masking cases use: a read of a saved type with a field named as personal data, a packet
 split into its documents and a file classified, a type with a template drafted from a read, and a type with a sample,
-a finished test run and an example a correction left. The model is the only fake, and the team's policy is faked as
-test_masked_reads.py fakes it."""
+a finished test run, a finished try and an example a correction left. The model is the only fake, and the team's
+policy is faked as test_masked_reads.py fakes it."""
 
 from __future__ import annotations
 
@@ -26,7 +27,8 @@ import httpx
 import pytest
 
 from .conftest import OPS, Make, Service
-from .test_document_types import data
+from .test_document_types import Prices, data
+from .test_extractions import Floor
 from .test_masked_other_reads import PAGE, PARTITION, REAL, RECORD, VISIT, of, printed, split_packet
 from .test_masked_other_reads import service as packet_service
 from .test_masked_reads import Masking
@@ -46,7 +48,8 @@ from .test_masked_structure_only import (
     suggest,
     visits_read,
 )
-from .test_splits import all_read, move, settled
+from .test_split_differences import BODY, PRINTED, Several, several_read
+from .test_splits import INITIAL, all_read, move, settled
 
 SPLITS = "/v1/documents/splits"
 READ = f"{EXTRACTIONS}/{{extraction_id}}"
@@ -150,6 +153,7 @@ async def a_split_and_a_classification(make: Make) -> Calls:
                 "/v1/documents/classifications", json={"fileId": fid}, headers=OPS
             ),
             f"POST {SPLITS}": await c.post(SPLITS, json={"fileId": split["fileId"]}, headers=OPS),
+            f"GET {SPLITS}": await c.get(SPLITS, params={"fileId": split["fileId"]}, headers=OPS),
             f"GET {SPLIT}": await c.get(url, headers=OPS),
         }
         revision = int(of(out[f"GET {SPLIT}"])["revision"])
@@ -164,6 +168,22 @@ async def a_split_and_a_classification(make: Make) -> Calls:
         split = await split_packet(s, c)
         data(await c.post(TYPES, json=RECORD, headers=OPS), 201)
         fid = await s.stored(PAGE, name="record.txt")
+        return await by_each(s, c, asks)
+
+
+# ── a packet whose documents do not agree ──
+
+
+async def a_packet_that_differs(make: Make) -> Calls:
+    """The packet of test_split_differences.py, whose documents print two social security numbers: the values that
+    differ, asked for by each reader."""
+    s = make(Several(BODY, INITIAL), Floor(0.8), Prices())
+
+    async def asks(c: httpx.AsyncClient) -> dict[str, httpx.Response]:
+        return {f"GET {SPLIT}/differences": await c.get(f"{SPLITS}/{split['id']}/differences", headers=OPS)}
+
+    async with s.client as c:
+        split = await several_read(s, c)
         return await by_each(s, c, asks)
 
 
@@ -213,8 +233,9 @@ LEDGER_EXPECTED = {ACCOUNT_KEY: OLD_ID, "holder": HOLDER}
 
 
 async def a_taught_type(make: Make) -> Calls:
-    """The ledger's type with a read a person corrected, a sample of what its file should read and a finished test
-    run: the type, its examples and the run fetched, a sample added and a run started by each reader."""
+    """The ledger's type with a read a person corrected, a sample of what its file should read, a finished test
+    run and a finished try: the type, its examples, its prompt, the run and the try fetched, and a sample added, a run
+    and a try started by each reader."""
     s, _ = saying(make, LEDGER_SAID)
 
     async def a_file(c: httpx.AsyncClient, name: str) -> str:
@@ -225,13 +246,17 @@ async def a_taught_type(make: Make) -> Calls:
         out = {
             f"GET {TYPE}": await c.get(LEDGER_URL, headers=OPS),
             f"GET {TYPE}/examples": await c.get(f"{LEDGER_URL}/examples", headers=OPS),
+            f"GET {TYPE}/versions/{{version}}/prompt": await c.get(f"{LEDGER_URL}/versions/1/prompt", headers=OPS),
             f"GET {TYPE}/test-runs/{{test_id}}": await c.get(f"{LEDGER_URL}/test-runs/{run}", headers=OPS),
             f"POST {TYPE}/samples": await c.post(f"{LEDGER_URL}/samples", json=sample, headers=OPS),
             f"POST {TYPE}/versions/{{version}}/test-runs": await c.post(
                 f"{LEDGER_URL}/versions/1/test-runs", headers=OPS
             ),
+            f"POST {TYPE}/tries": await c.post(f"{LEDGER_URL}/tries", json=trial, headers=OPS),
+            f"GET {TYPE}/tries/{{try_id}}": await c.get(f"{LEDGER_URL}/tries/{tried}", headers=OPS),
         }
         await s.types.drain()
+        await s.extractor.drain()
         return out
 
     async with s.client as c:
@@ -243,6 +268,9 @@ async def a_taught_type(make: Make) -> Calls:
         data(await c.post(f"{LEDGER_URL}/samples", json={"fileId": fid, "expected": LEDGER_EXPECTED}, headers=OPS), 201)
         run = str(data(await c.post(f"{LEDGER_URL}/versions/1/test-runs", headers=OPS), 202)["id"])
         await s.types.drain()
+        trial = {"version": {"fields": LEDGER["fields"]}, "fileIds": [fid]}
+        tried = str(data(await c.post(f"{LEDGER_URL}/tries", json=trial, headers=OPS), 202)["id"])
+        await s.extractor.drain()
         return await by_each(s, c, asks)
 
 
@@ -253,6 +281,7 @@ Sample = Callable[[Make], Awaitable[Calls]]
 SAMPLES: dict[str, tuple[Sample, frozenset[str]]] = {
     "a read of a saved type": (a_read, frozenset({OLD_ID})),
     "a split and a classification": (a_split_and_a_classification, frozenset(REAL)),
+    "a packet that differs": (a_packet_that_differs, frozenset(str(p["ssn"]) for p in PRINTED.values() if p["ssn"])),
     "a drafted template": (a_drafted_template, frozenset({*ANCHORS, VALUE, PERSON})),
     "a taught type": (a_taught_type, frozenset({OLD_ID})),
 }
@@ -268,7 +297,9 @@ SWEPT: dict[str, str] = {
     f"POST {READ}/rows/remove": "a read of a saved type",
     "POST /v1/documents/classifications": "a split and a classification",
     f"POST {SPLITS}": "a split and a classification",
+    f"GET {SPLITS}": "a split and a classification",
     f"GET {SPLIT}": "a split and a classification",
+    f"GET {SPLIT}/differences": "a packet that differs",
     f"PUT {SPLIT}/segments": "a split and a classification",
     f"POST {SPLIT}/segments/{{segment_id}}/read": "a split and a classification",
     f"POST {TYPES}": "a drafted template",
@@ -277,16 +308,22 @@ SWEPT: dict[str, str] = {
     f"POST {TYPE}/templates/suggest": "a drafted template",
     f"GET {TYPE}": "a taught type",
     f"GET {TYPE}/examples": "a taught type",
+    f"GET {TYPE}/versions/{{version}}/prompt": "a taught type",
     f"POST {TYPE}/samples": "a taught type",
     f"GET {TYPE}/test-runs/{{test_id}}": "a taught type",
     f"POST {TYPE}/versions/{{version}}/test-runs": "a taught type",
+    f"POST {TYPE}/tries": "a taught type",
+    f"GET {TYPE}/tries/{{try_id}}": "a taught type",
 }
 # A route whose answer holds no value of a file at the moment it is called, so no reader finds a marked one there.
 NOTHING_READ_YET: dict[str, str] = {
     f"POST {TYPE}/versions/{{version}}/test-runs": (
         "a run just started has read no sample; its results are answered by GET .../test-runs/{test_id}"
     ),
+    f"POST {TYPE}/tries": "a try just started has read no file; its values are answered by GET .../tries/{try_id}",
 }
+# A route that refuses a person in a team that masks, and the status it answers them.
+REFUSED: dict[str, int] = {f"POST {TYPE}/tries": 400}
 
 
 def marked_routes(make: Make) -> dict[str, list[str]]:
@@ -329,10 +366,9 @@ async def test_a_masked_reader_gets_no_marked_value_from_any_route_that_answers_
     )
     wrong: list[str] = []
     for route, by in sorted(answers.items()):
-        refused = {
-            who: f"{r.status_code} {r.text[:200]}" for who, r in by.items() if r.status_code not in (200, 201, 202)
-        }
-        assert not refused, f"{route} answers each reader: {refused}"
+        allowed = {SHOWN: (200, 201, 202), MASKED: (REFUSED[route],) if route in REFUSED else (200, 201, 202)}
+        refused = {who: f"{r.status_code} {r.text[:200]}" for who, r in by.items() if r.status_code not in allowed[who]}
+        assert not refused, f"{route} answers each reader as expected {allowed}: {refused}"
         held = sorted(mark for mark in marks if mark in by[SHOWN].text)
         if not held and route not in NOTHING_READ_YET:
             wrong.append(f"{route}: the answer holds a marked value for {SHOWN}, or the call proves nothing: {held}")

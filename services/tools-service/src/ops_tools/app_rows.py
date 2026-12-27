@@ -73,6 +73,7 @@ class CardPlugin(TypedDict):
     settings: list[CardSetting]
     values: dict[str, JsonValue]
     fixed: list[str]
+    labels: dict[str, str]
     tools: list[str]
     teamVersion: str | None
     updateAvailable: bool

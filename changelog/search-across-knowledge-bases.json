@@ -1,0 +1,6 @@
+{
+  "title": "Searching several knowledge bases keeps each one's settings",
+  "description": "A search over several knowledge bases now keeps each base's own settings, and an unknown base name no longer stops it.",
+  "tag": "improved",
+  "date": "2026-12-24"
+}

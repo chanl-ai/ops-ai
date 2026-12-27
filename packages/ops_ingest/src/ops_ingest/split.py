@@ -53,14 +53,14 @@ DOCUMENTS_SPLIT: list[IngestStrategy] = ["structure", "context_headers", "table_
 # compares against to find the sources whose tables are still in their text.
 LEGACY_DOCUMENTS_SPLIT: list[IngestStrategy] = ["structure", "context_headers"]
 
-# A source's steps name the first preset they match, and `email_templates` equals the legacy list, so a source saved
-# before rows became pieces reads as Email templates until it is upgraded.
+# A source's preset is read back from its steps, so each preset here has steps no other has. The headings-only steps
+# (`LEGACY_DOCUMENTS_SPLIT`) name none: they were `documents` before rows became pieces and are what a plain split at
+# headings uses, so a preset holding them (`email_templates` once did) would name every such source after a guess.
 PRESETS: dict[str, list[IngestStrategy]] = {
     "documents": list(DOCUMENTS_SPLIT),
     "policy_manual": ["structure", "context_headers", "parent_child"],
     "help_centre": ["clean", "structure", "context_headers"],
     "rate_table": ["table_rows"],
-    "email_templates": list(LEGACY_DOCUMENTS_SPLIT),
 }
 
 _STEP_NAMES = {

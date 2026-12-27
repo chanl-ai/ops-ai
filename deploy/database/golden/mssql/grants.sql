@@ -215,11 +215,16 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_sources TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_retired_bases TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_rerank_scores TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_item_cards TO ops_kb_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_usage_since TO ops_kb_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_unanswered TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_changes TO ops_kb_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_jobs TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_outbox TO ops_kb_runtime;
+REVOKE SELECT, INSERT, UPDATE, DELETE ON dbo.kb_heartbeats FROM ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_base_sources TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_items TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_runs TO ops_kb_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_item_flags TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_item_versions TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_chunks TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_units TO ops_kb_runtime;
@@ -229,6 +234,8 @@ IF USER_ID(N'ops_kb_system') IS NULL CREATE USER ops_kb_system WITHOUT LOGIN;
 GO
 GRANT SELECT ON dbo.kb_sources TO ops_kb_system;
 GRANT SELECT, UPDATE, DELETE ON dbo.kb_outbox TO ops_kb_system;
+GRANT SELECT, UPDATE ON dbo.kb_jobs TO ops_kb_system;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_heartbeats TO ops_kb_system;
 GRANT IMPERSONATE ON USER::ops_kb_system TO ops_kb_runtime;
 GO
 -- platform-service
@@ -334,6 +341,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.split_segments TO ops_documents_runt
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.split_corrections TO ops_documents_runtime;
 REVOKE DELETE ON dbo.documents_template_copies FROM ops_documents_runtime;
 GRANT SELECT, INSERT, UPDATE ON dbo.documents_template_copies TO ops_documents_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.document_type_tries TO ops_documents_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.document_type_try_files TO ops_documents_runtime;
 REVOKE SELECT, INSERT, UPDATE, DELETE ON dbo.documents_heartbeats FROM ops_documents_runtime;
 GRANT SELECT ON dbo.alembic_version_documents TO ops_documents_runtime;
 GO

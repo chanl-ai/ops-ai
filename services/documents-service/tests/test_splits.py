@@ -24,12 +24,16 @@ from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
 
 from ops_access.catalogue import encode_grid
+from ops_documents.picture_reading import PictureReading
 
 from .conftest import OPS, Make
 from .test_document_types import Prices, data
 from .test_extractions import Floor
 from .test_loan_packet import packet
+from .test_picture_reading import DIAGRAM, Policy, Seeing, read_all
+from .test_picture_reading import pdf as drawn_pdf
 from .test_structured_extraction import as_checker, code
+from .test_vision_reader import need
 
 Partition = list[tuple[str | None, list[int]]]
 
@@ -73,6 +77,7 @@ class Edge:
         self.quotes = first_lines(body)
         self.partition = partition
         self.splits = 0
+        self.shown = ""
         self.reads: list[tuple[str, tuple[int, ...]]] = []
         self.hold = asyncio.Event()
         self.hold.set()
@@ -92,6 +97,7 @@ class Edge:
         properties = schema["properties"]
         if "segments" in properties:
             self.splits += 1
+            self.shown = user
             return {
                 "segments": [
                     {"typeId": kind or "unknown", "pages": pages, "quote": self.quotes[pages[0]]}
@@ -182,6 +188,28 @@ async def test_a_save_based_on_an_older_revision_is_refused_and_changes_nothing(
     assert kept["revision"] != first["revision"], "the first save left the revision where it was"
     assert second_mover.status_code == 409, second_mover.text
     assert (layout(after), after["revision"]) == (layout(kept), kept["revision"]), after
+
+
+@pytest.mark.parametrize(("before", "policy", "calls"), [(False, True, 1), (True, True, 1), (False, False, 0)])
+async def test_a_page_with_no_text_is_described_before_the_split_is_decided(
+    make: Make, before: bool, policy: bool, calls: int
+) -> None:
+    """A page of pictures is described for the split, or taken from the knowledge read that already described it; a
+    team that sends no page pictures still gets its split."""
+    need("tesseract")
+    edge = Edge(pdf("Claims", "Diagram"), [("bank_statement", [1]), ("pay_stub", [2])])
+    edge.quotes[2] = DIAGRAM
+    model = Seeing()
+    s = make(edge, Floor(0.8), Prices(), pictures=PictureReading(model, Policy(policy)))
+    async with s.client as c:
+        fid = await s.stored(drawn_pdf("text", "picture"), name="packet.pdf", mime=PDF)
+        await teach(c, "bank_statement", "pay_stub")
+        if before:
+            await read_all(s, c, fid, ocr="auto")
+        body = await settled(c, await start(c, fid), lambda b: b["status"] in ("done", "failed"))
+    assert (body["status"], len(model.calls)) == ("done", calls), body
+    assert (DIAGRAM in edge.shown, "(no text on this page)" in edge.shown) == (policy, not policy), edge.shown
+    assert by_kind(body)["pay_stub"]["confidence"] == ("high" if policy else "low"), body["segments"]
 
 
 async def test_a_partition_that_leaves_out_or_repeats_a_page_is_refused_naming_it(make: Make) -> None:
