@@ -204,9 +204,13 @@ def test_file_without_a_reader_fails_with_a_reason(
 @pytest.mark.parametrize("name", ["procedures.docx", "fees.xlsx", "help.html"])
 def test_reading_splits_the_same_as_the_parser(name: str) -> None:
     """Section paths, paragraph breaks and tables of the formats read by their parsers survive the trip through a
-    reading, with no page numbers invented for formats that have no pages."""
+    reading, with no page numbers invented for formats that have no pages. A reading says which paragraphs are page
+    furniture as well, which the parser alone does not."""
     data = fixture_bytes(name)
-    assert to_parsed_document(read(data, filename=name, settings=OFF)) == parse(data, filename=name)
+    doc = to_parsed_document(read(data, filename=name, settings=OFF))
+    for block in (b for s in doc.sections for b in s.blocks):
+        block.furniture = False
+    assert doc == parse(data, filename=name)
 
 
 def test_pdf_splits_into_the_sections_the_parser_gave() -> None:

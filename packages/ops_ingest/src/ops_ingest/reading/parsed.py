@@ -160,7 +160,7 @@ def to_parsed_document(
                 case "title" | "heading":
                     builder.heading(block.text, block.level or 1, at)
                 case "paragraph":
-                    builder.paragraph(block.text, at, furniture=paged and block.furniture)
+                    builder.paragraph(block.text, at, furniture=block.furniture)
                 case "table":
                     rows = table_rows(block.cells)
                     if rows:

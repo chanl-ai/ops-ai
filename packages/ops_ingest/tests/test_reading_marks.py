@@ -1,10 +1,17 @@
 """HTML furniture kept in the reading and dropped by cleaning, by failure mode: furniture lost from the reading (so a
 cleaning change reads the page again), furniture left in after cleaning, and a page with no main element emptied by
-"main content only"."""
+"main content only"; and a footer that cleaning keeps joined to the passage before it."""
 
 from __future__ import annotations
 
+import io
+
+import pytest
+from docx import Document
+
+from ops_ingest.models import IngestSettings
 from ops_ingest.reading import ReadingSettings, read, to_parsed_document
+from ops_ingest.split import split
 
 PAGE = b"""<html><head><title>Late claims</title></head><body>
 <nav class="site-nav"><a href="/">Home</a> <a href="/claims">Claims</a></nav>
@@ -150,3 +157,34 @@ def test_a_list_item_that_is_page_furniture_is_marked_alone() -> None:
     assert "Bring your card." not in furniture and "Bring photo ID." not in furniture, furniture
     assert "Bring your card." in content and "Bring photo ID." in content, content
     assert "We use cookies" not in content, content
+
+
+def _form() -> bytes:
+    d = Document()
+    d.add_heading("Wire fees", level=1)
+    d.add_paragraph("A wire costs four euros and is booked the same day.")
+    d.sections[0].footer.paragraphs[0].text = "Form 88-B, uncontrolled when printed"
+    out = io.BytesIO()
+    d.save(out)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("data", "name", "body", "footer"),
+    [
+        (
+            _form(),
+            "fees.docx",
+            "A wire costs four euros and is booked the same day.",
+            "Form 88-B, uncontrolled when printed",
+        ),
+        (NO_MAIN, "rates.html", "The standard variable rate is 6.1 percent.", "Terms apply"),
+    ],
+    ids=["word", "web page"],
+)
+def test_a_footer_kept_in_a_file_without_pages_is_a_piece_of_its_own(
+    data: bytes, name: str, body: str, footer: str
+) -> None:
+    doc = to_parsed_document(read(data, filename=name, settings=ReadingSettings(ocr="off")))
+    pieces = [c.text for c in split(doc, IngestSettings(strategies=["structure"])).chunks]
+    assert pieces == [body, footer], pieces
