@@ -57,7 +57,7 @@ function ReadTable({ text }: { text: string }) {
   );
 }
 
-export function DocumentText({ text, selected, onSelect, drawn = true }: { text: ItemText; selected: string | null; onSelect: (block: ItemTextBlock) => void; drawn?: boolean }) {
+export function DocumentText({ text, selected, lit = [], onSelect, drawn = true }: { text: ItemText; selected: string | null; /** Paragraphs highlighted beside the selected one: the rest of a chunk. */ lit?: string[]; onSelect: (block: ItemTextBlock) => void; drawn?: boolean }) {
   const holder = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (!selected) return;
@@ -87,6 +87,7 @@ export function DocumentText({ text, selected, onSelect, drawn = true }: { text:
             )}
           </div>
           {s.blocks.map((b) => {
+            const on = selected === b.id || lit.includes(b.id);
             const inner = (
               <>
                 {b.readBy === 'model' && (
@@ -101,7 +102,7 @@ export function DocumentText({ text, selected, onSelect, drawn = true }: { text:
             // A paragraph with no place on a page has nothing to highlight, so it is plain text and not a button.
             if (b.boxes.length === 0)
               return (
-                <div key={b.id} data-block={b.id} data-selected={selected === b.id} className={cn(shape, selected === b.id && 'bg-primary/10 ring-1 ring-primary/40')}>
+                <div key={b.id} data-block={b.id} data-selected={on} className={cn(shape, on && 'bg-primary/10 ring-1 ring-primary/40')}>
                   {inner}
                 </div>
               );
@@ -110,12 +111,12 @@ export function DocumentText({ text, selected, onSelect, drawn = true }: { text:
                 key={b.id}
                 type="button"
                 data-block={b.id}
-                aria-pressed={selected === b.id}
+                aria-pressed={on}
                 onClick={() => onSelect(b)}
                 className={cn(
                   shape,
                   'transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                  selected === b.id && 'bg-primary/10 ring-1 ring-primary/40 hover:bg-primary/10',
+                  on && 'bg-primary/10 ring-1 ring-primary/40 hover:bg-primary/10',
                 )}
               >
                 {inner}

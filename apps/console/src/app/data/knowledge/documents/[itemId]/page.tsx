@@ -34,7 +34,7 @@ import type { ItemText, ItemTextBlock } from '@/lib/types/knowledge';
 
 /** The original's pages one at a time, with the text's highlights on the page shown. A Word file or deck shows the PDF it
  * was drawn into, when it was; else the viewer says it shows PDFs and images and the text stays on the right. */
-function Original({ fileId, text, page, onPage, selected, onSelect, stepper }: { fileId: string; text: ItemText | undefined; page: number; onPage: (n: number) => void; selected: string | null; onSelect: (key: string) => void; stepper: boolean }) {
+function Original({ fileId, text, page, onPage, selected, lit, onSelect, stepper }: { fileId: string; text: ItemText | undefined; page: number; onPage: (n: number) => void; selected: string | null; lit: string[]; onSelect: (key: string) => void; stepper: boolean }) {
   const file = useFile(fileId);
   // The pager turns the text's pages, so a file that is not drawn has it too.
   const pages = documentCore.stepPages(text);
@@ -43,7 +43,7 @@ function Original({ fileId, text, page, onPage, selected, onSelect, stepper }: {
   return (
     <div className="flex flex-col gap-2">
       {stepper && pages > 1 && <PageStepper page={page} pages={pages} onPage={onPage} />}
-      <FileViewer file={file.data} boxes={text ? textBoxes(text) : []} selected={selected} onSelect={onSelect} page={pages > 1 ? page : undefined} />
+      <FileViewer file={file.data} boxes={text ? textBoxes(text) : []} selected={selected} lit={lit} onSelect={onSelect} page={pages > 1 ? page : undefined} />
     </div>
   );
 }
@@ -77,6 +77,13 @@ export default function KnowledgeDocumentPage() {
   // The words to find on the page: a claim's quote, held by one paragraph, or a passage, which shares a run of words with it.
   const [wanted, setWanted] = React.useState<{ words: string; passage?: boolean } | null>(null);
   const [selected, setSelected] = React.useState<string | null>(null);
+  // The chunk the link names, kept while its pages are turned; choosing another paragraph lets go of it.
+  const [cited, setCited] = React.useState<{ itemId: string; words: string; page: number; pageEnd: number } | null>(null);
+  const chunk = cited?.itemId === itemId && page >= cited.page && page <= cited.pageEnd ? cited : null;
+  const lit = React.useMemo(
+    () => (chunk && text.data && !text.isPlaceholderData ? documentCore.passageBlocks(text.data.sections.flatMap((s) => s.blocks), chunk.words) : []),
+    [chunk, text.data, text.isPlaceholderData],
+  );
   React.useEffect(() => {
     // Select the paragraph once the page it is on has been read (not the page before it).
     const data = text.data;
@@ -101,6 +108,8 @@ export default function KnowledgeDocumentPage() {
     opened.current = link;
     if (!askedPage && passage.page) setPage(passage.page);
     setWanted({ words: passage.text, passage: true });
+    const first = passage.page ?? 1;
+    setCited({ itemId, words: passage.text, page: first, pageEnd: passage.pageEnd ?? first });
     setView('text');
   }, [passage, itemId, askedPiece, askedPage]);
   React.useEffect(() => {
@@ -157,6 +166,7 @@ export default function KnowledgeDocumentPage() {
   const webPage = isWebPage(it.mimeType, it.path);
   const view = picked ?? (it.fileId && !webPage && previewKind(it.mimeType, it.path) !== 'none' ? 'original' : 'text');
   const choose = (b: ItemTextBlock) => {
+    setCited(null);
     // Choosing the chosen paragraph again clears it, so Enter then Space leaves nothing selected.
     if (selected === b.id) return setSelected(null);
     setSelected(b.id);
@@ -167,15 +177,18 @@ export default function KnowledgeDocumentPage() {
   // A card's claim opens the paragraph holding its words: the page first, then the paragraph on that page's text.
   const openClaim = (claim: { page: number | null; quote: string }) => {
     if (claim.page) goTo(claim.page);
+    setCited(null);
     setWanted({ words: claim.quote });
     setView('text');
   };
   const fromBox = (key: string) => {
-    if (t && blockById(t, key)) setSelected((cur) => (cur === key ? null : key));
+    if (!t || !blockById(t, key)) return;
+    setCited(null);
+    setSelected((cur) => (cur === key ? null : key));
   };
   const facts = [mimeLabel(it.mimeType), it.pageCount ? plural(it.pageCount, 'page') : null, it.version && it.version !== 'v0' ? `version ${it.version}` : null, it.modifiedAt ? `changed ${shortDate(it.modifiedAt)}` : null].filter(Boolean).join(' · ');
 
-  const originalPane = it.fileId ? <Original fileId={t?.renditionId ?? it.fileId} text={t} page={page} onPage={goTo} selected={selected} onSelect={fromBox} stepper={wide} /> : <p className="rounded-lg border p-6 text-sm text-muted-foreground">This document has no original file; its text is on the right.</p>;
+  const originalPane = it.fileId ? <Original fileId={t?.renditionId ?? it.fileId} text={t} page={page} onPage={goTo} selected={selected} lit={lit} onSelect={fromBox} stepper={wide} /> : <p className="rounded-lg border p-6 text-sm text-muted-foreground">This document has no original file; its text is on the right.</p>;
   const textPane = (
           text.isError ? (
             <QueryError what="the text read from this document" onRetry={() => text.refetch()} retrying={text.isFetching} error={text.error} />
@@ -186,7 +199,25 @@ export default function KnowledgeDocumentPage() {
               <Skeleton className="h-20" />
             </div>
           ) : (
-            <DocumentText text={t} selected={selected} onSelect={choose} drawn={drawn} />
+            <div className="flex flex-col gap-3">
+              {chunk && chunk.pageEnd > chunk.page && (
+                <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid="chunk-pages">
+                  {page > chunk.page && (
+                    <>
+                      <span>This chunk starts on page {chunk.page}.</span>
+                      <Button variant="outline" size="sm" onClick={() => goTo(chunk.page)}>Go back</Button>
+                    </>
+                  )}
+                  {page < chunk.pageEnd && (
+                    <>
+                      <span>This chunk continues on page {page + 1}.</span>
+                      <Button variant="outline" size="sm" onClick={() => goTo(page + 1)}>Continue</Button>
+                    </>
+                  )}
+                </div>
+              )}
+              <DocumentText text={t} selected={selected} lit={lit} onSelect={choose} drawn={drawn} />
+            </div>
           )
   );
 
