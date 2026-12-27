@@ -8,6 +8,9 @@ from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from contextlib import AbstractContextManager, aclosing, suppress
 from typing import Any, cast
 
+from langgraph.types import Command
+
+from ops_agents.graphs.agent_wrapper import new_turn
 from ops_agents.graphs.definition import ROUTE_NODE, WorkflowDefinition
 from ops_checkpointer import LeaseSupersededError
 from ops_service_kit.errors import ApiError, Conflict, NotFound
@@ -20,6 +23,7 @@ from ops_store.isolation import Isolation
 from ..store.events import EventLog
 from ..store.graphs import GraphStore, ThreadRow
 from ..store.leases import Heartbeat, Leases
+from .agent_input import as_recorded, is_agent_graph, sent_to_agent
 from .deps import Runtime
 from .event_log import designed_type
 from .run_person import running_for
@@ -249,6 +253,12 @@ async def _execute(
     store, leases = graph_store(rt), rt.leases
     assert leases is not None
     thread_id = cast(str, row["id"])
+    if isinstance(graph_input, dict):
+        if is_agent_graph(str(row["graph"])):
+            graph_input = new_turn(cast(Json, graph_input))
+    elif sent_to_agent(row):
+        answer = graph_input.resume if isinstance(graph_input, Command) else None
+        graph_input = Command(resume=answer, update=as_recorded(row))
     events: list[Json] = []
     status = "error"
     heartbeat = Heartbeat(leases, thread_id, run_id)

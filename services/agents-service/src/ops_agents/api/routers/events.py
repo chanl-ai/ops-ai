@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncGenerator
-from typing import Annotated, TypeAlias, cast
+from typing import Annotated, TypeAlias
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
@@ -19,7 +19,7 @@ from sse_starlette import EventSourceResponse
 from ops_contracts.loops import RunTrace, StepKind
 from ops_identity.fastapi import Tx
 from ops_service_kit.errors import NotFound
-from ops_service_kit.http import Envelope
+from ops_service_kit.http import Envelope, Json
 from ops_service_kit.narrow import json_object
 
 from ...store.events import EventLog
@@ -41,9 +41,9 @@ POLL_SECONDS = 0.25
 
 
 async def run_frames(
-    rt: Runtime, me: Principal, thread: tuple[str, str | None], run_id: str, after: int, *, follow: bool
+    rt: Runtime, me: Principal, thread: Json, run_id: str, after: int, *, follow: bool
 ) -> AsyncGenerator[dict[str, str]]:
-    thread_id, team = thread
+    thread_id = str(thread["id"])
     store = graph_store(rt)
     cursor = after
     while True:
@@ -53,7 +53,7 @@ async def run_frames(
             yield {
                 "id": str(e.seq),
                 "event": e.type,
-                "data": json.dumps(seen_by(me, hitl_facade.event_as_seen_in(me, team, e.wire())), ensure_ascii=False),
+                "data": json.dumps(seen_by(me, hitl_facade.event_as_seen_in(me, thread, e.wire())), ensure_ascii=False),
             }
         if not follow:
             return
@@ -71,20 +71,22 @@ async def team_frames(
     through its states is left out, so the stream does not name it."""
     store = graph_store(rt)
     cursor = after
-    # Each thread's answer once per stream: who may read a thread does not change while it is followed.
+    # Each thread's answer is kept for the stream: who may read a thread does not change while it is followed.
     readable: dict[str, bool] = {}
     while True:
         batch = await EventLog(store.engine).team_events(team_id, cursor)
-        # The batch's threads not yet seen, read in one statement; a thread the store does not return is not readable.
-        unseen = sorted({e.thread_id for e in batch} - readable.keys())
-        found = {t.id: t.model_dump() for t in await store.threads_named(unseen)}
-        readable |= {tid: tid in found and may_read_thread(found[tid], me) for tid in unseen}
+        # The batch's threads not yet seen, and those with a waiting step, whose sender may be another by now, read in
+        # one statement; a thread the store does not return is not readable.
+        asking = {e.thread_id for e in batch if "payload" in json_object(e.data)}
+        read = sorted({e.thread_id for e in batch} - readable.keys() | asking)
+        found = {t.id: t.model_dump() for t in await store.threads_named(read)}
+        readable |= {tid: tid in found and may_read_thread(found[tid], me) for tid in read}
         for e in batch:
             cursor = position = e.position
             thread_id = e.thread_id
             if not readable[thread_id]:
                 continue
-            wire = seen_by(me, hitl_facade.event_as_seen_in(me, team_id, e.wire()))
+            wire = seen_by(me, hitl_facade.event_as_seen_in(me, found.get(thread_id, {}), e.wire()))
             yield {"id": str(position), "event": f"thread.{e.type}", "data": json.dumps(wire, ensure_ascii=False)}
         if not follow:
             return
@@ -109,8 +111,7 @@ async def reattach(
         # A conversation's run is its reply: the chat frames it logged, as the stream that started it sent them.
         frames = chat_frames.follow(rt, me, thread, run_id, after, live=follow)
         return event_stream(frames)
-    team = cast(str | None, thread.team_id)
-    return event_stream(run_frames(rt, me, (thread_id, team), run_id, after, follow=follow))
+    return event_stream(run_frames(rt, me, thread.model_dump(), run_id, after, follow=follow))
 
 
 @router.get("/v1/threads/{thread_id}/runs/{run_id}/trace", response_model=Envelope[RunTrace])
