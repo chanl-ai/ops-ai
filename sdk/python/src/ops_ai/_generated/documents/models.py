@@ -408,6 +408,13 @@ class SplitSegment(TypedDict, closed=True):
     typeId: str | None
 
 
+class SplitValue(TypedDict, closed=True):
+    page: int | None
+    segmentId: str
+    typeId: str | None
+    value: JsonValue
+
+
 class TemplateMiss(TypedDict, closed=True):
     missingAnchors: list[str]
     score: float
@@ -749,6 +756,7 @@ class ReadingTierUsed(TypedDict, closed=True):
 class Split(TypedDict, closed=True):
     askedAt: str
     askedBy: str
+    current: bool
     error: SplitError | None
     fileId: str
     finishedAt: str | None
@@ -757,6 +765,21 @@ class Split(TypedDict, closed=True):
     revision: int
     segments: list[SplitSegment]
     status: Literal["queued", "running", "done", "failed"]
+
+
+class SplitDifference(TypedDict, closed=True):
+    field: str
+    label: str
+    masked: bool
+    values: list[SplitValue]
+
+
+class SplitDifferences(TypedDict, closed=True):
+    current: bool
+    differences: list[SplitDifference]
+    documentsRead: int
+    revision: int
+    splitId: str
 
 
 class UpdateReview(TypedDict, closed=True):
@@ -846,6 +869,11 @@ class EnvelopeReadingCost(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeSplitDifferences(TypedDict, closed=True):
+    data: SplitDifferences
+    success: Literal[True]
+
+
 class EnvelopeSplit(TypedDict, closed=True):
     data: Split
     success: Literal[True]
@@ -922,6 +950,12 @@ class ListResultExtraction(TypedDict, closed=True):
     pagination: Pagination
 
 
+class ListResultSplit(TypedDict, closed=True):
+    data: list[Split]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
 class EnvelopeExtraction(TypedDict, closed=True):
     data: Extraction
     success: Literal[True]
@@ -939,6 +973,11 @@ class EnvelopeLayout(TypedDict, closed=True):
 
 class EnvelopeListResultExtraction(TypedDict, closed=True):
     data: ListResultExtraction
+    success: Literal[True]
+
+
+class EnvelopeListResultSplit(TypedDict, closed=True):
+    data: ListResultSplit
     success: Literal[True]
 
 

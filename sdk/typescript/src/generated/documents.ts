@@ -644,7 +644,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * File Splits
+         * @description A file's splits by the caller's team on the shared list contract, newest first. `current` is false on a
+         *     split of an earlier version of the file. A person who may not read the file is refused as Files refuses them
+         *     (403 or 404).
+         */
+        get: operations["documents_file_splits"];
         put?: never;
         /**
          * Start Split
@@ -672,6 +678,28 @@ export interface paths {
          *     who may not read the split's file is refused as Files refuses them (403 or 404).
          */
         get: operations["documents_get_split"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/documents/splits/{split_id}/differences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Split Differences
+         * @description Fields with the same key in two or more read documents of the split whose values do not agree, each value
+         *     with its document and page. Amounts, rates and dates are compared by value and text without case and extra
+         *     spaces; an empty field is no difference, and rows of a list are not compared.
+         */
+        get: operations["documents_split_differences"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1405,6 +1433,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[ListResult[Split]] */
+        Envelope_ListResult_Split__: {
+            data: components["schemas"]["ListResult_Split_"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[ListResult[TemplateView]] */
         Envelope_ListResult_TemplateView__: {
             data: components["schemas"]["ListResult_TemplateView_"];
@@ -1435,6 +1472,15 @@ export interface components {
         /** Envelope[Sample] */
         Envelope_Sample_: {
             data: components["schemas"]["Sample"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[SplitDifferences] */
+        Envelope_SplitDifferences_: {
+            data: components["schemas"]["SplitDifferences"];
             /**
              * Success
              * @constant
@@ -2113,6 +2159,18 @@ export interface components {
             };
             pagination: components["schemas"]["Pagination"];
         };
+        /** ListResult[Split] */
+        ListResult_Split_: {
+            /** Data */
+            data: components["schemas"]["Split"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            pagination: components["schemas"]["Pagination"];
+        };
         /** ListResult[TemplateView] */
         ListResult_TemplateView_: {
             /** Data */
@@ -2500,7 +2558,8 @@ export interface components {
         };
         /**
          * Split
-         * @description A file split into its documents: its state, the revision a saved partition raises, and each document.
+         * @description A file split into its documents: its state, the revision a saved partition raises, and each document. `current`
+         *     is false once the file has a newer version; the split can then be read and no longer changed.
          */
         Split: {
             /**
@@ -2510,6 +2569,8 @@ export interface components {
             askedAt: string;
             /** Askedby */
             askedBy: string;
+            /** Current */
+            current: boolean;
             error: components["schemas"]["SplitError"] | null;
             /** Fileid */
             fileId: string;
@@ -2528,6 +2589,37 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "running" | "done" | "failed";
+        };
+        /**
+         * SplitDifference
+         * @description A field two or more documents of the file do not agree on. `masked`: the caller's team sees one of the values
+         *     masked, so every value is null and only the documents and pages are named.
+         */
+        SplitDifference: {
+            /** Field */
+            field: string;
+            /** Label */
+            label: string;
+            /** Masked */
+            masked: boolean;
+            /** Values */
+            values: components["schemas"]["SplitValue"][];
+        };
+        /**
+         * SplitDifferences
+         * @description The values that differ between a split's documents. `documentsRead` counts the finished reads compared.
+         */
+        SplitDifferences: {
+            /** Current */
+            current: boolean;
+            /** Differences */
+            differences: components["schemas"]["SplitDifference"][];
+            /** Documentsread */
+            documentsRead: number;
+            /** Revision */
+            revision: number;
+            /** Splitid */
+            splitId: string;
         };
         /** SplitError */
         SplitError: {
@@ -2583,6 +2675,19 @@ export interface components {
             readState: "not_read" | "queued" | "review" | "done" | "failed";
             /** Typeid */
             typeId: string | null;
+        };
+        /**
+         * SplitValue
+         * @description One document's value of a field, and the page it was read from (null when a person typed it).
+         */
+        SplitValue: {
+            /** Page */
+            page: number | null;
+            /** Segmentid */
+            segmentId: string;
+            /** Typeid */
+            typeId: string | null;
+            value: components["schemas"]["JsonValue"];
         };
         /** TemplateMiss */
         TemplateMiss: {
@@ -6182,6 +6287,115 @@ export interface operations {
             };
         };
     };
+    documents_file_splits: {
+        parameters: {
+            query: {
+                fileId: string;
+                page?: number;
+                pageSize?: number | null;
+                search?: string | null;
+                sortBy?: string | null;
+                sortOrder?: "asc" | "desc";
+                ids?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ListResult_Split__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     documents_start_split: {
         parameters: {
             query?: never;
@@ -6390,6 +6604,109 @@ export interface operations {
             };
         };
     };
+    documents_split_differences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                split_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SplitDifferences_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     documents_move_pages: {
         parameters: {
             query?: never;
@@ -6450,7 +6767,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The split changed since `revision`, or is not done */
+            /** @description The split changed since `revision`, is not done, or is of an earlier version of the file */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6554,7 +6871,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Conflicts with the current state */
+            /** @description The split is of an earlier version of the file */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -1223,6 +1223,30 @@ def test_split_starts_shows_and_moves_pages_on_the_split_routes(
     assert "uncategorized  pages 3  low  review" in capsys.readouterr().out
 
 
+def test_differences_name_each_document_and_page_and_never_a_masked_value(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def value(page: int | None, said: str | None) -> dict[str, Any]:
+        return {"segmentId": "seg_1", "typeId": "pay_stub", "page": page, "value": said}
+
+    found = {
+        "splitId": "spl_1", "revision": 1, "current": False, "documentsRead": 2,
+        "differences": [
+            {"field": "employer", "label": "Employer", "masked": False, "values": [value(2, "Acme"), value(5, "Apex")]},
+            {"field": "ssn", "label": "SSN", "masked": True, "values": [value(1, None), value(None, None)]},
+        ],
+    }  # fmt: skip
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "records", _client(seen, lambda _r: _ok(found)))
+    assert main(["documents", "differences", "spl_1"]) == 0
+    assert seen[0].url.path == "/api/documents/v1/documents/splits/spl_1/differences"
+    assert capsys.readouterr().out.splitlines() == [
+        "Employer (employer)", "  pay_stub  page 2  Acme", "  pay_stub  page 5  Apex",
+        "SSN (ssn)", "  pay_stub  page 1  hidden", "  pay_stub  page -  hidden",
+        "The file has a newer version than this split.",
+    ]  # fmt: skip
+
+
 def test_audit_export_saves_the_file_the_server_sends(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     # One entry of JSON lines is itself valid JSON; the file is still written as sent, not as a parsed object.
     seen: list[httpx.Request] = []

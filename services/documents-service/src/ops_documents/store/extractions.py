@@ -315,6 +315,22 @@ class ExtractionsStore(Store):
                 found.update({str(i): str(f) for i, f in (await c.execute(q)).all()})
         return found
 
+    async def finished(self, extraction_ids: Sequence[str]) -> dict[str, ExtractionRow]:
+        """{id: row} of the extractions among `extraction_ids` that are done, read in chunks as `files_of` does."""
+        ids = list(dict.fromkeys(extraction_ids))
+        e = extractions.c
+        found: dict[str, ExtractionRow] = {}
+        async with self.tx() as c:
+            for start in range(0, len(ids), IN_CHUNK):
+                q = sa.select(*ROW).where(
+                    e.tenant_id == isolation.tenant(),
+                    e.id.in_(ids[start : start + IN_CHUNK]),
+                    e.status == "done",
+                    team_visible(extractions),
+                )
+                found |= {r.id: r for r in await rows(c, q, ExtractionRow)}
+        return found
+
     async def _one(self, *where: Any) -> ExtractionRow | None:
         async with self.tx() as c:
             return await one(c, sa.select(*ROW).where(*where, team_visible(extractions)), ExtractionRow)

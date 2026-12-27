@@ -274,6 +274,23 @@ export const documentsOperations = {
     ],
     "stream": false
   },
+  "documents_file_splits": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/documents/splits",
+    "pathParams": [],
+    "query": [
+      "fileId",
+      "page",
+      "pageSize",
+      "search",
+      "sortBy",
+      "sortOrder",
+      "ids"
+    ],
+    "stream": false
+  },
   "documents_get_extraction": {
     "body": null,
     "headers": [],
@@ -388,6 +405,17 @@ export const documentsOperations = {
     "path": "/v1/documents/extractions/{extraction_id}/rows/remove",
     "pathParams": [
       "extraction_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "documents_split_differences": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/documents/splits/{split_id}/differences",
+    "pathParams": [
+      "split_id"
     ],
     "query": [],
     "stream": false

@@ -849,11 +849,13 @@ class SplitError(Out):
 
 
 class Split(Reply):
-    """A file split into its documents: its state, the revision a saved partition raises, and each document."""
+    """A file split into its documents: its state, the revision a saved partition raises, and each document. `current`
+    is false once the file has a newer version; the split can then be read and no longer changed."""
 
     id: str
     file_id: str
     status: Literal["queued", "running", "done", "failed"]
+    current: bool
     revision: int
     page_count: int | None
     segments: list[SplitSegment]
@@ -861,3 +863,33 @@ class Split(Reply):
     asked_at: datetime
     finished_at: datetime | None
     error: SplitError | None
+
+
+class SplitValue(Reply):
+    """One document's value of a field, and the page it was read from (null when a person typed it, or the
+    page cited is not one of the document's)."""
+
+    segment_id: str
+    type_id: str | None
+    page: int | None
+    value: JsonValue
+
+
+class SplitDifference(Reply):
+    """A field two or more documents of the file do not agree on. `masked`: the caller's team sees one of the values
+    masked, so every value is null and only the documents and pages are named."""
+
+    field: str
+    label: str
+    masked: bool
+    values: list[SplitValue]
+
+
+class SplitDifferences(Reply):
+    """The values that differ between a split's documents. `documentsRead` counts the finished reads compared."""
+
+    split_id: str
+    revision: int
+    current: bool
+    documents_read: int
+    differences: list[SplitDifference]

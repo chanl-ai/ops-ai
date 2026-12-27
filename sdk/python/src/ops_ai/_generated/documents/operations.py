@@ -226,6 +226,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["fileId", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
+    "documents_file_splits": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/documents/splits",
+        "pathParams": [],
+        "query": ["fileId", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "stream": False,
+    },
     "documents_get_extraction": {
         "body": None,
         "headers": [],
@@ -313,6 +322,15 @@ OPERATIONS: dict[str, Operation] = {
         "method": "POST",
         "path": "/v1/documents/extractions/{extraction_id}/rows/remove",
         "pathParams": ["extraction_id"],
+        "query": [],
+        "stream": False,
+    },
+    "documents_split_differences": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/documents/splits/{split_id}/differences",
+        "pathParams": ["split_id"],
         "query": [],
         "stream": False,
     },
@@ -669,6 +687,35 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
+    def documents_file_splits(
+        self,
+        *,
+        file_id: str | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultSplit:
+        "File Splits"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["documents_file_splits"],
+            {},
+            {
+                "fileId": file_id,
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     def documents_start_split(self, body: SplitIn) -> Split:
         "Start Split"
         return self._t.call(SERVICE, OPERATIONS["documents_start_split"], {}, {}, {}, body)  # type: ignore[no-any-return]
@@ -676,6 +723,10 @@ class Operations:
     def documents_get_split(self, split_id: str) -> Split:
         "Get Split"
         return self._t.call(SERVICE, OPERATIONS["documents_get_split"], {"split_id": split_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def documents_split_differences(self, split_id: str) -> SplitDifferences:
+        "Split Differences"
+        return self._t.call(SERVICE, OPERATIONS["documents_split_differences"], {"split_id": split_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def documents_move_pages(self, split_id: str, body: SplitMoveIn) -> Split:
         "Move Pages"
@@ -1037,6 +1088,35 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
+    async def documents_file_splits(
+        self,
+        *,
+        file_id: str | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultSplit:
+        "File Splits"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["documents_file_splits"],
+            {},
+            {
+                "fileId": file_id,
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     async def documents_start_split(self, body: SplitIn) -> Split:
         "Start Split"
         return await self._t.call(SERVICE, OPERATIONS["documents_start_split"], {}, {}, {}, body)  # type: ignore[no-any-return]
@@ -1044,6 +1124,12 @@ class AsyncOperations:
     async def documents_get_split(self, split_id: str) -> Split:
         "Get Split"
         return await self._t.call(SERVICE, OPERATIONS["documents_get_split"], {"split_id": split_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def documents_split_differences(self, split_id: str) -> SplitDifferences:
+        "Split Differences"
+        return await self._t.call(
+            SERVICE, OPERATIONS["documents_split_differences"], {"split_id": split_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
 
     async def documents_move_pages(self, split_id: str, body: SplitMoveIn) -> Split:
         "Move Pages"

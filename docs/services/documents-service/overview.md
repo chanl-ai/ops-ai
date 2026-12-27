@@ -126,7 +126,9 @@ of pages with a team document type, and each segment is read with its own type. 
 |---|---|---|
 | `POST /v1/documents/splits` `{fileId, typeIds?}` | `documents.run` | 202; the split runs in the background. Poll the GET |
 | `GET /v1/documents/splits/{id}` | `documents.view` | Status, `revision`, `pageCount` and every segment: `typeId` (null: uncategorized), `pages`, `confidence`, `readState`, `extractionId` |
-| `PUT /v1/documents/splits/{id}/segments` `{revision, segments}` | `documents.edit` | A person's whole partition. 422 naming a page that is in no segment or in two; 409 when `revision` is stale |
+| `GET /v1/documents/splits?fileId=` | `documents.view` | The file's splits, newest first, on the shared list contract |
+| `GET /v1/documents/splits/{id}/differences` | `documents.view` | Fields with the same key in two or more read segments whose values do not agree, each value with its segment and page (`split_differences.py`) |
+| `PUT /v1/documents/splits/{id}/segments` `{revision, segments}` | `documents.edit` | A person's whole partition. 422 naming a page that is in no segment or in two; 409 when `revision` is stale, or the split is of an earlier version of the file |
 | `POST /v1/documents/splits/{id}/segments/{sid}/read` | `documents.edit` | Reads one segment a person checked (a low one, or one whose read failed) |
 
 | Behaviour | Detail |
@@ -136,9 +138,12 @@ of pages with a team document type, and each segment is read with its own type. 
 | What is read | High and medium segments with a type are read at once, limited to their pages. Low ones wait for a person; uncategorized ones go to review and are never read for fields |
 | A move | Only the segments it changed are read again; each keeps its earlier read shown (`extractionId`) until the new one finishes. The split's `revision` moves only on a saved partition |
 | Reuse | A segment read's key is the file digest, the type and version and the pages, asked as the split's asker, so moving a page back reuses the earlier read |
+| A newer version of the file | `current` is false on the earlier split: it can be read and no longer changed, since its page numbers are of the earlier file. Splitting again makes a new split |
+| Whose split it is | One split per team, file version and type set. A second person who may read the file gets the same one |
+| How values are compared | As their type reads them: amounts, rates and dates by value, text without case and extra spaces. Empty fields and rows of a list are left out. No model is asked. For a team that sees personal data masked, a field with a masked value names its documents and pages and no value |
 | Size | Over 200 pages the split fails with the reason (`too_many_pages`) until the jobs layer brings progress and cancel |
 | Event | `split.finished` is written with the segments and the status in one transaction (`store/splits.py` `finish`), for a done and a failed split. It wakes a parked Wait for step and starts nothing ([Split a document packet](../../guide/use-cases/split-a-document-packet.md#react-when-a-split-ends)) |
-| CLI | `opsai documents split <file>`, `opsai documents split show <split>`, `opsai documents split move <split> --revision N --segments JSON` |
+| CLI | `opsai documents split <file>`, `opsai documents split show <split>`, `opsai documents split move <split> --revision N --segments JSON`, `opsai documents splits --file <file>`, `opsai documents differences <split>` |
 
 Not built yet: the page strip on the file page, describing pages with no text by the vision reader before the split,
 and the team settings (read after split, re-read on move) from the design; they use their stated defaults.

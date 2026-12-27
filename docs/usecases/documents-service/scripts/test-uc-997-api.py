@@ -168,6 +168,38 @@ def main() -> None:
             {"layout": layout(after)[:4], "changed": changed, "again": reading(again or {}, wanted[at][0])},
         )
 
+        listed = documents.get("/v1/documents/splits", params={"fileId": file_id})
+        rows = (data(listed) or {}).get("data") or []
+        check(
+            "5 the file names its split, current and as the move left it",
+            [(r["id"], r["current"], r["revision"]) for r in rows] == [(split_id, True, after.get("revision"))]
+            and layout(rows[0]) == moved,
+            {"status": listed.status_code, "rows": [(r["id"], r["current"], r["revision"]) for r in rows]},
+        )
+
+        # Each kind has one field of its own and its documents print one title line, so none differ until a person
+        # corrects the value of one of the pay stubs.
+        def differing() -> dict[str, Any]:
+            return data(documents.get(f"/v1/documents/splits/{split_id}/differences")) or {}
+
+        same = differing()
+        stubs = [s for s in after.get("segments") or [] if s["typeId"] == "pay_stub"]
+        typed = "Tidewater Marine Holdings"
+        fixed = documents.patch(
+            f"/v1/documents/extractions/{stubs[-1]['extractionId']}/fields/pay_stub_ref", json={"value": typed}
+        )
+        found = differing()
+        want = [(s["id"], typed if s is stubs[-1] else answers[s["pages"][0]][1]) for s in stubs]
+        got = {d["field"]: [(v["segmentId"], v["value"]) for v in d["values"]] for d in found.get("differences") or []}
+        check(
+            "6 no value differs until one is corrected, and then each document's value is named",
+            fixed.status_code == 200
+            and same.get("differences") == []
+            and same.get("documentsRead") == len(moved)
+            and got == {"pay_stub_ref": want},
+            {"corrected": fixed.status_code, "before": same, "got": got, "want": want},
+        )
+
 
 main()
 finish()

@@ -192,10 +192,43 @@ assert.equal(read.status, 'done');
 
 Expected: the packet is cut as sent, the statement of pages 11 and 12 holds a new finished read, and the other twelve documents keep the reads they had.
 
+### 6. Find the split from the file, and see where its documents differ
+
+```python tab="Python" tab-group="language"
+# A page opened on the file has only the file's id, so it asks for the file's splits: newest first, current or not.
+listed = docs.documents_file_splits(file_id=uploaded["id"])["data"]
+assert [(s["id"], s["current"]) for s in listed] == [(split["id"], True)], listed
+# The two pay stubs name the same employer, so nothing differs until a person corrects the one on page 18.
+assert docs.documents_split_differences(split["id"])["differences"] == []
+docs.documents_correct_field(now[18], "pay_stub_ref", {"value": "Tidewater Marine Holdings"})
+[differs] = docs.documents_split_differences(split["id"])["differences"]
+pages = {s["id"]: s["pages"][0] for s in after["segments"]}
+assert differs["field"] == "pay_stub_ref", differs
+assert [pages[v["segmentId"]] for v in differs["values"]] == [17, 18], differs
+assert differs["values"][1]["value"] == "Tidewater Marine Holdings", differs
+```
+
+```ts tab="TypeScript" tab-group="language"
+// A page opened on the file has only the file's id, so it asks for the file's splits: newest first, current or not.
+const listed: any = await docs.documents_file_splits({ query: { fileId: uploaded.id as string } });
+assert.deepEqual(listed.data.map((s: any) => [s.id, s.current]), [[split.id, true]]);
+// The two pay stubs name the same employer, so nothing differs until a person corrects the one on page 18.
+const differences = async () => ((await docs.documents_split_differences({ path: { split_id: split.id } })) as any).differences;
+assert.deepEqual(await differences(), []);
+await docs.documents_correct_field({ path: { extraction_id: now.get(18)!, key: 'pay_stub_ref' }, body: { value: 'Tidewater Marine Holdings' } });
+const [differs, ...others] = await differences();
+const pages = new Map(after.segments.map((s: any) => [s.id, s.pages[0]]));
+assert.deepEqual([differs.field, others], ['pay_stub_ref', []]);
+assert.deepEqual(differs.values.map((v: any) => pages.get(v.segmentId)), [17, 18]);
+assert.equal(differs.values[1].value, 'Tidewater Marine Holdings');
+```
+
+Expected: the file names one split, the current one, no value differs at first, and after the correction the two pay stubs are listed with the value each one holds.
+
 ## What proves it
 
 > [!IMPORTANT]
-> Step 3 fails when the packet is not cut into its fourteen documents with the pages and type of each: a split that only ends `done` passes neither. Step 5 fails when the saved layout is not the one sent, or when any document other than the one that gained page 12 holds a different read than before: a move that read everything again, or nothing, fails it.
+> Step 3 fails when the packet is not cut into its fourteen documents with the pages and type of each: a split that only ends `done` passes neither. Step 5 fails when the saved layout is not the one sent, or when any document other than the one that gained page 12 holds a different read than before: a move that read everything again, or nothing, fails it. Step 6 fails when the file does not name its split, when documents that agree are listed as differing, or when the corrected pay stub is not.
 
 ## In the console
 

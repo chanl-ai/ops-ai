@@ -38,6 +38,7 @@ from ops_documents.extraction import ALIAS, REFUSALS, Extractor, Usage, page_lis
 from ops_documents.files import Files, Who
 from ops_documents.pending import Pending
 from ops_documents.readings import READING_PROCESS
+from ops_documents.split_differences import differences
 from ops_documents.store.extractions import RevisionChangedError
 from ops_documents.store.splits import (
     Confidence,
@@ -53,10 +54,12 @@ from ops_extract.shapes import DocumentKind
 from ops_files_client import FileInfo
 from ops_service_kit.errors import Unprocessable
 from ops_service_kit.http import Json, JsonValue
+from ops_service_kit.listing import ListParams
 from ops_service_kit.logging import get_logger
 from ops_service_kit.model_calls import ModelCallError
 from ops_service_kit.narrow import a_list, an_object
 from ops_store import background, isolation
+from ops_store.listing import ListPage
 
 log = get_logger("ops_documents.splits")
 
@@ -75,6 +78,7 @@ SYSTEM = (
     "for the schema."
 )
 FAILED = "The split did not finish. Try it again."
+OUTDATED = "The file has a newer version than this split. Split it again to change its documents."
 UNSPLIT = "The model could not split the file into whole documents. Try again, or read the file whole."
 
 
@@ -181,12 +185,14 @@ def confidence_of(quote: str | None, first: int, texts: dict[int, str]) -> Confi
     return "high" if found >= EXACT else "medium" if found >= FOLDED else "low"
 
 
-def view(split: SplitRow, segments: Sequence[SegmentRow]) -> Json:
-    """What a caller reads: the split's state and each document with the read shown for it."""
+def view(split: SplitRow, segments: Sequence[SegmentRow], *, current: bool) -> Json:
+    """What a caller reads: the split's state, whether it is of the file's `current` version, and each document with
+    the read shown for it."""
     out: Json = {
         "id": split.id,
         "fileId": split.file_id,
         "status": split.status,
+        "current": current,
         "revision": split.revision,
         "pageCount": split.page_count,
         "segments": [
@@ -261,25 +267,54 @@ class Splits:
             if held.id != split_id and held.status == "failed":
                 held = await self.store.requeue(held.id)
             elif held.id != split_id:
-                return await self._view(held)
+                return await self._view(held, file)
         await self.runner.start(partial(self._run, held))
-        return view(held, [])
+        return view(held, [], current=True)
 
     async def get(self, who: Who, split_id: str) -> Json | None:
-        split = await self._held(who, split_id)
-        return None if split is None else await self._view(split)
+        held = await self._held(who, split_id)
+        return None if held is None else await self._view(*held)
 
-    async def _held(self, who: Who, split_id: str) -> SplitRow | None:
-        """The team's split, once `who` may read its file: a split shows the file's pages and each document's fields,
-        so every split route asks Files the same check the split's start asked (403 or 404 from Files)."""
+    async def for_file(self, who: Who, file_id: str, params: ListParams) -> ListPage:
+        """One page of the team's splits of a file `who` may read, newest first. Files is asked before the first row
+        is read, so the route's transaction is not open while it answers."""
+        file = await self.files.readable(who, file_id)
+        splits, page = await self.store.for_file(who.team, file_id, params)
+        held = await self.store.segments_of([s.id for s in splits])
+        page["data"] = [view(s, held[s.id], current=_is_current(s, file)) for s in splits]
+        return page
+
+    async def differences(self, who: Who, split_id: str) -> Json | None:
+        """The values that differ between the split's documents, as `who` reads them (masked when their team masks
+        personal data); only finished reads are compared."""
+        held = await self._held(who, split_id)
+        if held is None:
+            return None
+        split, file = held
+        masked = await self.extractor.sees_masked(who)
+        segments = await self.store.segments(split.id)
+        reads = await self.extractor.store.finished([s.shown for s in segments if s.shown is not None])
+        found = differences(segments, reads, masked=masked)
+        return {"splitId": split.id, "revision": split.revision, "current": _is_current(split, file), **found}
+
+    async def _held(self, who: Who, split_id: str) -> tuple[SplitRow, FileInfo] | None:
+        """The team's split with its file as it is now, once `who` may read the file: a split shows the file's pages
+        and each document's fields, so every split route asks Files the same check the split's start asked (403 or
+        404 from Files)."""
         split = await self.store.get(split_id)
         if split is None or split.team != who.team:
             return None
-        await self.files.readable(who, split.file_id)
-        return split
+        return split, await self.files.readable(who, split.file_id)
 
-    async def _view(self, split: SplitRow) -> Json:
-        return view(split, await self.store.segments(split.id))
+    async def _changeable(self, who: Who, split_id: str) -> tuple[SplitRow, FileInfo] | None:
+        """`_held`, refused once the file has a newer version: the split's page numbers are of the earlier one."""
+        held = await self._held(who, split_id)
+        if held is not None and not _is_current(*held):
+            raise StateError(OUTDATED)
+        return held
+
+    async def _view(self, split: SplitRow, file: FileInfo) -> Json:
+        return view(split, await self.store.segments(split.id), current=_is_current(split, file))
 
     async def resume(self) -> int:
         """Starts every queued or running split again after a restart, and asks again every segment read that was
@@ -446,9 +481,10 @@ class Splits:
 
     async def read_segment(self, who: Who, split_id: str, segment_id: str) -> Json | None:
         """A reviewer's read of one segment (a low one, or one whose read failed); None when no such segment."""
-        split = await self._held(who, split_id)
-        if split is None:
+        held = await self._changeable(who, split_id)
+        if held is None:
             return None
+        split, file = held
         found = next((s for s in await self.store.segments(split_id) if s.id == segment_id), None)
         if found is None:
             return None
@@ -457,15 +493,16 @@ class Splits:
         async with isolation.request_transaction():
             await self.store.mark(found.id, "queued")
         await self._read_later(split, found)
-        return await self._view(split)
+        return await self._view(split, file)
 
     async def move(self, who: Who, split_id: str, revision: int, asked: Sequence[Json]) -> Json | None:
         """A person's partition in place of the split's: every page in exactly one document (422 naming the page),
         each type the team's, saved only while the split still has `revision` (409). Only the documents it changed
         are read again; each keeps the read it had shown until its new one finishes."""
-        split = await self._held(who, split_id)
-        if split is None:
+        held = await self._changeable(who, split_id)
+        if held is None:
             return None
+        split, _ = held
         if split.status != "done" or split.page_count is None:
             raise StateError(f"The split is {split.status}; pages move once it is done.")
         wanted = [(cast(str | None, s.get("typeId")), sorted(_numbers(s))) for s in asked]
@@ -518,7 +555,11 @@ class Splits:
         for seg in rows:
             if seg.id in changed:
                 await self._read_later(saved, seg)
-        return view(saved, rows)
+        return view(saved, rows, current=True)
+
+
+def _is_current(split: SplitRow, file: FileInfo) -> bool:
+    return split.file_digest == (file.digest or "")
 
 
 def _kept(s: SegmentRow, ordinal: int) -> NewSegment:

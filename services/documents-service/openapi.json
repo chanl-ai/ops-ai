@@ -1416,6 +1416,25 @@
         "title": "Envelope[ListResult[Extraction]]",
         "type": "object"
       },
+      "Envelope_ListResult_Split__": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ListResult_Split_"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[ListResult[Split]]",
+        "type": "object"
+      },
       "Envelope_ListResult_TemplateView__": {
         "additionalProperties": false,
         "properties": {
@@ -1490,6 +1509,25 @@
           "data"
         ],
         "title": "Envelope[Sample]",
+        "type": "object"
+      },
+      "Envelope_SplitDifferences_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SplitDifferences"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[SplitDifferences]",
         "type": "object"
       },
       "Envelope_Split_": {
@@ -3602,6 +3640,38 @@
         "title": "ListResult[Extraction]",
         "type": "object"
       },
+      "ListResult_Split_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Split"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "facets": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "Facets",
+            "type": "object"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination",
+          "facets"
+        ],
+        "title": "ListResult[Split]",
+        "type": "object"
+      },
       "ListResult_TemplateView_": {
         "additionalProperties": false,
         "properties": {
@@ -4681,7 +4751,7 @@
       },
       "Split": {
         "additionalProperties": false,
-        "description": "A file split into its documents: its state, the revision a saved partition raises, and each document.",
+        "description": "A file split into its documents: its state, the revision a saved partition raises, and each document. `current`\nis false once the file has a newer version; the split can then be read and no longer changed.",
         "properties": {
           "askedAt": {
             "format": "date-time",
@@ -4691,6 +4761,10 @@
           "askedBy": {
             "title": "Askedby",
             "type": "string"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
           },
           "error": {
             "anyOf": [
@@ -4759,6 +4833,7 @@
           "id",
           "fileId",
           "status",
+          "current",
           "revision",
           "pageCount",
           "segments",
@@ -4768,6 +4843,77 @@
           "error"
         ],
         "title": "Split",
+        "type": "object"
+      },
+      "SplitDifference": {
+        "additionalProperties": false,
+        "description": "A field two or more documents of the file do not agree on. `masked`: the caller's team sees one of the values\nmasked, so every value is null and only the documents and pages are named.",
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "masked": {
+            "title": "Masked",
+            "type": "boolean"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/SplitValue"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "field",
+          "label",
+          "masked",
+          "values"
+        ],
+        "title": "SplitDifference",
+        "type": "object"
+      },
+      "SplitDifferences": {
+        "additionalProperties": false,
+        "description": "The values that differ between a split's documents. `documentsRead` counts the finished reads compared.",
+        "properties": {
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/SplitDifference"
+            },
+            "title": "Differences",
+            "type": "array"
+          },
+          "documentsRead": {
+            "title": "Documentsread",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "splitId": {
+            "title": "Splitid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "splitId",
+          "revision",
+          "current",
+          "documentsRead",
+          "differences"
+        ],
+        "title": "SplitDifferences",
         "type": "object"
       },
       "SplitError": {
@@ -4941,6 +5087,49 @@
           "extractionId"
         ],
         "title": "SplitSegment",
+        "type": "object"
+      },
+      "SplitValue": {
+        "additionalProperties": false,
+        "description": "One document's value of a field, and the page it was read from (null when a person typed it).",
+        "properties": {
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "segmentId": {
+            "title": "Segmentid",
+            "type": "string"
+          },
+          "typeId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typeid"
+          },
+          "value": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "required": [
+          "segmentId",
+          "typeId",
+          "page",
+          "value"
+        ],
+        "title": "SplitValue",
         "type": "object"
       },
       "TemplateMiss": {
@@ -11980,6 +12169,288 @@
       }
     },
     "/v1/documents/splits": {
+      "get": {
+        "description": "A file's splits by the caller's team on the shared list contract, newest first. `current` is false on a\nsplit of an earlier version of the file. A person who may not read the file is refused as Files refuses them\n(403 or 404).",
+        "operationId": "documents_file_splits",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "fileId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Fileid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pagesize"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sortBy",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sortby"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sortOrder",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Sortorder",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 1000,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ids"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ListResult_Split__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not ready or already in another state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "File Splits",
+        "tags": [
+          "documents"
+        ],
+        "x-ops-public": "sdk"
+      },
       "post": {
         "description": "Splits a file into the documents it holds, each with a team document type and its pages; poll GET\n/v1/documents/splits/{id}. Each document found with a high or medium confidence is then read with its own type;\na low one and pages that fit no type wait for a person. A file over 200 pages fails with the reason.",
         "operationId": "documents_start_split",
@@ -12356,6 +12827,194 @@
         "x-ops-public": "sdk"
       }
     },
+    "/v1/documents/splits/{split_id}/differences": {
+      "get": {
+        "description": "Fields with the same key in two or more read documents of the split whose values do not agree, each value\nwith its document and page. Amounts, rates and dates are compared by value and text without case and extra\nspaces; an empty field is no difference, and rows of a list are not compared.",
+        "operationId": "documents_split_differences",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "split_id",
+            "required": true,
+            "schema": {
+              "title": "Split Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SplitDifferences_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not ready or already in another state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Split Differences",
+        "tags": [
+          "documents"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
     "/v1/documents/splits/{split_id}/segments": {
       "put": {
         "description": "Saves a person's partition in place of the split's: pages moved, a document started, merged or given\nanother type. Only the documents it changes are read again, each keeping its earlier read shown until the new\none finishes. People who can correct fields can fix the split (documents.edit).",
@@ -12504,7 +13163,7 @@
                 }
               }
             },
-            "description": "The split changed since `revision`, or is not done"
+            "description": "The split changed since `revision`, is not done, or is of an earlier version of the file"
           },
           "422": {
             "content": {
@@ -12701,7 +13360,7 @@
                 }
               }
             },
-            "description": "Conflicts with the current state"
+            "description": "The split is of an earlier version of the file"
           },
           "422": {
             "content": {

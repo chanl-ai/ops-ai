@@ -67,6 +67,7 @@ from ops_documents.models import (
     Sample,
     SampleIn,
     Split,
+    SplitDifferences,
     SplitIn,
     SplitMoveIn,
     TemplateOffer,
@@ -612,11 +613,34 @@ def create_documents_app(
         a low one and pages that fit no type wait for a person. A file over 200 pages fails with the reason."""
         return ok(await splits.ask(who, body.file_id, body.type_ids), 202)
 
+    @docs.get("/splits", response_model=Envelope[ListResult[Split]], dependencies=[service_scope("view")])
+    async def file_splits(  # pyright: ignore[reportUnusedFunction]
+        who: Caller,
+        _: Tx,
+        q: ListQuery,
+        file_id: str = Query(alias="fileId", min_length=1, max_length=64),
+    ) -> JSONResponse:
+        """A file's splits by the caller's team on the shared list contract, newest first. `current` is false on a
+        split of an earlier version of the file. A person who may not read the file is refused as Files refuses them
+        (403 or 404)."""
+        return ok(await splits.for_file(who, file_id, q))
+
     @docs.get("/splits/{split_id}", response_model=Envelope[Split], dependencies=[service_scope("view")])
     async def get_split(split_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The split as it is now: its documents, each with its pages, confidence and the read shown for it. A person
         who may not read the split's file is refused as Files refuses them (403 or 404)."""
         return ok(found(await splits.get(who, split_id), "Split"))
+
+    @docs.get(
+        "/splits/{split_id}/differences",
+        response_model=Envelope[SplitDifferences],
+        dependencies=[service_scope("view")],
+    )
+    async def split_differences(split_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Fields with the same key in two or more read documents of the split whose values do not agree, each value
+        with its document and page. Amounts, rates and dates are compared by value and text without case and extra
+        spaces; an empty field is no difference, and rows of a list are not compared."""
+        return ok(found(await splits.differences(who, split_id), "Split"))
 
     @docs.put(
         "/splits/{split_id}/segments",
@@ -624,7 +648,7 @@ def create_documents_app(
         responses=error_responses(
             {
                 404: "No such split for the team",
-                409: "The split changed since `revision`, or is not done",
+                409: "The split changed since `revision`, is not done, or is of an earlier version of the file",
                 422: "A page is in no document or in two, or a type is not the team's",
             }
         ),
@@ -642,7 +666,13 @@ def create_documents_app(
         "/splits/{split_id}/segments/{segment_id}/read",
         status_code=202,
         response_model=Envelope[Split],
-        responses=error_responses({404: "No such split or document", 422: "The document has no type"}),
+        responses=error_responses(
+            {
+                404: "No such split or document",
+                409: "The split is of an earlier version of the file",
+                422: "The document has no type",
+            }
+        ),
         dependencies=[service_scope("edit")],
     )
     async def read_segment(split_id: str, segment_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
