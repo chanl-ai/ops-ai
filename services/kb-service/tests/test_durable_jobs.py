@@ -111,6 +111,11 @@ async def server(
             readings.opened.set()
 
 
+def a_while(engine: AsyncEngine) -> int:
+    """Seconds that outlast a few short requests: those take longer than 3 s on a shared SQL Server."""
+    return 10 if engine.dialect.name == "mssql" else 3
+
+
 @asynccontextmanager
 async def no_worker(
     engine: AsyncEngine, tenant: str, files: KnowledgeFiles, tools: WebPlugin | None = None
@@ -393,7 +398,7 @@ async def test_a_sync_still_going_when_the_wait_is_up_answers_202_with_the_run_t
 ) -> None:
     """Refresh, Retry failed and Add documents wait for their runs together: one still held makes the answer 202 even
     though another has ended, and its run is still there to finish."""
-    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "3")
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", str(a_while(engine)))
     files = _files(tmp_path)
     gate = Gate(files)
     async with server(engine, tenant, files, gate) as c:
@@ -591,7 +596,7 @@ async def queued_writes(engine: AsyncEngine, tenant: str, client: httpx.AsyncCli
     source; that hold lapses by itself."""
     src = data(await client.post("/v1/sources", json={"type": "push", "name": "Pushed"}), 201)["id"]
     with isolation.tenant_wide("test: another run holds the source", tenant_id=tenant):
-        assert await KnowledgeStore(engine).claim(tenant, src, owner="lease_other", seconds=3)
+        assert await KnowledgeStore(engine).claim(tenant, src, owner="lease_other", seconds=a_while(engine))
     runs = set[str]()
     for name in names:
         item = {"name": f"{name}.md", "text": f"The {name} fee is 25 dollars.", "url": f"https://bank.example/{name}"}
@@ -918,7 +923,7 @@ async def test_a_new_address_waits_for_the_text_it_was_written_with(
         await ended(c, run_id)
         gate.shut()
         with isolation.tenant_wide("test: another run holds the source", tenant_id=tenant):
-            assert await KnowledgeStore(engine).claim(tenant, src, owner="lease_other", seconds=3)
+            assert await KnowledgeStore(engine).claim(tenant, src, owner="lease_other", seconds=a_while(engine))
         for name in ("card", "wire"):
             item = {
                 "name": f"{name}.md",
