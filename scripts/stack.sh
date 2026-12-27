@@ -395,11 +395,18 @@ ours() {
 # Whether pid $2 is a child of the console or embed ($1) this stack started. next-server renames itself, and a Mac's ps
 # then shows none of its environment, so `ours` cannot tell. Its process group still can: `start` runs each service in a
 # group of its own (set -m), numbered by the pid in its pid file, and the group keeps that number once the launcher died.
+# A pid file that outlived a reboot may hold a number that is another checkout's group by now, so the process also has to
+# run from the checkout that started the app (its .rev stamp), as `alive` asks.
 in_our_group() {
-  local group own
+  local group own root cwd
   own=$(cat "$(pidfile "$1")" 2>/dev/null) || return 1
   group=$(ps -o pgid= -p "$2" 2>/dev/null) || return 1
-  [[ -n "$own" && "${group//[[:space:]]/}" == "$own" ]]
+  [[ -n "$own" && "${group//[[:space:]]/}" == "$own" ]] || return 1
+  cwd=$(real_dir "$(pid_cwd "$2")") || return 1
+  root=$PWD
+  read -r root _ <"$(stampfile "$1")" 2>/dev/null || true
+  root=$(real_dir "$root") || return 1
+  [[ "$cwd" == "$root" || "$cwd" == "$root"/* ]]
 }
 
 # Pids whose command matches $1 that this stack started and whose files-service is this stack's: another stack's worker
