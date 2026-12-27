@@ -71,6 +71,8 @@ class FakeFilesService:
     refuse: int | None = None
     # Purposes a scanner clears the moment they are written; every other file waits for a scan result.
     clean_on_write: tuple[str, ...] = ()
+    # What its upload limits say of scanning.
+    scanning: bool = True
 
     def _info(self, f: dict[str, Any]) -> dict[str, Any]:
         return {k: v for k, v in f.items() if k != "tenant"}
@@ -139,6 +141,8 @@ class FakeFilesService:
                 if (f["tenant"], f["team"]) == (tenant, team) and asked in str(f["name"]).lower()
             ]
             return httpx.Response(200, json={"data": {"data": rows, "pagination": {"total": len(rows)}}})
+        if request.method == "GET" and path == "/v1/files/limits":
+            return httpx.Response(200, json={"data": {"perPurpose": [], "scanning": self.scanning}})
         if m := re.fullmatch(r"/v1/files/([^/]+)(/content)?", path):
             f = self.files.get(m.group(1))
             if f is None or (f["tenant"], f["team"]) != (tenant, team):
