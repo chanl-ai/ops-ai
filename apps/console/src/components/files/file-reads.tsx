@@ -36,6 +36,19 @@ function NoFieldsRead({ onExtract, canExtract }: { onExtract: () => void; canExt
   );
 }
 
+/** A read with no saved document type, for a person who reads masked values: the answer holds no fields at all. */
+function ValuesHidden({ onExtract, canExtract }: { onExtract: () => void; canExtract: boolean }) {
+  return (
+    <EmptyState
+      icon={FileSearch}
+      title="Values are hidden for you"
+      description="Your team hides personal data, and this read has no document type to say which fields hold it. Extract again and choose a document type."
+      action={canExtract ? { label: 'Extract', onClick: onExtract } : undefined}
+      testId="file-values-hidden"
+    />
+  );
+}
+
 export function FileFields({ latest, fileName, onExtract, canExtract, canEdit = false }: { latest: Extraction | null; fileName: string; onExtract: () => void; canExtract: boolean; canEdit?: boolean }) {
   const [editing, setEditing] = React.useState(false);
   const [edits, setEdits] = React.useState<ReadEdits>({});
@@ -50,6 +63,8 @@ export function FileFields({ latest, fileName, onExtract, canExtract, canEdit = 
       />
     );
   if (latest.status === 'unreadable') return <EmptyState icon={FileSearch} title="No text could be read" description="The file has no text layer the reader could use. Scanned pages need OCR, which arrives with page images." />;
+  // Before the checks below: a read answered without its fields is not one that found none.
+  if (latest.status === 'done' && latest.valuesHidden) return <ValuesHidden onExtract={onExtract} canExtract={canExtract} />;
   // A proposed read names its own fields: they are edited and saved as a document type here, before any correction.
   if (latest.status === 'done' && latest.proposal) return <ProposedRead key={latest.id} read={latest} proposal={latest.proposal} fileName={fileName} />;
   if (latest.status === 'done' && !latest.schema?.length) return <NoFieldsRead onExtract={onExtract} canExtract={canExtract} />;
@@ -115,6 +130,8 @@ export function FileFieldList({ latest, onExtract, canExtract, selected, onSelec
     if (selected) listRef.current?.querySelector(`[data-testid="side-field-${CSS.escape(selected)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [selected]);
   if (!latest || latest.status !== 'done') return <FileFields latest={latest} fileName="" onExtract={onExtract} canExtract={canExtract} />;
+  // Before the check below, as in FileFields: a read answered without its fields is not one that found none.
+  if (latest.valuesHidden) return <ValuesHidden onExtract={onExtract} canExtract={canExtract} />;
   if (!latest.schema?.length) return <NoFieldsRead onExtract={onExtract} canExtract={canExtract} />;
   const read = asDocumentRead(latest, '');
   if (!read.records.length) return null;
