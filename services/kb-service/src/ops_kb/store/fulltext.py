@@ -235,10 +235,10 @@ _HITS = """
     )
     SELECT * FROM (
         SELECT * FROM hits
-{filter}        ORDER BY shared DESC, rank DESC
+{filter}        ORDER BY shared DESC, rank DESC, chunk_id, unit_kind
     ) h
     WHERE {last_copy}
-    ORDER BY shared DESC, rank DESC
+    ORDER BY shared DESC, rank DESC, chunk_id, unit_kind
     LIMIT :limit
     """.replace("{columns}", _COLUMNS)
 # The same search without its filters: also what is under the floor or repeats a document that answers in its place.
