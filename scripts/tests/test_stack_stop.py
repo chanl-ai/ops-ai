@@ -1,6 +1,7 @@
 """How scripts/stack.sh stops what it started, by failure mode: a process that outlives its stop while the script says
-it stopped and forgets its pid, so the next start finds its port taken and nothing knows whose it is; and the
-environment files of the one process, which hold every service's keys, left on disk after the stack is down.
+it stopped and forgets its pid, so the next start finds its port taken and nothing knows whose it is; the
+environment files of the one process, which hold every service's keys, left on disk after the stack is down; the one
+process left holding every port once its pid file is lost; and a `down` that does not say what it stopped.
 
 Each test runs a copy of the script in an empty folder, so the checkout's own run folder is neither read nor written."""
 
@@ -8,9 +9,11 @@ from __future__ import annotations
 
 import contextlib
 import os
+import socket
 import subprocess
+import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from pathlib import Path
 
 import pytest
@@ -20,6 +23,7 @@ from ops_service_kit.settings import Settings
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = "uv run --directory services/runner-service python -m ops_runner"
 TOOLS = "uv run --directory services/tools-service python -m ops_tools"
+PLATFORM = "uv run --directory services/platform-service python -m ops_platform"
 MONO = "uv run --directory services/mono python -m ops_mono"
 
 
@@ -126,3 +130,90 @@ def test_a_stop_waits_longer_than_a_programs_own_longest_stop_before_it_kills(
     fields = Settings.model_fields
     longest = fields["stop_wait_s"].default + 2 * fields["stop_exit_wait_s"].default
     assert waited > longest, f"{service}: killed after {waited} s of a stop that may take {longest} s: {done.stdout}"
+
+
+@contextlib.contextmanager
+def started(stack: Path, service: str, command: str) -> Generator[subprocess.Popen[bytes]]:
+    """A process that reads as the stack's `service`, recorded in the run folder as a start records it."""
+    process = subprocess.Popen(["bash", "-c", f'exec -a "{command}" sleep 120'], cwd=stack, start_new_session=True)
+    try:
+        time.sleep(0.3)
+        (stack / "run").mkdir(exist_ok=True)
+        (stack / "run" / f"{service}.pid").write_text(f"{process.pid}\n")
+        (stack / "run" / f"{service}.rev").write_text(f"{stack} abc123\n")
+        yield process
+    finally:
+        process.kill()
+        process.wait()
+
+
+def free_ports() -> dict[str, str]:
+    """A free port for everything the script looks up by port, so it never meets the stack this machine runs."""
+    names = "PLATFORM AGENTS TOOLS KB FILES DOCUMENTS MODELS RUNNER CONSOLE EMBED FAKE_OPENAI FAKE_BANK API_DOCS"
+    with contextlib.ExitStack() as held:
+        ports: dict[str, str] = {}
+        for name in names.split():
+            sock = held.enter_context(socket.socket())
+            sock.bind(("127.0.0.1", 0))
+            ports[f"OPS_{name}_PORT"] = str(sock.getsockname()[1])
+        return ports
+
+
+def test_mono_in_the_environment_does_not_hide_a_separate_process_from_its_stop(stack: Path) -> None:
+    with started(stack, "platform", PLATFORM) as process:
+        done = run(stack, "stop", "platform", MONO="1")
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=1)
+        assert process.poll() is not None, f"platform still runs after its stop: {done.stdout + done.stderr!r}"
+
+
+@pytest.mark.parametrize("mono", ["0", "1"])
+def test_up_stops_the_one_process_that_lost_its_pid_file_and_no_other_program(stack: Path, mono: str) -> None:
+    ports = free_ports()
+    for module in ("ops_mono", "other_program"):
+        (stack / module).mkdir()
+        (stack / module / "__init__.py").touch()  # a package, so it is found before the installed ops_mono
+        (stack / module / "__main__.py").write_text(
+            "import socket, sys, time\n"
+            "held = socket.create_server(('127.0.0.1', int(sys.argv[1])))\n"
+            "print('listening', flush=True)\n"
+            "time.sleep(120)\n"
+        )
+    processes = [
+        subprocess.Popen(
+            [sys.executable, "-m", module, ports[port]], cwd=stack, stdout=subprocess.PIPE, start_new_session=True
+        )
+        for module, port in (("ops_mono", "OPS_KB_PORT"), ("other_program", "OPS_FILES_PORT"))
+    ]
+    lost, other = processes
+    try:
+        for process in processes:
+            assert process.stdout and process.stdout.readline() == b"listening\n"
+        done = run(stack, "stop-stale", OPS_STACK_MONO=mono, **ports)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            lost.wait(timeout=1)
+        said = done.stdout + done.stderr
+        assert done.returncode == 0, said
+        assert lost.poll() is not None, f"the one process still holds kb's port with no pid file: {said!r}"
+        assert other.poll() is None, f"a program that is not the stack's was stopped: {said!r}"
+    finally:
+        for process in processes:
+            process.kill()
+            process.communicate()
+
+
+def test_down_says_in_one_line_which_mode_it_stopped_and_nothing_when_nothing_ran(stack: Path) -> None:
+    ports = free_ports()
+
+    def down() -> list[str]:
+        """What `down` says besides its line for each process it stopped."""
+        done = run(stack, "down", **ports)
+        assert done.returncode == 0, done.stderr
+        return [line for line in (done.stdout + done.stderr).splitlines() if ": stopped (pid " not in line]
+
+    assert down() == []
+    for service, command, mode in (("mono", MONO, "MONO=1"), ("platform", PLATFORM, "MONO=0")):
+        with started(stack, service, command):
+            said = down()
+        assert len(said) == 1 and mode in said[0], f"{service} ran; besides what it stopped, down said {said}"
+    assert down() == []

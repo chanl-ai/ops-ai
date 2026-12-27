@@ -114,6 +114,7 @@ def running(procs: list[subprocess.Popen[bytes]], run: Path, svc: str, env: dict
 def stopped_by_up(run: Path, env: dict[str, str]) -> list[str]:
     """What `stop-stale`, the first thing `make up` does, stops when every service runs this checkout's code."""
     stubs = (
+        "MONO_SERVICES=(agents files)\nport_of() { echo 0; }\nlistener() { return 1; }\n"
         "stop_moved() { :; }\nstack_cmd_pids() { :; }\nstale_why() { :; }\nours_listener() { return 1; }\n"
         'alive() { [[ -f "$RUN_DIR/$1.pid" ]]; }\nstop() { echo "stopped $1"; }\n'
     )
@@ -127,6 +128,7 @@ def stopped_by_up(run: Path, env: dict[str, str]) -> list[str]:
             "setting_of",
             "settings_why",
             "stop_other_mode",
+            "lost_mono",
             "stop_stale",
         )
         if re.search(rf"^{f}\(\)", STACK, flags=re.M)
