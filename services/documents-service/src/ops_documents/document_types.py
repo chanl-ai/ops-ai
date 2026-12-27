@@ -455,6 +455,9 @@ class DocumentTypes:
             body = {**body, "dateOrder": latest["dateOrder"]}
         if body.get("many") is None:
             body = {**body, "many": latest["many"]}
+        # A null review level clears it, so only one left out carries forward.
+        if "reviewBelow" not in body:
+            body = {**body, "reviewBelow": latest["reviewBelow"]}
         version = self._checked(body, carried_forward=carried_forward)
         self._may_show_pages(who, version, held=bool(latest["pageImages"]))
         return version

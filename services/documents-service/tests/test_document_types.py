@@ -274,19 +274,22 @@ async def test_a_numeric_date_reads_month_first_unless_the_type_says_day_first(m
     assert (us["fields"]["served"]["value"], dmy["fields"]["served"]["value"]) == ("2026-03-04", "2026-04-03")
 
 
-async def test_a_new_version_keeps_the_date_order_and_several_records_it_does_not_name(make: Make) -> None:
-    """A version that adds a field and names neither reads dates and records as the one before it."""
+async def test_a_new_version_keeps_the_options_it_does_not_name(make: Make) -> None:
+    """A version that adds a field and names no option reads dates and records, and sends weak values to review, as
+    the one before it. An empty review level is a choice of its own: it clears the level."""
     fields = [{"key": "served", "type": "date"}]
     s = make(DatedModels(), Floor(), Prices())
     async with s.client as c:
-        first = {**TYPE, "fields": fields, "dateOrder": "DMY", "many": True}
+        first = {**TYPE, "fields": fields, "dateOrder": "DMY", "many": True, "reviewBelow": 0.7}
         data(await c.post("/v1/document-types", json=first, headers=OPS), 201)
         path = "/v1/document-types/invoice_notice/versions"
         more = [*fields, {"key": "court", "type": "text"}]
         kept = data(await c.post(path, json={"fields": more}, headers=OPS), 201)
         told = data(await c.post(path, json={"fields": more, "dateOrder": "MDY", "many": False}, headers=OPS), 201)
-    assert (kept["dateOrder"], kept["many"]) == ("DMY", True), kept
-    assert (told["dateOrder"], told["many"]) == ("MDY", False), told
+        cleared = data(await c.post(path, json={"fields": more, "reviewBelow": None}, headers=OPS), 201)
+    assert (kept["dateOrder"], kept["many"], kept["reviewBelow"]) == ("DMY", True, 0.7), kept
+    assert (told["dateOrder"], told["many"], told["reviewBelow"]) == ("MDY", False, 0.7), told
+    assert cleared["reviewBelow"] is None, cleared
 
 
 async def test_a_correction_reports_the_newest_read_with_nothing_left_to_check_and_an_older_one_none(

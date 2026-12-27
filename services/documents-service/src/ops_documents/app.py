@@ -830,7 +830,7 @@ def create_documents_app(
         out of the body are kept as they are."""
         # The policy is asked before the transaction opens: no row waits on platform-service.
         mask = await extractor.sees_masked(who)
-        asked = body.model_dump(mode="json", by_alias=True)
+        asked = body.asked()
         if mask and anchor_hidden(asked.get("templates")):
             raise InvalidRequestError(ANCHOR_HIDDEN)
         async with isolation.request_transaction():
@@ -970,7 +970,7 @@ def create_documents_app(
         files, no value on them. Poll the try for its values. It needs the right to change the type and the right to
         read files, and spends what reading the files spends (`estimate`). One try of a type runs at a time (409). 400
         for a person whose team hides personal data from them."""
-        asked = body.version.model_dump(mode="json", by_alias=True)
+        asked = body.version.asked()
         return ok(found(await tries.start(who, type_id, asked, body.file_ids), "Document type"), 202)
 
     @types.get(

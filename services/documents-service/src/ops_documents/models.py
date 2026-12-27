@@ -364,6 +364,8 @@ class DocumentTypeVersionIn(In):
     fields_from: FieldsFrom | None = None
     # Several records a document; left out, the latest version's choice carries forward.
     many: bool | None = None
+    # Values read with less confidence than this go to review; null clears it, and left out, the latest version's
+    # carries forward.
     review_below: float | None = Field(default=None, ge=0, le=1)
     # How a numeric date reads: MDY (03/04/2026 is March 4, US documents) or DMY (3 April); left out, the latest
     # version's order carries forward.
@@ -396,6 +398,11 @@ class DocumentTypeVersionIn(In):
         if (self.fields is None) == (self.fields_from is None):
             raise ValueError("give fields or fieldsFrom, one of the two")
         return self
+
+    def asked(self) -> Json:
+        """The version as `DocumentTypes` takes it: `reviewBelow` only when it was sent, since null clears it."""
+        unsent = set[str]() if "review_below" in self.model_fields_set else {"review_below"}
+        return self.model_dump(mode="json", by_alias=True, exclude=unsent)
 
 
 class DocumentTypeVersion(Out):
