@@ -206,11 +206,13 @@ def next_reading(queued: Sequence[ReadingRow], running_teams: Sequence[str]) -> 
     return 0
 
 
-def markdown_key(settings: ReadingSettings, *, accurate: bool, alias: str = "") -> str:
+def markdown_key(settings: ReadingSettings, *, accurate: bool, alias: str = "", partial: bool = False) -> str:
     """Where a file's Markdown is kept beside its reading: OCR settings, Markdown version and tier, plus the vision
-    alias on accurate (fast carries none; an accurate key kept before the alias joined it has none either)."""
+    alias on accurate (fast carries none; an accurate key kept before the alias joined it has none either). `partial`
+    is an accurate read's Markdown with pages the vision model missed: it is shown, and no later read takes it."""
     key = f"{settings.key}:{md.VERSION}:{'v' if accurate else 't'}"
-    return f"{key}:{alias}" if accurate and alias else key
+    key = f"{key}:{alias}" if accurate and alias else key
+    return f"{key}:partial" if partial else key
 
 
 def answer_of(row: ReadingRow, file_id: str, pages: Sequence[Page] | None = None) -> Json:
@@ -414,23 +416,26 @@ class Readings:
         self, team: str, digest: str, settings: ReadingSettings, out: Json, pages: Sequence[Page], *, page: int | None,
         withhold: bool,
     ) -> None:  # fmt: skip
-        """Adds the Markdown an extraction kept for these bytes (accurate, then fast) to each page and the tier it was
-        made at, with who read each page. Serve-only: this route never transcribes, so it never calls a model; a file no
-        extraction has read has neither. Withheld, the pages carry no Markdown and the reading says so; the tier stays,
-        as it names readers and no text."""
+        """Adds the Markdown an extraction kept for these bytes (accurate, accurate with pages missed, then fast) to
+        each page and the tier it was made at, with who read each page and how a missed one ended. Serve-only: this
+        route never transcribes, so it never calls a model; a file no extraction has read has neither. Withheld, the
+        pages carry no Markdown and the reading says so; the tier stays, as it names readers and no text."""
         keys = [
             markdown_key(settings, accurate=True, alias=md.ALIAS),
             markdown_key(settings, accurate=True),
+            markdown_key(settings, accurate=True, alias=md.ALIAS, partial=True),
             markdown_key(settings, accurate=False),
         ]
         key = await self.store.first_done(team, digest, READER_VERSION, keys)
         if key is None:
             return
-        units = {p.number: p.text for p in await self.store.pages(team, digest, READER_VERSION, key, page=page)}
-        accurate = key != keys[2]
+        kept = await self.store.pages(team, digest, READER_VERSION, key, page=page)
+        units = {p.number: p.text for p in kept}
+        missed = {p.number: p.unread_reason for p in kept if p.unread_reason}
+        accurate = key != keys[-1]
         ocr = {p.number for p in pages if p.source in ("ocr", "mixed")}
         out["readingTier"] = {
-            "used": "accurate" if accurate else "fast", "pages": md.readers(units, ocr, vision=accurate),
+            "used": "accurate" if accurate else "fast", "pages": md.readers(units, ocr, vision=accurate, missed=missed),
         }  # fmt: skip
         if withhold:
             out["markdownWithheld"] = MARKDOWN_WITHHELD
@@ -522,10 +527,11 @@ class Readings:
         made, missed = await self._converted(
             who, file, pages, pictures if accurate else None, run=run, usage=usage, limited=limited, held=held
         )
-        # A page the vision model failed on holds its text layer only for this read; kept, it would stand in for that
-        # page on every later read of the file.
-        if key and not missed:
-            await self.keep_markdown(who, file, key, made)
+        # A page the vision model failed on holds its text layer only for this read; kept under the read's own key, it
+        # would stand in for that page on every later read of the file. So it is kept apart, for people to look at.
+        if key and (made or not missed):
+            at = markdown_key(settings, accurate=accurate, alias=alias, partial=True) if missed else key
+            await self.keep_markdown(who, file, at, made, missed)
         return made, missed
 
     async def described(
@@ -610,8 +616,11 @@ class Readings:
             pages = await self.store.pages(who.team, digest, READER_VERSION, key)
         return {p.number: p.text for p in pages}
 
-    async def keep_markdown(self, who: Who, file: FileInfo, key: str, units: dict[int, str]) -> None:
-        """Keeps the file's Markdown beside its reading, one page per unit, so the next read never converts again."""
+    async def keep_markdown(
+        self, who: Who, file: FileInfo, key: str, units: dict[int, str], missed: dict[int, str] | None = None
+    ) -> None:
+        """Keeps the file's Markdown beside its reading, one page per unit, so the next read never converts again. A
+        page in `missed` carries how the vision model ended on it as its `unread_reason`."""
         facts = FileFacts(filename=file.name, mime_type=file.mime, size_bytes=file.size or 0, page_count=len(units))
         pages = [
             Page(
@@ -619,6 +628,7 @@ class Readings:
                 source="model",
                 text=t,
                 blocks=[Block(id=f"md-{n}", kind="paragraph", text=t, read_by="model")],
+                unread_reason=(missed or {}).get(n),
             )
             for n, t in sorted(units.items())
         ]
