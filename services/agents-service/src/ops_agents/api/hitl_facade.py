@@ -38,6 +38,7 @@ from ..store.review_sources import ReviewSources
 from ..store.reviews import DecisionOut, ReviewStore
 from ..store.timers import TimerStore
 from . import engine_reviews, publish_reviews
+from .agent_input import sent_to_agent
 from .agent_registry import ReviewPolicy, ReviewView, registry
 from .auth import (
     Principal,
@@ -54,6 +55,7 @@ from .deps import Runtime
 from .option_inputs import apply_inputs, held_calls, is_blank
 from .review_sla import sla_hours
 from .review_text import describe_call, operations
+from .run_person import requester_in_record
 from .runs import Graph, config, definition, execute, graph_store, pending, resolve, resolve_rows
 from .team_names import deciding_team
 from .tool_access import policy_of
@@ -395,9 +397,10 @@ async def _decisions(rt: Runtime, thread_ids: list[str] | None = None) -> dict[s
 
 
 def requester_of(row: Json, payload: ThreadPayload | Json) -> str:
-    """Who asked for the paused step: the person recorded on the interrupt when there is one, else the workflow
-    itself (the process principal), which no person can be."""
-    return str(payload.get("requested_by") or f"workflow:{row.get('graph')}")
+    """Who asked for the paused step: the person the thread records for a turn sent to an agent, else the one on the
+    interrupt; with neither, the workflow itself (the process principal), which no person can be."""
+    asked = requester_in_record(row) if sent_to_agent(row) else payload.get("requested_by")
+    return str(asked or f"workflow:{row.get('graph')}")
 
 
 CHAT_GRAPH = "agent_wrapper"
