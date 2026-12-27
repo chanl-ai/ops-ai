@@ -509,7 +509,7 @@ def unsearched(output: object) -> ToolOutcome | None:
     error = _object((_object(output) or {}).get("error")) or {}
     status = error.get("status")
     if status in SEARCH_NOT_ALLOWED:
-        log.warning("%s was refused for access: status %s, code %s", SEARCH_TOOL, status, error.get("code"))
+        log.warning("knowledge_search_refused", status=status, code=error.get("code"))
         return ToolOutcome(True, {"passages": [], "note": NOTHING_ANSWERS}, keep=False)
     if status in SEARCH_REFUSED:
         said: Json = {"error": {"code": "invalid_input", "status": 422, "message": SEARCH_REFUSED_LINE}}
