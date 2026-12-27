@@ -258,7 +258,7 @@ export function scheduleLabel(s: Schedule) {
 
 export const SCHEDULE_KIND_LABEL: Record<Schedule['kind'], string> = { manual: 'Manual', hourly: 'Every few hours', daily: 'Daily', weekly: 'Weekly' };
 
-export const TRIGGER_LABEL: Record<RunTrigger, string> = { manual: 'Sync now', schedule: 'Schedule', full: 'Full resync', retry: 'Retry failed', settings: 'Settings changed' };
+export const TRIGGER_LABEL: Record<RunTrigger, string> = { manual: 'Sync now', schedule: 'Schedule', full: 'Full resync', retry: 'Retry failed', settings: 'Settings changed', pushed: 'Pushed by API' };
 export const triggerLabel = (t: string) => TRIGGER_LABEL[t as RunTrigger] ?? t;
 
 export { ERROR_CLASS_LABEL } from './error-class-label';

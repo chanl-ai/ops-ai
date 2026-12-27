@@ -69,14 +69,15 @@ export function SourceHistoryTab({ source, onSync }: { source: SourceDetail; onS
 
   const columns = React.useMemo<ColumnDef<Row>[]>(
     () => [
-      { accessorKey: 'trigger', header: 'Trigger', cell: ({ row }) => <span className="whitespace-nowrap">{triggerLabel(row.original.trigger)}</span> },
       {
         accessorKey: 'startedAt',
         header: ({ column }) => <DataTableColumnHeader column={column} title="Started" />,
         cell: ({ row }) => (
           <div className="whitespace-nowrap">
             <div>{dateTime(row.original.startedAt)}</div>
-            <div className="text-xs text-muted-foreground">{relativeTime(row.original.startedAt)}</div>
+            <div className="text-xs text-muted-foreground">
+              {triggerLabel(row.original.trigger)} · {relativeTime(row.original.startedAt)}
+            </div>
           </div>
         ),
         enableHiding: false,

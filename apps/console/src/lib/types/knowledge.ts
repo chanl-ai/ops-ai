@@ -22,7 +22,7 @@ export type SourceType = 'file' | 'url' | 'crawl' | 'text' | 'push' | 'sharepoin
 export type SourceStatus = 'active' | 'paused' | 'draft' | 'revoked';
 export type RunStatus = 'queued' | 'running' | 'success' | 'partial' | 'failed' | 'cancelled' | 'skipped';
 /** What started a run: a person (manual, full, retry), the schedule, or a settings save that rebuilds items. */
-export type RunTrigger = 'manual' | 'schedule' | 'full' | 'retry' | 'settings';
+export type RunTrigger = 'manual' | 'schedule' | 'full' | 'retry' | 'settings' | 'pushed';
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 /** When a source syncs on its own; `tz` is an IANA time zone. */
 export type Schedule =
