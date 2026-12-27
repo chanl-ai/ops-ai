@@ -878,11 +878,13 @@ class SplitPreview(TypedDict, closed=True):
     then: PreviewedChunks
 
 
-class StepCost(TypedDict, closed=True):
+class StepUsage(TypedDict, closed=True):
     calls: int
+    cost: NotRequired[str | None]
     inputTokens: int
-    model: str
+    model: NotRequired[str | None]
     outputTokens: int
+    seconds: NotRequired[float | None]
     unreported: NotRequired[int | None]
 
 
@@ -1496,10 +1498,10 @@ class RefreshRuns(TypedDict, closed=True):
 
 
 class SearchCost(TypedDict, closed=True):
-    answer: NotRequired[StepCost | None]
+    answer: NotRequired[StepUsage | None]
     embeddingTokens: int
-    rerank: NotRequired[StepCost | None]
-    rewrite: NotRequired[StepCost | None]
+    rerank: NotRequired[StepUsage | None]
+    rewrite: NotRequired[StepUsage | None]
 
 
 class SearchOut(TypedDict, closed=True):

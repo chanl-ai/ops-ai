@@ -15961,6 +15961,7 @@ export interface components {
          * @description What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from
          *     the model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on
          *     a reply from its run starting to finishing, model on a test turn as the alias it ran on.
+         *     `unreported` counts the calls sent that came back with no token count, and is left out when there are none.
          */
         StepUsage: {
             /** Calls */
@@ -15984,6 +15985,11 @@ export interface components {
              * @default null
              */
             seconds: number | null;
+            /**
+             * Unreported
+             * @default null
+             */
+            unreported: number | null;
         };
         /** Stopped */
         Stopped: {

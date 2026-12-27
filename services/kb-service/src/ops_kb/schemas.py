@@ -8,6 +8,7 @@ from typing import Annotated, Literal, cast
 
 from pydantic import Field, StringConstraints, model_validator
 
+from ops_contracts.chat import StepUsage
 from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import Envelope, In, Json, JsonValue, ListResult, Out
 from ops_service_kit.names import Name
@@ -1137,27 +1138,16 @@ class Lanes(Out):
     skipped: list[SkippedLane]
 
 
-class StepCost(Out):
-    """What a step's model calls spent. `calls` counts every call sent, also one that failed or answered too late;
-    `unreported` counts those that came back with no token count, and is left out when there are none: with it, the
-    tokens are a part of what was spent."""
-
-    calls: int
-    input_tokens: int
-    output_tokens: int
-    # The model alias that answered.
-    model: str
-    unreported: int | None = None
-
-
 class SearchCost(Out):
     """`embeddingTokens` is what reading the question cost. A step that asked no model is left out: one that is off, or
-    a rerank whose scores were all kept from an earlier ask. Only a question a base writes an answer to has `answer`."""
+    a rerank whose scores were all kept from an earlier ask. Only a question a base writes an answer to has `answer`.
+    A step's `calls` counts every call sent, also one that failed or answered too late, and `model` is the alias that
+    answered; `cost` and `seconds` are not measured here and are left out."""
 
     embedding_tokens: int
-    rewrite: StepCost | None = None
-    rerank: StepCost | None = None
-    answer: StepCost | None = None
+    rewrite: StepUsage | None = None
+    rerank: StepUsage | None = None
+    answer: StepUsage | None = None
 
 
 class SearchOut(Out):

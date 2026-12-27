@@ -30,6 +30,7 @@ from typing import Any, Literal, NamedTuple, NotRequired, TypedDict, cast
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from ops_access import can, require_provisioner
+from ops_contracts.chat import StepUsage
 from ops_contracts.knowledge_answer import cited_numbers, states_no_answer, withheld
 from ops_documents_client import DocumentsRefused
 from ops_identity import Principal, ServiceUnreachable
@@ -79,7 +80,6 @@ from .query_steps import (
     QueryStepFailed,
     RerankTrace,
     RewriteTrace,
-    StepCost,
     StepSpend,
     ms_since,
     names_absent,
@@ -275,7 +275,7 @@ class Written:
     skipped: str | None
     declined: bool
     # What writing it spent, None when no model was asked.
-    cost: StepCost | None = None
+    cost: StepUsage | None = None
 
 
 class Sync(TypedDict):
@@ -6232,7 +6232,7 @@ def left_view(entry: LeftOut) -> LeftOutView:
     return shown if entry.floor is None else {**shown, "floor": entry.floor}
 
 
-def found_out(found: Found, *, answer: StepCost | None = None) -> SearchOut:
+def found_out(found: Found, *, answer: StepUsage | None = None) -> SearchOut:
     """The search reply without `answers`, which only the search route adds; dumped with `exclude_unset`, so a key
     the search did not fill (a rewrite or rerank that was not asked for) is left out as before. `answer` is what
     writing an answer from it cost."""

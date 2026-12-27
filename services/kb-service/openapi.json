@@ -8658,12 +8658,12 @@
       },
       "SearchCost": {
         "additionalProperties": false,
-        "description": "`embeddingTokens` is what reading the question cost. A step that asked no model is left out: one that is off, or\na rerank whose scores were all kept from an earlier ask. Only a question a base writes an answer to has `answer`.",
+        "description": "`embeddingTokens` is what reading the question cost. A step that asked no model is left out: one that is off, or\na rerank whose scores were all kept from an earlier ask. Only a question a base writes an answer to has `answer`.\nA step's `calls` counts every call sent, also one that failed or answered too late, and `model` is the alias that\nanswered; `cost` and `seconds` are not measured here and are left out.",
         "properties": {
           "answer": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/StepCost"
+                "$ref": "#/components/schemas/StepUsage"
               },
               {
                 "type": "null"
@@ -8677,7 +8677,7 @@
           "rerank": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/StepCost"
+                "$ref": "#/components/schemas/StepUsage"
               },
               {
                 "type": "null"
@@ -8687,7 +8687,7 @@
           "rewrite": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/StepCost"
+                "$ref": "#/components/schemas/StepUsage"
               },
               {
                 "type": "null"
@@ -10851,25 +10851,54 @@
         "title": "SplitPreview",
         "type": "object"
       },
-      "StepCost": {
+      "StepUsage": {
         "additionalProperties": false,
-        "description": "What a step's model calls spent. `calls` counts every call sent, also one that failed or answered too late;\n`unreported` counts those that came back with no token count, and is left out when there are none: with it, the\ntokens are a part of what was spent.",
+        "description": "What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from\nthe model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on\na reply from its run starting to finishing, model on a test turn as the alias it ran on.\n`unreported` counts the calls sent that came back with no token count, and is left out when there are none.",
         "properties": {
           "calls": {
             "title": "Calls",
             "type": "integer"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
           },
           "inputTokens": {
             "title": "Inputtokens",
             "type": "integer"
           },
           "model": {
-            "title": "Model",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
           },
           "outputTokens": {
             "title": "Outputtokens",
             "type": "integer"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
           },
           "unreported": {
             "anyOf": [
@@ -10886,10 +10915,9 @@
         "required": [
           "calls",
           "inputTokens",
-          "outputTokens",
-          "model"
+          "outputTokens"
         ],
-        "title": "StepCost",
+        "title": "StepUsage",
         "type": "object"
       },
       "SyncIn": {

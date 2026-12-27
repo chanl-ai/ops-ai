@@ -2937,11 +2937,12 @@ class StepUpToken(TypedDict, closed=True):
 
 class StepUsage(TypedDict, closed=True):
     calls: int
-    cost: str | None
+    cost: NotRequired[str | None]
     inputTokens: int
-    model: str | None
+    model: NotRequired[str | None]
     outputTokens: int
-    seconds: float | None
+    seconds: NotRequired[float | None]
+    unreported: NotRequired[int | None]
 
 
 class Stopped(TypedDict, closed=True):

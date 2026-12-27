@@ -18,6 +18,7 @@ from typing import NotRequired, Protocol, TypedDict
 
 from pydantic import BaseModel, ValidationError
 
+from ops_contracts.chat import StepUsage
 from ops_contracts.knowledge_answer import (
     BlockPassage,
     cited_numbers,
@@ -156,16 +157,6 @@ class NotFoundAnswer(str):
     base's withhold setting is."""
 
 
-class StepCost(TypedDict):
-    """What one step's model calls spent, as the reply shows it."""
-
-    calls: int
-    inputTokens: int
-    outputTokens: int
-    model: str
-    unreported: NotRequired[int]
-
-
 @dataclass
 class StepSpend:
     """The model calls one step sent for one question. A call counts whatever became of it: one whose reply came late,
@@ -186,17 +177,17 @@ class StepSpend:
         self.unreported += not (used.input_tokens or used.output_tokens)
         self.model = used.alias or self.model or asked
 
-    def out(self) -> StepCost | None:
+    def out(self) -> StepUsage | None:
         """None when the step asked no model."""
         if not self.calls:
             return None
-        cost: StepCost = {
-            "calls": self.calls,
-            "inputTokens": self.input_tokens,
-            "outputTokens": self.output_tokens,
-            "model": self.model,
-        }
-        return {**cost, "unreported": self.unreported} if self.unreported else cost
+        return StepUsage(
+            calls=self.calls,
+            input_tokens=self.input_tokens,
+            output_tokens=self.output_tokens,
+            model=self.model,
+            unreported=self.unreported or None,
+        )
 
 
 class QueryModel(Protocol):
