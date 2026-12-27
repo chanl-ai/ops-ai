@@ -505,11 +505,12 @@ def unsearched(output: object) -> ToolOutcome | None:
     known here. The reply's own record of a call is read by whoever reads the chat, so the reason stays in the
     gateway's call log, and a base the agent may not search reads as one that holds nothing. That answer is not
     kept for the chat, so the same question is searched again once access is back; the warning is the only sign of a
-    grant or a service right set up wrongly."""
+    grant or a service right set up wrongly. An unknown name (404) is the model's own slip and is not warned of."""
     error = _object((_object(output) or {}).get("error")) or {}
     status = error.get("status")
     if status in SEARCH_NOT_ALLOWED:
-        log.warning("knowledge_search_refused", status=status, code=error.get("code"))
+        if status == 403:
+            log.warning("knowledge_search_refused", status=status, code=error.get("code"))
         return ToolOutcome(True, {"passages": [], "note": NOTHING_ANSWERS}, keep=False)
     if status in SEARCH_REFUSED:
         said: Json = {"error": {"code": "invalid_input", "status": 422, "message": SEARCH_REFUSED_LINE}}

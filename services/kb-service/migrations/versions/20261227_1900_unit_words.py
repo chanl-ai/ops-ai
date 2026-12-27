@@ -4,6 +4,9 @@ kb_unit_words holds one row per unit and word, so a word search reads the same t
 foreign key carries the team, so a word row cannot name another team than its unit's. Units stored before this have a
 null word_language until the service's word fill splits them.
 
+uq_kb_units_team and ix_kb_units_unsplit are built on kb_units inside the upgrade and hold its writes meanwhile. Neither
+can be built before it: the second is on a column this step adds. docs/deploy/upgrade.md says so.
+
 Revision ID: 20261227_1900_unit_words
 Revises: 20261227_0300_unit_claims
 """

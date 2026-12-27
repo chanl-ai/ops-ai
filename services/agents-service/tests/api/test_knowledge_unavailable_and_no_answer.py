@@ -237,10 +237,15 @@ async def test_a_search_refused_for_access_is_sent_again_when_the_chat_asks_agai
         await search_turn(client, "ag_fraud", thread)
     said = [r.getMessage() for r in caplog.records if "knowledge_search_refused" in r.getMessage()]
     assert len(said) == 1 and "403" in said[0] and "Board minutes" not in caplog.text, caplog.text
+    caplog.clear()
+    tools.answer = {"ok": False, "output": {"error": {"code": "not_found", "status": 404, "message": REASON}}}
+    with caplog.at_level(logging.WARNING):
+        await search_turn(client, "ag_fraud", thread)
+    assert "knowledge_search_refused" not in caplog.text, caplog.text
     passage = {"text": "Soup.", "title": "Canteen", "itemId": "itm_1", "knowledgeBase": "Staff"}
     tools.answer = {"ok": True, "output": {"passages": [passage]}}
     _, steps = await search_turn(client, "ag_fraud", thread)
-    assert tools.calls == ["search_knowledge"] * 2, "the refused search was answered from what the chat kept"
+    assert tools.calls == ["search_knowledge"] * 3, "the refused search was answered from what the chat kept"
     assert "Soup." in json.dumps(steps), steps
 
 
