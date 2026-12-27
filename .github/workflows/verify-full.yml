@@ -1,5 +1,6 @@
-# The full `make verify` in one job: nightly on main, on release tags and by hand. Pull requests run the same checks
-# spread over parallel jobs (ci.yml).
+# The full `make verify`, spread over jobs side by side: nightly on main, on release tags and by hand. In one job it ran
+# past 90 minutes. The job list is ci.yml's full plan (scripts/ci-plan.sh) plus one console and docs job, and `verify`
+# at the end is the one green or red.
 name: verify-full
 
 on:
@@ -22,9 +23,38 @@ env:
   OPS_MAILPIT_HOST: 127.0.0.1
 
 jobs:
-  verify:
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 10
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - id: plan
+        name: Plan the jobs
+        # CI_FULL plans every suite whatever changed and reads no cached result.
+        run: |
+          CI_FULL=true scripts/ci-plan.sh HEAD > "$RUNNER_TEMP/plan.txt"
+          grep -qx 'full=true' "$RUNNER_TEMP/plan.txt"
+          services=$(sed -n 's/^service_jobs=//p' "$RUNNER_TEMP/plan.txt")
+          repo=$(sed -n 's/^repo_jobs=//p' "$RUNNER_TEMP/plan.txt")
+          jobs=$(jq -cn --argjson s "$services" --argjson r "$repo" \
+            'if ($s | length) == 0 or ($r | length) == 0 then error("the plan holds no jobs") else $s + $r + [{part: "console-docs"}] end')
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+
+  part:
+    needs: plan
+    strategy:
+      fail-fast: false
+      # About 28 jobs, and the organisation runs 60 at once: the rest stay free for pull requests and the merge queue.
+      max-parallel: 10
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    name: ${{ matrix.service || 'repo' }} ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    # The longest part, a shard of agents-service, takes about 15 minutes.
+    timeout-minutes: 45
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -45,6 +75,7 @@ jobs:
           node: "true"
           browser: "true"
           infra: "true"
+          document_tools: "true"
       # `make verify` runs the check list, whose gateway-route check needs the image's Caddy (ci.yml installs it the same way).
       - name: Install the image's Caddy for the gateway route check
         run: |
@@ -57,8 +88,60 @@ jobs:
       - name: S3 test store
         # The S3 plugin's tests run against it, and fail in CI without it.
         run: make -s s3-test-store
-      - run: make verify
+      - name: The service's part
+        if: matrix.service
         env:
+          SERVICE: ${{ matrix.service }}
+          PART: ${{ matrix.part }}
           OPS_TEST_S3_URL: http://127.0.0.1:19000
           OPS_TEST_S3_KEY: opsai-test
           OPS_TEST_S3_SECRET: opsai-test-secret
+        run: |
+          case "$PART" in
+            verify)
+              failed=""
+              for svc in $SERVICE; do
+                echo "::group::$svc verify"
+                if make -C "services/$svc" verify; then echo "PASS $svc"; else echo "FAIL $svc"; failed="$failed $svc"; fi
+                echo "::endgroup::"
+              done
+              if [ -n "$failed" ]; then echo "::error title=verify failed::$failed"; exit 1; fi ;;
+            checks) make -C "services/$SERVICE" checks ;;
+            test\ *) make -C "services/$SERVICE" test T="$(python3 scripts/test_shard.py "services/$SERVICE/tests" "${PART#test }")" ;;
+            *) echo "unknown part $PART"; exit 1 ;;
+          esac
+
+      - name: The repo's part
+        if: ${{ !matrix.service && matrix.part != 'console-docs' }}
+        env:
+          SERVICE: ${{ matrix.service }}
+          PART: ${{ matrix.part }}
+          OPS_TEST_S3_URL: http://127.0.0.1:19000
+          OPS_TEST_S3_KEY: opsai-test
+          OPS_TEST_S3_SECRET: opsai-test-secret
+        run: |
+          case "$PART" in
+            pool-*) make python-pool VERIFY_POOL="$PART" ;;
+            checks) make -k python-lint python-checks ;;
+            scripts) make python-scripts ;;
+            sdk) make sdk-verify changelog-verify ;;
+            *) echo "unknown part $PART"; exit 1 ;;
+          esac
+
+      - name: Console and docs
+        if: matrix.part == 'console-docs'
+        run: make console-verify docs-verify
+
+  verify:
+    needs: [plan, part]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        # A cancelled, skipped or timed-out job is as red as a failed one.
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS" > /dev/null

@@ -147,6 +147,14 @@ def dev_user(name: str, *, team: str | None = None) -> dict[str, str]:
     return {"X-Dev-User": name} | in_team(team)
 
 
+def approver(team: str = "team_ops") -> dict[str, str]:
+    """The dev headers of the person who decides what someone else asked for: the seed's approver (Maya Okafor),
+    acting in `team`. A held write is refused to the person who asked for it (403 `own_request`, the gateway's
+    `OwnRequests.refusal` in services/tools-service/src/ops_tools/modules/policy.py); `Access.can` lets the role-less
+    dev caller decide its own request, so the refusal a script meets is the gateway's. A script decides as this person."""
+    return dev_user("m.okafor@harborpine.example", team=team)
+
+
 def in_team(team: str | None) -> dict[str, str]:
     """The header that names the team a call acts in, beside a session token or dev headers."""
     return {"X-Team-Id": team} if team else {}

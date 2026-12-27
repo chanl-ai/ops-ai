@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from ops_access import ANY_TEAM, OWNER, builtin_roles_for
 from ops_identity import Principal, dev_service_signer, mint_service_token
 from ops_identity.fastapi import current_principal, current_tenant_caller
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_models.app import create_models_app
 from ops_models.seed import seed
 from ops_models.store import Aliases, Providers
@@ -49,7 +50,7 @@ SERVICE = {
         service="agents",
         audience="models",
         tenant_id="local",
-        ttl_s=3600,
+        ttl_s=TEST_TOKEN_TTL_S,
         scopes=[*READS, "models:budgets"],
     )
 }
@@ -123,7 +124,7 @@ def service_as(tenant: str) -> dict[str, str]:
         service="agents",
         audience="models",
         tenant_id=tenant,
-        ttl_s=3600,
+        ttl_s=TEST_TOKEN_TTL_S,
         scopes=[*READS, "models:budgets"],
     )
     return {"Authorization": f"Bearer {token}"}
