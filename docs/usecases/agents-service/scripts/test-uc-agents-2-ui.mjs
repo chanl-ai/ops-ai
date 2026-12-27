@@ -100,8 +100,15 @@ await withUiStack(
       await shoot('agent-helpers');
       // On a phone the row's Remove stays on screen without scrolling the table sideways.
       await page.setViewportSize({ width: 390, height: 844 });
-      const removeBox = await page.getByTestId(`agent-helper-remove-${helper.id}`).boundingBox();
-      const removeInReach = !!removeBox && removeBox.x >= 0 && removeBox.x + removeBox.width <= 390;
+      // Under 1024 the page swaps its split view for a stacked one and draws the tab again, so the box is read until it settles.
+      const remove = page.getByTestId(`agent-helper-remove-${helper.id}`);
+      let removeBox = null;
+      let removeInReach = false;
+      for (let i = 0; i < 20 && !removeInReach; i++) {
+        if (i) await page.waitForTimeout(250);
+        removeBox = await remove.boundingBox();
+        removeInReach = !!removeBox && removeBox.x >= 0 && removeBox.x + removeBox.width <= 390;
+      }
       await page.setViewportSize({ width: 1440, height: 900 });
       check('22 under a loop with no helpers Add is off with the reason; otherwise Helpers shows its empty state, and adding an agent is one PUT /spec naming it as a tool, shown as a row whose Remove is in reach at 390', noHelpersReason && addOffUnderSingle && empty && hres?.status() === 200 && hbody.baseVersion === base.version && named.length === 1 && named[0].id === helper.id && named[0].use === 'tool' && rowShown && removeInReach && !sent.some(([m]) => m === 'PATCH'), { noHelpersReason, addOffUnderSingle, empty, status: hres?.status(), named, rowShown, removeBox, said: hres && hres.status() !== 200 ? (await hres.text()).slice(0, 400) : undefined });
 

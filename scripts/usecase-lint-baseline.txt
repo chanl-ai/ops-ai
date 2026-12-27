@@ -313,7 +313,6 @@ draft uc-997: CI and the nightly leave out its script while it is draft; set it 
 draft uc-998: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-999: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-agents-1: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
-draft uc-agents-2: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-agents-3: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-agents-7: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-agents-8: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
