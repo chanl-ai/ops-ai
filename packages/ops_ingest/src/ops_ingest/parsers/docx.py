@@ -23,7 +23,7 @@ from docx.table import Table as DocxTable
 from docx.text.paragraph import Paragraph as DocxParagraph
 
 from ops_ingest.models import ParsedDocument, ParsingSettings, SourceMetadata
-from ops_ingest.parsers.builder import DocumentBuilder, UnreadableFileError
+from ops_ingest.parsers.builder import DocumentBuilder, UnreadableFileError, package_properties
 
 _HEADING_STYLE = re.compile(r"^heading\s*(\d)$", re.IGNORECASE)
 # A numbered line such as "2. Open risks" or "3) Next steps".
@@ -338,15 +338,16 @@ def parse_docx(
         furniture(_boxes(el))
     furniture(_edges(document, "footer"))
 
-    props = document.core_properties
+    props = package_properties(document.part.package)
+    title = (props.title or None) if props else None
     source = SourceMetadata(
         filename=filename,
         mime_type=DOCX_MIME,
         size_bytes=len(data),
-        title=props.title or None,
-        author=props.author or None,
-        created=props.created.isoformat() if props.created else None,
-        modified=props.modified.isoformat() if props.modified else None,
+        title=title,
+        author=(props.author or None) if props else None,
+        created=props.created.isoformat() if props and props.created else None,
+        modified=props.modified.isoformat() if props and props.modified else None,
         fields=fields or {},
     )
-    return builder.build(title=props.title or None, source=source)
+    return builder.build(title=title, source=source)

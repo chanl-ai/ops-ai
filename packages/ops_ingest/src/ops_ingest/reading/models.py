@@ -25,6 +25,15 @@ CHANGED_IN: dict[str, frozenset[str]] = {
     "reading-8": frozenset({"text/html", "application/xhtml+xml", "text/markdown", "text/plain"}),
     # Letters drawn twice on a PDF page are read once, and a table with lines between its rows only is read as a table.
     "reading-12": frozenset({"application/pdf"}),
+    # A Word file or deck that carries no properties is titled by its first heading.
+    "reading-13": frozenset(
+        {
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/vnd.ms-word.document.macroenabled.12",
+            "application/vnd.ms-powerpoint.presentation.macroenabled.12",
+        }
+    ),
 }
 
 

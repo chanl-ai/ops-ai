@@ -21,6 +21,7 @@ from fractions import Fraction
 from typing import Any
 
 from openpyxl import load_workbook
+from openpyxl.xml.constants import ARC_CORE
 
 from ops_ingest.models import ParsedDocument, ParsingSettings, SourceMetadata
 from ops_ingest.parsers.builder import DocumentBuilder, UnreadableFileError
@@ -194,19 +195,28 @@ def parse_xlsx(
         for name, rows in _sheets(workbook, as_shown=True, hidden=False):
             _add_sheet(builder, name, rows, parsing.tables)
         props = workbook.properties
+        # openpyxl fills in what a workbook does not say: itself as the author and now as the date.
+        author = props.creator if props.creator != "openpyxl" else None
+        dated = _says_modified(data)
         title = props.title or None
         source = SourceMetadata(
             filename=filename,
             mime_type=XLSX_MIME,
             size_bytes=len(data),
             title=title,
-            author=props.creator or None,
-            modified=props.modified.isoformat() if props.modified else None,
+            author=author or None,
+            modified=props.modified.isoformat() if dated and props.modified else None,
             fields=fields or {},
         )
     finally:
         workbook.close()
     return builder.build(title=title, source=source)
+
+
+def _says_modified(data: bytes) -> bool:
+    """Whether the workbook's own properties carry the date it was last changed."""
+    with zipfile.ZipFile(io.BytesIO(data)) as package:
+        return ARC_CORE in package.namelist() and b":modified" in package.read(ARC_CORE)
 
 
 def parse_csv(
