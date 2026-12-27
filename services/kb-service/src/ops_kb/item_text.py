@@ -12,7 +12,7 @@ from collections.abc import Callable, Collection
 from typing import Literal, NamedTuple
 
 from ops_ingest.reading.models import NOT_DESCRIBED, Cell
-from ops_ingest.reading.parsed import cleaned_out, table_rows
+from ops_ingest.reading.parsed import cleaned_out, table_rows, unread_sheet
 from ops_ingest.strategies.clean import dropped_line, without_tags
 from ops_kb.repeats import kept_lines
 from ops_kb.source_settings import Cleaning
@@ -132,9 +132,11 @@ def _kept_only(sections: JsonList) -> JsonList:
     return out
 
 
-def _notes(pages: list[Json]) -> list[str]:
+def _notes(pages: list[Json], *, paged: bool) -> list[str]:
     """Unread pages in plain words, runs of pages with the same reason said once, then OCR pages whose picture was
-    not described, with why."""
+    not described, with why. In a file without pages, the sheets no text was read from, by name."""
+    if not paged:
+        return [_unread_sheet(p) for p in pages if p.get("source") == "none"]
     runs: list[tuple[int, int, str]] = []
     for p in pages:
         if p.get("source") != "none":
@@ -156,6 +158,11 @@ def _notes(pages: list[Json]) -> list[str]:
         if w.startswith(NOT_DESCRIBED)
     ]
     return [*unread, *kept]
+
+
+def _unread_sheet(page: Json) -> str:
+    name = next((str(json_object(b).get("text") or "") for b in json_list(page.get("blocks"))), None)
+    return unread_sheet(name, str(page.get("unreadReason") or "") or None)
 
 
 def _rows_text(block: Json) -> str:
@@ -371,5 +378,5 @@ def item_text(
         "pages": out_pages,
         "sections": sections,
         "removedCount": count,
-        "notes": [*_notes(pages)],
+        "notes": [*_notes(pages, paged=paged)],
     }

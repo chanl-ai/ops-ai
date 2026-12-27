@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Kept footers stay apart from the text",
+  "description": "When a source keeps page footers, a footer in a Word file or web page is now a passage of its own.",
+  "tag": "fix"
+}

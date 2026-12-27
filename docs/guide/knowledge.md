@@ -211,6 +211,9 @@ drawn on. Choosing a paragraph highlights its whole slide or page. Without the c
 text only, and a slide that is only a picture is not described. A Word file with bold or numbered lines and no heading
 styles is split into sections at those lines.
 
+A sheet of an Excel workbook that holds only a picture is described too, under the sheet's name, with or without the
+converter. When it is not, the document says which sheet and why. A chart on a sheet of its own is not described.
+
 ### Fix an unreadable file
 
 A file that cannot be read stops processing and shows the reason on the document, in plain words:

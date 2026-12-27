@@ -1,7 +1,8 @@
 """An item's text beside its original, by failure mode: the text loses its sections, so a person cannot read it
 section by section; a paragraph carries no place on the page, so selecting it highlights nothing; a page a model
 described is shown as the author's words, or is not citable at its own page; a page left unread says nothing about
-why; and a file without pages (Markdown, Word) claims places on a page it does not have."""
+why; a file without pages (Markdown, Word) claims places on a page it does not have; and a sheet that holds
+only a picture is called a page, or left out without a word."""
 
 from __future__ import annotations
 
@@ -13,6 +14,9 @@ from typing import Any
 import httpx
 import pytest
 import sqlalchemy as sa
+from openpyxl import Workbook
+from openpyxl.drawing.image import Image as SheetImage
+from PIL import Image
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -23,6 +27,7 @@ from ops_identity.fastapi import DEV_TEAM
 from ops_ingest import ParsedDocument
 from ops_ingest.models import Paragraph, SourceMetadata
 from ops_ingest.parsers.builder import DocumentBuilder
+from ops_ingest.parsers.spreadsheet import XLSX_MIME
 from ops_ingest.reading import version_of
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
@@ -41,6 +46,7 @@ from .test_bases_and_sources import data
 from .test_readings import base_with, documents
 from .test_rebuild import finished
 from .test_retrieval import ask
+from .test_sync import file_source, upload
 from .test_web_source import SITE, WebPlugin, site_source
 
 PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -128,6 +134,26 @@ async def test_text_of_a_file_without_pages_has_sections_and_no_boxes(client: ht
     assert text["status"] == "done" and text["paged"] is False, text
     assert [s["headingPath"] for s in text["sections"]] == [["Refunds"], ["Disputes"]], text["sections"]
     assert all(b["page"] is None and b["boxes"] == [] for s in text["sections"] for b in s["blocks"])
+
+
+async def test_a_sheet_that_holds_only_a_picture_is_named_with_why_it_was_not_read(client: httpx.AsyncClient) -> None:
+    book = Workbook()
+    rates = book.active
+    assert rates is not None
+    rates.append(["Term", "Rate"])
+    rates.append(["One year", "3.1"])
+    png = io.BytesIO()
+    Image.new("RGB", (90, 50), "white").save(png, "PNG")
+    book.create_sheet("Flow plan").add_image(SheetImage(png), "B2")
+    out = io.BytesIO()
+    book.save(out)
+    src = await file_source(client)
+    await upload(client, src["id"], "rates.xlsx", out.getvalue(), mime=XLSX_MIME)
+    await sync_run(client, src["id"])
+    item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
+    text = data(await client.get(f"/v1/items/{item['id']}/text"))
+    said = "Flow plan: This sheet holds only a picture."
+    assert (item["status"], text["notes"]) == ("indexed", [said]) and item["warning"] == said, (item, text)
 
 
 async def test_a_page_described_on_a_retry_reaches_search(engine: AsyncEngine, tenant: str, tmp_path: Path) -> None:

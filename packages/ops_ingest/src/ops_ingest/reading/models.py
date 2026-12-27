@@ -36,6 +36,13 @@ CHANGED_IN: dict[str, frozenset[str]] = {
     ),
     # An OpenDocument or rich text file attached to an email is read, not named as unread.
     "reading-14": frozenset({"message/rfc822"}),
+    # A sheet that holds only a picture is a page of its own, for a model to describe.
+    "reading-15": frozenset(
+        {
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.ms-excel.sheet.macroenabled.12",
+        }
+    ),
 }
 
 

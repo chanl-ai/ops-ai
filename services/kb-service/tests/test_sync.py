@@ -41,9 +41,11 @@ async def file_source(client: httpx.AsyncClient) -> dict[str, Any]:
     return data(await client.post("/v1/sources", json=body), 201)
 
 
-async def upload(client: httpx.AsyncClient, source_id: str, name: str, body: bytes) -> dict[str, Any]:
+async def upload(
+    client: httpx.AsyncClient, source_id: str, name: str, body: bytes, *, mime: str = "application/pdf"
+) -> dict[str, Any]:
     """The bytes stored in the client's Files (the dev team's), then added to the source by id, as the console does."""
-    stored = await intakes[client].put("t", DEV_TEAM, body, name=name, mime="application/pdf", actor="james")
+    stored = await intakes[client].put("t", DEV_TEAM, body, name=name, mime=mime, actor="james")
     added = data(await client.post(f"/v1/sources/{source_id}/files", json={"fileIds": [stored.file_id]}))
     return {**added[0], "deduplicated": stored.deduplicated}
 
