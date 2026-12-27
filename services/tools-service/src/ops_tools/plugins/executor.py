@@ -251,7 +251,13 @@ class PluginExecutor:
             if host not in reachable:
                 raise PluginEgressDenied(f"{host} is not one of {plugin.manifest.title}'s hosts.")
             pending = request(method, url, params, body, asked, keep=keep)
-            return asyncio.run_coroutine_threadsafe(pending, loop).result(DEADLINE_S)
+            asked_for = asyncio.run_coroutine_threadsafe(pending, loop)
+            try:
+                return asked_for.result(DEADLINE_S)
+            except TimeoutError:
+                # Nobody waits for it any more, so what it would open is not left open.
+                asked_for.cancel()
+                raise
 
         given = dict(args)
         seal = self._seal(module, op["name"]) if tool.knowledge == "list_items" else None

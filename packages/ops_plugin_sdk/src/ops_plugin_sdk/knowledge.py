@@ -39,9 +39,13 @@ def source_hosts(source: KnowledgeSource, values: Mapping[str, Any] | None) -> l
 
 def carried(body: Response, *, size: int | None, text: bool = False) -> dict[str, Any]:
     """The fields that carry a downloaded file's bytes: `text` as it reads, any other as base64, and one the service
-    streams (`Http.download`) as its size alone, which the bytes that follow must match."""
+    streams (`Http.download`) as its size alone, which the bytes that follow must match. `size` is what the system
+    lists for the file; the length the download itself names is used first, since a listed one may be out of date."""
     if body.unread:
-        return {"encoding": STREAM, "size": size}
+        headers = {k.lower(): v for k, v in body.headers.items()}
+        said = headers.get("content-length", "")
+        # A packed answer's length is not the file's.
+        return {"encoding": STREAM, "size": int(said) if said.isdigit() and "content-encoding" not in headers else size}
     if text:
         return {"encoding": "text", "content": body.content.decode("utf-8-sig", errors="replace")}
     return {"encoding": "base64", "content": base64.b64encode(body.content).decode()}

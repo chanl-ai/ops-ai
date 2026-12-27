@@ -1,6 +1,7 @@
 """A knowledge source's file passed through the gateway as it arrives, on POST /v1/calls/stream: a large file is held
-in memory, arrives changed or carries the connection's credential in its fields, and a caller that syncs no source is
-answered. The file store is an in-process stand-in behind the real routes, OPA and plugin executor."""
+in memory, arrives changed or carries the connection's credential in its fields, a caller that syncs no source is
+answered, a file of another size than the one named reads as whole, and a download nobody waits for stays open. The
+file store is an in-process stand-in behind the real routes, OPA and plugin executor."""
 
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
 from ops_plugin_sdk.loader import Loaded
 from ops_service_kit.settings import Settings
+from ops_tools.plugins import carrier, executor
 from ops_tools.plugins.host import PluginHost
 from ops_tools.store.connections import ConnectionStore
 from ops_tools.store.modules import ModuleStore
@@ -46,10 +48,17 @@ def pattern(size: int) -> Iterator[bytes]:
         yield (n.to_bytes(8, "big") * (CHUNK // 8))[: size - n]
 
 
+@dataclass
 class Body(httpx.AsyncByteStream):
+    size: int
+    closed: bool = False
+
     async def __aiter__(self) -> AsyncIterator[bytes]:
-        for chunk in pattern(FILE_BYTES):
+        for chunk in pattern(self.size):
             yield chunk
+
+    async def aclose(self) -> None:
+        self.closed = True
 
 
 @dataclass
@@ -57,17 +66,30 @@ class FileStore:
     """The stand-in app: it redirects a file to its download host, which names the credential it was asked with."""
 
     asked: list[str] = field(default_factory=list[str])
+    holds: int = FILE_BYTES
+    # The size it lists for a file whose download names no length; None when the download names its own.
+    listed: int | None = None
+    # Set by a test for an app that answers the file at once, with no redirect, but only when the event is set.
+    late: asyncio.Event | None = None
+    opened: list[Body] = field(default_factory=list[Body])
+    requests: list[asyncio.Task[Any]] = field(default_factory=list[asyncio.Task[Any]])
 
     async def answer(self, request: httpx.Request) -> httpx.Response:
         self.asked.append(f"{request.url.host}{request.url.path}")
-        if request.url.host == "api.files.test":
+        if self.late is not None:
+            task = asyncio.current_task()
+            assert task is not None
+            self.requests.append(task)
+            await self.late.wait()
+        elif request.url.host == "api.files.test":
             return httpx.Response(302, headers={"location": f"https://download.files.test{request.url.path}"})
         headers = {
             "content-type": "application/octet-stream",
-            "content-length": str(FILE_BYTES),
+            **({"content-length": str(self.holds)} if self.listed is None else {"x-listed-size": str(self.listed)}),
             "x-requested-by": request.headers.get("authorization", "nobody"),
         }
-        return httpx.Response(200, headers=headers, stream=Body())
+        self.opened.append(Body(self.holds))
+        return httpx.Response(200, headers=headers, stream=self.opened[-1])
 
 
 @dataclass
@@ -79,6 +101,7 @@ class Answer:
     line: bytes = b""
     size: int = 0
     sha256: Any = field(default_factory=hashlib.sha256)
+    received: int = 0
     finished: bool = False
     _in_file: bool = False
 
@@ -88,6 +111,7 @@ class Answer:
             self.headers = {k.decode().lower(): v.decode() for k, v in message["headers"]}
             return
         chunk = bytes(message.get("body", b""))
+        self.received += len(chunk)
         if not self._in_file:
             head, newline, chunk = chunk.partition(b"\n")
             self.line += head
@@ -95,6 +119,11 @@ class Answer:
         self.size += len(chunk)
         self.sha256.update(chunk)
         self.finished = not message.get("more_body", False)
+
+    @property
+    def complete(self) -> bool:
+        """Whether an HTTP client takes the answer for whole: it counts to Content-Length and reads no further."""
+        return self.received >= int(self.headers["content-length"])
 
 
 @dataclass
@@ -124,7 +153,12 @@ class Rig:
 
         answer = Answer()
         async with asyncio.timeout(60):
-            await self.app(scope, receive, answer.receive_part)
+            try:
+                await self.app(scope, receive, answer.receive_part)
+            except Exception:
+                # An answer that breaks off raises after its start; what was sent until then is what a client reads.
+                if not answer.status:
+                    raise
         return answer
 
 
@@ -179,7 +213,7 @@ async def test_a_large_file_passes_through_unchanged_without_being_held_in_memor
     expected = hashlib.sha256()
     for chunk in pattern(FILE_BYTES):
         expected.update(chunk)
-    assert (got.finished, got.size, got.sha256.hexdigest()) == (True, FILE_BYTES, expected.hexdigest())
+    assert (got.complete, got.size, got.sha256.hexdigest()) == (True, FILE_BYTES, expected.hexdigest())
     assert int(got.headers["content-length"]) == len(got.line) + 1 + FILE_BYTES
     grew = peak - before
     assert grew < MAX_GROWTH, f"the gateway's memory grew by {grew / MB:.1f} MB while a 40 MB file passed"
@@ -209,3 +243,41 @@ async def test_only_a_service_that_syncs_sources_is_answered(rig: Rig, tenant: s
     got = await rig.call("/v1/calls/stream", headers, key="s1", run=run)
     assert got.status == status, (got.status, got.line)
     assert bool(rig.store.asked) == (status == 200), rig.store.asked
+
+
+@pytest.mark.parametrize(
+    ("listed", "holds"),
+    [(0, 10), (CHUNK, 2 * CHUNK), (2 * CHUNK, CHUNK)],
+    ids=["listed empty", "larger than listed", "smaller than listed"],
+)
+async def test_a_file_of_another_size_than_listed_never_reads_as_complete(
+    rig: Rig, tenant: str, listed: int, holds: int
+) -> None:
+    """A file larger than its listed size was cut at that size and read as whole, so a source indexed part of it."""
+    rig.store.listed, rig.store.holds = listed, holds
+    got = await rig.call("/v1/calls/stream", service_headers(tenant, "kb", SYNC_SCOPES, TEAM), key="s1")
+    assert (got.status, got.headers["content-type"]) == (200, STREAMED), (got.headers, got.line)
+    assert not got.complete, f"{got.received} bytes sent of the {got.headers['content-length']} named, read as whole"
+    assert [b.closed for b in rig.store.opened] == [True]
+
+
+async def test_a_download_answered_after_the_wait_for_it_ended_is_closed(
+    rig: Rig, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An app that answered after the call had failed left its download open, holding a connection for good."""
+    monkeypatch.setattr(executor, "DEADLINE_S", 0.2)
+    rig.store.late = asyncio.Event()
+    got = await rig.call("/v1/calls/stream", service_headers(tenant, "kb", SYNC_SCOPES, TEAM), key="s1")
+    assert json.loads(got.line)["data"]["ok"] is False, got.line
+    assert len(rig.store.requests) == 1
+
+    rig.store.late.set()
+    _, running = await asyncio.wait(rig.store.requests, timeout=10)
+    assert not running
+    assert all(b.closed for b in rig.store.opened), "the late download was left open"
+
+    # One that starts as the call ends, too late to be cancelled.
+    ended, body = carrier.Carrier(), Body(10)
+    await ended.close()
+    await ended.hold(httpx.Response(200, stream=body))
+    assert body.closed, "a download given to a closed carrier was left open"
