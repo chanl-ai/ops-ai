@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 from urllib.parse import urlsplit
 
 from .context import Response
@@ -14,6 +14,14 @@ from .manifest import KnowledgeSource, Manifest
 
 # The encoding of a fetched file whose bytes follow the item's fields instead of standing in them.
 STREAM = "stream"
+
+
+class Carried(TypedDict, total=False):
+    """The part of a fetched item that carries its file."""
+
+    encoding: str
+    content: str
+    size: int | None
 
 
 def source_of(manifest: Manifest, tool: str) -> KnowledgeSource | None:
@@ -37,7 +45,7 @@ def source_hosts(source: KnowledgeSource, values: Mapping[str, Any] | None) -> l
     return out
 
 
-def carried(body: Response, *, size: int | None, text: bool = False) -> dict[str, Any]:
+def carried(body: Response, *, size: int | None, text: bool = False) -> Carried:
     """The fields that carry a downloaded file's bytes: `text` as it reads, any other as base64, and one the service
     streams (`Http.download`) as its size alone, which the bytes that follow must match. `size` is what the system
     lists for the file; the length the download itself names is used first, since a listed one may be out of date."""

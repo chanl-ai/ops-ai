@@ -10,9 +10,7 @@ import json
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 
-import httpx
-
-from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
+from ops_identity import Arriving, ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_service_kit.http import ITEM_STREAM, Json, JsonValue
 from ops_service_kit.ids import new_id
 from ops_service_kit.logging import get_logger
@@ -111,7 +109,7 @@ class ToolReader:
             except (ServiceCallError, ServiceUnreachable) as e:
                 answer = _refused(e)
             else:
-                if isinstance(got, httpx.Response):
+                if isinstance(got, Arriving):
                     body = _parts(got)
                     try:
                         answer = _answer(json.loads(await anext(body)), body)
@@ -155,12 +153,12 @@ def _answer(data: JsonValue, body: AsyncIterator[bytes] | None = None) -> Answer
     )
 
 
-async def _parts(r: httpx.Response) -> AsyncGenerator[bytes]:
+async def _parts(answer: Arriving) -> AsyncGenerator[bytes]:
     """An ITEM_STREAM answer: its line of JSON first, then the file's bytes. BrokeOff when it ends before its last byte,
     which its Content-Length names."""
     line, rest, begun = b"", b"", False
     try:
-        async for chunk in r.aiter_bytes():
+        async for chunk in answer:
             if begun:
                 yield chunk
                 continue
@@ -171,7 +169,7 @@ async def _parts(r: httpx.Response) -> AsyncGenerator[bytes]:
                 yield line
                 if rest:
                     yield rest
-    except httpx.HTTPError as e:
-        raise BrokeOff(f"The file stopped arriving before its last byte: {type(e).__name__}.") from e
+    except ServiceUnreachable as e:
+        raise BrokeOff("The file stopped arriving before its last byte.") from e
     if not begun:
         raise BrokeOff("The answer ended before the file began.")

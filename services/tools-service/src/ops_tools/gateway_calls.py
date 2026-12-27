@@ -314,6 +314,14 @@ def caller_window(caller: Principal, acting_for: ActingForPerson | None, rate_ke
     return "caller:" + hashlib.sha256(f"{who}\x00{rate_key}".encode()).hexdigest()
 
 
+class RunWith(TypedDict, total=False):
+    """What only some calls hand the executor: a tool page's Real run, or a source sync's fetch."""
+
+    trial: Trial | None
+    secret_values: dict[str, str] | None
+    carrier: Carrier
+
+
 class GatewayCalls:
     def __init__(
         self,
@@ -454,7 +462,7 @@ class GatewayCalls:
         `Allowed.decided` when the call would run: nothing is logged, claimed, spent or sent (POST /v1/calls/decide).
         `carrier` takes the file a source's fetch leaves unread (POST /v1/calls/stream)."""
         call_id = new_id("gwc")
-        shown: dict[str, Any] = {"trial": trial, "secret_values": secret_values} if trial is not None else {}
+        shown: RunWith = {"trial": trial, "secret_values": secret_values} if trial is not None else {}
         if carrier is not None:
             shown["carrier"] = carrier
         started = time.monotonic()
