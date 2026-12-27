@@ -57,6 +57,20 @@ class AuthFailed(Exception):
         self.provider_description: str | None = None
 
 
+# Answers that say the system cannot answer just now, not that it refuses the sign-in: by status, and by the OAuth
+# error codes for the same (RFC 6749 4.1.2.1).
+_LATER_STATUS = frozenset({408, 429})
+_LATER_ERRORS = frozenset({"server_error", "temporarily_unavailable"})
+
+
+def ends_sign_in(e: AuthFailed) -> bool:
+    """Whether the system refused the sign-in itself. One that is unreachable, overloaded or failing has refused
+    nothing: the next renewal may work, and nobody is asked to sign in again."""
+    if e.side != "upstream" or e.provider_error in _LATER_ERRORS:
+        return False
+    return e.status is None or (e.status < 500 and e.status not in _LATER_STATUS)
+
+
 @dataclass(frozen=True)
 class Token:
     access: str

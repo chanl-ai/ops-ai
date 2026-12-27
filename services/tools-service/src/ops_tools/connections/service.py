@@ -41,7 +41,7 @@ from ..auth.assertion import SigningError, key_matches, read_certificate
 from ..auth.discovery import Discovery
 from ..auth.kinds import BY_ID, CERTIFICATE, Kind, kind_of, views
 from ..auth.pkce import challenge, verifier
-from ..auth.tokens import SIGNED_IN_AS, ClientProof, Tokens, account_of, person_named
+from ..auth.tokens import SIGNED_IN_AS, ClientProof, Tokens, account_of, ends_sign_in, person_named
 from ..egress import EgressDenied, EgressPolicy, for_tenant
 from ..environments import TEST
 from ..executor import transport_failure
@@ -1188,7 +1188,7 @@ class ConnectionService:
         try:
             answer = await self._code_answer(who, taken, conn, code)
         except AuthFailed as e:
-            if e.provider_error is not None:
+            if e.provider_error is not None and ends_sign_in(e):
                 # The system refused the code (a wrong client secret, a code already spent): said as a refusal on the
                 # redirect is, by the same table.
                 refusal = (e.provider_error, e.provider_description)
@@ -1852,7 +1852,7 @@ class ConnectionService:
                 res = await self._probe(url, prepared, who.tenant_id, mcp=mcp)
         except AuthFailed as e:
             health |= {"status": "failed", "code": e.code, "message": str(e)}
-            refused_sign_in = e.side == "upstream"
+            refused_sign_in = ends_sign_in(e)
         except EgressDenied as e:
             health |= {"status": "failed", "code": "EGRESS_DENIED", "message": str(e)}
         except httpx.HTTPError as e:
