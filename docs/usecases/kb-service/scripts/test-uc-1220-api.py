@@ -69,6 +69,17 @@ def main() -> None:
         k.patch(f"/v1/sources/{src['id']}", json={"rules": [good]}).raise_for_status()
         kept = [r["id"] for r in data(k.get(f"/v1/sources/{src['id']}"))["rules"]]
         check("4 a rule with a real value is saved", kept == ["r2"], kept)
+        # 5 The document is named "gate" and titled "Gate hours": a rule on either word takes it out.
+        k.patch(f"/v1/sources/{src['id']}", json={"rules": [{**good, "value": "hours"}]}).raise_for_status()
+        synced = ended(k, data(k.post(f"/v1/sources/{src['id']}/sync"))["id"])
+        left = data(k.get(f"/v1/sources/{src['id']}/items"))["data"]
+        check(
+            "5 a rule on a word of the document's title leaves it out, and the run says so",
+            synced.get("counts", {}).get("excluded") == 1
+            and any("title contains" in line for line in synced.get("log", []))
+            and left == [],
+            {"counts": synced.get("counts"), "log": synced.get("log"), "left": left},
+        )
     finish()
 
 

@@ -36,6 +36,7 @@ exclude rule with an empty title, then sync the source and save a rule that work
 | S2 | Nothing of a refused save is kept | api | 2 | 2 |
 | S3 | The source still syncs and its document still answers | api | 3 | 3 |
 | S4 | A rule with a real value is saved | api | 4 | 4 |
+| S5 | A rule on a word of a document's title leaves it out, though its file name has another | api | 5 | 5 |
 
 ## Preconditions
 
@@ -51,6 +52,7 @@ exclude rule with an empty title, then sync the source and save a rule that work
 | 2 | Read the source | It holds no rule |
 | 3 | Sync the source, wait for the run to end, then search the base | The run ends in success and the document is found |
 | 4 | Save an exclude rule on titles containing "draft" | The rule is saved |
+| 5 | Save an exclude rule on "hours", a word of the title "Gate hours" of the document named "gate", and sync | The run counts one document left out and its log names the rule; the source lists none |
 
 ## Acceptance layers
 
