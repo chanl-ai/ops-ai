@@ -138,9 +138,11 @@ class ServiceClient:
         tenant: str | None = None,
         token_header: str = "Authorization",
         timeout: float | None = None,  # noqa: ASYNC109
+        retries: int | None = None,
     ) -> Any:
-        """The callee's `data`, or ServiceCallError / ServiceUnreachable."""
-        tries = 1 + self.retries if method.upper() == "GET" else 1
+        """The callee's `data`, or ServiceCallError / ServiceUnreachable. `timeout` and `retries` replace the client's
+        for this one call."""
+        tries = 1 + (self.retries if retries is None else retries) if method.upper() == "GET" else 1
         # On the request's line, so a call made while its transaction is open is seen (the statement budget fails it).
         if (timing := current()) is not None:
             timing.add_service_call()

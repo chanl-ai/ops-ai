@@ -122,7 +122,7 @@ class FormView(Out):
 class FormFields(Out):
     schema_: dict[str, JsonValue] = Field(alias="schema")
     takes_files: bool | None = None
-    # On a public form that takes files: whether files-service has them scanned. Left out when it did not answer.
+    # True on a public form whose files are scanned; left out otherwise, also when files-service did not answer.
     files_scanned: bool | None = None
 
 
@@ -373,22 +373,21 @@ async def public_form(rt: Rt, slug: str, t: Annotated[str, Query()] = "") -> JSO
         row = await _link_row(rt, slug, form_id, secret)
         stored = await live_version(_store(rt), row.workflow_id, None, team=row.team_id)
     shown = _public(row, _inputs(stored))
-    scanned = await _files_scanned(rt, row.team_id) if shown["form"].get("takesFiles") else None
-    if scanned is not None:
-        shown["form"]["filesScanned"] = scanned
+    if shown["form"].get("takesFiles") and await _files_scanned(rt, row.team_id):
+        shown["form"]["filesScanned"] = True
     return ok(shown)
 
 
-async def _files_scanned(rt: Runtime, team: str) -> bool | None:
-    """Whether files-service has a form's files scanned; None when it cannot say, so the form still opens."""
+async def _files_scanned(rt: Runtime, team: str) -> bool:
+    """Whether files-service says a form's files are scanned; the form opens when it gives no answer."""
     files = cast(FilesClient | None, rt.start_files)
     if files is None:
-        return None
+        return False
     try:
         return await files.scanning(current_tenant(), team)
     except (FilesRefused, ServiceUnavailable) as e:
         log.warning("form_scan_mode_unknown", error=type(e).__name__)
-        return None
+        return False
 
 
 async def _record(rt: Runtime, row: FormLinkRow, outcome: str, sender: str, detail: Json) -> None:

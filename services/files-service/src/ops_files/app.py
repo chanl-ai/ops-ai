@@ -469,7 +469,8 @@ def create_files_app(
         "/limits", response_model=Envelope[UploadLimits], dependencies=[service_scope("view", team_reads=False)]
     )
     async def upload_limits(who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """The purpose limits uploads are checked against; readable by everyone who can upload."""
+        """The purpose limits uploads are checked against; readable by everyone who can upload, and by a service
+        holding files:view."""
         return ok((await files.limits(who)).model_dump(mode="json", by_alias=True))
 
     @public.post("/bulk-delete", response_model=Envelope[BulkResult])
