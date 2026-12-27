@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 from sqlalchemy import event
 
+from ops_identity.client import ServiceUnreachable
 from tests.api.test_forms import OUTSIDER, VALUES, live, shared
 from tests.api.test_team_default_agent import Stack, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.engine.test_lifecycle_rights import BUILDER, VIEWER
@@ -98,8 +99,9 @@ async def test_each_builder_form_route_holds_one_transaction(stack: Stack) -> No
 
 
 async def test_a_form_upload_holds_no_connection_while_files_stores_it(stack: Stack) -> None:  # noqa: F811
-    """A connection held across files-service's answer: a slow scan holds the pool, and a tenant's uploads stall
-    every other request."""
+    """A connection held across files-service's answer, to an upload or to whether files are scanned: a slow answer
+    holds the pool, and a tenant's uploads stall every other request. A form that does not open when files-service is
+    down."""
     c, rt = stack
     await live(c)
     form = await shared(c)
@@ -112,7 +114,21 @@ async def test_a_form_upload_holds_no_connection_while_files_stores_it(stack: St
         held.append(len(out))
         return SimpleNamespace(file=SimpleNamespace(id="file_1", name="statement.pdf"))
 
-    rt.start_files = SimpleNamespace(write=write)
+    async def scanning(*_: object) -> bool:
+        held.append(len(out))
+        return True
+
+    async def unreachable(*_: object) -> bool:
+        raise ServiceUnreachable("files did not answer")
+
+    page = f"/v1/forms/public/{form['slug']}"
+    rt.start_files = SimpleNamespace(scanning=unreachable)
+    dark = await c.get(page, params={"t": form["token"]})
+    assert dark.status_code == 200 and "filesScanned" not in dark.json()["data"]["form"], dark.text
+    rt.start_files = SimpleNamespace(write=write, scanning=scanning)
+    seen = await c.get(page, params={"t": form["token"]})
+    assert (seen.json()["data"]["form"].get("filesScanned"), held) == (True, [0])
+    held.clear()
     r = await c.post(
         f"/v1/forms/public/{form['slug']}/files", params={"t": form["token"], "name": "statement.pdf"}, content=b"%PDF"
     )

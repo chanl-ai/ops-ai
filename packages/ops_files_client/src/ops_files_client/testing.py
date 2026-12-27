@@ -35,6 +35,7 @@ ROUTE_SCOPES: tuple[RouteScope, ...] = (
     RouteScope("POST", "/v1/files/{file}/references", "edit"),
     RouteScope("DELETE", "/v1/files/{file}/references/{type}/{ref}", "edit"),
     RouteScope("GET", "/v1/files", "view"),
+    RouteScope("GET", "/v1/files/limits", "view"),
     RouteScope("GET", "/v1/files/{file}", "view"),
     RouteScope("GET", "/v1/files/{file}/content", "view"),
 )

@@ -11,6 +11,8 @@ import { join } from 'node:path';
 
 import { AGENTS_PORT, FILES_PORT, PLATFORM_PORT, ROOT, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
+import { scanMode } from '../../lib/scan_mode.mjs';
+
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const files = `http://127.0.0.1:${FILES_PORT}`;
 const PASSWORD = 'northfield-demo';
@@ -56,6 +58,7 @@ await withUiStack(
     await stack.startWorker({ OPS_FILES_URL: files });
     mkdirSync(SHOTS, { recursive: true });
     const james = as(await tokenFor(JAMES));
+    const { uploaded } = await scanMode(james);
     const maya = as(await tokenFor(MAYA));
     for (const definition of copies()) {
       const res = await fetch(`${agents}/v1/workflows/definitions`, { method: 'POST', headers: james, body: JSON.stringify({ definition }) });
@@ -93,7 +96,7 @@ await withUiStack(
         await composer.locator('#run-subject').fill('Notice of garnishment NS-2026-GN-01187');
         await composer.locator('#run-body').fill('Please find attached a notice of garnishment naming three judgment debtors.');
         await composer.locator('input[type="file"]').first().setInputFiles(PDF);
-        await composer.getByText(/Uploaded · not scanned|Already stored in your team · reused/).first().waitFor({ timeout: 60_000 });
+        await composer.getByText(new RegExp(`${uploaded}|Already stored in your team · reused`)).first().waitFor({ timeout: 60_000 });
         const started = page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/runs\/start$/.test(r.url()), { timeout: 60_000 });
         await composer.getByTestId('definition-start-run-submit').click();
         const res = await started;

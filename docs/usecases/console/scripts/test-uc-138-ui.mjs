@@ -3,10 +3,15 @@
 // its viewer. Each page's controls must match the record's own canEdit / canDelete as its service answers them.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { FILES_PORT, KB_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { FILES_PORT, KB_PORT, PLATFORM_PORT, ROOT, check, chromium, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
+import { scanMode } from '../../lib/scan_mode.mjs';
+
+const SHOTS = evidenceDir('138', 'uc');
+mkdirSync(SHOTS, { recursive: true });
 const kb = `http://127.0.0.1:${KB_PORT}`;
 const files = `http://127.0.0.1:${FILES_PORT}`;
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
@@ -72,9 +77,11 @@ await withUiStack(
     };
     const base = await firstEditable((await json(await fetch(`${kb}/v1/knowledge-bases?page=1&pageSize=50`, { headers: P }))).data, 'knowledge-bases');
     const source = await firstEditable((await json(await fetch(`${kb}/v1/sources?page=1&pageSize=50`, { headers: P }))).data, 'sources');
+    const { scanned: scans, uploaded } = await scanMode(P);
     const file = await upload(P, 'uc-138.txt');
     const scanned = await upload(P, 'uc-138-read.txt');
-    await scannedClean(P, scanned.id);
+    if (!scans) await scannedClean(P, scanned.id);
+    const engine = (await json(await fetch(`${files}/v1/files/${scanned.id}`, { headers: P }))).scan.engine;
     if (!base || !source || !file) throw new Error(`setup: base ${!!base}, source ${!!source}, file ${!!file}`);
 
     const browser = await chromium.launch();
@@ -100,7 +107,6 @@ await withUiStack(
         const sourceReadOnly = (await page.getByTestId('read-only').count()) > 0;
         const sheet = await openSheet(page, consoleUrl, file);
         const fileDeleteOff = await page.getByTestId('file-delete').isDisabled();
-        // The stack runs with scanning off, so no scanner read this file.
         const sheetHeader = await sheet.locator('[data-slot="sheet-header"]').innerText();
         scanShown[who] = { sheetHeader, listRow: await listRowText(page, consoleUrl, file, 'uc-138.txt') };
         seen[who] = {
@@ -112,23 +118,33 @@ await withUiStack(
       const matches = (s) => s.base.readOnly === !s.base.canEdit && s.source.readOnly === !s.source.canEdit && s.file.deleteOff === !s.file.canDelete;
       check('each page follows the record’s own flags for each person', matches(seen.Priya) && matches(seen.Ravi), seen);
       check('the admin may change the base and the viewer may not, so the pages are tested both ways', seen.Priya.base.canEdit === true && seen.Ravi.base.canEdit === false, seen);
+      const saysClean = (text) => /\bClean\b/.test(text) && !/not scanned/i.test(text);
       const saysNotScanned = (text) => /\bNot scanned\b/.test(text) && !/\bClean\b/.test(text);
-      check('a file no scanner read says "Not scanned", never "Clean", in its sheet header and its Files row', PEOPLE.every(([who]) => saysNotScanned(scanShown[who].sheetHeader) && saysNotScanned(scanShown[who].listRow)), scanShown);
+      const saysMode = scans ? saysClean : saysNotScanned;
+      check('a new file says "Not scanned" where files are not scanned and "Clean" where they are, never the other, in its sheet header and its Files row', PEOPLE.every(([who]) => saysMode(scanShown[who].sheetHeader) && saysMode(scanShown[who].listRow)), { scans, ...scanShown });
 
       const page = pages.Priya;
       const sheet = await openSheet(page, consoleUrl, scanned);
       const read = { sheetHeader: await sheet.locator('[data-slot="sheet-header"]').innerText(), sheet: await sheet.innerText() };
       read.listRow = await listRowText(page, consoleUrl, scanned, 'uc-138-read.txt');
-      const saysClean = (text) => /\bClean\b/.test(text) && !/not scanned/i.test(text);
-      check('a file a scanner read says "Clean", never "Not scanned", in its sheet header, its details and its Files row', saysClean(read.sheetHeader) && saysClean(read.listRow) && /clamav/i.test(read.sheet) && !/not scanned/i.test(read.sheet), read);
+      check('a file a scanner read says "Clean", never "Not scanned", in its sheet header, its details and its Files row', saysClean(read.sheetHeader) && saysClean(read.listRow) && read.sheet.includes(engine) && !/not scanned/i.test(read.sheet), { engine, ...read });
 
       await page.goto(`${consoleUrl}/files`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.locator('button[aria-haspopup="dialog"]').filter({ hasText: /^Scan$/ }).click();
+      const choice = page.getByRole('option').filter({ hasText: /clean/i });
+      const cleanWords = scans ? 'Clean' : 'Clean or not scanned';
+      await choice.getByText(cleanWords, { exact: true }).waitFor({ timeout: 10_000 }).catch(() => undefined);
+      const cleanChoice = (await choice.innerText()).replace(/\s+/g, ' ');
+      await page.screenshot({ path: join(SHOTS, `files-scan-filter-${scans ? 'on' : 'off'}.png`) });
+      await page.keyboard.press('Escape');
+      check('the Scan filter offers "Clean or not scanned" only where files are not scanned, else "Clean"', cleanChoice.replace(/ ?\d+$/, '') === cleanWords, { scans, cleanChoice });
       await page.getByTestId('files-upload').click();
       const dialog = page.getByRole('dialog', { name: 'Upload files' });
       await dialog.locator('input[type="file"]').first().setInputFiles({ name: 'uc-138-dialog.txt', mimeType: 'text/plain', buffer: Buffer.from(`uc-138 dialog ${Date.now()}`) });
       await dialog.getByText(/Uploaded · /).first().waitFor({ timeout: 60_000 });
       const uploadText = await dialog.innerText();
-      check('the upload dialog says "Uploaded · not scanned" for a file no scanner read, and promises no scan', uploadText.includes('Uploaded · not scanned') && !/scan clean|scanned (for malware )?before anyone/i.test(uploadText), { uploadText });
+      const otherLine = scans ? /not scanned/i : /scan clean|scanned (for malware )?before anyone/i;
+      check('the upload dialog says "Uploaded · not scanned" and promises no scan where files are not scanned, and "Uploaded · scan clean" where they are', uploadText.includes(uploaded) && !otherLine.test(uploadText), { scans, uploadText });
       check('no page errors', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();

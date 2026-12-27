@@ -1301,14 +1301,14 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
     })();
     edge.catch(() => undefined);
     // files-service on the run's database: kb-service stores every upload there, as on the shared stack.
-    // Scanning is off, as the owner decided for now; the hook stays for when a scanner is chosen.
+    // Scanning is off unless OPS_USECASE_FILES_SCANNING=eicar runs files-service's test scanner on each upload.
     const auth: Record<string, string> = options.platform ? { OPS_AUTH_MODE: 'platform', OPS_PLATFORM_URL: `http://127.0.0.1:${PLATFORM_PORT}`, OPS_PLATFORM_INTERNAL_PORT: String(PLATFORM_INTERNAL_PORT), OPS_PLATFORM_INTERNAL_URL: `http://127.0.0.1:${PLATFORM_INTERNAL_PORT}` } : {};
     const filesSvcDir = join(ROOT, 'services/files-service');
     const filesEnv = stackEnv(process.env, {
       OPS_DATABASE_URL: pgUrl(DB),
       OPS_FILES_PORT: String(FILES_PORT),
       OPS_FILES_DIR: filesDir,
-      OPS_FILES_SCANNING: 'off',
+      OPS_FILES_SCANNING: process.env.OPS_USECASE_FILES_SCANNING || 'off',
       // Service events (file.deleted, file.read_requested) reach this run's agents-service.
       OPS_AGENTS_URL: `http://127.0.0.1:${AGENTS_PORT}`,
       // A watched folder's check reads its app through this run's tools-service; files-service exits at start without it.
