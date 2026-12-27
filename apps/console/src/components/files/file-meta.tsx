@@ -1,4 +1,4 @@
-import { CheckCircle2, File, FileArchive, FileImage, FileSpreadsheet, FileText, Loader2, Lock, Scale, ShieldAlert, ShieldX } from 'lucide-react';
+import { CheckCircle2, File, FileArchive, FileImage, FileSpreadsheet, FileText, Loader2, Lock, Scale, ShieldAlert, ShieldOff, ShieldX } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
@@ -14,10 +14,12 @@ export const CREDENTIAL_KIND_LABEL: Record<StorageCredentialKind, string> = { aw
 export const BACKEND_LABEL: Record<StorageBackendName, string> = { local: 'Local disk', s3: 'Amazon S3 or S3-compatible', azure_blob: 'Azure Blob Storage' };
 export const SENSITIVITY_LABEL: Record<FileSensitivity, string> = { public: 'Public', internal: 'Internal', confidential: 'Confidential', restricted: 'Restricted' };
 export const SCAN_LABEL: Record<ScanStatus, string> = { pending: 'Scanning', clean: 'Clean', infected: 'Infected', failed: 'Scan failed' };
+const NOT_SCANNED = 'Not scanned';
+/** Whether scanning was off for this file: files-service records engine "off" and the mock "Scanning off", with status `clean`. */
+const unscanned = (engine?: string | null) => /^(scanning )?off$/i.test(engine ?? '');
 /** The Scan row of a file's details: the engine, when it ran and what it found, or "Not scanned" when scanning is off. */
 export function scanSummary(scan: FileScan, relative: (iso: string) => string): string {
-  // files-service records engine "off" and the mock "Scanning off" for a file that no scanner read.
-  if (/^(scanning )?off$/i.test(scan.engine ?? '')) return 'Not scanned';
+  if (unscanned(scan.engine)) return NOT_SCANNED;
   return `${scan.engine ?? '—'}${scan.at ? ` · ${relative(scan.at)}` : ''}${scan.detail ? ` · ${scan.detail}` : ''}`;
 }
 /** What the deployment's scanning mode means for an upload; the mode is files-service's `off`, `inline` or `hook`. */
@@ -45,11 +47,13 @@ const SCAN_TONE: Record<ScanStatus, { icon: LucideIcon; cls: string }> = {
   failed: { icon: ShieldAlert, cls: 'text-warning-text' },
 };
 
-export function ScanText({ status, detail }: { status: ScanStatus; detail?: string }) {
-  const t = SCAN_TONE[status];
+/** A scan's result in one word. With the file's `engine`, a file no scanner read says "Not scanned", not "Clean". */
+export function ScanText({ status, detail, engine }: { status: ScanStatus; detail?: string; engine?: string | null }) {
+  const skipped = status === 'clean' && unscanned(engine);
+  const t = skipped ? { icon: ShieldOff, cls: 'text-muted-foreground' } : SCAN_TONE[status];
   return (
     <span className={cn('inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap', t.cls)} title={detail}>
-      <t.icon className={cn('size-3.5', status === 'pending' && 'animate-spin')} /> {SCAN_LABEL[status]}
+      <t.icon className={cn('size-3.5', status === 'pending' && 'animate-spin')} /> {skipped ? NOT_SCANNED : SCAN_LABEL[status]}
     </span>
   );
 }

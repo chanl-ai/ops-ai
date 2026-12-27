@@ -127,7 +127,7 @@ export function FileSheet({
       tags={
         f && (
           <>
-            <ScanText status={f.scan.status} detail={f.scan.detail ?? undefined} />
+            <ScanText status={f.scan.status} engine={f.scan.engine} detail={f.scan.detail ?? undefined} />
             <SensitivityBadge value={f.sensitivity} suggested={f.sensitivitySuggested} />
             {f.legalHold && (
               <Badge variant="outline" className="border-warning/30 bg-warning/10 font-normal text-warning-text">
