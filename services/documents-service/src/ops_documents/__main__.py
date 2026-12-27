@@ -6,11 +6,12 @@ files-service at settings.files_url as the caller's team, and calls models-servi
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Coroutine
+from collections.abc import AsyncGenerator, Callable, Coroutine
+from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-import uvicorn
 from fastapi import FastAPI
 
 from ops_documents.agents_client import type_uses
@@ -25,8 +26,10 @@ from ops_documents.store import ReadingsStore, documents_relay, engine_for
 from ops_documents.tools_client import plugin_templates
 from ops_files_client import FilesClient
 from ops_identity import Auth, ServiceClient
-from ops_service_kit.logging import configure_logging
+from ops_service_kit.serve import Listener, Parts, Service
+from ops_service_kit.serve import main as start
 from ops_service_kit.settings import Settings
+from ops_store.database import Database
 from ops_store.outbox import run_relay
 from ops_store.schema_version import require_current_schema
 
@@ -34,18 +37,24 @@ from ops_store.schema_version import require_current_schema
 MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
 
 
-def build(settings: Settings) -> FastAPI:
+def build(settings: Settings, database: Database | None = None) -> FastAPI:
     """The app on its database, files-service and models-service; building it opens no connection."""
-    engine = engine_for(settings.database_url)
+    engine = database or engine_for(settings.database_url)
     # files:create stores the PDF a Word file or deck is drawn into (ops_documents.renditions).
     client = FilesClient.from_settings(
         settings, service="documents", scopes=["files:view", "files:create", "files:edit"]
     )
     files = Files(client)
-    readings = Readings(files, ReadingsStore(engine))
+    readings = Readings(files, ReadingsStore(engine), pandoc_timeout_s=settings.documents_pandoc_timeout_s)
     if settings.documents_converter is not None:
         worker = ServiceClient.for_settings(settings, service="documents", audience="documents_converter")
-        readings.renditions = Renditions(HttpConverter(worker), client)
+        converter = settings.documents_converter
+        readings.renditions = Renditions(
+            HttpConverter(worker),
+            client,
+            redraw_after=timedelta(seconds=converter.redraw_after_s),
+            redraw_tries=converter.redraw_tries,
+        )
     extractor = default_extractor(files, engine, settings, readings=readings)
     readings.pictures = picture_reading(extractor)
     types = default_document_types(files, engine, settings, extractor)
@@ -72,15 +81,26 @@ def build(settings: Settings) -> FastAPI:
     )
 
 
-def main() -> None:
-    settings = Settings()
+@asynccontextmanager
+async def serving(settings: Settings) -> AsyncGenerator[Parts]:
+    engine = engine_for(settings.database_url)
+    try:
+        yield Parts(listeners=(Listener(build(settings, engine), settings.documents_port),))
+    finally:
+        await engine.dispose()
+
+
+SERVICE = Service(
+    name="documents-service",
+    build=serving,
     # files-service keeps the bytes it reads; agents-service says which workflows read a document type.
-    settings.require("agents", "files", *settings.identity_endpoints)
-    require_current_schema(settings.database_url, MIGRATIONS)
-    configure_logging(service="documents-service")
-    uvicorn.run(
-        build(settings), host=settings.bind_host, port=settings.documents_port, log_config=None, access_log=False
-    )
+    endpoints=lambda settings: ("agents", "files", *settings.identity_endpoints),
+    schema=lambda settings: require_current_schema(settings.database_url, MIGRATIONS),
+)
+
+
+def main() -> None:
+    start(SERVICE)
 
 
 if __name__ == "__main__":

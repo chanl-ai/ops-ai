@@ -26,4 +26,4 @@ The integrations revoke dialog is a destructive confirm and keeps an explicit bu
 
 | Layer | Script |
 |---|---|
-| ui | `docs/usecases/console/scripts/test-uc-110-ui.mjs` |
+| ui | none | removed 2026-12-04: Enter in a dialog and Cancel are steps 1-4 of the uc-097 ui script, and adding a secret is uc-013 |

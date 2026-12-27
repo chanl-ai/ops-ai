@@ -19,15 +19,33 @@ OPENAI_API_BASE, OPENAI_API_VERSION and OPENAI_API_REGION.
 here. A second run rebinds the connection, adds an alias version and leaves an existing key alone. The key's secret is
 printed once: set it as the service's OPS_MODELS_KEY, which models-service refuses once the key's budget is spent.
 An admin changes the model later on Settings > Workspace > Models.
+
+`--keys-only --secrets-file <path> --budget <n>` issues only the keys (purpose:agents, purpose:documents) and leaves
+the provider and the aliases as they are, for an install whose models database was rebuilt and lost its keys while the
+services still present the old ones. It writes OPS_MODELS_KEY_AGENTS, OPS_MODELS_KEY_KB (agents' value) and
+OPS_MODELS_KEY_DOCUMENTS to that file as NAME=value lines and prints only its status on stderr; the file is a new one
+with mode 600 that replaces whatever was at the path. `--keys-only` without `--secrets-file` is refused, so a key value
+never reaches stdout. A purpose whose current secrets models-service accepts is left alone.
+`make stg-model-keys` runs it on the staging machine and sets the Fly secrets from that file.
+
+`--keys-only --gateway-key <name> --budget <usd> --rate-limit <per minute> --expires-days <n> --secrets-file <path>`
+issues `outside:<name>` for a client of the model gateway, with a cap, a rate and an expiry, and writes OPS_MODEL_KEY to
+the file; it refuses an alias with no price (`--alias`, default `default`) and a key that exists. `--keys-only
+--revoke-gateway-key <name>` ends that key's secret at once. `make model-key-create` and `make model-key-revoke`
+run them.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import getpass
 import os
+import re
 import sys
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from typing import Any, NoReturn
 
 import httpx
 
@@ -50,6 +68,173 @@ def _error_code(r: httpx.Response) -> str | None:
         return r.json()["error"]["code"]
     except (ValueError, KeyError, TypeError):
         return None
+
+
+# Each purpose key and the environment names the services present its value under. kb-service spends on agents' key,
+# so it holds the same value (deploy/fly/processes.toml maps each name to the OPS_MODELS_KEY of the process that
+# presents it). Named for the names, not the values: a static scan takes a name with "secret" in it for a value.
+PURPOSE_ENV_NAMES = {
+    "purpose:agents": ("OPS_MODELS_KEY_AGENTS", "OPS_MODELS_KEY_KB"),
+    "purpose:documents": ("OPS_MODELS_KEY_DOCUMENTS",),
+}
+
+
+def _write_private(path: str, lines: list[str]) -> None:
+    """Writes `lines` to a new file at `path` that has mode 600 before its first byte, so no other user on the machine
+    can read them. Whatever was at `path` is removed first: opening it would keep an existing file's mode (a 644 file
+    stays readable while the values are written) and follow a symlink to write the values into its target."""
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(path)
+    # O_EXCL refuses any entry that appears after the unlink, a symlink included; O_NOFOLLOW is the second guard.
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write("".join(f"{line}\n" for line in lines))
+
+
+GATEWAY_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")
+
+
+def _service_client(a: argparse.Namespace, settings: Settings) -> httpx.Client:
+    token = mint_service_token(
+        service_signer(settings),
+        service="agents",
+        audience="models",
+        tenant_id=os.environ.get("OPS_BOOTSTRAP_TENANT_ID"),
+        ttl_s=300,
+    )
+    return httpx.Client(base_url=a.models_url, headers={"Authorization": f"Bearer {token}"}, timeout=15)
+
+
+def _refuse(why: str) -> NoReturn:
+    """Exits with a plain-words line that stg_model_keys.sh shows as it is: it keeps to letters, digits and `,;.:_-`,
+    which is the shape its filter lets through from the machine."""
+    sys.exit(f"model key refused: {why}")
+
+
+def _gateway_name(name: str) -> str:
+    if not GATEWAY_NAME.match(name):
+        _refuse("a name is lowercase letters, digits and hyphens, 2 to 41 long")
+    return name
+
+
+def gateway_key(a: argparse.Namespace, settings: Settings) -> None:
+    """Issues one key for a client outside the services: a local stack or a third-party agent that calls staging's
+    model gateway (deploy/fly/model-gateway.caddy). It is `outside:<name>`, kind agent, with the cap, the rate and an
+    expiry that every such key has, and its secret goes to `--secrets-file` as OPS_MODEL_KEY=value and nowhere else.
+    An alias models-service cannot price is refused first: a call on it is charged nothing, and the no_price refusal
+    covers the other spend limits but not a key's own budget, so the cap would never fill. A key that exists is
+    refused, not rotated: the client holding it would be cut off without anyone asking for a revoke."""
+    name = _gateway_name(a.gateway_key)
+    try:
+        cap = Decimal(a.budget)
+    except InvalidOperation:
+        _refuse("the budget is a number of dollars")
+    if not cap.is_finite() or cap <= 0:
+        _refuse("the budget must be more than zero, a key with no cap would spend without limit")
+    if a.rate_limit < 1:
+        _refuse("the rate limit is calls a minute and must be at least 1")
+    if not 1 <= a.expires_days <= 90:
+        _refuse("the expiry is between 1 and 90 days, every gateway key ends")
+    alias = a.alias or "default"
+    expires = (datetime.now(UTC) + timedelta(days=a.expires_days)).replace(microsecond=0)
+    key_id = f"outside:{name}"
+    with _service_client(a, settings) as c:
+        found = _check(c.get("/v1/models/aliases", params={"ids": alias}), 200)["data"]["data"]
+        row = next((r for r in found if r.get("name") == alias), None)
+        prices = [Decimal(str((row or {}).get(f) or 0)) for f in ("inputPerMillion", "outputPerMillion")]
+        if not any(p > 0 for p in prices):
+            _refuse(
+                f"alias {alias} has no price, it does not exist or is priced at zero, so a call on it is charged "
+                "nothing and the key cap would never fill; give it a price in the workspace model settings first"
+            )
+        made = c.post(
+            "/v1/models/keys",
+            json={
+                "id": key_id,
+                "kind": "agent",
+                "budget": a.budget,
+                "rateLimitPerMinute": a.rate_limit,
+                "expiresAt": expires.isoformat(),
+            },
+        )
+        if made.status_code == 409:
+            _refuse(
+                f"{key_id} exists; a key is never remade under its name, so choose another NAME, "
+                "make model-key-revoke ends the old one"
+            )
+        secret = _check(made, 201)["data"]["secret"]
+    _write_private(a.secrets_file, [f"OPS_MODEL_KEY={secret}"])
+    print(
+        f"key {key_id}: issued, cap {a.budget}, {a.rate_limit} a minute, expires {expires.date().isoformat()}",
+        file=sys.stderr,
+    )
+
+
+def revoke_gateway_key(a: argparse.Namespace, settings: Settings) -> None:
+    """Ends `outside:<name>`'s secret at once. models-service has no revoke route, so this rotates the key with no
+    overlap and drops the replacement secret unseen: the old secret answers 401, the key stays listed and keeps its
+    spend, and nobody holds a working secret. An unknown name is an error, not a revoke."""
+    key_id = f"outside:{_gateway_name(a.revoke_gateway_key)}"
+    with _service_client(a, settings) as c:
+        _check(c.post(f"/v1/models/keys/{key_id}/rotate", json={"overlapSeconds": 0}), 200)
+    print(f"key {key_id}: revoked; its secret no longer works", file=sys.stderr)
+
+
+def keys_only(a: argparse.Namespace, settings: Settings) -> None:
+    """Issues the purpose keys whose secrets models-service does not accept and hands each value over as a NAME=value
+    line in the `--secrets-file` (the caller reads it, so no value reaches a log or a terminal); main() refuses the
+    run without one. Status is on stderr, which the caller shows. A key that exists but whose secret nobody holds (an
+    import that failed after the first run issued it) is rotated with no overlap, so the old secret stops working;
+    a rotation keeps the key's budget and spend, so `--budget` does not apply to it. Keys whose current secrets work
+    are left alone: a rotation would break the running services until they restart. `--gateway-key` and
+    `--revoke-gateway-key` make and end one key for an outside client instead (see gateway_key)."""
+    if a.revoke_gateway_key:
+        return revoke_gateway_key(a, settings)
+    if a.gateway_key:
+        return gateway_key(a, settings)
+    # The probe is the one check_model_keys.py runs on every deploy; both are uploaded to the machine together.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import check_model_keys  # noqa: PLC0415 - deploy/fly, on the path above
+
+    wanted = [a.key_id] if a.key_id else list(PURPOSE_ENV_NAMES)
+    unknown = [k for k in wanted if k not in PURPOSE_ENV_NAMES]
+    if unknown:
+        sys.exit(f"--keys-only issues {' and '.join(PURPOSE_ENV_NAMES)}, not {', '.join(unknown)}")
+    token = mint_service_token(
+        service_signer(settings),
+        service="agents",
+        audience="models",
+        tenant_id=os.environ.get("OPS_BOOTSTRAP_TENANT_ID"),
+        ttl_s=300,
+    )
+    lines: list[str] = []
+    with httpx.Client(base_url=a.models_url, headers={"Authorization": f"Bearer {token}"}, timeout=15) as c:
+        for purpose in wanted:
+            names = PURPOSE_ENV_NAMES[purpose]
+            held = [os.environ.get(n, "") for n in names]
+            try:
+                works = all(h and check_model_keys.accepted(*check_model_keys.probe(a.models_url, h)) for h in held)
+            except OSError as e:
+                sys.exit(f"models-service at {a.models_url} did not answer ({type(e).__name__})")
+            if works:
+                print(f"key {purpose}: left alone; the secrets this machine holds work", file=sys.stderr)
+                continue
+            made = c.post("/v1/models/keys", json={"id": purpose, "kind": "purpose", "budget": a.budget})
+            existed = made.status_code == 409
+            if existed:
+                made = c.post(f"/v1/models/keys/{purpose}/rotate", json={"overlapSeconds": 0})
+            issued = _check(made, 200, 201)["data"]["secret"]
+            # After the answer is checked, so a refused rotation never reads as done.
+            if existed:
+                print(
+                    f"key {purpose}: rotated; the old secret no longer works, and the key keeps its budget and "
+                    "spend, so BUDGET does not apply to it",
+                    file=sys.stderr,
+                )
+            else:
+                print(f"key {purpose}: issued", file=sys.stderr)
+            lines += [f"{name}={issued}" for name in names]
+    _write_private(a.secrets_file, lines)
 
 
 def main() -> None:
@@ -81,7 +266,19 @@ def main() -> None:
     p.add_argument("--api-version", default=install.openai_api_version, help="azure-openai: v1 or a dated version")
     p.add_argument("--region", default=install.openai_api_region, help="azure-openai: the resource's region")
     p.add_argument("--key-ref", default=None, help="name in OPS_MODEL_PROVIDER_KEYS; omit for a keyless endpoint")
-    p.add_argument("--alias", required=True, help="agents-service's OPS_MODEL_ALIAS, or another an agent names")
+    p.add_argument("--alias", default=None, help="agents-service's OPS_MODEL_ALIAS, or another an agent names")
+    p.add_argument(
+        "--keys-only",
+        action="store_true",
+        help="issue the model keys the services present and nothing else: no sign-in, connection or alias; "
+        "needs --secrets-file",
+    )
+    p.add_argument(
+        "--secrets-file",
+        default=None,
+        help="required with --keys-only: write the NAME=value lines to this file, a new one with mode 600 that "
+        "replaces whatever is at the path; no value goes to stdout",
+    )
     p.add_argument(
         "--model",
         default=os.environ.get("OPS_PROVIDER_MODEL_ID"),
@@ -90,13 +287,44 @@ def main() -> None:
     p.add_argument("--sensitivity", default="confidential")
     p.add_argument("--input-price", default=None, help="per million input tokens; with --output-price, or neither")
     p.add_argument("--output-price", default=None, help="per million output tokens; with --input-price, or neither")
-    p.add_argument("--budget", required=True, help="the key's spending cap")
+    p.add_argument("--budget", default=None, help="the key's spending cap; required except with --revoke-gateway-key")
+    p.add_argument(
+        "--gateway-key",
+        default=None,
+        metavar="NAME",
+        help="with --keys-only: issue outside:NAME for a client of the model gateway, priced on --alias (default "
+        "`default`), with --budget, --rate-limit and --expires-days; its value goes to --secrets-file as OPS_MODEL_KEY",
+    )
+    p.add_argument(
+        "--revoke-gateway-key",
+        default=None,
+        metavar="NAME",
+        help="with --keys-only: end outside:NAME's secret at once (a rotation with no overlap; no value is kept)",
+    )
+    p.add_argument("--rate-limit", type=int, default=60, help="--gateway-key: calls a minute")
+    p.add_argument("--expires-days", type=int, default=7, help="--gateway-key: days until the key expires (1 to 90)")
     p.add_argument(
         "--key-id",
-        default=KEY_ID,
-        help="the model key to issue: purpose:agents for agents-service, purpose:documents for documents-service",
+        default=None,
+        help="the model key to issue: purpose:agents (the default) for agents-service, purpose:documents for "
+        "documents-service; with --keys-only both unless one is named",
     )
     a = p.parse_args()
+    if (a.gateway_key or a.revoke_gateway_key) and not a.keys_only:
+        p.error("--gateway-key and --revoke-gateway-key need --keys-only")
+    if a.gateway_key and a.revoke_gateway_key:
+        p.error("--gateway-key and --revoke-gateway-key are two runs")
+    if a.budget is None and not a.revoke_gateway_key:
+        p.error("the following arguments are required: --budget")
+    if a.keys_only:
+        # A revoke keeps no value, so it has no file to write one to.
+        if not a.secrets_file and not a.revoke_gateway_key:
+            p.error("--keys-only needs --secrets-file: the key values go to that file, never to stdout or a terminal")
+        keys_only(a, settings)
+        return
+    if not a.alias:
+        p.error("--alias is required unless --keys-only")
+    a.key_id = a.key_id or KEY_ID
     if not a.model:
         sys.exit("name the provider's model with --model or the OPS_PROVIDER_MODEL_ID secret; on Azure, the deployment")
     if not a.base_url:

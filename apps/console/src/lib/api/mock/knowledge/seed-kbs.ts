@@ -1,4 +1,5 @@
 import type { AnswerSettings, BaseSourceDefaults, KnowledgeBase, RetrievalSettings, SyncSettings } from "@/lib/types/knowledge"
+import { FILE_SOURCE_STEPS } from "./file-source-defaults"
 import { ago, daysAgo } from "./time"
 
 export const NO_ANSWER = "I could not find that in the knowledge base."
@@ -9,9 +10,9 @@ export const retrievalPresets: Record<"balanced" | "precise" | "raw", Partial<Re
   raw: { searchMode: "hybrid", rerank: false, chunkLimit: 10, threshold: 0.4, answerShape: "chunks" },
 }
 
-export const defaultAnswer: AnswerSettings = { shape: "answer_with_citations", withholdUncited: true, noAnswerMessage: NO_ANSWER }
+export const defaultAnswer: AnswerSettings = { shape: "answer_with_citations", withholdUncited: true, declineOtherSubjects: true, noAnswerMessage: NO_ANSWER }
 export const defaultSync: SyncSettings = { changes: "apply", removedAtSource: "remove", staleAfterDays: 90, notifyOnFailure: true }
-export const defaultSourceDefaults: BaseSourceDefaults = { strategies: ["structure", "context_headers"], size: 400, overlap: 40, childSize: 120 }
+export const defaultSourceDefaults: BaseSourceDefaults = { strategies: [...FILE_SOURCE_STEPS], size: 400, overlap: 40, childSize: 120 }
 
 export const defaultRetrieval: RetrievalSettings = {
   searchMode: "hybrid",
@@ -83,6 +84,7 @@ export const kbs: KnowledgeBase[] = [
       { id: "kb_eng_j3", startedAt: daysAgo(7), durationSec: 80, processed: 20, failed: 0, status: "success", trigger: "schedule" },
     ],
     owner: "j.richardson@harborpine.example",
+    ownerName: "James Richardson",
     answer: defaultAnswer,
     sync: defaultSync,
     sourceDefaults: defaultSourceDefaults,
@@ -117,6 +119,7 @@ export const kbs: KnowledgeBase[] = [
     lastRefreshedAt: ago(9),
     jobs: jobsFor("kb_eng", "partial"),
     owner: "nadia@harborpine.example",
+    ownerName: "Nadia Karim",
     answer: defaultAnswer,
     sync: defaultSync,
     sourceDefaults: defaultSourceDefaults,
@@ -150,6 +153,7 @@ export const kbs: KnowledgeBase[] = [
     lastRefreshedAt: ago(2),
     jobs: jobsFor("kb_support", "success"),
     owner: "cardservices@harborpine.example",
+    ownerName: "Card services",
     answer: defaultAnswer,
     sync: defaultSync,
     sourceDefaults: defaultSourceDefaults,
@@ -187,6 +191,7 @@ export const kbs: KnowledgeBase[] = [
       { id: "kb_lending_j2", startedAt: daysAgo(20), durationSec: 90, processed: 9, failed: 0, status: "success", trigger: "manual" },
     ],
     owner: "lendingservicing@harborpine.example",
+    ownerName: "Lending servicing",
     answer: defaultAnswer,
     sync: defaultSync,
     sourceDefaults: defaultSourceDefaults,
@@ -220,6 +225,7 @@ export const kbs: KnowledgeBase[] = [
     lastRefreshedAt: daysAgo(3),
     jobs: [{ id: "kb_legal_j1", startedAt: daysAgo(3), durationSec: 96, processed: 11, failed: 1, status: "partial", trigger: "manual" }],
     owner: "cardservices@harborpine.example",
+    ownerName: "Card services",
     answer: defaultAnswer,
     sync: defaultSync,
     sourceDefaults: defaultSourceDefaults,
@@ -266,6 +272,7 @@ export const kbs: KnowledgeBase[] = [
       ...jobsFor("kb_all", "partial"),
     ],
     owner: "nadia@harborpine.example",
+    ownerName: "Nadia Karim",
     answer: defaultAnswer,
     sync: defaultSync,
     sourceDefaults: defaultSourceDefaults,

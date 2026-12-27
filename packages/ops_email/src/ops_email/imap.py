@@ -29,6 +29,7 @@ from typing import Any, cast
 
 from ops_service_kit.http import Json
 
+from .html_text import cap_body, html_text
 from .inbound import DeltaPage, InboundAttachment, InboundMessage, normalise_message_id, synthetic_key
 
 Connect = Callable[[], imaplib.IMAP4]
@@ -148,8 +149,12 @@ def parse_message(raw: bytes) -> InboundMessage:
     for r in reversed(str(m.get("References", "")).split()):
         if (n := normalise_message_id(r)) not in refs:
             refs.append(n)
-    body_part = m.get_body(preferencelist=("plain", "html"))
-    body = body_part.get_content() if body_part is not None else ""
+    text_part = m.get_body(preferencelist=("plain",))
+    body = str(text_part.get_content()).strip() if text_part is not None else ""
+    if not body:
+        # No plain part, or a blank one beside the HTML: the text is drawn from the HTML, never passed on as markup.
+        html_part = m.get_body(preferencelist=("html",))
+        body = html_text(str(html_part.get_content())) if html_part is not None else ""
     attachments = tuple(
         InboundAttachment(
             name=a.get_filename() or f"attachment-{i}",
@@ -162,7 +167,7 @@ def parse_message(raw: bytes) -> InboundMessage:
         key=key,
         sender=sender,
         subject=subject,
-        body=str(body).strip(),
+        body=cap_body(body),
         received_at=received,
         references=tuple(refs),
         attachments=attachments,

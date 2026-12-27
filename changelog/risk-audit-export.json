@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-15",
+  "title": "Export the audit log",
+  "description": "Download the audit log as CSV or JSON lines with the Audit page's filters, up to 50,000 entries; each export is itself recorded.",
+  "tag": "new"
+}

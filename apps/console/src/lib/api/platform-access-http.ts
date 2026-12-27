@@ -3,8 +3,9 @@ import type { InvitePreview } from '@/lib/types/invites';
 import type { ListParams, ListResult } from '@/lib/types/query';
 import type { SignInOptions } from '@/lib/types/sign-in';
 
-import type { OpsApi } from './contract';
+import { ApiError, type OpsApi } from './contract';
 import { createTransport } from './http';
+import { fetchWithIdentity } from './request-identity';
 import { optionsQs } from './options';
 import { addSort } from './sort-query';
 
@@ -19,6 +20,7 @@ interface PlatformAuditRow {
   actorEmail: string | null;
   kind: AuditEntry['action'];
   summary: string;
+  reason: string | null;
   targetKind: string;
   targetId: string;
   targetName: string | null;
@@ -30,7 +32,15 @@ type PlatformInvite = Omit<InvitePreview, 'invitedBy' | 'sso' | 'mfaRequired' | 
 // People read reviewer for the stored approver (roles-and-permissions, open question 1). `chat_user` is the membership a
 // first SSO sign-in gives a person new to the workspace.
 const ROLE_LABEL: Record<string, string> = { admin: 'Admin', builder: 'Builder', approver: 'Reviewer', viewer: 'Viewer', chat_user: 'Chat user' };
-const TARGETS = new Set<string>(['member', 'api_key', 'session', 'team']);
+const TARGETS = new Set<string>(['member', 'api_key', 'session', 'team', 'agent', 'workflow', 'skill', 'guardrail', 'widget', 'case_type', 'task_type', 'deployment', 'tool_module', 'tool_access', 'egress_host']);
+
+/** The page's Action and Target filters, as the service's `kind` and `targetKind`; the list and the export share them. */
+function withFilters(q: URLSearchParams, p: ListParams<AuditFilters>) {
+  const kind = p.filters?.action?.[0];
+  const target = p.filters?.targetType?.[0];
+  if (kind) q.set('kind', kind);
+  if (target) q.set('targetKind', target);
+}
 
 const entry = (r: PlatformAuditRow): AuditEntry => ({
   id: r.id,
@@ -41,6 +51,7 @@ const entry = (r: PlatformAuditRow): AuditEntry => ({
   teamId: r.teamId ?? '',
   team: r.team ?? '',
   summary: r.summary,
+  reason: r.reason ?? undefined,
   diff: [],
   requestId: r.requestId,
 });
@@ -84,12 +95,22 @@ export function createPlatformAccessHttp(
     audit: {
       list: async (p: ListParams<AuditFilters> & { view: AuditView }) => {
         const q = addSort(new URLSearchParams({ page: String(p.page), pageSize: String(p.pageSize), view: p.view }), p);
-        const kind = p.filters?.action?.[0];
-        const target = p.filters?.targetType?.[0];
-        if (kind) q.set('kind', kind);
-        if (target) q.set('targetKind', target);
+        withFilters(q, p);
         const page = await get<ListResult<PlatformAuditRow> & { viewCounts: AuditViewCounts }>(`/audit?${q}`);
         return { ...page, data: page.data.map(entry) };
+      },
+      // The route needs the person's token, which a plain link cannot carry, so the bytes are fetched with it and
+      // handed to the page as a blob link.
+      exportCsv: async (p) => {
+        const q = new URLSearchParams({ format: 'csv', view: p.view });
+        withFilters(q, p);
+        const res = await fetchWithIdentity(`${baseUrl}/v1/audit/export?${q}`);
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          throw new ApiError(body?.error?.message ?? `The export was refused (${res.status}).`, res.status, body?.error?.team, body?.error?.code);
+        }
+        const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'audit-log.csv';
+        return { url: URL.createObjectURL(await res.blob()), name };
       },
     },
   };

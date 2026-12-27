@@ -30,8 +30,9 @@ from ops_store.team_scope import any_team, team_visible
 
 from .agent_registry import digest_of, refuse_stale
 from .base import metadata
+from .publish_log import move_live
 from .tenancy import OWNER, current_tenant
-from .versioned import VersionedRegistry
+from .versioned import VersionedRegistry, change_list, changed_fields
 
 registry_skills = sa.Table(
     "registry_skills",
@@ -115,7 +116,10 @@ LABELS = {
 
 
 def changes_between(old: Json, new: Json) -> list[str]:
-    return [f"Changed {label}" for k, label in LABELS.items() if old.get(k) != new.get(k)]
+    if new.get("source") is not None and new.get("source") != old.get("source"):
+        # A skill written as text has its instructions made from it, so one edit is one line.
+        old, new = {**old, "instructions": None}, {**new, "instructions": None}
+    return changed_fields(old, new, {**LABELS, "source": "skill text"})
 
 
 def tokens_of(content: Json) -> int:
@@ -318,7 +322,7 @@ class SkillRegistry(VersionedRegistry[SkillRow, SkillVersionRow]):
                     digest=digest_of(content),
                     tokens=tokens_of(content),
                     note="Seeded" if published else "",
-                    changes=["Created"],
+                    changes=change_list(None),
                     saved_at=at,
                     saved_by=by,
                     published_at=at if published else None,
@@ -354,19 +358,21 @@ class SkillRegistry(VersionedRegistry[SkillRow, SkillVersionRow]):
                 "saved_at": at,
                 "saved_by": by,
             }
+            if newest.published_at is not None:
+                n += 1
+            changes = await self.changed_in(c, skill_id, n, lambda v: changes_between(v.content, content))
             if newest.published_at is None:
                 await c.execute(
                     registry_skill_versions.update()
                     .where(registry_skill_versions.c.skill_id == skill_id, registry_skill_versions.c.version == n)
-                    .values(**values, changes=changes_between(newest.content, content) or ["No change"])
+                    .values(**values, changes=changes)
                 )
             else:
-                n += 1
                 await c.execute(
                     registry_skill_versions.insert().values(
                         skill_id=skill_id,
                         version=n,
-                        changes=changes_between(newest.content, content),
+                        changes=changes,
                         **values,
                     )
                 )
@@ -394,15 +400,18 @@ class SkillRegistry(VersionedRegistry[SkillRow, SkillVersionRow]):
                     )
                 )
             ).scalar_one()
-            await c.execute(
-                registry_skills.update()
-                .where(registry_skills.c.id == skill_id)
-                .values(
-                    published_version=version,
-                    published_loading=str(dict(content).get("loading") or "on_match"),
-                    updated_at=at,
-                    updated_by=by,
-                )
+            await move_live(
+                c,
+                registry_skills,
+                registry_skills.c.id == skill_id,
+                kind="skill",
+                version=version,
+                by=by,
+                review_id=review_id,
+                name=str(dict(content).get("name") or skill_id),
+                published_loading=str(dict(content).get("loading") or "on_match"),
+                updated_at=at,
+                updated_by=by,
             )
 
     async def deprecate(self, skill_id: str, reason: str, *, by: str) -> None:

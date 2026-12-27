@@ -33,11 +33,11 @@ corrected.
 | [Data access](standards/data-access.md) | `DA1` to `DA13` | One transaction per request; Core statements; paging and joins in SQL; indexes; migrations; retention |
 | [API contracts and models](standards/api-and-models.md) | `AP1` to `AP7`, `MD1` to `MD5` | Typed, authenticated, idempotent routes; one envelope; `extra="forbid"`; one model per contract |
 | [Events, the relay and workers](standards/events-and-workers.md) | `EV1` to `EV6` | Outbox in the same transaction; one relay; idempotent receivers; loop health; one tenant per item |
-| [Console, SDKs and CLI](standards/console-and-sdk.md) | `UI1` to `UI7` | No browser-side joins or `.reduce()`; hooks only; server paging; generated SDKs; CLI over the client |
+| [Console, SDKs and CLI](standards/console-and-sdk.md) | `UI1` to `UI8` | No browser-side joins or `.reduce()`; hooks only; server paging; generated SDKs; CLI over the client |
 | [Errors, logging and observability](standards/observability.md) | `OB1` to `OB6` | Kit logging; one request line with ids; typed errors; up and ready; timeouts |
 | [Security](standards/security.md) | `SC1` to `SC6` | Two gateways; audit in the same transaction; secrets write-only; dependencies; nothing committed that identifies a customer |
 | [Tests](standards/testing.md) | `TS1` to `TS9` | Failure modes first; a budget per change; seen failing once; public seams; use cases per layer |
-| [Delivery, deploy and upgrade](standards/delivery.md) | `DL1` to `DL9` | Branch and pull request; one gate; a separate reviewer; staging on every merge; tagged production; proven upgrades |
+| [Delivery, deploy and upgrade](standards/delivery.md) | `DL1` to `DL9` | Branch and pull request; one gate; a separate reviewer; staging after each full run; tagged production; proven upgrades |
 
 ## The layers in one picture
 
@@ -137,6 +137,7 @@ or runs only on a full CI plan or nightly. No: nothing fails today; the page say
 | `UI5` | Every data surface has its three states | yes |
 | `UI6` | The SDKs are generated, and both languages move together | yes |
 | `UI7` | The CLI calls the client | no |
+| `UI8` | Settings pages group on the left | no |
 | `OB1` | Logs go through the kit | partial |
 | `OB2` | One request line with the ids and the counts | partial |
 | `OB3` | Errors are typed, coded and actionable | partial |
@@ -160,7 +161,7 @@ or runs only on a full CI plan or nightly. No: nothing fails today; the page say
 | `TS9` | Clocks, databases, sources and exports | no |
 | `DL1` | A branch, a pull request, never the trunk | yes |
 | `DL2` | One gate, the same locally and in CI | partial |
-| `DL3` | A reviewer who did not write it | no |
+| `DL3` | A reviewer who did not write it | partial |
 | `DL4` | Every merge reaches staging under the real migrations | partial |
 | `DL5` | Production gets a tagged commit staging ran | partial |
 | `DL6` | An upgrade from the previous release is proven | partial |

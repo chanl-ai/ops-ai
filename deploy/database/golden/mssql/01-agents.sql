@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- agents-service, stamped at 20261127_1000_tenant_slug_keys
+-- agents-service, stamped at 20261225_2200_runs_chat
 CREATE TABLE engine_definitions (
 	tenant_id VARCHAR(64) NOT NULL, 
 	workflow_id VARCHAR(64) NOT NULL, 
@@ -67,9 +67,13 @@ CREATE TABLE engine_runs (
 	created_at VARCHAR(32) NOT NULL, 
 	updated_at VARCHAR(32) NOT NULL, 
 	finished_at VARCHAR(32) NULL, 
+	chat_id VARCHAR(64) NULL, 
+	chat_step VARCHAR(200) NULL, 
 	CONSTRAINT engine_runs_pkey PRIMARY KEY (id), 
 	CONSTRAINT uq_engine_runs_key UNIQUE (tenant_id, workflow_id, run_key)
 );
+GO
+CREATE INDEX ix_engine_runs_chat ON engine_runs (tenant_id, chat_id) WHERE chat_id IS NOT NULL;
 GO
 CREATE INDEX ix_engine_runs_parent_status ON engine_runs (tenant_id, created_by, status);
 GO
@@ -150,6 +154,54 @@ CREATE TABLE engine_waits (
 GO
 CREATE INDEX ix_engine_waits_event ON engine_waits (tenant_id, team_id, event, wait_key);
 GO
+CREATE TABLE eval_cases (
+	id VARCHAR(64) NOT NULL, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	kind VARCHAR(16) NOT NULL, 
+	asset_id VARCHAR(64) NOT NULL, 
+	position INTEGER NOT NULL, 
+	name VARCHAR(200) NOT NULL, 
+	status VARCHAR(16) NOT NULL, 
+	source VARCHAR(16) NOT NULL, 
+	review_id VARCHAR(64) NULL, 
+	reason VARCHAR(max) NOT NULL, 
+	body NVARCHAR(max) NOT NULL, 
+	created_by VARCHAR(320) NOT NULL, 
+	created_at VARCHAR(32) NOT NULL, 
+	CONSTRAINT eval_cases_pkey PRIMARY KEY (id)
+);
+GO
+CREATE INDEX ix_eval_cases_asset ON eval_cases (tenant_id, team_id, kind, asset_id);
+GO
+CREATE TABLE eval_runs (
+	id VARCHAR(64) NOT NULL, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	kind VARCHAR(16) NOT NULL, 
+	asset_id VARCHAR(64) NOT NULL, 
+	version INTEGER NOT NULL, 
+	live_version INTEGER NULL, 
+	[trigger] VARCHAR(24) NOT NULL, 
+	passed INTEGER NOT NULL, 
+	total INTEGER NOT NULL, 
+	live_passed INTEGER NULL, 
+	regressions INTEGER NOT NULL, 
+	duration_ms INTEGER NOT NULL, 
+	cost_usd FLOAT NOT NULL, 
+	results NVARCHAR(max) NOT NULL, 
+	started_by VARCHAR(320) NOT NULL, 
+	ran_at VARCHAR(32) NOT NULL, 
+	digest VARCHAR(64) NULL, 
+	CONSTRAINT eval_runs_pkey PRIMARY KEY (id)
+);
+GO
+CREATE INDEX ix_eval_runs_asset ON eval_runs (tenant_id, team_id, kind, asset_id, ran_at);
+GO
+CREATE INDEX ix_eval_runs_ran_at ON eval_runs (tenant_id, team_id, ran_at);
+GO
+CREATE INDEX ix_eval_runs_trigger ON eval_runs (tenant_id, team_id, [trigger]);
+GO
 CREATE TABLE thread_leases (
 	thread_id VARCHAR(64) NOT NULL, 
 	owner VARCHAR(120) NOT NULL, 
@@ -208,6 +260,24 @@ CREATE TABLE graph_versions (
 	CONSTRAINT uq_graph_versions_tenant_digest UNIQUE (tenant_id, digest)
 );
 GO
+CREATE TABLE agents_outbox (
+	id VARCHAR(64) NOT NULL, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	name VARCHAR(120) NOT NULL, 
+	event_key VARCHAR(200) NOT NULL, 
+	actor VARCHAR(320) NULL, 
+	payload NVARCHAR(max) NOT NULL, 
+	created_at FLOAT NOT NULL, 
+	next_at FLOAT NULL, 
+	sent_at FLOAT NULL, 
+	attempts INTEGER NOT NULL, 
+	last_error VARCHAR(max) NULL, 
+	CONSTRAINT agents_outbox_pkey PRIMARY KEY (id)
+);
+GO
+CREATE INDEX ix_agents_outbox_due ON agents_outbox (sent_at, next_at);
+GO
 CREATE TABLE registry_agents (
 	tenant_id VARCHAR(64) NOT NULL, 
 	id VARCHAR(64) NOT NULL, 
@@ -220,6 +290,9 @@ CREATE TABLE registry_agents (
 	updated_at VARCHAR(32) NOT NULL, 
 	template_id VARCHAR(120) NULL, 
 	protection VARCHAR(16) NULL, 
+	owner_email VARCHAR(200) NULL, 
+	sponsor_email VARCHAR(200) NULL, 
+	declared_data_class VARCHAR(16) NULL, 
 	CONSTRAINT registry_agents_pkey PRIMARY KEY (id), 
 	CONSTRAINT uq_registry_agents_tenant_slug UNIQUE (tenant_id, slug)
 );
@@ -521,54 +594,6 @@ CREATE TABLE api_key_copies (
 GO
 CREATE INDEX ix_api_key_copies_team_name ON api_key_copies (tenant_id, team_id, name);
 GO
-CREATE TABLE eval_cases (
-	id VARCHAR(64) NOT NULL, 
-	tenant_id VARCHAR(64) NOT NULL, 
-	team_id VARCHAR(64) NOT NULL, 
-	kind VARCHAR(16) NOT NULL, 
-	asset_id VARCHAR(64) NOT NULL, 
-	position INTEGER NOT NULL, 
-	name VARCHAR(200) NOT NULL, 
-	status VARCHAR(16) NOT NULL, 
-	source VARCHAR(16) NOT NULL, 
-	review_id VARCHAR(64) NULL, 
-	reason VARCHAR(max) NOT NULL, 
-	body NVARCHAR(max) NOT NULL, 
-	created_by VARCHAR(320) NOT NULL, 
-	created_at VARCHAR(32) NOT NULL, 
-	CONSTRAINT eval_cases_pkey PRIMARY KEY (id)
-);
-GO
-CREATE INDEX ix_eval_cases_asset ON eval_cases (tenant_id, team_id, kind, asset_id);
-GO
-CREATE TABLE eval_runs (
-	id VARCHAR(64) NOT NULL, 
-	tenant_id VARCHAR(64) NOT NULL, 
-	team_id VARCHAR(64) NOT NULL, 
-	kind VARCHAR(16) NOT NULL, 
-	asset_id VARCHAR(64) NOT NULL, 
-	version INTEGER NOT NULL, 
-	live_version INTEGER NULL, 
-	[trigger] VARCHAR(24) NOT NULL, 
-	passed INTEGER NOT NULL, 
-	total INTEGER NOT NULL, 
-	live_passed INTEGER NULL, 
-	regressions INTEGER NOT NULL, 
-	duration_ms INTEGER NOT NULL, 
-	cost_usd FLOAT NOT NULL, 
-	results NVARCHAR(max) NOT NULL, 
-	started_by VARCHAR(320) NOT NULL, 
-	ran_at VARCHAR(32) NOT NULL, 
-	digest VARCHAR(64) NULL, 
-	CONSTRAINT eval_runs_pkey PRIMARY KEY (id)
-);
-GO
-CREATE INDEX ix_eval_runs_asset ON eval_runs (tenant_id, team_id, kind, asset_id, ran_at);
-GO
-CREATE INDEX ix_eval_runs_ran_at ON eval_runs (tenant_id, team_id, ran_at);
-GO
-CREATE INDEX ix_eval_runs_trigger ON eval_runs (tenant_id, team_id, [trigger]);
-GO
 CREATE TABLE registry_skills (
 	tenant_id VARCHAR(64) NOT NULL, 
 	id VARCHAR(64) NOT NULL, 
@@ -637,31 +662,48 @@ CREATE TABLE run_batches (
 	workflow_id VARCHAR(200) NOT NULL, 
 	version INTEGER NOT NULL, 
 	mode VARCHAR(8) NOT NULL, 
-	file_id VARCHAR(64) NOT NULL, 
+	origin VARCHAR(8) NOT NULL DEFAULT 'upload', 
+	file_id VARCHAR(64) NULL, 
 	file_name VARCHAR(300) NOT NULL, 
+	watch_id VARCHAR(64) NULL, 
+	checked_at VARCHAR(32) NULL, 
 	total INTEGER NOT NULL, 
 	created_by VARCHAR(320) NOT NULL, 
 	created_at VARCHAR(32) NOT NULL, 
 	stopped_reason VARCHAR(500) NULL, 
 	stopped_at VARCHAR(32) NULL, 
+	group_key VARCHAR(96) NOT NULL, 
+	group_name VARCHAR(300) NULL, 
+	group_parts NVARCHAR(max) NULL, 
+	part INTEGER NOT NULL DEFAULT '1', 
 	CONSTRAINT run_batches_pkey PRIMARY KEY (id)
 );
 GO
+CREATE INDEX ix_run_batches_created ON run_batches (tenant_id, team_id, created_at);
+GO
 CREATE INDEX ix_run_batches_workflow ON run_batches (tenant_id, workflow_id, created_at);
+GO
+CREATE UNIQUE INDEX ux_run_batches_group ON run_batches (tenant_id, workflow_id, group_key, part);
 GO
 CREATE TABLE run_batch_rows (
 	tenant_id VARCHAR(64) NOT NULL, 
 	batch_id VARCHAR(64) NOT NULL, 
 	row INTEGER NOT NULL, 
 	team_id VARCHAR(64) NOT NULL, 
+	workflow_id VARCHAR(200) NOT NULL, 
+	item_key VARCHAR(96) NOT NULL, 
 	attempt INTEGER NOT NULL DEFAULT '1', 
 	input NVARCHAR(max) NOT NULL, 
 	status VARCHAR(16) NOT NULL DEFAULT 'pending', 
 	run_id VARCHAR(64) NULL, 
+	failure_code VARCHAR(32) NULL, 
+	reason VARCHAR(500) NULL, 
 	CONSTRAINT run_batch_rows_pkey PRIMARY KEY (tenant_id, batch_id, row)
 );
 GO
 CREATE INDEX ix_run_batch_rows_pending ON run_batch_rows (status, tenant_id, batch_id, row);
+GO
+CREATE UNIQUE INDEX ux_run_batch_rows_item ON run_batch_rows (tenant_id, workflow_id, item_key);
 GO
 CREATE TABLE case_types (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -883,24 +925,6 @@ CREATE TABLE message_memory_use (
 	CONSTRAINT pk_message_memory_use PRIMARY KEY (tenant_id, message_id, memory_id)
 );
 GO
-CREATE TABLE agents_outbox (
-	id VARCHAR(64) NOT NULL, 
-	tenant_id VARCHAR(64) NOT NULL, 
-	team_id VARCHAR(64) NOT NULL, 
-	name VARCHAR(120) NOT NULL, 
-	event_key VARCHAR(200) NOT NULL, 
-	actor VARCHAR(320) NULL, 
-	payload NVARCHAR(max) NOT NULL, 
-	created_at FLOAT NOT NULL, 
-	next_at FLOAT NULL, 
-	sent_at FLOAT NULL, 
-	attempts INTEGER NOT NULL, 
-	last_error VARCHAR(max) NULL, 
-	CONSTRAINT agents_outbox_pkey PRIMARY KEY (id)
-);
-GO
-CREATE INDEX ix_agents_outbox_due ON agents_outbox (sent_at, next_at);
-GO
 CREATE TABLE review_assignments (
 	id VARCHAR(64) NOT NULL, 
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -1044,6 +1068,20 @@ CREATE TABLE tool_team_state (
 );
 GO
 CREATE INDEX ix_tool_team_state_module ON tool_team_state (tenant_id, team_id, module_id);
+GO
+CREATE TABLE batch_waiting_files (
+	tenant_id VARCHAR(64) NOT NULL, 
+	workflow_id VARCHAR(200) NOT NULL, 
+	item_key VARCHAR(96) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	group_key VARCHAR(96) NOT NULL, 
+	group_name VARCHAR(300) NOT NULL, 
+	input NVARCHAR(max) NOT NULL, 
+	held_at VARCHAR(32) NOT NULL, 
+	CONSTRAINT batch_waiting_files_pkey PRIMARY KEY (tenant_id, workflow_id, item_key)
+);
+GO
+CREATE INDEX ix_batch_waiting_group ON batch_waiting_files (tenant_id, workflow_id, group_key);
 GO
 CREATE TABLE registry_widgets (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -1287,6 +1325,18 @@ CREATE SECURITY POLICY ops_security.engine_waits_isolation
     ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.engine_waits AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.eval_cases_isolation
+    ADD FILTER PREDICATE ops_security.agents_team_read(tenant_id, team_id) ON dbo.eval_cases,
+    ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.eval_cases AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.eval_cases AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.eval_runs_isolation
+    ADD FILTER PREDICATE ops_security.agents_team_read(tenant_id, team_id) ON dbo.eval_runs,
+    ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.eval_runs AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.eval_runs AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.graph_threads_isolation
     ADD FILTER PREDICATE ops_security.agents_team_read(tenant_id, team_id) ON dbo.graph_threads,
     ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.graph_threads AFTER INSERT,
@@ -1297,6 +1347,12 @@ CREATE SECURITY POLICY ops_security.graph_versions_tenant
     ADD FILTER PREDICATE ops_security.agents_tenant_read(tenant_id) ON dbo.graph_versions,
     ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.graph_versions AFTER INSERT,
     ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.graph_versions AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.agents_outbox_tenant
+    ADD FILTER PREDICATE ops_security.agents_tenant_read(tenant_id) ON dbo.agents_outbox,
+    ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.agents_outbox AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.agents_outbox AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
 CREATE SECURITY POLICY ops_security.registry_agents_isolation
@@ -1381,18 +1437,6 @@ CREATE SECURITY POLICY ops_security.api_key_copies_isolation
     ADD FILTER PREDICATE ops_security.agents_team_read(tenant_id, team_id) ON dbo.api_key_copies,
     ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.api_key_copies AFTER INSERT,
     ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.api_key_copies AFTER UPDATE
-    WITH (STATE = ON, SCHEMABINDING = ON);
-GO
-CREATE SECURITY POLICY ops_security.eval_cases_isolation
-    ADD FILTER PREDICATE ops_security.agents_team_read(tenant_id, team_id) ON dbo.eval_cases,
-    ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.eval_cases AFTER INSERT,
-    ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.eval_cases AFTER UPDATE
-    WITH (STATE = ON, SCHEMABINDING = ON);
-GO
-CREATE SECURITY POLICY ops_security.eval_runs_isolation
-    ADD FILTER PREDICATE ops_security.agents_team_read(tenant_id, team_id) ON dbo.eval_runs,
-    ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.eval_runs AFTER INSERT,
-    ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.eval_runs AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
 CREATE SECURITY POLICY ops_security.registry_skills_isolation
@@ -1515,12 +1559,6 @@ CREATE SECURITY POLICY ops_security.message_memory_use_isolation
     ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.message_memory_use AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
-CREATE SECURITY POLICY ops_security.agents_outbox_tenant
-    ADD FILTER PREDICATE ops_security.agents_tenant_read(tenant_id) ON dbo.agents_outbox,
-    ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.agents_outbox AFTER INSERT,
-    ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.agents_outbox AFTER UPDATE
-    WITH (STATE = ON, SCHEMABINDING = ON);
-GO
 CREATE SECURITY POLICY ops_security.review_assignments_tenant
     ADD FILTER PREDICATE ops_security.agents_tenant_read(tenant_id) ON dbo.review_assignments,
     ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.review_assignments AFTER INSERT,
@@ -1579,6 +1617,12 @@ CREATE SECURITY POLICY ops_security.tool_team_state_isolation
     ADD FILTER PREDICATE ops_security.agents_team_read(tenant_id, team_id) ON dbo.tool_team_state,
     ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.tool_team_state AFTER INSERT,
     ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.tool_team_state AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.batch_waiting_files_isolation
+    ADD FILTER PREDICATE ops_security.agents_team_read(tenant_id, team_id) ON dbo.batch_waiting_files,
+    ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.batch_waiting_files AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.batch_waiting_files AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
 CREATE SECURITY POLICY ops_security.registry_widgets_isolation
@@ -1654,5 +1698,5 @@ CREATE TABLE alembic_version (
     CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version (version_num) VALUES ('20261127_1000_tenant_slug_keys');
+INSERT INTO alembic_version (version_num) VALUES ('20261225_2200_runs_chat');
 GO

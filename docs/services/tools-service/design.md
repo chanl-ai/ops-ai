@@ -23,7 +23,7 @@ the API, the data and the sequences behind them. What the service owns, how to r
 
 ## Screens
 
-The console shows this service through the Apps menu: the catalog, each App's page with its Accounts, Credentials, My
+The console shows this service through the Connected apps menu: the catalog, each App's page with its Accounts, Credentials, My
 accounts and Tools. [Apps](../../guide/apps.md) describes each screen; the earlier wireframes of separate connection
 screens were retired with them.
 

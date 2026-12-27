@@ -113,8 +113,8 @@ await withUiStack(
     const priya = await consoleSignIn(browser, CONSOLE, PRIYA, PASSWORD, errors);
     await priya.setViewportSize({ width: 1280, height: 900 });
 
-    await step('8 My apps at 1280: one GitHub card, +N accounts only when there are more, a can-do line per card, search by name', async () => {
-      await priya.goto(`${CONSOLE}/work/apps`, { waitUntil: 'domcontentloaded' });
+    await step('8 My connections at 1280: one GitHub card, +N accounts only when there are more, a can-do line per card, search by name', async () => {
+      await priya.goto(`${CONSOLE}/work/connections`, { waitUntil: 'domcontentloaded' });
       await priya.getByTestId('connectors').waitFor({ timeout: 60_000 });
       const github = await priya.locator(`[data-testid="connector-${GITHUB}"]`).count();
       const more = await priya.getByTestId(`connector-more-${GITHUB}`).count();
@@ -135,14 +135,14 @@ await withUiStack(
       const none = await priya.locator('[data-testid^="connector-plugin:"]').count();
       await search.fill('');
       check('8b search finds GitHub alone, "jira" finds none, and an app the install lacks is not listed', found === 1 && only === 1 && none === 0 && gone === 0, { found, only, none, gone });
-      check('8 My apps at 1280: one GitHub card, +N accounts only when there are more, a can-do line per card', github === 1 && more === (several ? 1 : 0) && lines.length > 0 && lines.every(Boolean), { github, more, several, lines });
+      check('8 My connections at 1280: one GitHub card, +N accounts only when there are more, a can-do line per card', github === 1 && more === (several ? 1 : 0) && lines.length > 0 && lines.every(Boolean), { github, more, several, lines });
     });
 
     await step("9 an app's own page: what it can do with Read, Write and Reviewed, Test now and Disconnect", async () => {
-      await priya.goto(`${CONSOLE}/work/apps`, { waitUntil: 'domcontentloaded' });
+      await priya.goto(`${CONSOLE}/work/connections`, { waitUntil: 'domcontentloaded' });
       await priya.getByTestId('connectors').waitFor({ timeout: 60_000 });
       await priya.getByTestId(`connector-open-${SALESFORCE}`).click();
-      await priya.waitForURL(/\/work\/apps\/.+/, { timeout: 30_000 });
+      await priya.waitForURL(/\/work\/connections\/.+/, { timeout: 30_000 });
       const page = priya.getByTestId('my-app');
       await page.waitFor({ timeout: 30_000 });
       const marks = await page.getByTestId('connector-tools').innerText();
@@ -151,18 +151,18 @@ await withUiStack(
       check("9 an app's own page: what it can do with Read, Write and Reviewed, Test now and Disconnect", /Read/.test(marks) && buttons === 2, { marks: marks.slice(0, 200), buttons });
     });
 
-    await step('10 at 390 in dark the state and action stay on screen, and My apps never says My accounts', async () => {
+    await step('10 at 390 in dark the state and action stay on screen, and My connections never says My accounts', async () => {
       const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: 'dark', storageState: await priya.context().storageState() });
       const p = await phone.newPage();
       p.on('pageerror', (e) => errors.push(`390: ${e.message}`));
-      await p.goto(`${CONSOLE}/work/apps`, { waitUntil: 'domcontentloaded' });
+      await p.goto(`${CONSOLE}/work/connections`, { waitUntil: 'domcontentloaded' });
       await p.getByTestId('connectors').waitFor({ timeout: 60_000 });
       const fits = await inside(p, '[data-testid^="connector-plugin:"] button, [data-testid^="connector-plugin:"] a');
       const scroll = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
       const words = /My accounts/.test(await p.locator('body').innerText());
       await p.screenshot({ path: join(SHOTS, 'mine-390-dark.png'), fullPage: true });
       await phone.close();
-      check('10 at 390 in dark the state and action stay on screen, and My apps never says My accounts', fits && scroll && !words, { fits, scroll, words });
+      check('10 at 390 in dark the state and action stay on screen, and My connections never says My accounts', fits && scroll && !words, { fits, scroll, words });
     });
 
     await step('11 the composer picker lists Salesforce checked, and unchecking it leaves its tools out of that chat only', async () => {
@@ -212,7 +212,7 @@ await withUiStack(
     });
 
     await step("13 with two GitHub accounts the app's page marks the person's default plainly", async () => {
-      await priya.goto(`${CONSOLE}/work/apps/${encodeURIComponent(GITHUB)}`, { waitUntil: 'domcontentloaded' });
+      await priya.goto(`${CONSOLE}/work/connections/${encodeURIComponent(GITHUB)}`, { waitUntil: 'domcontentloaded' });
       const app = priya.getByTestId('my-app');
       await app.waitFor({ timeout: 60_000 });
       const marks = await app.getByText('Default', { exact: true }).count();
@@ -220,7 +220,7 @@ await withUiStack(
       check("13 with two GitHub accounts the app's page marks the person's default plainly", marks <= 1, { marks });
     });
 
-    await step("12 Ravi's Apps page has no Add custom app and no Connect; Sam's chat shows the off-for-team card", async () => {
+    await step("12 Ravi's Connected apps page has no Add custom app and no Connect; Sam's chat shows the off-for-team card", async () => {
       const ravi = await consoleSignIn(browser, CONSOLE, RAVI, PASSWORD, errors);
       await ravi.goto(`${CONSOLE}/data/connectors`, { waitUntil: 'domcontentloaded' });
       await ravi.getByTestId('systems-grid').waitFor({ timeout: 60_000 });
@@ -237,7 +237,7 @@ await withUiStack(
         card = await sam.getByTestId('app-off-card').first().innerText();
         await sam.screenshot({ path: join(SHOTS, 'chat-off-for-team-1280.png') });
       }
-      check("12 Ravi's Apps page has no Add custom app and no Connect; Sam's chat shows the off-for-team card", add === 0 && connect === 0 && (!process.env.SAM_THREAD || /off for Security/.test(card)), { add, connect, card: card.slice(0, 200) });
+      check("12 Ravi's Connected apps page has no Add custom app and no Connect; Sam's chat shows the off-for-team card", add === 0 && connect === 0 && (!process.env.SAM_THREAD || /off for Security/.test(card)), { add, connect, card: card.slice(0, 200) });
     });
   } finally {
     await browser.close();

@@ -1,0 +1,44 @@
+# Approved clauses for commercial term loans. Fictional policy for the prototype.
+# Clause text may use the same {{ path | filter }} references as a spec. `covenant.<metric>` is the borrower's covenant
+# of that metric (covenant.dscr.threshold), `calc.*` are worked out from the facility.
+policy: Harborline Credit Union commercial lending policy
+clauses:
+  - id: collateral.standard
+    title: Collateral
+    text: "The Loan is secured by a first-priority security interest in {{ collateral.description }}, located at {{ collateral.location }}, with an appraised value of {{ collateral.value | money }}. The Borrower keeps the collateral insured for its full replacement value and names {{ lender.name }} as loss payee."
+    source: "Commercial Lending Policy section 7.2, revised March 2026"
+
+  - id: repayment.standard
+    title: Repayment
+    text: "The Borrower repays the Loan in {{ facility.term_months }} equal monthly installments of {{ calc.payment | money }}, the first due on {{ facility.first_payment_date | date }} and the last on {{ calc.maturity_date | date }}. Interest is fixed at {{ facility.rate | percent }} a year on the unpaid balance."
+    source: "Commercial Lending Policy section 4.1, revised March 2026"
+
+  - id: prepayment.standard
+    title: Prepayment
+    text: "The Borrower may prepay the Loan in whole or in part at any time. A prepayment within the first twelve months carries a fee of one percent of the amount prepaid; after that there is no fee."
+    source: "Commercial Lending Policy section 4.6, revised March 2026"
+
+  - id: covenant.dscr
+    title: Debt service coverage
+    text: "The Borrower maintains a debt service coverage ratio of at least {{ covenant.dscr.threshold }} to 1, tested {{ covenant.dscr.frequency }} from its financial statements. Pro forma for this Loan the ratio is {{ calc.dscr | ratio }}."
+    source: "Commercial Lending Policy section 9.1, revised March 2026"
+
+  - id: covenant.leverage
+    title: Leverage
+    text: "The Borrower keeps total debt at no more than {{ covenant.leverage.threshold }} times net worth, tested {{ covenant.leverage.frequency }}. Pro forma for this Loan the ratio is {{ calc.leverage | ratio }}."
+    source: "Commercial Lending Policy section 9.2, revised March 2026"
+
+  - id: covenant.liquidity
+    title: Liquidity
+    text: "The Borrower holds unrestricted cash of at least {{ covenant.liquidity.threshold | money }}, tested {{ covenant.liquidity.frequency }}."
+    source: "Commercial Lending Policy section 9.3, revised March 2026"
+
+  - id: guaranty.personal
+    title: Guaranty
+    text: "{{ guarantor.name }} guarantees the Loan unconditionally and in full."
+    source: "Commercial Lending Policy section 8.4, revised March 2026"
+
+  - id: reporting.financials
+    title: Financial reporting
+    text: "The Borrower delivers reviewed annual financial statements within 120 days of year end and management accounts within 45 days of each quarter end."
+    source: "Commercial Lending Policy section 9.7, revised March 2026"

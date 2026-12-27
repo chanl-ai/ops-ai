@@ -33,6 +33,9 @@ class Citation(ReplyShape):
     connection_revoked: bool | None = None
     in_force_on: str | None = None
     superseded_today: bool | None = None
+    # Whether the reader may open the cited knowledge document (search's check, knowledge.view in their team); false
+    # hides Open document from a chat user, whom the document route refuses. Unset on a file's citation.
+    may_open_document: bool | None = None
 
 
 class KbRef(ReplyShape):
@@ -489,6 +492,14 @@ class ChatMessage(ReplyShape):
     # Retry may run this reply again from the call that failed: it is the latest reply, it failed on a retryable
     # error, and its run stored a question. Decided by the service, so the console never repeats the rule.
     can_retry: bool = False
+    # True on the reply whose run is still being written; a finished reply never carries it. A reply whose process
+    # died also reads true until its chat is taken over or the sweeper ends it. A reader follows
+    # the run's frames by `run_id`. A stream that closes with neither chat.done nor chat.error says nothing about the
+    # reply (a run continued after its process died writes no frames under this id): read the thread again.
+    running: bool | None = None
+    # True on the running reply a stop was already asked for, so a page opened after the stop shows it as stopping
+    # instead of offering Stop again.
+    stopping: bool | None = None
 
 
 class ChatThreadBase(ReplyShape):
@@ -602,6 +613,9 @@ class SendInput(WireModel):
     overrides: dict[str, JsonValue] | None = None
     regenerate: str | None = None
     edit: str | None = None
+    # The person's time zone (America/Toronto), for the date the agent is told. One that is not a time zone is
+    # read as none given, and the date is in UTC.
+    time_zone: str | None = None
 
 
 class FeedbackInput(WireModel):

@@ -64,10 +64,11 @@ def _id(value: str) -> str:
 
 
 def _refused(e: ServiceCallError) -> DocumentsRefused | ServiceUnreachable:
-    """The refusal as callers handle it. A 503 `policy_unread` (documents-service could not read the team's picture
-    policy) is unreachable, so a knowledge sync waits and asks again instead of failing the file for good."""
+    """The refusal as callers handle it. A 502, 503 or 504 (documents-service, or a service it reads through such as
+    files-service or the team's picture policy, is out of reach) is unreachable, so a knowledge sync waits and asks
+    again instead of failing the file for good with the outage's text."""
     code, message = e.code or "error", str(e)
-    if e.status == 503 and code == "policy_unread":
+    if e.status in (502, 503, 504):
         return ServiceUnreachable(message)
     return DocumentNotFound(404, code, message) if e.status == 404 else DocumentsRefused(e.status, code, message)
 
@@ -224,6 +225,50 @@ class DocumentsClient:
         except ServiceCallError as e:
             raise _refused(e) from e
         return found
+
+    async def split(self, tenant: str, team: str, file_id: str) -> Json:
+        """Splits the file into the documents it holds, each with one of the team's document types (or none), its
+        pages and a confidence. One split per file: asking again answers the same split, and a split that failed is
+        queued again. The split is queued or running for a long file; documents-service reports `split.finished`,
+        keyed by the split's id, when it ends. A team with no document types is refused (400), another team's file
+        is DocumentNotFound."""
+        try:
+            asked = await self._documents.request(
+                "POST", "/v1/documents/splits", json={"fileId": file_id}, tenant=tenant, team=team
+            )
+        except ServiceCallError as e:
+            raise _refused(e) from e
+        return asked
+
+    async def split_now(self, tenant: str, team: str, split_id: str) -> Json:
+        """A split as it is now, never asked for: queued, running, or finished with its documents or its error."""
+        try:
+            found = await self._documents.request(
+                "GET", f"/v1/documents/splits/{_id(split_id)}", tenant=tenant, team=team
+            )
+        except ServiceCallError as e:
+            raise _refused(e) from e
+        return found
+
+    async def correct(
+        self, tenant: str, team: str, extraction_id: str, corrections: list[Json], *, entered_by: str, checked: bool
+    ) -> Json:
+        """Saves the values a person typed ([{field, record?, value}]) on an extraction in one call, shown on the read
+        as corrections by `entered_by`; unchanged values are skipped. `checked`: the person checked the whole read.
+        Needs `documents:edit`."""
+        rows: list[JsonValue] = [*corrections]
+        body: Json = {"corrections": rows, "enteredBy": entered_by, "checked": checked}
+        try:
+            saved = await self._documents.request(
+                "POST",
+                f"/v1/documents/extractions/{_id(extraction_id)}/corrections",
+                json=body,
+                tenant=tenant,
+                team=team,
+            )
+        except ServiceCallError as e:
+            raise _refused(e) from e
+        return saved
 
     async def purge(self, tenant: str, team: str, file_id: str) -> Json:
         """Removes what documents-service read from a deleted file: {extractions, samples}; needs `documents:delete`."""

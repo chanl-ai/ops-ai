@@ -56,7 +56,7 @@ def call(gw: httpx.Client, tool: str, args: dict[str, Any]) -> httpx.Response:
     return gw.post(
         "/v1/calls",
         json={"tool": tool, "input": args, "key": tool, "runContext": {"act": "workflow:dispute_email"}},
-        headers=service_headers("tools"),
+        headers=service_headers("tools", team="team_ops"),
     )
 
 

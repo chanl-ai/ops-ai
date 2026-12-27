@@ -2940,6 +2940,19 @@
               ],
               "scope": "all",
               "securityTeamOnly": false
+            },
+            {
+              "action": "manage",
+              "area": "risk",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
             }
           ],
           "teamId": "<team>",
@@ -5754,6 +5767,19 @@
           ],
           "scope": "all",
           "securityTeamOnly": false
+        },
+        {
+          "action": "manage",
+          "area": "risk",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
         }
       ]
     },
@@ -5768,15 +5794,23 @@
       "chatThreadsOwnerOnly": true,
       "checkBeforeSend": {},
       "companySignInRequired": false,
+      "confirmNeedsRequired": {},
       "egressNewHosts": "ask_security",
       "evalsRequired": {},
+      "extractAfterRetry": {},
+      "extractRetries": {},
       "extractionFloor": 0.8,
       "mcpConnectionHours": 8,
       "memoryRetentionDays": null,
+      "ownerRequired": {},
       "pageImages": {},
       "publishReview": {},
-      "requesterMayDecide": true,
+      "readingTier": {},
+      "requesterMayDecide": false,
       "reviewSlaHours": 8,
+      "riskBusinessLines": {},
+      "riskCorpusKbId": {},
+      "securityStepsAlways": false,
       "securityTeamAddsSecrets": false,
       "skillPublishStrict": {},
       "stepUp": false,
@@ -8684,6 +8718,19 @@
             ],
             "scope": "all",
             "securityTeamOnly": false
+          },
+          {
+            "action": "manage",
+            "area": "risk",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
           }
         ],
         "teamId": "<team>",
@@ -11498,6 +11545,19 @@
         ],
         "scope": "all",
         "securityTeamOnly": false
+      },
+      {
+        "action": "manage",
+        "area": "risk",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
       }
     ]
   },
@@ -11515,7 +11575,7 @@
         "extractionFloor": 0.8,
         "mcpConnectionHours": 8,
         "memoryRetentionDays": null,
-        "requesterMayDecide": true,
+        "requesterMayDecide": false,
         "reviewSlaHours": 8,
         "securityTeamAddsSecrets": false,
         "stepUp": false
@@ -11572,6 +11632,7 @@
             "mcp": "cxdemprv",
             "memory": "cxdEmprv",
             "reviews": "cxdemprv",
+            "risk": "m",
             "secrets_egress": "cxdemprv",
             "settings": "cxdemprv",
             "skills": "cxdemprv",
@@ -11678,7 +11739,7 @@
           "extractionFloor": 0.8,
           "mcpConnectionHours": 8,
           "memoryRetentionDays": null,
-          "requesterMayDecide": true,
+          "requesterMayDecide": false,
           "reviewSlaHours": 8,
           "securityTeamAddsSecrets": false,
           "stepUp": false
@@ -12079,6 +12140,12 @@
           "view": null
         },
         "area": "team"
+      },
+      {
+        "actions": {
+          "manage": null
+        },
+        "area": "risk"
       }
     ],
     "id": "builder",
@@ -13266,6 +13333,12 @@
           "view": null
         },
         "area": "team"
+      },
+      {
+        "actions": {
+          "manage": null
+        },
+        "area": "risk"
       }
     ],
     "id": "<role>",
@@ -13346,7 +13419,7 @@
         "description": "Everything in the team: every area and action. Actions held in the Security team still need a role there.",
         "id": "admin",
         "name": "Admin",
-        "permissionCount": 216
+        "permissionCount": 217
       },
       {
         "assignmentCount": 0,
@@ -13419,7 +13492,7 @@
       "extractionFloor": 0.8,
       "mcpConnectionHours": 8,
       "memoryRetentionDays": null,
-      "requesterMayDecide": true,
+      "requesterMayDecide": false,
       "reviewSlaHours": 8,
       "securityTeamAddsSecrets": false,
       "stepUp": false
@@ -13464,7 +13537,7 @@
         "extractionFloor": 0.8,
         "mcpConnectionHours": 8,
         "memoryRetentionDays": null,
-        "requesterMayDecide": true,
+        "requesterMayDecide": false,
         "reviewSlaHours": 8,
         "securityTeamAddsSecrets": false,
         "stepUp": false
@@ -13521,6 +13594,7 @@
             "mcp": "cxdemprv",
             "memory": "cxdEmprv",
             "reviews": "cxdemprv",
+            "risk": "m",
             "secrets_egress": "cxdemprv",
             "settings": "cxdemprv",
             "skills": "cxdemprv",
@@ -13627,7 +13701,7 @@
           "extractionFloor": 0.8,
           "mcpConnectionHours": 8,
           "memoryRetentionDays": null,
-          "requesterMayDecide": true,
+          "requesterMayDecide": false,
           "reviewSlaHours": 8,
           "securityTeamAddsSecrets": false,
           "stepUp": false

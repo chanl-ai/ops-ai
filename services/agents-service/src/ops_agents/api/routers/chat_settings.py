@@ -14,6 +14,7 @@ is held while another party answers.
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Mapping
 from typing import Annotated, Any, TypeAlias, cast
 
@@ -33,7 +34,13 @@ from ...store.graphs import StoredThread
 from .. import hitl_facade
 from ..auth import Principal, principal, require_chat_change
 from ..chat_budget import answer as answer_budget
-from ..chat_threads import chat_row, messages_of, thread_view
+from ..chat_threads import (
+    chat_row,
+    messages_of,
+    require_choosing_kbs,
+    seen_by,
+    thread_view,
+)
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..memory import person_of
@@ -56,13 +63,17 @@ async def _thread(rt: Runtime, me: Principal, thread_id: str) -> tuple[StoredThr
     return row, agent, limits_for(agent, rt.settings.model_alias)
 
 
-async def _view(rt: Runtime, row: StoredThread, agent: AgentDefinition, limits: AgentLimits) -> ThreadSettings:
-    try:
-        kb_names = {k.id: k.name for k in await rt.kbs().bases()}
-    except ApiError:
-        kb_names = {}  # kb-service down: the panel still opens, bases show by id
+async def _view(
+    rt: Runtime, me: Principal, row: StoredThread, agent: AgentDefinition, limits: AgentLimits
+) -> ThreadSettings:
+    """The panel as `me` reads it: the agent's bases, the thread's choice of them and the bases a turn searches are
+    named to a knowledge reader only (seen_by), as the thread read names them."""
     overrides = ChatOverrides.model_validate(row.overrides) if row.overrides else None
-    return ThreadSettings(
+    effective = resolve(limits, agent.default_kb_ids, thread=overrides, widgets_per_turn=agent.widgets_per_turn)
+    kb_names: dict[str, str] = {}
+    with contextlib.suppress(ApiError):  # kb-service down: the panel still opens, bases show by id
+        kb_names = {k.id: k.name for k in await rt.kbs().bases()}
+    panel = ThreadSettings(
         limits=ThreadLimits(
             allowed_models=limits.allowed_models,
             default_model=limits.default_model,
@@ -81,8 +92,9 @@ async def _view(rt: Runtime, row: StoredThread, agent: AgentDefinition, limits: 
             widgets_per_turn=agent.widgets_per_turn,
         ),
         overrides=overrides,
-        effective=resolve(limits, agent.default_kb_ids, thread=overrides, widgets_per_turn=agent.widgets_per_turn),
+        effective=effective,
     )
+    return seen_by(me, panel)
 
 
 @router.get("/threads/{thread_id}/settings")
@@ -91,7 +103,7 @@ async def get_settings(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
     open."""
     async with isolation.request_transaction():
         row, agent, limits = await _thread(rt, me, thread_id)
-    return ok((await _view(rt, row, agent, limits)).wire())
+    return ok((await _view(rt, me, row, agent, limits)).wire())
 
 
 def merge(stored: Json | None, patch: Mapping[str, JsonValue]) -> Json:
@@ -106,13 +118,16 @@ async def patch_settings(rt: Rt, me: Me, thread_id: str, body: Annotated[dict[st
     model: a field sent as null clears it and one left out is kept, and the resolver names an unknown field (422)."""
     row, agent, limits = await _thread(rt, me, thread_id)
     require_chat_change(me, owner=str(row.meta_object().get("ownerEmail") or ""), team_id=row.team_id, action="edit")
+    # What this request chooses, not what the thread already stores: a stored choice is kept, never re-asked.
+    chosen = parse({k: v for k, v in body.items() if k == "knowledgeBaseIds"}, "thread")
+    require_choosing_kbs(me, chosen.knowledge_base_ids if chosen else None)
     merged = parse(merge(cast(Json | None, row.overrides), body), "thread")
     resolve(
         limits, agent.default_kb_ids, thread=merged, widgets_per_turn=agent.widgets_per_turn
     )  # 422 naming the field, before anything is stored
     stored = (merged.model_dump(mode="json", by_alias=True, exclude_none=True) if merged else None) or None
     await graph_store(rt).set_overrides(thread_id, stored, updated_at=now_iso())
-    return ok((await _view(rt, row.model_copy(update={"overrides": stored}), agent, limits)).wire())
+    return ok((await _view(rt, me, row.model_copy(update={"overrides": stored}), agent, limits)).wire())
 
 
 @router.post("/threads/{thread_id}/budget")
@@ -126,4 +141,4 @@ async def budget(rt: Rt, me: Me, thread_id: str, body: BudgetAnswer) -> JSONResp
     messages = (await messages_of(rt, [thread_id], reader=person_of(me), me=me))[thread_id]
     # An approval card's values as its task shows them to this reader, as the conversation read shows them.
     shown = [hitl_facade.message_as_seen_by(me, m, row.team_id) for m in messages]
-    return ok(thread_view(rt, row, shown).wire())
+    return ok(thread_view(rt, row, shown, me).wire())

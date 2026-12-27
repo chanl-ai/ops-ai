@@ -4,8 +4,9 @@ Status: draft. Id: `uc-615`. Service: `tools-service`. Layers: api, sdk, cli, ui
 
 An app credential is how an app signs in: Ops AI's own app, or the team's own client id and secret. It was set in two
 places (the platform's app secret, and a client typed into each connection's settings), and a key could sit either in
-Secrets or on the connection. Now a team admin keeps Ops AI's app or sets the team's own once per app under Apps ›
-Credentials, checks it with Test with my account, and Secrets holds only values tools reference, never a sign-in.
+Secrets or on the connection. Now a team admin keeps Ops AI's app or sets the team's own once per app under Connected
+apps › Credentials, checks it with Test with my account, and Secrets holds only values tools reference, never a
+sign-in.
 
 The stack is `docs/usecases/lib/apps_walk.py`: the test plugins of `services/tools-service/tests/plugin_kinds` and the
 fake system of `docs/usecases/lib/fake_multi_auth.py`, whose sign-in server knows the clients `multi-zoom` (set up as
@@ -40,7 +41,7 @@ Ops AI's own app for the person desk, its secret sealed by the account admin) an
 | 5 | Priya saves a secret `DESK_WEBHOOK` in Secrets and lists Secrets | The secret listed with no value; nothing named for the app's client or a person's sign-in |
 | 6 | Through the SDK, Priya calls `ops.credentials.set(app, client_id=…, client_secret=…)` | The environment holds client `multi-app`, Ops AI's app no longer used; no secret in the answer |
 | 7 | Priya runs `opsai apps credential set plugin:test.person --client-id multi-app --client-secret -` with the secret on standard input | Exit 0; the environment holds client `multi-app`; the secret in no output |
-| 8 | The console steps (Apps › Credentials: App credentials, Test with my account, Secrets) | Written by the console builder with task U4 |
+| 8 | The console steps (Connected apps › Credentials: App credentials, Test with my account, Secrets) | Written by the console builder with task U4 |
 
 ## Acceptance layers
 

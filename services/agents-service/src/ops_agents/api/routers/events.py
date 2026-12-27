@@ -23,14 +23,15 @@ from ops_service_kit.http import Envelope
 from ops_service_kit.narrow import json_object
 
 from ...store.events import EventLog
-from .. import chat_frames, hitl_facade
+from .. import ai_steps_gate, chat_frames, hitl_facade
 from ..auth import Principal, principal
-from ..chat_threads import may_read_run_steps, may_read_thread, reply_usage
+from ..chat_threads import may_read_run_steps, may_read_thread, reply_usage, seen_by
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..run_trace import trace_of
 from ..runs import graph_store
 from ..schemas import SSE_RESPONSE
+from ..sse import event_stream
 
 router = APIRouter(dependencies=[Depends(principal)])
 Rt: TypeAlias = Annotated[Runtime, Depends(runtime)]  # noqa: UP040 - FastAPI reads Annotated aliases
@@ -52,7 +53,7 @@ async def run_frames(
             yield {
                 "id": str(e.seq),
                 "event": e.type,
-                "data": json.dumps(hitl_facade.event_as_seen_in(me, team, e.wire()), ensure_ascii=False),
+                "data": json.dumps(seen_by(me, hitl_facade.event_as_seen_in(me, team, e.wire())), ensure_ascii=False),
             }
         if not follow:
             return
@@ -83,7 +84,7 @@ async def team_frames(
             thread_id = e.thread_id
             if not readable[thread_id]:
                 continue
-            wire = hitl_facade.event_as_seen_in(me, team_id, e.wire())
+            wire = seen_by(me, hitl_facade.event_as_seen_in(me, team_id, e.wire()))
             yield {"id": str(position), "event": f"thread.{e.type}", "data": json.dumps(wire, ensure_ascii=False)}
         if not follow:
             return
@@ -107,9 +108,9 @@ async def reattach(
     if json_object(thread.meta).get("chat"):
         # A conversation's run is its reply: the chat frames it logged, as the stream that started it sent them.
         frames = chat_frames.follow(rt, me, thread, run_id, after, live=follow)
-        return EventSourceResponse(frames, sep="\n", ping=15)
+        return event_stream(frames)
     team = cast(str | None, thread.team_id)
-    return EventSourceResponse(run_frames(rt, me, (thread_id, team), run_id, after, follow=follow), sep="\n", ping=15)
+    return event_stream(run_frames(rt, me, (thread_id, team), run_id, after, follow=follow))
 
 
 @router.get("/v1/threads/{thread_id}/runs/{run_id}/trace", response_model=Envelope[RunTrace])
@@ -128,9 +129,8 @@ async def run_trace(
         raise NotFound("Run")
     events = await EventLog(store.engine).run_events(thread_id, run_id, 0)
     agent = json_object(thread.model_dump().get("meta")).get("agentId")
-    found = rt.catalog.agent_in_flight(str(agent)) if agent else None
     trace = trace_of(
-        thread_id, run_id, events, agent_id=str(agent) if agent else None, mask=found.redact_pii if found else True
+        thread_id, run_id, events, agent_id=str(agent) if agent else None, mask=ai_steps_gate.agent_masks(rt, thread)
     )
     if rt.usage is not None:
         trace.usage = reply_usage(run, (await rt.usage.totals_by_run(thread_id)).get(run_id))
@@ -144,4 +144,4 @@ async def team_stream(rt: Rt, me: Me, after: int = 0, follow: bool = True) -> Ev
     """Thread lifecycle events for the caller's team: started, waiting, waiting_review, decided, finished, failed.
     The SSE `id` is the stream position to pass back as `after`. No request transaction: a stream holds none while it
     streams."""
-    return EventSourceResponse(team_frames(rt, me, me.team_id, after, follow=follow), sep="\n", ping=15)
+    return event_stream(team_frames(rt, me, me.team_id, after, follow=follow))

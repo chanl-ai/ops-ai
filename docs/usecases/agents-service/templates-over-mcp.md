@@ -39,7 +39,7 @@ from mcp_types import Implementation
 from ops_ai import OpsAI
 
 profiles = json.load(open(os.environ["OPS_CONFIG"]))["profiles"]
-priya, maya = OpsAI(profile="priya"), OpsAI(profile="maya")
+priya, maya = OpsAI.from_login("priya"), OpsAI.from_login("maya")
 REF = "plugin:opsai.starters:doc-coauthoring"
 
 

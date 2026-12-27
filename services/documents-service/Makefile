@@ -26,7 +26,7 @@ typecheck: ## Strict pyright, test-file errors held to tests-typecheck-baseline.
 	uv run python $(ROOT)/scripts/check_tests_typecheck.py $(PY_DIRS)
 
 test: ## pytest on the test database (make db-up); T= runs only those files
-	$(TEST_DB) uv run pytest $(PYTEST_PAR) -rfs $(T)
+	$(TEST_DB) uv run pytest $(PYTEST_PAR) $(T)
 
 verify: lint typecheck test openapi-check ## lint, typecheck, test and the OpenAPI gate
 

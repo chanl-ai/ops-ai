@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, ClassVar
 
 import sqlalchemy as sa
@@ -53,7 +54,8 @@ class SqlJournal:
                 for r in (await c.execute(q)).all()
             ]
 
-    async def begin(self, row: StepRow) -> None:
+    async def begin(self, row: StepRow) -> StepRow:
+        row = replace(row, started_at=now_iso())
         async with self.tx.tenant_tx() as c:
             await self.tx.check_fence(c, row.run_id, row.generation)
             # Read under the lock a cancel takes (RunStore.cancel), so an attempt either began before the cancel and
@@ -76,10 +78,11 @@ class SqlJournal:
                     effects=row.effects,
                     key=row.key,
                     input=row.input,
-                    started_at=now_iso(),
+                    started_at=row.started_at,
                     node_type=row.node_type,
                 )
             )
+        return row
 
     async def finish(
         self, row: StepRow, *, status: StepStatus, port: str | None, output: Any, error: str | None
@@ -87,6 +90,19 @@ class SqlJournal:
         t = engine_steps
         async with self.tx.tenant_tx() as c:
             await self.tx.check_fence(c, row.run_id, row.generation)
+            finished_at = now_iso()
+            if status == "waiting":
+                # A step that began before a cancel can park after it, once cancel has withdrawn the steps already
+                # waiting. Read the run under the lock cancel takes (same order as begin: fence, run, step), so the
+                # step is either withdrawn by cancel or written withdrawn here.
+                run = engine_runs
+                run_status = (
+                    await c.execute(
+                        locked(sa.select(run.c.status).where(run.c.id == row.run_id, team_visible(run)), run)
+                    )
+                ).scalar()
+                if run_status == "cancelled":
+                    status = "withdrawn"
             await c.execute(
                 t.update()
                 .where(
@@ -95,5 +111,5 @@ class SqlJournal:
                     t.c.iteration == row.iteration,
                     t.c.attempt == row.attempt,
                 )
-                .values(status=status, port=port, output=output, error=error, finished_at=now_iso())
+                .values(status=status, port=port, output=output, error=error, finished_at=finished_at)
             )

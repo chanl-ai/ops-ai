@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { NavNeed } from './nav.ts';
-import { LIVE_TREE, offeredGroups } from './settings-tree.ts';
+import { LIVE_TREE, litSetting, offeredGroups } from './settings-tree.ts';
 
 const pages = (allows: (needs?: NavNeed) => boolean) =>
   offeredGroups(LIVE_TREE, allows).flatMap((g) => g.items.flatMap((i) => [i.id, ...(i.children ?? []).map((c) => c.id)]));
@@ -24,4 +24,17 @@ test('the settings rail offers Models to someone who may manage settings and hid
   const noSettings = (needs?: NavNeed) => !needs || needs.area === 'chat';
   assert.deepEqual(MODELS.filter((id) => pages(manager).includes(id)), MODELS);
   assert.deepEqual(MODELS.filter((id) => pages(noSettings).includes(id)), []);
+});
+
+// A member opening a team page they are not offered (API keys, AI Risk) sees its no-access page; with its own row
+// hidden, the Settings title is lit instead, so the sidebar still shows where they are. An offered page lights its row.
+test('a page whose row is hidden lights the Settings title, and an offered page lights its own row', () => {
+  const member = (needs?: NavNeed) => !needs || needs.area === 'chat';
+  for (const path of ['/settings/team/api-keys', '/settings/team/risk']) {
+    assert.equal(litSetting(LIVE_TREE, path, offeredGroups(LIVE_TREE, member)), LIVE_TREE.home, path);
+  }
+  const admin = offeredGroups(LIVE_TREE, () => true);
+  assert.equal(litSetting(LIVE_TREE, '/settings/team/risk', admin), '/settings/team/risk');
+  assert.equal(litSetting(LIVE_TREE, '/settings/team/webhooks/w1', admin), '/settings/team/webhooks');
+  assert.equal(litSetting(LIVE_TREE, '/settings/team', admin), '/settings/team');
 });

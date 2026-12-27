@@ -19,7 +19,7 @@ files | apps/console/src/app/files/**, apps/console/src/components/files/**, ser
 forms | apps/console/src/app/forms/**, apps/console/src/components/forms/** | uc-568
 guardrails | apps/console/src/app/guardrails/**, apps/console/src/components/guardrails/** | uc-104 uc-085 uc-098
 integrations | apps/console/src/app/integrations/**, apps/console/src/components/integrations/** | uc-607 uc-394 uc-590
-knowledge | apps/console/src/app/knowledge/**, apps/console/src/components/knowledge/**, services/kb-service/** | uc-096 uc-129 uc-075
+knowledge | apps/console/src/app/knowledge/**, apps/console/src/components/knowledge/**, apps/console/src/app/data/sources/**, apps/console/src/components/sources/**, services/kb-service/** | uc-096 uc-129 uc-075
 logs | apps/console/src/app/logs/**, apps/console/src/components/logs/** | uc-025 uc-516
 memory | apps/console/src/components/memory/**, services/agents-service/src/ops_agents/api/memory.py | uc-135
 reviews | apps/console/src/app/reviews/**, apps/console/src/components/reviews/**, apps/console/src/components/tasks/** | uc-460 uc-225 uc-254

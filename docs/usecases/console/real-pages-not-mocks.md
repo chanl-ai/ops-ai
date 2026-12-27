@@ -11,7 +11,7 @@ with the Egress page's own form. Human Tasks shipped as a real page, so no previ
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | James opens an agent | Its Settings tab shows the Agent ID with a copy button |
+| 1 | James opens a published agent's Channels tab and shows API and SDK | The Agent ID appears with a copy button |
 | 2 | James starts Import operations, HTTP, and types a request to `statements.uc517.example` | "statements.uc517.example is not an allowed host"; saving asks a Security admin to allow it; no Add button |
 | 3 | Sam, a Security admin, does the same and presses Add allowed host | The Egress form opens with the host filled in; adding it clears the notice, the import stays on its step, and the host is on the allowlist |
 | 4 | Anyone opens a former preview route | 404 for home, case-story, start-run, deployments, access, channels, settings, workflow-layout and human-tasks |

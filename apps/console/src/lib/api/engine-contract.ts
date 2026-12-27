@@ -17,8 +17,11 @@ export interface EngineApi {
   diff(workflowId: string, from: DiffSide, to: DiffSide): Promise<DefinitionDiff>;
   /** What a publish of the working copy would change, what stops it, and whether it waits for a review. */
   publishPreview(workflowId: string): Promise<WorkflowPublishPreview>;
-  /** Opens a publish request for a draft in Reviews; 409 when one is open or the version is not a draft. */
-  /** Opens a draft's publish request; with `baseVersion`/`baseDigest` it publishes the working copy in one call, refused before any version is made while a blocker remains. */
+  /**
+   * Opens a draft's publish request; with `baseVersion`/`baseDigest` it publishes the working copy in one call. Every
+   * blocker the preview lists refuses it before any version is made: 422, 403 for a mailbox the caller may not watch,
+   * or 409 for a paused agent (`agent_paused`), an open request or a version that is not a draft.
+   */
   requestPublish(workflowId: string, input: { version?: number; note: string; baseVersion?: number; baseDigest?: string }): Promise<DefinitionPublishRequest>;
   /** Stops (true) or restarts live runs of the live version; 409 before a version is live. */
   setPaused(workflowId: string, paused: boolean): Promise<DefinitionView>;
@@ -32,13 +35,15 @@ export interface EngineApi {
   startRun(input: EngineRunInput): Promise<EngineRunStarted>;
   /** Starts a run from the start form its trigger declares, through the entry the real source uses; 422 for a trigger with none. */
   startWorkflow(input: StartWorkflowInput): Promise<EngineRunStarted>;
-  run(runId: string): Promise<EngineRunDetail>;
+  /** `inChat`: as the card in the chat that started the run shows it, so masked when that chat's agent masks. */
+  run(runId: string, opts?: { inChat?: boolean }): Promise<EngineRunDetail>;
   /** Cancels a run that has not ended; 409 once it succeeded or failed. */
   cancelRun(runId: string): Promise<EngineRun>;
   /** Queues a Stuck run again from its last recorded step; 409 `run_not_stuck` once it moved on. */
   retryRun(runId: string): Promise<EngineRun>;
-  /** Queues a Failed or Stuck run again from its failed step, on its own version; 409 `run_not_redrivable` otherwise. */
-  redriveRun(runId: string): Promise<EngineRun>;
+  /** Queues a Failed or Stuck run again from its failed step; 409 `run_not_redrivable` otherwise. `pinned` keeps its
+   * own version; `live` moves it to the workflow's live version, running again only the steps that version changed. */
+  redriveRun(runId: string, version?: 'pinned' | 'live'): Promise<EngineRun>;
   /** Starts the run of an email the mailbox listener set aside, under the email's own run key; 404 once it ran. */
   runSetAsideEmail(eventId: string): Promise<EngineRunStarted>;
 }

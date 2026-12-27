@@ -12,7 +12,7 @@ import { Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGrou
 import { SidebarRowAction } from '@/components/shared/sidebar-row-action';
 import { useFlagOffers } from '@/hooks/flag-queries';
 import { useNavAllows } from '@/hooks/me-queries';
-import { offeredGroups, type SidebarTree } from '@/lib/settings-tree';
+import { litSetting, offeredGroups, type SidebarTree } from '@/lib/settings-tree';
 
 /**
  * Folded off-canvas, this sidebar leaves settings with no Back, Find or sections on screen, and the app sidebar starts
@@ -59,11 +59,8 @@ export function SettingsSidebar({ tree, ...props }: React.ComponentProps<typeof 
   const flagOn = useFlagOffers();
   const hits = tree.find(query).filter((h) => allows(h.needs) === true && flagOn(h.flag));
   const groups = offeredGroups(tree, allows, flagOn);
-  // The longest matching route is the current page, so /settings/team lights for General and not for Webhooks beneath it.
-  // Matched against every page, offered or not: a row hidden while roles load, or from this reader, never hands its
-  // light to the parent page above it.
-  const hrefs = tree.groups.flatMap((g) => g.items.flatMap((i) => [i.href, ...(i.children?.map((c) => c.href) ?? [])]));
-  const current = hrefs.filter((h) => pathname === h || pathname.startsWith(`${h}/`)).sort((a, b) => b.length - a.length)[0];
+  // A page this person is not offered lights the Settings title rather than a row (lib/settings-tree.ts `litSetting`).
+  const current = litSetting(tree, pathname, groups);
   const link = (href: string) => (href.includes('#') ? href.split('#')[0] : href);
 
   return (
@@ -73,7 +70,12 @@ export function SettingsSidebar({ tree, ...props }: React.ComponentProps<typeof 
           <Link href="/" aria-label="Back to the console" className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
             <ArrowLeft className="size-4" />
           </Link>
-          <Link href={tree.home} className="text-sm font-semibold">
+          <Link
+            href={tree.home}
+            data-active={current === tree.home}
+            aria-current={current === tree.home ? 'location' : undefined}
+            className="rounded-md px-1 text-sm font-semibold data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground"
+          >
             Settings
           </Link>
         </div>

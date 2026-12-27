@@ -1,5 +1,6 @@
 """What a chat turn gives the agent about the files attached to its thread. A file is files-service's (uploaded by
-the console as `chat_attachment`, or any file of the team named by its id), read as the person's team; its text is
+the console as `chat_attachment`, or any file of the team named by its id; a knowledge base's file only for a person
+who may read knowledge), read as the person's team; its text is
 the file's reading in documents-service, with OCR on auto so a scan is read, the same reading an agent's read_file tool
 and a knowledge base use, so a file is read once whoever asks. Its pages go to the model whole, within the turn's
 share of attached text. A file named on the message being sent that the team does not hold is a 404. Every other
@@ -16,15 +17,16 @@ from ops_agent_kernel.types import AttachedFile
 from ops_agents.activities import attachments
 from ops_contracts.chat import ChatAttachment
 from ops_documents_client import READING_PENDING, DocumentsClient, DocumentsRefused
-from ops_files_client import FileInfo, FileNotFound, FilesClient, FilesRefused
-from ops_identity import ServiceUnreachable
-from ops_service_kit.errors import NotFound, ServiceUnavailable
+from ops_files_client import FileInfo, FileNotFound, FilesClient, FilesRefused, readable_by
+from ops_identity import Principal, ServiceUnreachable
+from ops_service_kit.errors import Forbidden, NotFound, ServiceUnavailable
 from ops_service_kit.http import Json
 from ops_service_kit.narrow import json_object
 
 # How long a turn waits for documents-service to read a large file in the background before answering without it.
 READ_WAIT_S = 20.0
 GONE = "it is no longer in Files"
+NOT_READABLE = "it is a knowledge base's file, which you may not read"
 SCAN = {
     "pending": "the virus scan has not cleared it yet",
     "infected": "the virus scan quarantined it",
@@ -58,13 +60,16 @@ class ChatAttachmentReader:
         *,
         asked: list[ChatAttachment],
         earlier: list[ChatAttachment],
+        person: Principal,
     ) -> TurnFiles:
+        """Files are fetched with this service's token, so a knowledge base's file is read only for a `person` who
+        may read knowledge, as knowledge search asks: an id from a citation is no way around it."""
         out, budget, cut = TurnFiles(), attachments.TURN_TEXT_CHARS, list[str]()
         new = {a.file_id for a in asked}
         # This message's files first: they are what the person is asking about, so they get the turn's text first.
         named = {a.file_id: a for a in [*asked, *earlier] if a.file_id}
         for file_id, given in named.items():
-            found = await self._file(tenant, team, file_id, required=file_id in new)
+            found = await self._file(tenant, team, file_id, required=file_id in new, person=person)
             if isinstance(found, str):
                 out.files.append(AttachedFile(file_id, given.name, unread=found))
                 continue
@@ -88,8 +93,10 @@ class ChatAttachmentReader:
             )
         return out
 
-    async def _file(self, tenant: str, team: str, file_id: str, *, required: bool) -> FileInfo | str:
-        """The team's file, or why it cannot be read; a file named on this message that the team lacks is a 404."""
+    async def _file(self, tenant: str, team: str, file_id: str, *, required: bool, person: Principal) -> FileInfo | str:
+        """The team's file, or why it cannot be read; a file named on this message that the team lacks is a 404, and
+        a knowledge file the person may not read a 403. An earlier one is told as unread, so the conversation goes on
+        after a file it held joins a knowledge base."""
         try:
             found = await self.files.get(tenant, team, file_id)
         except FileNotFound as e:
@@ -98,6 +105,12 @@ class ChatAttachmentReader:
             return GONE
         except (FilesRefused, ServiceUnreachable) as e:
             raise ServiceUnavailable("Files cannot be reached, so the attached files cannot be read.") from e
+        try:
+            readable_by(person, found, team=team)
+        except Forbidden:
+            if required:
+                raise
+            return NOT_READABLE
         return found if found.scan.status == "clean" else SCAN[found.scan.status]
 
     async def _text(self, tenant: str, team: str, file: FileInfo) -> tuple[str | None, list[attachments.Page]]:

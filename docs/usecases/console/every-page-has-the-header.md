@@ -22,4 +22,4 @@ branch that never renders (a not-found state). This use case checks the rendered
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-264-ui.mjs` | passing |
+| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `header` check (`scripts/agents/ui_walk.mjs`); not carried over: the first-record-per-list step |

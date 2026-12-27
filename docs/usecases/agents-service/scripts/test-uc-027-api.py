@@ -10,18 +10,16 @@ import time
 os.environ["OPS_REVIEW_TOKEN_TTL_SECONDS"] = "1"
 
 from sqlalchemy.ext.asyncio import create_async_engine
-from usecase_harness import DB, EMAILS, TEAM, agents, check, data, finish, new_thread, run, tools
+from usecase_harness import EMAILS, agents, approver, check, data, finish, new_thread, pg_url, run, tools
 
 from ops_agents.store.leases import Leases
-
-PG = os.environ.get("OPS_PG_PORT", "5477")
 
 
 def hold(tid: str, release: bool = False) -> None:
     """Precondition: another run holds the thread, as a long run or a stalled worker would."""
 
     async def go() -> None:
-        engine = create_async_engine(f"postgresql+asyncpg://ops:ops@localhost:{PG}/{DB}")
+        engine = create_async_engine(pg_url())
         leases = Leases(engine, owner="uc-027-other-run", ttl=60)
         await (leases.release(tid, "run_other") if release else leases.acquire(tid, "run_other"))
         await engine.dispose()
@@ -34,7 +32,9 @@ with tools(approval_rules=True) as gateway, agents(gateway_url=str(gateway.base_
     code, events = run(api, tid, {"input": {"email": EMAILS[0]}})
     check("1 dispute paused for review", code == 200 and events[-1]["data"]["status"] == "interrupted", events[-1:])
     hold(tid)
-    busy = api.post(f"/reviews/{tid}/decision", json={"decision": "approved"}, headers=TEAM)
+    # The gateway refuses the reply's send to the person who asked for it (403 own_request, OwnRequests.refusal in
+    # tools-service), so the team's approver decides.
+    busy = api.post(f"/reviews/{tid}/decision", json={"decision": "approved"}, headers=approver())
     check(
         "2 the decision is recorded while the thread is busy (409, resumes later)",
         busy.status_code == 409,
@@ -42,7 +42,7 @@ with tools(approval_rules=True) as gateway, agents(gateway_url=str(gateway.base_
     )
     time.sleep(1.5)  # past the token's one-second TTL
     hold(tid, release=True)
-    retried = api.post(f"/reviews/{tid}/decision", json={"decision": "approved"}, headers=TEAM)
+    retried = api.post(f"/reviews/{tid}/decision", json={"decision": "approved"}, headers=approver())
     check("3 the retried decide is accepted (200)", retried.status_code == 200, retried.text[:200])
     # Non-vacuous: without renewal the expired token is refused and the run fails; here the reply goes once.
     last = data(api.get(f"/v1/threads/{tid}/runs"))[-1]

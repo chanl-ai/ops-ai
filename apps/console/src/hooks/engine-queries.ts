@@ -1,5 +1,6 @@
 'use client';
 
+import * as React from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { usePagedQuery } from '@/hooks/paged-query';
@@ -9,6 +10,7 @@ import type { OpsAI } from '@chanl-ai/ops-ai';
 import type { BulkResult } from '@/lib/types/domain';
 import type { DefinitionView, DiffSide, EngineDefinition, EngineRunInput, EngineRunsParams, OptionSource, StartWorkflowInput, WorkingCopySaved } from '@/lib/types/engine';
 import type { SaveBase } from '@/lib/save-base';
+import { chatRunView, FOLLOW_MS, readAgainIn, type ChatRunView, type StartedRun } from '@/lib/chat-run';
 import { useTeamQuery } from './team-query';
 
 const ek = {
@@ -16,6 +18,8 @@ const ek = {
   definition: (id: string, version?: number) => ['engine', 'definition', id, version ?? 'latest'] as const,
   runs: (p: EngineRunsParams = {}) => ['engine', 'runs', p] as const,
   run: (id: string) => ['engine', 'run', id] as const,
+  /** The run as its chat card shows it, which may be masked where the run's page is not; under the run's key, so what refreshes one refreshes both. */
+  runInChat: (id: string) => ['engine', 'run', id, 'chat'] as const,
   options: (source: string) => ['engine', 'options', source] as const,
   sample: (id: string, step: string, digest: string) => ['engine', 'sample', id, step, digest] as const,
 };
@@ -162,12 +166,13 @@ export function useRetryEngineRun() {
   });
 }
 
-/** Redrive on a Failed run: it is queued again from its failed step, on its own version, and the page polls it on. */
+/** Redrive on a Failed run: it is queued again from its failed step, on its own version or on the live one, and the
+ * page polls it on. */
 export function useRedriveEngineRun() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (runId: string) => api.engine.redriveRun(runId),
-    onSettled: (_r, _e, runId) => Promise.all([qc.invalidateQueries({ queryKey: ek.run(runId) }), qc.invalidateQueries({ queryKey: ['engine', 'runs'] })]),
+    mutationFn: ({ runId, version }: { runId: string; version?: 'pinned' | 'live' }) => api.engine.redriveRun(runId, version),
+    onSettled: (_r, _e, { runId }) => Promise.all([qc.invalidateQueries({ queryKey: ek.run(runId) }), qc.invalidateQueries({ queryKey: ['engine', 'runs'] })]),
   });
 }
 
@@ -222,6 +227,28 @@ export const useEngineRun = (runId: string) =>
     // A run page left open in another tab still moves to the run's end, so it never shows Running after it finished.
     refetchIntervalInBackground: true,
   });
+
+/**
+ * A run a chat call started, as its card draws it. A conversation can stay open for days with many such cards, so unlike
+ * the run page this reads only while the tab is in view, less often over time, and stops after `FOLLOW_MS`; coming back
+ * to the tab still reads it once. `stopped` says the state on screen is no longer followed.
+ *
+ * The run's card follows it. A plan step that names the run (`follow: false`) is drawn from the same read: it asks only
+ * when nothing has read the run yet, and then shows each state the card's reads bring.
+ */
+export function useChatRun({ runId, recorded }: StartedRun, { follow = true }: { follow?: boolean } = {}): ChatRunView & { stopped: boolean } {
+  const [openedAt] = React.useState(() => Date.now());
+  const q = useTeamQuery({
+    queryKey: ek.runInChat(runId),
+    queryFn: () => api.engine.run(runId, { inChat: true }),
+    refetchInterval: ({ state }) => follow && readAgainIn(chatRunView(recorded, state).pollMs, Date.now() - openedAt),
+    ...(follow ? {} : { staleTime: Infinity, refetchOnWindowFocus: false, refetchOnReconnect: false }),
+  });
+  const view = chatRunView(recorded, q);
+  // Each read, failed or not, draws the card again, so the last one finds the time is up.
+  const readAt = Math.max(q.dataUpdatedAt, q.errorUpdatedAt);
+  return { ...view, stopped: !!view.pollMs && readAt - openedAt >= FOLLOW_MS };
+}
 
 /** Deletes v2 drafts one by one; a workflow that has run comes back as skipped with the server's reason. */
 export function useDeleteDefinitions() {

@@ -37,6 +37,7 @@ deck still gives its text.
 | S4 | Each paragraph of the Word note sits on the page it is drawn on | api | 4 | 4 |
 | S5 | With no converter, `opsai kb text` still prints the deck's text | cli | 5 | 5 |
 | S6 | Priya opens the deck, turns to slide 2, sees it read by a model, chooses its description and sees the whole slide highlighted; Ravi sees the same | ui | 6-7 | 7 |
+| S7 | The arrow keys and Page Down turn the pages, the address names the page and survives a reload, and at phone width the stepper is in reach of one thumb on both tabs | ui | 8-11 | 11 |
 
 ## Preconditions
 
@@ -60,6 +61,10 @@ Run: `make usecase-test UC=uc-957 LAYER=api`.
 | 5 | With no converter, push the deck and run `opsai kb text <item>` | `[p1 text] The event queue went live…` and `[p3 text] Replay after an outage…`: the text, with no drawn pages |
 | 6 | Open `/data/knowledge/documents/{id}` for the deck | The drawn slides show on the left, `Page 1 of 3` |
 | 7 | Turn to page 2 and choose the model's description | Read by shows A model; the whole slide is highlighted and the description is pressed; the same as a viewer |
+| 8 | At 1440 wide press Right arrow, Page Down, then Left arrow with focus on the page | The page label reads 2, 3, then 2 of 3 and the address carries `page=2` |
+| 9 | Reload page 2 | It opens on page 2 of 3 |
+| 10 | At 390 wide look at the Previous and Next buttons | Each is at least 44 px square, 8 px apart, with its top edge at 563 px or lower and 34 px clear of the bottom; the page does not scroll sideways |
+| 11 | Choose the Text tab at 390 wide | The stepper is still there, with Next page |
 
 ## Acceptance layers
 

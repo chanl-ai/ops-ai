@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Any, NotRequired, Protocol, TypedDict, cast
 
 from langgraph.config import get_config, get_stream_writer
@@ -27,6 +30,7 @@ from ops_agent_kernel.ports import KernelPorts, ToolExecutor, ToolOutcome
 from ops_agent_kernel.types import (
     Access,
     AgentSettings,
+    EarlierRun,
     Interrupt,
     LoadedSkill,
     PendingCall,
@@ -44,10 +48,66 @@ from ops_agents.activities.tools import ReplySender
 from ops_contracts.skill_run import AGENT_TOOL_PREFIX, WORKFLOW_TOOL_PREFIX, SkillRunState
 from ops_metering import Usage
 from ops_service_kit.http import Json, JsonValue
+from ops_store.schedule import InvalidSchedule
+from ops_store.schedule.wall_time import zone
 
 from .metering import Meter, metered
 from .models import GraphModels
 from .usage import report_usage
+
+
+def now_utc() -> datetime:
+    return datetime.now(UTC)
+
+
+def known_zone(name: object) -> str | None:
+    """`name` when it is a time zone, else None: a client's text reaches the agent's instructions only as the name of
+    a zone this install knows."""
+    try:
+        return zone(name).key if isinstance(name, str) and name else None
+    except InvalidSchedule:
+        return None
+
+
+def today(time_zone: str | None = None, at: datetime | None = None) -> str:
+    """The line that tells an agent the date: the day it is in `time_zone`, or in UTC when none is known, now or at
+    `at`."""
+    name = known_zone(time_zone) or "UTC"
+    day = (at or now_utc()).astimezone(zone(name))
+    return f"Today is {day:%A}, {day.day} {day:%B} {day.year} ({name})."
+
+
+def sent_now() -> str:
+    """The time a message is sent, as `moment` reads it back when its turn runs."""
+    return now_utc().isoformat()
+
+
+def moment(value: object) -> datetime | None:
+    """The time `value` names, else None: a run's raw input may carry any text here, and only a time is read."""
+    try:
+        at = datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    # The first and last years are refused: moving them to a time zone can leave the calendar.
+    return at if at is not None and at.tzinfo is not None and 1 < at.year < 9999 else None
+
+
+def turn_time(sent_at: object = None) -> datetime:
+    """The time a turn runs on: when its message was sent, or now when that is not known."""
+    return moment(sent_at) or now_utc()
+
+
+# The `time_zone` and `sent_at` of the turn that is running, for the helper agents it asks.
+TURN_TIME: ContextVar[Json | None] = ContextVar("ops_turn_time", default=None)
+
+
+@contextmanager
+def in_turn_time(time_zone: object, at: datetime) -> Generator[None]:
+    token = TURN_TIME.set({"time_zone": known_zone(time_zone), "sent_at": at.isoformat()})
+    try:
+        yield
+    finally:
+        TURN_TIME.reset(token)
 
 
 class HeldAgents(Protocol):
@@ -92,7 +152,7 @@ async def needs_step_up(deps: GraphDeps, tool: str) -> bool:
 
 async def agent_grants(deps: GraphDeps, agent: AgentDefinition) -> list[ToolGrant]:
     """The registry's grants for the tools `agent` holds, with each one's description and input schema."""
-    return await grants_for(deps.tools or CatalogTools(deps.catalog), list(agent.tools))
+    return await grants_for(deps.tools or CatalogTools(deps.catalog), agent.granted_tools())
 
 
 class WorkflowRunner(Protocol):
@@ -116,6 +176,15 @@ class WorkflowRunner(Protocol):
     ) -> ToolOutcome:
         """Finds or creates the child thread for `key`, runs it, and returns its result or a handle to its review.
         `graph_input` is the child's whole state when it is more than an email; `meta` overrides the thread meta."""
+        ...
+
+    async def of_chat(self, chat_id: str, *, since: str | None, ids: Sequence[str]) -> list[EarlierRun]:
+        """The runs a chat started that its next reply reads, as they stand now: those not ended, those ended since
+        `since` and those named in `ids`."""
+        ...
+
+    async def withheld(self, granted: list[str]) -> list[str]:
+        """One sentence for each granted workflow the turn's person may not run."""
         ...
 
 
@@ -142,6 +211,8 @@ class WorkflowTools:
 MEMORY_TOOL = "search_memory"
 # The Ops tools: the team default agent's reads of the person's cases, Human Tasks, runs and workflows.
 OPS_SERVER = "ops"
+# The built-in tools that find one of the team's files by name (tools-service file_tools).
+FILE_TOOLS = ("read_file", "read_document")
 
 
 class OpsRunner(Protocol):
@@ -341,7 +412,10 @@ def emit(event: str, node: str, data: Any = None) -> None:
 async def kernel_turn(
     node: str, req: TurnRequest, ports: KernelPorts, meter: Meter | None = None, alias: str = "-"
 ) -> TurnResult:
-    """Runs one kernel turn, streaming its text and tool events from this node, once its budget is not spent (E12)."""
+    """Runs one kernel turn, streaming its text and tool events from this node, once its budget is not spent (E12).
+    A turn that was not told the date is told it in UTC."""
+    if req.today is None:
+        req = replace(req, today=today())
     return await metered(meter, lambda: _kernel_turn(node, req, ports))
 
 
@@ -363,7 +437,11 @@ def _call_data(c: ToolCallRecord) -> Json:
 
 
 async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnResult:
+    def tell(ev: ToolInputAvailable | ToolOutput) -> None:
+        emit("tool_start" if isinstance(ev, ToolInputAvailable) else "tool_end", node, _call_data(ev.call))
+
     result: TurnResult | None = None
+    ports = replace(ports, told=tell)
     async for ev in run_turn(req, ports):
         match ev:
             case StatusChanged(phase=phase):
@@ -372,10 +450,8 @@ async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnR
                 emit("text", node, delta)
             case TextReplaced(text=text):
                 emit("text_replaced", node, text)
-            case ToolInputAvailable(call=c):
-                emit("tool_start", node, _call_data(c))
-            case ToolOutput(call=c):
-                emit("tool_end", node, _call_data(c))
+            case ToolInputAvailable() | ToolOutput():
+                tell(ev)
             case CitationsReady(citations=refs):
                 emit(
                     "citation",
@@ -422,39 +498,42 @@ async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnR
                             node,
                             {"guardrail": r.guardrail, "stopReason": r.stop_reason, "text": text},
                         )
-                emit(
-                    "turn",
-                    node,
-                    {
-                        "model": r.model_name,
-                        "status": r.status,
-                        # Why the turn ended (TurnResult.stop_reason); the run trace shows it.
-                        "stopReason": r.stop_reason,
-                        "noAnswer": r.no_answer,
-                        "error": r.error,
-                        "errorCode": r.error_code,
-                        # Which guardrails this turn checked and which the builder switched off.
-                        "guardrails": {"checked": r.guardrails_checked, "off": r.guardrails_off},
-                        "modes": [{"mode": m.mode, "reason": m.reason, "fixed": m.fixed} for m in r.modes],
-                        # The loop, version and spend the run trace's header and model step show.
-                        "loop": req.loop.kind,
-                        "agentVersion": req.settings.version,
-                        "usage": {
-                            "calls": r.usage.requests,
-                            "inputTokens": r.usage.input_tokens,
-                            "outputTokens": r.usage.output_tokens,
-                        },
-                        **({"barMet": r.bar_met} if r.bar_met is not None else {}),
-                        # The streamed text is replaced by the checked one when a guardrail rewrote the answer.
-                        **({"guardrail": r.guardrail, "text": r.text} if r.guardrail else {}),
-                    },
-                )
+                emit("turn", node, turn_event(r, loop=req.loop.kind, version=req.settings.version))
             case _:
                 pass
     assert result is not None, "run_turn always ends with TurnFinished"
     u = result.usage
     report_usage(Usage(u.input_tokens, u.output_tokens, max(u.requests, 1)))
     return result
+
+
+def turn_event(r: TurnResult, *, loop: str, version: int | None) -> Json:
+    """The `turn` event a finished turn is journalled as; the run trace reads it back (api/run_trace.py)."""
+    return {
+        "model": r.model_name,
+        "status": r.status,
+        # Why the turn ended (TurnResult.stop_reason); the run trace shows it.
+        "stopReason": r.stop_reason,
+        "noAnswer": r.no_answer,
+        "error": r.error,
+        "errorCode": r.error_code,
+        # Which guardrails this turn checked and which the builder switched off.
+        "guardrails": cast(JsonValue, {"checked": r.guardrails_checked, "off": r.guardrails_off}),
+        "modes": [{"mode": m.mode, "reason": m.reason, "fixed": m.fixed} for m in r.modes],
+        # The loop, version and spend the run trace's header and model step show.
+        "loop": loop,
+        "agentVersion": version,
+        "usage": {
+            "calls": r.usage.requests,
+            "inputTokens": r.usage.input_tokens,
+            "outputTokens": r.usage.output_tokens,
+        },
+        **({"barMet": r.bar_met} if r.bar_met is not None else {}),
+        # The discovery cap a call reached; the turn may still have answered, so the stop reason alone does not say.
+        **({"discoveryCapReached": r.discovery_cap_reached} if r.discovery_cap_reached is not None else {}),
+        # The streamed text is replaced by the checked one when a guardrail rewrote the answer.
+        **({"guardrail": cast(JsonValue, r.guardrail), "text": r.text} if r.guardrail else {}),
+    }
 
 
 class PendingApproval(TypedDict):

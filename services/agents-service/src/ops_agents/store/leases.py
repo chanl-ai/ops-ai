@@ -25,12 +25,15 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ops_checkpointer import LeaseSupersededError
+from ops_service_kit.logging import get_logger
 from ops_store import Guarantee
 from ops_store.dialect import db_epoch, insert_ignore, lock_key, locked
 from ops_store.schema import system
 
 from .base import metadata
 from .tenancy import THREAD_LEASES, RuntimeStore
+
+log = get_logger(__name__)
 
 thread_leases = sa.Table(
     "thread_leases",
@@ -64,6 +67,11 @@ class LeaseInfo:
     # Seconds since it was taken, by the database's clock.
     age: float = 0.0
 
+    @property
+    def lapsed(self) -> bool:
+        """Whether its owner had stopped renewing it when it was read, by the clock `acquire` takes it over on."""
+        return self.expires_at < self.acquired_at + self.age
+
 
 class LeaseHeldError(Exception):
     def __init__(self, held: LeaseInfo) -> None:
@@ -91,6 +99,8 @@ async def check_fence(conn: AsyncConnection, thread_id: str, generation: int | N
 
 
 TakeoverHook = Callable[[str, int], Awaitable[None]]
+# Called with the thread, the run that held the lease, its owner and generation, and the new generation.
+DeadRunHook = Callable[[str, str, str, int, int], Awaitable[None]]
 
 
 async def thread_lock(conn: AsyncConnection, thread_id: str) -> None:
@@ -105,13 +115,25 @@ class Leases(RuntimeStore):
     # (CLOCK), and taking a lease serialises with deliveries on that lock (LOCK).
     requires: ClassVar[frozenset[Guarantee]] = frozenset({Guarantee.CAS, Guarantee.CLOCK, Guarantee.LOCK})
 
-    def __init__(self, engine: AsyncEngine, owner: str, ttl: float, *, on_takeover: TakeoverHook | None = None) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        owner: str,
+        ttl: float,
+        *,
+        on_takeover: TakeoverHook | None = None,
+        on_dead_run: DeadRunHook | None = None,
+    ) -> None:
         super().__init__(engine)
         self.owner = owner
         self.ttl = ttl
         # Called after an acquire that took over a lease its owner never released (a crash or a stall, not a finished
         # run), with the new generation, before the caller resumes the thread (E2c). It must not raise.
         self.on_takeover = on_takeover
+        # Called after the same kind of acquire with the run that held the lease, so that run is recorded as crashed
+        # whoever took its thread over (a message, a decision, a budget answer, a timer, the sweeper): the one place
+        # that knows a run died. It must not raise.
+        self.on_dead_run = on_dead_run
 
     def _tx(self) -> AbstractAsyncContextManager[AsyncConnection]:
         return self.install_tx(THREAD_LEASES, tables=(thread_leases,))
@@ -140,7 +162,13 @@ class Leases(RuntimeStore):
             # Each write below is conditional in one statement, so it settles a race by itself where the thread lock
             # takes none (SQLite): the insert does nothing when another made the row, the takeover changes nothing
             # when the lease is live. The row lock keeps what was read until the transaction ends.
-            mine = locked(sa.select(thread_leases.c.released_at).where(this), thread_leases)
+            held_by = (
+                thread_leases.c.released_at,
+                thread_leases.c.run_id,
+                thread_leases.c.owner,
+                thread_leases.c.generation,
+            )
+            mine = locked(sa.select(*held_by).where(this), thread_leases)
             before = (await c.execute(mine)).first()
             row = {"thread_id": thread_id, "generation": 1, **values}
             if before is None and (await c.execute(insert_ignore(c, thread_leases, row, keys=["thread_id"]))).rowcount:
@@ -160,6 +188,10 @@ class Leases(RuntimeStore):
         if generation:
             if took_over and self.on_takeover is not None:
                 await self.on_takeover(thread_id, generation)
+            if took_over and before is not None and self.on_dead_run is not None:
+                await self.on_dead_run(
+                    thread_id, str(before.run_id), str(before.owner), int(before.generation), generation
+                )
             return generation
         if held is None:  # Removed between the two statements; one retry settles it.
             return await self.acquire(thread_id, run_id)
@@ -212,7 +244,8 @@ class Leases(RuntimeStore):
 
 
 class Heartbeat:
-    """Renews a lease in the background while a run executes; `lost` is set if another owner took it over."""
+    """Renews a lease in the background while a run executes; `lost` is set if another owner took it over. A renewal
+    that raises (a database blip) is tried again at the next beat."""
 
     def __init__(self, leases: Leases, thread_id: str, run_id: str) -> None:
         self._leases, self._thread_id, self._run_id = leases, thread_id, run_id
@@ -222,7 +255,12 @@ class Heartbeat:
     async def _loop(self) -> None:
         while True:
             await asyncio.sleep(self._leases.ttl / 3)
-            if not await self._leases.heartbeat(self._thread_id, self._run_id):
+            try:
+                held = await self._leases.heartbeat(self._thread_id, self._run_id)
+            except Exception as e:
+                log.warning("lease_renew_failed", thread=self._thread_id, run=self._run_id, error=type(e).__name__)
+                continue
+            if not held:
                 self.lost.set()
                 return
 

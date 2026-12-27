@@ -4,6 +4,7 @@ sent again on the rerun; and a decision or a reader of the run that reaches the 
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from typing import Any
 from uuid import uuid4
@@ -18,7 +19,7 @@ from ops_agents.store.events import EventLog
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.definition import parse
 from ops_engine.ports import AgentRequest, AgentResult, EnginePorts
-from ops_engine.store import DefinitionStore, RunStore
+from ops_engine.store import DefinitionStore, RunStore, SqlJournal
 from ops_engine.worker import Worker
 from ops_service_kit.http import Json
 from ops_service_kit.ids import new_id
@@ -136,3 +137,48 @@ async def test_the_writes_sent_before_a_review_come_only_from_the_run_and_are_no
     seen += [r.get(part) for r in rows for part in ("resume", "payload")]
     assert all(isinstance(p, dict) and "ran" not in p for p in seen), "a reader sees what the note's system answered"
     assert agents.requests[1].ran_calls == (NOTE,), "the rerun took a decision's record of a write as sent"
+
+
+class HeldTurn:
+    """A long turn: it is under way until the test lets it end, then stops at a write that needs a review."""
+
+    def __init__(self) -> None:
+        self.started, self.release = asyncio.Event(), asyncio.Event()
+
+    async def turn(self, request: AgentRequest) -> AgentResult:
+        self.started.set()
+        await self.release.wait()
+        call: Json = {"tool": "freeze_account", "input": {"accountId": "CHQ-1"}, "step": "k-freeze_account"}
+        return AgentResult(False, error="needs review", code="write_review", call=call)
+
+
+async def test_a_turn_that_ends_in_a_review_after_its_run_was_cancelled_leaves_its_step_withdrawn(
+    engine: AsyncEngine,  # noqa: F811
+) -> None:
+    """Cancel withdraws the steps already waiting. A step still running when the cancel lands parks afterwards, and
+    left as written it reads Waiting on a run that has nothing left to wait for."""
+    tenant, agents = f"t-{uuid4().hex[:8]}", HeldTurn()
+    host = worker(engine, CountingTools(), InMemorySaver()).host
+    w = Worker(replace(host, ports=EnginePorts(tools=CountingTools(), reviews=host.ports.reviews, agents=agents)))
+    tx = EngineTransactions(engine)
+    runs = RunStore(tx)
+    with tenant_scope(tenant):
+        version, _ = await DefinitionStore(tx).publish(
+            FLOW.id, name="Freeze", definition=FLOW.wire(), digest=FLOW.digest(), now="now", by="a@x", stage="live"
+        )
+        run_id = new_id("wfrun")
+        row: dict[str, Any] = {"id": run_id, "team_id": "team_a", "workflow_id": FLOW.id, "version": version}
+        row |= {"digest": FLOW.digest(), "run_key": run_id, "mode": "live", "created_by": "a@x", "input": {}}
+        await write_run(tx, row)
+    passing = asyncio.create_task(drain(w))
+    await asyncio.wait_for(agents.started.wait(), 20)
+    with tenant_scope(tenant):
+        _, changed = await runs.cancel(run_id)
+    assert changed
+    agents.release.set()
+    await asyncio.wait_for(passing, 20)
+    with tenant_scope(tenant):
+        stored = await runs.row(run_id)
+        steps = await SqlJournal(tx).steps(run_id, "act", 1)
+    assert stored is not None and stored.status == "cancelled", stored
+    assert [s.status for s in steps] == ["withdrawn"], steps

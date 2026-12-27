@@ -4,12 +4,13 @@
  */
 
 /**
- * One ingestion step. `structure`, `fixed`, `topic` and `table_rows` split the document (pick one); the rest
- * add to a split: `faq` indexes generated questions, `context_headers` prefixes each chunk with its title and
- * section path, `parent_child` indexes small chunks and returns their parent section, `clean` strips HTML and
- * boilerplate before splitting.
+ * One ingestion step. `structure`, `fixed` and `topic` split the text (pick one); the rest add to a split:
+ * `table_rows` makes each row of a lookup table its own chunk beside the text chunks (alone, it splits only the
+ * tables), `faq` indexes generated questions, `context_headers` prefixes each chunk with its title and section
+ * path, `parent_child` indexes small chunks and returns their parent section, `clean` strips HTML and boilerplate
+ * before splitting.
  */
-export type IngestStrategy = 'structure' | 'fixed' | 'topic' | 'faq' | 'faq_pairs' | 'context_headers' | 'parent_child' | 'table_rows' | 'clean';
+export type IngestStrategy = 'structure' | 'fixed' | 'topic' | 'faq' | 'faq_pairs' | 'context_headers' | 'parent_child' | 'table_rows' | 'clean' | 'card';
 
 export type IngestPresetId = 'documents' | 'policy_manual' | 'help_centre' | 'rate_table' | 'email_templates' | 'custom';
 

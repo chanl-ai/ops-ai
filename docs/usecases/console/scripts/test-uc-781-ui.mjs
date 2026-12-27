@@ -3,8 +3,8 @@
 import { check, chromium, consoleSignIn, expectSampleData, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { PASSWORD } from '@ops-ai/usecase-runner/steps';
 
-// The model inventory and some lists are still answered by the console's mock.
-expectSampleData('/govern/models', '/data/knowledge', '/build/skills', '/data/connectors', '/build/agents', '/build/workflows');
+// Some lists are still answered by the console's mock.
+expectSampleData('/data/knowledge', '/build/skills', '/data/connectors', '/build/agents', '/build/workflows');
 
 async function step(name, body) {
   try {
@@ -38,7 +38,7 @@ function measure() {
   const saveBtn = main.querySelector('[data-testid=agent-save], [data-testid=definition-save], [data-testid=record-save]');
   const tabsRow = main.querySelector('[data-testid=page-tabs-row]');
   const strips = main.querySelectorAll('[data-slot=tabs-list], nav[aria-label="Page sections"] ul, [data-testid=section-tabs]');
-  const headings = [...main.querySelectorAll('h2, [data-field] [role=heading]')].filter((h) => h.closest('section, [data-testid=instruction-document], .rounded-lg') && h.dataset.testid !== 'page-title' && !h.closest('[data-testid=page-header], [data-testid=agent-test-panel], [role=dialog]') && box(h).width > 0);
+  const headings = [...main.querySelectorAll('h2, [data-field] [role=heading]')].filter((h) => h.closest('section, [data-testid=brief-bands], .rounded-lg') && h.dataset.testid !== 'page-title' && !h.closest('[data-testid=page-header], [data-testid=agent-test-panel], [role=dialog]') && box(h).width > 0);
   // Where a section heading starts: absolute, for the cards that sit directly on the page (a card inside a card is nested one step in).
   const topLevel = headings.filter((h) => { const card = h.closest('.rounded-lg'); return card && !card.parentElement.closest('.rounded-lg'); });
   const headingLefts = topLevel.map((h) => Math.round(box(h).left));
@@ -193,7 +193,7 @@ await withUiStack(
               if (tab === 'instructions') {
                 const gap = await page.evaluate(() => {
                   const b = document.querySelector('[data-testid=agent-view-prompt]');
-                  const card = b?.closest('[data-testid=instruction-document]');
+                  const card = b?.closest('[data-testid=brief-bands]');
                   return b && card ? Math.round(card.getBoundingClientRect().right - b.getBoundingClientRect().right) : null;
                 });
                 if (gap === null || gap > 20) notes.push(`view prompt ${gap}px from the card edge`);
@@ -236,23 +236,19 @@ await withUiStack(
             if (builder) {
               // Paused: the Pause button reads Resume and the lifecycle chip says Paused.
               await open(workflow);
-              // On a phone Pause is in the header's menu, which a keyboard reaches like the desktop button.
-              if (width < 640) {
-                await page.getByTestId('definition-more').click();
-                await page.getByTestId('definition-pause-menu').click();
-              } else await page.getByTestId('definition-pause').click();
+              // Pause and Resume are in the More actions menu at every width; Paused stays in the row.
+              await page.getByTestId('definition-more').click({ timeout: 8_000 });
+              await page.getByTestId('definition-pause-menu').click({ timeout: 8_000 });
               await page.getByTestId('definition-pause-confirm').click();
               await page.getByTestId('definition-pause-confirm').waitFor({ state: 'hidden' });
-              await page.getByTestId(width < 640 ? 'definition-more' : 'definition-resume').waitFor();
+              await page.locator('[data-testid="definition-stage"][data-stage="paused"]').waitFor({ timeout: 8_000 });
               const r = await rowsOf();
               if (r.lone) bad.push(`workflow paused: a lone action ${JSON.stringify(r.rows)}`);
-              if (width < 640) {
-                await page.getByTestId('definition-more').click();
-                await page.getByTestId('definition-resume-menu').click();
-              } else await page.getByTestId('definition-resume').click();
+              await page.getByTestId('definition-more').click({ timeout: 8_000 });
+              await page.getByTestId('definition-resume-menu').click({ timeout: 8_000 });
               await page.getByTestId('definition-pause-confirm').click();
               await page.getByTestId('definition-pause-confirm').waitFor({ state: 'hidden' });
-              await page.getByTestId(width < 640 ? 'definition-more' : 'definition-pause').waitFor();
+              await page.locator('[data-testid="definition-stage"][data-stage="live"]').waitFor({ timeout: 8_000 });
             }
             check(`3b ${tag} no action alone on its row, Saved beside Save`, !bad.length, bad);
           });

@@ -41,7 +41,7 @@ follows, or one you want to version and review on its own.
 ```python
 from ops_ai import OpsAI
 
-ops = OpsAI()
+ops = OpsAI.from_login()
 
 skill = ops.raw.agents.skills_create({
     "name": "Return checklist",
@@ -62,7 +62,7 @@ print(skill["id"], published["status"], published["publishedVersion"])
 ```ts
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI();
+const ops = OpsAI.fromLogin();
 
 const skill = await ops.raw.agents.skills_create({
   body: {

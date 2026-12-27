@@ -19,7 +19,7 @@ other folder (onion order, one stack, calling the API as a person, tests, commit
 | The console on the mock alone | `pnpm dev` (:3016) or `pnpm dev:runtime` (:3017, chat on the agents service); not while `make up` holds the port |
 | Type-check | `pnpm typecheck` |
 | Standards check | `pnpm check:standards` (`scripts/check-standards.mjs`; `--write-baseline` locks in a drop it reports; rule 23 holds page sizes above 50, browser-side sums and counts, and `fetch(` outside `lib/api` to `scripts/data-baseline.json`) |
-| Unit tests | `pnpm test` (`node --test 'src/**/*.test.ts'`, beside the code they test under `src/lib/`) |
+| Unit tests | `pnpm test` (`node --test 'src/**/*.test.ts'`, beside the code they test under `src/lib/`); one file from the repo root: `make console-test FILE=apps/console/src/lib/<file>.test.ts` |
 | All of the above, plus the embed app's type-check | `pnpm verify` |
 | Production build | `pnpm build` |
 | Make verbs | `make help`: `install`, `run`, `lint`, `typecheck`, `verify`, `stop`, `logs`, `health`, `clean`. `make test` prints "no tests yet" and runs nothing; use `pnpm test` |
@@ -61,13 +61,21 @@ because the route returns it is fixed in the service, never in the hook or compo
 
 ## Known traps
 
+- A commit (or merge) that brings new routes fails the pre-commit typecheck with `does not exist on type 'RawService<operations>'` => the hook reads the built SDK (the dist folder `pnpm --dir sdk/typescript` builds), which `make sdk` does not rebuild; run `pnpm --dir sdk/typescript exec tsc -p tsconfig.json` (or `make up`, which builds it when stale) and commit again
+- A list of tools from several apps logs React's duplicate key warning => a tool's `id` is its name inside its app (two apps can each have `open_case`); key the row on the app and the id, as `src/app/data/tools/page.tsx` does
 - A settings page with no route of its own in `AREAS` (`src/lib/api/index.ts`) falls to the unserved `/settings` entry and shows the sample banner above real data => pass `sample={false}` (or `sample`) on `SettingsPageLayout`; `src/app/settings/live-pages.test.ts` fails otherwise
 - A link built from stored or model-written data => pass it through `safeHref` or `consolePath` (`src/lib/safe-href.ts`); CodeQL does not recognise them as a sanitizer and may still flag the sink, so write no second link check to quiet it and say so on the pull request
 - A chat client call to a `/v1/...` route written as `/threads/...` => the chat client's base is the service root (its `/chat/...` paths carry no prefix), so the call 404s; write the `/v1` in the path as the other area clients do
 - Every page shows "can't reach its services" with no failed request, and a read's error is `ops.raw.<service>.<op> is not a function` => the SDK's dist is older than its generated sources (`make sdk` does not build it); `make restart SVC=console` rebuilds it, or run `sh scripts/ensure-sdk-ts-built.sh`
+- A page for a team's own setting (`team.manage`, `access.manage`) gated with `useCanInTeam` refuses a team admin => use `useCan`, which reads the cell in the acting team; `useCanInTeam` holds only Security-team cells and workspace-wide roles
 - `next dev` exits on an agent-detection security nudge when `AI_AGENT`, `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` are set => unset them for the dev server
 - A record page split into tabs that are routes, with `LeaveGuard` on its form => pass `within` the record's path, or every tab link with unsaved text asks to leave
-- In a worktree, `tsc` or the commit hook misses a field the regenerated SDK has, and the console's node_modules folder is one link to the main checkout => the console reads the main checkout's SDK; remove the node_modules links and run `bash scripts/lane.sh --link <worktree>`, then `sh scripts/ensure-sdk-ts-built.sh`
+- In a worktree, `tsc` or the commit hook misses a field the regenerated SDK has, or fails in `components/ui/chart.tsx` on `TooltipContentProps` => node_modules links point at the main checkout's SDK and older packages (recharts 2, develop pins 3); run `CI=true pnpm install --frozen-lockfile` in the worktree, or `bash scripts/lane.sh --link <worktree>`, then `sh scripts/ensure-sdk-ts-built.sh`
+- A `RichTextEditor` inside a disabled `<fieldset>` still takes typing, because a fieldset does not lock a contenteditable, and the text is lost on save => pass the editor `readOnly` from the page's own lock (`FieldSourceContext` in the step sheet, `editable` on the agent page)
+- Items in a bounded flex column that are `overflow-hidden` (the viewer's page places) shrink to fit the frame, so a 300-page column renders blank => give each `shrink-0`; and a `h-full` frame whose parent has no height of its own is auto, so cap it (`max-h-[85vh]`) or every page of a long document counts as in view
+- A number box that saves `Number(text)` turns a space into 0 => treat `text.trim() === ''` as empty before converting
+- A button in a step sheet that changes nothing (a retry) is dead for a viewer, because the sheet's disabled `<fieldset>` locks it => draw it as `Button asChild` over a `span` with `role="button"`, `tabIndex={0}` and a key handler
+- A read that comes back redraws the controls a person is in, and their typing is lost or lands in another box => hold what is drawn until the focus has left it and its menus, and move no focus (`useHeldRows` in `tool-inputs-field.tsx`); the delete key needs no care, `onBeforeDelete` in `definition-editor.tsx` acts only from the canvas or the panel itself
 
 ## Reference docs
 
@@ -95,7 +103,7 @@ A `feat` that changes this folder needs a What's new fragment (`changelog/<topic
 - Every value a screen shows comes from a hook backed by `OpsApi` (`src/lib/api/contract.ts`). Adding data means: type → contract → `http.ts` → mock → hook.
 - Counts, totals and stats are computed by the API, never aggregated in a component.
 - A screen that moves to a real service calls it through the generated SDK (`@chanl-ai/ops-ai`, a workspace package built on `pnpm install`): a hook runs `sdk((ops) => ops.raw.<service>.<operation>(...))` from `src/lib/api/ops-sdk.ts`, which sends through `fetchWithIdentity` (token, team, one renew) and turns refusals into `ApiError`. Types come from the SDK (`OpsAI['raw'][service]`), not hand-written copies. Example: `src/hooks/systems-queries.ts`. The area clients (`*-http.ts`) stay until their screens move.
-- `NEXT_PUBLIC_OPS_API_URL` set → every area uses the real HTTP client; unset → mock. `NEXT_PUBLIC_OPS_CHAT_API_URL` set → `api.chat` uses HTTP to that service (the Runtime) and every other area stays as above (`pnpm dev:runtime`). `NEXT_PUBLIC_OPS_CASES_API_URL` set → `api.cases.runs`/`run` and `api.reviews` use the agents service the same way. `NEXT_PUBLIC_AUTH_PROVIDER` picks the sign-in adapter. Only `src/lib/api/index.ts` reads env.
+- `NEXT_PUBLIC_OPS_API_URL` set → every area uses the real HTTP client; unset → mock. `NEXT_PUBLIC_OPS_CHAT_API_URL` set → `api.chat` uses HTTP to that service (the Runtime) and every other area stays as above (`pnpm dev:runtime`). `NEXT_PUBLIC_OPS_CASES_API_URL` set → `api.cases.runs`/`run` and `api.reviews` use the agents service the same way. `NEXT_PUBLIC_AUTH_PROVIDER` picks the sign-in adapter. Only `src/lib/api/index.ts` reads env, each service's URL through `address()` (`address.ts`; all but `NEXT_PUBLIC_OPS_API_URL`): a finished build gets its URLs at start, and an empty one is not set.
 
 ## Components (reuse before writing)
 

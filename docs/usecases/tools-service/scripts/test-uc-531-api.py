@@ -113,7 +113,7 @@ def call(gw: httpx.Client, **input: Any) -> httpx.Response:
         "key": f"uc531-{input.get('mode', 'check')}-{time.time_ns()}",
         "runContext": {"act": "workflow:dispute_email"},
     }
-    return gw.post("/v1/calls", json=body, headers=service_headers("tools"))
+    return gw.post("/v1/calls", json=body, headers=service_headers("tools", team="team_ops"))
 
 
 def error_code(r: httpx.Response) -> str | None:

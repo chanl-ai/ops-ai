@@ -8,5 +8,5 @@ export function appPageHref(id: string, tab?: string): string {
   return tab ? `${path}?tab=${encodeURIComponent(tab)}` : path;
 }
 
-/** A person's own page of an app in My apps (src/app/work/apps/[id]): the card opens it. */
-export const myAppHref = (id: string): string => `/work/apps/${encodeURIComponent(id)}`;
+/** A person's own page of an app in My connections (src/app/work/connections/[id]): the card opens it. */
+export const myConnectionHref = (id: string): string => `/work/connections/${encodeURIComponent(id)}`;

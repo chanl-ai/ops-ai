@@ -14,19 +14,31 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 |---|---|
 | Chat with an agent: streamed answers, citations, tables and charts in the conversation | Built |
 | Tool calls from chat, with a person approving each write and a fresh sign-in for payments | Built |
-| Knowledge bases with answers cited by page and section | Built: search by meaning and keywords together, each result saying which kind of search found it and where its passage sits (page and section), on PostgreSQL with pgvector only; not built on SQL Server. A citation in chat opens the document at the cited piece, and an uploaded file with no title of its own is cited by its file name |
-| A base's own written answer in the Test sheet and on the query route | Built for bases on the Balanced or Precise preset. When no model can write the answer, the passages come back with the reason |
+| Knowledge bases with answers cited by page and section | Built: search by meaning and keywords together, each result saying which kind of search found it and where its passage sits (page and section), on PostgreSQL with pgvector only; not built on SQL Server. A citation in chat opens the document at the cited passage, and an uploaded file with no title of its own is cited by its file name |
+| A base's own written answer in the Test sheet and on the query route | Built for bases started from Answers with sources or Fewer, safer answers. When no model can write the answer, the passages come back with the reason |
+| Rerank, the subject check and replies that cannot answer | Built: rerank is on in a new base, set under **Settings › Search › Rerank**. In the Test sheet, `opsai kb search` and the query route it scores the best 20 passages and waits 6 seconds for the model. An agent's or a workflow's search reranks too: it scores up to twice the number of passages the bases return, within the whole search's wait of at most 4 seconds (`OPS_KB_SEARCH_WAIT_S`). A model that does not answer in time leaves the search order. A question about a subject no passage names gets the no-answer message, and a base can turn that check off. The check reads English words only. On a base that gives back an answer, a reply that cannot answer cites nothing ([Read an answer and its passages](knowledge.md#read-an-answer-and-its-passages)) |
+| A document opened beside its original | Built: split view with a page stepper, highlights both ways, the page in the address and, at phone width, tabs. A page with no text of its own is described by a model when the team's policy allows page images, up to 20 pages a file ([Open a document beside its text](knowledge.md#open-a-document-beside-its-text)) |
+| A document card, likely questions and FAQ drafts written by a model at sync | Built: a source chooses the steps, a builder or admin of the team approves them once with a cost estimate, and cards are billed under their own step. A card shows an author or date only when the document's text states one ([Add AI steps to a source](knowledge.md#add-ai-steps-to-a-source)) |
+| Reading a document's text and card from code | Built: `opsai kb text` and `kb card`, with `text` and `card` in both SDKs |
+| Who may open a knowledge file | Built: opening, downloading or attaching a knowledge base's file needs **knowledge.view**, and listing files needs **files.view**. A person always opens their own chat attachment, and any member of the team can open a teammate's from its link ([Who opens a file](teams-and-access.md#who-opens-a-file)) |
 | Deleting one document from a knowledge source | Built. A builder or admin of the team can do it, and the document leaves search in every base the source feeds |
 | Skills: versioned instructions an agent loads when they match, published through review | Built |
+| Editing a skill's steps in a rich editor with a button bar, indented paths and pasted tables kept | Built ([Step-by-step skills](examples/step-by-step-skills.md)) |
 | Guardrails: blocked topics with a written scope, checked before and after each answer, failing closed | Partial: blocked topics; other kinds, such as required citations or an output shape, planned |
 | Personal data masked in what people see | Built: emails, national ID, card, phone and account numbers; names planned |
 | Agent memories, with a retention setting | Built |
+| Agents know today's date | Built: the console chat sends your time zone and the agent works from the date there. A call that sends no time zone, as the SDKs and command line do, gets the date in UTC |
 | Testing a draft agent on its own page before publishing | Built: the Test panel shows the mode, the plan with each step's status, the helper asked and any hand-over, and a Run trace of the reply's steps |
 | How an agent works through a request: automatic, single step, plan then carry out, supervisor, hand-overs and checked answer | Built: Fixed workflow and Long running are listed on the Loop tab and cannot be chosen yet |
 | Helper agents: called as tools, or given the conversation with shared notes | Built. An agent names up to 12 helpers, and hand-overs stop at the limit set for each message |
 | An agent as one file: check, preview, save a draft, apply, export | Built |
+| Describing an agent in a chat and getting a draft to edit | Built: **New agent** in the console drafts it part by part, and `opsai agents draft` writes the agent file. In the console nothing is saved until you press **Create agent**, and the install needs a model set for drafting ([Agents](agents.md#or-start-from-a-description)) |
+| An owner, a sponsor and a data class on an agent | Built: shown on the agent's page and set there or through the API, with each change in the audit log. No command line verb sets them |
 | Eval cases saved on an agent, run before it publishes | Built |
-| Stopping a reply while it runs | Built: SDKs and command line |
+| Discarding an agent's draft | Built: **Discard draft** on the Versions tab returns to the live version, and is off while a publish request waits for review ([Agents](agents.md#discard-a-draft)) |
+| Stopping a reply while it runs | Built: the **Stop** button in the console, the SDKs and the command line |
+| Retrying a failed chat reply from the step that failed | Built in the console. Model calls that already returned an answer are reused, and a change already sent to an app is not sent again. If the agent read the same thing from an app twice within five minutes, the model call after that read is made again. No command line retry, and the SDKs reach it only through the raw route. A reply that followed an approval or a budget answer is asked again from the start instead |
+| Caller limits on an agent: the models, temperature range and budget a caller may use | Built: Settings tab of the agent ([Agents](agents.md#caller-limits)) |
 | An agent as a workflow step, and a published workflow as an agent's tool | Built: a write the step needs approved waits in Human Tasks and runs once when approved |
 | Starting a published agent from code, waiting for it, streaming it or running it in the background | Built: REST API, Python and the command line; TypeScript planned. A background run is lost if the program that started it exits first |
 | Chat widgets on your other web pages ([Chat on your own pages](../console/embedding-the-chat.md)) | Partial: widgets are configured, published and keyed in the console, and the embed app is built; the installer does not run it yet |
@@ -44,6 +56,8 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | A child workflow per item, with the parent waiting for all of them | Built |
 | Crash safety: every step journaled, a write made once, a dead worker's run taken over | Built |
 | Versions pinned per run; publishing through a second person's review | Built |
+| Starting a run in the console as a test or a live run, and cancelling it | Built: the start dialog opens on a test run for anyone who may edit workflows. A cancelled run withdraws the review it waits on, and its waiting step shows as Withdrawn ([Workflows](workflows.md#start-a-run-in-the-console)) |
+| Retrying a failed workflow run from the step that failed | Partial: **Retry** on a failed run in the console, the API route, `ops.runs.redrive` in TypeScript, and `opsai runs bulk redrive` for the runs a filter matches, at most 500 a call, oldest first. Retrying one run with `opsai runs redrive` or the Python SDK fails today ([Workflows](workflows.md#publish-and-run)) |
 | Triggers: an API request, a team mailbox, an event from another service | Built |
 | Triggers: a due time on the platform clock, one run per key | Built |
 | Triggers: a recurring schedule | Built: set on the Schedule trigger in the console, the CLI or the SDKs |
@@ -58,7 +72,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | Team mailboxes over IMAP, Gmail or Microsoft 365, with replies over SMTP, Microsoft Graph or a mail API, each message read once | Built |
 | A REST API for other systems, with API keys scoped to a team | Built |
 | A task API: another system opens a typed human task and reads the decision | Built |
-| AI assistants calling the team's tools over MCP | Partial: read tools, as test runs that use an app's sandbox account when it has one |
+| AI assistants calling the team's tools over MCP | Partial: the team's address lists read tools only. A link made on **Channels › MCP** lists the tools and workflows picked for it, writes included, and a write to an app waits for a person. Calls are test runs that use an app's sandbox account when it has one. Off until an install turns it on with the `mcp_gateway` feature flag |
 | Webhooks to tell another system a run finished or is waiting | Planned: callers poll today |
 
 ## Files and documents
@@ -72,8 +86,15 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | Malware scanning | Partial: a hook for your scanner; no scanner ships |
 | Document types, versioned, with fields, checks and a score floor | Built |
 | Reading a document: layout, OCR for scans, fields with the place on the page each came from | Built |
+| Fillable PDF forms | Built: a value typed into the form fills the document type's field of the matching name with no model call. Other fields are read as usual |
+| Macro-enabled Office files (`.docm`, `.xlsm`, `.pptm`) | Built: read into a knowledge base, and their macros are never run |
+| Old Word files (`.doc`) | Partial: read only where the install runs the [document converter](../deploy/converter.md), which is off by default in Docker Compose and included in the Kubernetes manifests. Without it they are refused, and `.xls` and `.ppt` are always refused |
 | A person checking a doubtful read beside the page, and corrections taught back as examples | Built |
-| Tables inside documents, splitting one file into several documents, accuracy per field | Planned |
+| Fields in groups and repeating lists (such as the lines of an invoice), checks on rows, balances and formats, and a rejecting check that fails a read | Built through the API and SDKs; the console has no screen for them yet ([Read documents into fields](reading-settings.md)) |
+| Fast and accurate reading tiers, a cost estimate per page, and the kept Markdown served with its tier | Built through the API and SDKs; the team's tier is set in Governance › Policies |
+| Correcting a cell and adding or removing a row of a read | Built through the API and SDKs |
+| Splitting one file into several documents, and moving pages between them | Built through the API, SDKs and CLI; the console has no screen for it yet ([Split a document packet](use-cases/split-a-document-packet.md)) |
+| Accuracy per field | Planned |
 
 ## Data gateway and tools
 
@@ -99,8 +120,10 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | Versioned aliases over any OpenAI-compatible endpoint, with prices and clearance | Built |
 | Model keys per caller with budgets, tenant shares, rate limits, expiry and rotation | Built |
 | A metadata-only call log | Built |
+| Sending a call again when the provider reports it did not process it, with a 240 second deadline, and a refusal of an `extra_body` that is not a JSON object | Built for OpenAI-compatible connections ([Models](models.md#retries)) |
 | A data sensitivity gate per alias | Partial: the gate is built; callers do not yet mark each call's level |
-| Anthropic's own API, failover between providers, a console page for aliases and keys | Planned |
+| A console page for connections and aliases | Built: Settings › Workspace › Models |
+| Anthropic's own API, failover between providers | Planned |
 
 ## Identity, governance and audit
 
@@ -114,9 +137,10 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | Tenants enforced in the database | Partial: agents and platform tables; the other five services planned |
 | A publish review for every definition, with a team policy for which publishes need one | Built |
 | The audit log and the security audits | Built |
+| Exporting the audit log | Built: the Audit page downloads CSV of the view you are on, narrowed by one action and one target. Its search box and other filters do not narrow the file. `opsai audit export` and the API give CSV or JSON lines. An export of more than 50,000 entries is refused, and each export is itself recorded |
 | A tamper-evident audit chain, retention settings and export to WORM storage | Planned |
-| Settings pages for usage and cost, notifications, webhooks, gate policies and a person's own security | Partial: the pages show sample data, so they are hidden unless an install turns on the `sample_settings` feature flag |
-| An AI Risk area: a portfolio of risk projects, each project's hub and an assessment draft | Partial: an install turns it on with the `risk_area` feature flag, and it shows fictional sample data marked as such until a stored source replaces it; any member of the team can read it |
+| Settings pages for usage and cost, notifications, webhooks, gate policies and a person's own security, and the Model inventory under Evals | Partial: the pages show sample data, so they are hidden unless an install turns on the `sample_settings` feature flag |
+| An AI Risk area: a portfolio of risk projects, each project's hub, a risk register, an assessment draft and reviews decided in Reviews | Partial: an install turns it on with the `risk_area` feature flag; with saved data it stores projects, registers and reviews, otherwise it shows fictional sample data marked as such. People who hold AI Risk's permission use it (admins by default). A saved project's register is kept on its Risks tab or from the CLI, SDK or API ([Keep a risk register](use-cases/keep-a-risk-register.md)) |
 
 ## Deployment and operations
 

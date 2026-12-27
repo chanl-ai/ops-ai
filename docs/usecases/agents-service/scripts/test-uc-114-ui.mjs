@@ -74,7 +74,7 @@ await withUiStack(
       const saved = (await call('PUT', `/v1/agents/${agent.id}/spec`, J, await specBody(agents, J, agent.id, await asBrief(patch)))).body?.data;
       await page.goto(`${consoleUrl}/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByTestId('request-agent-publish').click();
-      await page.locator('#agent-publish-note').fill('uc-114 from the page');
+      await page.getByRole('dialog').getByLabel('What changed').fill('uc-114 from the page');
       // The dialog says what will happen before the click (agents-1): its button reads Publish or Request publish.
       const confirm = page.getByTestId('confirm-agent-publish');
       await page.waitForFunction(() => !/Checking/.test(document.querySelector('[data-testid="confirm-agent-publish"]')?.textContent ?? 'Checking'), null, { timeout: 30_000 });

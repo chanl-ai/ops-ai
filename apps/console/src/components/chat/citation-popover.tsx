@@ -4,13 +4,14 @@ import Link from 'next/link';
 import { ExternalLink, FileText, ListTree } from 'lucide-react';
 
 import { CitationFlags } from '@/components/knowledge/citation-flags';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { HoverPopover } from '@/components/shared/hover-popover';
 import type { Citation, CitedPiece } from '@/lib/types/chat';
 import { cn } from '@/lib/utils';
 
-/** A passage from a file attached in the conversation opens that file in Files; a knowledge passage opens its item. */
-const fileHref = (c: Citation) => (c.fileId ? `/data/files/${encodeURIComponent(c.fileId)}` : undefined);
+/** A passage from a file attached in the conversation opens that file in Files, at the cited page; a knowledge passage opens its item. */
+const fileHref = (c: Citation) => (c.fileId ? `/data/files/${encodeURIComponent(c.fileId)}${c.page ? `?page=${c.page}` : ''}` : undefined);
 
 const flagWords = (c: Citation) => [c.stale && 'stale', c.connectionRevoked && 'connection revoked'].filter(Boolean).join(', ');
 
@@ -19,12 +20,17 @@ export type OpenDocument = (documentId: string, page?: number, piece?: CitedPiec
 
 const citedPiece = (c: Citation): CitedPiece | undefined => (c.pieceNumber ? { number: c.pieceNumber, version: c.version } : undefined);
 
+/** The document route refuses a reader without knowledge.view, so the citation offers a way to it only when the
+ *  server said this reader may open it; an unset value (a frame that was not stamped) offers none. */
+const opensDocument = (c: Citation) => c.mayOpenDocument === true;
+
 /** `onOpenDocument` gets the cited page and piece too, so the document opens where the passage is. */
 export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { citation: Citation; onOpenDocument: OpenDocument; onOpenTrace?: () => void }) {
-  const location = [citation.section, citation.page ? `p.${citation.page}` : undefined, citation.pieceNumber ? `piece ${citation.pieceNumber}` : undefined, citation.version].filter(Boolean).join(' · ');
+  const location = [citation.section, citation.page ? `p.${citation.page}` : undefined, citation.pieceNumber ? `passage ${citation.pieceNumber}` : undefined, citation.version].filter(Boolean).join(' · ');
   return (
-    <Popover>
-      <PopoverTrigger asChild>
+    <HoverPopover
+      className="w-80 space-y-3 p-3"
+      trigger={
         <button
           type="button"
           className={cn(
@@ -35,43 +41,42 @@ export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { cit
         >
           {citation.n}
         </button>
-      </PopoverTrigger>
-      <PopoverContent className="w-80 space-y-3 p-3" align="start">
-        <div className="flex items-start gap-2">
-          <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium">{citation.title}</p>
-            <p className="text-xs text-muted-foreground" data-testid="citation-location">{location}</p>
-            <CitationFlags citation={citation} className="mt-1" />
-          </div>
+      }
+    >
+      <div className="flex items-start gap-2">
+        <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium">{citation.title}</p>
+          <p className="text-xs text-muted-foreground" data-testid="citation-location">{location}</p>
+          <CitationFlags citation={citation} className="mt-1" />
         </div>
-        <blockquote className="border-l-2 pl-3 text-xs text-muted-foreground">{citation.snippet}</blockquote>
-        {citation.precedenceNote && <p className="text-xs text-muted-foreground">{citation.precedenceNote}</p>}
-        <div className="flex flex-wrap gap-2">
-          {fileHref(citation) ? (
-            <Button asChild size="sm" variant="outline" className="h-7 text-xs">
-              <Link href={fileHref(citation)!}>Open in Files</Link>
-            </Button>
-          ) : (
-            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onOpenDocument(citation.documentId, citation.page, citedPiece(citation))}>
-              {citation.pieceNumber ? `Open at piece ${citation.pieceNumber}` : citation.page ? `Open at p.${citation.page}` : 'Open document'}
-            </Button>
-          )}
-          {onOpenTrace && (
-            <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onOpenTrace}>
-              <ListTree className="size-3" /> How it was found
-            </Button>
-          )}
-          {citation.url && (
-            <Button asChild size="sm" variant="ghost" className="h-7 text-xs">
-              <a href={citation.url} target="_blank" rel="noreferrer">
-                Open at source <ExternalLink className="size-3" />
-              </a>
-            </Button>
-          )}
-        </div>
-      </PopoverContent>
-    </Popover>
+      </div>
+      <blockquote className="border-l-2 pl-3 text-xs text-muted-foreground">{citation.snippet}</blockquote>
+      {citation.precedenceNote && <p className="text-xs text-muted-foreground">{citation.precedenceNote}</p>}
+      <div className="flex flex-wrap gap-2">
+        {fileHref(citation) ? (
+          <Button asChild size="sm" variant="outline" className="h-7 text-xs">
+            <Link href={fileHref(citation)!}>Open in Files</Link>
+          </Button>
+        ) : opensDocument(citation) ? (
+          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onOpenDocument(citation.documentId, citation.page, citedPiece(citation))}>
+            {citation.pieceNumber ? `Open at passage ${citation.pieceNumber}` : citation.page ? `Open at p.${citation.page}` : 'Open document'}
+          </Button>
+        ) : null}
+        {onOpenTrace && (
+          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onOpenTrace}>
+            <ListTree className="size-3" /> How it was found
+          </Button>
+        )}
+        {citation.url && (
+          <Button asChild size="sm" variant="ghost" className="h-7 text-xs">
+            <a href={citation.url} target="_blank" rel="noreferrer">
+              Open at source <ExternalLink className="size-3" />
+            </a>
+          </Button>
+        )}
+      </div>
+    </HoverPopover>
   );
 }
 
@@ -98,10 +103,14 @@ export function SourcesList({ citations, onOpenDocument }: { citations: Citation
               {chip}
             </Link>
           </Button>
-        ) : (
+        ) : opensDocument(c) ? (
           <Button key={c.documentId} variant="outline" size="sm" className="h-6 max-w-80 gap-1 rounded-full px-2 text-xs font-normal" aria-label={label} onClick={() => onOpenDocument(c.documentId, c.page, citedPiece(c))}>
             {chip}
           </Button>
+        ) : (
+          <Badge key={c.documentId} variant="outline" className="h-6 max-w-80 gap-1 rounded-full px-2 text-xs font-normal">
+            {chip}
+          </Badge>
         );
       })}
     </div>

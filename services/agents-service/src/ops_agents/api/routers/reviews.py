@@ -30,6 +30,7 @@ from ...store.review_assignments import ReviewAssignments
 from ...store.reviews import ReviewStore
 from ...store.service_events import attempts_of
 from .. import engine_reviews, hitl_facade, service_events
+from ..acting_for import thread_person
 from ..auth import (
     Principal,
     principal,
@@ -96,7 +97,7 @@ async def record_approval(
     policy = await policy_of(rt, cast(str, call["tool"]))
     payload: Json = cast(Json, waiting[0]["payload"]) if waiting else {}
     # Every route that records an approval passes through the one decider check: the asker alone for a card the person
-    # answers (ask_first), else a reviewer of the card's role who is not its asker unless requesterMayDecide lets them.
+    # answers (ask_first), else a reviewer of the card's role who is not its asker unless they hold Approvals decide.
     await hitl_facade.check_thread_decider(rt, approver, row, payload, [call])
     if policy.approvers > 1 or workspace_step_up(approver):
         require_step_up(rt, approver.email, step_up_token)
@@ -115,11 +116,11 @@ async def record_approval(
     if len(approvers) >= needed and rt.approvals is not None:
         # The gateway holds the only key that signs approvals: it decides the call again and refuses one it would
         # not run (the asker approving their own write, a step that sent another write), with its own status.
-        # The person the interrupt names, else the thread's owner: the person the gateway holds the two-person rule
-        # to, and the one its record of the thread names.
-        requested = hitl_facade.requester_of(row, payload)
-        owner = row.get("owner")
-        asker = requested if not requested.startswith("workflow:") else (str(owner) if owner else None)
+        # The person the interrupt names, else the one the waiting turn acts for: the person the gateway holds the
+        # two-person rule to, read as its own record of the thread is (routers/tool_uses.py).
+        requested, store = hitl_facade.requester_of(row, payload), graph_store(rt)
+        named = not requested.startswith("workflow:")
+        asker = requested if named else await thread_person(store.engine, store, thread_id)
         ask = ApprovalAsk(
             thread_id,
             step,
@@ -258,6 +259,9 @@ async def get_review(rt: Rt, me: Reader, thread_id: str) -> JSONResponse:
 
 @console_router.post("/{thread_id}/decision", name="decide", tags=["tasks"], response_model=Envelope[Review])
 async def decide(rt: Rt, me: Me, thread_id: str, body: ReviewDecisionInput) -> JSONResponse:
+    """Decides one review. Approving a document read answers 400 `required_fields_empty` (`details.fields` names the
+    keys) while a required field has no value, for a read no model reply answered, or for any read when the team chose
+    `every` in confirmNeedsRequired."""
     review = await hitl_facade.decide(
         rt,
         me,

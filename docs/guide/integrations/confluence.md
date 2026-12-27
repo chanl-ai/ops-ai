@@ -9,7 +9,7 @@ instead of quoting an old export.
 ## Connect Confluence
 
 <!-- site: steps -->
-1. **Turn on the app.** A team admin opens **Data Gateway › Apps**, finds Confluence and presses **Turn on**. Enter the
+1. **Turn on the app.** A team admin opens **Data Gateway › Connected apps**, finds Confluence and presses **Turn on**. Enter the
    site address, such as `https://yourcompany.atlassian.net/wiki`, or your Data Center's own address.
 2. **Enter the team's sign-in details.** Use an account that can read the spaces you want. For Confluence Cloud, enter the account's email as the username and an API token as the password. You create the token at id.atlassian.com under Security. For Data Center, enter a
    personal access token. Press **Run test**.

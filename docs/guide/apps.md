@@ -39,14 +39,14 @@ opsai tools run <app-id> <tool> --input '{"accountId": "ACC-1001"}' --real
 By default, `tools run` replies from the tool's mock answers and sends nothing to the app. Adding `--real` sends the
 call as a test run, and it passes through every check the gateway applies.
 
-The console has the same views under **Data Gateway › Apps**, which lists the team's apps, and **Data Gateway › Tools**. On a tool's
+The console has the same views under **Data Gateway › Connected apps**, which lists the team's apps, and **Data Gateway › Tools**. On a tool's
 page, **Run** offers two choices. **Mock** replies from the saved mock answers and sends nothing, while **Real** sends
 the request and shows you exactly what was sent, with every key hidden.
 
 ## Turn an app on
 
 <!-- site: steps -->
-1. A team admin opens **Data Gateway › Apps**, view **Team setup**, and presses **Turn on** on the app's card.
+1. A team admin opens **Data Gateway › Connected apps**, view **Team setup**, and presses **Turn on** on the app's card.
 2. They choose who signs in, either **Everyone uses the team's login** or **Each person signs in**. Saving this choice
    does not sign anyone in yet.
 3. Pressing **Sign in with my login** or **Sign in the team login** opens the app's own sign-in page. Once a login has
@@ -69,7 +69,7 @@ For each app, a team admin decides whose login the tools use. The choice sits on
   - **Audit keeps**: The person's own login
 
 Because the team admin makes this choice, nobody is asked in a chat or a Human Task to pick between their own login
-and the team's. Each person manages their own sign-ins in **My apps**.
+and the team's. Each person manages their own sign-ins in **My connections**.
 
 When an app is set so that each person signs in, a run that nobody started, such as a schedule, cannot call it. There is
 no person for the run to act as, and the team's login is not used as a backup. Instead, the run is refused with a
@@ -81,12 +81,12 @@ admins have by default.
 | Login | Used by | How to add it |
 |---|---|---|
 | Team login | Anyone in the team. The **Default** account answers every live call that names no other | **Sign in the team login**, by a team admin |
-| Your login | Tools you run, and agents acting for you | **Sign in to <app>** in a chat, or **My apps** |
+| Your login | Tools you run, and agents acting for you | **Sign in to <app>** in a chat, or **My connections** |
 | Sandbox account | Test runs only | **Add a sandbox account** on the app's page |
 
 ### Your own sign-ins
 
-You manage your own sign-ins on **Apps › Mine**. You can also reach it from **My apps** in the user menu, or from the
+You manage your own sign-ins on **My connections**. You can reach it from the user menu, or from the
 last row of **Work** in the sidebar, below **Cases**. Everyone who can chat sees that row. The page shows one
 card for each app the team has turned on, with Connect, Reconnect or Add another account. If you have two accounts in
 one app and neither is set as the default, the assistant asks you which one to use.

@@ -13,14 +13,14 @@ what the agent keeps about the person, with correct, forget and export.
 | PostgreSQL :5477 and OPA :8181 | `make db-up` |
 | Free use-case ports | agents, platform-service and console |
 
-The agents service runs on the scripted model, which saves "timezone: Eastern" from "My timezone is Eastern". The
+The agents service runs on the scripted model, which keeps "timezone: Eastern" from "Remember that my timezone is Eastern". The
 seeded Branch Concierge (`ag_branch`) has memory on.
 
 ## Steps and expected results
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | James sends "Hi. My timezone is Eastern." to the Branch Concierge | Under the reply: "Saved to memory: timezone: Eastern" |
+| 1 | James sends "Remember that my timezone is Eastern." to the Branch Concierge | Under the reply: "Remembered: Eastern" |
 | 2 | He reloads and opens What I remember from that line | The sheet lists timezone: Eastern |
 | 3 | He corrects it to Pacific | The row shows Pacific, marked Corrected by you; the API returns one memory, Pacific |
 | 4 | He exports | my-memories.json holds the memory and the correction in its history |

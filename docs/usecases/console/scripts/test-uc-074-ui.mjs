@@ -38,12 +38,40 @@ await withUiStack(async (consoleUrl) => {
     const log = page.getByRole('log');
     const raw = (await log.innerText().catch(() => '')).match(/\[\^?1\]|#cite-/g);
     check('the cited answer streams into the conversation with its [1] drawn as a citation, not as text', answered && (await marker.count()) === 1 && !raw, { answered, markers: await marker.count(), raw });
+    // The passage shows on hover and on keyboard focus, with no click; Tab is pressed for real so the browser treats the
+    // focus as the keyboard's, and the pointer is parked away from the badge first so the two paths do not blur.
+    const passage = page.getByRole('dialog').getByTestId('citation-location');
+    await marker.hover();
+    const onHover = await passage.waitFor({ timeout: 5_000 }).then(() => true, () => false);
+    await page.mouse.move(0, 0);
+    await page.getByRole('dialog').waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => undefined);
+    let tabbedTo = false;
+    for (let i = 0; i < 40 && !tabbedTo; i++) {
+      await page.keyboard.press('Shift+Tab');
+      tabbedTo = await page.evaluate(() => (document.activeElement?.getAttribute('aria-label') ?? '').startsWith('Citation 1: '));
+    }
+    const onFocus = tabbedTo && (await passage.waitFor({ timeout: 5_000 }).then(() => true, () => false));
+    check('hovering a citation, or tabbing to it, shows its passage without a click', onHover && onFocus, { onHover, tabbedTo, onFocus });
+    await page.keyboard.press('Escape');
+
     await marker.click();
     const opened = await page.getByRole('dialog').getByText(/limit/i).first().waitFor({ timeout: 10_000 }).then(() => true, () => false);
     const location = opened ? await page.getByRole('dialog').getByTestId('citation-location').innerText().catch(() => '') : '';
     // The location line names the section, then the page when the source has pages (PDFs, M2's uc-075), then the version.
     check('the citation opens on its source passage at its section', opened && location.startsWith('Wire Transfer Policy > 4.2 Daily limits'), { opened, location });
     await page.keyboard.press('Escape');
+
+    // On a 320px phone the passage's 20rem width is the whole screen, so it must narrow and keep a margin on both sides.
+    await page.setViewportSize({ width: 320, height: 640 });
+    await marker.scrollIntoViewIfNeeded();
+    await marker.click();
+    await passage.waitFor({ timeout: 10_000 }).catch(() => undefined);
+    // The popup scales in when it opens; measure it once it has settled.
+    await page.waitForTimeout(400);
+    const box = await page.getByRole('dialog').boundingBox();
+    check('on a 320px screen the passage stays inside the viewport with a margin', !!box && box.x >= 8 && box.x + box.width <= 312, { box });
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     await send(page, 'Look up CHQ-2219');
     const card = page.getByTestId('chat-tool-call').filter({ hasText: 'Lookup account' }).last();

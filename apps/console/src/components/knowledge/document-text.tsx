@@ -27,11 +27,11 @@ export function blockById(text: ItemText, id: string): ItemTextBlock | undefined
 }
 
 /**
- * What was read from a document, section by section, beside the original. Each paragraph is a button: choosing it
+ * What was read from a document, section by section, beside the original. Each paragraph with a place on the page is a button: choosing it
  * selects it and the viewer highlights where it sits. A model's description of a picture is marked so it is not taken
  * for the author's words, and pages left unread say why at the end.
  */
-export function DocumentText({ text, selected, onSelect }: { text: ItemText; selected: string | null; onSelect: (block: ItemTextBlock) => void }) {
+export function DocumentText({ text, selected, onSelect, drawn = true }: { text: ItemText; selected: string | null; onSelect: (block: ItemTextBlock) => void; drawn?: boolean }) {
   const holder = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (!selected) return;
@@ -60,27 +60,42 @@ export function DocumentText({ text, selected, onSelect }: { text: ItemText; sel
               </Badge>
             )}
           </div>
-          {s.blocks.map((b) => (
-            <button
-              key={b.id}
-              type="button"
-              data-block={b.id}
-              aria-pressed={selected === b.id}
-              onClick={() => onSelect(b)}
-              className={cn(
-                'rounded-md px-2 py-1 text-left text-sm whitespace-pre-line transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-                b.kind === 'table' && 'font-mono text-xs',
-                selected === b.id && 'bg-primary/10 ring-1 ring-primary/40 hover:bg-primary/10',
-              )}
-            >
-              {b.readBy === 'model' && (
-                <Badge variant="outline" className="mb-1 gap-1 border-success/40 font-normal text-success-text">
-                  <Sparkles className="size-3" /> Read by a model{b.page != null ? ` · page ${b.page}` : ''}
-                </Badge>
-              )}
-              <span className="block">{b.text}</span>
-            </button>
-          ))}
+          {s.blocks.map((b) => {
+            const inner = (
+              <>
+                {b.readBy === 'model' && (
+                  <Badge variant="outline" className="mb-1 gap-1 border-success/40 font-normal text-success-text">
+                    <Sparkles className="size-3" /> Read by a model{b.page != null ? ` · page ${b.page}` : ''}
+                  </Badge>
+                )}
+                <span className="block">{b.text}</span>
+              </>
+            );
+            const shape = cn('rounded-md px-2 py-1 text-left text-sm whitespace-pre-line', b.kind === 'table' && 'font-mono text-xs');
+            // A paragraph with no place on a page has nothing to highlight, so it is plain text and not a button.
+            if (b.boxes.length === 0)
+              return (
+                <div key={b.id} data-block={b.id} data-selected={selected === b.id} className={cn(shape, selected === b.id && 'bg-primary/10 ring-1 ring-primary/40')}>
+                  {inner}
+                </div>
+              );
+            return (
+              <button
+                key={b.id}
+                type="button"
+                data-block={b.id}
+                aria-pressed={selected === b.id}
+                onClick={() => onSelect(b)}
+                className={cn(
+                  shape,
+                  'transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                  selected === b.id && 'bg-primary/10 ring-1 ring-primary/40 hover:bg-primary/10',
+                )}
+              >
+                {inner}
+              </button>
+            );
+          })}
         </section>
       ))}
       {text.notes.map((n) => (
@@ -88,7 +103,7 @@ export function DocumentText({ text, selected, onSelect }: { text: ItemText; sel
           <Info className="mt-0.5 size-3.5 shrink-0" /> {n}
         </p>
       ))}
-      {text.paged && text.sections.length > 0 && (
+      {text.paged && drawn && text.sections.length > 0 && (
         <p className="flex items-start gap-2 text-xs text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" />
           {lines ? 'Choose a paragraph to highlight its lines on the page, or a highlight to find its paragraph.' : 'Choose a paragraph to highlight where it sits on the page.'}

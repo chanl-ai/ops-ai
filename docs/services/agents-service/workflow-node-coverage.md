@@ -68,6 +68,7 @@ Run once each on 2026-10-19, with the same step paths as the isolated runs:
 | Event (`ops.trigger.event`) | Starts the handler a service event names; not added on the canvas | `seed/event_workflows.json`, `tests/api/test_service_events.py` |
 | Send a message (`ops.action.send`), Filter (`ops.data.filter`), Transform (`ops.data.transform`), Ask (`ops.flow.ask`), Repeat (`ops.flow.repeat`), Wait for (`ops.flow.waitFor`) | No seeded workflow or use case runs them yet | `packages/ops_engine/tests/` |
 | Classify (`ops.ai.classify`), Draft (`ops.ai.draft`), Extract from text (`ops.ai.extractText`), Retrieve from knowledge (`ops.ai.knowledge`), Summarise (`ops.ai.summarise`), Schedule (`ops.trigger.schedule`) | No seeded workflow runs them; use cases do | `packages/ops_engine/tests/` and use cases under `docs/usecases/` |
+| Split (`ops.ai.split`) | No seeded workflow runs it yet | `packages/ops_engine/tests/test_split_step.py` and `services/agents-service/tests/engine/test_split_wait.py` (the wake, the recheck and a repeated refusal, on PostgreSQL) |
 | Purge read data (`ops.documents.purge`) | Runs only in the file-deleted event handler | `file_deleted_purge` in `seed/event_workflows.json` |
 
 Ports not driven by these use cases: every node's `error` port, Call a tool's `refused`, Extract's `review` and

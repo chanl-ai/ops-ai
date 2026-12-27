@@ -86,6 +86,9 @@ CODES: dict[str, Code] = {
     "alias_not_found": Code("input", False, "The assistant's model is no longer offered."),
     "unknown_model_alias": Code("input", False, "The assistant's model is no longer offered."),
     "provider_bad_request": Code("input", False, "The assistant's model provider refused the request."),
+    # The provider has no such model, or the key cannot use it: the same model is missing on the next try, so only
+    # a different model (or key) fixes it. model_unavailable above is the outage that passes.
+    "model_not_found": Code("input", False, "The assistant's model is not available from its provider."),
     "provider_unreachable": Code("upstream", True, "The assistant could not be reached. Please try again."),
     "provider_rate_limited": Code("upstream", True, "The assistant is busy right now. Please try again shortly."),
     "provider_timeout": Code("upstream", True, "The assistant did not answer in time. Please try again."),

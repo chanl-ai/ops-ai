@@ -7,6 +7,7 @@ import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableWithViews } from '@/components/data-table-with-views';
 import { TextCell } from '@/components/shared/table-cells';
 import type { TraceStep } from '@/hooks/trace-queries';
+import { capReached } from '@/lib/tool-use';
 import type { EngineRunStep } from '@/lib/types/engine';
 
 import { RunStatus } from './run-status';
@@ -114,7 +115,20 @@ export const traceStepColumns: ColumnDef<Row<TraceStep>>[] = [
     ),
     filterFn: (row, id, value: string[]) => !value?.length || value.includes(row.getValue(id)),
   },
-  { accessorKey: 'title', header: 'What happened', cell: ({ row }) => <TextCell>{row.original.title}</TextCell> },
+  {
+    accessorKey: 'title',
+    header: 'What happened',
+    cell: ({ row }) => (
+      <>
+        <TextCell>{row.original.title}</TextCell>
+        {capReached(row.original.detail) && (
+          <span className="block text-xs text-warning-text" data-testid="trace-tool-search-limit">
+            Tool search limit reached
+          </span>
+        )}
+      </>
+    ),
+  },
   { accessorKey: 'status', header: 'Result', cell: ({ row }) => (row.original.status ? <RunStatus status={row.original.status} /> : <span className="text-muted-foreground">—</span>) },
   { accessorKey: 'durationMs', header: 'Took', cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{tookText(row.original.durationMs)}</span> },
   { id: 'usage', header: 'Used', cell: ({ row }) => <span className="whitespace-nowrap tabular-nums text-muted-foreground">{tokensText(row.original.usage)}</span> },

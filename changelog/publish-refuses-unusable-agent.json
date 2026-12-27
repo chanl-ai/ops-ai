@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-23",
+  "title": "Publishing a workflow checks its agents",
+  "description": "A workflow no longer goes live with an agent its team cannot run. Publishing names the step, so you can fix it first.",
+  "tag": "fix"
+}

@@ -51,6 +51,9 @@ from .node_types import TypeRegistry
 from .ports import EnginePorts, EventPort, LeaseBusyError, LeasePort
 from .store import TERMINAL, DefinitionStore, RunRow, RunStore, SqlJournal, Transactions, Work, WorkQueue
 from .store.clock import now_iso
+from .store.work import TURN
+
+__all__ = ["MAX_PASSES", "TURN", "Worker", "WorkerHost"]
 
 log = get_logger("ops_engine.worker")
 
@@ -106,8 +109,6 @@ def pass_wait(attempts: int, retry_after: float | None) -> float:
 # The review deadline when the host gives none: the workspace setting's own default.
 DEFAULT_REVIEW_HOURS = 8.0
 
-# A chat reply as queue work: its row's run_id is the thread, its payload names the turn. The host runs it.
-TURN = "turn"
 # What a turn that ran out of time says: on its row, and through the host on the reply.
 TURN_TOO_LONG = "The reply took too long, so it was stopped."
 
@@ -127,7 +128,8 @@ class WorkerHost:
     run_scope: Callable[[str], AbstractContextManager[object]]
     owner: str
     concurrency: int = 4
-    # Work rows one team (or concurrency key) may run at once across every worker; None for no cap (work.py).
+    # Work rows one team (or concurrency key) may run at once across every worker, its chat replies counted apart from
+    # its runs; None for no cap (work.py).
     team_cap: int | None = None
     # Called with the run before its pass, inside the pass's own task: the host records the run's team, so what the
     # pass sends on (a tool call's service token) names the team the run belongs to, as a person's request would.
@@ -218,6 +220,7 @@ class Worker:
             host.leases.ttl,
             team_cap=host.team_cap,
             skip_kinds=() if host.turn is not None else (TURN,),
+            slots=host.concurrency,
         )
         self.runs = RunStore(host.tx)
         self.definitions = DefinitionStore(host.tx)
@@ -583,6 +586,8 @@ class Worker:
             await self._event(run, generation, "waiting_external", node, due)
             if isinstance(asked := payload.get("reading"), dict):
                 await self._reading_ended(run, waiting, cast(Json, asked))
+            if isinstance(asked := payload.get("split"), dict):
+                await self._split_ended(run, waiting, cast(Json, asked))
             if payload.get("after"):
                 await self._signed_in_since(run, waiting, payload)
         else:
@@ -621,10 +626,43 @@ class Worker:
         documents = self.host.ports.documents
         if documents is None:
             return
+        await self._woken_if_ended(
+            run,
+            waiting,
+            "reading",
+            lambda: documents.reading(run.id, str(asked.get("fileId")), ocr=str(asked.get("ocr")), ask=False),
+            lambda now: {"status": now.get("status")},
+        )
+
+    async def _split_ended(self, run: RunRow, waiting: Json, asked: Json) -> None:
+        """The same for a split: one that ended between the step's ask and its park posted split.finished before the
+        wait was written. The wake carries the split's id, which the step reads the split by (it never asks again)."""
+        documents = self.host.ports.documents
+        if documents is None:
+            return
+        split_id = str(asked.get("splitId"))
+        await self._woken_if_ended(
+            run,
+            waiting,
+            "split",
+            lambda: documents.split_state(run.id, split_id),
+            lambda now: {"splitId": split_id, "status": now.get("status")},
+        )
+
+    async def _woken_if_ended(
+        self,
+        run: RunRow,
+        waiting: Json,
+        what: str,
+        read: Callable[[], Awaitable[Json]],
+        event: Callable[[Json], Json],
+    ) -> None:
+        """Reads what the step waits on once the wait exists, and queues its wake with `event(now)` if it ended (done
+        or failed). Queued under a key of the wait, so a read made twice wakes the step once."""
         try:
-            now = await documents.reading(run.id, str(asked.get("fileId")), ocr=str(asked.get("ocr")), ask=False)
+            now = await read()
         except Exception as e:  # the event or the time limit still wakes the step
-            log.warning("engine_reading_recheck_failed", run=run.id, error=type(e).__name__)
+            log.warning("engine_recheck_failed", what=what, run=run.id, error=type(e).__name__)
             return
         if now.get("status") not in ("done", "failed"):
             return
@@ -632,9 +670,8 @@ class Worker:
         await self.queue.enqueue(
             run.id,
             "resume",
-            f"reading:{run.id}:{node}:{iteration}:{interrupt_id}",
-            {"resume": {"event": {"status": now.get("status")}}, "interruptId": interrupt_id}
-            | {"node": node, "iteration": iteration},
+            f"{what}:{run.id}:{node}:{iteration}:{interrupt_id}",
+            {"resume": {"event": event(now)}, "interruptId": interrupt_id} | {"node": node, "iteration": iteration},
         )
 
     async def _signed_in_since(self, run: RunRow, waiting: Json, payload: Json) -> None:

@@ -107,6 +107,8 @@ jobs:
           : > digests.txt
           for t in $TARGETS; do
             digest=$(docker buildx imagetools inspect "$IMAGE_PREFIX/$t:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
+            # A failed inspect leaves jq with nothing to read, which it takes as success.
+            [[ $digest == sha256:* ]] || { echo "::error::no digest for $t:$VERSION"; exit 1; }
             platforms=$(docker buildx imagetools inspect "$IMAGE_PREFIX/$t:$VERSION" --format '{{json .Manifest.Manifests}}' \
               | grep -o '"architecture":"[a-z0-9]*"' | sort -u | cut -d'"' -f4 | tr '\n' ' ')
             echo "${digest#sha256:}  $IMAGE_PREFIX/$t" >> digests.txt

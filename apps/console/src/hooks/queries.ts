@@ -9,6 +9,7 @@ import type { OpsAI } from '@chanl-ai/ops-ai';
 import type { ToolRowFilters } from '@/lib/types/tool-directory';
 import type {
   Agent,
+  AgentGovernanceChange,
   AgentPatch,
   GatePolicyInput,
   ReviewDecisionInput,
@@ -135,6 +136,21 @@ function useWrite<A, R>(fn: (a: A) => Promise<R>, roots: string[]) {
 export const useUpdateAgent = (id: string) =>
   useWrite(({ base, ...fields }: AgentPatch & { base: Agent }) => api.agents.update(id, { ...fields, ...baseOf(base) }), ['agents', 'agent', 'tools', 'kbs']);
 /**
+ * Changes who answers for the agent or its declared data class, on its own route: never part of the draft the page
+ * saves. Reads the agent and its publish check again.
+ */
+export function useSetAgentGovernance(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (change: AgentGovernanceChange) => api.agents.setGovernance(id, change),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: teamKey(qk.agent(id)), exact: true }),
+        qc.invalidateQueries({ queryKey: [...qk.agent(id), 'publish-check'] }),
+      ]),
+  });
+}
+/**
  * The one way the console changes an agent's tool list or knowledge list outside an @ insert: the stored agent is
  * read, `change` is made on it and saved naming the copy it was read from, so a change made from a list the page
  * showed a moment ago never drops an item saved since. A save that lands in between is refused, and the change is
@@ -166,6 +182,7 @@ export const useGrantToolToAgent = () =>
 export const useDeleteAgent = () => useWrite((id: string) => api.agents.remove(id), ['agents', 'overview']);
 export const useAgentVersions = (id: string) => useTeamQuery({ queryKey: qk.agentVersions(id), queryFn: () => api.agents.versions(id) });
 export const useAgentRuns = (id: string) => useTeamQuery({ queryKey: qk.agentRuns(id), queryFn: () => api.agents.runs(id) });
+export const useDiscardAgentDraft = (id: string) => useWrite(() => api.agents.discardDraft(id), ['agents', 'agent']);
 export const useRestoreAgent = (id: string) => useWrite((v: number) => api.agents.restore(id, v), ['agents', 'agent']);
 /** Opens an `agent_publish` review, so Reviews, Overview and Assurance refresh too. */
 export const useRequestAgentPublish = (id: string) =>
@@ -245,7 +262,7 @@ export const useBulkUpdateWorkflows = () =>
 export const workflowsBulkSupported = !!api.workflows.bulkUpdate;
 
 export const useDecideReview = () =>
-  useWrite(({ id, ...i }: ReviewDecisionInput & { id: string }) => api.reviews.decide(id, i), ['reviews', 'cases', 'overview', 'model-risk', 'logs', 'skills', 'templates', 'notifications', 'assurance', 'agent', 'agents']);
+  useWrite(({ id, ...i }: ReviewDecisionInput & { id: string }) => api.reviews.decide(id, i), ['reviews', 'cases', 'overview', 'logs', 'skills', 'templates', 'notifications', 'assurance', 'agent', 'agents']);
 /** Takes back the person's own waiting publish request; the version reads as a draft again. */
 export const useWithdrawReview = () => useWrite((id: string) => api.reviews.withdraw(id), ['reviews', 'agent', 'agents', 'skill', 'skills', 'workflow', 'workflows', 'engine', 'overview', 'notifications']);
 export const useAssignReviews = () => useWrite(({ ids, assignee }: { ids: string[]; assignee?: string }) => api.reviews.assign(ids, assignee), ['reviews']);

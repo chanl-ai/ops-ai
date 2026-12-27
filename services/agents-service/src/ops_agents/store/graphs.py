@@ -7,7 +7,7 @@ Column types are the portable ones (JSON, not JSONB) so the API tests run on SQL
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 import sqlalchemy as sa
 import sqlalchemy.exc
@@ -491,10 +491,11 @@ class GraphStore(RuntimeStore):
         generation: int | None = None,
         by_generation: int | None = None,
     ) -> None:
-        """The run's process died holding the lease: interrupted by a crash, recorded before the recovery starts. The
-        dead run wrote no events (they are written at the end), so the sweeper records who owned it, which nodes were
-        running when it died and its generation, from the lease and the last checkpoint. `by_generation` is the
-        sweeper's own new generation, checked in this transaction."""
+        """The run's process died holding the lease: interrupted by a crash, recorded as its thread is taken over
+        (Leases.on_dead_run). The dead run wrote no events (they are written at the end), so the record holds who
+        owned it and its generation, from the lease. `by_generation` is the new holder's generation, checked in this
+        transaction. A second call for a run already recorded as crashed adds only `running`, the nodes the last
+        checkpoint says were running, which the sweeper reads once it holds the thread."""
 
         crashed = {
             "event": "crashed",
@@ -503,7 +504,7 @@ class GraphStore(RuntimeStore):
         async with self.tx() as c:
             row = (
                 await c.execute(
-                    sa.select(graph_runs.c.events, graph_runs.c.thread_id).where(
+                    sa.select(graph_runs.c.events, graph_runs.c.thread_id, graph_runs.c.status).where(
                         graph_runs.c.id == run_id, team_visible(graph_runs)
                     )
                 )
@@ -511,6 +512,15 @@ class GraphStore(RuntimeStore):
             if row is None:
                 return
             await check_fence(c, row.thread_id, by_generation)
+            events = cast(list[Json], list(row.events or []))
+            last = events[-1] if events else None
+            if row.status == "crashed" and running and last is not None and last.get("event") == "crashed":
+                data: Json = {**cast(Json, last.get("data") or {}), "running": [*running]}
+                told: Json = {**last, "data": data}
+                await c.execute(
+                    graph_runs.update().where(graph_runs.c.id == run_id).values(events=[*events[:-1], told])
+                )
+                return
             await c.execute(
                 graph_runs.update()
                 .where(graph_runs.c.id == run_id, graph_runs.c.status == "running")
@@ -619,12 +629,20 @@ class GraphStore(RuntimeStore):
         return {str(d): (int(n or 0), last) for d, team, n, last in rows if teams.get(str(d)) == team}
 
     async def merge_meta(
-        self, thread_id: str, patch: Json, *, updated_at: str | None = None, lock: bool = False
+        self,
+        thread_id: str,
+        patch: Json,
+        *,
+        updated_at: str | None = None,
+        lock: bool = False,
+        generation: int | None = None,
     ) -> None:
         """Merges `patch` into the thread's meta. `lock` takes the row lock for the read and write, so two locked
         patches do not lose one another; it waits on any transaction that holds the row, so a caller inside one
-        must not pass it."""
+        must not pass it. `generation`: the writing run's lease generation, checked in this transaction
+        (ADR-0016)."""
         async with self.tx() as c:
+            await check_fence(c, thread_id, generation)
             q = sa.select(graph_threads.c.meta).where(graph_threads.c.id == thread_id, team_visible(graph_threads))
             if lock:
                 q = locked(q, graph_threads)

@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterator
 from typing import Any, cast
 
 from ._tools import publish as publish_function
+from ._tools import publish_async as publish_function_async
 from ._transport import every_page as _every
 from ._transport import every_page_async as _every_async
 
@@ -782,6 +783,12 @@ class AsyncTools:
 
     async def publish_version(self, module: str, note: str = "") -> dict[str, Any]:
         return cast(dict[str, Any], await self._raw.tools.tool_modules_publish_version(module, {"note": note}))
+
+    async def publish(
+        self, fn: Callable[..., Any], *, name: str | None = None, note: str = "", **refused: Any
+    ) -> dict[str, Any]:
+        """`Tools.publish` on the async client: uploads a `@tool` function as a code tool and publishes a version."""
+        return await publish_function_async(self._raw, fn, name=name, note=note, **refused)
 
     async def run_module(
         self,

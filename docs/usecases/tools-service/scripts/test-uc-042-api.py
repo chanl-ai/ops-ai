@@ -45,7 +45,7 @@ def send(gw: Any, tool: str, step: str, token: str | None = None) -> Any:
         "runContext": {"thread": THREAD, "step": step, "act": "agent:uc042"},
         "approvalToken": token,
     }
-    return gw.post("/v1/calls", json=body, headers=service_headers("tools"))
+    return gw.post("/v1/calls", json=body, headers=service_headers("tools", team="team_ops"))
 
 
 def call(gw: Any, tool: str, step: str) -> int:
@@ -107,6 +107,8 @@ with fake_bank() as bank, agents(), tools(settings={**bank.settings, **settings}
         before,
     )
 
+    # The days the calls ran on: two when they cross midnight UTC.
+    called = {datetime.now(UTC).date().isoformat()}
     statuses = [call(gw, OK, s) for s in ("a", "b", "c")] + [call(gw, FAILS, "d"), call(gw, WRITES, "e")]
     check(
         "three calls succeed, one fails upstream, a write without approval is refused",
@@ -116,6 +118,7 @@ with fake_bank() as bank, agents(), tools(settings={**bank.settings, **settings}
 
     token = mint(Binding(THREAD, "f", WRITES, input_hash(INPUT), ["reviewer@bank.test"]), REVIEW_KEY, ttl_s=300)
     ran, replay = send(gw, WRITES, "f", token), send(gw, WRITES, "f", token)
+    called.add(datetime.now(UTC).date().isoformat())
     ran_id = (ran.json().get("data") or {}).get("callId")
     check(
         "the approved write runs, and the same write sent again replays it",
@@ -140,11 +143,13 @@ with fake_bank() as bank, agents(), tools(settings={**bank.settings, **settings}
     check("a module nobody called stays at zero", still["calls24h"] == 0, still["calls24h"])
 
     activity = data(gw.get(f"/v1/tool-modules/{busy}/activity"))
-    today = datetime.now(UTC).date().isoformat()
     days = {d["date"]: (d["count"], d["errors"]) for d in activity["days"]}
+    on_called = [days.get(d, (0, 0)) for d in called]
     check(
-        "the activity chart's today is the five calls and the other thirteen days are empty",
-        len(days) == 14 and days.get(today) == (5, 1) and sum(c for c, _ in days.values()) == 5,
+        "the activity chart shows the five calls on the day they ran and every other day empty",
+        len(days) == 14
+        and (sum(c for c, _ in on_called), sum(e for _, e in on_called)) == (5, 1)
+        and sum(c for c, _ in days.values()) == 5,
         days,
     )
     check("the refused write is counted as denied", activity["denied24h"] == 1, activity["denied24h"])

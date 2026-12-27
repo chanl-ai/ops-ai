@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
-import uvicorn
+from fastapi import FastAPI
 
 from ops_access.platform_events import platform_events_router
 from ops_agents.activities.catalog import load_catalog
@@ -20,11 +22,14 @@ from ops_identity import Auth, ServiceClient
 from ops_identity.fastapi import DEV_TENANT
 from ops_service_kit.credentials import credential_store
 from ops_service_kit.http import Json
-from ops_service_kit.logging import configure_logging, get_logger
+from ops_service_kit.logging import get_logger
 from ops_service_kit.model_calls import ModelCalls
-from ops_service_kit.settings import Settings, require_keys
+from ops_service_kit.serve import Listener, Parts, Service
+from ops_service_kit.serve import main as start
+from ops_service_kit.settings import Settings
+from ops_store.audit import AUDIT_SCOPE
 from ops_store.background import run_sweep
-from ops_store.database import open_database
+from ops_store.database import Database, open_database
 from ops_store.outbox import run_relay
 from ops_store.schema_version import require_current_schema
 
@@ -52,7 +57,7 @@ from .mcp_links import mcp_links_router
 from .mcp_server import platform_tools
 from .mock_routes import mocks_router
 from .modules.directory import Directory
-from .modules.policy import CheckBeforeSend, PublishPolicy, RequesterMayDecide, WriteApprovals
+from .modules.policy import CheckBeforeSend, OwnRequests, PublishPolicy, WorkspacePeople, WriteApprovals
 from .modules.review_handoff import keep_handing_over
 from .modules.reviews import Reviews
 from .modules.routes import executions_router, modules_router
@@ -92,32 +97,47 @@ MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
 log = get_logger("ops_tools")
 
 
+def _seed_file(settings: Settings) -> Json:
+    return json.loads(settings.tools_seed_file.read_text())
+
+
+async def _dev_seed(settings: Settings) -> None:
+    if settings.environment == "dev":
+        # Without the agents' fixture catalogue: seeded operations run from their stubs (or their endpoints once
+        # connected), and no "Runtime demo tools" module offers the fixture tools to agents.
+        await _seed(settings, _seed_file(settings), None)
+
+
 async def _seed(settings: Settings, seed: Json, catalog: list[Json] | None) -> None:
     engine = open_database(settings.database_url)
-    # The dev seed's modules belong to the tenant dev sign-in acts in.
-    added = await load(ModuleStore(engine), seed, tenant_id=DEV_TENANT, now=datetime.now(UTC), catalog=catalog)
-    await engine.dispose()
+    try:
+        # The dev seed's modules belong to the tenant dev sign-in acts in.
+        added = await load(ModuleStore(engine), seed, tenant_id=DEV_TENANT, now=datetime.now(UTC), catalog=catalog)
+    finally:
+        await engine.dispose()
     log.info("tool_modules_seeded", added=added)
 
 
-def main() -> None:
-    settings = Settings()
+def endpoints(settings: Settings) -> Sequence[str]:
     # agents-service says who uses a tool; files-service and documents-service are read by the file tools.
     # platform-service holds the team rules every write is decided by: outside dev it must be named, and in dev
     # without it every write is refused (approval_rules_unavailable).
     policies = ("platform",) if settings.environment != "dev" else ()
-    settings.require("agents", "documents", "files", *policies, *settings.identity_endpoints)
-    require_keys(settings, "review_key", "secrets_key")
-    require_current_schema(settings.database_url, MIGRATIONS)
-    configure_logging(service="tools-service")
-    catalog = load_catalog(settings.seed_dir)
-    seed = json.loads(settings.tools_seed_file.read_text())
-    dev = settings.environment == "dev"
-    if dev:
-        # Without the agents' fixture catalogue: seeded operations run from their stubs (or their endpoints once
-        # connected), and no "Runtime demo tools" module offers the fixture tools to agents.
-        asyncio.run(_seed(settings, seed, None))
+    return ("agents", "documents", "files", *policies, *settings.identity_endpoints)
+
+
+@asynccontextmanager
+async def build(settings: Settings) -> AsyncGenerator[Parts]:
     engine = open_database(settings.database_url)
+    try:
+        yield Parts(listeners=(Listener(_app(settings, engine), settings.gateway_port),))
+    finally:
+        await engine.dispose()
+
+
+def _app(settings: Settings, engine: Database) -> FastAPI:
+    catalog = load_catalog(settings.seed_dir)
+    seed = _seed_file(settings)
     directory = Directory.from_seed(seed, datetime.now(UTC))
     store, calls = ModuleStore(engine), CallLog(engine)
 
@@ -126,6 +146,10 @@ def main() -> None:
         http = httpx.AsyncClient(base_url=base_url, timeout=5)
         return ServiceClient.for_settings(settings, http, service="tools", audience=audience, scopes=scopes, timeout=5)
 
+    # Whether a request's asker may decide it themselves, asked of platform-service when it is decided (access:view).
+    own_requests = OwnRequests(
+        client("platform", settings.platform_url, ["access:view"]) if settings.platform_url else None
+    )
     # The account's egressNewHosts policy decides an unlisted host (ask Security, builders, any public host, block).
     new_hosts = (
         NewHosts(client("platform", settings.platform_url, ["settings:view"])) if settings.platform_url else None
@@ -169,10 +193,7 @@ def main() -> None:
         publish_policy=PublishPolicy(client("platform", settings.platform_url, ["settings:view"]))
         if settings.platform_url
         else None,
-        requester_policy=RequesterMayDecide(
-            client("platform", settings.platform_url, ["settings:view"]) if settings.platform_url else None,
-            dev=settings.dev_policies,
-        ),
+        own_requests=own_requests,
         auth=authenticator,
     )
     # A plugin's sign-in, token and test requests reach the hosts it declares without the tenant listing them.
@@ -242,9 +263,13 @@ def main() -> None:
         client("platform", settings.platform_url, ["settings:view"]) if settings.platform_url else None
     )
     apps.write_approvals = write_approvals
+    # A one-person workspace meets no security step until a second person joins or an admin opts in (R-ACCESS-4).
+    modules.people = WorkspacePeople(
+        client("platform", settings.platform_url, ["settings:view"]) if settings.platform_url else None
+    )
     registry = ToolRegistry(catalog, store, plugins, connection_store)
     mcp_links = McpLinks(engine)
-    app = create_gateway_app(
+    return create_gateway_app(
         opa=OpaClient(httpx.AsyncClient(base_url=settings.opa_url, timeout=5)),
         registry=registry,
         # Each team's MCP links, served at /mcp/{team}/{link} beside the team's whole address.
@@ -275,16 +300,15 @@ def main() -> None:
             knowledge=KnowledgeSearch(client("kb", settings.kb_url, ["knowledge:view"])) if settings.kb_url else None,
             # The Workspace app's tools call the console's routes as the person (mcp_tools.WORKSPACE).
             workspace=platform_tools(settings, agents_url),
+            # apply_risk_review hands an AI Risk review's decision back to platform-service (risk:manage).
+            platform=client("platform", settings.platform_url, ["risk:manage"]) if settings.platform_url else None,
         ),
         review_key=settings.review_key.get_secret_value(),
         # Every approver a token names has a review row in agents-service, which owns them.
         review_approvals=AgentsReviewApprovals(client("agents", agents_url, ["agents:view"])),
         auth=Auth.from_settings(settings, audience="tools"),
         write_approvals=write_approvals,
-        requester_policy=RequesterMayDecide(
-            client("platform", settings.platform_url, ["settings:view"]) if settings.platform_url else None,
-            dev=settings.dev_policies,
-        ),
+        own_requests=own_requests,
         # Check before sending: the team's checkBeforeSend read live, its sending policy here, and the judge on
         # this service's own model key; with no models-service, a team with the setting on has every write wait.
         send_check=SendCheck(
@@ -303,9 +327,22 @@ def main() -> None:
         cors_origins=tuple(settings.cors_origins),
         background=(
             lambda: keep_handing_over(ReviewHandoffs(engine), client("agents", agents_url, ["tools:publish"])),
-            # Tool access requests and module reviews start their system workflows through these events.
+            # Tool access requests and module reviews start their system workflows through these events; a tool made
+            # to ask first at once is written to the account's audit log on platform-service's internal port.
             lambda: run_relay(
-                tools_relay(engine, client("agents", agents_url, ["events:emit", "agents:create"])),
+                tools_relay(
+                    engine,
+                    client("agents", agents_url, ["events:emit", "agents:create"]),
+                    ServiceClient.for_settings(
+                        settings,
+                        service="tools",
+                        audience="platform",
+                        scopes=[AUDIT_SCOPE],
+                        endpoint="platform_internal",
+                    )
+                    if settings.platform_internal is not None
+                    else None,
+                ),
                 key=RELAY_KEY,
                 stop=asyncio.Event(),
             ),
@@ -370,7 +407,20 @@ def main() -> None:
             ),
         ),
     )
-    uvicorn.run(app, host=settings.bind_host, port=settings.gateway_port, log_config=None, access_log=False)
+
+
+SERVICE = Service(
+    name="tools-service",
+    build=build,
+    endpoints=endpoints,
+    keys=("review_key", "secrets_key"),
+    schema=lambda settings: require_current_schema(settings.database_url, MIGRATIONS),
+    seed=_dev_seed,
+)
+
+
+def main() -> None:
+    start(SERVICE)
 
 
 if __name__ == "__main__":

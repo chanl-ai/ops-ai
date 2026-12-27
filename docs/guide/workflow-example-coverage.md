@@ -17,6 +17,7 @@ Every registered node type and the Example that teaches it. Planned types have n
 | `ops.ai.extract` | `read-a-claim-and-open-a-case`, `one-child-per-record` | Built |
 | `ops.ai.extractText` | `email-customer-enrichment` | Built |
 | `ops.ai.knowledge` | `retrieve-from-knowledge` | Built |
+| `ops.ai.split` | — | Partial |
 | `ops.ai.summarise` | `email-customer-enrichment`, `draft-and-approve-a-reply` | Built |
 | `ops.data.combine` | `email-customer-enrichment`, `reconcile-invoice-and-po` | Built |
 | `ops.data.compute` | `calculate-and-approve-a-hold`, `schedule-an-sla-follow-up` | Built |
@@ -24,6 +25,7 @@ Every registered node type and the Example that teaches it. Planned types have n
 | `ops.data.match` | `calculate-and-approve-a-hold` | Built |
 | `ops.data.set` | `normalize-a-request`, `calculate-and-approve-a-hold` | Built |
 | `ops.data.transform` | `transform-a-record` | Built |
+| `ops.documents.correct` | — | Partial |
 | `ops.documents.purge` | `purge-after-file-deleted` | Built |
 | `ops.files.setData` | `read-a-claim-and-open-a-case`, `one-child-per-record` | Built |
 | `ops.flow.ask` | `ask-a-person` | Built |

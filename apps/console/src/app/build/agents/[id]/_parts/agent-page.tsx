@@ -16,8 +16,10 @@ import { toast } from 'sonner';
 import {
   type AgentDraft,
   changedSections,
+  limitErrors,
   draftOf,
   followLimits,
+  followPins,
   GuardrailsSection,
   AgentJobField,
   InstructionsSection,
@@ -25,11 +27,11 @@ import {
   WidgetsSection,
   LimitsSection,
   RecentRunsCard,
-  sameValue,
   ToolsSection,
   UsedInCard,
 } from '@/components/agents/agent-settings';
 import { AgentBriefEditor, legacyBrief, MoveIntoBrief } from '@/components/agents/agent-brief-editor';
+import { AgentGovernanceLine } from '@/components/agents/agent-governance';
 import { AgentModelButton } from '@/components/agents/agent-model-dialog';
 import { AgentModelLimitsSection } from '@/components/agents/agent-model-limits-section';
 import { AgentCompareView } from '@/components/agents/test-compare';
@@ -42,9 +44,11 @@ import { MemorySection } from '@/components/agents/memory-section';
 import { RequestAgentPublishDialog } from '@/components/agents/request-agent-publish-dialog';
 import { useSendMessage } from '@/hooks/chat-queries';
 import { useAddReference } from '@/hooks/references-queries';
-import type { InstructionDocumentHandle } from '@/components/shared/instruction-document';
+import type { BriefBandsHandle } from '@/components/agents/brief-bands';
 import { keptEdits, keptEditsByGroup } from '@/lib/kept-edits';
+import { type ToolUseProblems, toolUseProblems } from '@/lib/tool-use';
 import { LeaveGuard } from '@/components/shared/leave-guard';
+import { sameValue } from '@/lib/autosave';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { AgentBrief, PromptMode } from '@/lib/types/domain';
 import type { PublishBlocker } from '@/lib/types/references';
@@ -60,6 +64,7 @@ import { DraftBriefDialog } from '@/components/agents/draft-brief-dialog';
 
 import { useInstructionsAssist } from './instructions-assist';
 import { useAgentAutosave } from './use-agent-autosave';
+import { GovernanceSheet } from './governance-sheet';
 import { WidgetEmbeds } from '@/components/deployments/widget-embed';
 import { PageLayout } from '@/components/page-layout';
 import { PhoneIconTip, PhoneLabel } from '@/components/shared/phone-icon-tip';
@@ -87,6 +92,7 @@ import {
   useModelAliases,
   useRequestAgentPublish,
   useReview,
+  useDiscardAgentDraft,
   useRestoreAgent,
   useChangeAgentKnowledge,
   useChangeAgentTools,
@@ -95,7 +101,8 @@ import {
 } from '@/hooks/queries';
 import { useCanSetDefaultAgent, useDefaultAgent } from '@/hooks/chat-queries';
 import { useCanBuild } from '@/hooks/me-queries';
-import { useWidgetScriptUrl } from '@/hooks/widget-deployment-queries';
+import { useWidgetDeployments, useWidgetScriptUrl } from '@/hooks/widget-deployment-queries';
+import { deleteBlockers, workflowsRunning } from '@/lib/agent-use';
 import { relativeTime } from '@/lib/format';
 import { useTeamsNamed } from '@/hooks/use-team';
 import { teamLabel } from '@/components/shared/team-name';
@@ -156,6 +163,8 @@ export function AgentPageRoot() {
   return <AgentSettingsPage key={query.data.id} agent={query.data} />;
 }
 
+const NO_TOOL_PROBLEMS: ToolUseProblems = { pins: {} };
+
 const DRAFTABLE: Partial<Record<Tab, { part: PartName; label: string }>> = {
   tools: { part: 'tools', label: 'Tools' },
   knowledge: { part: 'knowledge', label: 'Knowledge' },
@@ -176,11 +185,20 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const changeKnowledge = useChangeAgentKnowledge(agent.id);
   const setPaused = useAgentPaused(agent.id);
   const restore = useRestoreAgent(agent.id);
+  const discard = useDiscardAgentDraft(agent.id);
   const requestPublish = useRequestAgentPublish(agent.id);
   const me = useWorkspaceIdentity()?.user.email;
   const [publishOpen, setPublishOpen] = React.useState(false);
   const [deployOpen, setDeployOpen] = React.useState(false);
+  const [governanceOpen, setGovernanceOpen] = React.useState(false);
+  // The control that opened the owner sheet, which takes focus back when it closes.
+  const governanceOpener = React.useRef<HTMLElement | null>(null);
+  const editGovernance = () => {
+    governanceOpener.current = document.activeElement as HTMLElement | null;
+    setGovernanceOpen(true);
+  };
   const widgetScriptUrl = useWidgetScriptUrl();
+  const embeds = useWidgetDeployments(agent.id);
   // The newest version's state decides the header: a draft offers Request publish, one in review links to it.
   const newest = versions.data?.find((v) => v.version === agent.version);
   const remove = useDeleteAgent();
@@ -201,9 +219,10 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   React.useEffect(() => {
     const before = savedBefore.current;
     savedBefore.current = saved;
-    // Limits, guardrails and the other grouped settings move setting by setting.
-    if (before !== saved) setDraft((d) => keptEditsByGroup(before, d, saved));
-  }, [saved]);
+    // Limits, guardrails and the other grouped settings move setting by setting. A grant removed elsewhere takes its pin
+    // with it, so an edit that still pins it cannot make the next save refused.
+    if (before !== saved) setDraft((d) => followPins(keptEditsByGroup(before, d, saved), agent.toolIds));
+  }, [saved, agent.toolIds]);
   const set =<K extends keyof AgentDraft>(k: K, v: AgentDraft[K]) => setDraft((d) => followLimits({ ...d, [k]: v }, agent.toolIds, agent.collections));
   // The prompt is a brief unless the builder switched to plain text. A legacy agent (no brief) shows its job line as
   // Purpose and its instructions as How to answer, and stays as it is until a brief field is edited.
@@ -224,12 +243,13 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const briefDirty = briefEdit !== null && !sameValue(briefEdit, agent.brief ?? null);
   const purposeMissing = mode === 'brief' && briefDirty && !briefEdit!.purpose.trim();
   const errors = { name: draft.name.trim() ? undefined : 'The agent needs a name.', role: mode === 'full' && !draft.role.trim() ? 'Describe the job in one line.' : undefined };
-  const valid = !errors.name && !errors.role && !purposeMissing;
+  // A limit number left empty is a field error under its field, and nothing saves until it holds a number.
+  const valid = !errors.name && !errors.role && !purposeMissing && Object.keys(limitErrors(draft)).length === 0;
   const sections = changedSections(saved, draft);
   const dirty = sections.length > 0 || briefDirty;
   const [attach, setAttach] = React.useState<AttachFilter | null>(null);
   const [modeAsked, setModeAsked] = React.useState<PromptMode | null>(null);
-  const docControls = React.useRef<InstructionDocumentHandle>(null);
+  const docControls = React.useRef<BriefBandsHandle>(null);
   const addReference = useAddReference(agent.id);
   const assist = useInstructionsAssist({
     agent,
@@ -288,8 +308,10 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const isAdmin = useCanSetDefaultAgent();
   const defaultId = useDefaultAgent().data?.agentId;
   const [makeDefaultOpen, setMakeDefaultOpen] = React.useState(false);
-  const liveUse = agent.usedIn.filter((u) => u.status === 'live');
-  const { saveNow, saveError, stale, reload, reading } = useAgentAutosave({
+  // The agent's own one-step workflow goes with it on delete (agents-service agent_users), so it never blocks one.
+  const liveUse = workflowsRunning(agent).filter((u) => u.status === 'live');
+  const blockers = deleteBlockers(liveUse, embeds.data ?? []);
+  const { saveNow, saveError, stale, reload, reading, leave } = useAgentAutosave({
     agent,
     update,
     draft,
@@ -299,6 +321,9 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
     ready: editable && dirty && valid,
     onBriefSaved: (sent) => setBriefEdit((b) => (b && sameValue(b, sent) ? null : b)),
   });
+  // What the service refused about the tool settings in the last save, shown beside each field. `saveError` clears as
+  // soon as the draft changes, so while it is set the pins are the list that save sent, which a refusal names by place.
+  const toolProblems = saveError ? toolUseProblems(update.error, draft.toolUse.pinned) : NO_TOOL_PROBLEMS;
   // A grant or a removal is its own save on the stored list, never part of the draft the page autosaves.
   const setTools = (change: { add?: string[]; remove?: string[] }) =>
     changeTools.mutate(change, { onError: (e) => toast.error('Couldn’t change the tools', { description: e.message }) });
@@ -357,8 +382,14 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                   <CircleAlert />
                   <AlertTitle>Your last change didn’t save</AlertTitle>
                   <AlertDescription>
-                    <p>It is kept on this page. Check your connection, then retry.</p>
-                    <p className="text-xs">{saveError}</p>
+                    {toolProblems.summary ? (
+                      <p>{toolProblems.summary} It is kept on this page, and saves once the marked settings are fixed.</p>
+                    ) : (
+                      <>
+                        <p>It is kept on this page. Check your connection, then retry.</p>
+                        <p className="text-xs">{saveError}</p>
+                      </>
+                    )}
                     <Button variant="outline" size="sm" onClick={saveNow} data-testid="agent-save-retry">
                       <RefreshCw className="size-3.5" /> Retry
                     </Button>
@@ -371,7 +402,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   return (
     <>
       {/* On every tab, Versions and Channels included: the draft lives across tabs, so leaving from any of them asks. */}
-      <LeaveGuard unsaved={dirty && editable} failed={!!saveError} within={`/build/agents/${agent.id}`} />
+      <LeaveGuard unsaved={dirty && editable} failed={!!saveError} within={`/build/agents/${agent.id}`} autosave={leave} />
       <PageLayout
         icon={Bot}
         backHref="/build/agents"
@@ -396,6 +427,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
             <span className="text-xs text-muted-foreground">
               {teamName} · used in {agent.usedIn.length} workflow{agent.usedIn.length === 1 ? '' : 's'} · updated {relativeTime(agent.updatedAt)}
             </span>
+            <AgentGovernanceLine governance={agent.governance} agentName={agent.name} canEdit={canBuild} onEdit={editGovernance} />
           </>
         }
         tabs={
@@ -414,7 +446,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
           ) : (
             <RecordActions
               // Loop and Helpers save the spec themselves and draw their own Save in this header, so the draft's is left out there.
-              status={specTab ? undefined : <SaveState status={stale ? 'stale' : update.isPending ? 'saving' : saveError ? 'failed' : dirty ? 'unsaved' : 'saved'} detail={stale ?? saveError ?? (dirty && !valid ? 'Fix the highlighted fields to save' : null)} onRetry={saveNow} />}
+              status={specTab ? undefined : <SaveState status={stale ? 'stale' : update.isPending ? 'saving' : saveError ? 'failed' : dirty ? 'unsaved' : 'saved'} detail={stale ?? toolProblems.summary ?? saveError ?? (dirty && !valid ? 'Fix the highlighted fields to save' : null)} onRetry={saveNow} />}
               save={specTab ? undefined : { onSave: saveNow, disabled: !dirty || !valid || !editable || !!stale, saving: update.isPending, testId: 'agent-save' }}
               test={
                 <PhoneIconTip label="Test">
@@ -471,11 +503,11 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                     )}
                     {assist.menuItem}
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem className="flex-col items-start text-destructive-text" disabled={liveUse.length > 0 || agent.canDelete === false} onClick={() => setDeleteOpen(true)}>
+                    <DropdownMenuItem className="flex-col items-start text-destructive-text" disabled={blockers.blocked || agent.canDelete === false} onClick={() => setDeleteOpen(true)}>
                       <span className="flex items-center gap-2">
                         <Trash2 className="size-4" /> Delete agent
                       </span>
-                      {liveUse.length > 0 && <span className="pl-6 text-xs text-muted-foreground">Used by a live workflow</span>}
+                      {blockers.blocked && <span className="pl-6 text-xs text-muted-foreground">{liveUse.length > 0 ? 'Used by a live workflow' : 'Answers a chat embed'}</span>}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -502,6 +534,16 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                 isError={versions.isError}
                 onRetry={() => versions.refetch()}
                 restoring={restore.isPending}
+                discarding={discard.isPending}
+                onDiscard={
+                  agent.canEdit === false
+                    ? undefined
+                    : async () => {
+                        const a = await discard.mutateAsync();
+                        setDraft(draftOf(a));
+                        toast.success(`Discarded the draft. v${a.version} is live.`);
+                      }
+                }
                 onPublish={agent.canPublish !== false && !(dirty && !purposeMissing) ? () => (purposeMissing ? goTo('brief.purpose') : setPublishOpen(true)) : undefined}
                 onRestore={async (v) => {
                   try {
@@ -537,8 +579,22 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
               {notices}
               {draftRow}
               {tab === 'tools' ? (
+                <>
+                  {/* Outside the read-only fieldset, so a viewer can open an app to read which tools are always offered. */}
+                  <ToolsSection
+                    agentId={agent.id}
+                    agentName={agent.name}
+                    draft={draft}
+                    set={set}
+                    toolIds={agent.toolIds}
+                    onChange={setTools}
+                    stale={agent.staleToolIds}
+                    canEdit={editable}
+                    knowledge={agent}
+                    defaultCap={agent.tools?.discoveryCapDefault ?? null}
+                    problems={toolProblems}
+                  />
                 <BuilderFieldset canEdit={locked ? false : agent.canEdit}>
-                  <ToolsSection agentId={agent.id} agentName={agent.name} draft={draft} set={set} toolIds={agent.toolIds} onChange={setTools} stale={agent.staleToolIds} />
                   <AgentSkillsSection
                     agentName={agent.name}
                     data={skills.data}
@@ -565,6 +621,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                     }}
                   />
                 </BuilderFieldset>
+                </>
               ) : tab === 'knowledge' ? (
                 <BuilderFieldset canEdit={locked ? false : agent.canEdit}>
                   <KnowledgeSection collections={agent.collections} onChange={setKnowledge} />
@@ -614,10 +671,10 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                     : []),
                   {
                     title: 'Delete this agent',
-                    description: liveUse.length ? `Used by ${liveUse.map((u) => u.workflowName).join(', ')}, which is live. Remove it from the workflow first.` : 'Nothing live uses it.',
+                    description: blockers.description,
                     action: 'Delete',
                     destructive: true,
-                    disabled: liveUse.length > 0,
+                    disabled: blockers.blocked,
                     onClick: () => setDeleteOpen(true),
                   },
                 ]}
@@ -703,11 +760,16 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
             publishedVersion={agent.publishedVersion}
             owner={teamName}
             onOpenEvals={() => setTab('evals')}
+            onSetOwner={editGovernance}
             isPending={requestPublish.isPending}
             onSubmit={async (note) => {
               const r = await requestPublish.mutateAsync({ version: agent.version, note });
               announcePublish({ name: agent.name, version: agent.version, live: r.status === 'approved', liveNote: 'New conversations use it.', decidedBy: `Another publisher in ${teamName}`, reviewId: r.id, openReview: (id) => router.push(`/work/tasks?review=${id}`) });
             }}
+          />
+          <GovernanceSheet agent={agent} teamName={teamName} open={governanceOpen} onOpenChange={setGovernanceOpen}
+            // Set owner's row is gone once an owner is set; the publish dialog under the sheet then takes its note.
+            onClosedFocus={() => (governanceOpener.current?.isConnected ? governanceOpener.current : document.getElementById('publish-note'))?.focus()}
           />
           {assist.dialogs}
           <DraftBriefDialog agentId={agent.id} brief={brief} onBrief={setBriefEdit} open={draftOpen} onOpenChange={setDraftOpen} />

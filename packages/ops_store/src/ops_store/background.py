@@ -33,14 +33,13 @@ from collections import deque
 from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from dataclasses import asdict, dataclass, field, replace
-from functools import cache
 from typing import Any, Literal, Protocol, TypedDict
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ops_service_kit.logging import get_logger
-from ops_service_kit.settings import Settings
+from ops_service_kit.settings import Settings, per_scope, scope
 
 from . import isolation
 from .schema import system
@@ -74,11 +73,14 @@ class Process:
     sweep: Sweep | None = None
     # A pass that opens its own transactions; `run_sweep` runs it instead of `sweep` when set.
     cycle: Cycle | None = None
+    # Judged by each instance's own newest beat, so one server that stopped shows while another still runs. Its
+    # instances remove their row when they stop cleanly, so a restart under a new pid shows nothing stopped.
+    per_instance: bool = False
 
 
-@cache
+@per_scope
 def plugins_on() -> bool:
-    """Whether the install has any plugin (Settings.plugins), read once per process."""
+    """Whether the install has any plugin (Settings.plugins), read once per service."""
     return Settings().plugins
 
 
@@ -114,6 +116,14 @@ PROCESSES: list[Process] = [
         "Starts the runs of each batch's rows, up to 50 a pass, and stops a batch whose rows met the model budget.",
         2.0,
         "Pending rows can belong to any team; each row's run starts in its own team.",
+    ),
+    Process(
+        "files_trigger",
+        "agents",
+        "Files changed trigger",
+        "Reads each watched folder a live workflow starts from, and writes its new and changed files as batch rows.",
+        5.0,
+        "Live workflows of every team are read; each folder's events are read and written in its own team.",
     ),
     Process(
         "timer_poller",
@@ -221,6 +231,15 @@ PROCESSES: list[Process] = [
         "Reads queued files and runs document type tests.",
         None,
         "Reads queued before a restart are resumed for every team, each in its own team.",
+    ),
+    Process(
+        "document_jobs",
+        "documents",
+        "Document job claims",
+        "Claims queued readings and extractions for this server and retakes those whose server was lost.",
+        5.0,
+        "Claims every team's queued jobs, each then run in its own team.",
+        per_instance=True,
     ),
     Process(
         "agents_relay",
@@ -344,11 +363,14 @@ def retention(table: sa.Table, at: sa.Column[float], keep_s: float, *, key: str,
 LOOPS: dict[str, str] = {
     "ops_engine.worker.Worker.run_forever": "workflow_worker",
     "ops_agents.api.email_trigger.EmailTriggers.run_forever": "mail_listener",
+    "ops_documents.job_runner.JobRunner.poll": "document_jobs",
 }
 
 # Functions that wait in a loop but are not background processes: `test_background_registry.py` lets these through.
 EXEMPT: dict[str, str] = {
     "ops_store.background.run": "the one runner every listed process loops through",
+    "ops_store.testing.*": "a test waiting for a state, up to its limit in seconds",
+    "ops_documents.job_runner.JobRunner._renew": "one running job's lease renewal, which ends with its job",
     "ops_agents.api.routers.events.*": "a request's event stream, polled while the caller listens",
     "ops_agents.api.routers.tasks.*": "a request waiting up to OPEN_WAIT for its task to open",
     "ops_agents.api.routers.engine.*": "a request's run stream, polled while the caller listens",
@@ -366,12 +388,14 @@ EXEMPT: dict[str, str] = {
     "ops_runner.wasm.*": "waits inside one code run, for its guest's pipes and lines, bounded by the run's time limit",
     "ops_tools.opa.*": "retries loading the policy at start-up",
     "ops_kb.__main__.wait_for_files": "start-up probe of files-service, bounded by ready_wait_s, then ends",
+    "ops_mono.__main__._when_exists*": "the worker's wait for its go-ahead file when it shares a process, then ends",
     "ops_identity.client.*": "pages through one list call",
     "ops_email.inbound.*": "reads one mailbox for the mail listener",
     "ops_agents.api.email_trigger.EmailTriggers.idle_forever": "holds one mailbox's IDLE connection; mail listener",
     "ops_tools.modules.review_handoff.keep_handing_over": "retries one hand-off at start-up, then ends",
     "ops_documents_client.DocumentsClient.extract": "a caller polling its own extraction until it finishes",
     "ops_store.conformance._until": "the conformance suite waiting for a condition",
+    "ops_service_kit.opa_server._answers": "a test run waiting up to START_S for its own OPA to answer",
     "ops_agents.api.child_runs.ChildRuns._run_engine": "a chat turn waiting for the workflow run it started",
     "ops_tools.file_tools.FileTools._finished": "one file-tool call waiting, within its deadline, for its extraction",
     "ops_documents.renditions.Renditions.scanned": "one reading waiting, up to scan_wait_s, for its drawing's scan",
@@ -500,6 +524,12 @@ class DbHeartbeats:
             rows = (await conn.execute(sa.select(self.table))).mappings()
             return [Heartbeat(**dict(r)) for r in rows]
 
+    async def forget(self, process: str, instance: str) -> None:
+        """Drops one instance's row: it stopped cleanly, so it is not reported as a server that stopped."""
+        t = self.table
+        async with isolation.system_tx(self.engine, HEARTBEAT, role=self.role) as conn:
+            await conn.execute(t.delete().where(t.c.process == process, t.c.instance == instance))
+
     async def forget_older_than(self, cutoff: float) -> None:
         """Drops rows of instances that have not run since `cutoff` (a process restarted under a new pid)."""
         t = self.table
@@ -613,9 +643,26 @@ async def run(
             await asyncio.wait_for(stop.wait(), timeout=pause)
 
 
+class ScopedHeartbeats:
+    """One MemoryHeartbeats per service of the process: where several services share a process, each reads and writes
+    only its own (`ops_service_kit.settings.scope`), so one's /health/background never answers with another's loops."""
+
+    def __init__(self) -> None:
+        self._held: dict[str | None, MemoryHeartbeats] = {}
+
+    def _mine(self) -> MemoryHeartbeats:
+        return self._held.setdefault(scope(), MemoryHeartbeats())
+
+    async def write(self, beat: Heartbeat) -> None:
+        await self._mine().write(beat)
+
+    async def read(self) -> list[Heartbeat]:
+        return await self._mine().read()
+
+
 # The heartbeats of loops running inside this one process (files, documents and tools run theirs beside their web
 # server); `/health/background` answers from it.
-LOCAL = MemoryHeartbeats()
+LOCAL = ScopedHeartbeats()
 
 
 class NoSupervisor(RuntimeError):
@@ -631,8 +678,10 @@ class _Group:
     beats: dict[tuple[str, int], Beat] = field(default_factory=dict[tuple[str, int], Beat])
 
 
-# The TaskGroups of the lifespans running in this process, innermost last; `start` puts a task on the last.
-_GROUPS: list[_Group] = []
+# The TaskGroups of the lifespans running in this process, innermost last; `start` puts a task on the last. Kept per
+# service where several share the process: a request's task is not the lifespan's, so the key is the scope's name, and
+# one service's task never lands on a lifespan that ends with another service.
+_GROUPS: dict[str | None, list[_Group]] = {}
 
 
 @asynccontextmanager
@@ -641,11 +690,12 @@ async def supervisor() -> AsyncGenerator[None]:
     the tasks still running and waits for them, so nothing a request started outlives the process's shutdown."""
     async with asyncio.TaskGroup() as group:
         held = _Group(group)
-        _GROUPS.append(held)
+        mine = _GROUPS.setdefault(scope(), [])
+        mine.append(held)
         try:
             yield
         finally:
-            _GROUPS.remove(held)
+            mine.remove(held)
             for task in held.tasks:
                 task.cancel()
 
@@ -657,10 +707,11 @@ async def start(coro: Coroutine[Any, Any, None], *, key: str, store: HeartbeatSt
     A failure is caught and recorded rather than raised, so one failed task never cancels the group's others. Every
     task under one key shares the lifespan's one heartbeat for it: a later task's success does not write over an
     earlier one's failure, and doneHour counts them all."""
-    if not _GROUPS:
+    mine = _GROUPS.get(scope())
+    if not mine:
         coro.close()
         raise NoSupervisor("background.start needs the lifespan to hold background.supervisor()")
-    held = _GROUPS[-1]
+    held = mine[-1]
     beat = held.beats.get((key, id(store)))
     if beat is None:
         beat = held.beats[(key, id(store))] = Beat(key, store)
@@ -741,6 +792,9 @@ class ProcessReport(TypedDict):
     lastErrorAt: float | None
 
 
+_WORST: tuple[State, ...] = ("not_reported", "running", "late", "stopped")
+
+
 def report(beats: list[Heartbeat], service: str, now: float, *, detail: bool = False) -> list[ProcessReport]:
     """One entry per listed process of `service`, with its instances' heartbeats and a state. Without `detail` an
     error is its type only, so an unauthenticated health check carries no record's data."""
@@ -754,6 +808,13 @@ def report(beats: list[Heartbeat], service: str, now: float, *, detail: bool = F
         error, error_at = (newest.last_error, newest.last_error_at) if newest else (None, None)
         if p.every_s is None and error_at is not None and now - error_at >= FAILURE_SHOWN_S:
             error = error_at = None
+        judged: State = state(newest, p, now)
+        if p.per_instance and mine:
+            # The worst instance seen within FAILURE_SHOWN_S: another server's stopped loop is not hidden behind this
+            # one's fresh beat. A clean stop removes its row, so what stays stopped is a server that died.
+            recent = [b for b in mine if now - (b.last_run_at or b.started_at) < FAILURE_SHOWN_S] or mine
+            seen: list[State] = [state(b, p, now) for b in recent]
+            judged = max(seen, key=_WORST.index)
         out.append(
             {
                 "key": p.key,
@@ -761,7 +822,7 @@ def report(beats: list[Heartbeat], service: str, now: float, *, detail: bool = F
                 "title": p.title,
                 "does": p.does,
                 "everySeconds": p.every_s,
-                "state": state(newest, p, now),
+                "state": judged,
                 "instances": len(live),
                 "lastRunAt": newest.last_run_at if newest else None,
                 "nextRunAt": newest.next_run_at if newest else None,

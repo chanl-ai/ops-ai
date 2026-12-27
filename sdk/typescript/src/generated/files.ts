@@ -53,8 +53,8 @@ export interface paths {
          * @description Available files of the caller's team on the shared list contract, newest first (`sortBy` name, uploadedAt,
          *     size, scan or purpose; equal values stay newest first); `uploadedBy=me` keeps the caller's own. Search, the
          *     uploaded dates, the view and the purpose, scan, sensitivity, read-as type and read path filters run in the
-         *     query, which also answers each view's count and the facet counts; `readPath=model` keeps files no template
-         *     matched. The filters are declared here so a bad value is refused; ListQuery reads the same keys as its
+         *     query, which also answers each view's count and the facet counts; `readPath=model` keeps files the model read.
+         *     The filters are declared here so a bad value is refused; ListQuery reads the same keys as its
          *     filters.
          */
         get: operations["files_list"];
@@ -519,7 +519,8 @@ export interface paths {
         post?: never;
         /**
          * Delete Watch
-         * @description Stops watching; the files already brought in stay in Files under their own retention.
+         * @description Stops watching; the files already brought in stay in Files under their own retention. Refused while a
+         *     workflow's Files changed trigger names the watch, and when agents-service cannot say whether one does.
          */
         delete: operations["watches_delete_watch"];
         options?: never;
@@ -542,8 +543,8 @@ export interface paths {
         put?: never;
         /**
          * Check Watch
-         * @description Check now: the background process checks the watch within seconds. 409 `already_checking` while a check
-         *     is asked for or running.
+         * @description Check now, by a person or a Files changed trigger's schedule: the background process checks the watch
+         *     within seconds. 409 `already_checking` while a check is asked for or running.
          */
         post: operations["watches_check_watch"];
         delete?: never;
@@ -632,6 +633,11 @@ export interface components {
              * @constant
              */
             status: "asked";
+        };
+        /** CheckIn */
+        CheckIn: {
+            /** By */
+            by?: string | null;
         };
         /** CompletedUpload */
         CompletedUpload: {
@@ -892,7 +898,7 @@ export interface components {
              * Path
              * @enum {string}
              */
-            path: "template" | "model";
+            path: "template" | "model" | "form";
             /**
              * Readat
              * Format: date-time
@@ -910,8 +916,9 @@ export interface components {
         /**
          * FileDataIn
          * @description What was read from the file, as the extract workflow records it: the document type and version it was
-         *     read as, whether a template or the model read it, how many fields wait for a person, and the extraction. A file read
-         *     with Detect whose kind is none of the team's types has no type and no version: it was not recognised.
+         *     read as, whether a template, the values typed into a fillable form or the model read it, how many fields wait for a
+         *     person, and the extraction. A file read with Detect whose kind is none of the team's types has no type and no
+         *     version: it was not recognised.
          */
         FileDataIn: {
             /** Extractionid */
@@ -922,7 +929,7 @@ export interface components {
              * Path
              * @enum {string}
              */
-            path: "template" | "model";
+            path: "template" | "model" | "form";
             /**
              * Readat
              * Format: date-time
@@ -1135,6 +1142,8 @@ export interface components {
             path: string | null;
             /** Removedat */
             removedAt: string | null;
+            /** Waspath */
+            wasPath?: string | null;
             /** Watchid */
             watchId: string | null;
             /** Watchname */
@@ -1663,6 +1672,15 @@ export interface components {
             /** Uploadurl */
             uploadUrl: string;
         };
+        /** UsedBy */
+        UsedBy: {
+            /** Live */
+            live: boolean;
+            /** Name */
+            name: string;
+            /** Workflowid */
+            workflowId: string;
+        };
         /** WatchChange */
         WatchChange: {
             /** Name */
@@ -1691,6 +1709,10 @@ export interface components {
             fileId: string | null;
             /** Kind */
             kind: string;
+            /** Linkedfileid */
+            linkedFileId?: string | null;
+            /** Linkedpath */
+            linkedPath?: string | null;
             /** Number */
             number: number;
             /** Path */
@@ -1757,6 +1779,8 @@ export interface components {
             lastCheck: components["schemas"]["LastCheck"] | null;
             /** Lastcheckat */
             lastCheckAt: string | null;
+            /** Lastevent */
+            lastEvent: number;
             /** Name */
             name: string;
             /** Plugin */
@@ -1768,6 +1792,8 @@ export interface components {
              * Format: date-time
              */
             updatedAt: string;
+            /** Usedby */
+            usedBy: components["schemas"]["UsedBy"][];
             /** Values */
             values: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -1839,7 +1865,7 @@ export interface operations {
                 scan?: string[] | null;
                 sensitivity?: string[] | null;
                 readAs?: string[] | null;
-                readPath?: ("template" | "model")[] | null;
+                readPath?: ("template" | "model" | "form")[] | null;
                 refType?: ("source" | "case" | "chat" | "eval_set" | "test_set" | "evidence" | "export" | "tool_module") | null;
                 refId?: string | null;
                 uploadedAfter?: string | null;
@@ -5646,7 +5672,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CheckIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             202: {

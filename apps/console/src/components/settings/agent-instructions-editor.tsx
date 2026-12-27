@@ -7,7 +7,8 @@ import { toast } from 'sonner';
 import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
-import { QueryError } from '@/components/shared/query-states';
+import { LockNote } from '@/components/shared/locked-reason';
+import { NoAccess, QueryError } from '@/components/shared/query-states';
 import { SchemaForm, formFromSchema, type Schema } from '@/components/shared/schema-form';
 import { SettingsPageLayout } from '@/components/settings/settings-page-layout';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -17,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { useInstructionSections, useResetInstructionSections, useSaveInstructionSections } from '@/hooks/instruction-sections';
-import { useCanInTeam } from '@/hooks/me-queries';
+import { useCan, useCanInTeam } from '@/hooks/me-queries';
 import { inOrder } from '@/lib/brief-sections';
 import type { InstructionSection, InstructionSectionList, PresetIcon } from '@/lib/types/domain';
 
@@ -70,7 +71,9 @@ const renumbered = (items: InstructionSection[]) => items.map((s, order) => ({ .
  */
 export function AgentInstructionsEditor() {
   // The service checks settings.manage in the team the request acts in, which a team's Admin holds.
-  const may = useCanInTeam('settings', 'manage') === true;
+  const mayChange = useCanInTeam('settings', 'manage');
+  const may = mayChange === true;
+  const mayRead = useCan('agents', 'view');
   const query = useInstructionSections();
   const save = useSaveInstructionSections();
   const reset = useResetInstructionSections();
@@ -132,18 +135,15 @@ export function AgentInstructionsEditor() {
         ) : undefined
       }
     >
-      {query.isPending ? (
+      {mayRead === false ? (
+        <NoAccess what="the agent instruction sections" needs={{ area: 'agents', action: 'view' }} />
+      ) : query.isPending ? (
         <PageSkeleton statCards={0} tableRows={4} />
       ) : query.isError || !list ? (
         <QueryError what="the agent instruction sections" onRetry={() => query.refetch()} retrying={query.isFetching} error={query.error} testId="instruction-sections-error" />
       ) : (
         <div className="flex min-w-0 flex-col gap-4" data-testid="instruction-sections">
-          {!may && (
-            <Alert>
-              <Info />
-              <AlertDescription>You can read this list. Changing it needs the settings manage right.</AlertDescription>
-            </Alert>
-          )}
+          {mayChange === false && <LockNote area="settings" action="manage" />}
           {problem && (
             <Alert variant="destructive" role="alert" data-testid="instruction-sections-problem">
               <AlertDescription>{problem}</AlertDescription>

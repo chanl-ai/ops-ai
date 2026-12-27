@@ -15,6 +15,8 @@ export interface ColumnMeta {
   kind?: ColumnKind;
   /** A name or description column that wraps over several lines instead of ending in an ellipsis. */
   wrap?: boolean;
+  /** The column's name in the View menu when its header is a component, so the menu does not spell out the column id. */
+  label?: string;
 }
 
 /** A cell's text and the text inside its block children end in an ellipsis; the cell is clipped, never grown. */

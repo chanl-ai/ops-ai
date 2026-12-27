@@ -1,0 +1,3 @@
+ERROR  block 3 (terms) line 25: rows[3].name: `TermMonths` names one cell, so its value must be a single number such as "{{ facility.term_months }}"; this value is text ("60 months"). Remove the extra words (move them to the label), or remove `name`
+note     block 8 (clause) skipped: when `guarantor` is false for this customer; its fields were not checked
+attempt-2.yaml: 1 error(s), 0 warning(s)

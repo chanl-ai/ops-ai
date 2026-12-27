@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .store.knowledge import ItemChanges, ItemRow, ItemWrite, RunError
+from .store.knowledge import ItemChanges, ItemRow, ItemWrite, RunError, parse_line
 
 
 @dataclass(frozen=True)
@@ -19,6 +19,8 @@ class Settled:
     error: str | None = None
     content_digest: str | None = None
     unchanged: bool = False
+    # What was read is not the version that answers (held for review, or no text), so nothing of it is kept on the item.
+    set_aside: bool = False
 
 
 def settled_row(row: ItemRow, over: ItemChanges, *, unchanged: bool = False) -> Settled:
@@ -49,10 +51,4 @@ def settled_new(item: ItemWrite) -> Settled:
 
 def parse_error(done: Settled) -> RunError:
     """The run's line for a document that could not be read or indexed."""
-    return {
-        "itemId": done.id,
-        "itemTitle": done.title,
-        "phase": "parse",
-        "errorClass": done.error_class,
-        "message": done.error,
-    }
+    return parse_line(done.id, done.title, done.error_class, done.error)

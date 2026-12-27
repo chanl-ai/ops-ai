@@ -31,8 +31,8 @@ export function agentSnippets(agentId: string, base: string) {
   const question = 'Where is my request?';
   return {
     curl: `# Start a thread on the published agent, then send it a message.\ncurl -X POST ${base}/threads \\\n  -H "Authorization: Bearer $OPS_API_KEY" -H "X-Team-Id: $OPS_TEAM" \\\n  -H "Content-Type: application/json" \\\n  -d '{ "graph": "agent:${agentId}" }'\n\ncurl -N -X POST ${base}/threads/$THREAD_ID/runs/stream \\\n  -H "Authorization: Bearer $OPS_API_KEY" -H "X-Team-Id: $OPS_TEAM" \\\n  -H "Content-Type: application/json" \\\n  -d '{ "input": { "message": "${question}" } }'`,
-    python: `from ops_ai import OpsAI\n\nops = OpsAI()  # reads OPS_BASE_URL, OPS_API_KEY and OPS_TEAM\nreply = ops.agents.chat("${agentId}", "${question}")\nprint(reply["reply"])`,
-    typescript: `import { OpsAI } from '@chanl-ai/ops-ai';\n\nconst ops = new OpsAI(); // reads OPS_BASE_URL, OPS_API_KEY and OPS_TEAM\nconst { reply } = await ops.agents.chat('${agentId}', '${question}');\nconsole.log(reply);`,
+    python: `from ops_ai import OpsAI\n\nops = OpsAI(base_url="${base}", api_key="ok_...", team="team_...")\nreply = ops.agents.chat("${agentId}", "${question}")\nprint(reply["reply"])`,
+    typescript: `import { OpsAI } from '@chanl-ai/ops-ai';\n\nconst ops = new OpsAI({ baseUrl: '${base}', apiKey: 'ok_...', team: 'team_...' });\nconst { reply } = await ops.agents.chat('${agentId}', '${question}');\nconsole.log(reply);`,
     cli: `opsai agents chat ${agentId} --message "${question}"`,
   };
 }

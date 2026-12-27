@@ -15,3 +15,11 @@ RELEASE_CONTROLS += ("HOTFIX", "V", "MAKEFLAGS", "MFLAGS", "MAKELEVEL")
 def _no_release_controls(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in RELEASE_CONTROLS:
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _box_verbs_do_not_ask_whether_the_checkout_is_current(monkeypatch: pytest.MonkeyPatch) -> None:
+    """scripts/sprite-lane.sh refuses to send box scripts from a checkout that lacks a develop commit on them, and
+    asks origin to find out. The tests that drive its verbs must give the same answer on any checkout and offline;
+    the check's own test removes this."""
+    monkeypatch.setenv("BOX_STALE_OK", "1")

@@ -1,4 +1,5 @@
 import { plural } from '../../lib/format.ts';
+import { asFormRead, needsCheck } from '../../lib/read-rows.ts';
 import type { ActionField, DocumentRead, Review, TaskAction, TypedTask } from '@/lib/types/domain';
 import type { KindNode } from '@/lib/types/widgets';
 
@@ -50,38 +51,6 @@ const attachmentsOf = (v: unknown): EmailNode['attachments'] =>
     }))
     .filter((a) => a.name);
 const emailOf = (e: Omit<EmailNode, 'type'>): EmailNode => ({ type: 'email', ...e });
-
-/** A typed read check's fields (as the Extract step gives them) as the read the field check draws. */
-function readOf(fileId: string, fields: unknown, name: string | undefined): DocumentRead | undefined {
-  const list = (Array.isArray(fields) ? fields : []).filter((x): x is Data => !!x && typeof x === 'object' && typeof x.key === 'string');
-  if (!list.length) return undefined;
-  return {
-    fileId,
-    fileName: name ?? null,
-    floor: null,
-    editable: false,
-    corrected: null,
-    schema: list.map((f) => ({ key: String(f.key), label: text(f.label) || String(f.key), type: text(f.type) || 'text', required: !!f.required, keyField: f.keyField === true })),
-    records: [
-      {
-        values: Object.fromEntries(list.map((f) => [String(f.key), f.value])),
-        fields: Object.fromEntries(
-          list.map((f) => [
-            String(f.key),
-            {
-              value: f.value,
-              extractedValue: f.extractedValue ?? f.value,
-              confidence: typeof f.confidence === 'number' ? f.confidence : null,
-              needsReview: !!f.needsReview,
-              citation: (f.citation as DocumentRead['records'][number]['fields'][string]['citation']) ?? null,
-              boxes: Array.isArray(f.boxes) ? (f.boxes as { page: number; x: number; y: number; w: number; h: number }[]) : undefined,
-            },
-          ]),
-        ),
-      },
-    ],
-  };
-}
 
 /**
  * A typed task as the page's regions: the server bound each region from the task's params, so this only
@@ -176,7 +145,7 @@ function typedView(r: Review, task: TypedTask, details: KindNode[]): TaskView {
   }
   // The review's own read, when the server still sends it, carries what correcting and confirming need (records,
   // corrections, key fields); the form region's copy is the fallback.
-  const read = r.read ?? (regions.form ? readOf(fileId, regions.form.fields, undefined) : undefined);
+  const read = r.read ?? (regions.form ? asFormRead(fileId, regions.form.fields) : undefined);
   if (read) decide.push({ type: 'field_check', read });
   // The cases the run and its child runs opened (the type's `cases` region, else the reply preview): one row per case,
   // by its subject, opening its case.
@@ -235,7 +204,7 @@ function detailsOf(r: Review): { details: KindNode[]; technical: KindNode[] } {
 
 /** Where each read value sits on the page, marked when it needs a person's check. */
 function boxesOf(read: DocumentRead): Extract<KindNode, { type: 'viewer' }>['boxes'] {
-  return read.records.flatMap((rec) => Object.entries(rec.fields).flatMap(([key, f]) => (f.boxes ?? []).map((b) => ({ key, ...b, check: f.needsReview }))));
+  return read.records.flatMap((rec) => Object.entries(rec.fields).flatMap(([key, f]) => (f.boxes ?? []).map((b) => ({ key, ...b, check: needsCheck(f) }))));
 }
 
 /** A read's question: its key fields when the document type marks any, else the values still in doubt, else all of them. */
@@ -243,7 +212,7 @@ function readQuestion(read: DocumentRead): string {
   const per = Math.max(1, read.records.length);
   const file = read.fileName ?? 'the file';
   const keys = read.schema.filter((f) => f.keyField).length * per;
-  const doubtful = read.records.reduce((n, rec) => n + Object.values(rec.fields).filter((f) => f.needsReview && !f.corrected).length, 0);
+  const doubtful = read.records.reduce((n, rec) => n + Object.values(rec.fields).filter(needsCheck).length, 0);
   return keys ? `Check ${plural(keys, 'key field')} read from ${file}` : doubtful ? `Check ${plural(doubtful, 'field')} read from ${file}` : `Confirm the ${plural(read.schema.length * per, 'field')} read from ${file}`;
 }
 

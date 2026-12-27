@@ -11,15 +11,19 @@ from collections.abc import Callable, Sequence
 from . import __version__
 from ._cli.agents import main as agents_main
 from ._cli.apps import main as apps_main
+from ._cli.audit import main as audit_main
+from ._cli.batches import main as batches_main
 from ._cli.catalog import guardrails_main, threads_main, widgets_main
 from ._cli.chat import main as chat_main
 from ._cli.connectors import main as connectors_main
 from ._cli.kb import main as kb_main
 from ._cli.login import main as login_main
+from ._cli.logout import main as logout_main
 from ._cli.memories import main as memories_main
 from ._cli.people import models_main, people_main
 from ._cli.records import cases_main, documents_main, files_main
 from ._cli.resources import main as resources_main
+from ._cli.risk import main as risk_main
 from ._cli.runs import runs_main, tasks_main
 from ._cli.secrets import egress_main, policies_main, secrets_main
 from ._cli.skills import main as skills_main
@@ -45,6 +49,7 @@ def _plugin(argv: list[str]) -> int:
 
 AREAS: dict[str, tuple[Area, str]] = {
     "login": (login_main, "sign in and keep the session in a profile"),
+    "logout": (logout_main, "end a profile's sign-in and remove its tokens"),
     "plugin": (_plugin, "build and check a plugin: validate, test"),
     "workflows": (workflows_main, "author and run workflows: validate, apply, publish, run"),
     "agents": (agents_main, "author and chat with agents: apply, publish, chat, test"),
@@ -75,7 +80,10 @@ AREAS: dict[str, tuple[Area, str]] = {
     "documents": (documents_main, "document types and extractions"),
     "people": (people_main, "members, invites (printed unless --send), roles, me"),
     "models": (models_main, "model aliases, providers, keys, and a test turn (--confirm)"),
+    "batches": (batches_main, "a workflow's batch: get, retry, csv"),
     "memories": (memories_main, "your memories: list, forget, forget-agent, export"),
+    "audit": (audit_main, "the team's audit log: export as CSV or JSON lines"),
+    "risk": (risk_main, "AI Risk: business lines (lines list, lines add)"),
     "test-data": (testdata_main, "list what test runs made ([test] prefix); clean --confirm removes it"),
 }
 

@@ -21,6 +21,7 @@ from ops_service_kit.logging import get_logger
 from ops_service_kit.names import Name
 
 from ...store.guardrails import GuardrailRow
+from ...store.publish_log import AUTO_APPROVED_BY
 from ..agent_registry import registry as agent_registry
 from ..agent_registry import require_owner_or_admin
 from ..auth import Principal, principal, reader_of, require_builder
@@ -178,7 +179,7 @@ async def request_guardrail_publish(rt: Rt, me: Me, guardrail_id: str, body: Gua
         guardrail_id,
         body.version,
         note=body.note,
-        by=me.email,
+        by=me.actor,
         body={
             "guardrailId": guardrail_id,
             "name": row.name,
@@ -189,7 +190,7 @@ async def request_guardrail_publish(rt: Rt, me: Me, guardrail_id: str, body: Gua
         approved=approved,
     )
     if approved:
-        await publish(rt, req, "auto-approve (dev)")
+        await publish(rt, req, AUTO_APPROVED_BY)
     return ok(await view(rt, guardrail_id), 201)
 
 
@@ -225,6 +226,9 @@ async def delete_guardrail(rt: Rt, me: Me, _: Tx, guardrail_id: str) -> Response
     )
     if users := await pinned_by(rt, guardrail_id):
         raise Conflict(f"Pinned by {', '.join(users)}; unpin it first.", code="guardrail_pinned")
+    await agent_registry(rt).withdraw_for_delete(
+        "guardrail", guardrail_id, team=row.team_id, name=row.name, slug=row.slug, by=me.actor
+    )
     await guardrails(rt).delete(guardrail_id)
     log.info("guardrail_deleted", guardrail=guardrail_id, name=row.name, by=me.email)
     return Response(status_code=204)

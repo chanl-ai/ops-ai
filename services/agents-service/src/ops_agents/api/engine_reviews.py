@@ -11,12 +11,13 @@ import asyncio
 import contextlib
 import json
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict, cast
 
 from ops_access import can
+from ops_contracts.field_values import required_empty
 from ops_engine.store import RUN_PREFIX, DefinitionRow, DefinitionStore, RunStore
 from ops_policy import input_hash
 from ops_service_kit.errors import Conflict, Forbidden, NotFound, ValidationFailed
@@ -29,7 +30,7 @@ from ..store.cases import CaseNotFound, CaseStore
 from ..store.engine import DatabaseError, EngineTransactions
 from ..store.events import EventLog
 from ..store.reviews import ReviewStore
-from ..store.tenancy import current_team
+from ..store.tenancy import NoTenantError, current_team
 from .acting_for import person_of
 from .auth import (
     Principal,
@@ -42,10 +43,11 @@ from .auth import (
     workspace_step_up,
 )
 from .deps import Runtime
-from .engine_resume import enqueue_resume, resumed
+from .engine_resume import REQUEST_REVOKED, enqueue_resume, resumed, withdraw_resume
 from .engine_runs import starters_of
 from .legacy_tasks import NOT_READ, legacy_task
 from .option_inputs import held_calls
+from .platform_policies import PolicyUnread
 from .review_sla import sla_hours
 from .review_text import describe_call, question, requester, source_file
 from .task_type_seeds import task_type_store
@@ -205,10 +207,33 @@ class TypedFields(TypedDict):
 class Citation(TypedDict):
     page: JsonValue
     quote: JsonValue
+    # How the value sits on the page, as documents-service records it (a drawn mark, a form field) and the form field's
+    # name; absent on a read stored without them.
+    kind: NotRequired[str]
+    name: NotRequired[str]
+
+
+class ReadSides(TypedDict):
+    """What each reader read and what the judge chose (documents-service's `reads` for this field)."""
+
+    first: JsonValue
+    second: JsonValue
+    judge: JsonValue
+    doubts: list[str]
+
+
+class ReadRow(TypedDict):
+    """One row of a list field: where it was read from and its cells, each scored as a field is."""
+
+    page: JsonValue
+    quote: JsonValue
+    cells: dict[str, ReadField]
 
 
 class ReadField(TypedDict):
-    """One extracted field of a record as a person checks it."""
+    """One extracted field of a record as a person checks it: a leaf (a value and its citation), a group (`fields`) or
+    a list (`rows`). The keys documents-service marks it with (`status`, `reason`, `source`, `located`, `reads`) are
+    there only when it wrote them, so a read stored before them reads as it did."""
 
     value: JsonValue
     extractedValue: JsonValue
@@ -216,6 +241,15 @@ class ReadField(TypedDict):
     needsReview: bool
     citation: Citation | None
     boxes: JsonList
+    # Where the field sits in the record (`bill_to.name`, `lines[2].amount`), the form documents-service names it by.
+    path: str
+    status: NotRequired[str]
+    reason: NotRequired[str]
+    source: NotRequired[str]
+    located: NotRequired[str]
+    reads: NotRequired[ReadSides]
+    fields: NotRequired[dict[str, ReadField]]
+    rows: NotRequired[list[ReadRow]]
     bySource: NotRequired[Json]
     conflict: NotRequired[bool]
 
@@ -231,6 +265,19 @@ class SchemaField(TypedDict):
     type: str
     required: bool
     keyField: bool
+    # The fields of a group, or the columns of a list.
+    fields: NotRequired[list[SchemaField]]
+
+
+class ReadReason(TypedDict):
+    """Why no model reply answered a read (documents-service's `reason`): the words a person is told, the ending that
+    caused it and how many times the model was asked."""
+
+    code: str
+    message: str
+    cause: str | None
+    tries: int | None
+    details: JsonValue
 
 
 class ReadView(TypedDict):
@@ -238,12 +285,16 @@ class ReadView(TypedDict):
 
     fileId: str
     fileName: str | None
+    # The extraction the read came from, None for a read stored without it.
+    extractionId: str | None
     floor: float | None
     schema: list[SchemaField]
     records: list[ReadRecord]
     sources: list[str]
     editable: bool
     corrected: list[Json] | None
+    # Set only when no model reply answered: a person types the required fields.
+    reason: ReadReason | None
 
 
 class ReplyCase(TypedDict):
@@ -272,7 +323,8 @@ class OptionView(TypedDict):
 
 class EngineRow(TypedDict):
     """A review step as all_rows lists it, in reply order: what a list counts, filters, facets and pages on, and under
-    BUILD what expand builds its full review from (the run, its decision or None, and its case, "" for none)."""
+    BUILD what expand builds its full review from (the run, its decision or None, its case, "" for none, and the
+    moment an open question's wait ends, "" for none)."""
 
     id: str
     title: str
@@ -285,7 +337,7 @@ class EngineRow(TypedDict):
     dueAt: str | None
     createdAt: JsonValue
     caseId: str | None
-    _engine_review: tuple[Json, Json | None, str]
+    _engine_review: tuple[Json, Json | None, str, str]
     decidedAt: NotRequired[JsonValue]
     assignee: NotRequired[JsonValue]
     caseTitle: NotRequired[str | None]
@@ -338,6 +390,8 @@ class EngineReview(TypedDict):
     sourceFile: NotRequired[str | None]
     question: NotRequired[str]
     read: NotRequired[ReadView]
+    # The read's reason, on the list line too, so a case list can say why a person is asked.
+    reason: NotRequired[ReadReason]
     reply: NotRequired[ReplyPreview]
     decidedAt: NotRequired[JsonValue]
     decisionReason: NotRequired[JsonValue]
@@ -382,6 +436,24 @@ def connect_wait(payload: ReviewPayload) -> ConnectWait | None:
         "appId": payload.get("appId"),
         "teamAccount": bool(payload.get("teamAccount")),
     }
+
+
+# The event a run waiting at an Ask step waits on (ops_engine compiler.flow_ask), and the kind of task it is.
+ASKED = "ask.replied"
+QUESTION_KIND = "question"
+APPROVAL_KIND = "approval"
+
+
+def ask_wait(payload: ReviewPayload) -> bool:
+    """Whether a paused step is an Ask step waiting for its answer."""
+    return payload.get("kind") == "external" and payload.get("event") == ASKED
+
+
+def kind_of(payload: ReviewPayload) -> str:
+    """The kind of task a paused step is: a question, a wait for a person's account, else an approval."""
+    if ask_wait(payload):
+        return QUESTION_KIND
+    return CONNECT_KIND if connect_wait(payload) is not None else APPROVAL_KIND
 
 
 async def _connect_view(rt: Runtime, run: Json, payload: ReviewPayload) -> ConnectView | None:
@@ -434,8 +506,13 @@ async def approvals_of(rt: Runtime, run_ids: list[str]) -> Approvals:
 
 
 def step_id(run: Json, payload: ReviewPayload) -> str:
-    """A v2 review's id: its step (run:node:iteration), so two review steps of one run are two reviews."""
-    return str(payload.get("step_id") or run["id"])
+    """A v2 review's id: its step (run:node:iteration), so two review steps of one run are two reviews. A question's
+    pause names no step id, so its id is put together from the pause's node and pass; a question that was waiting or
+    answered before questions had ids of their own gets the same one."""
+    own = payload.get("step_id")
+    if not own and ask_wait(payload) and payload.get("node"):
+        return f"{run['id']}:{payload.get('node')}:{payload.get('iteration') or 1}"
+    return str(own or run["id"])
 
 
 def run_of(review_id: str) -> str:
@@ -545,19 +622,91 @@ def _by_source(record: ReadRecord, combined: Json) -> list[str]:
     return names
 
 
-def _field(scored: JsonValue) -> ReadField:
+def _text(held: JsonValue) -> str | None:
+    return held if isinstance(held, str) and held else None
+
+
+def _citation(cited: JsonValue) -> Citation:
+    # A citation that is not an object failed `.get` before; it still fails here.
+    held = an_object(cited, "a field's citation")
+    out: Citation = {"page": held.get("page"), "quote": held.get("quote")}
+    if kind := _text(held.get("kind")):
+        out["kind"] = kind
+    if name := _text(held.get("name")):
+        out["name"] = name
+    return out
+
+
+def _sides(held: JsonValue) -> ReadSides | None:
+    """A field's `reads` entry when the readers had something to settle: a doubt, or a judge's choice. An entry the
+    readers agreed on carries nothing a person needs, and none is made up for a field that has none."""
+    if not isinstance(held, dict) or not (held.get("doubts") or held.get("judge") is not None):
+        return None
+    return {
+        "first": held.get("first"),
+        "second": held.get("second"),
+        "judge": held.get("judge"),
+        "doubts": [str(d) for d in entries(held.get("doubts"))],
+    }
+
+
+def _field(scored: JsonValue, path: str, reads: Json) -> ReadField:
+    """A field result as people read it. `path` is where it sits in the record and `reads` the read's entries by path
+    (documents-service writes both in this form, so a group's or a row's cells are found as the top fields are)."""
     s = json_object(scored)
     cited = s.get("citation") or {}
-    # A citation that is not an object failed `.get` before; it still fails here.
-    page, quote = (an_object(cited, "a field's citation").get(k) for k in ("page", "quote"))
-    return {
+    out: ReadField = {
         "value": s.get("value"),
         "extractedValue": s.get("extractedValue"),
         "confidence": _number(s.get("confidence")),
         "needsReview": bool(s.get("needsReview")),
-        "citation": {"page": page, "quote": quote} if cited else None,
+        "citation": _citation(cited) if cited else None,
         "boxes": [b for b in entries(s.get("boxes")) if isinstance(b, dict) and _is_box(b)],
+        "path": path,
     }
+    if status := _text(s.get("status")):
+        out["status"] = status
+    if reason := _text(s.get("reason")):
+        out["reason"] = reason
+    if source := _text(s.get("source")):
+        out["source"] = source
+    if located := _text(s.get("located")):
+        out["located"] = located
+    if sides := _sides(reads.get(path)):
+        out["reads"] = sides
+    # A group or a list holds fields or rows where a leaf holds a citation (ops_extract.result._container).
+    if "citation" not in s:
+        if isinstance(s.get("rows"), list):
+            out["rows"] = [_row(r, path, i, reads) for i, r in enumerate(json_list(s.get("rows")))]
+        elif isinstance(s.get("fields"), dict):
+            out["fields"] = {str(k): _field(v, f"{path}.{k}", reads) for k, v in json_object(s.get("fields")).items()}
+    return out
+
+
+def _row(row: JsonValue, path: str, at: int, reads: Json) -> ReadRow:
+    r = json_object(row)
+    return {
+        "page": r.get("page"),
+        "quote": r.get("quote"),
+        "cells": {str(k): _field(v, f"{path}[{at}].{k}", reads) for k, v in json_object(r.get("cells")).items()},
+    }
+
+
+def _schema(held: JsonValue) -> list[SchemaField]:
+    """The fields a read asks for, with the fields of each group and the columns of each list under it."""
+    out: list[SchemaField] = []
+    for f in (x for x in entries(held) if isinstance(x, dict)):
+        one: SchemaField = {
+            "key": str(f.get("key")),
+            "label": str(f.get("label") or f.get("key")),
+            "type": str(f.get("type") or "text"),
+            "required": bool(f.get("required")),
+            "keyField": f.get("keyField") is True,
+        }
+        if isinstance(f.get("fields"), list):
+            one["fields"] = _schema(f["fields"])
+        out.append(one)
+    return out
 
 
 class TaskWords(TypedDict, total=False):
@@ -589,9 +738,10 @@ def _is_box(b: Json) -> bool:
 
 def read_view(read: Json, file_name: str | None, edited: JsonValue) -> ReadView:
     """An Extract from file result as people read it, wherever it is shown (Human Tasks, a run's page): the file, the
-    floor, each field's label, and per record each field's value, confidence and page quote, with the corrected values a
-    person approved it with (`edited`, the whole records list) or None. Nothing takes a correction here; the caller says
-    whether its step does (`editable`)."""
+    floor, each field's label, and per record each field's value, confidence and page quote, how documents-service
+    marked it (status, reason, where it was found, what each reader read), a group's fields and a list's rows, with the
+    corrected values a person approved it with (`edited`: the whole records list, or the fields of a one-record read)
+    or None. Nothing takes a correction here; the caller says whether its step does (`editable`)."""
     rows: JsonList = []
     if "records" in read:
         rows = list(entries(read.get("records")))
@@ -599,6 +749,8 @@ def read_view(read: Json, file_name: str | None, edited: JsonValue) -> ReadView:
         # A one-record read: its fields as one record, with the values the next step reads.
         values: Json = {k: an_object(f, f"field {k}").get("value") for k, f in fields.items()}
         rows = [{"values": values, "fields": fields}]
+    # The readers' entries are recorded by path for a one-record read only; a record of several has the same paths.
+    reads = json_object(read.get("reads")) if "records" not in read else {}
     records: list[ReadRecord] = []
     for row in rows:
         r = json_object(row)
@@ -607,29 +759,46 @@ def read_view(read: Json, file_name: str | None, edited: JsonValue) -> ReadView:
             {
                 # dict() as before: it also takes a list of pairs, and refuses what it refused.
                 "values": dict(cast(Json, r.get("values") or {})),
-                "fields": {str(k): _field(v) for k, v in scored.items()},
+                "fields": {str(k): _field(v, str(k), reads) for k, v in scored.items()},
             }
         )
     return {
         "fileId": str(read["fileId"]),
         "fileName": file_name or None,
+        "extractionId": _text(read.get("extractionId")),
         "floor": _number(read.get("floor")),
-        "schema": [
-            {
-                "key": str(f.get("key")),
-                "label": str(f.get("label") or f.get("key")),
-                "type": str(f.get("type") or "text"),
-                "required": bool(f.get("required")),
-                "keyField": f.get("keyField") is True,
-            }
-            for f in (x for x in entries(read.get("schema")) if isinstance(x, dict))
-        ],
+        "schema": _schema(read.get("schema")),
         "records": records,
         "sources": [],
         "editable": False,
-        "corrected": [dict(cast(Json, an_object(r, "a corrected record").get("values") or {})) for r in edited]
-        if isinstance(edited, list)
-        else None,
+        "corrected": _corrected(read, edited),
+        "reason": _reason(read.get("reason")),
+    }
+
+
+def _corrected(read: Json, edited: JsonValue) -> list[Json] | None:
+    """The values a person approved `read` with, one set per record, or None when nothing was corrected. A read of
+    several records is corrected as the records list its step was editable on; a one-record read is editable on its
+    fields (each a scored field), so its one set is each field's `value`."""
+    if isinstance(edited, list):
+        return [dict(cast(Json, an_object(r, "a corrected record").get("values") or {})) for r in edited]
+    if isinstance(edited, dict) and "records" not in read:
+        return [{str(k): f.get("value") if isinstance(f, dict) else f for k, f in edited.items()}]
+    return None
+
+
+def _reason(held: JsonValue) -> ReadReason | None:
+    """The `reason` a read carries when no model reply answered it; None for a read that was answered."""
+    if not isinstance(held, dict):
+        return None
+    tries = held.get("tries")
+    cause = held.get("cause")
+    return {
+        "code": str(held.get("code") or ""),
+        "message": str(held.get("message") or ""),
+        "cause": str(cause) if cause else None,
+        "tries": tries if isinstance(tries, int) and not isinstance(tries, bool) else None,
+        "details": held.get("details"),
     }
 
 
@@ -700,6 +869,8 @@ def _read_line(read: ReadView) -> tuple[str, str]:
     doubtful = sum(1 for r in read["records"] for f in r["fields"].values() if f["needsReview"])
     count = len(read["records"])
     of = f" from {read['fileName']}" if read["fileName"] else ""
+    if read["reason"] is not None:
+        return ", ".join(names), f"Not read{of}; type the required fields"
     check = f"; {doubtful} field{'s' if doubtful != 1 else ''} to check" if doubtful else ""
     return ", ".join(names), f"Read {count} record{'s' if count != 1 else ''}{of}{check}"
 
@@ -741,11 +912,12 @@ ON_TIMEOUT = {"expire": "Expires: takes the timeout path", "wait": "Stays open, 
 
 def review_deadline(payload: ReviewPayload, workspace_hours: float, now: datetime) -> Deadline:
     """The step's deadline as the row and sheet show it: its own slaHours, else the workspace's review deadline,
-    counted from when it opened. A step paused before deadlines were recorded has no openedAt and no countdown."""
+    counted from when it opened. A step paused before deadlines were recorded has no openedAt and no countdown, nor
+    has one whose hours end past the last calendar date."""
     own = payload.get("slaHours")
     # float() as before: a number or a numeric string, and it refuses anything else.
     hours = float(cast(Any, own)) if own is not None else workspace_hours
-    sla = f"{hours:g}h" + ("" if own is not None else " (workspace)")
+    sla = _hours_words(hours) + ("" if own is not None else " (workspace)")
     opened = payload.get("openedAt")
     out: Deadline = {
         "sla": sla,
@@ -754,10 +926,55 @@ def review_deadline(payload: ReviewPayload, workspace_hours: float, now: datetim
         "minutes": None,
     }
     if isinstance(opened, str) and opened:
-        due = datetime.fromisoformat(opened.replace("Z", "+00:00")) + timedelta(hours=hours)
+        try:
+            due = datetime.fromisoformat(opened.replace("Z", "+00:00")) + timedelta(hours=hours)
+        except OverflowError:
+            return out
         out["dueAt"] = due.isoformat(timespec="milliseconds").replace("+00:00", "Z")
         out["minutes"] = math.floor((due - now).total_seconds() / 60)
     return out
+
+
+# The point from which `:g` writes an exponent.
+HOURS_WRITTEN_OUT = 1_000_000
+
+
+def _hours_words(hours: float) -> str:
+    """Hours as the task's policy names them: a million up in words, below 0.0001 as an exponent."""
+    if hours >= HOURS_WRITTEN_OUT:
+        return f"over {HOURS_WRITTEN_OUT:,}h"
+    # Six digits round the last half hour below the point up to it, which `:g` writes as 1e+06.
+    return f"{min(hours, HOURS_WRITTEN_OUT - 1):g}h"
+
+
+def _limit_words(seconds: float) -> str:
+    """A step's time limit as the task's policy names it: hours from one hour up, else minutes."""
+    return _hours_words(seconds / 3600) if seconds >= 3600 else f"{seconds / 60:g}m"
+
+
+def question_deadline(payload: ReviewPayload, due: str | None, now: datetime) -> Deadline:
+    """A question's deadline: the step's own time limit, never the workspace's review deadline, since at `due` (the
+    moment its stored wait ends, RunStore.waits_due) the run stops waiting and takes its timed-out path. `due` is
+    None once the question is closed, or when its wait is stored without a limit."""
+    held = payload.get("timeoutSeconds")
+    seconds = float(held) if isinstance(held, int | float) else 0.0
+    out: Deadline = {
+        "sla": _limit_words(seconds) if seconds else "No time limit",
+        "onTimeout": ON_TIMEOUT["expire" if seconds else "wait"],
+        "dueAt": due,
+        "minutes": None,
+    }
+    if due is not None:
+        left = datetime.fromisoformat(due.replace("Z", "+00:00")) - now
+        out["minutes"] = math.floor(left.total_seconds() / 60)
+    return out
+
+
+async def questions_due(rt: Runtime, steps: Iterable[tuple[Json, ReviewPayload]]) -> dict[str, str]:
+    """When each open question among these waiting steps is due, by task id: one read of the stored time limits, asked
+    only for the runs that wait at a question."""
+    asked = [str(run["id"]) for run, payload in steps if ask_wait(payload)]
+    return await _runs(rt).waits_due(asked)
 
 
 def as_decided(payload: ReviewPayload, resume: Decision) -> ReviewPayload:
@@ -788,11 +1005,13 @@ async def view(
     titles: Titles | None = None,
     reads: TaskReads | None = None,
     approvals: Approvals | None = None,
+    due: dict[str, str] | None = None,
 ) -> EngineReview:
     """A review step of a run as a console `Review`: risk and step-up from the operations its options would call,
     as v1's review_view reads them. `case_id` is the case the run is on and `titles` the workflow's and its
     steps' names (titles_of), each looked up when not given; `reads` what a list of typed tasks reads once
-    (TaskReads), and `approvals` its runs' approvals (approvals_of)."""
+    (TaskReads), `approvals` its runs' approvals (approvals_of) and `due` its open questions' deadlines
+    (questions_due)."""
     if case_id is None:
         case_id = (await CaseStore(rt.db).cases_of_runs([str(run["id"])])).get(str(run["id"]))
     if titles is None:
@@ -806,7 +1025,14 @@ async def view(
     step_up = any(p.step_up for p in policies)
     draft = payload.get("draft")
     call: ProposedCall = calls[0] if calls else {}
-    deadline: Deadline = review_deadline(payload, await sla_hours(rt), datetime.now(UTC))
+    asked = ask_wait(payload)
+    if asked:
+        if due is None:
+            due = await questions_due(rt, [(run, payload)]) if decided is None else {}
+        open_due = due.get(step_id(run, payload)) if decided is None else None
+        deadline: Deadline = question_deadline(payload, open_due, datetime.now(UTC))
+    else:
+        deadline = review_deadline(payload, await sla_hours(rt), datetime.now(UTC))
     connect = await _connect_view(rt, run, payload)
     if connect is not None:
         # A run waiting for a person to connect has no deadline: the time limit never fails a human wait.
@@ -851,7 +1077,7 @@ async def view(
         "runId": str(run["id"]),
         "workflowVersion": run.get("version"),
         "agentSlug": run["workflow_id"],
-        "kind": CONNECT_KIND if connect is not None else "approval",
+        "kind": kind_of(payload),
         "connect": connect,
         "risk": _risk(policies),
         # No model scores a v2 review step: no confidence, not a confidence of zero.
@@ -922,11 +1148,16 @@ async def view(
         customer=typed["customer"],
         title=out["title"],
     )
+    if asked:
+        # A question's task asks the step's own prompt, word for word.
+        out["question"] = out["title"]
     decision = DECISION((decided or {}).get("resume") or {})
     read = document_read(draft, payload, decision)
     if read is not None:
         out["customer"], out["proposal"] = _read_line(read)
         out["read"] = read
+        if read["reason"] is not None:
+            out["reason"] = read["reason"]
     if calls and (reply := await reply_preview(rt, str(run["team_id"]), draft, calls[0])) is not None:
         out["reply"] = reply
     if decided is not None:
@@ -1041,26 +1272,31 @@ async def build_rows(rt: Runtime, reads: RowReads | None) -> list[EngineRow]:
     await ask_policies(rt, reads.tools)
     hours = await sla_hours(rt)
     now = datetime.now(UTC)
+    due = await questions_due(rt, [(run, p) for (run, decided), p in zip(steps, payloads, strict=True) if not decided])
     out: list[EngineRow] = []
     for (run, decided), payload in zip(steps, payloads, strict=True):
         policies = [await policy_of(rt, str(c.get("tool"))) for c in _calls(payload) if c.get("tool")]
         # A wait for a person to connect their account has no deadline.
         timed = decided is None and connect_wait(payload) is None
+        if ask_wait(payload):
+            deadline = question_deadline(payload, due.get(step_id(run, payload)) if timed else None, now)
+        else:
+            deadline = review_deadline(payload, hours, now)
         row: EngineRow = {
             "id": step_id(run, payload),
             "title": str(payload.get("title") or f"Review {run['workflow_id']}"),
             "workflowId": run["workflow_id"],
             "agentSlug": run["workflow_id"],
-            "kind": CONNECT_KIND if connect_wait(payload) is not None else "approval",
+            "kind": kind_of(payload),
             "risk": _risk(policies),
             "status": "pending" if decided is None else _decided_status(decided),
-            "slaMinutes": review_deadline(payload, hours, now)["minutes"] if timed else None,
+            "slaMinutes": deadline["minutes"] if timed else None,
             # The deadline a list grouped by case orders on; the place reads the same from its own rows.
-            "dueAt": review_deadline(payload, hours, now)["dueAt"] if timed else None,
+            "dueAt": deadline["dueAt"] if timed else None,
             "createdAt": run["updated_at"],
             # "" says "looked up, on no case", so expand does not ask again per row.
             "caseId": on_case.get(str(run["id"])) or None,
-            BUILD: (run, decided, on_case.get(str(run["id"]), "")),
+            BUILD: (run, decided, on_case.get(str(run["id"]), ""), due.get(step_id(run, payload), "")),
         }
         if decided is not None:
             row["decidedAt"] = decided.get("at")
@@ -1079,11 +1315,13 @@ async def expand(rt: Runtime, rows: list[Listed]) -> list[Listed]:
     payloads = [_payload(r[BUILD][0], r[BUILD][1]) for r in light]
     reads = TaskReads(rt, runs, [str(p.get("step_id")) for p in payloads if p.get("step_id")])
     approvals = await approvals_of(rt, [str(run["id"]) for run in runs])
+    # The ends of the open questions' waits, as all_rows read them: not read again.
+    due = {r["id"]: r[BUILD][3] for r in light if r[BUILD][3]}
     built: dict[int, EngineReview] = {}
     for r in light:
-        run, decided, case_id = r[BUILD]
+        run, decided, case_id, _ = r[BUILD]
         full = await view(
-            rt, run, decided, case_id=case_id, titles=named[str(run["id"])], reads=reads, approvals=approvals
+            rt, run, decided, case_id=case_id, titles=named[str(run["id"])], reads=reads, approvals=approvals, due=due
         )
         if "assignee" in r:
             full["assignee"] = r["assignee"]
@@ -1104,16 +1342,23 @@ async def all_places(rt: Runtime) -> list[dict[str, Any]]:
     on_case = await CaseStore(rt.db).cases_of_runs([str(r["id"]) for r in runs])
     hours = await sla_hours(rt)
     now = datetime.now(UTC)
+    paused = {
+        str(run["id"]): PAYLOAD(WAITING(run["waiting"]).get("payload") or {})
+        for run in runs
+        if run["status"] == "waiting" and run.get("waiting")
+    }
+    asked_due = await questions_due(rt, [(run, paused[str(run["id"])]) for run in runs if str(run["id"]) in paused])
     out: list[dict[str, Any]] = []
     for run in runs:
         case_id = on_case.get(str(run["id"])) or None
         for d in decisions.get(str(run["id"]), []):
             payload = PAYLOAD(d.get("payload") or {})
             out.append({"id": step_id(run, payload), "status": _decided_status(d), "caseId": case_id, "dueAt": None})
-        if run["status"] == "waiting" and run.get("waiting"):
-            waiting = PAYLOAD(WAITING(run["waiting"]).get("payload") or {})
-            due = review_deadline(waiting, hours, now)["dueAt"]
-            out.append({"id": step_id(run, waiting), "status": "pending", "caseId": case_id, "dueAt": due})
+        waiting = paused.get(str(run["id"]))
+        if waiting is not None:
+            task_id = step_id(run, waiting)
+            due = asked_due.get(task_id) if ask_wait(waiting) else review_deadline(waiting, hours, now)["dueAt"]
+            out.append({"id": task_id, "status": "pending", "caseId": case_id, "dueAt": due})
     return out
 
 
@@ -1147,10 +1392,9 @@ async def _check_decider(
     rt: Runtime, approver: Principal, run: Json, calls: list[Json], paused: ReviewPayload | None = None
 ) -> None:
     """Who may decide a run's review: a reviewer or admin of the run's team, whatever the writes it decides (`calls`)
-    are, and not who started the run or whom the step names in requestedBy while requesterMayDecide is off. A step that
-    names its reviewerRole is decided only by who holds that role in the run's team, by `can(role=)`.
-    Anyone the step names in notDecidedBy is refused whatever the policy, such as whoever saved the version it
-    approves."""
+    are, and not who started the run or whom the step names in requestedBy unless they hold Approvals decide in the
+    run's team. Anyone the step names in notDecidedBy is refused whatever their roles, such as whoever saved the
+    version it approves."""
     del calls
     # `paused`: the step a decision was recorded on, once the run no longer waits on it.
     if paused is None:
@@ -1184,18 +1428,36 @@ class Nothing:
 NOTHING = Nothing()
 
 
-def _record_keys(row: JsonValue) -> set[str] | None:
-    """The field names of one record (`{"values": {...}}`), or None when it is not one."""
+def _record_values(row: JsonValue) -> Json | None:
+    """The values of one record (`{"values": {...}}`), or None when it is not one."""
     if not isinstance(row, dict):
         return None
     values = row.get("values")
-    return {str(k) for k in values} if isinstance(values, dict) else None
+    return values if isinstance(values, dict) else None
+
+
+def _record_keys(row: JsonValue) -> set[str] | None:
+    """The field names of one record (`{"values": {...}}`), or None when it is not one."""
+    values = _record_values(row)
+    return {str(k) for k in values} if values is not None else None
+
+
+def _typed_onto(fields: Json, typed: Json) -> Json:
+    """`fields` (a one-record read's fields, each a scored field) with each typed value in the field it names; a field
+    nothing was typed in stays as read, so the next step reads `fields.<key>.value` as it does without a correction."""
+    out = dict(fields)
+    for key, value in typed.items():
+        was = fields.get(key)
+        out[key] = {**was, "value": value} if isinstance(was, dict) else {"value": value}
+    return out
 
 
 def correction(paused: ReviewPayload, inputs: Json | None) -> tuple[JsonValue | Nothing, Json | None]:
     """A reviewer's correction (`inputs.edited`) of the step's editable value, checked against it, and the inputs left
     for the option's call. A list of records keeps each record's `values` to the keys the read has; a dict keeps its own
-    keys. NOTHING when no correction was sent."""
+    keys. A one-record read is editable on its fields (a dict) but shown to the console as one record, so the console's
+    list of that one record is put back on the fields: the next step receives what it receives without a correction,
+    with the typed values in. NOTHING when no correction was sent."""
     rest = dict(inputs or {})
     if "edited" not in rest:
         return NOTHING, inputs
@@ -1218,14 +1480,30 @@ def correction(paused: ReviewPayload, inputs: Json | None) -> tuple[JsonValue | 
             found |= keys
         unknown = sorted(found - allowed)
     elif isinstance(was, dict):
-        if not isinstance(edited, dict):
+        shown = _read_in(paused.get("draft"))
+        if isinstance(edited, list) and shown is not None and "records" not in shown:
+            typed = _record_values(edited[0]) if len(edited) == 1 else None
+            if typed is None:
+                raise ValidationFailed("This read has one record; a correction lists that record's values.")
+            unknown = sorted({str(k) for k in typed} - {str(k) for k in was})
+            edited = _typed_onto(was, typed)
+        elif isinstance(edited, dict):
+            unknown = sorted({str(k) for k in edited} - {str(k) for k in was})
+        else:
             raise ValidationFailed("A correction has the same fields as what was read.")
-        unknown = sorted({str(k) for k in edited} - {str(k) for k in was})
     else:
         raise ValidationFailed("This review's value cannot be corrected.")
     if unknown:
         raise ValidationFailed(f"A correction names fields the read does not have: {', '.join(unknown)}.")
     return edited, rest or None
+
+
+def _refuse_revoked(run: Json) -> None:
+    if run.get("status") == "cancelled" and run.get("outcome") == REQUEST_REVOKED:
+        raise Conflict(
+            "This request was revoked, so there is nothing left to decide. No access was granted.",
+            code=REQUEST_REVOKED,
+        )
 
 
 async def decide(
@@ -1240,7 +1518,8 @@ async def decide(
     amount: float | None = None,
 ) -> EngineReview:
     """Records the decision as the run's resume work row; a repeat of the same decision returns the review, a
-    different one is refused. The person who started the run decides its review only while requesterMayDecide is on.
+    different one is refused. The person who started the run decides its review only while they hold Approvals decide
+    in the run's team.
 
     A decision that approves a write (an option's call, or Approve on a step that `approves` a tool node) follows the
     v1 levy rule (hitl_facade.decide): the reviewer's inputs are validated against the option's declaration, the
@@ -1250,6 +1529,7 @@ async def decide(
     runs = _runs(rt)
     review_id, run_id = run_id, run_of(run_id)
     run = await _visible(rt, run_id)
+    _refuse_revoked(run)
     waiting: Waiting = WAITING(run.get("waiting") or {})
     if waiting and review_id not in (run_id, step_id(run, PAYLOAD(waiting.get("payload") or {}))):
         waiting = {}  # an earlier review step of this run: answered from its decision below
@@ -1285,19 +1565,20 @@ async def decide(
         if chosen is not None and chosen.get("call"):
             from .hitl_facade import option_call  # noqa: PLC0415 - hitl_facade imports this module
 
-            call = option_call(json_object(chosen), inputs, amount)
+            call = option_call(json_object(chosen), inputs, amount, reason)
     else:
         if decision not in DEFAULT_DECISIONS:
             raise ValidationFailed("This review is approved or rejected.")
         resume = {"decision": "approved" if DEFAULT_DECISIONS[decision] == "approve" else "rejected"}
         if resume.get("decision") == "approved" and (proposed := paused.get("call")):
             call = dict(an_object(proposed, "the step's call"))
+    await _check_required_fields(rt, run, paused, edited, resume)
     if paused.get("taskType"):
         rest = dict(inputs or {})
         confirmed = rest.pop("confirmed", None)
         action = await _typed_action(rt, run, paused, str(resume.get("option") or DEFAULT_DECISIONS[decision]))
         if action.get("requires"):
-            _check_requirement(str(action["requires"]), paused, confirmed)
+            _check_requirement(str(action["requires"]), paused, confirmed, edited)
             resume["confirmed"] = confirmed
         if call is None and rest:
             # A typed action's own inputs (a Reject's assignee) travel to the workflow with the decision.
@@ -1321,12 +1602,22 @@ async def decide(
         resume["call"] = call
         resume["approval"] = approval
     row, created = await enqueue_resume(rt.db, run_id, dict(waiting), dict(resume))
+    if created:
+        await runs.update(run_id, status="queued", waiting=None)
+    # A revoke that landed since the run was read, whoever queued the decision: a cancelled run is never written
+    # again, so nothing follows, and a row already taken back holds no decision to answer with.
+    after = await _visible(rt, run_id)
+    if after.get("outcome") == REQUEST_REVOKED:
+        if created:
+            await withdraw_resume(rt.db, str(row["dedupe_key"]))
+        if call is not None:
+            await ReviewStore(rt.db).withdraw(run_id, str(call["step"]), approver.email)
+    _refuse_revoked(after)
     if not created:
         was = DECISION(RESUME_ROW(row["payload"]).get("resume") or {})
         if was.get("decision") != resume.get("decision") or was.get("option") != resume.get("option"):
             raise Conflict("This review was already decided.", code="already_decided")
         return await view(rt, run, row["payload"])
-    await runs.update(run_id, status="queued", waiting=None)
     await EventLog(rt.db).append(
         thread_id=run_id,
         team_id=cast(str, run["team_id"]),
@@ -1437,25 +1728,87 @@ def _key_fields_left(paused: ReviewPayload, confirmed: JsonValue) -> int:
     return left
 
 
-def _key_fields_confirmed(paused: ReviewPayload, confirmed: JsonValue) -> None:
+def _key_fields_confirmed(paused: ReviewPayload, confirmed: JsonValue, _edited: JsonValue | Nothing) -> None:
     if left := _key_fields_left(paused, confirmed):
         what = "1 key field" if left == 1 else f"{left} key fields"
         raise ValidationFailed(f"Confirm {what} before approving.", code="key_fields_unconfirmed")
 
 
+def _required_fields_filled(paused: ReviewPayload, _confirmed: JsonValue, edited: JsonValue | Nothing) -> None:
+    """Every required field has a value in what the next step receives, whether or not the read needed a person."""
+    _refuse_empty_required(paused, edited)
+
+
 # What a task type's action can wait for (its `requires`), checked on the decision as the console blocks the button,
-# so a call that skips the console cannot approve values nobody checked.
-REQUIREMENTS: dict[str, Callable[[ReviewPayload, JsonValue], None]] = {"key_fields_confirmed": _key_fields_confirmed}
+# so a call that skips the console cannot approve values nobody checked. The third argument is the reviewer's
+# correction (`edited`), which replaces the read's values for the next step.
+REQUIREMENTS: dict[str, Callable[[ReviewPayload, JsonValue, JsonValue | Nothing], None]] = {
+    "key_fields_confirmed": _key_fields_confirmed,
+    "required_fields_filled": _required_fields_filled,
+}
 
 
-def _check_requirement(name: str, paused: ReviewPayload, confirmed: JsonValue) -> None:
+def _check_requirement(name: str, paused: ReviewPayload, confirmed: JsonValue, edited: JsonValue | Nothing) -> None:
     check = REQUIREMENTS.get(name)
     if check is None:
         # A type naming a rule this service cannot check is refused rather than approved unchecked.
         raise ValidationFailed(
             f"This action waits for {name}, which cannot be checked here.", code="unknown_requirement"
         )
-    check(paused, confirmed)
+    check(paused, confirmed, edited)
+
+
+def _refuse_empty_required(paused: ReviewPayload, edited: JsonValue | Nothing) -> None:
+    """Refuses (400, code `required_fields_empty`, `details.fields`) while a required field of the read has no value in
+    what the next step receives: the reviewer's `edited` records when sent, else the read as paused. 400 and not 409,
+    because the console reads every 409 on a decision as "decided elsewhere". A review with no read has nothing to
+    check."""
+    read = document_read(paused.get("draft"), paused, None if isinstance(edited, Nothing) else {"edited": edited})
+    if read is None:
+        return
+    # A read whose values were corrected is judged on those, one set per record; an uncorrected one on its own.
+    received = read["corrected"] if read["corrected"] is not None else [r["values"] for r in read["records"]]
+    left: set[str] = set()
+    for values in received:
+        left.update(required_empty(read["schema"], values))
+    named = [f for f in read["schema"] if f["key"] in left]
+    if named:
+        raise ValidationFailed(
+            f"Fill the required fields before approving: {', '.join(f['label'] for f in named)}.",
+            code="required_fields_empty",
+            details={"fields": [f["key"] for f in named]},
+        )
+
+
+CONFIRM_NEEDS_REQUIRED = "confirmNeedsRequired"
+
+
+async def _required_for_every_read(rt: Runtime, team: str) -> bool:
+    """Whether `team` chose that every read waits for its required fields (confirmNeedsRequired = every), read live as
+    documents-service reads it at Confirm: the team's choice, else the account's (`*`). A team that chose nothing, no
+    platform, no tenant yet or a policy that cannot be read keeps the default, a read no model reply answered."""
+    if rt.policies is None:
+        return False
+    try:
+        held = json_object(await rt.policies.value(CONFIRM_NEEDS_REQUIRED))
+    except (NoTenantError, PolicyUnread):
+        return False
+    return (held.get(team) if team in held else held.get("*")) == "every"
+
+
+async def _check_required_fields(
+    rt: Runtime, run: Json, paused: ReviewPayload, edited: JsonValue | Nothing, resume: Decision
+) -> None:
+    """Approve of a read waits for its required fields to have values: always when no model reply answered the read,
+    and for any read when the team chose so. Mark exception, Reject and every other option are not held."""
+    if resume.get("decision") != "approved" or resume.get("option") not in (None, "approve"):
+        return
+    read = document_read(paused.get("draft"), paused, None)
+    if read is None:
+        return
+    if read["reason"] is None and not await _required_for_every_read(rt, str(run["team_id"])):
+        return
+    _refuse_empty_required(paused, edited)
 
 
 async def run_as_team_account(rt: Runtime, me: Principal, review_id: str) -> EngineReview:

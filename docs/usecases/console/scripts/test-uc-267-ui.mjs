@@ -177,28 +177,33 @@ await withUiStack(
           await page.keyboard.press('Escape');
           return out;
         };
+        // Maya, a Reviewer, asked for this herself and her role lacks Approvals · decide: refused. A workspace admin ticks the
+        // cell on the Reviewer role (Access › Roles) and the same check now allows it.
         const before = await ask('access-check');
-        // Requester may decide is on by default and saved per team, so the two-person rule is turned on in Operations,
-        // where Maya asks; the same check now refuses for that reason.
+        const platform = `http://127.0.0.1:${PLATFORM_PORT}`;
         const token = (
           await (
-            await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, {
+            await fetch(`${platform}/v1/auth/sign-in`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ email: 'w.kamau@harborpine.example', password: 'northfield-demo' }),
             })
           ).json()
         ).data.token;
-        const off = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/policies/requesterMayDecide`, {
+        const admin = { Authorization: `Bearer ${token}`, 'X-Team-Id': 'team_platform', 'Content-Type': 'application/json' };
+        const roles = (await (await fetch(`${platform}/v1/roles?q=Reviewer`, { headers: admin })).json()).data;
+        const reviewer = (roles.data ?? roles.items ?? roles).find((r) => r.builtin && r.name === 'Reviewer');
+        const detail = (await (await fetch(`${platform}/v1/roles/${reviewer.id}`, { headers: admin })).json()).data;
+        const grant = await fetch(`${platform}/v1/roles/${reviewer.id}/permissions`, {
           method: 'PUT',
-          headers: { Authorization: `Bearer ${token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ value: false }),
+          headers: admin,
+          body: JSON.stringify({ permissions: [...detail.permissions.map(({ area, action, scope }) => ({ area, action, scope })), { area: 'approvals', action: 'decide', scope: 'all' }] }),
         });
         const after = await ask();
         check(
-          "4 Check access answers by the services' own check: allowed with the role, then refused by the separation-of-duties policy",
-          before.allowed === 'true' && /Reviewer/.test(before.said) && off.status === 200 && after.allowed === 'false' && /someone else has to decide/.test(after.said),
-          { before, policy: off.status, after },
+          "4 Check access answers by the services' own check: refused while the role lacks Approvals · decide, allowed once the cell is ticked",
+          before.allowed === 'false' && /someone else has to decide/.test(before.said) && grant.status === 200 && after.allowed === 'true',
+          { before, grant: grant.status, after },
         );
       });
 
@@ -233,6 +238,8 @@ await withUiStack(
         await maya.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
         await maya.goto(`${consoleUrl}/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         const locked = maya.getByTestId('locked-agents-publish');
+        // The page has a second locked button, Edit beside the owner: this ⓘ is the one beside Publish.
+        const why = locked.locator('..').getByTestId('locked-why');
         if (
           !(await locked.waitFor({ timeout: 45_000 }).then(
             () => true,
@@ -251,11 +258,11 @@ await withUiStack(
           throw new Error(`no locked Publish; header: ${header.slice(0, 200)}; canPublish ${detail.data?.canPublish}; versions ${JSON.stringify((detail.data?.versions ?? []).map((v) => v.state))}`);
         }
         const disabled = await locked.isDisabled();
-        await maya.getByTestId('locked-why').hover();
+        await why.hover();
         const tip = maya.getByTestId('locked-why-text').first();
         await tip.waitFor({ timeout: 15_000 });
-        // The reason is read from the server; wait for its roles to arrive.
-        for (let i = 0; i < 20 && !/have it/.test(await tip.innerText()); i++) await maya.waitForTimeout(500);
+        // The reason is the permission check's own; until it arrives the tip names the permission alone, so wait for who to ask.
+        for (let i = 0; i < 20 && !/Ask /.test(await tip.innerText()); i++) await maya.waitForTimeout(500);
         const said = (await tip.innerText()).replace(/\s+/g, ' ');
         // Each shot hovers again: resizing or the wait above can close the tooltip.
         for (const width of [1280, 400]) {
@@ -264,7 +271,7 @@ await withUiStack(
           // Focus opens the tooltip as a keyboard user would, and holds it open where a hover may not survive a resize.
           await maya.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
           await maya.waitForTimeout(400);
-          await maya.getByTestId('locked-why').focus();
+          await why.focus();
           const open = await maya
             .locator('[data-testid="locked-why-text"][data-state$="open"]')
             .first()
@@ -275,14 +282,14 @@ await withUiStack(
             );
           if (!open)
             throw new Error(
-              `tooltip closed at ${width}: trigger ${await maya.getByTestId('locked-why').getAttribute('data-state')}; tips ${JSON.stringify(await maya.locator('[data-testid="locked-why-text"]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-state'), getComputedStyle(e).visibility, e.getBoundingClientRect().width])))}; focused ${await maya.evaluate(() => document.activeElement?.getAttribute('data-testid'))}`,
+              `tooltip closed at ${width}: trigger ${await why.getAttribute('data-state')}; tips ${JSON.stringify(await maya.locator('[data-testid="locked-why-text"]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-state'), getComputedStyle(e).visibility, e.getBoundingClientRect().width])))}; focused ${await maya.evaluate(() => document.activeElement?.getAttribute('data-testid'))}`,
             );
           await maya.waitForTimeout(400);
           await maya.screenshot({ path: join(SHOTS, `locked-why-${width}.png`) });
         }
         check(
           '5 A button the person may not use is shown locked, and its ⓘ says why and who can grant it',
-          disabled && /Publish on Agents/.test(said) && /the Admin and Builder roles have it/.test(said) && /Ask /.test(said),
+          disabled && /cannot publish/.test(said) && /Builder/.test(said) && /Admin/.test(said) && /Ask /.test(said),
           { disabled, said },
         );
       });
@@ -320,10 +327,10 @@ await withUiStack(
         await maya.getByTestId('locked-why').focus();
         const tip = maya.getByTestId('locked-why-text').first();
         await tip.waitFor({ timeout: 15_000 });
-        for (let i = 0; i < 20 && !/have it|has it/.test(await tip.innerText()); i++) await maya.waitForTimeout(500);
+        for (let i = 0; i < 20 && !/Ask /.test(await tip.innerText()); i++) await maya.waitForTimeout(500);
         const said = (await tip.innerText()).replace(/\s+/g, ' ');
         await maya.screenshot({ path: join(SHOTS, 'locked-workflow-publish-1280.png') });
-        check('6 A draft workflow the person may not publish shows Publish locked, with the same reason', disabled && /Publish on Workflows/.test(said) && /Ask /.test(said), { disabled, said });
+        check('6 A draft workflow the person may not publish shows Publish locked, with the same reason', disabled && /cannot publish/.test(said) && /Builder/.test(said) && /Ask /.test(said), { disabled, said });
       });
 
       check('no page errors', errors.length === 0, errors.slice(0, 3));

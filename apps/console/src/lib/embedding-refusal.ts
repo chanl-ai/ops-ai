@@ -9,9 +9,15 @@ const WHY: Record<string, string> = {
   provider_timeout: 'the embedding model did not answer in time; it is tried again shortly',
   models_unreachable: 'the model service did not answer; it is tried again shortly',
   timeout: 'the embedding model did not answer in time',
+  invalid_key: 'the key for the embedding model was refused; a workspace admin checks it under Settings › Model aliases',
+  key_revoked: 'the key for the embedding model was revoked; a workspace admin adds a new one under Settings › Model aliases',
+  key_expired: 'the key for the embedding model has expired; a workspace admin renews it under Settings › Model aliases',
+  key_not_registered: 'the key for the embedding model is not registered; a workspace admin adds it under Settings › Model aliases',
+  key_budget_exhausted: "the embedding model's key has used up its budget; a workspace admin raises it under Settings › Model aliases",
 };
 
-/** The reason alone, for a sentence that already says which search was skipped. */
+/** The reason alone, for a sentence that already says which search was skipped. A code with no wording yet is shown
+ * as it came, so a new refusal is reported rather than hidden. */
 export function refusalWhy(code: string): string {
   return WHY[code] ?? `the embedding model refused (${code})`;
 }

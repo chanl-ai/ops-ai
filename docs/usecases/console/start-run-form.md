@@ -13,8 +13,9 @@ Status: draft. In this example, a person on the operations desk starts a card di
 
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
-| S1 | A person chooses a workflow and its form opens with titled labels, a choice for the card type and an upload or picker for the file | ui | 1-3 | 1d, 2b, 3 |
-| S2 | A developer reads the same form from the trigger's schema and starts runs that receive the choice by its value and the file by its id | sdk, cli | 1-3 | 2, 3 |
+| S1 | A person chooses a workflow and its form opens with titled labels, a choice for the card type and an upload or picker for the file | ui | 1-3 | 3 |
+| S2 | A developer reads the same form from the trigger's schema and starts runs that receive the choice by its value and the file by its id | sdk | 1-3 | 3 |
+| S3 | A developer reads the same form from the trigger's schema and starts runs that receive the choice by its value and the file by its id | cli | 1-3 | 3 |
 
 ## Who is in it
 
@@ -29,14 +30,14 @@ The ui layer starts its own stack on the scripted model and signs in on the logi
 ```python tab="Python" tab-group="language"
 from ops_ai import OpsAI
 
-builder = OpsAI(profile="builder")
+builder = OpsAI.from_login("builder")
 ```
 
 ```ts tab="TypeScript"
 import assert from 'node:assert/strict';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const builder = new OpsAI({ profile: 'builder' });
+const builder = OpsAI.fromLogin('builder');
 const node = (id: string, type: string, name: string, parameters: object = {}) => ({ id, type, typeVersion: 1, name, parameters });
 const link = (from: string, to: string) => ({ from: { node: from, port: 'payload' }, to: { node: to, port: 'in' } });
 ```

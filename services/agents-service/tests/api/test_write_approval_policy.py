@@ -1,6 +1,6 @@
 """The review service applies each operation's write approval policy, by failure mode: the person who
-asked approving their own write after the tenant switched requesterMayDecide off, read from the platform
-token, or refused while it is open; the workspace's stepUp policy not asking for a step-up on a write whose operation
+asked approving their own write without Approvals decide in the team, read from the platform token, or refused while
+they hold it; the workspace's stepUp policy not asking for a step-up on a write whose operation
 asks for none. Who decides is the thread's team: test_approval_in_the_runs_team.py. tools-service's
 side (the policy, and OPA counting approvers) is tested there; here the policy is what tools-service would answer."""
 
@@ -148,7 +148,7 @@ async def test_an_askers_own_chat_write_waits_for_their_click_and_their_card_off
     """Every approval is a decision someone clicked: James decides Operations' reviews and the workspace lets an asker
     decide, so the live card offers him Approve, and the write does not run until he clicks it. With the two-person
     rule on, Maya decides it."""
-    james = person("usr_james", ["team_ops"], policies={"requesterMayDecide": True})
+    james = person("usr_james", ["team_ops"], role="admin")
     res = await production.post("/chat/threads", json={"agentId": "ag_dispute", "kbIds": []}, headers=james)
     thread = res.json()["data"]["id"]
     sent = await production.post(
@@ -177,8 +177,7 @@ async def test_an_askers_own_chat_write_waits_for_their_click_and_their_card_off
     read = (await production.get(f"/chat/threads/{thread}", headers=james)).json()["data"]["messages"]
     assert ran(read) == 1, read
 
-    strict = {"requesterMayDecide": False}
-    james, maya = person("usr_james", ["team_ops"], policies=strict), person("usr_maya", ["team_ops"], policies=strict)
+    james, maya = person("usr_james", ["team_ops"]), person("usr_maya", ["team_ops"])
     url = await drafted(production, james)
     own = await production.post(url, json={"type": "approve"}, headers=james)
     assert (own.status_code, own.json()["error"]["code"]) == (403, "own_request"), own.text
@@ -217,8 +216,8 @@ async def test_a_person_signed_in_with_the_dev_password_approves_only_in_the_thr
 
 async def test_the_workspace_step_up_policy_asks_every_approver_to_step_up() -> None:
     dana = {"X-Dev-User": "dana@harborpine.example"}
-    # The asker may decide here (requesterMayDecide on), so the step-up policy is what each run tests.
-    loose = {"requesterMayDecide": True}
+    # The dev asker holds every cell, Approvals decide among them, so the step-up policy is what each run tests.
+    loose: dict[str, bool] = {}
     async for c in _client(
         Settings(database_url="sqlite+aiosqlite://", seed_dir=SEED, dev_policies=loose), platform=False
     ):

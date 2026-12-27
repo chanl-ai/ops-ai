@@ -33,6 +33,15 @@ Every change made in the console is a change nobody can diff, repeat on staging 
 as a file and applied with `opsai agents apply` or `opsai workflows apply` can live in version control and go through
 review like code.
 
+`opsai workflows export` writes `base` in the file: the version and digest it was read at. `opsai workflows apply` sends
+them and, once the version is stored, writes the new ones back, so the same file can be edited and applied again. When
+someone saved a newer version since, it stores nothing and exits 3: export to another file and carry your change over,
+because exporting over an edited file loses the edit. Remove `base` to replace the newest version, and from a file that
+came from another install.
+
+A workflow file that a pipeline applies from version control goes without `base`. It is not compared, so it replaces the
+newest draft. [Keep an exported file](../guide/workflows.md#keep-an-exported-file) lists each case.
+
 ## Options every command takes
 
 | Option | What it does | Default |
@@ -42,6 +51,20 @@ review like code.
 | `--base-url URL` | The install's address | The profile's address, or `OPS_BASE_URL` |
 | `--json` | Machine-readable output | Text for people |
 | `--quiet` | Print only what a script needs | Off |
+
+Each option works before the verb and after it, in every area: `opsai workflows --profile staging list` and
+`opsai workflows list --profile staging` do the same. Given in both places with different values, the one after the
+verb wins. `--as ROLE` (a local stack only) follows the same rule.
+
+A list prints one short line per row, and `(none)` when it is empty; `templates list`, `egress list`,
+`resources list`, `agents tool-options` and `agents references` print the whole answer either way. `--json` prints
+the whole answer as the API gave it, on one line, so a script reads `--json` and never the text:
+
+| Command | Text | `--json` |
+|---|---|---|
+| `opsai agents list` | Id, name, role and version of each agent | Every agent in full, with its instructions |
+| `opsai workflows types` | Id, label and group of each step type | Every step type with its parameters |
+| `opsai people me` | Your name and email, then one line per team with your role | The same, with your permissions, policies and flags |
 
 Profiles are kept in `~/.config/ops-ai/config.json`, readable only by you, and `OPS_CONFIG` names another file. An API
 key in `OPS_API_KEY` is used when there is no saved session. If a saved sign-in exists, the Python command sends its token ahead of the key, so point `OPS_CONFIG` at a file that holds `{}` when a script must act as the key.
@@ -66,10 +89,11 @@ Exit 1 means the command rejected a value before calling the API. Exit 2 means t
 | Area | Verbs | For |
 |---|---|---|
 | `login` | | Sign in and keep the session in a profile |
+| `logout` | | End a profile's sign-in and remove its tokens; takes `--profile`, not `--base-url` or `--as` |
 | `workflows` | `init`, `convert`, `types`, `type`, `validate`, `plan`, `apply`, `export`, `save-copy`, `diff`, `publish`, `pause`, `archive`, `run`, `send-test-email`, `list`, `forms`, `batch-start`, `batch`, `watch`, `inspect`, `trace`, `test`, `retry`, `decide`, `schedule` | Author a workflow as a file, publish it and run it; `schedule show\|save\|clear\|kinds\|preview` sets when it runs by itself; `show` prints the saver's name, the last outcome with the clock's reason, and why it is idle |
 | `agents` | `validate`, `apply`, `export`, `publish`, `publish-check`, `pause`, `chat`, `run`, `test`, `trace`, `eval`, `list`, `tool-options`, `grant-tools`, `references`, `add-reference`, `sections`, `sections-apply`, `sections-reset` | Author an agent and its brief, grant it tools and what the brief mentions, test it, run its eval cases and publish it |
 | `chat` | `agents`, `threads`, `start`, `say`, `show`, `calls`, `connected`, `approve`, `reject`, `submit`, `transcript`, `transcripts`, `script`, `evals` | Chat as the chat screen does; script a conversation and score it |
-| `runs` | `list`, `start`, `show`, `events`, `cancel`, `retry`, `redrive`, `bulk` | Start and follow workflow runs; `redrive` sends a failed run again from its failed step, and `retry` continues a stuck run from its last step, and `bulk` redrives or cancels every run a filter matches |
+| `runs` | `list`, `start`, `show`, `events`, `cancel`, `retry`, `redrive`, `bulk` | Start and follow workflow runs; `redrive` sends a failed run again from its failed step (it fails with a `TypeError` today; use the console or `bulk`), and `retry` continues a stuck run from its last step, and `bulk` redrives or cancels every run a filter matches |
 | `tasks` | `list`, `types`, `show`, `decide`, `approve` | Work the Human tasks queue |
 | `cases` | `list`, `types`, `show`, `note` | Read cases and add notes |
 | `threads` | `list`, `show`, `inbox` | Read conversations |
@@ -79,8 +103,8 @@ Exit 1 means the command rejected a value before calling the API. Exit 2 means t
 | `secrets` | `list`, `create`, `rotate`, `rename`, `delete` | The team's secrets; a value is read from `--value` or standard input and never printed |
 | `egress` | `list`, `allow-host`, `allow-range`, `remove-host`, `remove-range` | The hosts and ranges tools may reach (Security admins) |
 | `policies` | `get`, `set` | The team's policies |
-| `kb` | `bases`, `show`, `documents`, `sources`, `source`, `items`, `create`, `add-source`, `scopes`, `delete`, `set`, `push`, `add-file`, `add-text`, `sync`, `search`, `changes`, `change` | Knowledge bases and what is in them |
-| `files`, `documents` | `list`, `show`, `upload`, `limits`, `watch`; `types`, `type`, `extractions`, `extraction` | Files, watched folders and what is read from files |
+| `kb` | `bases`, `show`, `documents`, `sources`, `source`, `items`, `text`, `card`, `create`, `add-source`, `scopes`, `delete`, `delete-document`, `set`, `push`, `add-file`, `add-text`, `sync`, `search`, `changes`, `change` | Knowledge bases and what is in them. `text` and `card` read a document ([Read the text from code](../guide/knowledge.md#read-the-text-from-code)) |
+| `files`, `documents` | `list`, `show`, `upload`, `limits`, `watch`; `types`, `type`, `extractions`, `extraction`, `split` | Files, watched folders and what is read from files. `documents split` cuts a file into its documents, `split show` lists them and `split move` saves a new layout ([Split a document packet](../guide/use-cases/split-a-document-packet.md)) |
 | `resources`, `templates` | `list`, `plan`, `add`, `update`, `remove`; `list`, `install` | Copy an app's agents, skills and workflows, or a template, into the team |
 | `skills` | `list`, `show`, `versions`, `apply`, `export`, `publish`, `references` | Keep a skill as a file, publish it and read its versions; see [Skill examples](../guide/examples/skills.md#manage-skills) |
 | `guardrails`, `widgets` | `list`, `show` | Read the team's guardrails and widget templates |

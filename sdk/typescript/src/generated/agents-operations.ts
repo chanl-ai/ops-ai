@@ -150,6 +150,17 @@ export const agentsOperations = {
     "query": [],
     "stream": false
   },
+  "agents_discard_draft": {
+    "body": null,
+    "headers": [],
+    "method": "DELETE",
+    "path": "/v1/agents/{agent_id}/draft",
+    "pathParams": [
+      "agent_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "agents_draft_spec": {
     "body": "json",
     "headers": [],
@@ -620,6 +631,17 @@ export const agentsOperations = {
     "query": [],
     "stream": false
   },
+  "agents_set_governance": {
+    "body": "json",
+    "headers": [],
+    "method": "PUT",
+    "path": "/v1/agents/{agent_id}/governance",
+    "pathParams": [
+      "agent_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "agents_set_paused": {
     "body": "json",
     "headers": [],
@@ -834,6 +856,24 @@ export const agentsOperations = {
     "query": [],
     "stream": false
   },
+  "batches_list": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/workflows/{workflow_id}/batches",
+    "pathParams": [
+      "workflow_id"
+    ],
+    "query": [
+      "page",
+      "pageSize",
+      "search",
+      "sortBy",
+      "sortOrder",
+      "ids"
+    ],
+    "stream": false
+  },
   "batches_retry_batch": {
     "body": null,
     "headers": [],
@@ -850,6 +890,17 @@ export const agentsOperations = {
     "headers": [],
     "method": "POST",
     "path": "/v1/workflows/{workflow_id}/batches",
+    "pathParams": [
+      "workflow_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "batches_waiting_groups": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/workflows/{workflow_id}/batches/waiting",
     "pathParams": [
       "workflow_id"
     ],
@@ -1574,7 +1625,9 @@ export const agentsOperations = {
     "pathParams": [
       "run_id"
     ],
-    "query": [],
+    "query": [
+      "inChat"
+    ],
     "stream": false
   },
   "runs_list_engine": {
@@ -1596,7 +1649,7 @@ export const agentsOperations = {
     "stream": false
   },
   "runs_redrive_engine": {
-    "body": null,
+    "body": "json",
     "headers": [],
     "method": "POST",
     "path": "/v1/runs/{run_id}/redrive",
@@ -3000,6 +3053,17 @@ export const agentsOperations = {
       "workflow_id"
     ],
     "query": [],
+    "stream": false
+  },
+  "workflows_watch_uses": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/watch-uses",
+    "pathParams": [],
+    "query": [
+      "watchIds"
+    ],
     "stream": false
   }
 } as const;

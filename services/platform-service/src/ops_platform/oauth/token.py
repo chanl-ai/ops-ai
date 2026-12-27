@@ -1,7 +1,8 @@
 """`POST /oauth/token`: a code for a token (PKCE S256, bound to the client, the redirect and the address), and a
-renewal for a new token. A renewal rotates the refresh token, so presenting an old one ends the whole grant, and it
-checks the person is still in the address's team before it issues anything: a person who left gets `invalid_grant`
-and the connection ends."""
+renewal for a new token. A renewal rotates the refresh token, so presenting the one it just replaced ends the whole
+grant, and it checks the person is still in the address's team before it issues anything: a person who left gets
+`invalid_grant` and the connection ends. A token that is not the grant's own is `invalid_grant` for that request
+alone."""
 
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from datetime import UTC, datetime
 from typing import TypedDict
 
 from ..auth import Auth, Issued
-from ..store.identity import Grant, IdentityStore, SessionRef
+from ..store.identity import Grant, IdentityStore, Rotation, SessionRef
 from . import OAuthError, iso
 from .authorize import code_hash
 
@@ -113,6 +114,10 @@ class Tokens:
             ref, presented=_hash(secret), replacement=_hash(fresh), at=iso(now), request_id=request_id, kind="mcp",
             team_id=grant.team_id,
         )  # fmt: skip
-        if not rotated:
+        if rotated is Rotation.REFUSED:
+            # Counted and audited like a console renewal. The answer is the same `invalid_grant` whatever the count:
+            # OAuth has no code for "too many", and the grant lives, so the assistant retries with its right token.
+            await self.auth.renewal_refused(ref, request_id=request_id, team_id=grant.team_id)
+        if rotated is not Rotation.RENEWED:
             raise REFUSED
         return self._response(issued)

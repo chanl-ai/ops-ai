@@ -195,10 +195,10 @@ function Editor({ widget }: { widget: WidgetTemplate }) {
           </SettingsSection>
           <div className="flex flex-wrap items-center gap-3">
             <ToggleGroup type="single" variant="outline" size="sm" value={mode} onValueChange={(v) => v && switchMode(v as 'form' | 'json')} aria-label="Editor">
-              <ToggleGroupItem value="form" disabled={!kept.editable && mode === 'json' && invalid} data-testid="widget-mode-form">
+              <ToggleGroupItem value="form" className="min-w-max" disabled={!kept.editable && mode === 'json' && invalid} data-testid="widget-mode-form">
                 Form
               </ToggleGroupItem>
-              <ToggleGroupItem value="json" data-testid="widget-mode-json">
+              <ToggleGroupItem value="json" className="min-w-max" data-testid="widget-mode-json">
                 JSON (advanced)
               </ToggleGroupItem>
             </ToggleGroup>

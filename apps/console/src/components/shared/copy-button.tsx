@@ -44,16 +44,17 @@ export function CopyButton({
       onClick={handleCopy}
       className={cn('transition-all', className)}
       title={copied ? 'Copied!' : 'Copy to clipboard'}
+      aria-label={size === 'icon' ? (copied ? 'Copied' : 'Copy to clipboard') : undefined}
     >
       {copied ? (
         <>
-          <Check className="h-4 w-4 mr-1" />
-          Copied
+          <Check className={cn('h-4 w-4', size !== 'icon' && 'mr-1')} />
+          {size !== 'icon' && 'Copied'}
         </>
       ) : (
         <>
-          <Copy className="h-4 w-4 mr-1" />
-          Copy
+          <Copy className={cn('h-4 w-4', size !== 'icon' && 'mr-1')} />
+          {size !== 'icon' && 'Copy'}
         </>
       )}
     </Button>

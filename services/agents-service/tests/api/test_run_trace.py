@@ -11,7 +11,6 @@ from ops_agents.activities.catalog import SpecLoop
 from ops_agents.api.deps import Runtime
 from tests.api.test_action_roles import VIEWER
 from tests.api.test_ask_first_chat import (
-    LOOSE,
     chat,  # noqa: F401  # pyright: ignore[reportUnusedImport]
 )
 from tests.api.test_chat_owner_only import chat_with_a_run
@@ -38,7 +37,7 @@ async def test_the_traces_mode_steps_equal_the_mode_events_of_the_same_run(stack
 async def test_a_planned_change_streams_its_plan_before_the_write_and_done_names_the_modes(
     chat: AsyncClient,  # noqa: F811
 ) -> None:
-    james = person("usr_james", ["team_ops"], role="approver", policies=LOOSE)
+    james = person("usr_james", ["team_ops"], role="approver")
     made = await chat.post("/chat/threads", json={"agentId": "ag_dispute", "kbIds": []}, headers=james)
     thread = str(made.json()["data"]["id"])
     sent = await chat.post(
@@ -61,7 +60,7 @@ async def test_a_planned_turn_reloads_with_its_blocks_and_its_trace_names_its_lo
 ) -> None:
     """The mode, plan and run id a turn streamed come back on the reloaded reply, so they survive a reload; its trace
     names the loop and agent version it ran, and `kind` filters the steps on the server (k-console.html, tests 4, 8)."""
-    james = person("usr_james", ["team_ops"], role="approver", policies=LOOSE)
+    james = person("usr_james", ["team_ops"], role="approver")
     made = await chat.post("/chat/threads", json={"agentId": "ag_dispute", "kbIds": []}, headers=james)
     thread = str(made.json()["data"]["id"])
     sent = await chat.post(
@@ -93,8 +92,7 @@ async def test_a_plan_for_review_waits_until_someone_other_than_the_asker_approv
     rt.catalog.agents[at] = rt.catalog.agents[at].model_copy(
         update={"loop": SpecLoop.model_validate({"kind": "plan_execute", "reviewPlan": True})}
     )
-    strict = {"requesterMayDecide": False}
-    james, maya = person("usr_james", ["team_ops"], policies=strict), person("usr_maya", ["team_ops"], policies=strict)
+    james, maya = person("usr_james", ["team_ops"]), person("usr_maya", ["team_ops"])
     made = await chat.post("/chat/threads", json={"agentId": "ag_dispute", "kbIds": []}, headers=james)
     thread = str(made.json()["data"]["id"])
     sent = await chat.post(

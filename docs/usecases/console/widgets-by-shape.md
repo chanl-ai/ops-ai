@@ -28,7 +28,7 @@ uc-061 once agents-service emits widget parts.
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-073-ui.mjs` | passing |
+| ui | none | removed 2026-12-04: tested the /dev/widgets sample page, not a product screen; uc-061 and uc-132 draw the same widgets in a real chat |
 
 ## Non-vacuous check
 

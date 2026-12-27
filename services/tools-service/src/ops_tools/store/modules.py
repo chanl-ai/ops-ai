@@ -401,6 +401,8 @@ class Change(TypedDict):
     kind: str
     detail: str
     major: bool
+    field: NotRequired[str]
+    staged: NotRequired[Any]
 
 
 class Reachability(TypedDict):
@@ -796,6 +798,19 @@ Aggregate = Module
 _listed_hosts = sa.table("egress_hosts", sa.column("tenant_id"), sa.column("host"))
 
 
+def asks_first(o: Operation) -> bool | None:
+    """The older requiresApproval flag as readers see it. A stored value is what the operation's seed or manifest
+    declared; a person who sets the answer clears it, so the flag then follows the answer they set. None is "not set":
+    the tool follows its app and team."""
+    stored = o.get("requires_approval")
+    if stored is not None:
+        return bool(stored)
+    mode = o.get("approval_mode")
+    if o.get("access") != "write" or mode is None:
+        return None
+    return mode == "reviewer"
+
+
 def served_operations(agg: Module) -> list[Operation]:
     """The module's operations as calls see them. While edits are staged (a baseline exists), that is the published
     operations: an operation added since is not served, and every reviewed field (and the call shape) comes from the
@@ -864,7 +879,7 @@ def catalog_of(agg: Aggregate, *, deleted: bool = False, titles: TitleOf | None 
                 title=titles(agg, str(o["name"])) if titles is not None else None,
                 description=_cut(o.get("description")),
                 access=str(o["access"]),
-                requires_approval=bool(o.get("requires_approval")),
+                requires_approval=bool(asks_first(o)),
                 enabled=bool(o.get("enabled", True)),
             )
             for o in ops
@@ -1591,17 +1606,29 @@ class ModuleStore(Store):
                 return False
         return True
 
-    async def delete(self, tenant_id: str, module_id: str) -> bool:
+    async def delete(
+        self, tenant_id: str, module_id: str, *, closing: Callable[[Module], Sequence[ServiceEvent]] = lambda _: ()
+    ) -> bool:
+        """`closing` names the service events the delete owes, from the module as this transaction reads it; they are
+        written with the delete. It runs before any write, so it may raise to refuse the delete even where the caller
+        catches that and carries on in the same transaction. StaleModuleError when the module is written after that
+        read: nothing is deleted."""
         t = tool_modules.c
         async with self.tx() as c:
             found = await self._held(c, tenant_id, module_id)
             if found is None:
                 return False
-            done = await c.execute(tool_modules.delete().where(t.tenant_id == tenant_id, t.id == module_id))
+            events = closing(found)
+            unchanged = t.revision == found["revision"]
+            done = await c.execute(tool_modules.delete().where(t.tenant_id == tenant_id, t.id == module_id, unchanged))
+            if done.rowcount == 0:
+                raise StaleModuleError(module_id)
             await forget_cards(c, tenant_id, _team_of(found["team_id"]))
+            for event in events:
+                await add_event(c, service_outbox, **event)
             # One past the last write, as a copy takes a delete only over a lower revision.
             await report_module(c, found, found, int(found["revision"]) + 1, deleted=True, titles=self.titles)
-            return done.rowcount > 0
+            return True
 
     async def _held(self, c: AsyncConnection, tenant_id: str, module_id: str) -> Module | None:
         """The module as stored, on the writer's transaction: what a write's events are compared against."""

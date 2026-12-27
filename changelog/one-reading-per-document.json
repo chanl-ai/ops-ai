@@ -1,0 +1,1 @@
+{"date": "2026-12-16", "title": "Extraction reuses what a knowledge base already read", "description": "Extracting from a file that a knowledge base already read, picture pages included, uses that reading instead of reading the file again.", "tag": "improved"}

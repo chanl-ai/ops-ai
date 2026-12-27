@@ -261,6 +261,7 @@
   "hits:keyword": [
     {
       "chunk_id": "<chk>",
+      "content_digest": "sha256:b0bca92219dec06e9e785179334e0df9ec7e3e912ebff23a93e9c91cb02ac093",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -281,6 +282,7 @@
     },
     {
       "chunk_id": "<chk>",
+      "content_digest": "sha256:7beb475681414ca7869026789f7c95a241e536ae5c5bbb6d5b810138f403fddd",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -303,6 +305,7 @@
   "hits:mixed": [
     {
       "chunk_id": "<chk>",
+      "content_digest": "sha256:a62903b12237ef0df6e40cd70f51df2186151c77d66a2d2b63517b801fc1cf84",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -323,6 +326,7 @@
     },
     {
       "chunk_id": "<chk>",
+      "content_digest": "sha256:a62903b12237ef0df6e40cd70f51df2186151c77d66a2d2b63517b801fc1cf84",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -343,6 +347,7 @@
     },
     {
       "chunk_id": "<chk>",
+      "content_digest": "sha256:a62903b12237ef0df6e40cd70f51df2186151c77d66a2d2b63517b801fc1cf84",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -363,6 +368,7 @@
     },
     {
       "chunk_id": "<chk>",
+      "content_digest": "sha256:7beb475681414ca7869026789f7c95a241e536ae5c5bbb6d5b810138f403fddd",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -385,6 +391,7 @@
   "nearest": [
     {
       "chunk_id": "<chk>",
+      "content_digest": "sha256:a62903b12237ef0df6e40cd70f51df2186151c77d66a2d2b63517b801fc1cf84",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -402,6 +409,7 @@
     },
     {
       "chunk_id": "<chk>",
+      "content_digest": "sha256:7beb475681414ca7869026789f7c95a241e536ae5c5bbb6d5b810138f403fddd",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -419,6 +427,7 @@
     },
     {
       "chunk_id": "<chk>",
+      "content_digest": "sha256:7beb475681414ca7869026789f7c95a241e536ae5c5bbb6d5b810138f403fddd",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -436,6 +445,7 @@
     },
     {
       "chunk_id": "<chk>",
+      "content_digest": "sha256:b0bca92219dec06e9e785179334e0df9ec7e3e912ebff23a93e9c91cb02ac093",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -453,6 +463,7 @@
     },
     {
       "chunk_id": "<chk>",
+      "content_digest": "sha256:a62903b12237ef0df6e40cd70f51df2186151c77d66a2d2b63517b801fc1cf84",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -470,6 +481,7 @@
     },
     {
       "chunk_id": "<chk>",
+      "content_digest": "sha256:2b499458580a1e3942756af4626fa879192ebed2c0458baab77d9943e38167d8",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -487,6 +499,7 @@
     },
     {
       "chunk_id": "<chk>",
+      "content_digest": "sha256:a62903b12237ef0df6e40cd70f51df2186151c77d66a2d2b63517b801fc1cf84",
       "file_id": "<fil>",
       "item_id": "<itm>",
       "kb_id": "<kb>",
@@ -671,7 +684,7 @@
     ]
   ],
   "query": {
-    "answer": "A borrower who lost their job may defer up to three mortgage payments in a year.",
+    "answer": "An answer could not be written just now. The passages that matched are listed below.",
     "answerSkipped": "no_query_model",
     "chunks": [
       {
@@ -683,6 +696,7 @@
           "meaning": 0.995
         },
         "location": "p. 1, 1 Eligibility",
+        "readBy": "text",
         "rejected": false,
         "score": 0.01639,
         "sourceName": "Lending PDFs",
@@ -697,6 +711,7 @@
           "meaning": 0.993
         },
         "location": "p. 2, 2 Interest",
+        "readBy": "text",
         "rejected": false,
         "score": 0.00968,
         "sourceName": "Lending PDFs",
@@ -711,6 +726,7 @@
           "meaning": 0.992
         },
         "location": "p. 1, 1 Fixed rates",
+        "readBy": "text",
         "rejected": false,
         "score": 0.00952,
         "sourceName": "Lending PDFs",
@@ -724,6 +740,7 @@
         "n": 1,
         "page": 1,
         "pieceNumber": 1,
+        "readBy": "text",
         "section": "1 Eligibility",
         "snippet": "A borrower who lost their job may defer up to three mortgage payments in a year.",
         "title": "Mortgage Hardship Policy",
@@ -734,6 +751,7 @@
         "n": 2,
         "page": 2,
         "pieceNumber": 2,
+        "readBy": "text",
         "section": "2 Interest",
         "snippet": "Deferred interest is capitalised into the loan balance at the end of the deferral.",
         "title": "Mortgage Hardship Policy",
@@ -744,6 +762,7 @@
         "n": 3,
         "page": 1,
         "pieceNumber": 1,
+        "readBy": "text",
         "section": "1 Fixed rates",
         "snippet": "The five-year fixed mortgage rate is 4.89 percent for insured borrowers.",
         "title": "Rate Sheet",
@@ -830,6 +849,13 @@
       }
     ],
     "question": "How many mortgage payments can a borrower who lost their job defer?",
+    "rerank": {
+      "model": "bank-standard",
+      "ms": 0,
+      "ran": false,
+      "scored": 0,
+      "skipped": "no_query_model"
+    },
     "retrievalMs": "<retrievalMs>",
     "shape": "chunks",
     "synthesisMs": "<synthesisMs>"

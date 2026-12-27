@@ -35,7 +35,6 @@ import type {
   DocumentTypeVersionInput,
 } from '@/lib/types/document-types';
 import type { DocumentLayout, Extraction, ExtractionInput } from '@/lib/types/extractions';
-import type { AuditFilters, AuditView } from '@/lib/types/governance';
 import type { ListParams, ListResult, OptionsPage, OptionsParams } from '@/lib/types/query';
 
 /**
@@ -74,8 +73,6 @@ export interface FilesApi {
   bulkRemove(ids: string[]): Promise<BulkResult>;
   /** Seals the evidence for a model entry version or a publish request into one immutable file. Exporting again returns the same file. */
   exportEvidence(input: EvidenceExportInput): Promise<FileRecord>;
-  /** Writes the audit entries in this view to a CSV file. */
-  exportAudit(params: ListParams<AuditFilters> & { view: AuditView }): Promise<FileRecord>;
   /** Readable by everyone who can upload. */
   limits(): Promise<UploadLimits>;
   /** files-service `/v1/settings/storage`: admins on the Security team only. */

@@ -39,6 +39,8 @@ KIND = {
     "auth.sign_out": "login",
     "auth.step_up": "login",
     "auth.refresh_reuse": "revoked",
+    "auth.refresh_grace": "login",
+    "auth.refresh_refused": "login",
     "team.rename": "edited",
     "team.create": "created",
     "team.archive": "edited",
@@ -53,8 +55,11 @@ KIND = {
     "workspace.restore": "edited",
     "workspace.purge": "deleted",
     "policy.set": "edited",
+    "policy.reset": "edited",
     "access.check": "checked",
+    "audit.export": "checked",
     "role.edit": "edited",
+    "role.self_approval": "edited",
     "role.reset": "edited",
     "role.install_right": "edited",
     "role.create": "created",
@@ -68,6 +73,20 @@ KIND = {
     "group.delete": "deleted",
     "signin_secret.save": "edited",
     "signin_secret.delete": "deleted",
+    "risk_project.created": "created",
+    "risk_project.deleted": "deleted",
+    "risk_project.evidence_exported": "checked",
+    "risk_project.assessed": "edited",
+    "risk_project.risk_level_set": "edited",
+    # A question asked of AI Risk, counted for the per-person limit; the entry names the base asked, not the question.
+    "risk.ask": "checked",
+    # Written by agents-service with each publish and each step of its request.
+    "publish.requested": "requested",
+    "publish.approved": "approved",
+    "publish.rejected": "rejected",
+    "publish.returned": "returned",
+    "publish.withdrawn": "withdrawn",
+    "publish.published": "published",
 }
 
 # Every route that changes a workspace or a team, and the audit action it writes in the same transaction. The
@@ -106,8 +125,8 @@ ROUTE_ACTIONS: dict[tuple[str, str], str] = {
 # Changes, the page's first view, where the edits a person looks for would otherwise sit behind pages of them.
 SIGN_INS = frozenset(a for a, k in KIND.items() if k == "login")
 
-# The audit page's views, as the platform actions each holds; platform-service records no publishes. A view in
-# EVERYTHING_BUT holds every action except the ones named.
+# The audit page's views, as the platform actions each holds. A view in EVERYTHING_BUT holds every action except the
+# ones named.
 EVERYTHING_BUT: dict[str, frozenset[str]] = {"changes": SIGN_INS}
 VIEWS: dict[str, frozenset[str]] = {
     "sign_ins": SIGN_INS,
@@ -121,9 +140,10 @@ VIEWS: dict[str, frozenset[str]] = {
             "workspace.purge",
             "workspace.leave",
             "role.delete",
+            "risk_project.deleted",
         }
     ),
-    "publishes": frozenset(),
+    "publishes": frozenset(a for a in KIND if a.startswith("publish.")),
 }
 
 
@@ -192,6 +212,9 @@ async def record_delivered(
         if (await c.execute(sa.select(audit_entries.c.id).where(audit_entries.c.id == entry_id))).first():
             return False
         known = (await c.execute(sa.select(teams.c.id).where(teams.c.id == team_id))).first() is not None
+        # A service names a person by email; kept as the person, so the page and an export say who.
+        named = sa.and_(users.c.tenant_id == tenant_id, sa.func.lower(users.c.email) == actor.lower())
+        person = (await c.execute(sa.select(users.c.id).where(named))).scalars().first()
         given = payload.get("detail")
         detail: dict[str, JsonValue] = dict(given) if isinstance(given, dict) else {}
         if not known:
@@ -201,7 +224,7 @@ async def record_delivered(
                 id=entry_id,
                 tenant_id=tenant_id,
                 team_id=team_id if known else None,
-                actor=actor,
+                actor=person or actor,
                 action=str(payload["action"]),
                 target_kind=str(payload["targetKind"]),
                 target_id=str(payload["targetId"]),
@@ -317,42 +340,7 @@ class AuditLog(TenantDb):
     ) -> tuple[ListPage, dict[tuple[str, str], int]]:
         """One page of the entries on the shared list contract, newest first then by id, and the entries per
         (action, target kind) the views and facets count, on one transaction. `filters` narrow the page only."""
-        where: list[Any] = [_seen(team_id, account)]
-        for column in ("action", "actor", "target_kind"):
-            if filters.get(column):
-                where.append(audit_entries.c[column] == filters[column])
-        if filters.get("view") in VIEWS:
-            where.append(audit_entries.c.action.in_(sorted(VIEWS[str(filters["view"])])))
-        if filters.get("view") in EVERYTHING_BUT:
-            where.append(audit_entries.c.action.not_in(sorted(EVERYTHING_BUT[str(filters["view"])])))
-        if filters.get("kind"):
-            where.append(audit_entries.c.action.in_([a for a, k in KIND.items() if k == filters["kind"]]))
-        if filters.get("from"):
-            where.append(audit_entries.c.at >= filters["from"])
-        if filters.get("to"):
-            where.append(audit_entries.c.at < filters["to"])
-        # Names are joined here so the page shows people and targets without a second request per row; an actor or
-        # target removed since keeps its id and shows no name. audit_entries first: list_page pages by its id.
-        actor, person, target = users.alias("actor_user"), users.alias("target_user"), audit_entries.c.target_kind
-        joined = (
-            audit_entries.outerjoin(actor, actor.c.id == audit_entries.c.actor)
-            .outerjoin(teams, teams.c.id == audit_entries.c.team_id)
-            .outerjoin(members, sa.and_(target == "member", members.c.id == audit_entries.c.target_id))
-            .outerjoin(api_keys, sa.and_(target == "api_key", api_keys.c.id == audit_entries.c.target_id))
-            # An access check is about a person: their name, so the line reads "Checked Maya Okafor's access".
-            .outerjoin(person, sa.and_(target == "person", person.c.id == audit_entries.c.target_id))
-        )
-        stmt = (
-            sa.select(
-                audit_entries,
-                actor.c.name.label("actor_name"),
-                actor.c.email.label("actor_email"),
-                teams.c.name.label("team_name"),
-                sa.func.coalesce(members.c.email, api_keys.c.name, person.c.name).label("target_name"),
-            )
-            .select_from(joined)
-            .where(*where)
-        )
+        stmt, actor = _entries(team_id, account, filters)
         async with self.tenant_tx(tenant_id) as c:
             found = await list_page(
                 c,
@@ -364,6 +352,86 @@ class AuditLog(TenantDb):
             )
             counts = await _counts(c, team_id, account)
         return found, counts
+
+    async def export(
+        self, tenant_id: str, team_id: str, *, account: bool = False, filters: dict[str, str | None], limit: int
+    ) -> list[AuditEntryRow] | None:
+        """Every entry the same filters let through, newest first then by id, as the page orders them; None when
+        more than `limit` match, read as `limit + 1` rows so a large log is never loaded to be refused."""
+        stmt, _ = _entries(team_id, account, filters)
+        stmt = stmt.order_by(audit_entries.c.at.desc(), audit_entries.c.id.desc()).limit(limit + 1)
+        async with self.tenant_tx(tenant_id) as c:
+            rows = [AuditEntryRow.model_validate(dict(r)) for r in (await c.execute(stmt)).mappings().all()]
+        return None if len(rows) > limit else rows
+
+    async def record_export(
+        self,
+        tenant_id: str,
+        team_id: str,
+        *,
+        actor: str,
+        request_id: str,
+        detail: Mapping[str, JsonValue],
+        action: str = "audit.export",
+        target: tuple[str, str] | None = None,
+    ) -> None:
+        """The entry an export leaves, written after the file is read so the file never holds its own entry. `target`
+        (kind, id) names the record a one-record export was about; the whole log's export names the team's log."""
+        kind, target_id = target or ("audit_log", team_id)
+        async with self.tenant_tx(tenant_id) as c:
+            await record(
+                c,
+                tenant_id=tenant_id,
+                team_id=team_id,
+                actor=actor,
+                action=action,
+                target_kind=kind,
+                target_id=target_id,
+                request_id=request_id,
+                detail=detail,
+            )
+
+
+def _entries(team_id: str, account: bool, filters: dict[str, str | None]) -> tuple[sa.Select[Any], Any]:
+    """The entries a reader sees with `filters` applied, with the names each shows, and the actor alias a search
+    reads. The page and the export use it, so a file holds what the page lists."""
+    where: list[Any] = [_seen(team_id, account)]
+    for column in ("action", "actor", "target_kind", "target_id"):
+        if filters.get(column):
+            where.append(audit_entries.c[column] == filters[column])
+    if filters.get("view") in VIEWS:
+        where.append(audit_entries.c.action.in_(sorted(VIEWS[str(filters["view"])])))
+    if filters.get("view") in EVERYTHING_BUT:
+        where.append(audit_entries.c.action.not_in(sorted(EVERYTHING_BUT[str(filters["view"])])))
+    if filters.get("kind"):
+        where.append(audit_entries.c.action.in_([a for a, k in KIND.items() if k == filters["kind"]]))
+    if filters.get("from"):
+        where.append(audit_entries.c.at >= filters["from"])
+    if filters.get("to"):
+        where.append(audit_entries.c.at < filters["to"])
+    # Names are joined here so the page shows people and targets without a second request per row; an actor or
+    # target removed since keeps its id and shows no name. audit_entries first: list_page pages by its id.
+    actor, person, target = users.alias("actor_user"), users.alias("target_user"), audit_entries.c.target_kind
+    joined = (
+        audit_entries.outerjoin(actor, actor.c.id == audit_entries.c.actor)
+        .outerjoin(teams, teams.c.id == audit_entries.c.team_id)
+        .outerjoin(members, sa.and_(target == "member", members.c.id == audit_entries.c.target_id))
+        .outerjoin(api_keys, sa.and_(target == "api_key", api_keys.c.id == audit_entries.c.target_id))
+        # An access check is about a person: their name, so the line reads "Checked Maya Okafor's access".
+        .outerjoin(person, sa.and_(target == "person", person.c.id == audit_entries.c.target_id))
+    )
+    stmt = (
+        sa.select(
+            audit_entries,
+            actor.c.name.label("actor_name"),
+            actor.c.email.label("actor_email"),
+            teams.c.name.label("team_name"),
+            sa.func.coalesce(members.c.email, api_keys.c.name, person.c.name).label("target_name"),
+        )
+        .select_from(joined)
+        .where(*where)
+    )
+    return stmt, actor
 
 
 async def _counts(c: AsyncConnection, team_id: str, account: bool) -> dict[tuple[str, str], int]:

@@ -42,6 +42,7 @@ platform-service GET /v1/auth/sso/links  # bounded: the providers of the person'
 platform-service GET /v1/oauth/grants  # owed: every OAuth grant of the person
 platform-service GET /v1/people-names  # owed: names of the people a page shows, by id
 platform-service GET /v1/policies  # bounded: the install's policies
+platform-service GET /v1/risk/business-lines  # bounded: one team's business lines, at most 50 (risk_lines.MOST)
 platform-service GET /v1/settings/sign-in/break-glass  # bounded: the install's break-glass accounts
 platform-service GET /v1/settings/sign-in/providers  # bounded: the install's sign-in providers
 platform-service GET /v1/settings/sign-in/secret-names  # bounded: the install's sign-in secret names
@@ -58,3 +59,4 @@ tools-service GET /v1/plugin-templates  # bounded: one plugin's templates
 tools-service GET /v1/tool-catalog  # owed: keyset pages by after; no search
 tools-service GET /v1/tool-modules/discoveries/{discovery_id}/names  # owed: every operation name of one discovery for select-all; no cap on a discovery's size
 tools-service GET /v1/tool-modules/{module_id}  # bounded: one module and its operations
+agents-service GET /v1/workflows/{workflow_id}/batches/waiting  # at most 200 groups, oldest first; a group waits only until its next ready check, so the list stays short

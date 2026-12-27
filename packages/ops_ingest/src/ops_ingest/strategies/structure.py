@@ -9,19 +9,16 @@ them to what is indexed after splitting, so overlap never carries a heading into
 from __future__ import annotations
 
 from ops_ingest.models import Chunk, ParsedDocument, Section
-from ops_ingest.strategies.base import SplitContext, section_text
-from ops_ingest.text import pack_sentences
+from ops_ingest.strategies.base import SplitContext, pack_with_pages, section_text, section_words
 
 
 def split_section(section: Section, ctx: SplitContext, *, include_tables: bool) -> list[Chunk]:
     text = section_text(section, include_tables=include_tables)
     if not text.strip():
         return []
-    size, overlap = ctx.settings.size, ctx.settings.overlap
-    pieces = [text] if ctx.count(text) <= size else pack_sentences(text, size, overlap, ctx.count)
     return [
-        Chunk(index=0, text=p, indexed_text=p, section_path=list(section.heading_path), page=section.page)
-        for p in pieces
+        Chunk(index=0, text=p, indexed_text=p, section_path=list(section.heading_path), page=page)
+        for p, page in pack_with_pages(section_words(section, include_tables=include_tables), text, ctx)
     ]
 
 

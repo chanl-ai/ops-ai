@@ -9,7 +9,7 @@ copy.
 ## Connect SharePoint
 
 <!-- site: steps -->
-1. **Turn on the app.** A team admin opens **Data Gateway › Apps**, finds SharePoint and OneDrive, and presses **Turn
+1. **Turn on the app.** A team admin opens **Data Gateway › Connected apps**, finds SharePoint and OneDrive, and presses **Turn
    on**. Enter your Microsoft 365 tenant ID, which the Entra admin center shows on its Overview page, or leave the default to let any
    work account sign in. The app signs in through Ops AI's own Microsoft app unless you [bring your own](sign-in-oauth.md#bring-your-own-oauth-app).
 2. **Sign in the team login.** Use a Microsoft 365 account that can read the libraries. The first sign-in in a tenant may

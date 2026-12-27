@@ -157,6 +157,8 @@ async def test_staging_config_writes_the_shared_default_after_the_migration_and_
             ("bank-embed", "fake-embed"),
             ("builder", "fake-chat"),
             ("default", "fake-chat"),
+            # The knowledge steps' reader of page pictures and forms; without it a fresh stack answers 404 for them.
+            ("extract", "fake-chat"),
         ], aliases
         assert all(float(r[2]) > 0 for r in aliases), f"the shared aliases are priced from OPS_PRICES: {aliases}"
         assert answered.status_code == 200, f"chat after the upgrade: {answered.text}"

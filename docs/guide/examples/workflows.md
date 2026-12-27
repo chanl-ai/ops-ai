@@ -105,7 +105,7 @@ connections:
 ```python
 from ops_ai import OpsAI
 
-ops = OpsAI()
+ops = OpsAI.from_login()
 
 check = ops.workflows.validate("refund.yaml")
 check.raise_for_errors()
@@ -133,7 +133,7 @@ TypeScript takes the workflow as an object or as JSON text.
 import { readFileSync } from 'node:fs';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI();
+const ops = OpsAI.fromLogin();
 const definition = readFileSync('refund.json', 'utf8');
 
 const check = await ops.workflows.validate(definition);
@@ -154,8 +154,8 @@ console.log(run.status, run.outcome);
 
 The three surfaces do the same job, so you only need to run one of them. Running `apply` on an unchanged file changes
 nothing, and publishing a version that is already live is refused with `not_a_draft`. Running `apply` on a changed
-file saves the next draft, and runs keep using the published version until you publish again. To see every step type
-with its ports and parameters, run `opsai workflows types`.
+file saves the next draft, and runs keep using the published version until you publish again. To see every step type,
+run `opsai workflows types`; `opsai workflows type <id>` shows one type's ports and parameters.
 
 ## Hold a refund for approval
 
@@ -174,7 +174,7 @@ run = ops.workflows.run(
 )
 print(run["status"], run["taskId"])
 
-reviewer = OpsAI(profile="reviewer")
+reviewer = OpsAI.from_login("reviewer")
 reviewer.tasks.decide(run["taskId"], "approve", reason="The photo shows the damage.")
 
 run = ops.runs.wait(run["id"])
@@ -188,7 +188,7 @@ run = await ops.workflows.run('refund_request', {
 });
 console.log(run.status, run.taskId);
 
-const reviewer = new OpsAI({ profile: 'reviewer' });
+const reviewer = OpsAI.fromLogin('reviewer');
 await reviewer.tasks.decide(run.taskId, 'approve', { reason: 'The photo shows the damage.' });
 
 run = await ops.runs.wait(run.id);

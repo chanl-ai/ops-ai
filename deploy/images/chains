@@ -1,5 +1,6 @@
 # The migration chains in the order they run: each service's own Alembic chain, recorded in its own version table.
-# deploy/images/migrate.sh and deploy/database/schema.py read this file; make migrate keeps the same order.
+# deploy/images/migrate.sh, deploy/database/schema.py and deploy/fly/staging/apps.py read this file (a service not
+# listed has no database and no login); make migrate keeps the same order.
 agents
 tools
 models

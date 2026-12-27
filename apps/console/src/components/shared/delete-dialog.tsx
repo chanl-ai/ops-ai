@@ -23,6 +23,8 @@ interface DeleteDialogProps {
   requireNameConfirmation?: boolean;
   count?: number;
   description?: string;
+  /** What the cancel button says; a delete that keeps something names it, as "Keep document". */
+  cancelText?: string;
   confirmText?: string;
   testIdPrefix?: string;
   /** Action word for the title and pending state when the action is not a delete (e.g. "Remove"). */
@@ -41,6 +43,7 @@ export function DeleteDialog({
   count,
   description,
   confirmText,
+  cancelText = 'Cancel',
   testIdPrefix,
   verb = 'Delete',
   children,
@@ -56,7 +59,7 @@ export function DeleteDialog({
   }, [open]);
 
   const isBulk = count !== undefined && count > 1;
-  const title = isBulk ? `${verb} ${count} ${entityType}s` : entityName ? `${verb} ${entityType} “${entityName}”` : `${verb} ${entityType}`;
+  const title = isBulk ? `${verb} ${count} ${entityType}s?` : entityName ? `${verb} ${entityType} “${entityName}”?` : `${verb} this ${entityType.toLowerCase()}?`;
   const defaultDescription = isBulk
     ? `Are you sure you want to ${verb.toLowerCase()} ${count} selected ${entityType.toLowerCase()}${count > 1 ? 's' : ''}?`
     : entityName
@@ -111,7 +114,7 @@ export function DeleteDialog({
             disabled={isLoading}
             data-testid={`delete-${prefix}-cancel-btn`}
           >
-            Cancel
+            {cancelText}
           </Button>
           <Button
             variant="destructive"

@@ -18,9 +18,10 @@ from typing import NotRequired, Protocol, TypedDict, cast, runtime_checkable
 
 import httpx
 
-from ops_agent_kernel.ports import ToolOutcome
+from ops_agent_kernel.ports import SEARCH_GRANT, SearchGrant, ToolOutcome
 from ops_contracts.chat import SignedIn
 from ops_identity import ACTING_FOR_HEADER, ACTING_FOR_NO_PERSON, ServiceCallError, ServiceClient, segment
+from ops_service_kit.errors import Forbidden
 from ops_service_kit.http import Json, JsonValue
 
 from .shaper import shape_part
@@ -99,6 +100,9 @@ def using_accounts(accounts: Mapping[str, str] | None) -> Generator[None]:
         yield
     finally:
         RUN_CONTEXT.reset(token)
+
+
+SEARCH_TOOL = "search_knowledge"
 
 
 class GatewayRefused(Exception):
@@ -278,6 +282,8 @@ class GatewayClient:
         """What the gateway would do with this call, sent nowhere (POST /v1/calls/decide): `verdict` allow,
         needs_review or refuse, with the input hash an approval binds."""
         headers, body = await self._request(tool, arguments, key=key, approval_token=None)
+        # A decision runs nothing, so it searches nothing and names no grant.
+        body.pop("context", None)
         return cast(Json, await self._approving().post("/v1/calls/decide", body, headers=headers))
 
     async def approval(self, ask: ApprovalAsk) -> str:
@@ -293,7 +299,7 @@ class GatewayClient:
             headers = await self.people.for_person(ask.asker, tenant_id=tenant_id, team_id=team_id)
         elif ask.asker is None and self.people is not None:
             # A mint at the call (a workflow's approved write) acts for whom the call itself acts for.
-            headers = await self.people.headers(current_run_context(), tenant_id=tenant_id, team_id=team_id)
+            headers = await self._person_headers(current_run_context(), tenant_id, team_id)
         if not headers:
             # No person to name: the gateway takes the marker only when agents' record names no one for the thread.
             headers = {ACTING_FOR_HEADER: ACTING_FOR_NO_PERSON}
@@ -314,6 +320,16 @@ class GatewayClient:
         minting = replace(self._approving(), team=lambda: team_id)
         data = cast(Json, await minting.post("/v1/approvals", body, headers=headers))
         return str(data["token"])
+
+    async def _person_headers(self, ctx: RunContext, tenant_id: str | None, team_id: str | None) -> dict[str, str]:
+        """The acting-for header of a call made in `ctx`. A person who has left the team since they started the run
+        is refused as the gateway refuses a call, so the model reads why and the run goes on."""
+        if self.people is None:
+            return {}
+        try:
+            return await self.people.headers(ctx, tenant_id=tenant_id, team_id=team_id)
+        except Forbidden as e:
+            raise GatewayRefused(e.message, [e.message], code=e.code) from e
 
     def _approving(self) -> ServiceClient:
         """The client for the two calls that claim tools:approve, so no other call of this client carries it."""
@@ -351,7 +367,7 @@ class GatewayClient:
         # The lease generation travels as a header; the gateway fences writes on it (E2b).
         headers = {"X-Lease-Generation": str(ctx.generation)} if ctx.generation is not None else {}
         if self.people is not None:
-            headers |= await self.people.headers(ctx, tenant_id=self.tools.tenant(), team_id=self.tools.team())
+            headers |= await self._person_headers(ctx, self.tools.tenant(), self.tools.team())
         body = {
             "tool": tool,
             "input": arguments,
@@ -365,7 +381,22 @@ class GatewayClient:
             },
             "approvalToken": approval_token,
         }
+        if (grant := SEARCH_GRANT.get()) is not None:
+            body["context"] = {
+                "knowledgeBases": list(grant.bases),
+                **({"allTeamKnowledgeBases": True} if grant.all_team else {}),
+            }
         return headers, cast(Json, body)
+
+
+def step_grant(tool: str, arguments: Json) -> SearchGrant | None:
+    """What a workflow's tool step may search: the bases the step itself names, for a knowledge search only. Another
+    tool's input may come from a model, so it grants nothing."""
+    if tool != SEARCH_TOOL:
+        return None
+    named = arguments.get("collections")
+    bases = tuple(str(c) for c in cast(list[object], named)) if isinstance(named, list) else ()
+    return SearchGrant(bases, arguments.get("allTeamKnowledgeBases") is True)
 
 
 # What the model is told when the chat shows the person a card for the refusal (connection-required-card.tsx): what

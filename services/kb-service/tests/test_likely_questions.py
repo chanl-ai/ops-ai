@@ -46,6 +46,8 @@ class FakeAi:
     def complete(self, prompt: str, *, alias: str, max_tokens: int) -> str:
         if self.down:
             raise ModelUnavailable("provider_unavailable")
+        if prompt.startswith("Document card."):
+            return "{}"  # a card with no summary is not written; these tests are about the questions
         if self.spent >= self.ceiling:
             raise ModelBudgetSpent("this sync reached its source's ceiling")
         self.spent += self.cost
@@ -104,7 +106,7 @@ async def test_no_question_is_written_until_the_owner_approves_and_the_run_recor
 ) -> None:
     src = await file_source(client)
     kb, unapproved = await questions_on(client, src)
-    assert ai.asked == [] and "modelCalls" not in unapproved["counts"], unapproved
+    assert ai.asked == [] and not any(k.startswith("modelCalls") for k in unapproved["counts"]), unapproved
     estimate = data(await client.get(f"/v1/sources/{src['id']}/ai-estimate"))
     assert ai.asked == [], "an estimate calls no model"
     assert (estimate["steps"], estimate["sampledItems"], estimate["totalItems"]) == (["faq"], 1, 1), estimate

@@ -68,7 +68,7 @@ with agents(), tools() as gw:
                 "key": step,
                 "runContext": {**CONTEXT, "step": step},
             },
-            headers=service_headers("tools"),
+            headers=service_headers("tools", team="team_platform"),
         )
         check(f"call {step} runs", res.status_code == 200, res.text[:200])
         return step

@@ -31,11 +31,12 @@ await withUiStack(
 
       const box = page.getByRole('textbox', { name: 'Message' });
       await box.waitFor({ timeout: 120_000 });
-      await box.fill('Hi. My timezone is Eastern.');
+      // A fact told without asking is only suggested; asking to remember it keeps it at once.
+      await box.fill('Remember that my timezone is Eastern.');
       await page.getByRole('button', { name: 'Send', exact: true }).click();
       const notice = page.getByTestId('saved-to-memory').first();
       await notice.waitFor({ timeout: 120_000 });
-      check('1 the reply says what it saved', /Saved to memory: timezone: Eastern/.test(await notice.innerText()), await notice.innerText());
+      check('1 the reply says what it saved', /Remembered: Eastern/.test(await notice.innerText()), await notice.innerText());
 
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.getByTestId('saved-to-memory').first().waitFor({ timeout: 120_000 });

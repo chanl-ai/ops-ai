@@ -4,7 +4,9 @@
 # Safe to run again: it wakes what is stopped and updates what is behind.
 #
 #   BRANCH=main            the branch to check out (a branch that is not on origin is refused)
-#   BOX_RESET=1            wipe the database to the seeded state (make reset-db) before the stack starts
+#   SHA=<commit>           check out exactly this commit as BRANCH: the one scripts/box_gate.py found green (the branch on
+#                          origin may have moved on since); empty fetches the branch's tip
+#   BOX_RESET=1           wipe the database to the seeded state (make reset-db) before the stack starts
 #   OPS_DATABASE_URL=...   use this database and start no local PostgreSQL (the setting that moves it outside the box)
 #   OPS_PUBLIC_ORIGIN=...  the box's https address; read from the box itself when not given
 #
@@ -12,13 +14,13 @@
 set -euo pipefail
 
 BRANCH=${BRANCH:-main}
+SHA=${SHA:-}
 REPO=${OPS_BOX_REPO:-$HOME/ops-ai}
 BOX=$HOME/box
 BIN=$BOX/bin
 SVC=$BOX/svc
 mkdir -p "$BIN" "$SVC" "$BOX/pg-run"
 
-OPA_VERSION=1.21.1
 MAILPIT_VERSION=1.27.0
 GREENMAIL_VERSION=2.1.3
 CADDY_VERSION=2.10.2
@@ -26,6 +28,7 @@ CADDY_VERSION=2.10.2
 step() { STEP_AT=$SECONDS; printf '[box] %s\n' "$*"; }
 done_step() { printf '[box]   %ss\n' "$((SECONDS - STEP_AT))"; }
 die() { printf '[box] %s\n' "$*" >&2; exit 1; }
+declare -F box_stack_up >/dev/null || die "send scripts/box-stack.sh in front of this file (scripts/sprite-lane.sh does)"
 
 export UV_PYTHON=3.12
 export PATH="$BIN:/usr/lib/postgresql/18/bin:$PATH"
@@ -42,8 +45,10 @@ EXTERNAL_DB=0
 # ---- packages and the four stand-ins ---------------------------------------------------------------------------
 step "system packages"
 need=()
-# ffmpeg: the recorded-walk use cases; tesseract with English data: document OCR (ops_ingest reading).
-for p in postgresql postgresql-18-pgvector netcat-openbsd ffmpeg tesseract-ocr tesseract-ocr-eng; do dpkg -s "$p" >/dev/null 2>&1 || need+=("$p"); done
+# ffmpeg: the recorded-walk use cases; tesseract with English and orientation data: document OCR and upright pages;
+# pandoc: Word, HTML, ODT and RTF to Markdown for extraction (ops_documents.markdown); LibreOffice: the converter worker,
+# which the box has no Docker to run as a container, so deploy/images/converter/server.py runs on it directly.
+for p in postgresql postgresql-18-pgvector netcat-openbsd ffmpeg pandoc tesseract-ocr tesseract-ocr-eng tesseract-ocr-osd libreoffice-writer libreoffice-impress libreoffice-calc fonts-liberation fonts-crosextra-carlito; do dpkg -s "$p" >/dev/null 2>&1 || need+=("$p"); done
 if [ "${#need[@]}" -gt 0 ]; then
   sudo apt-get update -qq
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}" >/dev/null
@@ -55,7 +60,6 @@ done_step
 
 step "side service programs"
 fetch() { [ -s "$2" ] || { curl -fsSL "$1" -o "$2.part" && mv "$2.part" "$2"; }; }
-fetch "https://github.com/open-policy-agent/opa/releases/download/v$OPA_VERSION/opa_linux_amd64_static" "$BIN/opa"
 fetch "https://repo1.maven.org/maven2/com/icegreen/greenmail-standalone/$GREENMAIL_VERSION/greenmail-standalone-$GREENMAIL_VERSION.jar" "$BIN/greenmail.jar"
 if [ ! -x "$BIN/mailpit" ]; then
   curl -fsSL "https://github.com/axllent/mailpit/releases/download/v$MAILPIT_VERSION/mailpit-linux-amd64.tar.gz" | tar -xz -C "$BIN" mailpit
@@ -63,7 +67,6 @@ fi
 if [ ! -x "$BIN/caddy" ]; then
   curl -fsSL "https://github.com/caddyserver/caddy/releases/download/v$CADDY_VERSION/caddy_${CADDY_VERSION}_linux_amd64.tar.gz" | tar -xz -C "$BIN" caddy
 fi
-chmod +x "$BIN/opa"
 done_step
 
 # ---- the checkout ----------------------------------------------------------------------------------------------
@@ -72,7 +75,7 @@ if [ ! -d "$REPO/.git" ]; then
   git clone -q https://github.com/chanl-ai/ops-ai.git "$REPO"
 fi
 cd "$REPO"
-git fetch -q origin "$BRANCH"
+git fetch -q origin "${SHA:-$BRANCH}"
 # The stack's stop reaches the console's pnpm parent but not the next-server child, which keeps serving the old build
 # while the new branch's build rewrites .next under it: pages then name chunks the server no longer has ("Failed to load
 # chunk" at /login). A branch change kills the console and removes its build, so the next start builds a clean one.
@@ -92,6 +95,17 @@ git checkout -q -f -B "$BRANCH" FETCH_HEAD
 git clean -fdq -e node_modules -e .venv -e .run -e .logs -e .data -e .next
 done_step
 
+step "opa"
+# The version the compose project runs, so a box decides as a container does; a box that has another one replaces it.
+OPA_VERSION=$(sed -n 's/.*openpolicyagent\/opa:\([0-9.]*\)$/\1/p' deploy/compose/compose.yaml)
+[ -n "$OPA_VERSION" ] || die "deploy/compose/compose.yaml names no OPA version"
+if [ "$({ "$BIN/opa" version 2>/dev/null || true; } | sed -n 's/^Version: //p')" != "$OPA_VERSION" ]; then
+  curl -fsSL "https://github.com/open-policy-agent/opa/releases/download/v$OPA_VERSION/opa_linux_amd64_static" -o "$BIN/opa.part"
+  chmod +x "$BIN/opa.part"
+  mv "$BIN/opa.part" "$BIN/opa"
+fi
+done_step
+
 step "install"
 # pnpm comes from the version package.json pins; the shim goes beside the other box programs, since the box's global npm
 # directory is not on a login shell's PATH.
@@ -101,11 +115,9 @@ make -s install >"$BOX/install.log" 2>&1 || { tail -15 "$BOX/install.log" >&2; d
 done_step
 
 step "browser"
-# Chromium for the ui use cases; kept in ~/.cache, so the base checkpoint carries it. The system libraries go in once.
-if ! ls "$HOME"/.cache/ms-playwright/chromium-* >/dev/null 2>&1; then
-  pnpm --filter @ops-ai/usecase-runner exec playwright install --with-deps chromium >"$BOX/browser.log" 2>&1 \
-    || { tail -10 "$BOX/browser.log" >&2; die "chromium install failed (log $BOX/browser.log)"; }
-fi
+# Chromium for the ui use cases, from box-stack.sh (sent in front of this file), the one copy of the step: box-usecases
+# calls the same function for ~/uc.
+box_browser "$REPO" || die "the browser step failed (above)"
 done_step
 
 # Some use cases call the plugins repository, which they look for beside the checkout.
@@ -166,17 +178,39 @@ if [ "$EXTERNAL_DB" = 0 ]; then
   # loop. The service clears them itself on each start, because a restart starts it again without this script.
   define_service postgres "pgrep -x postgres >/dev/null || rm -f $BOX/pg/postmaster.pid $BOX/pg-run/.s.PGSQL.5432.lock $BOX/pg-run/.s.PGSQL.5432
 exec postgres -D $BOX/pg -k $BOX/pg-run -c listen_addresses=127.0.0.1 -c port=5432 -c max_connections=300"
-  for _ in $(seq 40); do pg_isready -q -h 127.0.0.1 -p 5432 && break; sleep 1; done
+  # A box restored from a checkpoint replays postgres's log before it accepts connections, which outlasted the 40 s this
+  # wait used to allow (a branch reset failed twice on it). A postgres that stays down still fails the step, after 300 s.
+  for _ in $(seq 300); do pg_isready -q -h 127.0.0.1 -p 5432 && break; sleep 1; done
   pg_isready -q -h 127.0.0.1 -p 5432 || die "postgres did not become ready"
   PGPASSWORD=ops psql -h 127.0.0.1 -U ops -d postgres -tAc "select 1 from pg_database where datname='ops_runtime'" | grep -q 1 \
     || PGPASSWORD=ops createdb -h 127.0.0.1 -U ops ops_runtime
 fi
-define_service opa "exec opa run --server --watch --addr 0.0.0.0:8181 --log-level error $REPO/services/tools-service/policy"
+# The version line makes a changed program restart the service; define_service compares only the script.
+define_service opa "# opa $OPA_VERSION
+exec opa run --server --watch --addr 0.0.0.0:8181 --log-level error $REPO/services/tools-service/policy"
 define_service mailpit "export MP_SMTP_AUTH_ACCEPT_ANY=1 MP_SMTP_AUTH_ALLOW_INSECURE=1
 exec mailpit"
 define_service greenmail "exec java -Dgreenmail.setup.test.smtp -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.auth.disabled -jar $BIN/greenmail.jar"
 # The fake bank runs from the repo's Python (the box's own lacks uvicorn) and writes the certificate tools-service trusts.
 mkdir -p "$REPO/.run/fake-bank"
+# The certificate lasts 30 days and .run/fake-bank outlives resets. A bank serving an expired one is refused by
+# tools-service ("api.bank.test could not be reached (ConnectError)") and the sample team gets no bank module.
+# define_service leaves a running service alone, so with under 7 days left (604800 s) the bank is stopped here; it
+# starts again below and makes a new certificate, and SERVICES_CHANGED restarts the stack, which reads the CA file only
+# at boot. This is the only place that renews ahead of the end: fake_bank replaces just an expired certificate, because
+# a bank started alone leaves the running tools-service trusting the old one. The files go only once the bank is no
+# longer running: one that kept running serves the old certificate from memory, and define_service would then skip it.
+renew_bank_certificate() {
+  local cert=$REPO/.run/fake-bank/bank.crt
+  [ -f "$cert" ] || return 0
+  openssl x509 -noout -checkend 604800 -in "$cert" >/dev/null 2>&1 && return 0
+  sprite-env services stop fakebank >/dev/null 2>&1 || true
+  if sprite-env services get fakebank 2>/dev/null | grep -q '"status": *"running"'; then
+    die "the fake bank is still running after a stop, so its certificate (under 7 days left) was kept"
+  fi
+  rm -f "$cert" "$REPO/.run/fake-bank/bank.key"
+}
+renew_bank_certificate
 define_service fakebank "cd $REPO/services/tools-service/scripts
 export FAKE_BANK_BIND=0.0.0.0 FAKE_BANK_PORT=8745 FAKE_BANK_KEY=dev-bank-key FAKE_BANK_WEBHOOK_SECRET=dev-webhook-secret
 exec $REPO/.venv/bin/python -m fake_bank $REPO/.run/fake-bank"
@@ -234,32 +268,33 @@ cd "$REPO"
 # make/env.mk includes .env on every make run, so a later `make restart`, `make up` or health check on the box uses the
 # production console too. Only these lines are managed (the public address is baked into the console build); anything else in the file stays.
 touch .env
-sed -i '/^OPS_CONSOLE_MODE=/d;/^OPS_READY_TIMEOUT=/d;/^OPS_PUBLIC_ORIGIN=/d;/^OPS_PG_PORT=/d' .env
+# A box left in dev mode (make box-dev) serves the dev console at the local address through a second routing proxy; both go,
+# so the next run's preview is the production one.
+DEV_WAS_ON=0
+grep -q '^OPS_CONSOLE_MODE=dev' .env && DEV_WAS_ON=1
+box_dev_proxy down
+sed -i '/^OPS_CONSOLE_MODE=/d;/^OPS_CONSOLE_POLL=/d;/^OPS_READY_TIMEOUT=/d;/^OPS_PUBLIC_ORIGIN=/d;/^OPS_PG_PORT=/d' .env
 printf 'OPS_CONSOLE_MODE=prod\nOPS_READY_TIMEOUT=900\nOPS_PUBLIC_ORIGIN=%s\n' "$OPS_PUBLIC_ORIGIN" >>.env
 # The box's PostgreSQL listens on 5432, not the laptop's compose port; use cases make their own databases there.
 printf 'OPS_PG_PORT=5432\n' >>.env
+# The install flags the branch asked for (box-stack.sh's box_env_flags); a change needs the stack started again.
+FLAGS_CHANGED=0
+FLAGS_RC=0
+box_env_flags || FLAGS_RC=$?
+[ "$FLAGS_RC" != 2 ] || die "the install flags were refused"
+[ "$FLAGS_RC" != 0 ] || FLAGS_CHANGED=1
 [ "${BOX_RESET:-}" = 1 ] && rm -f apps/console/.next/.ops-built
 # The box runs the production console. Route types left in .next/dev by an earlier dev-mode run name pages that a
 # later branch moved, and `next build` type-checks them and fails.
 rm -rf apps/console/.next/dev
-if [ "${BOX_RESET:-}" = 1 ] || [ "$SERVICES_CHANGED" = 1 ]; then
+if [ "${BOX_RESET:-}" = 1 ] || [ "$SERVICES_CHANGED" = 1 ] || [ "$FLAGS_CHANGED" = 1 ] || [ "$DEV_WAS_ON" = 1 ]; then
   make -s down KEEP_DB=1 >/dev/null 2>&1 || true
 fi
 if [ "${BOX_RESET:-}" = 1 ]; then
   make -s reset-db CONFIRM=yes >"$BOX/reset.log" 2>&1 || { tail -10 "$BOX/reset.log" >&2; die "reset-db failed"; }
 fi
-# `make up` ends with `make health`, which also fails on a background loop whose first tick met a database the migrations
-# were still building. The loops tick again within seconds, so health is read once more before the start counts as failed;
-# what must stay green either way is every service and side program (the rows with a port).
-if ! make -s up AUTH=platform DEMO_MODEL=fake >"$BOX/up.log" 2>&1; then
-  sleep 30
-  make -s health >"$BOX/health.log" 2>&1 || true
-  bad=$(grep -E '^ +[a-z]+ +[0-9]+ ' "$BOX/health.log" | grep -vc ' ok (' || true)
-  if [ "$bad" != 0 ] || ! grep -q ' ok (200)' "$BOX/health.log"; then
-    tail -25 "$BOX/up.log" >&2; die "make up failed (log $BOX/up.log)"
-  fi
-  printf '[box] warning: background loops still report an error; every service answers (log %s)\n' "$BOX/health.log" >&2
-fi
+# What counts as up, and the start itself, live in scripts/box-stack.sh, which sprite-lane.sh sends in front of this file.
+box_stack_up start >/dev/null || die "make up failed (log $BOX/up.log)"
 done_step
 
 step "demo data"

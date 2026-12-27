@@ -17,7 +17,7 @@ Design: [embedded chat](../../architecture/embedded-chat.md); guide: [embedding 
 | PostgreSQL :5477 and OPA :8181 | `make db-up` |
 | James (team_ops builder) and Maya (team_ops approver) | platform-service dev seed |
 
-The script starts the stack with platform sign-in, the scripted model and the embed app, makes a deployment of the
+The script starts the stack with platform sign-in, the scripted model and the embed app, built as an install runs it, makes a deployment of the
 Fraud Investigator for `http://127.0.0.1:4621` with a mint key, and serves the bank page there and another origin on
 4622.
 
@@ -32,6 +32,9 @@ Fraud Investigator for `http://127.0.0.1:4621` with a mint key, and serves the b
 | 5 | The host page reads the frame and the loader | No document, no shadow root, no message text in page text or events |
 | 6 | A page with no session opens the chat and presses Sign in | The signed-out card; the page's `onSignIn` runs |
 | 7 | The chat page is requested from the listed page and from another | `frame-ancestors` names the bank page; `'none'` for the other |
+| 8 | In the open chat, ask a question whose reply takes 20 seconds, press Stop, and send another question at once | Stop goes and Send is back within eight seconds; the reply still being written refuses the second question, which stays with Retry |
+| 9 | In a new conversation, ask a question that arrives though its connection drops, and press Retry while its reply is being written | One message sent; the question shows once and its one reply once it is written, without a reload |
+| 10 | In the open chat, ask for a reply written over eight seconds; ask for the same one again directly from the service and through the embed host, taking gzip | The first words show before half of the reply's time has passed, in the chat and through the host as well as directly |
 
 ## Run
 

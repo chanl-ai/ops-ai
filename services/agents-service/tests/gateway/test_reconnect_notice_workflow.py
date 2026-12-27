@@ -51,7 +51,7 @@ async def test_a_broken_team_account_asks_an_admin_to_reconnect_its_app(
     task = review["task"]
     assert task["type"]["id"] == "app_reconnect", task["type"]
     said = next(x["data"]["text"] for x in task["regions"] if x["region"] == "message")
-    assert "invalid_client" in said and "under Apps" in said, said
+    assert "invalid_client" in said and "under Connected apps" in said, said
     facts = next(x["data"]["facts"] for x in task["regions"] if x["region"] == "facts")
     assert {f["label"]: f["value"] for f in facts} == {
         "App": "Client desk",

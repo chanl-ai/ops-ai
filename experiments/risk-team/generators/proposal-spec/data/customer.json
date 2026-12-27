@@ -1,0 +1,62 @@
+{
+  "proposal": {
+    "date": "2026-12-14",
+    "reference": "HL-P-2026-0417",
+    "valid_until": "2027-01-13"
+  },
+  "lender": {
+    "name": "Harborline Credit Union",
+    "address": "400 Quay Street, Portland, Oregon 97201",
+    "officer": {
+      "name": "Tomas Veldkamp",
+      "title": "Vice President, Commercial Lending",
+      "email": "tveldkamp@harborline.example",
+      "phone": "(503) 555-0142"
+    }
+  },
+  "borrower": {
+    "name": "Cedar Mill Hardware LLC",
+    "legal_form": "limited liability company",
+    "address": "18 Mill Road, Salem, Oregon 97301",
+    "industry": "Hardware retail and contractor supply",
+    "years_in_business": 14,
+    "contact": { "name": "Priya Raman", "title": "Managing Member" }
+  },
+  "facility": {
+    "type": "Term loan",
+    "amount": 250000,
+    "currency": "USD",
+    "rate": 0.0725,
+    "rate_type": "fixed",
+    "term_months": 60,
+    "payment_frequency": "monthly",
+    "first_payment_date": "2027-01-14",
+    "origination_fee": 0.01,
+    "purpose": "Purchase of warehouse racking and a delivery van, plus seasonal inventory"
+  },
+  "collateral": {
+    "description": "all inventory, equipment and receivables of the Borrower",
+    "location": "18 Mill Road, Salem, Oregon",
+    "value": 410000
+  },
+  "guarantor": null,
+  "financials": {
+    "year": 2025,
+    "revenue": 3180000,
+    "ebitda": 262000,
+    "existing_debt_service": 118000,
+    "total_debt": 380000,
+    "net_worth": 410000,
+    "cash": 126000
+  },
+  "use_of_funds": [
+    { "item": "Warehouse racking system", "amount": 118000 },
+    { "item": "Delivery van", "amount": 62000 },
+    { "item": "Seasonal inventory", "amount": 70000 }
+  ],
+  "covenants": [
+    { "id": "dscr", "metric": "dscr", "name": "Debt service coverage ratio", "op": ">=", "threshold": 1.25, "frequency": "quarterly" },
+    { "id": "leverage", "metric": "leverage", "name": "Total debt to net worth", "op": "<=", "threshold": 3.0, "frequency": "quarterly" },
+    { "id": "liquidity", "metric": "liquidity", "name": "Minimum liquidity", "op": ">=", "threshold": 40000, "frequency": "monthly" }
+  ]
+}

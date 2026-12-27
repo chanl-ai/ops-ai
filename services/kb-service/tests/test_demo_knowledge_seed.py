@@ -4,12 +4,14 @@ one gets no passage, and version 2 of the fee schedule replaces version 1."""
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import sys
 from contextlib import AbstractContextManager
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import httpx
 import pytest
@@ -107,7 +109,9 @@ async def test_the_seed_indexes_both_bases_for_their_owners_and_clears_the_floor
                 f"/v1/knowledge-bases/{seeded.branch_kb}/query", json={"question": "fee for an outgoing wire transfer"}
             )
         ).json()["data"]
-        assert "35.00" in after["answer"] and "30.00" not in after["answer"], after["answer"]
+        # No answer model runs here, so the passages are the evidence: version 2's fee is cited, version 1's is not.
+        cited = " ".join(c["snippet"] for c in after["citations"])
+        assert "35.00" in cited and "30.00" not in cited, cited
         changes = (await priya.get("/v1/knowledge-changes")).json()["data"]["data"]
         assert any("Fee Schedule changed from v1 to v2" in c["summary"] for c in changes), changes
 
@@ -233,3 +237,104 @@ async def test_a_dev_start_on_a_scanning_file_store_seeds_the_bases_and_keeps_th
         assert await seed_demo(service, tenant) == ["kb_retail_products", "kb_branch_operations"]
         sources = await service.store.sources(tenant)
     assert sources and all(len(s.file_ids) == 1 for s in sources), sources
+
+
+# The script's own command line, with kb-service, files-service, agents-service and tools-service answered at the
+# network edge by one handler that says yes to everything and records where each request went.
+STACK = ["--kb", "http://kb.test", "--files", "http://files.test", "--agents", "http://agents.test", "--dev"]
+SAYS_YES: dict[str, Any] = {
+    "id": "x1",
+    "data": [],
+    "pagination": {"hasNext": False},
+    "status": "success",
+    "counts": {},
+    "file": {"id": "f1"},
+    "fileId": "f1",
+    "uploadUrl": "http://files.test/put",
+    "headers": {},
+    "chunks": [],
+    "citations": [],
+    "version": 1,
+    "digest": "d1",
+    "spec": {},
+    "system": "bank",
+    "endpoint": "https://api.bank.test",
+    "operations": [],
+    "versions": [],
+}
+ADVISOR_SPEC = ("PUT", "agents.test", "/v1/agents/ag_advisor/spec")
+
+
+class Wire:
+    """Answers every request yes, except those to host `refuse`, which get 401; `sent` is (method, host, path) each."""
+
+    def __init__(self, refuse: str | None = None) -> None:
+        self.sent: list[tuple[str, str, str]] = []
+        self.refuse = refuse
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.sent.append((request.method, request.url.host, request.url.path))
+        if request.url.host == self.refuse:
+            return httpx.Response(401, json={"success": False, "error": {"code": "unauthorized", "message": "no"}})
+        return httpx.Response(
+            200 if request.method in ("GET", "PUT") else 201, json={"success": True, "data": SAYS_YES}
+        )
+
+
+CLIENT = httpx.AsyncClient
+
+
+def run_seed(monkeypatch: pytest.MonkeyPatch, wire: Wire, *argv: str) -> None:
+    """seed_demo_knowledge.py's main() with `argv` after STACK, every request answered by `wire`."""
+
+    def at_the_edge(**kw: Any) -> httpx.AsyncClient:
+        return CLIENT(transport=httpx.MockTransport(wire), **kw)
+
+    monkeypatch.setattr(httpx, "AsyncClient", at_the_edge)
+    monkeypatch.setattr(sys, "argv", ["seed_demo_knowledge.py", *STACK, *argv])
+    seed_module().main()
+
+
+def test_the_bank_step_runs_on_a_local_tools_service_and_writes_nothing_to_another(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The bank step carries the dev bank key, so it runs only against a tools-service on this machine; a named
+    address elsewhere (a deployed stack, set up by its own deploy) gets no secret and no module, says so, and the
+    agents are wired as before."""
+    local, elsewhere = Wire(), Wire()
+    # The local step ends in the bank module's set-up, which this handler cannot finish: only its start is read.
+    with contextlib.suppress(SystemExit):
+        run_seed(monkeypatch, local, "--tools", "http://127.0.0.1:8721")
+    assert ("POST", "127.0.0.1", "/v1/secrets") in local.sent, local.sent
+    capsys.readouterr()
+
+    run_seed(monkeypatch, elsewhere, "--tools", "http://tools.example.test:8720")
+    assert [s for s in elsewhere.sent if s[1] == "tools.example.test"] == [], elsewhere.sent
+    assert ADVISOR_SPEC in elsewhere.sent, elsewhere.sent
+    said = capsys.readouterr()
+    assert "skipped" in f"{said.out} {said.err}".lower(), said
+
+
+def test_without_tools_the_seed_leaves_the_bank_module_to_its_caller(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The use-case stack sets the bank module up in its own step and calls the seed with no --tools; the seed then
+    sends nothing to a tools-service (a default address would be another stack's) and wires the agents."""
+    wire = Wire(refuse="127.0.0.1")
+    run_seed(monkeypatch, wire)
+    assert [s for s in wire.sent if s[1] == "127.0.0.1"] == [], wire.sent
+    assert ADVISOR_SPEC in wire.sent, wire.sent
+
+
+def test_a_tools_service_that_refuses_stops_the_seed_before_any_agent_is_saved(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With the bank module unreachable the agents would be wired without search_customers and the person left with a
+    422 from agents-service; the run stops instead, naming what tools-service answered."""
+    wire = Wire(refuse="127.0.0.1")
+    with pytest.raises(SystemExit) as stopped:
+        run_seed(monkeypatch, wire, "--tools", "http://127.0.0.1:8721")
+    printed = capsys.readouterr()
+    said = f"{stopped.value.code} {printed.out} {printed.err}"
+    assert "401" in said, said
+    assert ADVISOR_SPEC not in wire.sent, wire.sent

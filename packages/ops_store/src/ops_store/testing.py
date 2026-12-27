@@ -25,9 +25,9 @@ from __future__ import annotations
 import asyncio
 import importlib
 import io
-import math
 import re
 import sys
+import time
 import uuid
 from collections.abc import Callable, Collection, Generator, Iterable
 from contextlib import contextmanager, redirect_stdout
@@ -40,13 +40,14 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_service_kit.settings import migrating
 from ops_service_kit.testdb import migration_refusal
 
 from . import background
 from .conformance import sql_server_database
+from .outbox import Relay
 from .schema import MSSQL_PRECONDITIONS, differences, isolated_tables
 
 # The databases a store test runs on; the SQL Server case skips unless OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set.
@@ -60,8 +61,9 @@ _USER_FOR_LOGIN = re.compile(r"CREATE USER (\w+) FOR LOGIN \1")
 
 # How often the report is read while waiting for the failure to show.
 POLL_S = 0.05
-# The longest wait for a process whose listed interval is longer; its test runs the loop on a short interval.
-WAIT_MAX_S = 10.0
+# The longest wait for a failed pass to show. The wait ends when it shows, so this bounds only a loop that never
+# reports; a process's own interval is no bound, since a busy machine takes longer than that over one pass.
+WAIT_MAX_S = 30.0
 
 
 class Reply(Protocol):
@@ -84,30 +86,107 @@ async def _row(client: HealthClient, key: str) -> dict[str, Any]:
     return row
 
 
+# Events per pass: one pass marks the rows it took with one IN list, and a statement takes about 2,100 values on SQL
+# Server and 32,767 on PostgreSQL.
+SEND_BATCH = 1000
+
+
+async def send_all(relay: Relay, *, batch: int = SEND_BATCH) -> int:
+    """Tries every due event of the outbox once, however many there are; returns how many were delivered. A test hands
+    its events off with this, never with one `once()`: that takes the oldest batch of the whole outbox, and the tests
+    that ran earlier in the same database leave theirs in it, so the test would pass alone and fail behind them.
+
+    It works in passes of `batch` events until none is due, counting the events still due and not the delivered
+    ones, so a pass whose events all fail does not end it. The relay's clock is read once and held for the whole
+    hand-off, so a failed event, whose wait is drawn from zero up, is not due again while it lasts, and events that
+    keep arriving do not keep it going. A pass that delivers nothing and leaves as many due as before (a wait of
+    exactly zero) would never end, and raises instead.
+
+    It takes every event of the outbox, whoever wrote it, so it needs a database no other test process uses at the
+    same time: each worker of a parallel run has its own, and a test on a database another process shares would send
+    that process's events too."""
+    kept, relay.batch = relay.batch, batch
+    clock, now = relay.clock, relay.clock()
+    relay.clock = lambda: now
+    delivered = 0
+    try:
+        due = await relay.due()
+        while due:
+            sent = await relay.once()
+            delivered += sent
+            left = await relay.due()
+            if not sent and left >= due:
+                raise RuntimeError(
+                    f"send_all: {left} event(s) are still due after a pass that delivered none; a failed event "
+                    "waits its backoff, so the relay's clock or its send keeps them due"
+                )
+            due = left
+        return delivered
+    finally:
+        relay.batch, relay.clock = kept, clock
+
+
 async def loop_reports_failure(
-    client: HealthClient, key: str, trip: Callable[[], None], *, within_s: float | None = None
+    client: HealthClient, key: str, trip: Callable[[], None], *, within_s: float = WAIT_MAX_S
 ) -> None:
-    """Makes one pass raise, waits one interval, asserts /health/background shows the key with last_error set.
+    """Makes one pass raise and waits until /health/background shows the key with last_error set.
 
     `trip` arranges for the process's next pass to raise (a dependency taken down, a store method that throws). The
-    loop must already be running on the app `client` calls. The wait is the process's listed interval plus its first
-    retry, at most WAIT_MAX_S, or `within_s`. The error has to be newer than any the report showed before `trip`,
-    so an old failure, or a loop that never reaches its heartbeat, fails. The state is not asserted: a pass that
-    fails once has recovered, and reads as running again, by the time the report is read."""
+    loop must already be running on the app `client` calls. It gives up after `within_s`. The error has to be newer
+    than any the report showed before `trip`, so an old failure, or a loop that never reaches its heartbeat, fails. The
+    state is not asserted: a pass that fails once has recovered, and reads as running again, by the time the report is
+    read."""
     process = background.BY_KEY.get(key)
     assert process is not None, f"{key} is not on ops_store.background.PROCESSES"
     before = (await _row(client, key)).get("lastErrorAt") or 0.0
     trip()
-    wait = within_s if within_s is not None else min(WAIT_MAX_S, (process.every_s or 0.0) + background.BACKOFF_START_S)
-    row: dict[str, Any] = {}
-    for _ in range(math.ceil(wait / POLL_S) + 1):
+    give_up = time.monotonic() + within_s
+    while True:
         row = await _row(client, key)
         if row.get("lastError") and (row.get("lastErrorAt") or 0.0) > before:
             return
+        if time.monotonic() >= give_up:
+            break
         await asyncio.sleep(POLL_S)
     raise AssertionError(
-        f"{key} did not report a failed pass on /health/background within {wait:g} s of the trip; its row: {row}"
+        f"{key} did not report a failed pass on /health/background within {within_s:g} s of the trip; its row: {row}"
     )
+
+
+# How long a test waits for another session to reach a table's lock, and how often it looks.
+LOCK_WAIT_MAX_S = 30.0
+# SQL Server's view names the sessions held up, not the table: any blocked request of this database counts there.
+_LOCK_WAITERS = {
+    "postgresql": "SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation"
+    " JOIN pg_database d ON d.oid = l.database"
+    " WHERE c.relname = :table AND d.datname = current_database() AND NOT l.granted",
+    "mssql": "SELECT count(*) FROM sys.dm_exec_requests WHERE blocking_session_id <> 0 AND database_id = db_id()",
+}
+
+
+async def lock_awaited(
+    engine: AsyncEngine, table: str, *, by: asyncio.Future[Any] | None = None, within_s: float = LOCK_WAIT_MAX_S
+) -> None:
+    """Returns once another session of this database waits for a lock on `table` (on SQL Server, on any table). A test
+    that races a migration against a lock it holds waits for this, never for a fixed time: on a slow machine the
+    migration has not reached the table when the time is up, and the test then proves nothing or fails by chance.
+    `by` is the task that should reach the lock; when it ends before waiting, or nothing waits within `within_s`,
+    this raises, naming which, and from the task's own error when it had one."""
+    waiters = sa.text(_LOCK_WAITERS[engine.dialect.name])
+    asked = {"table": table} if engine.dialect.name == "postgresql" else {}
+    give_up = time.monotonic() + within_s
+    async with engine.connect() as c:
+        while True:
+            if (await c.execute(waiters, asked)).scalar_one():
+                return
+            if by is not None and by.done():
+                error = None if by.cancelled() else by.exception()
+                raise AssertionError(f"the task ended before it waited for a lock on {table}: {error!r}") from error
+            if time.monotonic() >= give_up:
+                break
+            await c.rollback()
+            await asyncio.sleep(POLL_S)
+    raise AssertionError(f"no session waited for a lock on {table} within {within_s:g} s")
 
 
 # Both databases --------------------------------------------------------------------------------------------------

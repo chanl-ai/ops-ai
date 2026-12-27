@@ -20,6 +20,7 @@ function seed(now: number): McpLink[] {
     environment: 'test',
     url: `${BASE}/team_ops/${slug}`,
     tools,
+    knowledgeBases: [],
     toolCount: tools.length,
     paused: false,
     createdBy: 'Priya Shah',
@@ -44,7 +45,7 @@ export function createMcpLinksMock(): McpLinksApi {
         const slug = slugify(input.name, { width: 64, fallback: 'link' });
         if (all().some((l) => l.slug === slug)) throw new ApiError(`This team already has a link named ${input.name}.`, 422);
         const tools = input.tools.map((t) => (t.id.startsWith('workflow:') ? tool(`workflow__${t.id.slice(9)}`, t.label, 'workflow') : tool(t.id, t.label)));
-        const made: McpLink = { id: id('mcl'), name: input.name, slug, teamId: 'team_ops', environment: 'test', url: `${BASE}/team_ops/${slug}`, tools, toolCount: tools.length, paused: false, createdBy: 'You', createdAt: new Date().toISOString(), lastCall: null };
+        const made: McpLink = { id: id('mcl'), name: input.name, slug, teamId: 'team_ops', environment: 'test', url: `${BASE}/team_ops/${slug}`, tools, knowledgeBases: [], toolCount: tools.length, paused: false, createdBy: 'You', createdAt: new Date().toISOString(), lastCall: null };
         all().push(made);
         return made;
       }),

@@ -58,6 +58,7 @@ You can edit Builder, Reviewer, Viewer and Chat user, and you can create your ow
 - An approval covers one tool, one step of one run and a hash of the exact input the approver saw.
 - An approval token lives 15 minutes. When a run resumes later, Ops AI renews the token from the recorded decision for up to 24 hours, so the approver is not asked again. Past 24 hours the call needs a fresh review.
 - By default the person who asked may also decide, as their role allows. A team can turn on the two-person rule, so someone else must decide. Admins of the team can still decide their own requests.
+- If your role lets you approve reviews, a change you make yourself does not wait for a reviewer, and the log names you as the approver. The two-person rule overrides this for anyone who is not a team admin. Some questions are meant for you personally, such as a Real test run that changes a live account, or a chat where the team asks you before going ahead. You answer those yourself, and an approver role does not answer them for you.
 - The Security team can set a floor that no team can loosen. The floor can require that whoever asked never decides, and that an agent's change to an app always waits for a person or a reviewer.
 - A step-up check asks an approver to sign in again before deciding. Operations that ask for it, such as payments, need a sign-in less than five minutes old.
 
@@ -79,12 +80,13 @@ Some changes are reviewed whatever the team chose: changes to approval rules, ac
 | Publish reviews | Per team and area: every publish, major changes only, or never | Major changes only | A builder or admin of the team, in Settings › Govern › Policies › Publish reviews |
 | Review deadline | Hours a review may wait before it shows as overdue | 8 hours | A builder or admin of the team, in Governance › Policies |
 | Require passing evals to publish | An agent publishes only after its saved cases ran on that version and every blocking step passed | Off | A builder or admin of the team, in Governance › Policies |
+| Require an owner to publish | An agent publishes only when it has an owner who is an active member of its team | Off | A builder or admin of the team, in Governance › Policies |
 
 ## What Ops AI records
 
 | Record | What it holds |
 |---|---|
-| Audit log | Sign-ins, sign-outs, step-ups and password resets, and refresh tokens used twice. Invites, role changes, group-driven membership changes and removals. API keys created and revoked. Policy changes. Knowledge settings changes. Each entry is written in the same transaction as the change it records |
+| Audit log | Sign-ins, sign-outs, step-ups and password resets, and refresh tokens used twice. Invites, role changes, group-driven membership changes and removals. API keys created and revoked. Policy changes. Publishes asked for, approved, rejected, sent back, withdrawn and gone live. Knowledge settings changes. Each entry is written in the same transaction as the change it records |
 | Tool call log | Every call to your systems: for whom, which agent or workflow, the tool, a hash of the input, the decision and its reasons, the approvers, the outcome and the account used |
 | Security changes | Allow-list, connection and storage settings changes, and every use or change of a stored secret. Secret use and change records are kept for 90 days |
 | Decisions | Who decided each review, what they saw and their reason |

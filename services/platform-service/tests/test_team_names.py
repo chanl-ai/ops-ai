@@ -4,15 +4,21 @@ reach another; a service without the settings:view scope reads them; a team not 
 
 from __future__ import annotations
 
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 
 from .conftest import SignInRig
 from .test_policies import _team_admin  # pyright: ignore[reportPrivateUsage]
 
 
 def service(scopes: list[str], tenant: str) -> dict[str, str]:
-    token = mint_service_token(
-        dev_service_signer(), service="agents", audience="platform", tenant_id=tenant, scopes=scopes
+    token = service_token(
+        dev_service_signer(),
+        service="agents",
+        audience="platform",
+        tenant_id=tenant,
+        scopes=scopes,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 
@@ -58,3 +64,15 @@ async def test_a_scoped_service_reads_every_persons_name_and_no_other_workspaces
     assert other.json()["data"] == []
     bare = await signin.public.get("/v1/people-names", params={"emails": emails}, headers=service([], signin.tenant))
     assert (bare.status_code, bare.json()["error"]["code"]) == (403, "scope_required")
+
+
+async def test_a_person_is_named_by_user_id_as_well_as_by_email(signin: SignInRig) -> None:
+    # A record can hold the id a caller without an address was known by; the id names the same person the email does.
+    await _team_admin(signin, "ida", role="viewer")
+    headers = service(["settings:view"], signin.tenant)
+    by_email = await signin.public.get("/v1/people-names", params={"emails": [f"ida@{signin.zone}"]}, headers=headers)
+    person = by_email.json()["data"][0]
+    by_id = await signin.public.get("/v1/people-names", params={"ids": [person["id"], "usr_gone"]}, headers=headers)
+    assert by_id.json()["data"] == [person], by_id.text
+    asked_for_nobody = await signin.public.get("/v1/people-names", headers=headers)
+    assert asked_for_nobody.status_code == 400, asked_for_nobody.text

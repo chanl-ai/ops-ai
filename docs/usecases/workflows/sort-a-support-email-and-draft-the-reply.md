@@ -16,6 +16,7 @@ works. Step 5 checks the classifier on a real model, with no hint.
 | Id | `uc-988` |
 | Area | Workflows |
 | Runs | Python, TypeScript |
+| Skippable layers | sdk |
 | Run it | `make usecase-test UC=uc-988 LAYER=sdk` |
 
 ## Who is in it
@@ -83,7 +84,7 @@ connections:
 ```python tab="Python" tab-group="language"
 from ops_ai import OpsAI
 
-ops = OpsAI(profile="builder")
+ops = OpsAI.from_login("builder")
 # AI steps are off for a new team; a Builder may turn them on.
 ops.raw.platform.policies_set_policy("aiSteps", {"value": True})
 ```
@@ -94,7 +95,7 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI({ profile: 'builder' });
+const ops = OpsAI.fromLogin('builder');
 // AI steps are off for a new team; a Builder may turn them on.
 await ops.raw.platform.policies_set_policy({ path: { key: 'aiSteps' }, body: { value: true } as never });
 // The TypeScript SDK takes the definition as an object; the script reads the YAML with its own parser.
@@ -220,7 +221,7 @@ if (process.env.APPROVED_REAL_CALLS) {
 }
 ```
 
-Expected: on a real model, with no hint, the sort step chooses billing and the draft names invoice INV-5521. Without an approved real call the runner reports the step as skipped, not passed, and does not count it.
+Expected: on a real model, with no hint, the sort step chooses billing and the draft names invoice INV-5521. Without an approved real call the runner reports the step as skipped, not passed, and does not count it; the table's Skippable layers row is what lets the run pass with that step skipped.
 
 ## Gaps
 

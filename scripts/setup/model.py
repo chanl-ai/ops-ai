@@ -1,7 +1,7 @@
 """The model answer: OpenAI, Azure OpenAI or the fake. A provider must answer `GET {base}/models/{model}` within 15
 seconds: 200 shows the key works at that base URL and the model is there, 401 or 403 that the key is refused, 404 that
 the model id or the base URL is wrong. It generates nothing, so no model answers in tokens; a one-token chat call was
-tried first and a reasoning model (gpt-5-nano) cannot stop after one token. Azure OpenAI is called as an
+tried first and a reasoning model cannot stop after one token. Azure OpenAI is called as an
 OpenAI-compatible base URL with its key as a bearer token (D2). The fake makes no call, and nothing is retried."""
 
 from __future__ import annotations

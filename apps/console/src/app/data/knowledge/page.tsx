@@ -102,7 +102,7 @@ function columns(actions: { open: (k: KnowledgeBaseRow, tab?: string) => void; r
       ),
     },
     { id: 'documents', accessorFn: (r) => r.stats.documents, header: ({ column }) => <DataTableColumnHeader column={column} title="Documents" />, cell: ({ row }) => <span className="tabular-nums">{count(row.original.stats.documents)}</span> },
-    { id: 'chunks', accessorFn: (r) => r.stats.chunks, header: ({ column }) => <DataTableColumnHeader column={column} title="Chunks" />, cell: ({ row }) => <span className="tabular-nums">{count(row.original.stats.chunks)}</span> },
+    { id: 'chunks', accessorFn: (r) => r.stats.chunks, header: ({ column }) => <DataTableColumnHeader column={column} title="Passages" />, cell: ({ row }) => <span className="tabular-nums">{count(row.original.stats.chunks)}</span>, meta: { label: 'Passages' } },
     {
       id: 'agents',
       accessorFn: (r) => r.agentNames.length,
@@ -257,7 +257,7 @@ export default function KnowledgeBasesPage() {
                   <dd className="tabular-nums">{count(k.stats.documents)}</dd>
                 </div>
                 <div>
-                  <dt className="text-muted-foreground">Chunks</dt>
+                  <dt className="text-muted-foreground">Passages</dt>
                   <dd className="tabular-nums">{count(k.stats.chunks)}</dd>
                 </div>
                 <div>
@@ -288,8 +288,8 @@ export default function KnowledgeBasesPage() {
         onOpenChange={setCreateOpen}
         isPending={create.isPending}
         defaultOwner={session?.user.email ?? ''}
-        onSubmit={async (input, fileIds) => {
-          const { kb, added } = await create.mutateAsync({ input, fileIds });
+        onSubmit={async (input, fileIds, names) => {
+          const { kb, added } = await create.mutateAsync({ input, fileIds, names });
           const failed = added?.run.counts.failed ?? 0;
           toast.success(`Created ${kb.name}`, {
             description: added ? `${plural(added.files.length, 'file')} added${failed ? `; ${plural(failed, 'file')} could not be read` : ''}.` : 'Add documents or a source on its Sources tab; the first index build starts then.',

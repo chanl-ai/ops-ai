@@ -109,7 +109,7 @@ def policies_kept(signed_in: Callable[[], AbstractContextManager[Any]]) -> Itera
 
 
 def sweep(prefix: str) -> None:
-    """Counts, deletes and counts again what the run made in each roles team: workflows, then files. Only on the staging
+    """Counts, deletes and counts again what the run made in roles team 1: workflows, then files. Only on the staging
     host and only for a run's own prefix: an empty or other prefix would match, and delete, every row in the team."""
     if not h.RUN_PREFIX.fullmatch(prefix):
         raise SystemExit(f"FAIL the sweep refuses the prefix {prefix!r}; a run's prefix looks like uc1234abcd")
@@ -117,14 +117,10 @@ def sweep(prefix: str) -> None:
         None if h.OPS_ENV == "staging" else "OPS_ENV is not staging"
     ):
         raise SystemExit(f"FAIL refused by the deployed-host guard: {reason}")
-    accounts = h.role_accounts()
-    configured = accounts.read_env(accounts.roles_file())
-    for n, keys in accounts.TEAMS.items():
-        # Each team's own builder: a sign-in acts only in its own team, so no other team's rows are ever listed.
-        if n == 1 or configured.get(keys.key):
-            # A policy put back moves the permission version, so the page's token is stale by now.
-            h.sign_in_again("builder", n)
-            _sweep_team(prefix, n)
+    # Roles team 1 only: the harness refuses any other team on staging, so a run writes nowhere else to sweep.
+    # A policy put back moves the permission version, so the page's token is stale by now.
+    h.sign_in_again("builder", 1)
+    _sweep_team(prefix, 1)
 
 
 def _sweep_team(prefix: str, n: int) -> None:
@@ -188,6 +184,9 @@ def main() -> None:
         raise SystemExit(f"FAIL refused by the deployed-host guard: {reason or 'OPS_ENV is not staging'}")
     h._GUARDED = True  # pyright: ignore[reportPrivateUsage]  # this process is the guard's subject, not a test script
     names = [n for n in ns.profiles.split(",") if n]
+    # A profile outside roles team 1 (the security role) is refused with the harness's own sentence, not as an unknown role.
+    for n in names:
+        h._staging_team_one(1, n)  # pyright: ignore[reportPrivateUsage]
     bad = [n for n in names if n not in ROLES]
     if bad:
         raise SystemExit(f"FAIL no staging account for the profile {', '.join(bad)} (roles: {', '.join(sorted(ROLES))})")

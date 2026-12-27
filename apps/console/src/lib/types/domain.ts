@@ -1,9 +1,11 @@
+import type { OpsAI } from '@chanl-ai/ops-ai';
+import type { ToolUseDraft, ToolUseView } from '@/lib/tool-use';
 import type { EmailWorkflowConfig } from './cases';
 import type { WidgetPin, WidgetSettings } from './widgets';
 
 export type Risk = 'critical' | 'high' | 'medium' | 'low';
 export type ReviewStatus = 'pending' | 'in_review' | 'approved' | 'rejected' | 'returned';
-export type ReviewKind = 'approval' | 'exception' | 'escalation' | 'policy_override' | 'publish_request' | 'agent_publish' | 'model_validation' | 'skill_publish' | 'template_submission' | 'connect_account' | 'egress_host';
+export type ReviewKind = 'approval' | 'exception' | 'escalation' | 'policy_override' | 'publish_request' | 'agent_publish' | 'model_validation' | 'skill_publish' | 'template_submission' | 'connect_account' | 'question' | 'egress_host';
 export type ReviewDecision = 'approved' | 'rejected' | 'returned';
 export type LifecycleStatus = 'live' | 'draft' | 'paused';
 export type Channel = 'voice' | 'chat' | 'email' | 'api';
@@ -23,6 +25,13 @@ export type SkillMenu = 'team' | 'attached' | 'off';
 /** The knobs an agent sets on its model alias, by name; only those the alias's model takes (GET /v1/model-aliases/{name}/knobs). */
 export type ModelSettings = Record<string, number | string>;
 
+/** Who answers for an agent and the class of data it works with: the agent reply's `governance`. */
+export type AgentGovernance = Awaited<ReturnType<OpsAI['raw']['agents']['agents_set_governance']>>['governance'];
+/** A change to it: a field left out stays as it is, and null clears it. */
+export type AgentGovernanceChange = NonNullable<NonNullable<Parameters<OpsAI['raw']['agents']['agents_set_governance']>[0]>['body']>;
+export type GovernancePerson = NonNullable<AgentGovernance['owner']>;
+export type DataClass = NonNullable<AgentGovernance['dataClass']['value']>;
+
 export interface Agent {
   /** What the caller may do with this record, from the same check its write routes run; on the detail response only. */
   canEdit?: boolean;
@@ -32,6 +41,8 @@ export interface Agent {
   teamName?: string | null;
   /** With `version`, the copy a save names as its base (`baseOf`); on the detail response only. */
   digest?: string | null;
+  /** Kept on the agent, not in a version: changed only by `setGovernance`, never by a save of the draft. */
+  governance?: AgentGovernance;
   id: string;
   name: string;
   slug: string;
@@ -45,6 +56,8 @@ export interface Agent {
   /** Granted tool ids the catalogue no longer offers (unpublished, hidden or deleted); saving the agent drops them. */
   staleToolIds: string[];
   collections: string[];
+  /** The agent searches every knowledge base of its team, whatever `collections` lists; always present on a read. */
+  allTeamKnowledgeBases: boolean;
   /** The owning team: the creator's team from their token. The console names it from the person's teams list. */
   teamId: string | null;
   /**
@@ -88,6 +101,8 @@ export interface Agent {
   patterns?: AgentPatterns;
   /** What the agent holds, counted by the service. */
   uses?: AgentUses;
+  /** How the agent uses its tools; absent on a version saved before these settings, and in the mock's seeded agents. */
+  tools?: ToolUseView;
 }
 
 export type PromptMode = 'brief' | 'full';
@@ -126,7 +141,7 @@ export interface InstructionSection {
   required: boolean;
   hidden: boolean;
   drives: SectionDrives;
-  /** The Add section menu's group; empty for a section an admin added, which the menu lists under Your sections. */
+  /** The Add section menu's group. The service names it Your sections for a section an admin added with none given. */
   group: string;
   example: string;
   presets: SectionPreset[];
@@ -188,8 +203,8 @@ export interface MemorySettings {
 export interface AgentLimits {
   allowedModels: string[];
   defaultModel: string;
-  /** Absent: callers may not set a temperature. */
-  temperature?: { min: number; max: number; default: number };
+  /** Absent: callers may not set a temperature. `default` is the agent's own temperature, or one the person typed on the page; absent when the agent has none. */
+  temperature?: { min: number; max: number; default?: number };
   /** Per run, in US dollars. Absent: no budget is set on the agent. */
   budget?: { ceilingUsd: number; defaultUsd: number };
   allowedKnowledgeBaseIds: string[];
@@ -256,6 +271,8 @@ export type AgentPatch = Partial<AgentInput> & {
   brief?: AgentBrief;
   promptMode?: PromptMode;
   patterns?: AgentPatterns;
+  /** The agent's pinned tools, search cap and knowledge switch; written whole to the spec's `tools`. */
+  toolUse?: ToolUseDraft;
   note?: string;
 };
 
@@ -397,6 +414,8 @@ export interface WorkflowTestRun {
   visited: string[];
   output?: string | null;
   endStatus?: string | null;
+  /** The newest tool step that gave no result, also when a later step worked; null when none failed. */
+  toolError?: { tool: string; status: number | null; code: string | null; message: string } | null;
 }
 
 export interface WorkflowDetail extends Workflow {
@@ -570,7 +589,7 @@ export interface Review {
   /** True when the operation being approved needs two approvers; the console asks for a step-up first. Set by the API. */
   stepUp?: boolean;
   /** Present on model validation reviews (second-line approval by Model Risk). */
-  modelValidation?: import('./model-risk').ModelValidationRequest;
+  modelValidation?: import('./model-validation').ModelValidationRequest;
   /** Present on skill publish requests (spec 11). */
   skillPublish?: import('./skills').SkillPublishRequest;
   /** Present on template submissions (spec 12). */
@@ -619,6 +638,23 @@ export interface ReadField {
   required: boolean;
   /** The document type marks it key: a person confirms it on its own before Approve; the rest are accepted together. */
   keyField?: boolean;
+  /** A group's fields or a list's columns, in the type's order. */
+  fields?: ReadField[];
+}
+
+/** What each reader read of a field the readers disagreed on or the judge settled; absent where they agreed. */
+export interface FieldReads {
+  first?: unknown;
+  second?: unknown;
+  judge?: unknown;
+  doubts?: string[];
+}
+
+/** One row of a list field: the page and line it was read from, and one scored cell per column. */
+export interface ReadRowCells {
+  page?: number | null;
+  quote?: string | null;
+  cells: Record<string, FieldRead>;
 }
 
 export interface FieldRead {
@@ -627,7 +663,8 @@ export interface FieldRead {
   /** From the engine's checks on the quote, page and value, never the model's own; null when not scored. */
   confidence: number | null;
   needsReview: boolean;
-  citation: { page: number | null; quote: string | null } | null;
+  /** Where the value came from: a quote on a page, or (`kind` form_field) the fillable-form field it was typed into, named by `name`. */
+  citation: { page: number | null; quote: string | null; kind?: string | null; name?: string | null } | null;
   /** The type rule the model's answer broke; `value` is then null and `extractedValue` holds what it said. */
   rejected?: string | null;
   /** A person corrected it; `value` is theirs and `extractedValue` what was read. */
@@ -637,11 +674,37 @@ export interface FieldRead {
   /** Each source's value for the field and whether they disagree, when the read was combined with others. */
   bySource?: Record<string, unknown>;
   conflict?: boolean;
+  /** Where the field sits in the record (`bill_to.name`, `lines[2].amount`); absent on a read stored before it. */
+  path?: string;
+  /** How documents-service marked it: found, not_on_page, judged, disagreed, one_reader, rejected, corrected, confirmed. Open text, so a new status still reaches the screen. */
+  status?: string | null;
+  /** Why a person must check it, in the words documents-service gave. */
+  reason?: string | null;
+  /** Where the value came from when it was not read directly (`judge`), and how it was located on the page (`box`, `page`, `text`). */
+  source?: string | null;
+  located?: string | null;
+  reads?: FieldReads | null;
+  /** A group's fields. */
+  fields?: Record<string, FieldRead> | null;
+  /** A list's rows. */
+  rows?: ReadRowCells[] | null;
+}
+
+/** Why no model reply answered a read, so a person types its required fields (documents-service's `reason`, code `incomplete_reply`). */
+export interface ReadReason {
+  code: string;
+  message: string;
+  /** The code that ended the last ask: reply_cut_off, reply_empty, reply_declined, reply_filtered. */
+  cause?: string | null;
+  /** How many asks the read made before it went to a person. */
+  tries?: number | null;
 }
 
 export interface DocumentRead {
   fileId: string;
   fileName: string | null;
+  /** The extraction the read came from; null for a read stored without it. */
+  extractionId?: string | null;
   /** The confidence a field must reach; fields under it are marked for a check. */
   floor: number | null;
   schema: ReadField[];
@@ -652,6 +715,8 @@ export interface DocumentRead {
   editable: boolean;
   /** The values a decided review was approved with when the reviewer corrected the read; null when none was sent. */
   corrected: Record<string, unknown>[] | null;
+  /** Set when no model reply answered the read: every value is empty and Approve waits for the required fields. */
+  reason?: ReadReason | null;
 }
 
 export interface ReplyPreview {
@@ -674,7 +739,7 @@ export interface PublishRequestInfo {
   /** Each pinned agent's eval result for the version being pinned, and the eval gate for the workflow's tier. */
   agentEvals?: import('./evals').AgentEvalPin[];
   evalGate?: import('./evals').EvalGate;
-  modelEntry?: import('./model-risk').PublishModelEntry;
+  modelEntry?: import('./model-validation').PublishModelEntry;
 }
 
 /** Approve, reject or return; or, on a step that offers `options`, one of them. */
@@ -686,7 +751,7 @@ export interface ReviewDecisionInput {
   /** Deciding with an option: the inputs the reviewer set, by the names the option declares; the API validates them. */
   inputs?: Record<string, unknown>;
   /** Model validation only: conditions attached to an approval, and who is deciding (a run-as principal; unset is you). */
-  conditions?: import('./model-risk').ConditionInput[];
+  conditions?: import('./model-validation').ConditionInput[];
   actingAsId?: string;
   /** Reject or return only: propose the reviewed input as a draft case in `testTarget`'s suite. */
   addTestCase?: boolean;

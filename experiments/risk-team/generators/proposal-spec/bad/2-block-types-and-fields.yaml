@@ -1,0 +1,23 @@
+spec: proposal/1
+brand: forest
+data:
+  customer: ../data/customer.json
+  policy: ../data/policy.yaml
+outputs: [deck, letter]
+blocks:
+  - type: cover
+    title: "{{ facility.amount | money }} term loan to {{ borrower.name }} for the purchase of equipment and inventory"
+  - type: stat
+    heading: Monthly payment
+    text: a month for five years
+  - type: tabel
+    title: Use of funds
+    items: [Use, Amount]
+  - type: terms
+    title: Terms
+    rows:
+      - label: Amount
+        value: "{{ facility.amount | money }}"
+  - type: signoff
+    text: "Sincerely,"
+    rows: "{{ lender.officer.name }}"

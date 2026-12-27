@@ -18,8 +18,8 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 | In from agents-service | A tool call with an approval token per call; a write's policy at `GET /v1/tools/{name}` | `docs/architecture/service-map.md:57-58` |
 | Out to runner-service | Code tools run at `OPS_RUNNER_URL`, `POST /v1/runs` with a service token; tools-service is its only caller | `services/runner-service/CLAUDE.md:12` |
 | Out to models-service | The check before sending, with its own model key, never a provider credential | `services/tools-service/CLAUDE.md:11-12`; `docs/architecture/service-map.md:60` |
-| Out to platform-service | Reads `checkBeforeSend`, `toolWritesNeedApproval`, `requesterMayDecide` live; an unreadable `checkBeforeSend` counts as on | `docs/architecture/service-map.md:61` |
-| Event emitter | `tool_access.requested` from `modules/review_events.py:12` | `docs/architecture/service-map.md` (event table) |
+| Out to platform-service | Reads `checkBeforeSend` and `toolWritesNeedApproval` live, and asks the access check whether an asker holds Approvals · decide; an unreadable `checkBeforeSend` counts as on | `docs/architecture/service-map.md:61` |
+| Event emitter | `tool_access.requested` and `tool_access.revoked` from `modules/review_events.py` | `docs/architecture/service-map.md` (event table) |
 
 ## Invariants that must hold
 
@@ -40,6 +40,6 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 | A team key's tool call | Audit it as the team, not a person | `CLAUDE.md:87` |
 | A People read | Name its team and a typed result; give it a budgets row | `CLAUDE.md:89` |
 | A new `GET` route | Add its `budgets.toml` row | `CLAUDE.md:90` |
-| Importing `ops_agents.activities` (`registry.py:14`, `tools.py:11`, `__main__.py:16`) | A known departure: the service does not yet stand alone, and its gateway tests live in `agents-service/tests/gateway` | `CLAUDE.md:79-81` |
+| Importing `ops_agents.activities` (`registry.py:15`, `tools.py:12`, `__main__.py:17`) | A known departure: the service does not yet stand alone, and its gateway tests live in `agents-service/tests/gateway` | `CLAUDE.md:79-81` |
 
 `CLAUDE.md` above is `services/tools-service/CLAUDE.md`.

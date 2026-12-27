@@ -61,7 +61,7 @@ export function templateDeps(s: {
       const slug = fields.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
       if (s.agents.some((a) => a.slug === slug)) throw new ApiError(`An agent with the handle ${slug} already exists.`, 409);
       const now = new Date().toISOString();
-      const a: AgentRecord = { id: id('ag'), slug, ...fields, paused: false, version: 1, updatedAt: now, tasks24h: 0, autoResolvedRate: 0, workflowIds: [] };
+      const a: AgentRecord = { id: id('ag'), slug, ...fields, allTeamKnowledgeBases: false, paused: false, version: 1, updatedAt: now, tasks24h: 0, autoResolvedRate: 0, workflowIds: [] };
       s.agents.unshift(a);
       for (const t of s.tools) if (fields.toolIds.includes(t.id)) t.grantedAgentIds = [...new Set([...t.grantedAgentIds, a.id])];
       s.versions[a.id] = [{ version: 1, publishedAt: now, publishedBy: s.me, note, changes: [note], current: true }];
@@ -232,7 +232,7 @@ export function createTemplatesMock(deps: TemplatesDeps) {
 
   function decide(r: Review, input: ReviewDecisionInput): Review {
     const ts = r.templateSubmission!;
-    if (!isOpen(r)) throw new ApiError(`${r.id} was already decided.`, 409);
+    if (!isOpen(r)) throw new ApiError(`${r.id} was already decided.`, 409, undefined, 'already_decided');
     if (teamDirectory.current().scope !== 'all') throw new ApiError('Only the platform team decides template submissions. Switch to Platform to decide.', 403);
     if (input.decision !== 'approved' && !input.reason?.trim()) throw new ApiError('A reason is required to reject or return.', 400);
     const t = templates.find((x) => x.id === ts.templateId) ?? notFound('Template');

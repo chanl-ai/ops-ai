@@ -39,9 +39,12 @@ def flow(review: dict[str, Any]) -> WorkflowDefinition:
     )
 
 
-async def paused(engine: AsyncEngine, first: WorkflowDefinition) -> tuple[str, str, Any, Any]:
-    """A run of `first` paused at its review, in a tenant of its own."""
-    tenant, tx = f"t-{uuid4().hex[:8]}", EngineTransactions(engine)
+async def paused(
+    engine: AsyncEngine, first: WorkflowDefinition, *, tenant: str | None = None
+) -> tuple[str, str, Any, Any]:
+    """A run of `first` paused at its review, in a tenant of its own, or in `tenant` when the test set it up first (a
+    task type published there)."""
+    tenant, tx = tenant or f"t-{uuid4().hex[:8]}", EngineTransactions(engine)
     with tenant_scope(tenant):
         version, _ = await DefinitionStore(tx).publish(
             first.id, name="Case check", definition=first.wire(), digest=first.digest(), now="n", by="a@x", stage="live"
@@ -53,5 +56,7 @@ async def paused(engine: AsyncEngine, first: WorkflowDefinition) -> tuple[str, s
     w = worker(engine, CountingTools(), InMemorySaver())
     w.host.ports.task_types = StoredTaskTypes(engine)
     await drain(w)
-    rt: Any = SimpleNamespace(db=engine, settings=SimpleNamespace(lease_ttl_seconds=6.0, review_sla_hours=24.0))
+    rt: Any = SimpleNamespace(
+        db=engine, policies=None, settings=SimpleNamespace(lease_ttl_seconds=6.0, review_sla_hours=24.0)
+    )
     return tenant, run_id, rt, w

@@ -19,7 +19,7 @@ A Security admin allows one host, then a builder connects an app that uses it.
    ```
 
 2. If the host is on a private network, choose **Add range** and enter the network in CIDR form, for example `10.20.0.0/16`. Public hosts need no range.
-3. As a builder, open the app in **Data Gateway › Apps**, turn it on and run one of its tools.
+3. As a builder, open the app in **Data Gateway › Connected apps**, turn it on and run one of its tools.
 4. Open **Governance › Activity** and find the call. It shows the tool, who it ran for and what came back.
 
 ## When an address is not on the list

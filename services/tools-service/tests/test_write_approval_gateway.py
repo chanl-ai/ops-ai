@@ -18,7 +18,7 @@ from ops_tools.modules.policy import WriteApprovals
 from ops_tools.modules.seed import load
 from ops_tools.store.modules import ModuleStore
 
-from .conftest import build_app, opa_client, service_headers
+from .conftest import build_app, opa_client, owner_headers
 
 CASE = {"subject": "Card stopped working abroad"}
 ADDRESS = {
@@ -56,7 +56,7 @@ async def _gateway(
 
             async def call(tool: str, args: dict[str, Any], key: str, **extra: Any) -> httpx.Response:
                 body = {"tool": tool, "input": args, "key": key, "runContext": {"act": "test"}, **extra}
-                return await client.post("/v1/calls", json=body, headers=service_headers(tenant))
+                return await client.post("/v1/calls", json=body, headers=await owner_headers(engine, tenant, tool))
 
             yield call
 

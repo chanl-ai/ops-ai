@@ -15,7 +15,8 @@ with it. The same steps fit any team's agent.
 | The Builder role on your team | A team admin grants it ([Teams and access](../teams-and-access.md)) |
 | A second person with the Reviewer role | They approve the first publish; see step 5 |
 
-The samples use a signed-in profile: `opsai login` once, then the SDKs and the command line read it. Over HTTP, send
+The samples use a signed-in profile: `opsai login` once, then the command line reads it and the SDKs read it through
+`OpsAI.from_login()` or `OpsAI.fromLogin()`. Over HTTP, send
 an API key from the console's Settings › Team › API keys in `X-Api-Key` and your team in `X-Team-Id`
 ([HTTP API](../../reference/http-api.md)).
 
@@ -29,7 +30,7 @@ an API key from the console's Settings › Team › API keys in `X-Api-Key` and 
    ```python tab="Python"
    from ops_ai import OpsAI
 
-   ops = OpsAI()
+   ops = OpsAI.from_login()
    agent = ops.agents.apply({
        "name": "Servicing helper",
        "role": "Answer servicing questions from borrowers",
@@ -41,7 +42,7 @@ an API key from the console's Settings › Team › API keys in `X-Api-Key` and 
    ```ts tab="TypeScript"
    import { OpsAI } from '@chanl-ai/ops-ai';
 
-   const ops = new OpsAI();
+   const ops = OpsAI.fromLogin();
    // apply creates a new agent each time in TypeScript, so call it once and keep the id.
    const agent = await ops.agents.apply({
      name: 'Servicing helper',

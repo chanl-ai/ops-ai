@@ -127,9 +127,20 @@ def documents_main(argv: list[str]) -> int:
     reads = sub.add_parser("extractions", parents=common, help="what was read from files, newest first")
     reads.add_argument("--file", required=True, help="the file whose extractions to list")
     sub.add_parser("extraction", parents=common, help="one extraction").add_argument("extraction")
+    split = sub.add_parser(
+        "split",
+        parents=common,
+        help="split a file into its documents: split <file>, split show <split>, split move <split> --segments JSON",
+    )
+    split.add_argument("args", nargs="+", metavar="FILE | show SPLIT | move SPLIT")
+    split.add_argument("--types", help="comma-separated team type ids the split may name (every type when left out)")
+    split.add_argument("--revision", type=int, help="move: the split's revision the new partition was made against")
+    split.add_argument("--segments", help='move: the whole partition, e.g. \'[{"typeId":"pay_stub","pages":[5,6]}]\'')
     ns = ap.parse_args(argv)
     try:
         docs = client(ns).raw.documents
+        if ns.verb == "split":
+            return _split(ns, docs)
         if ns.verb == "types":
             return table(ns, every_page(docs.document_types_list), "id", "name", "status", "liveVersion")
         if ns.verb == "type":
@@ -140,3 +151,34 @@ def documents_main(argv: list[str]) -> int:
         return emit(ns, docs.documents_get_extraction(ns.extraction))
     except Exception as exc:
         return refuse(exc)
+
+
+def _split(ns: Any, docs: Any) -> int:
+    """`split <file>` starts a split; `split show <split>` lists its documents, one row each; `split move <split>`
+    saves a whole new partition against `--revision`. Only the documents a move changed are read again."""
+    head, rest = ns.args[0], ns.args[1:]
+    if head == "show" and len(rest) == 1:
+        found = docs.documents_get_split(rest[0])
+        if ns.as_json:
+            return emit(ns, found)
+        rows = [
+            {**s, "typeId": s["typeId"] or "uncategorized", "pages": ",".join(map(str, s["pages"]))}
+            for s in found["segments"]
+        ]
+        head = f"split {found['id']}  {found['status']}  revision {found['revision']}  pages {found['pageCount']}"
+        lines = [head] + [
+            f"{r['typeId']}  pages {r['pages']}  {r['confidence']}  {r['readState']}  {r['extractionId'] or '-'}"
+            for r in rows
+        ]
+        return emit(ns, found, text="\n".join(lines))
+    if head == "move" and len(rest) == 1:
+        if ns.revision is None or ns.segments is None:
+            raise SystemExit("split move needs --revision and --segments")
+        body = {"revision": ns.revision, "segments": json.loads(ns.segments)}
+        return emit(ns, docs.documents_move_pages(rest[0], body))
+    if len(ns.args) != 1:
+        raise SystemExit("split takes a file id, or show <split>, or move <split>")
+    body: dict[str, Any] = {"fileId": head}
+    if ns.types:
+        body["typeIds"] = [t.strip() for t in ns.types.split(",") if t.strip()]
+    return emit(ns, docs.documents_start_split(body))

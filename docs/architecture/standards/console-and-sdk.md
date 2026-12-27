@@ -1,6 +1,6 @@
 # Standards: console, SDKs and CLI
 
-Status: target state. Part of the [engineering standards](../engineering-standards.md); ids `UI1` to `UI7` are frozen.
+Status: target state. Part of the [engineering standards](../engineering-standards.md); ids `UI1` to `UI8` are frozen.
 The console's own rules are in `apps/console/CLAUDE.md`; the SDK's in `sdk/CLAUDE.md`.
 
 A screen shows what one API call returned. It never joins, filters, counts or sums over fetched lists, it reads through
@@ -126,3 +126,13 @@ from .common import client, emit, parser, refuse
 ```
 
 Check: no check yet. Needed: an import rule that `_cli/` imports no `httpx` and no `_transport`.
+
+## UI8 Settings pages group on the left
+
+Rule: a settings page lists its groups in a sidebar (`SettingsNavLayout`) on the left and scrolls the settings on the
+right; below 1024 px the groups become a row that scrolls sideways.
+Why: decided 2026-12-22. A person sees every group at once and keeps their place while the settings scroll.
+
+Today: `SettingsNavLayout` is not in the console yet.
+
+Check: no check yet. Needed: a UI use case that walks a settings page above and below 1024 px.

@@ -11,11 +11,11 @@ OPS_AS = --as '$(AS)' $(if $(TEAM),--team $(TEAM)) $(if $(JSON),--json)
 # $(call need,VAR,example): stops the target with what to give when VAR is empty.
 need = $(if $($(1)),,$(error make $@: give $(1)=, e.g. $(2)))
 
-.PHONY: install-cli wheelhouse nexus-proof sf-signin-save sf-signin-remove sf-signin-restore sf-signin-env demo-org-seed demo-org-remove chat chat-script assistant-evals chat-show chat-calls chat-agents chat-accounts chat-kbs chat-threads chat-connected \
+.PHONY: install-cli wheelhouse nexus-proof sf-signin-save sf-signin-remove sf-signin-restore sf-signin-env demo-org-seed demo-org-remove chat chat-script assistant-evals chat-show chat-calls chat-agents chat-kbs chat-threads chat-connected \
 	chat-approve chat-reject chat-submit chat-transcript chat-transcripts \
 	kb-bases kb-show kb-documents kb-sources kb-source kb-items kb-add-file kb-add-text kb-sync kb-search kb-changes \
 	kb-change \
-	apps-list apps-show apps-on apps-add-tool apps-accounts apps-mine connectors-list connectors-disconnect apps-connect apps-test apps-auth-configs \
+	apps-list apps-show apps-add-tool apps-accounts apps-mine apps-connect apps-test apps-auth-configs \
 	tools-list tools-show tools-run tools-calls tools-call \
 	runs-list runs-start runs-show runs-events runs-cancel runs-retry tasks-list tasks-show tasks-decide \
 	cases-list cases-show cases-note files-list files-show files-upload documents-types documents-type \
@@ -41,7 +41,7 @@ chat: ## make chat AS=james AGENT='Case helper' SAY='…' [THREAD=th_…] [TEST=
 		$(if $(KB),--kb $(KB)) $(if $(CONNECTOR),--connector '$(CONNECTOR)') $(if $(SAY),-m '$(SAY)') $(if $(CONNECTED),--connected '$(CONNECTED)')
 chat-script: ## make chat-script FILE=docs/usecases/chat/<x>.yaml AS=james: a scripted conversation, PASS or FAIL per turn
 	$(call need,FILE,FILE=docs/usecases/chat/salesforce-case-helper.yaml)
-	@$(OPS_CLI) chat $(OPS_AS) script '$(FILE)'
+	@$(OPS_CLI) chat $(OPS_AS) script "$$FILE"
 # The real-model subset moves only the assistant's alias, on its own provider connection, to a real model and back,
 # so memory and every other alias stay on the fake (scripts/demo_model.py PROVIDER=).
 ASSISTANT_ALIAS ?= assistant
@@ -65,8 +65,6 @@ chat-agents: ## make chat-agents AS=james: the agents New chat offers
 	@$(OPS_CLI) chat $(OPS_AS) agents
 chat-threads: ## make chat-threads AS=james [SEARCH=]: your conversations, newest first
 	@$(OPS_CLI) chat $(OPS_AS) threads $(if $(SEARCH),--search '$(SEARCH)')
-chat-accounts: ## make chat-accounts AS=james: My accounts, the sign-ins the chat uses as you
-	@$(OPS_CLI) apps $(OPS_AS) mine
 chat-kbs: ## make chat-kbs AS=james: the knowledge bases a chat may answer from
 	@$(OPS_CLI) kb $(OPS_AS) bases
 chat-transcript: ## make chat-transcript THREAD=th_… AS=james [ALL=1]: the conversation as Markdown to paste (the last turn; ALL=1 every turn)
@@ -126,17 +124,17 @@ kb-items: ## make kb-items SRC=src_… AS=james: a source's items
 kb-text: ## make kb-text ITEM=itm_… AS=james: what was read from a document's file, by section, with who read each part
 	$(call need,ITEM,ITEM=itm_…)
 	@$(OPS_CLI) kb $(OPS_AS) text $(ITEM)
-kb-sample-score: ## make kb-sample-score [OPS_PORT_OFFSET=] [AS=james]: the 40-document sample base loaded into a new knowledge base on the running stack and its 40 questions scored
+kb-proof: ## make kb-proof [OPS_PORT_OFFSET=] [AS=james] [ARGS=--cold]: the sample base (56 documents) loaded into a new knowledge base on the running stack, its 54 questions answered by an agent twice and scored; refuses a stack whose models are scripted
 	@uv run --quiet --directory services/kb-service python experiments/sample_base/make_base.py $(CURDIR)/.run/sample-base
-	@uv run --quiet python services/kb-service/experiments/sample_base/score.py $(CURDIR)/.run/sample-base --as '$(or $(AS),james)'
+	@PYTHONPATH=$(CURDIR)/sdk/python/src uv run --quiet --directory services/kb-service python experiments/sample_base/proof.py $(CURDIR)/.run/sample-base --as '$(or $(AS),james)' $(ARGS)
 kb-add-file: ## make kb-add-file KB=kb_… FILE=path AS=james: upload a file into a knowledge base and sync it
 	$(call need,KB,KB=kb_…)
 	$(call need,FILE,FILE=docs/policy.pdf)
-	@$(OPS_CLI) kb $(OPS_AS) add-file $(KB) '$(FILE)'
+	@$(OPS_CLI) kb $(OPS_AS) add-file $(KB) "$$FILE"
 kb-add-text: ## make kb-add-text KB=kb_… TITLE='…' TEXT='…' AS=james: a written page (TEXT=@file reads a file)
 	$(call need,KB,KB=kb_…)
 	$(call need,TITLE,TITLE='Overdraft fees')
-	@$(OPS_CLI) kb $(OPS_AS) add-text $(KB) --title '$(TITLE)' --text '$(TEXT)'
+	@$(OPS_CLI) kb $(OPS_AS) add-text $(KB) --title "$$TITLE" --text '$(TEXT)'
 kb-sync: ## make kb-sync SRC=src_…|KB=kb_… [FULL=1] AS=james: sync a source, or every source of a knowledge base
 	@$(if $(SRC)$(KB),,echo "make kb-sync: give SRC= or KB=" >&2; exit 2)
 	@$(OPS_CLI) kb $(OPS_AS) sync $(or $(SRC),$(KB)) $(if $(FULL),--full)
@@ -161,19 +159,11 @@ apps-add-tool: ## make apps-add-tool APP=… TOOL='a b' AS=builder: add the app'
 	$(call need,APP,APP=plugin:opsai.github)
 	$(call need,TOOL,TOOL=github_get_issue)
 	@$(OPS_CLI) apps $(OPS_AS) add-tool '$(APP)' $(TOOL)
-apps-on: ## make apps-on APP=… [PLACE=] [WHOSE=each|team|person] [NO_ASSISTANT=1] AS=admin: turn an app on, print its sign-in link
-	$(call need,APP,APP=plugin:opsai.salesforce)
-	@$(OPS_CLI) apps $(OPS_AS) on '$(APP)' $(if $(PLACE),--place '$(PLACE)') $(if $(WHOSE),--whose $(WHOSE)) $(if $(NO_ASSISTANT),--no-assistant)
 apps-accounts: ## make apps-accounts APP=… AS=admin: an app's accounts
 	$(call need,APP,APP=plugin:opsai.salesforce)
 	@$(OPS_CLI) apps $(OPS_AS) accounts '$(APP)'
 apps-mine: ## make apps-mine AS=james: your own sign-ins, one row per account
 	@$(OPS_CLI) apps $(OPS_AS) mine
-connectors-list: ## make connectors-list AS=priya: Connectors › Mine, one row per app that acts as you
-	@$(OPS_CLI) connectors $(OPS_AS) list
-connectors-disconnect: ## make connectors-disconnect APP=GitHub [ACCOUNT=] AS=priya: end your own sign-in on an app
-	$(call need,APP,APP=GitHub)
-	@$(OPS_CLI) connectors $(OPS_AS) disconnect '$(APP)' $(if $(ACCOUNT),--account $(ACCOUNT))
 apps-connect: ## make apps-connect APP=… [ACCOUNT=] [TEAM_ACCOUNT=1] AS=james: print the sign-in link that connects an account
 	$(call need,APP,APP=plugin:opsai.salesforce)
 	@$(OPS_CLI) apps $(OPS_AS) connect '$(APP)' $(if $(ACCOUNT),--account $(ACCOUNT)) $(if $(TEAM_ACCOUNT),--team-account)
@@ -282,7 +272,7 @@ files-show: ## make files-show ID=fil_… AS=james: one file
 files-upload: ## make files-upload FILE=path PURPOSE=case_attachment AS=james: upload a file
 	$(call need,FILE,FILE=notice.pdf)
 	$(call need,PURPOSE,PURPOSE=case_attachment)
-	@$(OPS_CLI) files $(OPS_AS) upload '$(FILE)' --purpose $(PURPOSE)
+	@$(OPS_CLI) files $(OPS_AS) upload "$$FILE" --purpose $(PURPOSE)
 documents-types: ## make documents-types AS=builder: the document types
 	@$(OPS_CLI) documents $(OPS_AS) types
 documents-type: ## make documents-type ID=… AS=builder: one document type

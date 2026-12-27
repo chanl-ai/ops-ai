@@ -1,0 +1,9 @@
+spec: proposal/2
+brand: forrest
+data:
+  customer: ../data/customer.json
+  policy: ../data/policy.yml
+outputs: [deck, powerpoint]
+blocks:
+  - type: cover
+    title: "{{ facility.amount | money }} term loan"

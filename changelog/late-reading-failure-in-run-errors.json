@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-23",
+  "tag": "fix",
+  "title": "Sync runs list files that failed after reading",
+  "description": "A run now lists a file whose reading failed after the sync finished, with the reason."
+}

@@ -37,6 +37,7 @@ import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+from own_upload import own_upload_url  # noqa: E402
 from sample_team import Session, data, items, service_urls, sign_in  # noqa: E402
 
 # The services whose committed OpenAPI is probed, by the path prefix the origin serves them under.
@@ -54,19 +55,41 @@ EXTRA_GETS: dict[str, list[str]] = {
 }
 
 
-def routes(service: str) -> list[tuple[str, list[str], list[str]]]:
-    """Each GET path of `service` (its committed OpenAPI and EXTRA_GETS), its path parameters and its required query
-    parameters."""
+# Every service with a committed OpenAPI; the key reach recording (scripts/key_reach_probe.py) reads all of them.
+ALL_SERVICES = (*SERVICES, "models", "runner")
+METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+
+
+@dataclass(frozen=True)
+class Route:
+    method: str
+    path: str
+    # The path's parameters in order, and the query parameters the operation requires.
+    params: list[str]
+    required: list[str]
+
+
+def routes(
+    service: str, methods: tuple[str, ...] = ("GET",), skip: re.Pattern[str] | None = NOT_TEAM_DATA
+) -> list[Route]:
+    """Each operation of `service` in `methods` (its committed OpenAPI, and EXTRA_GETS when GET is asked), with its path
+    parameters and its required query parameters; a path `skip` matches is left out. The defaults are the isolation
+    probe's: GET only, without the routes that read no team's records."""
     spec = json.loads((ROOT / "services" / f"{service}-service" / "openapi.json").read_text())
+    wanted = {m.upper() for m in methods}
     out = []
     for path, ops in sorted(spec["paths"].items()):
-        get = ops.get("get")
-        if get is None or NOT_TEAM_DATA.search(path):
+        if skip is not None and skip.search(path):
             continue
-        params = [*get.get("parameters", []), *ops.get("parameters", [])]
-        required = [p["name"] for p in params if p.get("in") == "query" and p.get("required")]
-        out.append((path, re.findall(r"{([^}]+)}", path), required))
-    out += [(path, re.findall(r"{([^}]+)}", path), []) for path in EXTRA_GETS.get(service, [])]
+        for method in METHODS:
+            op = ops.get(method.lower())
+            if op is None or method not in wanted:
+                continue
+            params = [*op.get("parameters", []), *ops.get("parameters", [])]
+            required = [p["name"] for p in params if p.get("in") == "query" and p.get("required")]
+            out.append(Route(method, path, re.findall(r"{([^}]+)}", path), required))
+    if "GET" in wanted:
+        out += [Route("GET", path, re.findall(r"{([^}]+)}", path), []) for path in EXTRA_GETS.get(service, [])]
     return out
 
 
@@ -124,13 +147,16 @@ def collect(owner: Session, team_b: str, seeded: set[str]) -> Owned:
     or the probe made it in B; a row whose wire shape names no team is untagged and probed only when seeded."""
     owned = Owned(mine=set(seeded))
     for service in SERVICES:
-        for path, params, required in routes(service):
-            if params or required:
+        for route in routes(service):
+            path = route.path
+            if route.params or route.required:
                 continue
             r = get(owner, service, path, pageSize=100)
             if r is None or r.status_code != 200:
                 continue
-            rows = [x for x in items(r.json().get("data") if r.content else None) if isinstance(x, dict)]
+            # A collection route can answer 200 with a file (GET /v1/audit/export is CSV), which holds no rows.
+            body = body_of(r)
+            rows = [x for x in items(body.get("data") if isinstance(body, dict) else None) if isinstance(x, dict)]
             ids = [i for i in (id_of(x) for x in rows) if i]
             for x in rows:
                 row_id = id_of(x)
@@ -168,7 +194,8 @@ def probe(owner: Session, outsider: Session, owned: Owned, team_b: str) -> int:
         print(f"{state:<9} {what}{f': {detail}' if detail else ''}", flush=True)
 
     for service in SERVICES:
-        for path, params, required in routes(service):
+        for route in routes(service):
+            path, params, required = route.path, route.params, route.required
             what = f"GET /api/{service}{path}"
             if required:
                 line("SKIP", what, f"needs query {', '.join(required)}")
@@ -323,7 +350,7 @@ def seed(owner: Session, made_ids: list[tuple[str, str]]) -> list[tuple[str, str
         made = r.json().get("data") or {}
         made_id = str(made.get("id") or made.get("widgetId") or made.get("fileId") or "")
         if kind == "file" and made.get("uploadUrl"):
-            owner("files").put(made["uploadUrl"], headers=made.get("headers") or {}, content=body)
+            owner("files").put(own_upload_url(made["uploadUrl"]), headers=made.get("headers") or {}, content=body)
             owner("files").post(f"/v1/files/uploads/{made_id}/complete")
         print(f"MADE      seed {kind} {made_id}", flush=True)
         if made_id:

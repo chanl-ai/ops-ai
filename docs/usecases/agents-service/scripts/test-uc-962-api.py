@@ -86,9 +86,11 @@ with models() as models_url, agents(models_url=models_url, models_key="mk_dev_ag
     made = api.post("/v1/agents", json={"spec": revised["spec"]}, headers=TEAM)
     agent = str((data(made) or {}).get("id"))
     back = data(api.get(f"/v1/agents/{agent}/spec", headers=TEAM)) or {}
+    # The export adds who answers for the agent, to read; the rest is the draft.
+    document = {k: v for k, v in (back.get("spec") or {}).items() if k != "governance"}
     check(
         "6 one call creates the agent, and it reads back as the draft",
-        made.status_code == 201 and back.get("spec") == {**revised["spec"], "id": agent},
+        made.status_code == 201 and document == {**revised["spec"], "id": agent},
         {"made": made.text[:300], "back": back.get("spec")},
     )
 

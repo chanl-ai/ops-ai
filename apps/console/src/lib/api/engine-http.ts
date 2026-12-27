@@ -23,10 +23,10 @@ export function createEngineHttp(get: Get, send: Send): EngineApi {
     options: (source) => get(`/workflows/option-sources?source=${source}`),
     startRun: (input) => send('POST', '/runs', input),
     startWorkflow: (input) => send('POST', '/runs/start', input),
-    run: (runId) => get(`/runs/${encodeURIComponent(runId)}`),
+    run: (runId, opts) => get(`/runs/${encodeURIComponent(runId)}${opts?.inChat ? '?inChat=true' : ''}`),
     cancelRun: (runId) => send('POST', `/runs/${encodeURIComponent(runId)}/cancel`),
     retryRun: (runId) => send('POST', `/runs/${encodeURIComponent(runId)}/retry`),
-    redriveRun: (runId) => send('POST', `/runs/${encodeURIComponent(runId)}/redrive`),
+    redriveRun: (runId, version = 'pinned') => send('POST', `/runs/${encodeURIComponent(runId)}/redrive`, { version }),
     runSetAsideEmail: (eventId) => send('POST', `/runs/set-aside-emails/${encodeURIComponent(eventId)}/run`),
   };
 }

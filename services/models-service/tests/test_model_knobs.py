@@ -27,7 +27,15 @@ HAIKU = "claude-haiku-4-5"
 async def _rig(models: Models, sent: list[dict[str, Any]]) -> tuple[httpx.AsyncClient, Models]:
     def provider(request: httpx.Request) -> httpx.Response:
         sent.append(json.loads(request.content))
-        answer: dict[str, Any] = {"choices": [{"message": {"role": "assistant", "content": "ok"}}], "usage": {}}
+        # A whole OpenAI answer: LiteLLM, which every openai-compatible call goes through, reads no less.
+        answer: dict[str, Any] = {
+            "id": "chatcmpl-knobs",
+            "object": "chat.completion",
+            "created": 1,
+            "model": "m",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        }
         return httpx.Response(200, json=answer)
 
     app = create_models_app(models.engine, upstream=httpx.AsyncClient(transport=httpx.MockTransport(provider)))
@@ -144,6 +152,32 @@ def test_an_output_limit_reaches_each_provider_in_the_field_it_honours(
     fitted = Catalog.load().fit({"model": "a", sent: 900}, kind, model)
     limits = {k: v for k, v in fitted.items() if k in ("max_tokens", "max_completion_tokens")}
     assert limits == {field: 900}, fitted
+
+
+async def test_an_openai_model_that_takes_no_temperature_offers_none(models: Models) -> None:
+    c = models.client
+    tag = await _alias(c, "openai", "gpt-5-mini")
+    knobs = (await c.get(f"/v1/models/aliases/{tag}/knobs", headers=SERVICE)).json()["data"]
+    assert knobs["catalogued"] is True and "temperature" not in knobs["knobs"]["properties"], knobs
+
+
+@pytest.mark.parametrize(("model", "kept"), [("gpt-5-mini", False), ("gpt-4o", True)])
+async def test_a_call_with_a_temperature_succeeds_and_a_model_that_takes_none_gets_it_dropped(
+    models: Models, model: str, kept: bool
+) -> None:
+    """The gateway fits each call (catalog.py): a model that takes no temperature is sent none, and the call
+    succeeds, so an alias that later moves to such a model does not fail the agents already using it."""
+    sent: list[dict[str, Any]] = []
+    c, on_app = await _rig(models, sent)
+    async with c:
+        tag = await _alias(c, "openai", model)
+        _, secret = await on_app.key(budget="5")
+        body = {"model": tag, "messages": [{"role": "user", "content": "Sort claim CLM-77"}], "temperature": 0.2}
+        r = await c.post(
+            "/v1/models/chat/completions", json=body, headers={"Authorization": f"Bearer {secret}", **LOCAL}
+        )
+    assert r.status_code == 200, r.text
+    assert ("temperature" in sent[0]) is kept, sent[0]
 
 
 OPENAI_BASE = "https://api.openai.com/v1"

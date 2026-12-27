@@ -86,7 +86,6 @@ export function createFilesHttp(get: Get, send: Send, qs: (p: ListParams & { vie
     remove: (id) => send('DELETE', `${base}/${id}`),
     bulkRemove: (ids) => send('POST', `${base}/bulk-delete`, { ids }),
     exportEvidence: (i) => send('POST', `${base}/evidence-exports`, i),
-    exportAudit: (p) => send('POST', `/audit/exports?${qs(p)}`),
     limits: () => get(`${base}/limits`),
     storage: {
       get: () => get('/settings/storage'),

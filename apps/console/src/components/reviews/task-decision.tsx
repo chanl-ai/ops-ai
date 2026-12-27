@@ -5,8 +5,9 @@ import * as React from 'react';
 import Link from 'next/link';
 
 import { EvalSteps } from '@/components/agents/eval-problems';
+import { isOwnerProblem, OwnerRefusal } from '@/components/agents/owner-problems';
 import { isOpen } from '@/components/reviews/review-columns';
-import { keyFieldsBlock, type ReadChecks } from '@/components/reviews/document-read';
+import { approveBlock, type ReadChecks, type ReadEdits } from '@/components/reviews/document-read';
 import { ModelValidationDecisionForm } from '@/components/reviews/model-validation';
 import { OptionDecisionForm } from '@/components/reviews/option-decision-form';
 import { ReviewDecisionForm } from '@/components/reviews/review-detail';
@@ -33,6 +34,7 @@ export function TaskDecision({
   review,
   view,
   checks,
+  edits,
   decider,
   me,
   owners,
@@ -43,6 +45,8 @@ export function TaskDecision({
   review: Review;
   view: TaskView | null;
   checks: ReadChecks;
+  /** What the reviewer has typed into the read, which Approve counts against the required fields. */
+  edits: ReadEdits;
   decider: Decider;
   me: string[];
   owners: string[];
@@ -53,6 +57,8 @@ export function TaskDecision({
   const { onDecide, onOption, pendingDecision, pendingOption, publishBlocked } = decider;
   const blockedHere = publishBlocked?.reviewId === review.id ? publishBlocked.problems : null;
   const panel = layout === 'panel';
+  const ownerBlocks = blockedHere?.filter((p) => isOwnerProblem(p.kind)) ?? [];
+  const otherBlocks = blockedHere?.filter((p) => !isOwnerProblem(p.kind)) ?? [];
   if (!isOpen(review))
     return (
       <>
@@ -89,7 +95,9 @@ export function TaskDecision({
       <OptionDecisionForm
         reviewId={review.id}
         options={actions.map((a) => ({ name: a.port, label: a.label, consequence: a.consequence, inputs: a.inputs, reason: a.reason, tone: a.tone, stepUp: a.port === 'approve' ? review.stepUp : undefined }))}
-        blocked={Object.fromEntries(actions.filter((a) => a.requires === 'key_fields_confirmed' || a.port === 'approve').map((a) => [a.port, keyFieldsBlock(view?.read, checks.confirmed)]))}
+        blocked={Object.fromEntries(
+          actions.filter((a) => a.requires === 'key_fields_confirmed' || a.requires === 'required_fields_filled' || a.port === 'approve').map((a) => [a.port, approveBlock(view?.read, checks.confirmed, edits)]),
+        )}
         suggested={actions.find((a) => a.name === view?.suggested)?.port}
         pending={pendingOption}
         onDecide={onOption}
@@ -110,15 +118,16 @@ export function TaskDecision({
         decide: (
           <>
             {blockedHere && (
-              <div className="mb-2 flex flex-col gap-2 rounded-md border border-destructive/40 bg-card p-3 text-sm" role="alert" data-testid="eval-blocked">
+              <div className="mb-2 flex flex-col gap-2 rounded-md border border-destructive/40 bg-card p-3 text-sm" role="alert" data-testid={ownerBlocks.length && !otherBlocks.length ? 'decision-refused' : 'eval-blocked'}>
                 <p className="font-medium">This version cannot be published yet. The request stays open.</p>
-                {blockedHere.map((p, i) => (
+                {otherBlocks.map((p, i) => (
                   <div key={i} className="flex flex-col gap-1">
                     <p>{p.message}</p>
                     {p.details?.steps && <EvalSteps steps={p.details.steps} />}
                   </div>
                 ))}
-                {review.agentPublish && (
+                <OwnerRefusal problems={ownerBlocks} agentId={review.agentPublish?.agentId} />
+                {review.agentPublish && otherBlocks.length > 0 && (
                   <Link href={`/build/agents/${review.agentPublish.agentId}?tab=evals`} className="text-primary underline-offset-4 hover:underline" data-testid="eval-blocked-evals-link">
                     Open the agent’s Evals tab
                   </Link>
@@ -130,7 +139,7 @@ export function TaskDecision({
             currentUser={me}
             pending={pendingDecision}
             layout={panel ? 'footer' : 'sheet'}
-            approveBlocked={keyFieldsBlock(review.read, checks.confirmed)}
+            approveBlocked={approveBlock(review.read, checks.confirmed, edits)}
             consequence={panel ? view?.consequence || undefined : undefined}
             onDecide={(d, reason, addTestCase) => onDecide(d, reason, undefined, undefined, addTestCase)}
             platformTeam={platformTeam}

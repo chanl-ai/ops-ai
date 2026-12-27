@@ -1,5 +1,5 @@
-"""The names behind the strings runs and records keep for who did something (api/actors.py): a mailbox's name by its
-address, a run's workflow name, an agent's name, an API key's label from this service's copy of the keys. One query per
+"""The names behind the strings runs and records keep for who did something (api/actors.py): a hosted form's title, a
+run's workflow name, an agent's name, an API key's label from this service's copy of the keys. One query per
 kind for a whole page."""
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from ops_store.team_scope import team_visible
 from .agent_registry import registry_agent_versions, registry_agents
 from .api_key_copies import api_key_copies
 from .form_links import form_links
-from .mailboxes import mailboxes
 from .tenancy import RuntimeStore, current_tenant
 
 # What a run of a workflow version with no name is called where people read it: never its id.
@@ -29,17 +28,15 @@ class ActorNames(RuntimeStore):
     async def names(
         self, *, addresses: set[str], run_ids: set[str], agent_ids: set[str], key_ids: frozenset[str] = frozenset()
     ) -> dict[tuple[str, str], str]:
-        """`{(kind, id): name}` for kinds trigger (by mailbox address), run, agent and key; what is not found is left
+        """`{(kind, id): name}` for kinds trigger (hosted forms only), run, agent and key; what is not found is left
         out. A revoked key keeps its copy row, so a run a retired key started keeps the key's name."""
         names: dict[tuple[str, str], str] = {}
         async with self.tx() as c:
             if addresses:
-                m = mailboxes
-                q = sa.select(m.c.address, m.c.name).where(
-                    m.c.tenant_id == current_tenant(), m.c.address.in_(addresses), team_visible(m)
-                )
-                names |= {("trigger", str(a)): str(n) for a, n in (await c.execute(q)).all()}
-                # A hosted form's link run (`trigger:form:<id>`) is named by the form's title.
+                # A mailbox is not looked up: a run it started is named by its address, which is the actor's id, so
+                # the run page, the case origin, the SDK and the CLI read the same words whatever the mailbox was
+                # called when it was connected. A hosted form's link run (`trigger:form:<id>`) is named by the
+                # form's title.
                 forms = {a.removeprefix(FORM) for a in addresses if a.startswith(FORM)}
                 if forms:
                     f = form_links

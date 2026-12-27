@@ -1,0 +1,1 @@
+{"date": "2026-12-26", "title": "A hidden-value marker is never saved as a value", "description": "A correction or a sample value that is only the marker shown for hidden personal data is refused, so it cannot replace a real value.", "tag": "fix"}

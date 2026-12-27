@@ -1,0 +1,1 @@
+{"date": "2026-12-26", "title": "An empty caller limit number is asked for before saving", "description": "On an agent's caller limits, an emptied Lowest, Highest or budget number now shows Enter a number, and nothing saves until it is filled.", "tag": "fix"}

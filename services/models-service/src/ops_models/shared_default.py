@@ -42,7 +42,12 @@ SHARED_CONNECTION = "prov_install_default"
 SHARED_CONNECTION_NAME = "install-default"
 SHARED_SCRIPTED = "prov_install_scripted"
 # `builder` is the chat builder's drafter (agents-service OPS_AGENTS_BUILDER_ALIAS); without it drafting answers 503.
-SHARED_ALIASES = ("default", "assistant", "builder")
+# `extract` reads page pictures and forms for the knowledge steps; without it those calls answer 404.
+SHARED_ALIASES = ("default", "assistant", "builder", "extract")
+# The aliases whose prices `written_from` covers. Fixed: an alias added to SHARED_ALIASES would change the digest of
+# every install, and the next start would then write a new version of each shared alias over a team's own model. An
+# alias outside this set is created when missing and otherwise left alone.
+DIGEST_ALIASES = ("default", "assistant", "builder")
 # Who start-up's audit entries name.
 STARTUP_ACTOR = "models-service start-up"
 # OpenAI's own endpoint, for OPENAI_API_TYPE=openai with no OPENAI_API_BASE.
@@ -107,7 +112,7 @@ class SharedDefault:
         given = {
             **self.connection,
             "model_id": self.model_id,
-            "prices": {k: [str(i), str(o)] for k, (i, o) in sorted(self.prices.items())},
+            "prices": {k: [str(i), str(o)] for k, (i, o) in sorted(self.prices.items()) if k in DIGEST_ALIASES},
         }
         return hashlib.sha256(json.dumps(given, sort_keys=True).encode()).hexdigest()
 
@@ -157,7 +162,8 @@ async def write_shared_default(
     if shared is None:
         return False
     wrote = await _write_connection(db, settings, shared, keys)
-    await write_embedding_alias(db, settings, connection, shared)
+    await sync_env_key(db, settings, connection, keys)
+    await write_embedding_alias(db, settings, connection, shared, moved=wrote)
     return wrote
 
 
@@ -168,6 +174,9 @@ async def _write_connection(db: Database, settings: Settings, shared: SharedDefa
     with isolation.scope(SHARED_SCOPE, None):
         exists, last = await providers.written_from(SHARED_CONNECTION)
         if exists and last == digest:
+            async with isolation.request_transaction():
+                for name in SHARED_ALIASES:
+                    await aliases.create(name, "chat", _alias_fields(shared, name))
             return False
         async with isolation.request_transaction():
             if not exists:
@@ -186,14 +195,7 @@ async def _write_connection(db: Database, settings: Settings, shared: SharedDefa
                 )
             await providers.rewrite(SHARED_CONNECTION, shared.connection, written_from=digest)
             for name in SHARED_ALIASES:
-                price_in, price_out = shared.prices[name]
-                fields = AliasFields(
-                    provider_id=SHARED_CONNECTION,
-                    model_id=shared.model_id or name,
-                    cleared_sensitivity="confidential",
-                    input_per_million=price_in,
-                    output_per_million=price_out,
-                )
+                fields = _alias_fields(shared, name)
                 if await aliases.create(name, "chat", fields) is False:
                     await aliases.add_version(name, fields)
             await _audit(
@@ -209,6 +211,17 @@ async def _write_connection(db: Database, settings: Settings, shared: SharedDefa
     if key_name:
         await adopt_key(db, settings, keys, key_name)
     return True
+
+
+def _alias_fields(shared: SharedDefault, name: str) -> AliasFields:
+    price_in, price_out = shared.prices[name]
+    return AliasFields(
+        provider_id=SHARED_CONNECTION,
+        model_id=shared.model_id or name,
+        cleared_sensitivity="confidential",
+        input_per_million=price_in,
+        output_per_million=price_out,
+    )
 
 
 def embedding_model(connection: ModelConnectionSettings, catalog_id: str | None) -> str | None:
@@ -230,11 +243,12 @@ def embedding_price(settings: Settings, catalog_id: str | None, model_id: str) -
 
 
 async def write_embedding_alias(
-    db: Database, settings: Settings, connection: ModelConnectionSettings, shared: SharedDefault
+    db: Database, settings: Settings, connection: ModelConnectionSettings, shared: SharedDefault, *, moved: bool = False
 ) -> bool:
     """The install's embedding alias (OPS_EMBEDDING_ALIAS) on the shared connection, when no alias of that name is
     stored; True when it wrote. Without it kb-service embeds nothing and knowledge search never runs by meaning. A
-    stored alias is never changed, so an admin's new version survives restarts, and development's scripted one stays."""
+    stored alias changes only when `moved` (the connection's settings just changed) and it still names another model
+    than the settings do, so an admin's new version survives restarts, and development's scripted one stays."""
     registry = load_registry(ADAPTERS, BUILTIN, settings.models_provider_registry_extra)
     catalog_id = registry.catalog_for(shared.connection["type"], shared.connection["base_url"])
     model = embedding_model(connection, catalog_id)
@@ -253,8 +267,14 @@ async def write_embedding_alias(
     )
     with isolation.scope(SHARED_SCOPE, None):
         async with isolation.request_transaction():
-            if not await Aliases(db).create(settings.embedding_alias, "embedding", fields):
-                return False
+            aliases = Aliases(db)
+            if not await aliases.create(settings.embedding_alias, "embedding", fields):
+                # The connection now points elsewhere (the fake to OpenAI): an alias still on the old model would ask
+                # the new endpoint for a model it lacks.
+                current = await aliases.current(settings.embedding_alias) if moved else None
+                if current is None or current.model_id == model:
+                    return False
+                await aliases.add_version(settings.embedding_alias, fields)
             await _audit(
                 db,
                 settings,
@@ -264,6 +284,31 @@ async def write_embedding_alias(
                 detail={"aliases": [settings.embedding_alias], "model": model},
             )
     log.info("shared_embedding_alias_written", alias=settings.embedding_alias, model=model, priced=bool(price_in))
+    return True
+
+
+async def sync_env_key(
+    db: Database, settings: Settings, connection: ModelConnectionSettings, keys: ProviderKeyStore
+) -> bool:
+    """Saves the key the variable named by OPS_PROVIDER_KEY_ENV holds as the shared scope's key OPS_PROVIDER_KEY_NAME
+    when the stored one differs, so a rotated secret takes effect at the next start. True when it saved."""
+    value, name = connection.env_key(), connection.provider_key_name
+    if value is None or name is None:
+        return False
+    with isolation.scope(SHARED_SCOPE, None):
+        if await keys.value(SHARED_SCOPE, name) == value:
+            return False
+        async with isolation.request_transaction():
+            await keys.save(SHARED_SCOPE, name, value, by=STARTUP_ACTOR)
+            await _audit(
+                db,
+                settings,
+                action="shared_default.key_adopted",
+                target=name,
+                summary=f"Start-up saved the provider key {name} from the {connection.provider_key_env} secret",
+                detail={"key": name},
+            )
+    log.info("shared_default_key_from_env", key=name)
     return True
 
 

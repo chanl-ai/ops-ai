@@ -12,21 +12,19 @@ from __future__ import annotations
 import io
 import zipfile
 from collections.abc import Iterator
-from typing import Any, Literal
+from typing import Any
 
 from pptx import Presentation
+from pptx.enum.shapes import PP_PLACEHOLDER
 from pptx.exc import PackageNotFoundError
 from pptx.shapes.group import GroupShape
 
 from ops_ingest.models import ParsedDocument, ParsingSettings, SourceMetadata
-from ops_ingest.parsers.builder import DocumentBuilder
+from ops_ingest.parsers.builder import DocumentBuilder, UnreadableFileError
 
 PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 NOTES_HEADING = "Notes"
-
-
-class UnreadableDeckError(ValueError):
-    code: Literal["unreadable_file"] = "unreadable_file"
+_FOOTERS = (PP_PLACEHOLDER.FOOTER, PP_PLACEHOLDER.SLIDE_NUMBER, PP_PLACEHOLDER.DATE)
 
 
 def _in_reading_order(shapes: Any) -> Iterator[Any]:
@@ -75,7 +73,8 @@ def _slide(builder: DocumentBuilder, slide: Any, page: int, keep: bool) -> None:
         elif shape.has_chart:
             _chart(builder, shape.chart, page, keep)
         elif shape.has_text_frame:
-            builder.paragraph(shape.text_frame.text, page)
+            furniture = shape.is_placeholder and shape.placeholder_format.type in _FOOTERS
+            builder.paragraph(shape.text_frame.text, page, furniture=furniture)
     if notes.strip():
         builder.heading(NOTES_HEADING, 2, page)
         builder.paragraph(notes, page)
@@ -92,7 +91,7 @@ def parse_pptx(
     try:
         prs = Presentation(io.BytesIO(data))
     except (zipfile.BadZipFile, PackageNotFoundError, KeyError) as exc:
-        raise UnreadableDeckError(f"{filename} is not a PowerPoint file that can be opened: {exc}") from exc
+        raise UnreadableFileError(filename, "a PowerPoint") from exc
     builder = DocumentBuilder()
     for number, slide in enumerate(prs.slides, start=1):
         _slide(builder, slide, number, parsing.tables)

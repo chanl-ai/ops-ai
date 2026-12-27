@@ -18,10 +18,14 @@ type ChatFrame = components['schemas']['ChatFrame'];
 
 /**
  * A conversation's reply from the thread stream: each `chat.<type>` envelope's frame, once. `seen` holds the log rows
- * already yielded, so a replay of the same run id after a dropped stream repeats none of them.
+ * already yielded, so a replay of the same run id after a dropped stream repeats none of them. A keep-alive is null.
  */
-async function* chatFrames(res: Response, seen: Set<number>): AsyncIterable<ChatStreamEvent> {
+async function* chatFrames(res: Response, seen: { has(seq: number): boolean; add(seq: number): unknown }): AsyncIterable<ChatStreamEvent | null> {
   for await (const e of readSse(res) as AsyncIterable<unknown>) {
+    if (e === null) {
+      yield null;
+      continue;
+    }
     const env = e as Partial<ChatFrame>;
     if (typeof env.event !== 'string' || !env.event.startsWith('chat.') || !env.data || typeof env.seq !== 'number') continue;
     if (seen.has(env.seq)) continue;
@@ -88,9 +92,8 @@ export function createChatHttp(get: Get, send: Send, qs: (p: ListParams) => stri
       bulkUpdate: (ids, patch) => send('POST', '/v1/threads/bulk-update', { ids, patch }),
       bulkRemove: (ids) => send('POST', '/v1/threads/bulk-delete', { ids }),
     },
-    async *send(threadId, input, signal) {
-      // The client names the run, so a stream that drops reattaches (threads_reattach) after the last frame it read.
-      const runId = `run_${crypto.randomUUID().replaceAll('-', '')}`;
+    async *send(threadId, input, signal, runId) {
+      // The caller names the run, so a stream that drops reattaches (threads_reattach) after the last frame it read.
       const seen = new Set<number>();
       try {
         yield* chatFrames(
@@ -106,6 +109,12 @@ export function createChatHttp(get: Get, send: Send, qs: (p: ListParams) => stri
         if (!res.ok) throw err;
         yield* chatFrames(res, seen);
       }
+    },
+    async *follow(threadId, runId, from, signal) {
+      const res = await fetchWithIdentity(`${baseUrl}${t(threadId)}/runs/${encodeURIComponent(runId)}/events?after=${from.after}&follow=true`, { headers: { Accept: 'text/event-stream' }, signal });
+      if (!res.ok) throw new ApiError('The reply can no longer be followed.', res.status);
+      // Frames are numbered upwards, so one at or before the last one read is a repeat.
+      yield* chatFrames(res, { has: (seq) => seq <= from.after, add: (seq) => (from.after = seq) });
     },
     stop: (threadId, runId) => send('POST', `${t(threadId)}/runs/${encodeURIComponent(runId)}/cancel`),
     feedback: (threadId, messageId, feedback) => send('PATCH', `${t(threadId)}/messages/${encodeURIComponent(messageId)}`, { feedback }),

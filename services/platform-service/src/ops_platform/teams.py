@@ -85,6 +85,10 @@ class Members:
         p, access = await roles.live(actor.tenant_id, actor.user_id, team=actor.team_id)
         access.can(p, area, action, team=actor.team_id, what="this team", code="admin_required", in_team=in_team)
 
+    async def is_active_member(self, actor: Actor, user_id: str) -> bool:
+        """Whether `user_id` is an active member of the actor's team. Membership only: it says nothing of access."""
+        return await self.store.role_in(actor.tenant_id, actor.team_id, user_id) is not None
+
     async def invite(self, actor: Actor, emails: list[str], role: str) -> InvitedView:
         await self.require_admin(actor, "access", "create")
         now = datetime.now(UTC)

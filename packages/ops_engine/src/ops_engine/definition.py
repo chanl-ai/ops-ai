@@ -92,6 +92,34 @@ class WorkflowDefinition(_Model):
         return [c.target.node for c in self.connections if c.source.node == node_id and c.source.port == port]
 
 
+def changed_since(old: WorkflowDefinition, new: WorkflowDefinition) -> set[str]:
+    """The nodes of `new` whose recorded steps from a run of `old` no longer stand: a node that is new, whose type,
+    type version or parameters changed, or whose incoming wires changed, and every node downstream of one, since its
+    input came from a step that runs again. A node `new` dropped is not named; it never runs on `new`."""
+
+    def wires_into(d: WorkflowDefinition, node_id: str) -> set[tuple[str, str, str]]:
+        return {(c.source.node, c.source.port, c.target.port) for c in d.connections if c.target.node == node_id}
+
+    changed: set[str] = set()
+    for n in new.nodes:
+        before = old.node(n.id)
+        same = (
+            before is not None
+            and (before.type, before.type_version, before.parameters) == (n.type, n.type_version, n.parameters)
+            and wires_into(old, n.id) == wires_into(new, n.id)
+        )
+        if not same:
+            changed.add(n.id)
+    frontier = list(changed)
+    while frontier:
+        nid = frontier.pop()
+        for c in new.connections:
+            if c.source.node == nid and c.target.node not in changed:
+                changed.add(c.target.node)
+                frontier.append(c.target.node)
+    return changed
+
+
 class InvalidDefinitionError(ValueError):
     pass
 

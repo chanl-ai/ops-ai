@@ -31,6 +31,8 @@ class OcrWord:
     confidence: float
     # Tesseract's block, paragraph and line numbers: words sharing them sit on one line
     line: tuple[int, int, int]
+    # The clockwise turn, in degrees, that showed the page upright before the word was read: 0 for a page read as given
+    turn: int = 0
 
 
 class WordOcr(Protocol):
@@ -57,7 +59,7 @@ class TesseractEngine:
         line it sits on, so a reader can score a value by the words under it rather than one factor for every OCR'd
         page. Words are read off the prepared page and their boxes mapped back through its turns, so a box lands where
         the word is printed on the page as scanned, sideways or not."""
-        prepared, back = self._prepared(image)
+        prepared, back, turn = self._prepared(image)
         data = cast(
             dict[str, list[Any]],
             self._tess.image_to_data(  # pyright: ignore[reportUnknownMemberType]
@@ -71,7 +73,7 @@ class TesseractEngine:
                 continue
             line = (int(data["block_num"][i]), int(data["par_num"][i]), int(data["line_num"][i]))
             left, top, width, height = (int(data[k][i]) for k in ("left", "top", "width", "height"))
-            words.append(OcrWord(str(text), back((left, top, width, height)), round(conf / 100, 3), line))
+            words.append(OcrWord(str(text), back((left, top, width, height)), round(conf / 100, 3), line, turn))
         return words
 
     def prepared(self, image: object) -> object:
@@ -79,10 +81,11 @@ class TesseractEngine:
         Tesseract's own thresholding read a uniformly faint page at every level tried, down to five grey levels."""
         return self._prepared(image)[0]
 
-    def _prepared(self, image: object) -> tuple[object, Callable[[Box], Box]]:
-        """The prepared page, and the map from a box on it back to the same words on the page as given."""
+    def _prepared(self, image: object) -> tuple[object, Callable[[Box], Box], int]:
+        """The prepared page, the map from a box on it back to the same words on the page as given, and the clockwise
+        quarter turn that showed it upright."""
         if not isinstance(image, Image.Image):
-            return image, _same
+            return image, _same, 0
         grey = ImageOps.grayscale(image)
         upright, turn = self._upright(grey)
         angle = skew(upright)
@@ -96,7 +99,7 @@ class TesseractEngine:
                 box = _unturned(box, degrees, source, out)
             return box
 
-        return _despeckled(straight), back
+        return _despeckled(straight), back, turn
 
     def _upright(self, image: Image.Image) -> tuple[Image.Image, int]:
         """A page scanned sideways or upside down, turned by Tesseract's orientation detection (psm 0) when it is sure,

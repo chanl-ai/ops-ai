@@ -5,6 +5,9 @@ import { useParams, useRouter } from 'next/navigation';
 import { ChevronDown, FlaskConical, RefreshCw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { documentCore } from '@/components/knowledge/document-core';
+import { ApiError } from '@/lib/api/contract';
+
 import { KbDot, KbHealthBadge } from '@/components/knowledge/knowledge-meta';
 import { KbOverview } from '@/components/knowledge/kb-overview';
 import { retireBase } from '@/components/knowledge/retire-base';
@@ -24,11 +27,12 @@ import { useTabParam } from '@/hooks/use-tab-param';
 import { baseHeader } from '@/lib/fact-line';
 import { count, relativeTime } from '@/lib/format';
 
-import { KbDocumentsTab } from '../_parts/kb-documents-tab';
+import { KbDocumentsTab } from '@/components/knowledge/kb-documents-tab';
 import { KbSettingsTab } from '../_parts/kb-settings-tab';
-import { KbSourcesTab } from '../_parts/kb-sources-tab';
+import { KbSourcesTab } from '@/components/knowledge/kb-sources-tab';
 import { KnowledgeChangesQueue } from '@/components/knowledge/knowledge-changes-queue';
-import { TestSheet } from '@/components/knowledge/test-sheet';
+import { useReopenOnBack } from '@/components/knowledge/ask-memory';
+import { REOPEN_TEST, TestSheet } from '@/components/knowledge/test-sheet';
 
 // Documents first, Overview last. `?tab=playground` (older links) opens the Test sheet over Documents.
 const TABS = ['documents', 'sources', 'changes', 'settings', 'overview', 'playground'] as const;
@@ -47,7 +51,11 @@ export default function KnowledgeBasePage() {
   const remove = useDeleteKb();
   const [deleteOpen, setDeleteOpen] = React.useState(false);
   const teamCanBuild = useCanBuild();
+  // The Test sheet reopens when the person comes Back from a page it cited. Following a citation marks the base page's own
+  // history entry (test-sheet.tsx), so only a return to that entry finds the mark; a visit by address is a new entry
+  // and starts with the sheet closed.
   const [testing, setTesting] = React.useState(false);
+  useReopenOnBack(REOPEN_TEST, () => setTesting(true), id);
   React.useEffect(() => {
     if (tab !== 'playground') return;
     setTesting(true);
@@ -58,6 +66,14 @@ export default function KnowledgeBasePage() {
     return (
       <PageLayout title="Knowledge base" backHref="/data/knowledge">
         <PageSkeleton statCards={5} tableRows={4} showToolbar={false} />
+      </PageLayout>
+    );
+  if (query.isError && query.error instanceof ApiError && (query.error.status === 403 || query.error.status === 404))
+    return (
+      <PageLayout title="Knowledge base" backHref="/data/knowledge">
+        <p className="rounded-lg border p-6 text-sm" data-testid="knowledge-base-refused" role="alert">
+          {documentCore.refusal(query.error.status, 'knowledge base')}
+        </p>
       </PageLayout>
     );
   if (query.isError)

@@ -19,17 +19,20 @@ from ops_agents.api.app import create_app
 from ops_agents.api.deps import Runtime
 from ops_agents.store.base import metadata
 from ops_engine.store import metadata as engine_metadata
+from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
 from ops_service_kit.settings import Settings
+from tests.api.test_write_approval_policy import introspect, jwks, person
 from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model, sse_events
 
-# The four-eyes rule on: the person who asked for the write may not decide it, every other dev caller may.
-ASKER, APPROVER = {"X-Dev-User": "dana@harborpine.example"}, {"X-Dev-User": "lee@harborpine.example"}
+# Two Approvers of Operations, neither an Admin: only an Admin approves their own request, so the asker may not
+# decide their own write and the other Approver may.
+ASKER, APPROVER = person("dana", ["team_ops"], role="approver"), person("lee", ["team_ops"], role="approver")
 WRITE = 'call request_document {"customerId": "C-1042", "document": "proof of address", "reason": "Moved"}'
 
 
 @pytest.fixture
 async def stack(graph_models: FakeGraphModels) -> AsyncIterator[tuple[AsyncClient, Runtime]]:
-    settings = Settings(database_url="sqlite+aiosqlite://", seed_dir=SEED, dev_policies={"requesterMayDecide": False})
+    settings = Settings(database_url="sqlite+aiosqlite://", seed_dir=SEED)
     engine = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     async with engine.begin() as c:
         await c.run_sync(metadata.create_all)
@@ -41,6 +44,10 @@ async def stack(graph_models: FakeGraphModels) -> AsyncIterator[tuple[AsyncClien
         checkpointer=InMemorySaver(),
         graph_models=graph_models,
         knowledge=fixture_knowledge(),
+        auth=Auth(
+            Identity(audience="agents", jwks=jwks, introspect=introspect, key_cache_s=0),
+            ServiceAuth(audience="agents", verifiers=service_verifiers(settings, "agents")),
+        ),
     )
     async with (
         app.router.lifespan_context(app),
@@ -116,15 +123,18 @@ async def test_a_paused_step_is_resumed_or_routed_only_by_who_may_decide_it(stac
     """The thread resume and route-to-people checked the team rule alone, so the person a paused step names as its
     asker answered it there while the two-person rule is on."""
     client, rt = stack
+    # Running a code graph takes a Builder; neither Builder is an Admin, so the asker may not answer their own step.
+    asker, lee = person("dana", ["team_ops"], role="builder"), person("lee", ["team_ops"], role="builder")
     rt.graphs["asks_a_person"] = _asks_a_person(rt.graphs["complex_workflow"].checkpointer)
-    made = await client.post("/v1/threads", json={"graph": "asks_a_person", "metadata": {}}, headers=ASKER)
+    made = await client.post("/v1/threads", json={"graph": "asks_a_person", "metadata": {}}, headers=asker)
+    assert made.status_code == 201, made.text
     tid = made.json()["data"]["threadId"]
-    paused = await client.post(f"/v1/threads/{tid}/runs/stream", json={"input": {}}, headers=ASKER)
+    paused = await client.post(f"/v1/threads/{tid}/runs/stream", json={"input": {}}, headers=asker)
     assert any(e.get("event") == "interrupt" for e in sse_events(paused.text)), paused.text
     resume = {"resume": {"decision": "approved"}}
-    own = await client.post(f"/v1/threads/{tid}/runs/stream", json=resume, headers=ASKER)
+    own = await client.post(f"/v1/threads/{tid}/runs/stream", json=resume, headers=asker)
     assert own.status_code == 403, own.text
-    routed = await client.post(f"/v1/threads/{tid}/route-to-people", json={"reason": "mine"}, headers=ASKER)
+    routed = await client.post(f"/v1/threads/{tid}/route-to-people", json={"reason": "mine"}, headers=asker)
     assert routed.status_code == 403, routed.text
-    other = await client.post(f"/v1/threads/{tid}/runs/stream", json=resume, headers=APPROVER)
+    other = await client.post(f"/v1/threads/{tid}/runs/stream", json=resume, headers=lee)
     assert other.status_code == 200 and sse_events(other.text)[-1]["data"] == {"status": "done"}, other.text

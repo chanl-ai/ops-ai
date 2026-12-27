@@ -46,8 +46,10 @@ await withUiStack(
       const record = widget('record').last();
       const accounts = widget('rows').last();
       const recordShown = (await record.getAttribute('data-renderer').catch(() => null)) === 'fields' && (await record.getByText(/CUS-1002/).count()) > 0;
-      const accountsShown = (await accounts.getAttribute('data-renderer').catch(() => null)) === 'table' && (await accounts.getByText('BUS-7781').count()) > 0;
-      check('her record draws as fields and her accounts as a table, with the summary', summary && recordShown && accountsShown, { summary, recordShown, accountsShown, widgets: await page.locator('[data-testid="widget"]').evaluateAll((w) => w.map((e) => `${e.getAttribute('data-shape')}:${e.getAttribute('data-renderer')}:${e.textContent.slice(0, 80)}`)) });
+      // One row reads as a record, so her one account draws as fields too, its id left out as a table keeps ids behind
+      // View (apps/console/src/components/chat/widget-registry.ts, REGISTRY.rows); from two rows on the table leads.
+      const accountsShown = (await accounts.getAttribute('data-renderer').catch(() => null)) === 'fields' && (await accounts.getByText('business chequing').count()) > 0 && (await accounts.getByText('BUS-7781').count()) === 0;
+      check('her record and her one account draw as fields, with the summary', summary && recordShown && accountsShown, { summary, recordShown, accountsShown, widgets: await page.locator('[data-testid="widget"]').evaluateAll((w) => w.map((e) => `${e.getAttribute('data-shape')}:${e.getAttribute('data-renderer')}:${e.textContent.slice(0, 80)}`)) });
 
       // US2: the comparison cites the product sheet by page.
       await send('Compare Savings Plus and Money Market for her');
@@ -59,8 +61,11 @@ await withUiStack(
       await page.keyboard.press('Escape');
 
       // US2's table: the model returns the comparison as rows through the structured-result tool.
-      const table = await widget('rows').filter({ hasText: /Money Market/ }).count();
-      check('the comparison also shows as a table widget', table === 1, { table });
+      // Two rows to compare, so the table leads: the one place this script proves a table is drawn.
+      const comparison = widget('rows').filter({ hasText: /Money Market/ });
+      const table = await comparison.count();
+      const drawnAs = table === 1 ? await comparison.getAttribute('data-renderer') : null;
+      check('the comparison also shows as a table widget', table === 1 && drawnAs === 'table', { table, drawnAs });
 
       check('no page errors', errors.length === 0, errors);
     } finally {

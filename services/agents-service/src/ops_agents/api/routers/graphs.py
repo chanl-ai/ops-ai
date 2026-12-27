@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from contextlib import nullcontext
 from decimal import Decimal
-from typing import Annotated, Any, Literal, TypeAlias
+from typing import Annotated, Any, Literal, TypeAlias, cast
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.encoders import jsonable_encoder
@@ -20,6 +21,7 @@ from langgraph.types import Command
 from pydantic import Field
 from sse_starlette import EventSourceResponse
 
+from ops_agents.graphs.common import sent_now
 from ops_agents.graphs.definition import InvalidDefinitionError, WorkflowDefinition, validate
 from ops_agents.graphs.metering import budget_from
 from ops_contracts.chat import BudgetAnswer, ChatThread, ChatThreadInput, SendInput, ThreadList
@@ -47,6 +49,7 @@ from ..agent_registry import live_agent, refuse_new_turns, registry
 from ..auth import (
     Principal,
     graph_target,
+    person_email,
     principal,
     require_agent_turn,
     require_builder,
@@ -57,13 +60,14 @@ from ..auth import (
     started_by,
 )
 from ..chat_budget import cap_at_agent, run_api_answer
-from ..chat_threads import CHAT_GRAPH, chat_row, may_read_thread, thread_reader
+from ..chat_threads import CHAT_GRAPH, chat_row, may_read_thread, seen_by, thread_reader
 from ..child_runs import acting_for
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..event_log import REVIEW_KINDS
 from ..publish_policy import decide
 from ..review_text import describe_call, operations
+from ..run_person import asker_of_thread
 from ..runs import config, definition, execute, graph_store, pending, require_graphs, resolve
 from ..schemas import (
     SSE_RESPONSE,
@@ -76,6 +80,7 @@ from ..schemas import (
     ThreadState,
     ThreadView,
 )
+from ..sse import event_stream
 from ..timers import sla_view
 from ..turn_stop import request_stop, stop_of
 from ..usage import budget_view, totals_view
@@ -165,12 +170,13 @@ def with_children(values: Json, meta: Json) -> Json:
     return {**values, "children": [*children]} if children is not None else values
 
 
-def thread_view(row: Json) -> Json:
+def thread_view(row: Json, me: Principal) -> Json:
+    meta = row["meta"]  # a chat's bases named to a knowledge reader only
     return {
         "threadId": row["id"],
         "graph": row["graph"],
         "version": row["version"],
-        "metadata": row["meta"],
+        "metadata": seen_by(me, meta),
         "status": row["status"],
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
@@ -329,7 +335,7 @@ async def list_threads(  # noqa: PLR0917 - FastAPI reads each query parameter fr
         )
     del graph, recent, test  # read from `q.filters`; declared so the document and the SDKs name them
     listed = await threads_page(rt.db, q, thread_reader(me))
-    return ok({**listed, "data": [thread_view(dict(r)) for r in listed["data"]]})
+    return ok({**listed, "data": [thread_view(dict(r), me) for r in listed["data"]]})
 
 
 async def _worded_failure(rt: Runtime, values: Json) -> Json:
@@ -378,7 +384,7 @@ async def thread_state(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
             "version": row["version"],
             "digest": row["digest"],
             "status": row["status"],
-            "values": shown_values,
+            "values": seen_by(me, shown_values),
             "next": list(snap.next),
             "interrupt": interrupt,
             "sla": sla,
@@ -417,7 +423,7 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
     if sum(x is not None for x in (body.input, body.message, body.resume)) != 1:
         raise ValidationFailed("Send exactly one of input, message or resume.")
     if (conversation := await chat_row(rt, thread_id, None)) is not None:
-        return EventSourceResponse(await _conversation_run(rt, me, conversation, body), sep="\n", ping=15)
+        return event_stream(await _conversation_run(rt, me, conversation, body))
     store = graph_store(rt)
     row, graph = await thread_for(rt, me, thread_id)
     if body.message is not None:
@@ -434,9 +440,9 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
         async def replayed() -> AsyncIterator[dict[str, str]]:
             # A waiting step's payload in a replayed frame is a task's data, as the run's events show it.
             for e in replay:
-                yield _frame(hitl_facade.event_as_seen_in(me, team, e))
+                yield _frame(seen_by(me, hitl_facade.event_as_seen_in(me, team, e)))
 
-        return EventSourceResponse(replayed(), sep="\n", ping=15)
+        return event_stream(replayed())
 
     snap = await graph.aget_state(_config(thread_id))
     waiting = _pending(snap)
@@ -506,7 +512,10 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
             if (agent := await live_agent(rt, agent_id)) is not None:
                 await cap_at_agent(rt, thread_id, agent)
         graph_input = body.input
-        journal_input = {"input": body.input}
+        if isinstance(body.input, dict) and (row["graph"] == "agent_wrapper" or row["graph"].startswith("agent:")):
+            # The server's clock, never the caller's or the time an earlier message left on the thread.
+            graph_input = {**json_object(cast(object, body.input)), "sent_at": sent_now()}
+        journal_input = {"input": graph_input}
     require_graphs(rt)
     assert rt.leases is not None
     try:
@@ -519,17 +528,27 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
             details={"owner": e.held.owner, "runId": e.held.run_id, "ageSeconds": round(age, 1)},
         ) from e
     kind = "resume" if body.resume else "input"
+    if kind == "input":
+        # Kept on the thread, so the turn acts for its sender when a review, a timer or a restart goes on with it.
+        # Written under the lease and before the run, so no recovery finds the run with the sender before.
+        asked: Json = {"askedBy": person_email(me)}
+        await store.merge_meta(thread_id, asked, lock=True, generation=generation)
+        row = {**row, "meta": {**an_object(row["meta"] or {}, "thread meta"), **asked}}
     if not await store.start_run(run_id, thread_id, kind, now_iso(), journal_input, generation=generation):
         await rt.leases.release(thread_id, run_id)
         raise Conflict("That run id is already in use.", code="run_active")
     await store.set_thread_status(thread_id, "busy", now_iso(), generation=generation)
 
+    # Who answers a pause lends the turn no rights: it goes on for whoever sent it, themselves or not.
+    asker = asker_of_thread(row)
+    own = kind == "input" or (asker is not None and asker.email == person_email(me))
+
     async def stream() -> AsyncIterator[dict[str, str]]:
-        with acting_for(me):
+        with acting_for(me) if own else nullcontext():
             async for e in execute(rt, row, graph, graph_input=graph_input, run_id=run_id, kind=kind):
                 yield _frame(e)
 
-    return EventSourceResponse(stream(), sep="\n", ping=15)
+    return event_stream(stream())
 
 
 async def _conversation_run(
@@ -577,14 +596,17 @@ async def cancel_run(rt: Rt, me: Me, thread_id: str, run_id: str) -> JSONRespons
     if run is None or run.thread_id != thread_id:
         raise NotFound(f"Run {run_id}")
     if row["graph"] == CHAT_GRAPH:
-        # A chat reply is stopped by who may send its next message: the thread's owner (`thread_for`), with chat.run
-        # in its agent's team, as the chat route checks.
-        agent = str(an_object(row["meta"] or {}, "thread meta").get("agentId") or "")
-        require_chat_use(me, team_id=await agent_team(rt, agent) if agent else row["team_id"] or None)
+        # A chat reply is stopped by who may send its next message: the thread's owner (`thread_for`), under the
+        # chat's own reply check.
+        await chat_routes.require_reply_use(rt, me, an_object(row["meta"] or {}, "thread meta"), row["team_id"])
     else:
         await _require_turn(rt, me, row)
     if run.status != "running":
         raise Conflict(f"Run {run_id} has already ended ({run.status}).", code="run_finished")
+    # A run that died is stored as running until its lease is taken over. While it holds the lease, lapsed or not, the
+    # run that recovers it is stopped by this flag; once another run took the lease, nothing reads it.
+    if rt.leases is not None and ((held := await rt.leases.held(thread_id)) is None or held.run_id != run_id):
+        raise Conflict(f"Run {run_id} has already ended.", code="run_finished")
     if stop_of(await store.meta(thread_id), run_id) is None:
         await request_stop(store, thread_id, run_id, me.email)
     return ok({"threadId": thread_id, "runId": run_id, "status": "stopping"})
@@ -710,7 +732,7 @@ async def publish_version(rt: Rt, me: Me, name: str, body: PublishInput) -> JSON
         raise ValidationFailed(f"Invalid workflow definition: {e}") from e
     version = await _store(rt).publish(name, d.model_dump(mode="json"), d.digest(), now_iso())
     # This route publishes without a review, and its callers expect the next thread to start on what it published.
-    await move_pointer(rt, name, version)
+    await move_pointer(rt, name, version, by=me.actor)
     return ok({"name": name, "version": version, "digest": d.digest()}, status=201)
 
 
@@ -720,6 +742,7 @@ async def publish_version(rt: Rt, me: Me, name: str, body: PublishInput) -> JSON
 SERVER_META = frozenset(
     {
         "startedBy",
+        "askedBy",
         "agentId",
         "agentName",
         "agentVersion",

@@ -18,7 +18,7 @@ my asking the question again.
 ## In this example
 
 In this example we will ask an agent a question the model answers with a tool search. It assumes the model is then
-too busy to write the reply once, and that it answers when asked again.
+too busy to write the reply, even after models-service's own retries, and that it answers when asked again.
 
 ## Stories
 
@@ -32,7 +32,7 @@ too busy to write the reply once, and that it answers when asked again.
 | Needs | How |
 |---|---|
 | PostgreSQL and OPA | `make db-up` |
-| A model that is busy once | The fake provider's `refuse` rule (`services/models-service/scripts/fake_openai/app.py`): the demo rules (`services/models-service/seed/demo-fake-openai/script.json`) answer a question starting "retry check" with a tool search, then refuse the next call once per question with 429 |
+| A model that stays busy through models-service's own retries | The fake provider's `refuse` rule (`services/models-service/scripts/fake_openai/app.py`): the demo rules (`services/models-service/seed/demo-fake-openai/script.json`) answer a question starting "retry check" with a tool search, then refuse the next call 3 times per question with 429. models-service sends a 429 again `OPS_MODELS_LITELLM_RETRIES` times (default 2), so 3 refusals is that default plus one: the call fails after the last retry and the chat shows the busy reply. The seed holds a plain 3 (the fake reads no settings), so it changes with that default |
 
 ## Steps and expected results
 
@@ -50,7 +50,7 @@ too busy to write the reply once, and that it answers when asked again.
 |---|---|---|
 | ui | `agents-service/scripts/test-uc-agents-4-ui.mjs` | passing |
 
-The route's refusals, keys and permission are held by the service tests (`services/agents-service/tests/api/test_chat_retry.py`). There is no api layer: the runner's target answers every agent on the scripted model, so the fake provider's busy-once refusal is reached only on the demo stack the ui layer starts.
+The route's refusals, keys and permission are held by the service tests (`services/agents-service/tests/api/test_chat_retry.py`). There is no api layer: the runner's target answers every agent on the scripted model, so the fake provider's busy refusal is reached only on the demo stack the ui layer starts.
 
 ## Non-vacuous check
 

@@ -1,20 +1,22 @@
-// Entry for scripts/usecase.mjs: list [area] | index | extract <id> | add <area> "<title>" | update <id> | run <id> [layer] | show <id> | test [--uc <id>] [--layer <layer>] | report [--uc <id>] |
+// Entry for scripts/usecase.mjs: list [area] | index | extract <id> | add <area> "<title>" | update <id> | run <id> [layer] | show <id> | test [--uc <id>] [--layer <layer>] | watch --uc <id> | report [--uc <id>] |
 // coverage <service> | new <service> "<title>". Exit codes are in report.ts (EXIT).
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { coverage, formatCoverage } from './coverage.ts';
 import { deployedRefusal } from './deployed.ts';
+import { evidenceRoot } from './evidence.ts';
 import { isLayer, LAYERS, type Layer } from './layers.ts';
 import { findUseCase, parseRegistry, RegistryError, type UseCase } from './registry.ts';
-import { EXIT, exitFor, parseChecks, summary, verdict, type Outcome } from './report.ts';
+import { countSilentFailure, EXIT, exitFor, parseChecks, skippableLayers, summary, verdict, type Outcome } from './report.ts';
 import { BASE_URL_VAR, DB_VAR, dropDatabase, isolate, rebuildIfStale, runDatabaseName, sweepFinished } from './isolation.ts';
 import { resolveScript, USECASE_DIR } from './resolve.ts';
 import { childEnv, commandFor, pluginsRepoRefusal, runScript } from './run.ts';
 import { scaffold } from './scaffold.ts';
-import { extract, runPage } from './page.ts';
+import { extract, parsePage, runPage } from './page.ts';
 import { execFileSync } from 'node:child_process';
 import { buildIndex, formatList, inArea, writeIndex } from './usecase-index.ts';
 import { updateReport } from './update.ts';
+import { KEEP_VAR, watch, WATCH_DEPS } from './watch.ts';
 import { findDoc, formatSteps, formatStories, loadRun, logPath, parseSteps, saveGreen, saveLog, saveRun, storiesOf, StoryError, type SavedRun } from './stories.ts';
 
 function flag(args: string[], name: string): string | undefined {
@@ -65,11 +67,18 @@ export async function test(
     return EXIT.usage;
   }
   if (deployed) console.log(`api scripts run against ${base[BASE_URL_VAR]}; no stack or database is started`);
-  if (!deployed && deps.sweep && !(await deps.sweep(root, base))) console.error('could not sweep finished runs\' databases; make db-sweep retries');
+  // A sweep, migration check or drop that fails leaves databases or chains the next run trips over, so each fails the run
+  // here rather than printing a warning that the next red has to be traced back to.
+  if (!deployed && deps.sweep && !(await deps.sweep(root, base))) {
+    console.error('could not sweep finished runs\' databases; make db-sweep retries');
+    return EXIT.failed;
+  }
   const { env, ownedDb } = await isolate(base);
   if (!deployed && !ownedDb && deps.rebuild && !(await deps.rebuild(root, env, String(env[DB_VAR])))) {
     console.error(`could not check ${env[DB_VAR]}'s migrations; a chain behind may stop the scripts at start`);
+    return EXIT.failed;
   }
+  let dropFailed = false;
   // Each script gets its own database when the run owns the name: a stack's files folder is new per script, so rows an
   // earlier script left behind name files that are gone, and kb-service's startup seed failed on them.
   let current: string | undefined;
@@ -79,19 +88,29 @@ export async function test(
         try {
           return await run({ ...env, [DB_VAR]: current });
         } finally {
-          if (!(await deps.drop(root, env, current))) console.error(`could not drop ${current}; make usecase-reset drops leftovers`);
+          if (!(await deps.drop(root, env, current))) {
+            console.error(`could not drop ${current}; make usecase-reset drops leftovers`);
+            dropFailed = true;
+          }
           current = undefined;
         }
       }
     : (run: (env: NodeJS.ProcessEnv) => Promise<Outcome>) => run(env);
-  // A run stopped with Ctrl-C or a kill still drops the database it made; the sweep catches a run killed harder.
+  // A run stopped with Ctrl-C, a kill or a closed terminal still drops the database it made; the sweep catches a run killed harder.
+  let stopping: Promise<number> | undefined;
   const stop = (signal: NodeJS.Signals) => {
-    void (current ? deps.drop(root, env, current) : Promise.resolve(true)).finally(() => process.exit(signal === 'SIGINT' ? 130 : 143));
+    const code = { SIGHUP: 129, SIGINT: 130 }[signal as string] ?? 143;
+    // The drop is forced and starts at the stop, whatever still holds the database.
+    const dropped = current ? deps.drop(root, env, current) : Promise.resolve(true);
+    // A kept run's script got the signal too (run.ts) and stops its own stack; the runner ends when it has.
+    if (env[KEEP_VAR] === '1') stopping ??= dropped.then(() => code, () => code);
+    else void dropped.finally(() => process.exit(code));
   };
-  process.once('SIGINT', stop);
-  process.once('SIGTERM', stop);
+  for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) process.on(signal, stop);
   if (!deployed) console.log(`database ${ownedDb ? 'one per use case, each dropped after it' : env.OPS_USECASE_DB}; ports agents ${env.OPS_USECASE_AGENTS_PORT}, tools ${env.OPS_USECASE_TOOLS_PORT}, models ${env.OPS_USECASE_MODELS_PORT}, kb ${env.OPS_USECASE_KB_PORT}, files ${env.OPS_USECASE_FILES_PORT}, fake openai ${env.OPS_USECASE_FAKE_OPENAI_PORT}, platform ${env.OPS_USECASE_PLATFORM_PORT}, console ${env.OPS_USECASE_CONSOLE_PORT}`);
-  return await runAll(root, targets, layerArg, databaseFor, base);
+  const code = await runAll(root, targets, layerArg, databaseFor, base);
+  if (stopping) return await stopping;
+  return code === EXIT.ok && dropFailed ? EXIT.failed : code;
 }
 
 async function runAll(
@@ -130,20 +149,28 @@ async function runAll(
             return { id: uc.id, layer, status: 'FAIL', detail: noPlugins };
           }
           const { code, output } = r.kind === 'page' ? await runPage(root, r.path, layer, env) : await runScript(commandFor(root, r.path, r.runtime), env, root);
-          const checks = parseChecks(output);
-          const v = verdict(code, checks);
-          const saved: SavedRun = { id: uc.id, layer, at: new Date().toISOString(), exit: code, checks, commit: headCommit(root) };
+          const printed = parseChecks(output);
+          // Skipped steps, a page's or a script's own SKIP line, fail the run unless the use case's doc names the layer in
+          // its `Skippable layers` row. A script's doc is found by its Id line, and a script with no doc marks nothing.
+          const doc = r.kind === 'page' ? r.path : findDoc(root, uc);
+          const skippable = doc !== undefined && skippableLayers(readFileSync(join(root, doc), 'utf8')).includes(layer);
+          const v = verdict(code, printed, { skippable });
+          const checks = countSilentFailure(code, printed, { skippable });
+          const where = runPlace(env);
+          const saved: SavedRun = { id: uc.id, layer, at: new Date().toISOString(), exit: code, checks, branch: gitOut(root, ['branch', '--show-current']), where, ...(where === 'local' ? { commit: headCommit(root) } : {}) };
           saveRun(root, saved);
           if (v.pass) saveGreen(root, saved);
-          saveLog(root, uc.id, layer, output);
-          const doc = r.kind === 'page' ? undefined : findDoc(root, uc);
-          const steps = doc ? parseSteps(readFileSync(join(root, doc), 'utf8')) : [];
-          console.log(`\n${uc.id} ${layer}, step by step${r.kind === 'page' ? ': the PASS and FAIL lines above, one per step' : steps.length ? `\n${formatSteps(steps, checks)}` : ': this doc has no steps table'}\n  ${v.pass ? 'all checks passed' : `failed; full output in ${relative(root, logPath(root, uc.id, layer))}`}`);
+          saveLog(root, uc.id, layer, output, where);
+          const steps = r.kind !== 'page' && doc ? parseSteps(readFileSync(join(root, doc), 'utf8')) : [];
+          const skipped = checks.skipped ?? [];
+          const skips = skipped.length ? `\n  ${skipped.length} step${skipped.length === 1 ? '' : 's'} not run:\n${skipped.map((s) => `    ${s}`).join('\n')}` : '';
+          console.log(`\n${uc.id} ${layer}, step by step${r.kind === 'page' ? ': the PASS and FAIL lines above, one per step' : steps.length ? `\n${formatSteps(steps, checks)}` : ': this doc has no steps table'}${skips}\n  ${v.pass ? 'all checks passed' : `failed; full output in ${relative(root, logPath(root, uc.id, layer, where))}`}`);
+          const not = skipped.length ? `, ${skipped.length} skipped` : '';
           return {
             id: uc.id,
             layer,
             status: v.pass ? 'PASS' : 'FAIL',
-            detail: v.pass ? `${checks.passed.length} checks passed` : `${v.reason}; ${checks.passed.length} passed, ${checks.failed.length} failed`,
+            detail: v.pass ? `${checks.passed.length} checks passed${not}` : `${v.reason}; ${checks.passed.length} passed, ${checks.failed.length} failed${not}`,
           };
         }),
       );
@@ -170,12 +197,37 @@ export function report(root: string, targets: UseCase[], layer?: Layer): string 
     .join('\n\n');
 }
 
-function headCommit(root: string): string | undefined {
+function gitOut(root: string, args: string[]): string | undefined {
   try {
-    return execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || undefined;
   } catch {
     return undefined;
   }
+}
+
+const headCommit = (root: string) => gitOut(root, ['rev-parse', 'HEAD']);
+
+/** `local` for this machine's stack, else the deployed host's name (OPS_USECASE_BASE_URL). */
+export function runPlace(env: NodeJS.ProcessEnv): string {
+  const base = env[BASE_URL_VAR];
+  if (!base) return 'local';
+  try {
+    return new URL(base).hostname || 'deployed';
+  } catch {
+    return 'deployed';
+  }
+}
+
+/** This repo's worktrees with their evidence folders, so `list --branch` sees runs made on any branch on this machine. */
+function evidenceSources(root: string): { branch?: string; evidence: string }[] {
+  const out = gitOut(root, ['worktree', 'list', '--porcelain']) ?? '';
+  const trees = out.split('\n\n').flatMap((block) => {
+    const path = /^worktree (.+)$/m.exec(block)?.[1];
+    const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1];
+    return path ? [{ branch, evidence: process.env.OPS_EVIDENCE_DIR ?? join(path, '.logs', 'usecases') }] : [];
+  });
+  const seen = new Set<string>();
+  return (trees.length ? trees : [{ evidence: evidenceRoot(root) }]).filter((t) => !seen.has(t.evidence) && seen.add(t.evidence));
 }
 
 /** An area is a service folder; "agents" means agents-service. */
@@ -211,7 +263,21 @@ export async function main(argv: string[], root: string): Promise<number> {
     }
     const registry = loadRegistry(root);
     if (cmd === 'list') {
-      console.log(formatList(root, buildIndex(root, registry).filter((r) => inArea(r, rest[0]))));
+      const area = rest[0]?.startsWith('--') ? undefined : rest[0];
+      const layer = flag(rest, 'layer');
+      if (layer && !isLayer(layer)) {
+        console.error(`unknown layer ${layer}; one of ${LAYERS.join(', ')}`);
+        return EXIT.usage;
+      }
+      // --branch all reads every worktree's runs; --branch <name> only that branch's; --where local or a host's name.
+      const branch = flag(rest, 'branch');
+      const where = flag(rest, 'where');
+      const scope = {
+        sources: branch ? evidenceSources(root) : [{ evidence: evidenceRoot(root) }],
+        branch: branch && branch !== 'all' ? branch : undefined,
+        where: where && where !== 'all' ? where : undefined,
+      };
+      console.log(formatList(root, buildIndex(root, registry).filter((r) => inArea(r, area)), layer as Layer | undefined, Date.now(), scope));
       return EXIT.ok;
     }
     if (cmd === 'index') {
@@ -253,6 +319,15 @@ export async function main(argv: string[], root: string): Promise<number> {
       return EXIT.ok;
     }
     if (cmd === 'test') return await test(root, registry, flag(rest, 'uc'), flag(rest, 'layer'));
+    if (cmd === 'watch') {
+      // One ui use case on the ports and in the Chrome make usecase-watch names; refused before anything starts.
+      const uc = flag(rest, 'uc');
+      if (!uc || (flag(rest, 'layer') ?? 'ui') !== 'ui') {
+        console.error('usage: make usecase-watch UC=<id> LAYER=ui [KEEP=1]');
+        return EXIT.usage;
+      }
+      return await watch(process.env, WATCH_DEPS, () => test(root, registry, uc, 'ui'));
+    }
     if (cmd === 'report') {
       const ucId = flag(rest, 'uc');
       const targets = ucId ? [findUseCase(registry, ucId)] : registry.filter((uc) => storiesOf(root, uc).stories.length);

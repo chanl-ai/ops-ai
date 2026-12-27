@@ -22,6 +22,7 @@ from contextlib import asynccontextmanager
 from typing import Any, cast
 
 import sqlalchemy as sa
+from sqlalchemy import event
 from sqlalchemy.dialects import mssql, postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.ext.compiler import compiles
@@ -46,6 +47,29 @@ def dialect_of(bind: Bind) -> str:
     return name
 
 
+# Many parameter sets ----------------------------------------------------------------------------------------------
+
+_IN_ONE_TRIP = "ops_in_one_trip"
+
+
+def in_one_trip[S: sa.Executable](statement: S) -> S:
+    """`statement`, run with a list of parameters, sent to the database once for the whole list. It stays one execution
+    per parameter set, in the list's order, so it takes its row locks in that order. SQL Server's driver otherwise
+    makes a round trip for each set; PostgreSQL's already sends them together.
+
+    Short keys only: a batch with long text, NULLs, dates and JSON fails on SQL Server with HY104."""
+    return statement.execution_options(**{_IN_ONE_TRIP: True})
+
+
+@event.listens_for(sa.Engine, "before_cursor_execute")
+def _send_together(
+    conn: sa.Connection, cursor: Any, _statement: str, _parameters: Any, context: Any, executemany: bool
+) -> None:
+    # The cursor is this execution's own, so the setting reaches no other statement.
+    if executemany and conn.dialect.name == "mssql" and context.execution_options.get(_IN_ONE_TRIP):
+        cursor.fast_executemany = True
+
+
 # Row locks and queue claims ---------------------------------------------------------------------------------------
 
 _ROW_LOCK = "WITH (UPDLOCK, ROWLOCK)"
@@ -55,13 +79,13 @@ _KEY_RANGE_LOCK = "WITH (UPDLOCK, HOLDLOCK)"
 LOCK_HINTS = frozenset({_ROW_LOCK, _CLAIM_LOCK, _KEY_RANGE_LOCK})
 
 
-def locked[S: sa.Select[Any]](query: S, table: sa.FromClause) -> S:
+def locked[S: sa.Select[*tuple[Any, ...]]](query: S, table: sa.FromClause) -> S:
     """`query` with the rows it reads from `table` locked until the transaction ends: FOR UPDATE on PostgreSQL,
     UPDLOCK and ROWLOCK on SQL Server. Both forms are attached; each dialect renders only its own."""
     return query.with_for_update().with_hint(table, _ROW_LOCK, "mssql")
 
 
-def claim[S: sa.Select[Any]](query: S, table: sa.FromClause) -> S:
+def claim[S: sa.Select[*tuple[Any, ...]]](query: S, table: sa.FromClause) -> S:
     """A queue claim: like `locked`, and rows another transaction holds are skipped rather than waited for (SKIP
     LOCKED, READPAST). `query` orders and limits its rows itself, so the oldest due row is taken first everywhere.
     Only `table`'s rows are locked, so `query` may join a grouped subquery (PostgreSQL refuses FOR UPDATE on one)."""

@@ -86,6 +86,6 @@ jobs:
             gh workflow run release-images.yml --ref "$tag"
           fi
       - name: Delete the branch
-        # The tag is good, so the branch has done its job; while it exists staging stays frozen and release-start refuses.
+        # The tag is good, so the branch has done its job; while it exists release-start refuses.
         if: ${{ always() && steps.tag.outcome == 'success' }}
         run: git push "$PUSH_URL" --delete "$BRANCH" || echo "$BRANCH is already gone"

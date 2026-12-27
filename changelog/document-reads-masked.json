@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-19",
+  "title": "Teams that mask personal data see documents masked",
+  "description": "People in a team that masks personal data see masked values in extractions and no page Markdown. Page text and layout are not covered.",
+  "tag": "fix"
+}

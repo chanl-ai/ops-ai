@@ -8,7 +8,6 @@ import { toast } from 'sonner';
 
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableWithViews } from '@/components/data-table-with-views';
-import { openLink } from '@/components/files/file-actions';
 import { AuditSheet } from '@/components/logs/audit-sheet';
 import { ACTION_LABEL, ActorCell, options, TARGET_LABEL } from '@/components/logs/log-meta';
 import { PageLayout } from '@/components/page-layout';
@@ -20,8 +19,7 @@ import { countLabel, SavedViewTabs } from '@/components/shared/saved-view-tabs';
 import { idColumn } from '@/components/shared/id-column';
 import { selectColumn } from '@/components/shared/select-column';
 import { Button } from '@/components/ui/button';
-import { useDownloadFile, useExportAudit } from '@/hooks/file-queries';
-import { useAudit } from '@/hooks/governance-queries';
+import { useAudit, useExportAudit } from '@/hooks/governance-queries';
 import { useNavAllows } from '@/hooks/me-queries';
 import { facetFilterFn, useListParams } from '@/hooks/use-list-params';
 import { useTeam, useTeamsNamed } from '@/hooks/use-team';
@@ -135,24 +133,17 @@ export default function AuditPage() {
   const withCounts = (column: string, opts: { label: string; value: string }[]) => opts.map((o) => ({ ...o, count: facets[column]?.[o.value] ?? 0 })).filter((o) => o.count > 0 || column === 'action');
 
   const exportAudit = useExportAudit();
-  const download = useDownloadFile();
-  // The export is a file in Files (purpose export, 30-day retention); the download is a short-lived signed link.
+  // platform-service writes the file for the view on screen; the browser saves it as it arrives.
   const exportCsv = async () => {
     try {
-      const f = await exportAudit.mutateAsync({ ...list.params, view });
-      toast.success(`Exported ${plural(query.data?.pagination.total ?? 0, 'entry', 'entries')}`, {
-        description: `${f.name} is in Files and is deleted after ${f.retention.deleteAfter}.`,
-        action: {
-          label: 'Download',
-          onClick: async () => {
-            try {
-              openLink(await download.mutateAsync(f.id), f.name);
-            } catch (e) {
-              toast.error('Couldn’t download', { description: (e as Error).message });
-            }
-          },
-        },
-      });
+      const link = await exportAudit.mutateAsync({ ...list.params, view });
+      const a = document.createElement('a');
+      a.href = link.url;
+      a.download = link.name;
+      a.click();
+      // The link is the page's own copy of the bytes; it is let go once the browser has taken the download.
+      setTimeout(() => URL.revokeObjectURL(link.url), 60_000);
+      toast.success(`Downloaded ${link.name}`, { description: plural(query.data?.pagination.total ?? 0, 'entry', 'entries') });
     } catch (e) {
       toast.error('Couldn’t export', { description: (e as Error).message });
     }

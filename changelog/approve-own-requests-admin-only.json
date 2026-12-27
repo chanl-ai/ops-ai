@@ -1,0 +1,6 @@
+{
+  "date": "2026-11-24",
+  "title": "Only an Admin approves their own request",
+  "description": "The two-person switch is gone. The Approve own requests row on the Roles page decides, Admin only by default.",
+  "tag": "improved"
+}

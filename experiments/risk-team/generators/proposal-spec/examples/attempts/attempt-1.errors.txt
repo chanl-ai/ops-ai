@@ -1,0 +1,6 @@
+ERROR  spec line 11: value starts with `{{` but is not in quotes (YAML reads that as a mapping); write: title: "{{ facility.amount | money }} term loan"
+ERROR  block 2 (stat) line 20: figure: references calc.monthly_payment which is missing; did you mean calc.payment?; available: calc.payment, calc.final_payment, calc.total_paid, calc.maturity_date, calc.total_interest, calc.leverage, calc.annual_debt_service, calc.liquidity (and 2 more)
+ERROR  block 4 (schedule) line 46: text: unknown filter `currency`; did you mean `money`?. Filters: money, percent, date, words, ratio
+ERROR  block 9 (signoff) line 67: unknown field `closing`; did you mean `text`? Fields here: text, rows (every block also takes when, repeat, as)
+note     block 8 (clause) skipped: when `guarantor` is false for this customer; its fields were not checked
+attempt-1.yaml: 4 error(s), 0 warning(s)

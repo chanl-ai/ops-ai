@@ -9,13 +9,18 @@ Each process has its command, its own env (values may name `${VAR}` from the hos
 stops the host before anything starts). `[host] withhold` lists names (shell patterns) no process inherits from the
 host's environment: one machine holds every service's database login and keys, and each process receives only those
 its own env names and an optional `ready` URL the host waits on before starting the next one.
+A process that handles untrusted input goes further: `inherit` lists the only names (shell patterns) it takes from the
+host's environment, `inherit = []` none, so a secret added to the machine next month cannot reach it, and `user` names
+the account it runs as, with that account's group and none of root's supplementary groups. A `user` the image lacks, or
+one the host may not become, is a start failure like a missing binary, and a start that keeps failing stops the host.
 A process that exits is started again after a backoff; one that exits more than `max_restarts` times inside
 `restart_window_seconds` stops the host with exit 1, so the machine's supervisor restarts the machine. SIGTERM or
 SIGINT stops every process group in reverse order, waits `grace_seconds`, then kills what is left.
 
 `python3 ops_host.py --check <config.toml>` reports each enabled process from outside the host (`fly ssh console`): its
-`check` URL, else its `ready` URL, must answer below 400; a process with neither must have its command running. It
-prints one line per process and exits 1 when any is down.
+`check` URL, else its `ready` URL, must answer below 400 within `check_timeout` seconds (5 unless the process names
+more, for a check that does work); a process with neither must have its command running. It prints one line per
+process and exits 1 when any is down.
 
 Standard library only: it runs before, and apart from, the Python environment the services use.
 """
@@ -26,6 +31,7 @@ import contextlib
 import fnmatch
 import json
 import os
+import pwd
 import re
 import signal
 import subprocess
@@ -44,7 +50,12 @@ _VAR = re.compile(r"\$\{([A-Z_][A-Z0-9_]*)\}")
 
 
 class ConfigError(Exception):
-    """The config or the environment cannot start the host; nothing was started."""
+    """The config or the environment cannot start the host; nothing was started. `unset` holds the names of the
+    variables the config names that the environment lacks (check_staging_env.py reads it), empty for any other cause."""
+
+    def __init__(self, message: str, unset: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.unset = unset
 
 
 @dataclass
@@ -56,7 +67,13 @@ class Spec:
     # A health URL that is not a start gate (agents-service answers 503 until a model is bound); --check reads it.
     check: str | None = None
     ready_timeout: float = 120.0
+    # How long --check waits for the check URL; a check that converts a file needs longer than a port answer.
+    check_timeout: float = 5.0
     cwd: str | None = None
+    # The account the process runs as; None keeps the host's own (root in the image).
+    user: str | None = None
+    # The only names taken from the host's environment; None takes every name `withhold` does not list.
+    inherit: list[str] | None = None
 
 
 @dataclass
@@ -121,11 +138,14 @@ def load(path: Path, environ: dict[str, str]) -> HostConfig:
                 ready=_expand(str(p["ready"]), environ, missing) if "ready" in p else None,
                 check=_expand(str(p["check"]), environ, missing) if "check" in p else None,
                 ready_timeout=float(p.get("ready_timeout", 120)),
+                check_timeout=float(p.get("check_timeout", 5)),
                 cwd=p.get("cwd"),
+                user=str(p["user"]) if "user" in p else None,
+                inherit=[str(n) for n in p["inherit"]] if "inherit" in p else None,
             )
         )
     if missing:
-        raise ConfigError(f"unset in the environment: {', '.join(sorted(missing))}")
+        raise ConfigError(f"unset in the environment: {', '.join(sorted(missing))}", tuple(sorted(missing)))
     return HostConfig(
         processes=specs,
         grace_seconds=float(host.get("grace_seconds", 20)),
@@ -139,6 +159,28 @@ def load(path: Path, environ: dict[str, str]) -> HostConfig:
 def _log(line: str, out: TextIO = sys.stdout) -> None:
     out.write(f"[host] {line}\n")
     out.flush()
+
+
+def _named(name: str, patterns: list[str]) -> bool:
+    return any(fnmatch.fnmatchcase(name, p) for p in patterns)
+
+
+def process_env(spec: Spec, environ: dict[str, str], withhold: list[str]) -> dict[str, str]:
+    """What one process starts with: the host's names it may take (all but `withhold`, or only its `inherit` list, and
+    never a withheld name), then its own env on top."""
+    inherited = {
+        k: v
+        for k, v in environ.items()
+        if not _named(k, withhold) and (spec.inherit is None or _named(k, spec.inherit))
+    }
+    return {**inherited, **spec.env}
+
+
+def _identity(user: str) -> dict[str, Any]:
+    """Popen's arguments for running as `user`: its uid and gid, and no supplementary groups (a uid drop alone keeps
+    root's). Raises KeyError for a name the image has no account for."""
+    account = pwd.getpwnam(user)
+    return {"user": account.pw_uid, "group": account.pw_gid, "extra_groups": []}
 
 
 def _signal_group(pid: int, sig: signal.Signals) -> None:
@@ -162,22 +204,20 @@ class Host:
         self.stopping = threading.Event()
 
     def _start(self, r: Running) -> None:
-        inherited = {
-            k: v for k, v in self.environ.items() if not any(fnmatch.fnmatchcase(k, w) for w in self.config.withhold)
-        }
-        env = {**inherited, **r.spec.env}
         r.start_error = None
         try:
+            identity = _identity(r.spec.user) if r.spec.user else {}
             # Its own session, so a stop reaches the process group (a uv or node child of the command), not the host.
             r.proc = subprocess.Popen(
                 r.spec.command,
-                env=env,
+                env=process_env(r.spec, self.environ, self.config.withhold),
                 cwd=r.spec.cwd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
+                **identity,
             )
-        except OSError as e:
+        except (OSError, KeyError) as e:  # KeyError: the account is not in the image
             r.proc, r.start_error = None, f"could not start: {e}"
             _log(f"{r.spec.name}: {r.start_error}")
             return
@@ -273,7 +313,7 @@ def check(config: HostConfig) -> int:
         url = spec.check or spec.ready
         if url:
             try:
-                with urllib.request.urlopen(url, timeout=5) as resp:
+                with urllib.request.urlopen(url, timeout=spec.check_timeout) as resp:
                     state = f"{resp.status} {url}"
                     ok = resp.status < 400
             except urllib.error.HTTPError as e:

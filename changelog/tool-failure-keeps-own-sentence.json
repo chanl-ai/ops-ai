@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Other tools keep their own failure sentence",
+  "description": "A workflow step that fails on a tool other than the file tools now shows that tool's own sentence, even when its answer lists files.",
+  "tag": "fix"
+}

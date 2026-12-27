@@ -41,12 +41,15 @@ await withUiStack(
       check('1 the reply stops part-way on a busy model and the failed reply offers Retry', offered && Boolean(failed?.errorCode) && failed?.canRetry === true, { offered, errorCode: failed?.errorCode, canRetry: failed?.canRetry, tid });
 
       // James presses Retry: the reply runs again from the call that failed and finishes.
+      // Retry reruns the failed call through the retry route; a resend of the question would also finish a reply.
+      const viaRetry = page.waitForRequest((r) => r.method() === 'POST' && /\/messages\/[^/]+\/retry$/.test(new URL(r.url()).pathname), { timeout: 30_000 }).then(() => true, () => false);
       if (offered) await retry.click();
       const finished = offered && (await seen(page.getByRole('button', { name: 'Regenerate' })));
       const after = await messages(tid);
       const once = await asked.count();
       await page.screenshot({ path: join(SHOTS, 'retried-1440.png') });
-      check('2 Retry ends in a finished reply, and the failed reply no longer offers Retry', finished && (await retry.count()) === 0 && after.at(-1)?.errorCode == null && after.at(-1)?.id !== failed?.id, { finished, last: after.at(-1)?.errorCode, retry: await retry.count() });
+      const routed = offered && (await viaRetry);
+      check('2 Retry ends in a finished reply through the retry route, and the failed reply no longer offers Retry', finished && routed && (await retry.count()) === 0 && after.at(-1)?.errorCode == null && after.at(-1)?.id !== failed?.id, { finished, routed, last: after.at(-1)?.errorCode, retry: await retry.count() });
 
       // Non-vacuous with step 1: the conversation that showed a failed reply shows one question and one reply, on the
       // screen and after a reload, so a retry that asked again or kept the failed reply fails here.

@@ -43,6 +43,9 @@ class ConceptEmbedder:
         self.refused: dict[str, str] = {}
         self.texts = 0
 
+    def model_of_account(self, tenant: str) -> str:
+        return self.model  # one model for every account
+
     async def embed(self, texts: list[str], *, tenant: str) -> tuple[list[list[float]], int]:
         if self.down:
             self.refused[tenant] = self.down

@@ -11,6 +11,7 @@ export const STRATEGY_LABEL: Record<IngestStrategy, string> = {
   parent_child: 'Parent and child',
   table_rows: 'Table rows',
   clean: 'Cleaning',
+  card: 'Document cards',
 };
 
 export const PRESET_LABEL: Record<IngestPresetId, string> = { documents: 'Documents', policy_manual: 'Policy manual', help_centre: 'Help centre', rate_table: 'Rate table', email_templates: 'Email templates', custom: 'Custom' };

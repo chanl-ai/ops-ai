@@ -12,7 +12,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { type LiveTurn, useAnswerBudget, useChatThread, useCreateThread, useLiveTurn, useSendMessage } from '@/hooks/chat-queries';
+import { type LiveTurn, useAnswerBudget, useChatThread, useCreateThread, useLiveTurn, useMessageFeedback, useSendMessage } from '@/hooks/chat-queries';
 import type { ChatMessage, ChatThread } from '@/lib/types/chat';
 
 /** Thread history with the in-flight turn spliced in, as the console chat shows it. */
@@ -52,6 +52,7 @@ export function EmbedChat({ agentName, suggestions, person, error, canSignIn, th
   const chat = useSendMessage();
   const create = useCreateThread();
   const budget = useAnswerBudget();
+  const feedback = useMessageFeedback();
   const streaming = !!live?.streaming;
   const messages = visible(thread.data, live);
   const wasStreaming = React.useRef(false);
@@ -128,12 +129,13 @@ export function EmbedChat({ agentName, suggestions, person, error, canSignIn, th
             key={m.id}
             message={m}
             streaming={isLive && streaming && !!m.content}
-            phaseLabel={isLive && streaming && !m.content ? 'Thinking…' : undefined}
+            phaseLabel={isLive && streaming && !m.content ? (live.lost ? 'The connection is lost. Waiting for it to come back…' : 'Thinking…') : undefined}
             readOnly={isLive}
             cardsReadOnly
             onOpenDocument={() => undefined}
             onCopy={(text) => void navigator.clipboard.writeText(text)}
             onReply={streaming ? undefined : (text) => void send(text)}
+            onFeedback={threadId ? (fb) => feedback.mutate({ threadId, messageId: m.id, feedback: fb }) : undefined}
             budgetCard={
               m.budget &&
               threadId && <BudgetCard pause={m.budget} canContinue canRaise={false} onAnswer={async (answer) => void (await budget.mutateAsync({ threadId, answer }))} />
@@ -145,8 +147,9 @@ export function EmbedChat({ agentName, suggestions, person, error, canSignIn, th
         <SendFailedAlert
           message={failed.message}
           onRetry={() => {
-            if (threadId && live?.failed) chat.dismiss(threadId);
-            void send(failed.text);
+            // Sent before: Retry first reads whether it arrived after all.
+            if (!notSent && threadId && live?.failed) chat.send(threadId, live.failed.input, live.cutFrom);
+            else void send(failed.text);
           }}
           onDismiss={() => (notSent ? setNotSent(null) : threadId && chat.dismiss(threadId))}
         />

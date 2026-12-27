@@ -29,7 +29,6 @@ import { createProviderKeysHttp } from './provider-keys-http';
 import { createSignInProvidersHttp } from './sign-in-providers-http';
 import { createWorkspaceTeamsHttp } from './workspace-teams-http';
 import { createEvalsHttp } from './evals-http';
-import { createModelRiskHttp } from './model-risk-http';
 import { createToolModulesHttp } from './tool-modules-http';
 import { createEgressHttp } from './egress-http';
 import { createConnectionsHttp } from './connections-http';
@@ -270,9 +269,11 @@ export function createHttpApi(baseUrl: string): OpsApi {
       versions: (id) => get(`/agents/${id}/versions`),
       runs: (id) => get(`/agents/${id}/runs`),
       restore: (id, version) => send('POST', `/agents/${id}/versions/${version}/restore`),
+      discardDraft: (id) => send('DELETE', `/agents/${id}/draft`),
       requestPublish: (id, version, note, follows) => send('POST', `/agents/${id}/publish-requests`, { version, note, follows }),
       publishPreview: (id, version) => get(`/agents/${id}/publish-preview?version=${version}`),
       publishCheck: (id, version) => get(`/agents/${id}/publish-check?version=${version}`),
+      setGovernance: (id, change) => send('PUT', `/agents/${id}/governance`, change),
       promptView: (id, version) => get(`/agents/${id}/prompt${version === undefined ? '' : `?version=${version}`}`),
       draftBrief: async (id, description) => {
         // The chat builder drafts the whole spec; every part but the prompt is accepted, so only the brief changes.
@@ -342,7 +343,6 @@ export function createHttpApi(baseUrl: string): OpsApi {
     providerConnections: createProviderConnectionsHttp(get, send, qs),
     modelAliases: createModelAliasesHttp(get, send, qs),
     evals: createEvalsHttp(get, send, qs),
-    modelRisk: createModelRiskHttp(get, send, qs),
     toolModules: createToolModulesHttp(get, send, qs),
     egress: createEgressHttp(get, send, qs),
     connections: createConnectionsHttp(get, send),
@@ -356,7 +356,7 @@ export function createHttpApi(baseUrl: string): OpsApi {
     skills: createSkillsHttp(get, send, qs, baseUrl),
     widgets: createWidgetsHttp(get, send, qs),
     widgetDeployments: createWidgetDeploymentsHttp(get, send, baseUrl),
-    batches: createBatchesHttp(get, send, baseUrl),
+    batches: createBatchesHttp(get, send, baseUrl, qs),
     caseRecords: createCaseRecordsHttp(get, send),
     activity: createActivityHttp(get),
     assurance: createAssuranceHttp(get, send, qs),

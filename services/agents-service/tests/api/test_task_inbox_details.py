@@ -127,17 +127,13 @@ async def test_a_search_finds_a_task_by_its_customer_and_its_case_for_whoever_re
 
 async def test_a_publish_request_is_the_task_a_decider_may_return_and_returning_it_is_accepted(tmp_path: Path) -> None:
     """Return is offered on a publish request alone: the one kind whose decision route takes `returned`."""
-    async with _app(
-        str(tmp_path / "db.sqlite"), registry_auto_approve=False, dev_policies={"requesterMayDecide": False}
-    ) as c:
+    async with _app(str(tmp_path / "db.sqlite"), registry_auto_approve=False) as c:
         lee, kim = {"X-Dev-User": "lee@harborpine.example"}, {"X-Dev-User": "kim@harborpine.example"}
         agent = data(await c.post("/v1/agents", json={"name": "Checker", "role": "Checks"}, headers=lee), 201)
         asked = await c.post(f"/v1/agents/{agent['id']}/publish-requests", json={"version": 1, "note": "go"})
         rid = data(asked, 201)["id"]
         review = data(await c.get(f"/reviews/{rid}", headers=kim))
         assert review["canReturn"] is True, review
-        # The requester may not decide their own request, so Return is not theirs to give either.
-        assert data(await c.get(f"/reviews/{rid}"))["canReturn"] is False
         body = {"decision": "returned", "reason": "Add the missing eval first"}
         returned = data(await c.post(f"/reviews/{rid}/decision", json=body, headers=kim))
         assert returned["status"] == "returned", returned

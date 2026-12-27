@@ -1,4 +1,5 @@
-# Refuses a pull request that adds tracker or task ids, home paths or card trailers to the tree or its messages.
+# Refuses a pull request that adds tracker or task ids, home paths or card trailers to the tree or its messages, or
+# that changes what a use case expects without saying why.
 name: leak-scan
 
 on:
@@ -48,3 +49,9 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: python3 scripts/leak_scan.py --base "$BASE"
+      # A removed or rewritten Then line in a use case needs a reason line in the body (scripts/check_then_changes.py).
+      - name: then-changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python3 scripts/check_then_changes.py --base "$BASE"

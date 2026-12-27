@@ -25,10 +25,11 @@ from ops_service_kit.errors import Conflict, ServiceUnavailable
 from ops_service_kit.http import Envelope, In, Json, JsonList, Out
 from ops_service_kit.ids import now_iso
 from ops_service_kit.logging import get_logger
+from ops_store import isolation
 
 from ...store.team_defaults import TeamDefaults
 from ...store.template_copies import TemplateCopies, TemplateCopyRow
-from ..agent_registry import AgentSpec, agent_review_body, go_live, live_agent, registry
+from ..agent_registry import PLATFORM_CHANGE, AgentSpec, agent_review_body, go_live, live_agent, registry
 from ..auth import Principal, caller_in, caller_of
 from ..deps import Runtime, runtime
 from ..envelope import ok
@@ -131,7 +132,11 @@ async def give_app_tools(rt: Runtime, me: Principal, module_ids: list[str]) -> A
             go_live(rt, agent.id, n, spec)
         return answer("given")
     v = await reg.version(agent.id, n)
-    body = {**agent_review_body(agent.id, spec, row, v, note=note, by=me.actor), **decision.record()}
+    body = {
+        **agent_review_body(agent.id, spec, row, v, live=None if published is None else live, note=note, by=me.actor),
+        **decision.record(),
+        PLATFORM_CHANGE: True,
+    }
     await reg.open_request("agent", agent.id, n, note=note, by=me.actor, body=body, approved=False)
     return answer("in_review")
 
@@ -214,9 +219,11 @@ async def _skill_copies(
             name = base if n == 1 else f"{base} {n}"
             content = await _skill_content(rt, team, t, name, [])
             try:
-                sid = await skills(rt).create(
-                    content, owner_team=team, team_id=team, origin="imported", by=me.actor, published=True
-                )
+                async with isolation.request_transaction():  # a copy that is not live is never left behind
+                    sid = await skills(rt).create(
+                        content, owner_team=team, team_id=team, origin="imported", by=me.actor
+                    )
+                    await skills(rt).publish(sid, 1, by=me.actor, review_id="app_turn_on")
             except Conflict as e:
                 if e.code == "name_taken":
                     continue

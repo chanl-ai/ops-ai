@@ -28,7 +28,7 @@ from ops_engine.ports import Access, EnginePorts, ToolResult
 from ops_engine.store import NotLiveError, RunStore
 from ops_engine.worker import Worker, WorkerHost
 from ops_service_kit.settings import Settings
-from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model
+from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model, signed_in, with_sign_in
 from tests.run_rows import write_run
 
 JAMES = {"X-Dev-User": "j.richardson@harborpine.example"}
@@ -95,13 +95,8 @@ async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
 
 @pytest.fixture
 async def stack(engine: AsyncEngine) -> AsyncIterator[tuple[httpx.AsyncClient, Worker]]:
-    # Publishing waits for a second person here: a workspace that switched requesterMayDecide off.
-    settings = Settings(
-        database_url=str(engine.url),
-        seed_dir=SEED,
-        registry_auto_approve=False,
-        dev_policies={"requesterMayDecide": False},
-    )
+    # Publishing waits for a reviewer here; who may decide their own request is the Approvals decide cell.
+    settings = Settings(database_url=str(engine.url), seed_dir=SEED, registry_auto_approve=False)
     app: FastAPI = create_app(
         settings,
         model=scripted_model(),
@@ -109,6 +104,7 @@ async def stack(engine: AsyncEngine) -> AsyncIterator[tuple[httpx.AsyncClient, W
         checkpointer=InMemorySaver(),
         graph_models=FakeGraphModels(),
         knowledge=fixture_knowledge(),
+        auth=with_sign_in(settings),
     )
     async with (
         app.router.lifespan_context(app),
@@ -174,8 +170,10 @@ async def test_a_draft_starts_only_test_runs_until_a_second_person_approves_it(
     assert req["status"] == "pending" and req["id"].startswith("WFP-")
     view = data(await c.get(f"/v1/workflows/definitions/{wid}", headers=JAMES))
     assert view["stage"] == "in_review" and view["liveVersion"] is None and view["review"]["id"] == req["id"]
-    own = await c.post(f"/v1/publish-requests/{req['id']}/decision", json={"decision": "approved"}, headers=JAMES)
-    assert own.status_code == 403
+    # James signed in as a Reviewer, without Approvals decide, does not decide his own request.
+    mine = signed_in(JAMES["X-Dev-User"])
+    own = await c.post(f"/v1/publish-requests/{req['id']}/decision", json={"decision": "approved"}, headers=mine)
+    assert (own.status_code, own.json()["error"]["code"]) == (403, "own_request"), own.text
     assert (await start(c, wid, 50)).status_code == 409
 
     assert (
@@ -288,6 +286,25 @@ async def test_a_cancelled_run_never_starts_and_a_waiting_one_leaves_reviews(
     await drain(w)
     finished = await c.post(f"/v1/runs/{done}/cancel", headers=JAMES)
     assert finished.status_code == 409 and finished.json()["error"]["code"] == "run_finished"
+
+
+async def test_a_step_that_waited_when_its_run_was_cancelled_reads_withdrawn(
+    stack: tuple[httpx.AsyncClient, Worker],
+) -> None:
+    c, w = stack
+    wid = f"wf_{uuid4().hex[:8]}"
+    await save(c, definition(wid))
+    await publish(c, wid)
+    run_id = data(await start(c, wid, 250))["runId"]
+    await drain(w)
+    before = data(await c.get(f"/v1/runs/{run_id}", headers=JAMES))
+    assert {s["nodeId"]: s["status"] for s in before["steps"]}["review"] == "waiting"
+
+    data(await c.post(f"/v1/runs/{run_id}/cancel", headers=JAMES))
+    after = data(await c.get(f"/v1/runs/{run_id}", headers=JAMES))
+    assert after["status"] == "cancelled"
+    # The run page prints each step's status as the runner sends it; a cancelled run has nothing left to wait for.
+    assert {s["nodeId"]: s["status"] for s in after["steps"]}["review"] == "withdrawn"
 
 
 async def test_a_pass_still_running_cannot_overwrite_a_cancel(

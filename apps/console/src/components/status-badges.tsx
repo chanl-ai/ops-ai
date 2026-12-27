@@ -44,6 +44,11 @@ export function RiskBadge({ risk, named }: { risk: Risk; named?: boolean }) {
   return <span className={cn(pill, RISK[risk])}>{`${risk[0]?.toUpperCase() ?? ''}${risk.slice(1)}${named ? ' risk' : ''}`}</span>;
 }
 
+/** A project's residual risk, or `unrated` (the words the risk area's assessment form gives) until it is assessed. */
+export function ResidualBadge({ level, unrated }: { level: Risk | null; unrated: string }) {
+  return level ? <RiskBadge risk={level} /> : <span className={cn(pill, 'border-dashed border-border text-muted-foreground')}>{unrated}</span>;
+}
+
 const STATUS: Record<ReviewStatus, { label: string; cls: string; dot: string }> = {
   pending: { label: 'Pending', cls: 'border-border bg-card', dot: 'bg-warning' },
   in_review: { label: 'In review', cls: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300', dot: 'bg-sky-500' },
@@ -74,6 +79,7 @@ export const KIND_LABEL: Record<ReviewKind, string> = {
   skill_publish: 'Skill publish',
   template_submission: 'Template submission',
   connect_account: 'Sign in needed',
+  question: 'Question',
   egress_host: 'New host',
 };
 
@@ -217,7 +223,7 @@ export function AgentAvailabilityBadge({ availability }: { availability: AgentAv
 }
 
 // A risk project's or assessment's place in review (platform-service /v1/risk). Gaps and overdue work read as warnings.
-type RiskReviewStatus = 'scoping' | 'drafting' | 'in_review' | 'evidence_gaps' | 'mitigation_overdue' | 'approved' | 'not_started';
+type RiskReviewStatus = 'scoping' | 'drafting' | 'in_review' | 'evidence_gaps' | 'mitigation_overdue' | 'changes_needed' | 'approved' | 'not_started';
 const RISK_REVIEW: Record<RiskReviewStatus, { label: string; cls: string }> = {
   not_started: { label: 'Not started', cls: 'border-border bg-muted text-muted-foreground' },
   scoping: { label: 'Scoping', cls: 'border-border bg-muted text-muted-foreground' },
@@ -225,6 +231,7 @@ const RISK_REVIEW: Record<RiskReviewStatus, { label: string; cls: string }> = {
   in_review: { label: 'In review', cls: 'border-border bg-card' },
   evidence_gaps: { label: 'Evidence gaps', cls: 'border-warning/40 bg-warning/10 text-warning-text' },
   mitigation_overdue: { label: 'Mitigation overdue', cls: 'border-warning/40 bg-warning/10 text-warning-text' },
+  changes_needed: { label: 'Changes needed', cls: 'border-warning/40 bg-warning/10 text-warning-text' },
   approved: { label: 'Approved', cls: 'border-success/40 bg-success/10 text-success-text' },
 };
 

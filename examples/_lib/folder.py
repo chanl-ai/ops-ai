@@ -92,10 +92,7 @@ def ops_client() -> OpsAI:
     email = os.environ.get("OPS_EXAMPLE_EMAIL") or SAMPLE_EMAIL
     if password:
         return _with_sample_team(OpsAI.sign_in(email, password, **_conn()))
-    try:
-        return _with_sample_team(OpsAI())
-    except ValueError:
-        raise
+    return _with_sample_team(OpsAI.from_login())
 
 
 def ops_as(email: str) -> OpsAI:
@@ -1007,6 +1004,7 @@ def _setup_agent(ops: OpsAI, folder: Path, meta: dict[str, Any], bindings: dict[
     data = dict(load_data(path))
     knowledge = data.pop("knowledge", None)
     tools = data.pop("tools", None)
+    loop = data.pop("loop", None)
     specialist_path = folder / "resources" / "specialist.yaml"
     if specialist_path.is_file():
         specialist = dict(load_data(specialist_path))
@@ -1067,6 +1065,9 @@ def _setup_agent(ops: OpsAI, folder: Path, meta: dict[str, Any], bindings: dict[
     if not agent_id:
         print("NOT READY: apply did not return an agent id", file=sys.stderr)
         return 2
+    if loop:
+        # The loop's limits (tool calls a turn) are part of the agent's spec, which update writes them over.
+        ops.agents.update(agent_id, {"loop": loop})
     if err := _pin_folder_controls(ops, folder, meta, bindings, agent_id):
         return err
     review = _publish_agent(ops, agent_id, f"Example {meta['id']}")

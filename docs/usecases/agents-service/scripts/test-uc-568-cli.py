@@ -136,7 +136,7 @@ def main() -> None:
                 ran.returncode == 0
                 and run is not None
                 and "Waiting at Human review: The notice and the bank disagree" in ran.stdout
-                and "Disagreement: balance (bank 1248.50, notice 1284.50)" in ran.stdout,
+                and "Disagreement: balance (bank 1248.5, notice 1284.5)" in ran.stdout,
                 {"run": said(ran), "waiting": (run or {}).get("id")},
             )
 

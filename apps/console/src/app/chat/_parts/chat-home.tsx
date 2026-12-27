@@ -4,6 +4,7 @@ import * as React from 'react';
 import { Bot } from 'lucide-react';
 
 import { Suggestion } from '@/components/ai-elements/suggestion';
+import { ChatBar } from '@/components/chat/chat-bar';
 import { Composer } from '@/components/chat/composer';
 import { NewChatConnectorsPicker } from '@/components/chat/connectors-picker';
 import { QueryError } from '@/components/shared/query-states';
@@ -14,6 +15,7 @@ import { useCan } from '@/hooks/me-queries';
 import { useOverview } from '@/hooks/queries';
 import { hintsFrom } from '@/lib/overview';
 import type { ChatAttachment, SkillPick } from '@/lib/types/chat';
+import { cn } from '@/lib/utils';
 
 /** The four general ways to begin when nothing waits, each sent as the first message; the Ops Assistant answers them with cards. */
 const STARTS = [
@@ -38,24 +40,28 @@ export function ChatHome({
   agents,
   me,
   initialAgentId,
-  header,
+  shell,
   creating,
   onStart,
 }: {
   agents: ReturnType<typeof useChatAgents>;
   me?: string;
   initialAgentId?: string;
-  /** The rail button and title, drawn by the workspace. */
-  header: React.ReactNode;
+  /** The header's search, What's new and notifications, when this page draws them. */
+  shell?: React.ReactNode;
   creating: boolean;
   /** `agentId` undefined starts on the team's default, made on the first chat when the team has none. */
   /** `connectorsOff`: the apps the picker left out, which the new chat takes before its first message. */
   onStart: (agentId: string | undefined, kbIds: string[], text: string, attachments: ChatAttachment[], connectorsOff: string[], skill?: SkillPick) => void;
 }) {
   const list = agents.data ?? [];
-  const defaultId = useDefaultAgent().data?.agentId;
+  const defaultAgent = useDefaultAgent();
+  const defaultId = defaultAgent.data?.agentId;
   const [picked, setPicked] = React.useState<string | undefined>(initialAgentId);
   const agent = list.find((a) => a.id === (picked ?? defaultId));
+  // The name is the agent's once the list (and, with no ?agent=, the team's default) is read; until then it is drawn as
+  // a placeholder, not the Ops Assistant fallback, which named the wrong agent for the first second.
+  const naming = agents.isPending || (!picked && defaultAgent.isPending);
   const overview = useOverview();
   const hints = hintsFrom(overview.data);
   const canRun = useCan('workflows', 'run') === true;
@@ -72,28 +78,33 @@ export function ChatHome({
 
   return (
     <>
-      <header className="flex min-h-12 items-center gap-2 border-b px-3 py-2">
-        {header}
-        {list.length > 0 && (
-          <div className="ml-auto">
-            <Select value={agent?.id ?? ''} onValueChange={setPicked}>
-              <SelectTrigger size="sm" className="w-auto max-w-56 [&_[data-slot=select-value]]:truncate" aria-label="Agent" data-testid="home-agent">
-                <Bot className="size-4 text-muted-foreground" />
-                {/* The name alone: the Default mark belongs to the list, and in a narrow header it cut the name short. */}
-                <SelectValue placeholder="Ops Assistant">{agent?.name}</SelectValue>
-              </SelectTrigger>
-              <SelectContent align="end">
-                {list.map((a) => (
-                  <SelectItem key={a.id} value={a.id}>
-                    {a.name}
-                    {a.id === defaultId && <span className="text-muted-foreground"> · Default</span>}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-      </header>
+      <ChatBar
+        shell={shell}
+        controls={
+          list.length > 0 ? (
+            <div className="min-w-0">
+              <Select value={agent?.id ?? ''} onValueChange={setPicked}>
+                <SelectTrigger size="sm" className="w-auto max-w-56 min-w-0 [&_[data-slot=select-value]]:truncate" aria-label="Agent" data-testid="home-agent">
+                  <Bot className="size-4 text-muted-foreground" />
+                  {/* The name alone: the Default mark belongs to the list, and in a narrow header it cut the name short. */}
+                  <SelectValue placeholder="Ops Assistant">{agent?.name}</SelectValue>
+                </SelectTrigger>
+                <SelectContent align="end">
+                  {list.map((a) => (
+                    <SelectItem key={a.id} value={a.id}>
+                      {a.name}
+                      {a.id === defaultId && <span className="text-muted-foreground"> · Default</span>}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : undefined
+        }
+      >
+        {/* Beside the header's actions a phone has no room for both the words and the agent's name. */}
+        <span className={cn('truncate px-1 text-sm font-semibold', shell && 'max-sm:sr-only')}>New chat</span>
+      </ChatBar>
       {agents.isError ? (
         <div className="p-6">
           <QueryError what="agents" onRetry={() => agents.refetch()} error={agents.error} retrying={agents.isFetching} />
@@ -103,9 +114,12 @@ export function ChatHome({
           <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-6 px-4 py-8">
             <div className="flex flex-col gap-1 text-center">
               <h1 className="text-2xl font-semibold tracking-tight">{me ? `${greeting()}, ${me.split(' ')[0]}` : greeting()}</h1>
-              <p className="text-sm text-muted-foreground">Ask {agent?.name ?? 'Ops Assistant'} anything, start a workflow, or pick up a task.</p>
+              <div className="text-sm text-muted-foreground" data-testid="home-lede">
+                Ask {naming ? <Skeleton className="inline-block h-4 w-28 align-middle" /> : (agent?.name ?? 'Ops Assistant')} anything, start a workflow, or pick up a task.
+              </div>
             </div>
             <Composer
+              compact
               autoFocus
               draftKey="new"
               placeholder="Ask, find a case or customer, or start a workflow…"

@@ -10,11 +10,13 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
 from fastapi import FastAPI
 
+from ops_files import settings as settings_module
 from ops_files.app import create_files_app, storage_admin
 from ops_files.secrets import CredentialCipher
 from ops_files.settings import StorageSettings, build_store
@@ -35,7 +37,13 @@ statement_budget = pytest.fixture(budget_check)
 
 
 @pytest.fixture
-async def app(database_url: str, tenant: str, tmp_path: Path) -> AsyncIterator[FastAPI]:
+async def app(
+    database_url: str, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[FastAPI]:
+    # StorageSettings keeps the saved document for 5 s of monotonic time. Seeding 50 rows can outlast that on a slow
+    # runner, so the measured GET would re-read the document and count a statement against a budget of 0. A frozen
+    # clock keeps the cache warm for the whole run; the cache itself is still the code under test.
+    monkeypatch.setattr(settings_module, "time", SimpleNamespace(monotonic=lambda: 0.0))
     # The service's own engine, whose statements and transactions the request line counts.
     engine = engine_for(database_url)
     default = LocalObjectStore(tmp_path / "objects", signing_key=b"k" * 32)

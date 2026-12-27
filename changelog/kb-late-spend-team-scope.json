@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-21",
+  "title": "Late reading spend reaches the right run",
+  "description": "Model spend from a document read after its sync is added to the run that started the reading.",
+  "tag": "fix"
+}

@@ -33,7 +33,7 @@ the guide of the folder you change before changing it.
 
 | Rule | What it means here |
 |---|---|
-| Plan first | No push and no PR without an approved plan and an architecture review on the work's card. |
+| Plan first | The work's card has an approved plan and an architecture review before the build. A push without them only warns; the pull request's review, QA, CI and the merge queue hold the change. |
 | Local first | The builder runs its own checks locally on the commit: UI use cases at 1440 and 390 for console work, failing test first for services and packages. |
 | Measure, never guess | A failing check is read in full and every problem it shows is fixed in one round. |
 | The cloud box is scarce | It is the last proof, never a debugger: at most 2 runs per PR, each after a local pass on the same commit. |
@@ -136,6 +136,12 @@ only to diagnose. Every target, variable and the test-data rule:
 
 ### Commits
 
+Push rule: the pre-push hook (`scripts/push_gate.py`) prints a `warning:` line when a branch's card has no approved plan or architecture review, or cl cannot be read, and the push goes on; the pull request's review, QA, CI and merge queue are the gates. Link a branch with `scripts/lane.sh --card <id> <lane> <branch>`.
+- A push whose whole diff is under `.github/`, `scripts/`, `make/`, `Makefile` or `docs/` needs no card (it prints `housekeeping: no card needed`), except the hooks and the scripts they call, the gate scripts, workflows, owner list, the agent folder, `CLAUDE.md`, `AGENTS.md` and `docs/usecases/`, which always need the card, plan and review. The gate runs from the copy on `origin/develop`.
+- With a card, a diff under 100 changed lines that touches no console route or page, OpenAPI document, migration or access package skips the plan and design-review checks.
+- A diff over 400 changed lines prints a warning (split it, or say in the pull request why it is one piece); it is never refused. Generated files and test fixtures are not counted.
+- A cloud-box run needs a green for the branch's exact sha: a ready pull request's `ci-ok` run or a logged `make ci-local` pass (`make local-verify` is not read); a pull request gets 2 box runs, a third needs a `box-runs: 3` card comment.
+
 `pnpm install` in the main checkout installs three hooks from `.githooks/` (`scripts/install-hooks.sh`). Never bypass
 them with `--no-verify`. `scripts/git-rules.py`, run as a Claude Code PreToolUse hook on Bash, refuses `git stash`, hard
 resets, `git clean`, skipped hooks, force pushes and pushes to `main`; `make git-rules` prints the rules and self-tests
@@ -171,6 +177,7 @@ named files through both hooks, from HEAD plus those files; `make whats-mine FIL
 | `scripts/` | `scripts/CLAUDE.md`: what each group of scripts does and its tests |
 | `docs/usecases/` | `docs/usecases/README.md` |
 | `examples/` | `examples/CLAUDE.md` |
+| `experiments/` | `experiments/CLAUDE.md`: prototypes no product code imports, served on staging at `/risk-lab` |
 | `plugins/` | `plugins/README.md`: the install's plugins folder, ignored by git apart from its README |
 
 Folders without a guide of their own:

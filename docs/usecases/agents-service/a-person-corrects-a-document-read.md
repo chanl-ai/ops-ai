@@ -26,7 +26,7 @@ it will leave and the case run it follows.
 | 3c | James opens the run | Decisions lists Check the read: Approve by Maya Okafor, when, linked to the task |
 | 4 | She opens the acknowledgement | To is the sender, From is the team mailbox, and the court order case run is listed |
 | 4b | She opens the acknowledgement as its own page | The title asks whether to send the reply to the sender, and the reply shows beside the decision |
-| 4c | The same notice for a debtor the bank has (Marcus Bell) waits at Hold or flag; she opens that task | The title asks one plain question naming both choices and the customer, the notice shows beside it, the footer is one row, and hovering an option says what it does; no tool name, raw key or raw float on the page |
+| 4c | The same notice for a debtor the bank has (Marcus Bell) waits at Hold or flag; she opens that task | The title asks one plain question naming both choices and the customer, the notice shows beside it from 1536 wide (on the Evidence tab below that, never taller than 85% of the screen), the footer is one row, and hovering an option says what it does; no tool name, raw key or raw float on the page |
 | 4e | She chooses Hold, changes the proposed 3,250.00 to 2,140.55 and decides | The task's Hold card and the case's Drafted actions row read 2,140.55, Approved; neither shows 3,250.00 |
 | 4d | She opens the mailed document's run | It lists the court order case it started for the debtor, with its status and a link, and the canvas says the step runs for each debtor read |
 | 5 | — | No page errors |
@@ -39,12 +39,6 @@ it will leave and the case run it follows.
 | ui | `agents-service/scripts/test-uc-224-ui.mjs` | passing, `make usecase-test UC=uc-224 LAYER=ui` (2026-10-18) |
 
 The row shapes (`read`, `reply`) are covered without a stack by `services/agents-service/tests/unit/test_review_document_read.py`.
-
-## Known red
-
-| Step | Since | Why | Fix |
-|---|---|---|---|
-| 4 (ui) | release 1.1.0, 2026-11-24 | Cases this covers on the acknowledgement task draws Open case as text with no link, so the step counts no case link; the To and From lines show | Filed for after 1.1.0 |
 
 ## Non-vacuous check
 

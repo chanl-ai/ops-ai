@@ -22,7 +22,7 @@ def fingerprint(value: str) -> str:
 
 def call(gw: httpx.Client) -> httpx.Response:
     body = {"tool": "latest_statement", "input": {}, "key": "uc013", "runContext": {"act": "workflow:dispute_email"}}
-    return gw.post("/v1/calls", json=body, headers=service_headers("tools"))
+    return gw.post("/v1/calls", json=body, headers=service_headers("tools", team="team_ops"))
 
 
 def statement_requests(bank: Any) -> list[dict[str, Any]]:

@@ -31,8 +31,11 @@ model call, and the workspace floor. Package rules and test commands: [../CLAUDE
 - Document types, their rules and templates are data on a document type version; no field, category or form is
   written in code (root rule "Use cases are configuration").
 
-Depends on `ops_contracts` (field value types), `ops_identity` and `ops_ingest`. Its only caller in code is
-documents-service (`ops_documents.extraction`, `layouts`, `document_types`). The module docstrings in
+Depends on `ops_contracts` (field value types), `ops_identity` and `ops_ingest`. Its callers in code are
+documents-service (`ops_documents.extraction`, `layouts`, `document_types`); agents-service and the engine never import
+it (a scan in `scripts/tests/test_no_cross_service_imports.py` fails them). The one rule both services apply, what
+counts as a filled required field, lives in `ops_contracts.field_values` (`has_value`, `required_empty`), so Approve
+and Confirm count a filled field the same way. The module docstrings in
 `src/ops_extract/__init__.py:1` and `checks.py` name files-service's extraction API and the engine's Extract step as
 callers; extraction moved to documents-service, so those docstrings are out of date.
 
@@ -46,6 +49,13 @@ callers; extraction moved to documents-service, so those docstrings are out of d
 
 Gap: no pool job in `make verify` runs this suite ([../CLAUDE.md](../CLAUDE.md#what-make-verify-runs-for-packages)); it
 runs when the package changes.
+
+## Known traps
+
+- A quote that backs a true-or-false value by any word it holds ("Policy No. 4471" for false, "Box not checked" for true) => read it through `_boolean_meanings` in `checks.py` (whole words, "No" before a number skipped, a "not" before a meaning word turns it round, a quote saying both yes and no backs neither value); the second read's doubts use `in_quote` too, never a text search for the value
+- A money or number cell in a list row given as a note with no digit ("see attached") passes the schema and the row reads as empty with nobody asked => `checks.unread_amounts` finds it through the `_AmountCell` class in the schema, and `prompt._failures` reports it with its row and column; never give the schema a `pattern` for amounts, since documents print (1,234.56), 12.5%, 1'234.50 and N/A, and a refused right row costs a repair ask, or a second reader's whole answer
+- A word printed where an amount goes (Free, Included, Waived, TBD) refused as a row error, or saved as 0 outside a list row or for TBD => `checks.AMOUNT_WORDS` are not notes; in a list row `score(in_row=True)` saves `ZERO_AMOUNT_WORDS` (Free, Included, Waived) as 0 with the word in `extractedValue`, backed when the quote prints the word, and TBD (price not set) and any word outside a row keep no value and go to review; a new word meaning a zero amount goes in `ZERO_AMOUNT_WORDS`, and only text with no digit, no amount word and no empty marker stays a row error
+- A rule agents-service or the engine needs from a read (what counts as a filled field) => put it in `ops_contracts.field_values`; importing `ops_extract` there fails `test_no_cross_service_imports.py`, and agents-service does not depend on this package
 
 ## Reference docs
 

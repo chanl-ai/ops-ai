@@ -17,22 +17,23 @@ import { createDocumentsHttp, createExtractionsHttp, createLayoutsHttp } from '.
 import { createFilesServiceHttp } from './files-service-http';
 import { createModelsHttp } from './models-http';
 import { createStorageHttp } from './storage-http';
+import { address } from './address';
 import { setIdentitySource } from './request-identity';
 import { clearChosenTeam } from './team-context';
 
 /** Demo sign-in is offered by development builds and by production builds made with NEXT_PUBLIC_OPS_DEMO_SIGNIN=1 (cloud boxes). */
 export const demoSignInOffered = process.env.NODE_ENV !== 'production' || process.env.NEXT_PUBLIC_OPS_DEMO_SIGNIN === '1';
 const baseUrl = process.env.NEXT_PUBLIC_OPS_API_URL;
-const chatUrl = process.env.NEXT_PUBLIC_OPS_CHAT_API_URL;
-const casesUrl = process.env.NEXT_PUBLIC_OPS_CASES_API_URL;
-const registryUrl = process.env.NEXT_PUBLIC_OPS_REGISTRY_API_URL;
-const platformUrl = process.env.NEXT_PUBLIC_OPS_PLATFORM_API_URL;
-const toolsUrl = process.env.NEXT_PUBLIC_OPS_TOOLS_API_URL;
-const knowledgeUrl = process.env.NEXT_PUBLIC_OPS_KNOWLEDGE_API_URL;
-const filesUrl = process.env.NEXT_PUBLIC_OPS_FILES_API_URL;
-const documentsUrl = process.env.NEXT_PUBLIC_OPS_DOCUMENTS_API_URL;
-const modelsUrl = process.env.NEXT_PUBLIC_OPS_MODELS_API_URL;
-const embedUrl = process.env.NEXT_PUBLIC_OPS_EMBED_URL;
+const chatUrl = address(process.env.NEXT_PUBLIC_OPS_CHAT_API_URL);
+const casesUrl = address(process.env.NEXT_PUBLIC_OPS_CASES_API_URL);
+const registryUrl = address(process.env.NEXT_PUBLIC_OPS_REGISTRY_API_URL);
+const platformUrl = address(process.env.NEXT_PUBLIC_OPS_PLATFORM_API_URL);
+const toolsUrl = address(process.env.NEXT_PUBLIC_OPS_TOOLS_API_URL);
+const knowledgeUrl = address(process.env.NEXT_PUBLIC_OPS_KNOWLEDGE_API_URL);
+const filesUrl = address(process.env.NEXT_PUBLIC_OPS_FILES_API_URL);
+const documentsUrl = address(process.env.NEXT_PUBLIC_OPS_DOCUMENTS_API_URL);
+const modelsUrl = address(process.env.NEXT_PUBLIC_OPS_MODELS_API_URL);
+const embedUrl = address(process.env.NEXT_PUBLIC_OPS_EMBED_URL);
 const authProviderName = process.env.NEXT_PUBLIC_AUTH_PROVIDER ?? 'mock';
 /** The agents service's public address (it ends in /v1), as the Channels tab's API snippets name it. */
 export const agentsApiUrl = (registryUrl ?? chatUrl ?? baseUrl ?? 'https://ops.example.com/v1').replace(/\/$/, '');
@@ -164,7 +165,7 @@ const AREAS: { prefix: string; served: boolean }[] = [
   { prefix: '/settings/account/connections', served: false },
   { prefix: '/settings/account/memory', served: Boolean(chatUrl) },
   // A person's own sign-ins, a connection's sign-in setting and the sign-in pages are tools-service's.
-  { prefix: '/work/apps', served: Boolean(toolsUrl) },
+  { prefix: '/work/connections', served: Boolean(toolsUrl) },
   { prefix: '/connections', served: Boolean(toolsUrl) },
   { prefix: '/settings/members', served: onPlatform },
   { prefix: '/settings/policies', served: onPlatform },
@@ -176,7 +177,8 @@ const AREAS: { prefix: string; served: boolean }[] = [
   { prefix: '/deployments', served: false },
   // The govern evals page reads agents-service's /v1/assurance.
   { prefix: '/govern/evals', served: Boolean(registryUrl) },
-  { prefix: '/govern/models', served: false },
+  // The AI inventory is platform-service's risk projects.
+  { prefix: '/govern/models', served: Boolean(platformUrl) },
   { prefix: '/data/connectors', served: false },
   { prefix: '/sources', served: false },
   { prefix: '/connect', served: false },

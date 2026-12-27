@@ -31,4 +31,5 @@ below its confidence floor. A team's AI steps are off until someone who may mana
 | Layer | Script | State |
 |---|---|---|
 | api | `agents-service/scripts/test-uc-258-api.py` to `test-uc-262-api.py` | `make usecase-test UC=uc-258 LAYER=api` |
-| ui | `agents-service/scripts/test-uc-258-ui.mjs` to `test-uc-262-ui.mjs` | passing (2026-10-28): Priya turns AI steps on in Policies; each run page shows the step's port and its sheet shows what the step returned |
+| ui | `agents-service/scripts/test-uc-258-ui.mjs` and `test-uc-262-ui.mjs` | passing (2026-10-28): Priya turns AI steps on in Policies; each run page shows the step's port and its sheet shows what the step returned |
+| ui, uc-259 to uc-261 | held by uc-262 | The uc-262 ui script holds the step sheets for Summarise, Extract and Draft. Not carried over, so only the api layer of uc-259 proves it: the sheet of a Summarise answer outside its schema, showing `error`, `schema_error` and one attempt |

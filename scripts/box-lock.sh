@@ -3,10 +3,14 @@
 # "<owner> <epoch seconds> <kind>" by the box's clock; kind is `run` (taken for one command, given back when it ends)
 # or `hold` (make box-lock, kept until make box-unlock). Every read-decide-write happens under a mutex directory, so two
 # takers of a stale lock cannot both win.
-#   VERB=take|renew|put|release|show OWNER=<name> [KIND=run|hold] [LOCK_FILE=~/box/lock] [NOW=<epoch>] bash -s <box-lock.sh
+#   VERB=take|renew|put|release|show|runs|guard OWNER=<name> [KIND=run|hold] [LOCK_FILE=~/box/lock] [NOW=<epoch>] bash -s <box-lock.sh
+# guard: read-only, BUSY=<qa-batch-box.sh busy's line> NAME=<box>: exit 2 naming the holder and what holds the box while
+# it is busy or another owner's lock is fresh (sprite-lane.sh asks it before up, reset, branch, base, stop, sleep, walk).
 # take: free or stale (older than BOX_LOCK_STALE, 45 minutes) is taken and prints "box locked"; this owner's `hold`
 # prints "kept" and stays a hold; any fresh run lock, this owner's included, is refused. renew: only the owner's, its kind kept. put: written whatever is there (after a checkpoint restore,
 # which brings back the lock the checkpoint was saved with). release: only by the owner.
+# runs: a pull request's counted box runs, BRANCH= SHA= [LIMIT=2] [RUNS_DIR=~/box/runs]: one line per run in
+# <RUNS_DIR>/<branch>; the run past LIMIT is refused (exit 1) until the caller passes a higher LIMIT (the card's `box-runs: N`).
 set -uo pipefail
 file=${LOCK_FILE:-$HOME/box/lock}
 now=${NOW:-$(date +%s)}
@@ -22,11 +26,56 @@ write() {
 }
 case "${VERB:-}" in
   show)
-    if held_by; then echo "box held by $who ($was) for $(((now - since) / 60)) min"; else echo "box free"; fi
+    if held_by; then
+      mark=
+      ((now - since > stale)) && mark=" STALE (over $((stale / 60)) min, BOX_LOCK_STALE; the next take overrides it)"
+      echo "box held by $who ($was) for $(((now - since) / 60)) min$mark"
+    else echo "box free"; fi
     exit 0
     ;;
-  take | renew | put | release) ;;
-  *) echo "box-lock: VERB=take|renew|put|release|show" >&2; exit 2 ;;
+  guard)
+    # Read-only; asked by every verb of sprite-lane.sh that restarts or replaces the box's stack (up, reset, branch,
+    # base, stop, sleep, walk) before it takes the lock. BUSY= is the whole answer of qa-batch-box.sh `busy`, and the
+    # box is idle only when that is exactly `free`: a line this does not know (a login banner, a line before the busy
+    # line, nothing at all) is refused as unreadable, so a changed or broken answer never lets a restart through.
+    # Refused (exit 2, nothing written) while a run is going, the qa batch holds the box or use cases are running,
+    # whoever holds the lock and even when the lock is stale, since a run outlives the session that renewed it; or
+    # while another OWNER holds a lock that is not stale. The lock's own OWNER passes the lock test. NAME= is the
+    # box, for the message; a run's start comes from its folder under RUNS_DIR, the batch's from QA_LOCK's mtime.
+    if held_by; then holder=$who held_since=$since; else holder=unknown held_since=; fi
+    refuse= started=$held_since what="its ${was:-run} lock" hint=
+    busy=${BUSY-}
+    re_run='^busy: run ([A-Za-z0-9._-]+) is running$'
+    re_batch='^busy: qa batch ([A-Za-z0-9._-]+) holds the box$'
+    if [[ "$busy" == free ]]; then
+      :
+    elif [[ "$busy" =~ $re_run ]]; then
+      refuse=1 what="run ${BASH_REMATCH[1]}"
+      started=$(cat "${RUNS_DIR:-$HOME/box/runs}/${BASH_REMATCH[1]}/started" 2>/dev/null) || started=$held_since
+    elif [[ "$busy" =~ $re_batch ]]; then
+      refuse=1 what="qa batch ${BASH_REMATCH[1]}"
+      qa=${QA_LOCK:-$HOME/qa-batch.lock}
+      started=$(stat -c %Y "$qa" 2>/dev/null || stat -f %m "$qa" 2>/dev/null) || started=
+    elif [[ "$busy" == "busy: use cases are running" ]]; then
+      refuse=1 what="use cases running" started=
+      # A run cut at its limit leaves its use-case processes behind and nobody holds them: this is how they are ended.
+      hint="; with no run going, scripts/sprite-lane.sh qa-batch-stop-uc ${NAME:-<box>} ends what a cut run left"
+    else
+      nl=$'\n'
+      echo "box ${NAME:-this box} not restarted: box answered '${busy//"$nl"/ | }' when asked whether it is busy" >&2
+      exit 2
+    fi
+    [[ -n "$held_since" && "$holder" != "$owner" ]] && ((now - held_since <= stale)) && refuse=1
+    [[ -n "$refuse" ]] || exit 0
+    when=unknown
+    if [[ "$started" =~ ^[0-9]+$ ]]; then
+      when=$(date -u -d "@$started" '+%Y-%m-%d %H:%M UTC' 2>/dev/null || date -u -r "$started" '+%Y-%m-%d %H:%M UTC')
+    fi
+    echo "box ${NAME:-this box} is held by $holder for $what since $when; wait or ask the holder$hint" >&2
+    exit 2
+    ;;
+  take | renew | put | release | runs) ;;
+  *) echo "box-lock: VERB=take|renew|put|release|show|runs|guard" >&2; exit 2 ;;
 esac
 [[ "$owner" =~ ^[A-Za-z0-9._@-]+$ ]] || { echo "box-lock: name the owner, e.g. OWNER=builder-roles" >&2; exit 2; }
 mkdir -p "$(dirname "$file")" || { echo "box-lock: could not create $(dirname "$file"); the box is not locked" >&2; exit 1; }
@@ -42,6 +91,23 @@ done
 trap 'rmdir "$mutex" 2>/dev/null' EXIT
 
 case "$VERB" in
+  runs)
+    [[ "${BRANCH:-}" =~ ^[A-Za-z0-9._/-]+$ && "${SHA:-}" =~ ^[0-9a-f]{7,40}$ ]] || { echo "box-lock: runs needs BRANCH= and SHA=" >&2; exit 2; }
+    dir=${RUNS_DIR:-$HOME/box/runs}
+    mkdir -p "$dir"
+    log="$dir/${BRANCH//\//__}"
+    used=0
+    [[ -f "$log" ]] && used=$(wc -l <"$log")
+    used=${used//[[:space:]]/}
+    limit=${LIMIT:-2}
+    if ((used >= limit)); then
+      echo "box-lock: $BRANCH has used $used of $limit box runs; a further run needs the orchestrator's note on the card (box-runs: $((used + 1)))" >&2
+      exit 1
+    fi
+    printf '%s %s %s\n' "$SHA" "$now" "$owner" >>"$log"
+    echo "box run $((used + 1)) of $limit for $BRANCH"
+    exit 0
+    ;;
   release)
     held_by || exit 0
     [[ "$who" == "$owner" ]] || { echo "box-lock: held by $who, not $owner; not released" >&2; exit 1; }

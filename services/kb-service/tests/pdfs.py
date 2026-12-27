@@ -59,6 +59,9 @@ def blank_scan_pdf() -> bytes:
     return out.getvalue()
 
 
+# A file the reader cannot open, so its item fails the same way on a machine with or without Tesseract.
+DAMAGED_PDF = b"not a pdf at all"
+
 HARDSHIP = policy_pdf(
     "Mortgage Hardship Policy",
     [

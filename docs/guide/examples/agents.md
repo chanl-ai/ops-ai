@@ -52,7 +52,7 @@ In Python, `apply` creates the agent, or updates the draft of the agent that alr
 ```python
 from ops_ai import OpsAI
 
-ops = OpsAI()
+ops = OpsAI.from_login()
 
 agent = ops.agents.apply({
     "name": "Returns helper",
@@ -70,7 +70,7 @@ is created, or saved on the agent with the same id or name.
 ```ts
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI();
+const ops = OpsAI.fromLogin();
 
 const agent = await ops.agents.apply({
   name: 'Returns helper (TypeScript)',
@@ -413,7 +413,7 @@ patterns:
 ```python
 from ops_ai import OpsAI
 
-ops = OpsAI()
+ops = OpsAI.from_login()
 
 agent = ops.agents.apply("accounts-desk.yaml")
 print(agent["promptMode"])
@@ -436,7 +436,7 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI();
+const ops = OpsAI.fromLogin();
 
 const agent = await ops.agents.apply(parse(readFileSync('accounts-desk.yaml', 'utf8')));
 console.log(agent.promptMode);
@@ -472,7 +472,17 @@ The check can also report these eval problems:
 - `eval_no_cases`: the team's "Require passing evals to publish" setting (`evalsRequired`) is on, and the agent has no
   saved cases.
 - `eval_not_run`: the same setting is on, and there is no run on the version.
-- `eval_setting_unread`: the setting cannot be read.
+- `eval_setting_unread`: the setting cannot be read. It is a warning: the request waits for a reviewer, and the
+  approval is refused while the setting still cannot be read.
+
+While the team's "Require an owner to publish" setting (`ownerRequired`) is on, it can report these owner problems, and
+an approval is refused for them too:
+
+- `owner_missing`: the agent has no owner.
+- `owner_left`: the owner is no longer in the agent's team.
+- `owner_setting_unread`: the setting cannot be read, whether it is on or off. It is a warning, as
+  `eval_setting_unread` is.
+- `owner_unread`: the setting is on, and whether the owner is still in the team cannot be read. It is a warning too.
 
 `opsai agents eval` runs the saved cases on the newest version and keeps the run. It prints one line per case, with
 the judge's reason when a judge check failed, followed by the pass rate, the regressions, the cost and each step of the

@@ -29,7 +29,7 @@ logged with who it ran as. Any action that changes data can also wait for a pers
 ## Try it
 
 <!-- site: steps -->
-1. **Turn Salesforce on.** A team admin opens **Data Gateway › Apps**, presses **Turn on** on Salesforce, picks whether everyone uses the team's login or each person signs in, and keeps **Give the team's assistant this app's read tools** ticked.
+1. **Turn Salesforce on.** A team admin opens **Data Gateway › Connected apps**, presses **Turn on** on Salesforce, picks whether everyone uses the team's login or each person signs in, and keeps **Give the team's assistant this app's read tools** ticked.
    The window reads **Saved. Salesforce is on for** your team and how many read tools were added.
 2. **Connect.** Press **Sign in the team login** and allow access on Salesforce's page. The app reads **Connected**.
 3. **Try a tool.** On the app's **Tools** tab, open Run a SOQL query, enter `SELECT Id, CaseNumber, Status FROM Case LIMIT 1`
@@ -37,7 +37,7 @@ logged with who it ran as. Any action that changes data can also wait for a pers
    see your org's answer and the request that was sent, with the token hidden.
 4. **Give the tools to an agent.** On the app's **Resources** tab, press **Add to team** on the Case helper agent, on the app's **Agents** tab. If
    you would rather use your own agent, open it, add Run a SOQL query and Update a record under **Tools**, and publish it.
-   In the tools picker, **Select all** ticks every tool of the app that matches your search, including ones on pages not shown yet, and **Clear** removes the ticks.
+   In the tools picker, a click on a tool, in an app's list or under a search result, only ticks it: the ticks stay while you open other apps or search, and **Add** gives the agent every tool you ticked. **Select all** ticks every tool of the app that matches your search, including ones on pages not shown yet, and **Clear** removes the ticks.
 5. **Ask in chat.** Type "What is the status of case 00044818?" and the agent runs the query and shows you the case.
 6. **Ask it to change something.** An action that changes data runs straight away unless approvals are turned on, so
    first turn them on under **Settings › Govern › Policies › Approvals** ([Hold a write for approval](approve-a-write.md)). Then ask

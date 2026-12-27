@@ -2,7 +2,9 @@
 
 import * as React from 'react';
 
-import { InstructionDocument, referencesIn, type Block, type DocumentValue, type InstructionDocumentHandle } from '@/components/shared/instruction-document';
+import { referencesIn, type Block, type DocumentValue } from '@/components/shared/instruction-document';
+import { BriefBands, type BriefBandsHandle } from '@/components/agents/brief-bands';
+import { addSectionState } from '@/lib/brief-bands';
 import { CUSTOM_ID, CUSTOM_NAME_MAX, offeredSections, placesOf, sectionProblem, titled } from '@/lib/brief-sections';
 import { CUSTOM_PLACEHOLDER, SECTION_PLACEHOLDER } from '@/components/agents/brief-headings';
 import { FormField } from '@/components/shared/form-field';
@@ -11,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useInstructionSections } from '@/hooks/instruction-sections';
-import { useReferenceLabels, useReferenceSearch } from '@/hooks/references-queries';
+import { useReferenceLabels } from '@/hooks/references-queries';
 import type { AgentBrief, BriefSection, InstructionSection, InstructionSectionList, PromptMode } from '@/lib/types/domain';
 import type { PublishBlocker, Ref } from '@/lib/types/references';
 
@@ -114,7 +116,7 @@ export function AgentBriefEditor({
   problems?: PublishBlocker[];
   /** Grants the agent what a pick or "Add it back" names. */
   onInsert: (ref: Ref) => Promise<void> | void;
-  controls?: React.Ref<InstructionDocumentHandle>;
+  controls?: React.Ref<BriefBandsHandle>;
   /** Plain-text mode only: the prompt builder and "Attach always-on skill", and the note under the text. */
   toolbar?: React.ReactNode;
   footer?: React.ReactNode;
@@ -132,7 +134,6 @@ export function AgentBriefEditor({
   const document = React.useMemo(() => toValue(brief, only, entries), [brief, only, entries]);
   const ids = React.useMemo(() => referencesIn(document).map((r) => `${r.kind}:${r.id}`), [document]);
   const labels = useReferenceLabels(context, ids);
-  const search = useReferenceSearch(context);
   const invalid = React.useMemo(
     () =>
       (problems ?? [])
@@ -177,24 +178,24 @@ export function AgentBriefEditor({
           {footer}
         </div>
       )}
-      <InstructionDocument
+      <BriefBands
         label={`${name} brief`}
         value={document}
         onChange={onChange}
-        searchReferences={search}
-        onInsertReference={onInsert}
-        resolved={labels.data}
+        context={context}
+        labels={labels.data}
+        labelsError={labels.isError ? { retry: () => void labels.refetch() } : undefined}
         missing={problems}
         invalid={invalid}
+        onMention={(item) => void onInsert({ kind: item.kind, id: item.id })}
+        onAddBack={(ref) => void onInsert(ref)}
         controls={controls}
         readOnly={readOnly}
         footerSlot={cardFooter}
         headerSlot={cardHeader}
         onRemoveBlock={mode === 'brief' ? removeSection : undefined}
         onChip={mode === 'brief' ? pickChip : undefined}
-        belowSlot={mode === 'brief' ? <AddSection sections={sections} workspace={workspace} state={{ loading: listQuery.isPending, error: listQuery.isError, retry: () => void listQuery.refetch() }} onAdd={addSection} /> : undefined}
-        showHint={false}
-        hint="Type @ to add a tool, knowledge, skill or agent"
+        belowSlot={mode === 'brief' ? <AddSection sections={sections} workspace={workspace} state={addSectionState(listQuery)} onAdd={addSection} /> : undefined}
       />
     </div>
   );
@@ -216,6 +217,10 @@ function sectionFieldAt(sections: readonly BriefSection[], index: number | null 
   return target ? sectionKey(target.kind, sections.filter((s) => s.kind === CUSTOM_ID).indexOf(target)) : 'brief.sections';
 }
 
+/** The menu group of the sections a workspace adds, as the service stores it (instruction_sections.py OWN_GROUP). */
+const OWN_GROUP = 'Your sections';
+const inOwnGroup = (i: InstructionSection) => !i.group || i.group === OWN_GROUP;
+
 /**
  * Add section: a searchable list of the workspace's sections in the groups the list gives them, each with its example
  * line, then a section of the builder's own, named here first. One already added is greyed out and checked. The name
@@ -230,23 +235,23 @@ function AddSection({ sections, workspace, state, onAdd }: { sections: readonly 
   const customMax = workspace?.customMax ?? 0;
   const own = sections.filter((s) => s.kind === CUSTOM_ID);
   const atLimit = own.length >= customMax;
-  // Groups in the order their first section appears; a section an admin added has no group and joins Your sections,
-  // which also holds Add custom section.
+  // Groups in the order their first section appears, then Your sections last: the sections an admin added, stored under
+  // that name or with no group, and Add custom section. The picker keys its groups by heading, so each appears once.
   const offered = offeredSections(entries);
   const item = (i: InstructionSection): PickerItem => ({ value: i.id, label: i.label, description: i.example, disabled: sections.some((s) => s.kind === i.id), checked: sections.some((s) => s.kind === i.id), testId: `agent-add-section-${i.id}` });
   const groups = offered
-    .filter((i) => i.group)
+    .filter((i) => !inOwnGroup(i))
     .reduce<PickerGroup[]>((acc, i) => {
       const found = acc.find((g) => g.heading === i.group);
       if (found) found.items.push(item(i));
       else acc.push({ heading: i.group, items: [item(i)] });
       return acc;
     }, []);
-  const ownItems = offered.filter((i) => !i.group).map(item);
+  const ownItems = offered.filter(inOwnGroup).map(item);
   const customEntry = entries.find((i) => i.id === CUSTOM_ID);
   if (ownItems.length || customEntry)
     groups.push({
-      heading: 'Your sections',
+      heading: OWN_GROUP,
       items: [...ownItems, ...(customEntry ? [{ value: CUSTOM_ID, label: 'Add custom section', description: atLimit ? `An agent may have at most ${customMax} sections of its own.` : 'Your own heading, written into the prompt', disabled: atLimit, testId: 'agent-add-section-custom' }] : [])],
     });
   const close = () => {

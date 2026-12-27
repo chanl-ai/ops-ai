@@ -1,0 +1,40 @@
+# The stack a use case script on scratch()/client() calls: the runner starts nothing for it, so `make up` does, here, once
+# per job, and only when one of the ids has such a script (scripts/ci_usecases.py needs-stack). Run it after setup, which
+# starts PostgreSQL, OPA and the mail servers that `make up` (OPS_INFRA=external) expects. It also starts the converter
+# worker (LibreOffice in a container with no network out) when a script of one of the ids reads its address, so the
+# image is built only for those picks.
+name: usecase-stack
+description: Start the converter worker and the shared stack when the use cases need them
+inputs:
+  ids:
+    description: The use case ids the job is about to run, space separated
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Start the converter worker
+      shell: bash
+      env:
+        IDS: ${{ inputs.ids }}
+      run: |
+        for id in $IDS; do
+          if grep -rqs --include="test-${id%%:*}-*" OPS_DOCUMENTS_CONVERTER_URL docs/usecases; then
+            make converter-up
+            break
+          fi
+        done
+    - shell: bash
+      env:
+        IDS: ${{ inputs.ids }}
+      run: |
+        # shellcheck disable=SC2086
+        if python3 scripts/ci_usecases.py needs-stack $IDS; then
+          # DEMO_MODEL=fake keeps the stack off a real provider; SAMPLE=0 skips the sample team, which scratch() makes its own data without; no bank sidecar runs here.
+          # AI Risk on saved projects, as staging runs it: the risk scripts on client() create and read stored projects.
+          # The stack below is on the scripted model, so @model stories run on it. Set here, not in a workflow step:
+          # the nightly's schedule runs main's copy of the workflow with develop's actions and scripts.
+          echo "UC_MODEL=stand-in" >> "$GITHUB_ENV"
+          OPS_FAKEBANK=off make up DEMO_MODEL=fake SAMPLE=0 OPS_FLAGS=risk_area OPS_RISK_SOURCE=stored
+        else
+          echo "no use case here has a scratch() script: no stack started"
+        fi

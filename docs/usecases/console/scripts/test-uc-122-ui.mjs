@@ -1,7 +1,13 @@
 // uc-122 a builder edits steps in a side sheet and adds them from a tabbed panel, ui layer:
 // docs/usecases/console/edit-steps-in-a-sheet.md. withUiStack's demo stack, signed in through platform-service as
 // James. A ten-step wire review is saved as a draft through the API, then edited in the canvas. Each step is checked on its own.
+import { readFileSync } from 'node:fs';
 import { AGENTS_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+
+// The Tools tab is meant to hold every step type of the "action" group. The committed catalog export names them (a test
+// keeps it equal to what the server serves), so a type added to or moved out of the group changes what the tab must show.
+const catalog = JSON.parse(readFileSync(new URL('../../../../apps/console/src/components/workflows/layout/node-types.json', import.meta.url), 'utf8'));
+const ACTION_STEPS = [...new Set(catalog.filter((t) => t.group === 'action').map((t) => t.id))].sort();
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
@@ -69,7 +75,7 @@ await withUiStack(
       const sheet = page.getByTestId('step-sheet');
       const title = () => page.getByTestId('detail-sheet-title').innerText();
 
-      // 1. Add a step: the Actions tab lists only action steps (tools, workflows, case steps); a search finds a step outside the open tab.
+      // 1. Add a step: the Tools tab lists exactly the action group's steps; a search finds a step outside the open tab.
       await step('1 the panel filters by tab and searches every tab; a pick opens its sheet', async () => {
         await page.keyboard.press('n');
         const panel = page.getByTestId('step-list');
@@ -83,7 +89,7 @@ await withUiStack(
         const opened = await title();
         const before = def.nodes.length;
         const now = await canvas.locator('[data-testid="definition-node"]').count();
-        check('1 the panel filters by tab and searches every tab; a pick opens its sheet', tools.includes('ops.action.tool') && tools.every((t) => t.startsWith('ops.action.')) && found.includes('ops.flow.humanReview') && opened === 'Human review' && now === before + 1, { tools, found, opened, now });
+        check('1 the panel filters by tab and searches every tab; a pick opens its sheet', ACTION_STEPS.includes('ops.action.tool') && !ACTION_STEPS.includes('ops.flow.humanReview') && JSON.stringify([...tools].sort()) === JSON.stringify(ACTION_STEPS) && found.includes('ops.flow.humanReview') && opened === 'Human review' && now === before + 1, { tools, expected: ACTION_STEPS, found, opened, now });
         await page.getByTestId('definition-node-delete').click();
       });
 
@@ -92,17 +98,23 @@ await withUiStack(
         await canvas.locator('[data-node-id="assess"]').dblclick();
         await sheet.waitFor({ timeout: 10_000 });
         const overlay = await page.locator('[data-slot="sheet-overlay"]').count();
-        await page.locator('[data-field="node-assess-prompt"]').fill('Assess this wire carefully.');
+        // The prompt is the shared text editor: the field is a wrapper, and only the editor's own text box takes typing.
+        const prompt = page.getByTestId('node-assess-prompt-text');
+        await prompt.fill('Assess this wire carefully.');
         await canvas.locator('[data-node-id="customer"]').click();
         const moved = await title();
         await canvas.locator('[data-node-id="assess"]').click();
-        const kept = await page.locator('[data-field="node-assess-prompt"]').inputValue();
+        await prompt.waitFor({ timeout: 10_000 });
+        const kept = (await prompt.innerText()).trim();
         check('2 an edit lands in the draft and a click on another step moves the open sheet', overlay === 0 && moved === 'Look up the customer' && kept === 'Assess this wire carefully.', { overlay, moved, kept });
       });
 
-      // 3. The trigger's sheet says how a run starts and lists the run input from its schema.
+      // 3. The trigger's sheet says how a run starts and lists the run input from its schema. The call and the tool name
+      // sit behind "Technical details", closed until a builder opens it, so the check opens it first.
       await step('3 the trigger sheet shows how a run starts and the run input', async () => {
         await canvas.locator('[data-node-id="start"]').click();
+        await page.getByTestId('trigger-technical-toggle').click();
+        await page.getByTestId('trigger-technical').getByText('POST /v1/runs').waitFor({ timeout: 10_000 });
         const how = await page.getByTestId('trigger-how-it-starts').innerText();
         const input = await page.getByTestId('trigger-run-input').innerText();
         check('3 the trigger sheet shows how a run starts and the run input', /POST \/v1\/runs/.test(how) && how.includes(`workflow__${def.id}`) && /wire_id/i.test(input) && /customer_id/i.test(input) && /required/.test(input), { how, input });
@@ -116,7 +128,8 @@ await withUiStack(
         await page.getByTestId('definition-node-parameters').fill(JSON.stringify({ input: { wire_id: '$.input.wire_id' }, approvedBy: 'review' }));
         await page.getByTestId('step-sheet-errors').waitFor({ timeout: 30_000 });
         const under = await page.locator('[data-field="node-hold-operation"]').locator('xpath=ancestor::div[1]').innerText();
-        check('4 a refused field shows at the top of the sheet and under its field', /operation/.test(under) && /required/.test(under), { under });
+        // The field's label reads "Operation", so the match ignores case.
+        check('4 a refused field shows at the top of the sheet and under its field', /operation/i.test(under) && /required/.test(under), { under });
       });
 
       // 5. Escape closes the sheet.

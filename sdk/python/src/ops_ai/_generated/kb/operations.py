@@ -82,6 +82,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "items_get_card": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/items/{item_id}/card",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
     "items_get_text": {
         "body": None,
         "headers": [],
@@ -133,6 +142,15 @@ OPERATIONS: dict[str, Operation] = {
         "method": "POST",
         "path": "/v1/knowledge-bases/{kb_id}/pages",
         "pathParams": ["kb_id"],
+        "query": [],
+        "stream": False,
+    },
+    "knowledge_bases_answer": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/knowledge-bases/answers",
+        "pathParams": [],
         "query": [],
         "stream": False,
     },
@@ -505,6 +523,10 @@ class Operations:
         "Delete"
         return self._t.call(SERVICE, OPERATIONS["items_delete"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
 
+    def items_get_card(self, item_id: str) -> ItemCard:
+        "Get Card"
+        return self._t.call(SERVICE, OPERATIONS["items_get_card"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def items_list_chunks(
         self,
         item_id: str,
@@ -575,6 +597,10 @@ class Operations:
     def knowledge_bases_create(self, body: KnowledgeBaseIn) -> KnowledgeBase:
         "Create"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def knowledge_bases_answer(self, body: AnswersIn) -> BasesAnswer:
+        "Answer"
+        return self._t.call(SERVICE, OPERATIONS["knowledge_bases_answer"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     def knowledge_bases_options(
         self,
@@ -650,7 +676,7 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def knowledge_bases_add_documents(self, kb_id: str, body: FileIdsIn) -> AddedDocuments:
+    def knowledge_bases_add_documents(self, kb_id: str, body: AddDocumentsIn) -> AddedDocuments:
         "Add Documents"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_add_documents"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 
@@ -747,7 +773,7 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def sources_create(self, body: SourceIn) -> Source:
+    def sources_create(self, body: SourceIn) -> CreatedSource:
         "Create"
         return self._t.call(SERVICE, OPERATIONS["sources_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
@@ -898,6 +924,10 @@ class AsyncOperations:
         "Delete"
         return await self._t.call(SERVICE, OPERATIONS["items_delete"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
 
+    async def items_get_card(self, item_id: str) -> ItemCard:
+        "Get Card"
+        return await self._t.call(SERVICE, OPERATIONS["items_get_card"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     async def items_list_chunks(
         self,
         item_id: str,
@@ -968,6 +998,10 @@ class AsyncOperations:
     async def knowledge_bases_create(self, body: KnowledgeBaseIn) -> KnowledgeBase:
         "Create"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def knowledge_bases_answer(self, body: AnswersIn) -> BasesAnswer:
+        "Answer"
+        return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_answer"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def knowledge_bases_options(
         self,
@@ -1043,7 +1077,7 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def knowledge_bases_add_documents(self, kb_id: str, body: FileIdsIn) -> AddedDocuments:
+    async def knowledge_bases_add_documents(self, kb_id: str, body: AddDocumentsIn) -> AddedDocuments:
         "Add Documents"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_add_documents"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 
@@ -1140,7 +1174,7 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def sources_create(self, body: SourceIn) -> Source:
+    async def sources_create(self, body: SourceIn) -> CreatedSource:
         "Create"
         return await self._t.call(SERVICE, OPERATIONS["sources_create"], {}, {}, {}, body)  # type: ignore[no-any-return]
 

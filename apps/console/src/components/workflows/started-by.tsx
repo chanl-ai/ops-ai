@@ -1,6 +1,7 @@
 import Link from 'next/link';
 
 import type { EngineRunRow } from '@/hooks/engine-queries';
+import { startedByLabel } from './started-by-label';
 
 /**
  * Who or what started a run, by name: the parent run's workflow (a link to it), the mailbox an email reached, the agent
@@ -16,10 +17,10 @@ export function StartedBy({ run, testId }: { run: Pick<EngineRunRow, 'createdBy'
       </Link>
     );
   if (s) {
-    const said = s.kind === 'trigger' ? `Email to ${s.name}` : s.name;
+    const { text, title } = startedByLabel(s);
     return (
-      <span title={said} data-testid={testId}>
-        {said}
+      <span title={title} data-testid={testId}>
+        {text}
       </span>
     );
   }
@@ -32,7 +33,7 @@ export function StartedBy({ run, testId }: { run: Pick<EngineRunRow, 'createdBy'
       </Link>
     );
   }
-  if (raw.startsWith('trigger:email:')) return <span data-testid={testId}>Email to {raw.slice('trigger:email:'.length)}</span>;
+  if (raw.startsWith('trigger:email:')) return <span data-testid={testId}>{raw.slice('trigger:email:'.length)}</span>;
   const viaAgent = / via agent:\S+$/.exec(raw);
   return <span data-testid={testId}>{viaAgent ? `${raw.slice(0, viaAgent.index)} via an agent` : raw}</span>;
 }

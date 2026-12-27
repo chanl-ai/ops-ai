@@ -1,16 +1,39 @@
 """Writes whose maker asks first (a plugin manifest's or a seed's requires_approval), by failure mode: a new workspace,
 whose appChanges says makers' asks are off, still waiting on them; an admin's own answer on a tool being dropped with
-them; and a team added later in that workspace not getting the workspace's value. platform-service is a fake here."""
+them; a person's own requiresApproval true read as the maker's; and a team added later in that workspace not getting
+the workspace's value. platform-service is a fake here."""
 
+# Helpers shared with test_tool_approval_mode.py.
+# pyright: reportPrivateUsage=false
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import httpx
+import pytest
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_tools.modules.policy import WriteApprovals
 
+from . import test_tool_approval_mode as approval
+from .conftest import Api
 from .service_clients import fake_service
+from .test_tool_approval_mode import MOD, TeamAsksReviewer, _grantable, _published_as, _set
+
+asking = approval.asking
+
+
+class MakersAskOff(TeamAsksReviewer):
+    """A new workspace's team: makers' asks are off and the team asks nobody."""
+
+    async def levels(self, tenant_id: str, team_id: str | None) -> tuple[Any, dict[str, Any]]:
+        return {"makersAsk": False}, self.by_app
+
+
+@pytest.fixture
+def team() -> MakersAskOff:
+    return MakersAskOff()
+
 
 PLUGIN = {"id": "mod_sf", "template_id": "plugin:salesforce", "operations": [
     {"name": "salesforce_update", "access": "write", "approval_mode": "reviewer"}]}  # fmt: skip
@@ -22,7 +45,7 @@ ADMINS = {"id": "mod_own", "operations": [{"name": "own_write", "access": "write
 async def waits(levels: tuple[Any, dict[str, Any]], module: dict[str, Any]) -> bool:
     op = module["operations"][0]
     ans = await WriteApprovals(None).answer(
-        "t", "team_ops", module, access="write", setting="reviewer", levels=levels, tool=str(op["name"])
+        "t", "team_ops", cast(Any, module), access="write", setting="reviewer", levels=levels, tool=str(op["name"])
     )
     return bool(ans["waits"])
 
@@ -73,3 +96,25 @@ async def test_a_caller_naming_no_team_takes_the_workspaces_waits_and_none_of_it
         "workspace asks a reviewer": {"ask": True, "answer": "reviewer"},
         "workspace turned makers' asks off": {},
     }
+
+
+async def test_a_person_who_sends_the_old_flag_true_makes_calls_wait_where_makers_asks_are_off(
+    asking: Api, engine: AsyncEngine
+) -> None:
+    """Fails when the old requiresApproval true, sent by a person, is stored as if the seed had declared the wait: the
+    save says it applies now while calls in a workspace with makers' asks off run without asking. A seeded write
+    nobody touched keeps running at once there."""
+    await _published_as(asking, "update_address", {"approvalMode": "none"})
+    saved = await _set(asking, "update_address", {"requiresApproval": True})
+    assert saved["pendingChanges"] == [], saved["pendingChanges"]
+    ops = await _grantable(asking, engine)
+    mine = ops["update_address"]
+    assert (mine["answer"], mine["requiresApproval"]) == ("reviewer", True), mine
+    detail = (await asking.call("GET", MOD)).json()["data"]
+    untouched = [
+        o["name"]
+        for o in detail["operations"]
+        if o["name"] != "update_address" and o["approvalMode"] == "reviewer" and o["requiresApproval"] is True
+    ]
+    assert untouched, "the seed declares another ask-first write"
+    assert ops[untouched[0]]["requiresApproval"] is False, ops[untouched[0]]

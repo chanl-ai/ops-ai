@@ -1,0 +1,30 @@
+{
+  "proposal": { "date": "2026-11-30", "reference": "HL-P-2026-0388", "valid_until": "2026-12-30" },
+  "lender": {
+    "name": "Harborline Credit Union",
+    "address": "400 Quay Street, Portland, Oregon 97201",
+    "officer": { "name": "Mei Okafor", "title": "Senior Commercial Lender", "email": "mokafor@harborline.example", "phone": "(503) 555-0177" }
+  },
+  "borrower": {
+    "name": "Pinecrest Bakery Inc.", "legal_form": "corporation", "address": "77 Orchard Lane, Bend, Oregon 97701",
+    "industry": "Wholesale and retail bakery", "years_in_business": 9,
+    "contact": { "name": "Daniel Ferreira", "title": "President" }
+  },
+  "facility": {
+    "type": "Equipment loan", "amount": 450000, "currency": "USD", "rate": 0.0695, "rate_type": "fixed", "term_months": 84,
+    "payment_frequency": "monthly", "first_payment_date": "2027-01-05", "origination_fee": 0.0075,
+    "purpose": "Purchase of two deck ovens and a spiral mixer"
+  },
+  "collateral": { "description": "the financed ovens and mixer", "location": "77 Orchard Lane, Bend, Oregon", "value": 520000 },
+  "guarantor": { "name": "Daniel Ferreira" },
+  "financials": { "year": 2025, "revenue": 4720000, "ebitda": 690000, "existing_debt_service": 140000, "total_debt": 610000, "net_worth": 980000, "cash": 210000 },
+  "use_of_funds": [
+    { "item": "Two deck ovens", "amount": 340000 },
+    { "item": "Spiral mixer", "amount": 85000 },
+    { "item": "Installation and electrical", "amount": 25000 }
+  ],
+  "covenants": [
+    { "id": "dscr", "metric": "dscr", "name": "Debt service coverage ratio", "op": ">=", "threshold": 1.2, "frequency": "quarterly" },
+    { "id": "leverage", "metric": "leverage", "name": "Total debt to net worth", "op": "<=", "threshold": 3.5, "frequency": "annually" }
+  ]
+}

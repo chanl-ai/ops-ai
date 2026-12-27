@@ -19,9 +19,9 @@ from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
 from ops_identity.fastapi import DEV_TEAM
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_kb.agents import StaticAgents
 from ops_kb.files import KnowledgeFiles
 from ops_kb.readings import DocumentsReadings
@@ -33,9 +33,10 @@ from ops_kb.store.knowledge import ItemRow
 from ops_store import isolation
 
 from .conftest import kb_client
-from .pdfs import RATES, scanned_pdf
+from .pdfs import RATES, policy_pdf, scanned_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
+from .test_likely_questions import SECTIONS, Ai
 from .test_retrieval import ask
 from .test_sync import file_source, shown_reason, upload
 
@@ -43,7 +44,7 @@ requires_tesseract = pytest.mark.skipif(shutil.which("tesseract") is None, reaso
 
 
 def documents(tenant: str, team: str = DEV_TEAM, scopes: tuple[str, ...] = ("events:emit",)) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(), service="documents", audience="kb", tenant_id=tenant, ttl_s=TEST_TOKEN_TTL_S,
         scopes=list(scopes), team_id=team,
     )  # fmt: skip
@@ -77,7 +78,7 @@ async def test_a_scanned_pdf_is_searchable_and_its_item_says_ocr_read_it(client:
     item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
     answer = await ask(client, kb["id"], "What is the late payment fee?")
     assert (run["counts"]["upserted"], item["status"]) == (1, "indexed"), (run, item)
-    assert "Page 1 was read by OCR" in (item["warning"] or ""), item
+    assert "Page 1 was read from the page picture" in (item["warning"] or ""), item
     assert answer["citations"] and answer["citations"][0]["page"] == 1, answer
 
 
@@ -147,8 +148,7 @@ async def waiting_scan(client: httpx.AsyncClient, readings: LocalReadings) -> tu
 
 
 def failed_for_want_of_ocr(item: dict[str, Any]) -> bool:
-    error = str(item.get("error") or "")
-    return item["status"] == "failed" and shown_reason(error, str(item.get("path") or "scan.pdf"))
+    return item["status"] == "failed" and shown_reason(item, str(item.get("path") or "scan.pdf"))
 
 
 async def test_a_failed_reading_event_fails_its_item_with_the_reason_and_asks_nothing_again(
@@ -249,8 +249,16 @@ async def test_a_reading_two_workers_settle_at_once_is_indexed_once(
     assert settled == [1, 0] and (item.status, item.version) == ("indexed", 1), (settled, item.status, item.version)
 
 
+@pytest.mark.parametrize(
+    ("code", "said"),
+    [
+        ("file_unavailable", ["could not be fetched from storage"]),
+        # A reading the converter turned away three times: the item is all a person sees, and nothing asks again.
+        ("converter_busy", ["busy", "sync"]),
+    ],
+)
 async def test_a_failed_reading_shows_fixed_words_never_the_readers_path(
-    engine: AsyncEngine, tenant: str, tmp_path: Any
+    engine: AsyncEngine, tenant: str, tmp_path: Any, code: str, said: list[str]
 ) -> None:
     intake = KnowledgeFiles(tmp_path)
     readings = LocalReadings(intake)
@@ -259,7 +267,7 @@ async def test_a_failed_reading_shows_fixed_words_never_the_readers_path(
         fid = next(iter(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]))
         readings.pending[fid] = 1
         data(await client.post(f"/v1/sources/{src['id']}/sync"))
-        readings.fail_in_background(fid, "file_unavailable", "/srv/blobs/team_ops/q3-loan-notes.pdf: no such file")
+        readings.fail_in_background(fid, code, "/srv/blobs/team_ops/q3-loan-notes.pdf: no such file")
         event = {
             "name": "reading.failed",
             "key": f"reading.failed:{fid}",
@@ -270,7 +278,9 @@ async def test_a_failed_reading_shows_fixed_words_never_the_readers_path(
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
         viewed = data(await client.get(f"/v1/items/{item['id']}"))
     shown = f"{item.get('error')} {viewed}"
-    assert item["status"] == "failed" and "could not be fetched from storage" in str(item.get("error")), item
+    error = str(item.get("error"))
+    assert item["status"] == "failed" and all(w in error.lower() for w in said), f"{code} shows {error!r}"
+    assert error != "The file could not be read.", f"{code} fell through to the words for an unknown reason"
     assert "/srv/blobs" not in shown and "q3-loan-notes" not in shown, shown
 
 
@@ -279,3 +289,35 @@ def test_the_fake_readings_take_the_arguments_the_real_client_takes(method: str)
     """The service passes the same arguments to either; a fake that took fewer would hide a TypeError in production."""
     real = inspect.signature(getattr(DocumentsReadings, method)).parameters
     assert list(inspect.signature(getattr(LocalReadings, method)).parameters) == list(real)
+
+
+async def test_the_model_spend_of_a_reading_no_run_counted_is_still_on_a_run_the_person_sees(
+    engine: AsyncEngine, tenant: str, tmp_path: Any
+) -> None:
+    """An item left reading before items kept their run (reading_run is null) settles when its reading ends, and the
+    questions the model wrote for it were paid for: the source's runs must say so, as a counted reading's do."""
+    ai = Ai()
+    intake = KnowledgeFiles(tmp_path)
+    readings = LocalReadings(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings, ai_clients=ai) as client:
+        src = await file_source(client)
+        data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": ["structure", "faq"]}}))
+        body = {"name": "Wires", "owner": "james@harborpine.example", "sourceIds": [src["id"]]}
+        data(await client.post("/v1/knowledge-bases", json=body), 201)
+        # Approved before any file is added, so the source's one run is the sync that leaves the file reading.
+        data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+        await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", SECTIONS))
+        fid = next(iter(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]))
+        readings.pending[fid] = 1
+        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        store = KnowledgeStore(engine)
+        with isolation.scope(tenant, DEV_TEAM):
+            (item,) = await store.items(tenant, source_ids=[src["id"]])
+            await store.update_item(tenant, item.id, {"reading_run": None})
+        event = {"name": "reading.finished", "key": f"reading.finished:{fid}", "teamId": DEV_TEAM,
+                 "payload": {"fileId": fid}}  # fmt: skip
+        done = await client.post("/v1/events", json=event, headers=documents(tenant))
+        runs = data(await client.get(f"/v1/sources/{src['id']}/runs"))["data"]
+    assert done.json()["data"]["items"] == 1 and ai.asked, (done.text, ai.asked)
+    spent = [r["counts"].get("modelCalls", 0) for r in runs]
+    assert sum(spent) == len(ai.asked), f"{len(ai.asked)} model calls were made; the runs record {spent}"

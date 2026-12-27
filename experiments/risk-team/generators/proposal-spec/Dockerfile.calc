@@ -1,0 +1,6 @@
+# The product's converter image (ops-ai-converter:dev) has Writer and Impress but not Calc, so it cannot open an .xlsx.
+# This adds Calc on top of it for the prototype's workbook check only. Build:  make calc-image
+FROM ops-ai-converter:dev
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends libreoffice-calc && rm -rf /var/lib/apt/lists/*
+USER ops

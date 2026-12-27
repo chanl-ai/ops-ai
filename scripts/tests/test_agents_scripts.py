@@ -6,6 +6,7 @@ pytest process per fault and run under `make agent-scripts-test`, not here."""
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -85,5 +86,22 @@ def test_the_walk_s_own_cases_pass() -> None:
         ["node", str(AGENTS / "ui_walk.mjs"), "--self-test"], cwd=ROOT, capture_output=True, text=True, check=False
     )
     if "Executable doesn't exist" in done.stderr or "browserType.launch" in done.stderr:
+        # CI installs Chromium for every job that runs this file; a skip there would let a broken walk merge unseen.
+        assert not os.environ.get("GITHUB_ACTIONS"), "no Chromium in CI: the job must install it\n" + done.stderr
         pytest.skip("no Chromium for Playwright here: run npx playwright install chromium")
     assert done.returncode == 0 and "FAIL" not in done.stdout, done.stdout + done.stderr
+
+
+def _walk_recipe(*args: str) -> str:
+    done = subprocess.run(
+        ["make", "-n", "agent-ui-walk", "ROUTES=/", *args], cwd=ROOT, capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+def test_the_walk_target_walks_any_console_and_skips_the_local_stack_check() -> None:
+    walk = _walk_recipe("ORIGIN=http://localhost:3016", "ROLES_ENV=/tmp/roles.env", "VERBOSE=1")
+    assert "--origin http://localhost:3016" in walk and "--roles-env /tmp/roles.env" in walk and "--verbose" in walk
+    assert "head-fresh" not in walk, "head-fresh checks the stack this checkout started, not the origin asked for"
+    assert "head-fresh" in _walk_recipe(), "a walk of this checkout's own stack still checks it is fresh"

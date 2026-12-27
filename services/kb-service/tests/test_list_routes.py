@@ -1,6 +1,7 @@
 """The four lists on the shared list contract, each through its route, by failure mode: another tenant's or another
 team's row shown; the total counting rows the caller cannot see; a page asked past the end answering empty instead
-of the last page; rows that share a sort value repeated or skipped between pages."""
+of the last page; rows that share a sort value repeated or skipped between pages; a health facet counting a base under
+one health while its row says another."""
 
 from __future__ import annotations
 
@@ -10,10 +11,11 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
+import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_kb.store import KnowledgeStore
+from ops_kb.store import KnowledgeStore, knowledge
 from ops_kb.store.document_list import document_page
 from ops_kb.store.knowledge import NewBase, NewSource, kb_chunks, kb_items, kb_runs
 from ops_service_kit.listing import ListParams
@@ -267,6 +269,24 @@ async def test_bases_list_only_the_teams_rows_with_health_counted_and_ids_answer
     assert [r["id"] for r in another.json()["data"]["data"]] == [other["id"]]
 
 
+async def test_the_health_facet_counts_a_base_whose_only_document_failed_as_its_row_does(
+    kb: httpx.AsyncClient,  # noqa: F811
+    engine: AsyncEngine,
+    tenant: str,
+) -> None:
+    """fails-when: a base never refreshed whose one document failed is counted under "never" in the Health facet
+    while its row says "degraded", so the facet and the rows give two answers for one base."""
+    [scans] = await _seed_sources(engine, tenant, "team_ops", "Scans")
+    await insert_rows(engine, tenant, "team_ops", kb_items, item_row(scans, "Scanned notice", "failed"))
+    teller = base_row(tenant, "team_ops", "Teller", refreshed=False)
+    with isolation.scope(tenant, "team_ops"):
+        await KnowledgeStore(engine).create_base(teller, [scans])
+
+    page = await _page(kb, "/v1/knowledge-bases")
+    assert [(r["name"], r["health"]) for r in page["data"]] == [("Teller", "degraded")]
+    assert page["facets"]["health"] == {"degraded": 1}
+
+
 # The store's own team predicate, with the row policy widened to every team of the tenant: only the query's
 # `team_visible` keeps team_lending's rows out of a team_ops page, its total and its facets.
 WIDE = "test: the list query's own team predicate, with the row policy open to every team"
@@ -474,3 +494,27 @@ async def test_a_documents_pieces_are_searched_and_paged_on_the_server(
     second = await _page(kb, f"/v1/items/{item}/chunks", search="refund", pageSize=1, page=2)
     assert [c["index"] for c in second["data"]] == [2]
     assert (await kb.get("/v1/items/item_missing/chunks")).status_code == 404
+
+
+async def test_copies_are_the_same_when_the_sources_are_too_many_to_name_in_a_statement(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Past that limit every document of the account is read, those of sources no base of this one reads among them."""
+    asked, beside, elsewhere, unread = await _seed_sources(engine, tenant, "team_ops", "A", "B", "C", "D")
+    store = KnowledgeStore(engine)
+    with isolation.scope(tenant, "team_ops"):
+        await store.create_base(base_row(tenant, "team_ops", "Claims"), [asked, beside])
+        await store.create_base(base_row(tenant, "team_ops", "Quotes"), [elsewhere])
+    texts = {asked: ["both", "far", "stray", "alone"], beside: ["both"], elsewhere: ["far"], unread: ["stray"]}
+    rows = [
+        item_row(source, f"{source} {text}") | {"content_digest": text, "chunk_count": 1}
+        for source, held in texts.items()
+        for text in held
+    ]
+    await insert_rows(engine, tenant, "team_ops", kb_items, *rows)
+
+    for limit in (knowledge.IDS_PER_STATEMENT, 1):
+        monkeypatch.setattr(knowledge, "IDS_PER_STATEMENT", limit)
+        with isolation.scope(tenant, "team_ops"):
+            found = await store.text_copies(tenant, source_id=asked)
+        assert sorted((c.content_digest, c.source_id) for c in found) == sorted([("both", asked), ("both", beside)])

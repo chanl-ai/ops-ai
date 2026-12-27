@@ -24,7 +24,6 @@ import type { ProviderKeysApi } from './provider-keys-contract';
 import type { SignInProvidersApi } from './sign-in-providers-contract';
 import type { WorkspaceTeamsApi } from './workspace-teams-contract';
 import type { EvalsApi } from './evals-contract';
-import type { ModelRiskApi } from './model-risk-contract';
 import type { ToolModulesApi } from './tool-modules-contract';
 import type { ToolDirectory, ToolRow, ToolRowFilters } from '@/lib/types/tool-directory';
 import type { EgressApi } from './egress-contract';
@@ -46,6 +45,7 @@ import type { ReferencesApi } from './references-contract';
 import type { WikiApi } from './wiki-contract';
 import type {
   Agent,
+  AgentGovernanceChange,
   AgentInput,
   AgentVersion,
   AgentPatch,
@@ -123,6 +123,8 @@ export interface OpsApi {
     runs(id: string): Promise<AgentRun[]>;
     /** Copies a version into a new draft; nothing publishes. */
     restore(id: string, version: number): Promise<Agent>;
+    /** Drops the draft and returns the agent as its live version. 409 when nothing is live yet or there is no draft. */
+    discardDraft(id: string): Promise<Agent>;
     /**
      * Sends a draft version to Reviews as an `agent_publish` review. 409 when one is already open for the agent;
      * 422 when the version is not the newest draft. Approving it, by someone other than the requester and the
@@ -141,6 +143,9 @@ export interface OpsApi {
     resetInstructionSections(): Promise<InstructionSectionList>;
     /** What stops the newest draft from publishing, each with the field it is in; opens and changes nothing. */
     publishCheck(id: string, version: number): Promise<AgentPublishCheck>;
+    /** Sets the owner, sponsor or declared data class; saves no draft and answers the agent. 422 `not_in_team` or
+     * `class_below_tools`, 503 when the team's people or the tools' classes cannot be read. */
+    setGovernance(id: string, change: AgentGovernanceChange): Promise<Agent>;
     /** Whether publishing the newest draft would wait for review, and why; opens and changes nothing. */
     publishPreview(id: string, version: number): Promise<PublishPreview>;
     /** Pauses or resumes the agent for new runs. 409 when pausing an agent that has never been published. */
@@ -238,7 +243,6 @@ export interface OpsApi {
   providerConnections: ProviderConnectionsApi;
   modelAliases: ModelAliasesApi;
   evals: EvalsApi;
-  modelRisk: ModelRiskApi;
   toolModules: ToolModulesApi;
   /** The tenant's egress allow-list (tools-service). */
   egress: EgressApi;

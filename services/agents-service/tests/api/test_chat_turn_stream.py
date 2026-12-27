@@ -2,15 +2,19 @@
 event names, or a last frame that differs from the thread read; a reconnect that loses or repeats a frame, the held
 approval card included, or a reply after an approval that no reconnect can read; a repeated run id that starts a new
 turn; a card shown unmasked to a reader who may not decide it; a spent budget answered here without the chat's own
-rules, or not answered at all for an admin who cannot read the conversation."""
+rules, or not answered at all for an admin who cannot read the conversation; and, for a page reloaded during a
+reply, a thread read that does not say which reply is running or goes on saying so, a second reader who misses or
+repeats what was written before it came, and a running reply read or stopped by someone who may not read the chat."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from typing import Any
 
-import pytest
 from httpx import AsyncClient
 from pydantic import TypeAdapter
 
@@ -24,7 +28,10 @@ from tests.api.test_chat_budget import (
     paused,
 )
 from tests.api.test_chat_on_graph import stack  # noqa: F401  # pyright: ignore[reportUnusedImport] - fixture
+from tests.api.test_chat_route_pins import ANSWER, HeldModel
+from tests.api.test_write_approval_policy import person
 from tests.conftest import sse_events, step_up
+from tests.model_gateway import platform_through_gateway
 
 QUESTION = "What is the daily wire limit for a personal account?"
 WIRE = "Place a 24-hour hold on wire W-88213"
@@ -81,7 +88,6 @@ async def test_a_conversation_takes_a_message_and_any_other_thread_none(dev_plat
     assert both.status_code == 400 and both.json()["error"]["code"] == "validation_failed", both.text
 
 
-@pytest.mark.usefixtures("requester_may_decide")
 async def test_a_reconnect_sends_each_later_frame_once_and_the_resumed_reply(
     stack: tuple[AsyncClient, Runtime],  # noqa: F811
 ) -> None:
@@ -136,3 +142,97 @@ async def test_a_spent_budget_is_answered_on_the_stream_by_the_chats_rules(dev_p
     raised = await _turn(dev_platform, tid, ADMIN, raise_)
     assert raised[0]["event"] == "chat.start" and raised[-1]["event"] == "chat.done", [f["event"] for f in raised]
     _FRAMES.validate_python(raised)
+
+
+@asynccontextmanager
+async def _held_reply(database_url: str) -> AsyncGenerator[tuple[AsyncClient, HeldModel, str, str]]:
+    """OWNER's conversation with one finished reply and a second one held at its model call, whose reader has gone, as
+    a page reloaded during it leaves it: the client, the model to release, the thread and the running reply's run. On
+    PostgreSQL, where a frame is logged as it is written."""
+    held = HeldModel()
+    held.go.set()
+    async with platform_through_gateway(database_url, held.answer) as client:
+        tid = await _start(client, OWNER)
+        await _turn(client, tid, OWNER, {"message": {"content": QUESTION}})
+        held.go.clear()
+        held.asked.clear()
+        page = asyncio.create_task(_turn(client, tid, OWNER, {"runId": "run_reload", "message": {"content": QUESTION}}))
+        try:
+            await asyncio.wait_for(held.asked.wait(), 30)
+            page.cancel()
+            await asyncio.wait([page])
+            yield client, held, tid, "run_reload"
+        finally:
+            held.go.set()
+
+
+async def _messages(client: AsyncClient, tid: str) -> list[dict[str, Any]]:
+    res = await client.get(f"/v1/threads/{tid}", headers=OWNER)
+    assert res.status_code == 200, res.text
+    messages: list[dict[str, Any]] = res.json()["data"]["messages"]
+    return messages
+
+
+async def _follow(client: AsyncClient, tid: str, run: str) -> list[dict[str, Any]]:
+    """The run's frames from its first one until it ends, as a reloaded page asks for them."""
+    res = await client.get(
+        f"/v1/threads/{tid}/runs/{run}/events", params={"after": 0, "follow": "true"}, headers={**OWNER, **STREAM}
+    )
+    assert res.status_code == 200, res.text
+    return sse_events(res.text)
+
+
+async def test_the_thread_read_says_which_reply_is_running_until_it_ends(database_url: str) -> None:
+    async with _held_reply(database_url) as (client, held, tid, run):
+        during = await _messages(client, tid)
+        assert [m["role"] for m in during] == ["user", "assistant", "user", "assistant"], during
+        # Only the reply being written: neither the finished one before it nor the questions.
+        assert [m.get("running") is True for m in during] == [False, False, False, True], during
+        assert during[-1]["runId"] == run, during[-1]
+        held.go.set()
+        frames = await asyncio.wait_for(_follow(client, tid, run), 60)
+        assert not frames[-1]["data"]["message"].get("running"), "the last frame is a finished reply"
+        after = await _messages(client, tid)
+        assert not [m["id"] for m in after if m.get("running")], after
+
+
+async def test_a_second_reader_gets_the_whole_reply_once_after_the_first_left(database_url: str) -> None:
+    async with _held_reply(database_url) as (client, held, tid, run):
+        # What was stored before the reader came, which it must not miss.
+        stored = await _reattach(client, tid, run, OWNER, 0)
+        assert [f["event"] for f in stored][:1] == ["chat.start"], stored
+        following = asyncio.create_task(_follow(client, tid, run))
+        held.go.set()
+        frames = await asyncio.wait_for(following, 60)
+        _FRAMES.validate_python(frames)
+        kinds = [f["event"] for f in frames]
+        assert kinds[0] == "chat.start" and kinds[-1] == "chat.done", kinds
+        seqs = [f["seq"] for f in frames]
+        assert seqs == sorted(set(seqs)), f"each frame once, in order: {seqs}"
+        assert _drawn(frames) == _drawn(await _reattach(client, tid, run, OWNER, 0)), "every frame the reply stored"
+        assert "".join(f["data"]["delta"] for f in frames if f["event"] == "chat.text") == ANSWER
+        assert frames[-1]["data"]["message"] == (await _messages(client, tid))[-1]
+
+
+async def test_nobody_else_reads_or_stops_a_running_reply(database_url: str) -> None:
+    async with _held_reply(database_url) as (client, held, tid, run):
+        elsewhere = person("usr_elsewhere", ["team_fraud"], role="admin")
+        own = await _start(client, OTHER)
+        for who in (OTHER, ADMIN, elsewhere):
+            # The reply's own conversation, and one of the teammate's own that the run is not in.
+            for thread in (tid, own):
+                read = await client.get(
+                    f"/v1/threads/{thread}/runs/{run}/events", params={"follow": "false"}, headers={**who, **STREAM}
+                )
+                assert read.status_code == 404, (thread == own, read.status_code, read.text)
+            stop = await client.post(f"/v1/threads/{tid}/runs/{run}/cancel", headers=who)
+            assert stop.status_code == 404, stop.text
+        # A teammate's thread read names no reply, running or not; another team's is not found.
+        for who in (OTHER, ADMIN):
+            sealed = await client.get(f"/v1/threads/{tid}", headers=who)
+            assert sealed.status_code == 200 and sealed.json()["data"] == {"id": tid, "readable": False}, sealed.text
+        assert (await client.get(f"/v1/threads/{tid}", headers=elsewhere)).status_code == 404
+        # The owner reads it, and no refused stop reached it: it ends as written.
+        held.go.set()
+        frames = await asyncio.wait_for(_follow(client, tid, run), 60)
+        assert frames[-1]["event"] == "chat.done" and frames[-1]["data"]["message"]["content"] == ANSWER, frames[-1]

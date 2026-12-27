@@ -3,18 +3,18 @@ superseded), which only the transitions below change."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Annotated, Any, ClassVar, TypedDict, cast
+from collections.abc import AsyncGenerator, Callable
+from contextlib import asynccontextmanager
+from typing import Annotated, Any, ClassVar, TypedDict
 
 import sqlalchemy as sa
 from pydantic import BeforeValidator, JsonValue
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ops_service_kit.http import Json, JsonList, Out
 from ops_service_kit.narrow import json_object
 from ops_store import Guarantee
-from ops_store.dialect import locked
-from ops_store.isolation import attempt
+from ops_store.dialect import lock_key, locked
 from ops_store.rows import one, rows
 
 from .tables import engine_definitions, engine_runs, engine_steps, engine_working_copies
@@ -26,12 +26,24 @@ class WorkflowOwnedError(PermissionError):
 
 
 class StaleWorkingCopy(Exception):
-    """A working copy save named a copy that is no longer the newest: the newest is `version` and `digest`, saved by
-    `saved_by` at `saved_at`. Raised inside the write's transaction, so nothing was written."""
+    """A save, of a working copy or of a version, named a copy that is no longer the newest: the newest is `version`
+    and `digest`, saved by `saved_by` at `saved_at`. Raised inside the write's transaction, so nothing was written."""
 
     def __init__(self, version: int, digest: str, saved_by: str, saved_at: str) -> None:
         super().__init__(f"the newest copy is version {version} {digest[:12]}")
         self.version, self.digest, self.saved_by, self.saved_at = version, digest, saved_by, saved_at
+
+
+class Published(tuple[int, bool]):
+    """What `publish` did, unpacked as (version, created). `replaced` is the version that was the newest before a
+    created one; None for a workflow's first version and when nothing was stored."""
+
+    replaced: int | None
+
+    def __new__(cls, version: int, created: bool, replaced: int | None = None) -> Published:
+        made = super().__new__(cls, (version, created))
+        made.replaced = replaced
+        return made
 
 
 # The stages that serve the workflow: at most one version is in one of them.
@@ -165,24 +177,23 @@ class WorkingCopy(Out):
     updated_by: str
 
 
-def _newest_locked(tenant: str, workflow_id: str) -> sa.Select[Any]:
-    """The workflow's newest version row, a few columns, locked: what an autosave and a publish both hold, by one
-    statement, so each waits on the other on PostgreSQL and SQL Server alike."""
-    t = engine_definitions
-    query = cast(sa.Select[Any], sa.select(t.c.version, t.c.digest, t.c.created_by, t.c.created_at, t.c.team_id))
-    return locked(
-        query.where(t.c.tenant_id == tenant, t.c.workflow_id == workflow_id).order_by(t.c.version.desc()).limit(1), t
-    )
-
-
 class DefinitionStore:
     # A version is the next number for its workflow unless its digest is stored already; the primary key on the
-    # number keeps two saves from taking one (CAS), and the workflow's rows are locked while it is chosen.
-    requires: ClassVar[frozenset[Guarantee]] = frozenset({Guarantee.TRANSACTION, Guarantee.CAS})
+    # number keeps two saves from taking one (CAS), and the workflow is locked while it is chosen (`_writing`).
+    requires: ClassVar[frozenset[Guarantee]] = frozenset({Guarantee.TRANSACTION, Guarantee.CAS, Guarantee.LOCK})
 
     def __init__(self, tx: Transactions, describe: Describe = unlisted) -> None:
         self.tx = tx
         self.describe = describe
+
+    @asynccontextmanager
+    async def _writing(self, workflow_id: str) -> AsyncGenerator[AsyncConnection]:
+        """The transaction of a write to a workflow's versions, or of an autosave made on one, one at a time per
+        workflow. The lock is on the id, not on rows: before the first version there is no row to lock, and writers
+        locking several versions in different orders deadlock. Reads made inside see what the writer before stored."""
+        async with self.tx.tenant_tx() as c:
+            await lock_key(c, f"workflow:{self.tx.tenant()}:{workflow_id}")
+            yield c
 
     async def publish(
         self,
@@ -196,62 +207,62 @@ class DefinitionStore:
         team: str | None = None,
         stage: str = "draft",
         reopen: bool = False,
-    ) -> tuple[int, bool]:
+        base: tuple[int, str] | None = None,
+    ) -> Published:
         """Stores the next version at `stage` (a save is a draft; only the dev seed stores one live, through
         `go_live`) with its list columns (`describe`) in the same statement; the same definition again returns its
         version. With `reopen`, a definition stored before only at a superseded version is stored again as the next
-        version, so a restored older version can be published. Returns (version, created).
+        version, so a restored older version can be published.
 
-        Before an id's first version exists the lock holds no row, so two first publishes (two requests seeding one
-        event workflow) both insert version 1. The loser's insert rolls back to its savepoint and the reads run again,
-        seeing the winner's row: its version is returned, or the next one stored."""
+        `base` is the version and digest the definition was made on; a save naming none is not compared. It is
+        compared with the newest version under the workflow's lock, so no save can land between the compare and the
+        write; a definition the newest version already holds writes over nothing and is unchanged. A workflow with no
+        version has nothing to write over. Raises WorkflowOwnedError before StaleWorkingCopy, so another team learns
+        nothing about who saved."""
         t = engine_definitions
         listed = self.describe(definition)
-        async with self.tx.tenant_tx() as c:
-            for tries in (1, 2):
-                # The id's existing versions, locked: a workflow id belongs to the team that first published it.
-                rows = (await c.execute(locked(sa.select(t.c.team_id).where(t.c.workflow_id == workflow_id), t))).all()
-                # The autosave's lock as well: on SQL Server a lock read through another index does not block it.
-                await c.execute(_newest_locked(self.tx.tenant(), workflow_id))
-                owners = {r.team_id for r in rows}
-                if owners and owners != {team} and not (team is None and owners == {None}):
-                    raise WorkflowOwnedError(f"workflow id {workflow_id} belongs to another team")
-                same = (
-                    await c.execute(
-                        sa.select(t.c.version, t.c.stage)
-                        .where(t.c.workflow_id == workflow_id, t.c.digest == digest)
-                        .order_by(t.c.version.desc())
-                    )
-                ).first()
-                if same is not None and not (reopen and same.stage == "superseded"):
-                    return int(same.version), False
-                latest = (
-                    await c.execute(sa.select(sa.func.max(t.c.version)).where(t.c.workflow_id == workflow_id))
-                ).scalar()
-                version = int(latest or 0) + 1
-                try:
-                    async with attempt(c):
-                        await c.execute(
-                            t.insert().values(
-                                tenant_id=self.tx.tenant(),
-                                workflow_id=workflow_id,
-                                version=version,
-                                digest=digest,
-                                name=name,
-                                definition=definition,
-                                created_at=now,
-                                created_by=by,
-                                team_id=team,
-                                stage=stage,
-                                **listed,
-                            )
-                        )
-                except IntegrityError:
-                    if tries == 2:
-                        raise
-                    continue
-                return version, True
-            raise AssertionError("unreachable")
+        async with self._writing(workflow_id) as c:
+            stored = (
+                await c.execute(
+                    sa.select(t.c.version, t.c.digest, t.c.stage, t.c.team_id, t.c.created_by, t.c.created_at)
+                    .where(t.c.workflow_id == workflow_id)
+                    .order_by(t.c.version.desc())
+                )
+            ).all()
+            # A workflow id belongs to the team that first published it.
+            if stored and {r.team_id for r in stored} != {team}:
+                raise WorkflowOwnedError(f"workflow id {workflow_id} belongs to another team")
+            newest = stored[0] if stored else None
+            # The newest version already holds this definition: the same save sent again, or one whose answer was lost.
+            # An older version holding it is no such answer, so that save is compared like any other.
+            restored = reopen and newest is not None and newest.stage == "superseded"
+            if newest is not None and newest.digest == digest and not restored:
+                return Published(int(newest.version), False)
+            if base is not None and newest is not None and base != (int(newest.version), str(newest.digest)):
+                raise StaleWorkingCopy(
+                    int(newest.version), str(newest.digest), str(newest.created_by), str(newest.created_at)
+                )
+            same = next((r for r in stored if r.digest == digest), None)
+            if same is not None and not (reopen and same.stage == "superseded"):
+                return Published(int(same.version), False)
+            replaced = int(newest.version) if newest is not None else None
+            version = (replaced or 0) + 1
+            await c.execute(
+                t.insert().values(
+                    tenant_id=self.tx.tenant(),
+                    workflow_id=workflow_id,
+                    version=version,
+                    digest=digest,
+                    name=name,
+                    definition=definition,
+                    created_at=now,
+                    created_by=by,
+                    team_id=team,
+                    stage=stage,
+                    **listed,
+                )
+            )
+            return Published(version, True, replaced)
 
     async def working_copy(self, workflow_id: str, *, team: str | None = None) -> WorkingCopy | None:
         """The workflow's working copy; None when it has none or `team` may not see it."""
@@ -276,15 +287,23 @@ class DefinitionStore:
         """Stores `definition` as the working copy, whatever its checks say, when `base` (the version and digest the
         save was made on) names the newest copy: the working copy when there is one made on the newest version, the
         newest version otherwise. Another person's copy made on an older version is replaced only by a save whose
-        `replaces` is that copy's digest. The newest version and the copy are locked first, so two saves made on one
-        copy cannot both pass the compare. Raises StaleWorkingCopy when `base` is older (naming that other person's copy
+        `replaces` is that copy's digest. The workflow is locked first, so two saves made on one copy cannot both pass
+        the compare. Raises StaleWorkingCopy when `base` is older (naming that other person's copy
         when it is theirs), and LookupError when the workflow has no version."""
         w = engine_working_copies
         tenant = self.tx.tenant()
         mine = sa.and_(w.c.tenant_id == tenant, w.c.workflow_id == workflow_id)
-        async with self.tx.tenant_tx() as c:
-            # The newest row alone, without its definition; a publish takes the same lock, so each waits on the other.
-            newest = (await c.execute(_newest_locked(tenant, workflow_id))).first()
+        t = engine_definitions
+        async with self._writing(workflow_id) as c:
+            # The newest row alone, without its definition.
+            newest = (
+                await c.execute(
+                    sa.select(t.c.version, t.c.digest, t.c.created_by, t.c.created_at, t.c.team_id)
+                    .where(t.c.tenant_id == tenant, t.c.workflow_id == workflow_id)
+                    .order_by(t.c.version.desc())
+                    .limit(1)
+                )
+            ).first()
             if newest is None:
                 raise LookupError(f"workflow {workflow_id} has no version")
             held = (await c.execute(locked(w.select().where(mine), w))).first()
@@ -300,7 +319,8 @@ class DefinitionStore:
                 )
             else:
                 token = (int(newest.version), str(newest.digest), str(newest.created_by), str(newest.created_at))
-            if base != token[:2]:
+            # The newest copy already holding this definition is the same save sent again: there is nothing to lose.
+            if base != token[:2] and digest != token[1]:
                 raise StaleWorkingCopy(*token)
             outdated = held if held is not None and current is None else None
             # Another person's outdated copy holds their unpublished change: it is replaced only by a save naming it
@@ -389,23 +409,24 @@ class DefinitionStore:
             live = sa.and_(t.c.stage == "live", t.c.archived_at.is_(None))
             return await rows(c, t.select().where(live).order_by(t.c.tenant_id, t.c.workflow_id), DefinitionRow)
 
-    async def go_live(self, workflow_id: str, version: int) -> str:
+    async def go_live(self, workflow_id: str, version: int) -> int | None:
         """Makes `version` the one that serves the workflow and supersedes the one before, in one transaction. A
-        paused workflow stays paused on the new version. Returns the version's stage; LookupError when it is gone."""
+        paused workflow stays paused on the new version. Returns the version that served until now, `version` itself
+        when it did already and None when none did, read once the workflow's lock is held; LookupError when `version`
+        is gone."""
         t = engine_definitions
         tenant = self.tx.tenant()
         mine = sa.and_(t.c.tenant_id == tenant, t.c.workflow_id == workflow_id)
-        async with self.tx.tenant_tx() as c:
-            rows = (
-                await c.execute(locked(cast(sa.Select[Any], sa.select(t.c.version, t.c.stage).where(mine)), t))
-            ).all()
+        async with self._writing(workflow_id) as c:
+            rows = (await c.execute(sa.select(t.c.version, t.c.stage).where(mine))).all()
             if version not in {r.version for r in rows}:
                 raise LookupError(f"{workflow_id} version {version} no longer exists")
             stage = "paused" if any(r.stage == "paused" for r in rows) else "live"
+            served = max((int(r.version) for r in rows if r.stage in CURRENT), default=None)
             others = sa.and_(mine, t.c.version != version, t.c.stage.in_(CURRENT))
             await c.execute(t.update().where(others).values(stage="superseded"))
             await c.execute(t.update().where(mine, t.c.version == version).values(stage=stage))
-        return stage
+        return served
 
     async def set_paused(self, workflow_id: str, paused: bool, *, team: str | None = None) -> DefinitionRow | None:
         """Pauses or resumes the version that serves the workflow; None when it has none. Runs in flight keep going:
@@ -414,7 +435,7 @@ class DefinitionStore:
         where = sa.and_(
             t.c.tenant_id == self.tx.tenant(), t.c.workflow_id == workflow_id, t.c.stage.in_(CURRENT), _seen_by(team)
         )
-        async with self.tx.tenant_tx() as c:
+        async with self._writing(workflow_id) as c:
             await c.execute(t.update().where(where).values(stage="paused" if paused else "live"))
         return await self.serving(workflow_id, team=team)
 
@@ -426,7 +447,7 @@ class DefinitionStore:
         t = engine_definitions
         where = sa.and_(t.c.tenant_id == self.tx.tenant(), t.c.workflow_id == workflow_id, _seen_by(team))
         values = {"archived_at": now, "archived_by": by} if archived else {"archived_at": None, "archived_by": None}
-        async with self.tx.tenant_tx() as c:
+        async with self._writing(workflow_id) as c:
             await c.execute(t.update().where(where).values(**values))
         return await self.row(workflow_id, team=team)
 
@@ -502,9 +523,10 @@ class DefinitionStore:
             .subquery()
         )
         # A Human Task is a journaled step of the Human review node type; a step that failed to open one has status
-        # "error". A task is open while its step waits and its run still does (a cancelled run keeps its row).
+        # "error". A task is open while its step waits and its run still does (cancel marks a waiting step withdrawn).
         s = engine_steps
-        reached = sa.case((r.c.created_at >= since, r.c.id)) if since else sa.null()
+        # The cast gives the NULL a type: SQL Server refuses to count an untyped one.
+        reached = sa.case((r.c.created_at >= since, r.c.id)) if since else sa.cast(sa.null(), r.c.id.type)
         is_open = sa.and_(s.c.status == "waiting", r.c.status == "waiting")
         humans = (
             sa.select(
@@ -552,7 +574,7 @@ class DefinitionStore:
         workflow is kept) or finds its version gone. Returns "deleted", "missing" or "has_runs"."""
         t, r = engine_definitions, engine_runs
         tenant = self.tx.tenant()
-        async with self.tx.tenant_tx() as c:
+        async with self._writing(workflow_id) as c:
             held = await c.execute(
                 locked(
                     sa.select(t.c.version).where(

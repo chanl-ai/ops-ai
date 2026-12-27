@@ -20,7 +20,7 @@ A plugin is one package that says how a team signs in, which tools agents may ca
 1. **Write the manifest.** It names the sign-in, the settings, the hosts the plugin may reach and the tools.
 2. **Check and test it.** `validate` reads the manifest offline, and `test` runs your tests against a fake of the system.
 3. **Install it.** `install` copies the plugin into your install's plugins folder.
-4. **Turn the app on.** After a restart, the app shows in **Data Gateway › Apps** for every team, and a team admin turns it
+4. **Turn the app on.** After a restart, the app shows in **Data Gateway › Connected apps** for every team, and a team admin turns it
    on like any other app.
 
 ## Plugin files
@@ -116,7 +116,7 @@ OK acme.ticketdesk 0.1.0: 1 tools, 0 knowledge sources, 0 templates
 
 `install` validates the plugin again and copies it into the install's plugins folder. A plugin that fails validation is not copied. Unless you pass `--into`, `install` copies into `./plugins`. To take a plugin out again, run `opsai plugin remove <id>`.
 
-Restart tools-service and kb-service after installing. The app then shows in **Data Gateway › Apps** for every team, and a team admin turns it on like any other app. [Install and turn on a plugin](../plugins-install.md) shows how an operator installs plugins on Compose and Kubernetes,.
+Restart tools-service and kb-service after installing. The app then shows in **Data Gateway › Connected apps** for every team, and a team admin turns it on like any other app. [Install and turn on a plugin](../plugins-install.md) shows how an operator installs plugins on Compose and Kubernetes,.
 
 ## Manifest fields
 

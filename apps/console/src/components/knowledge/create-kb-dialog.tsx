@@ -12,35 +12,13 @@ import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { ChoiceCards } from '@/components/shared/setting/choice-cards';
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import type { UploadItem } from '@/hooks/file-queries';
+import { folderNames } from '@/lib/added-files';
+import { KB_PRESETS, TRACE_WORDS } from '@/lib/knowledge-words';
 import type { KnowledgeBaseInput, RetrievalPreset } from '@/lib/types/knowledge';
-
-/**
- * What each preset fills, as kb-service's PRESETS and DEFAULT_SETTINGS (services/kb-service/src/ops_kb/service.py)
- * hold them; that file is the one source, and these lines say it back. The base does not remember its preset.
- */
-const PRESETS: { value: RetrievalPreset; label: string; use: string; fills: string[] }[] = [
-  {
-    value: 'balanced',
-    label: 'Balanced',
-    use: 'Policy, product and procedure content. A good default.',
-    fills: ['Meaning and keyword, weight 0.6', '8 pieces; floors 0.50 keyword, 0.38 meaning', 'Gives back an answer with citations, withheld when uncited', 'New sources split at headings, 400 tokens'],
-  },
-  {
-    value: 'precise',
-    label: 'Precise',
-    use: 'Fees, limits and regulated wording: fewer answers, fewer wrong ones.',
-    fills: ['Meaning and keyword, weight 0.6', '5 pieces; floors 0.65 keyword, 0.45 meaning', 'Gives back an answer with citations, withheld when uncited', 'New sources split at headings, 400 tokens'],
-  },
-  {
-    value: 'raw',
-    label: 'Search only',
-    use: 'An agent or workflow answers from the pieces itself.',
-    fills: ['Meaning and keyword, weight 0.6', '10 pieces; floors 0.40 keyword, 0.30 meaning', 'Gives back pieces only, no answer', 'New sources split at headings, 400 tokens'],
-  },
-];
 
 const schemaFor = (ownerShown: boolean) =>
   z.object({
@@ -72,7 +50,7 @@ export function CreateKbDialog({
   isPending: boolean;
   /** The signed-in person's email. */
   defaultOwner: string;
-  onSubmit: (input: KnowledgeBaseInput, fileIds: string[]) => Promise<unknown>;
+  onSubmit: (input: KnowledgeBaseInput, fileIds: string[], names: Record<string, string>) => Promise<unknown>;
 }) {
   const schema = React.useMemo(() => schemaFor(!defaultOwner), [defaultOwner]);
   const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { name: '', owner: defaultOwner, description: '', preset: 'balanced' } });
@@ -89,10 +67,11 @@ export function CreateKbDialog({
   const fileIds = uploads.flatMap((u) => (u.phase === 'ready' && u.fileId ? [u.fileId] : []));
   const uploading = uploads.some((u) => u.phase === 'hashing' || u.phase === 'uploading' || u.phase === 'scanning');
   const description = watch('description');
+  const preset = watch('preset');
 
   const submit = handleSubmit(async (v) => {
     try {
-      await onSubmit({ name: v.name.trim(), owner: v.owner.trim(), description: v.description.trim(), color: 'teal', sourceIds: [], preset: v.preset, collections: [] }, fileIds);
+      await onSubmit({ name: v.name.trim(), owner: v.owner.trim(), description: v.description.trim(), color: 'teal', sourceIds: [], preset: v.preset, collections: [] }, fileIds, folderNames(uploads));
     } catch (err) {
       // The service refuses a name the team already uses (409); it is shown under the name, not in the footer.
       if ((err as { status?: number }).status === 409) setError('name', { message: 'A knowledge base with this name already exists.' });
@@ -146,14 +125,14 @@ export function CreateKbDialog({
                 columns={3}
                 value={field.value}
                 onChange={field.onChange}
-                choices={PRESETS.map((p) => ({
+                choices={KB_PRESETS.map((p) => ({
                   value: p.value,
                   title: p.label,
                   description: (
                     <>
                       <span className="block">{p.use}</span>
                       <span className="mt-2 flex flex-col gap-1 border-t pt-2">
-                        {p.fills.map((f) => (
+                        {p.gets.map((f) => (
                           <span key={f} className="flex items-start gap-1.5">
                             <Check className="mt-0.5 size-3 shrink-0" aria-hidden />
                             {f}
@@ -166,6 +145,18 @@ export function CreateKbDialog({
               />
             )}
           />
+          <Collapsible className="mt-2">
+            <CollapsibleTrigger className="text-xs text-muted-foreground underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" data-testid="kb-preset-details">
+              {TRACE_WORDS.detailsLabel}
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <ul className="mt-1 list-disc pl-4 text-xs text-muted-foreground" data-testid="kb-preset-numbers">
+                {(KB_PRESETS.find((p) => p.value === preset) ?? KB_PRESETS[0]).numbers.map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ul>
+            </CollapsibleContent>
+          </Collapsible>
         </FormField>
       </form>
     </DialogShell>

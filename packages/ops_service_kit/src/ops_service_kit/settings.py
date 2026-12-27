@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Generator
+import tempfile
+import uuid
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import cache
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -18,7 +21,15 @@ from typing import Annotated, Any, Literal, cast
 from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import AliasChoices, BaseModel, Field, HttpUrl, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    EnvSettingsSource,
+    NoDecode,
+    PydanticBaseSettingsSource,
+    SecretsSettingsSource,
+    SettingsConfigDict,
+)
+from pydantic_settings.sources.utils import parse_env_vars
 
 from .flags import Flags
 from .flags import check as check_flags
@@ -54,8 +65,9 @@ def _installed_plugins() -> bool:
 def _secrets_dir() -> Path | None:
     """Secrets as files (Docker and Kubernetes secrets): a file per setting, named after its env name in any case
     (ops_review_key for OPS_REVIEW_KEY), read when no env value is set. /run/secrets unless OPS_SECRETS_DIR names
-    another folder; none when the folder does not exist."""
-    folder = Path(os.environ.get("OPS_SECRETS_DIR") or "/run/secrets")
+    another folder; none when the folder does not exist. Read from the environment the settings are being read from,
+    each time they are: a service that shares its process reads its own folder, never another's files."""
+    folder = Path(environment().get("OPS_SECRETS_DIR") or "/run/secrets")
     return folder if folder.is_dir() else None
 
 
@@ -103,6 +115,10 @@ class ConverterEndpoint(Endpoint):
     stops its own conversion at 90, so one call waits longer than that."""
 
     timeout_s: float = Field(default=120.0, gt=0)
+    # A file read as text because its drawing failed is drawn again on an ask once its last try is this old, at most
+    # this many times (OPS_DOCUMENTS_CONVERTER__REDRAW_AFTER_S, __REDRAW_TRIES).
+    redraw_after_s: float = Field(default=86400.0, gt=0)
+    redraw_tries: int = Field(default=3, ge=0)
 
 
 class RunnerWaits(BaseModel):
@@ -114,6 +130,17 @@ class RunnerWaits(BaseModel):
     grace_s: float = Field(default=2.0, gt=0)
     open_poll_s: float = Field(default=0.005, gt=0)
     read_poll_s: float = Field(default=0.01, gt=0)
+
+
+class CardLimits(BaseModel):
+    """What kb-service's model reads to write a document's card (OPS_KB_CARD__*): its first `pieces` pieces cut to
+    `chars` characters, at most `claims` claims kept, and `max_tokens` of room for a reasoning model's thinking as well
+    as the card (at 900 a model that thinks first is cut off and refused)."""
+
+    pieces: int = Field(default=12, ge=1)
+    chars: int = Field(default=6000, ge=500)
+    claims: int = Field(default=8, ge=1)
+    max_tokens: int = Field(default=4000, ge=500)
 
 
 class PoolSettings(BaseModel):
@@ -140,15 +167,63 @@ ENDPOINTS = (
 )
 
 
-class Settings(BaseSettings):
+# The service this context runs as and the environment its settings are read from, when several services share one
+# process (enter_scope). Unset in a process of one service, which reads its own environment.
+_SCOPE: ContextVar[tuple[str, Mapping[str, str]] | None] = ContextVar("ops_service_scope", default=None)
+
+
+class _Environment(EnvSettingsSource):
+    """The environment Settings reads: the scope's when the context is one service of several, else the process's."""
+
+    def _load_env_vars(self) -> Mapping[str, str | None]:
+        held = _SCOPE.get()
+        if held is None:
+            return super()._load_env_vars()
+        return parse_env_vars(held[1], self.case_sensitive, self.env_ignore_empty, self.env_parse_none_str)
+
+
+class ScopedSettings(BaseSettings):
+    """Settings read from the environment of the service they are built in: the scope's where several services share
+    a process, else the process's. Every settings class a service reads its environment with extends this."""
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        return init_settings, _Environment(settings_cls), dotenv_settings, file_secret_settings
+
+
+class Settings(ScopedSettings):
     # An empty value is unset, so a compose file can name every setting and leave the ones a site does not use blank.
     model_config = SettingsConfigDict(
         env_prefix="OPS_",
         env_nested_delimiter="__",
         extra="ignore",
-        secrets_dir=_secrets_dir(),
         env_ignore_empty=True,
     )
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        # The secrets folder is the reading service's own, found now and not when this module was imported.
+        files = SecretsSettingsSource(settings_cls, secrets_dir=_secrets_dir())
+        return (
+            *super().settings_customise_sources(
+                settings_cls, init_settings, env_settings, dotenv_settings, file_secret_settings
+            )[:-1],
+            files,
+        )
 
     environment: Literal["dev", "test", "production"] = "dev"
     # dev: a fixed user, no sign-in, and only when a development stack or a test names it. platform: every caller is
@@ -156,15 +231,23 @@ class Settings(BaseSettings):
     auth_mode: Literal["dev", "platform"] = "platform"
     # The database pool (OPS_DB__SIZE, OPS_DB__OVERFLOW, OPS_DB__WAIT_S).
     db: PoolSettings = PoolSettings()
-    # How long a stopping process waits for its background loops to finish their pass. Below the smallest grace the
-    # platform gives a stopping process (deploy/fly kill_timeout, processes.toml grace_seconds), or the pass is killed.
+    # The one deadline of a whole stop of a process that runs several services (MONO=1), counted from the stop signal:
+    # requests in flight are dropped `stop_exit_wait_s` before it, a worker still running is cancelled at 0.6 of it, a
+    # background loop still in its pass at 0.8 of it, and the services stop at it whatever is left
+    # (ops_service_kit.serve). The steps share it, never add up. The process then exits within 4 s more, so this stays
+    # 5 s under the smallest grace a platform gives a stopping process (deploy/fly kill_timeout and processes.toml
+    # grace_seconds, both 20 s or more). A thread still busy is not cut: the interpreter waits for it, and the process
+    # can outlast those 4 s by as long as the thread runs. A service alone in its process has no limit of its own.
     stop_wait_s: float = Field(default=15.0, gt=0)
+    # After the stop: how long the tasks still running get to end once cancelled, and then the loop's threads, each.
+    # Twice this is the 4 s above.
+    stop_exit_wait_s: float = Field(default=2.0, gt=0)
     # How long a starting process waits for a service it needs at start (kb-service's seed uploads through
     # files-service), and how long each probe of it may take: a short probe keeps the whole wait near ready_wait_s.
     ready_wait_s: float = Field(default=60.0, gt=0)
     ready_probe_s: float = Field(default=2.0, gt=0)
     # Each service this process calls. None: this install does not run that service, or this process does not call it.
-    # A process names the ones it cannot run without in `require`, first thing in its __main__.
+    # A service names the ones it cannot run without as `Service.endpoints`, which the shared start requires first.
     agents: Endpoint | None = None
     tools: Endpoint | None = None
     kb: Endpoint | None = None
@@ -198,13 +281,24 @@ class Settings(BaseSettings):
     # The alias a chat reply reruns on when the person taps Think harder (OPS_THINK_HARDER_ALIAS); empty offers no chip.
     think_harder_alias: str = "thinking"
     # With the flag tool_search on, an agent with more granted tools than this searches for its tools instead
-    # of being sent every schema; 0 means always, None the agent kernel's default (TOOL_SEARCH_ABOVE, 20).
-    tool_search_above: int | None = Field(default=None, ge=0)
+    # of being sent every schema; 0 means always, None the agent kernel's default (TOOL_SEARCH_ABOVE, 30). The most is
+    # 120: the same number caps the pinned tools sent on every step, and a request to the model provider holds at most
+    # 128 tools, with the kernel's own built-in tools beside them.
+    tool_search_above: int | None = Field(default=None, ge=0, le=120)
+    # With the same flag, fewer tools whose schemas pass this many estimated tokens are searched for too; None the
+    # kernel's default (TOOL_SEARCH_TOKENS, 12000).
+    tool_search_tokens: int | None = Field(default=None, ge=0)
+    # Calls to present, search_tools and load_skill in one turn for an agent that sets none; None the kernel's
+    # default (MAX_BUILTIN_CALLS, 6).
+    max_builtin_calls: int | None = Field(default=None, ge=0)
     # The most tokens a document read may ask the model to write (OPS_EXTRACT_OUTPUT_TOKENS), sent on every read.
     # 8,000 is about 50 line items of five fields; the sample reads need under 1,500. Writing 8,000 inside
     # models-service's wait for a provider (PROVIDER_WAIT_S, 60 seconds) needs about 133 tokens a second, so on a
     # slower model a long read ends as model_late, not reply_cut_off; lower this for such a model.
     extract_output_tokens: int = Field(default=8000, ge=256)
+    # The most tokens the ask after a cut-off reply may write (OPS_EXTRACT_RETRY_OUTPUT_TOKENS); the ask is made with
+    # at least one more than the first so a retry always has more room. The model's own ceiling still applies.
+    extract_retry_output_tokens: int = Field(default=16000, ge=256)
     anthropic_api_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY"))
     openai_api_key: SecretStr | None = Field(default=None, validation_alias=AliasChoices("OPENAI_API_KEY"))
     # Read here only so the agents kernel's direct path can refuse an Azure key; models-service reads and checks
@@ -371,10 +465,21 @@ class Settings(BaseSettings):
     documents_url: str | None = None
     # The converter worker that draws Word files and decks as PDF (deploy/images/converter); unset reads them as text.
     documents_converter_url: str | None = None
+    # How long pandoc may take on one Word, HTML or other text file, and Tesseract's orientation check on one page
+    # picture, before documents-service gives up on that file or page.
+    documents_pandoc_timeout_s: float = Field(default=60.0, gt=0)
+    documents_upright_timeout_s: float = Field(default=20.0, gt=0)
     # The OCR mode files are read with for a knowledge source and for a chat attachment or read_file: "auto" reads
     # scanned pages and the picture parts of mixed pages, "off" reads text layers only, "always" OCRs every page.
     # A server without Tesseract reports OCR as missing in documents-service's /health and fails each scanned page.
     kb_ocr: Literal["off", "auto", "always"] = "auto"
+    # Whether a file source splits a lookup table into one piece per row by default (the `documents` steps). False is
+    # the old split, which every install starts on until row pieces are shown to answer no worse: new and settings-less
+    # sources split as they did before rows became pieces, and it is the way back if they answer worse. Only
+    # kb-service reads it, to choose the defaults it gives a source. It is false in the code and in the deploy files,
+    # for the whole install (there is no per-team switch); rows are turned on per source after the table eval, and
+    # `true` here turns them on as the default for every source.
+    kb_table_rows_default: bool = False
     attachments_ocr: Literal["off", "auto", "always"] = "auto"
     # runner-service: runs code tools' functions in Python on WASM, with no network and no secrets.
     # tools-service calls it at runner_url; unset, a code operation fails runner_unavailable. The CPython WASI build is
@@ -428,10 +533,24 @@ class Settings(BaseSettings):
     # How long kb-service waits for agents-service's "used by" on a knowledge base list or page, asked once: the page
     # answers without it (usage unknown) rather than hold the console for the agents endpoint's tries and timeout.
     kb_used_by_timeout_s: float = Field(default=5.0, gt=0)
+    # How long kb-service waits, once and with no retry, for platform-service to name the owners a knowledge page shows:
+    # past it the page shows the stored owners rather than wait on the directory.
+    kb_people_timeout_s: float = Field(default=2.0, gt=0)
     # The time one knowledge search's model steps share (rewrite, the question's embedding, rerank, in sequence); a
     # step past it is skipped and the answer says so. Below the shortest wait of a caller of the search (tools-service
     # 5 s, agents-service 10 s), so a slow model never fails the caller's request. Ingest-time embedding is not bound.
     kb_search_wait_s: float = Field(default=4.0, gt=0)
+    # The time the query route waits for a chat model to write an answer from the passages; past it the passages come
+    # back with the reason. Longer than the search wait because writing takes seconds; only the console's query route
+    # (the Playground) waits this long, never the search route that tools-service and agents-service call.
+    kb_answer_wait_s: float = Field(default=15.0, gt=0)
+    # The time the reranker has to score the fused pieces; past it the fused order stands and the answer says so.
+    kb_rerank_wait_s: float = Field(default=6.0, gt=0)
+    # Rerank scores less than this below the best are one fit, ordered by their fused score (ops_kb.service).
+    kb_rerank_tie: float = Field(default=0.5, ge=0)
+    # How many days a cached rerank score is kept before the knowledge schedule deletes it.
+    kb_scores_kept_days: int = Field(default=30, ge=1)
+    kb_card: CardLimits = CardLimits()
     embedding_width: int = 1536
     # The share of saved eval cases a version must pass before a publish check passes (0-1); the check blocks the
     # publish at the risk tiers whose steps are blocking (agents-service domain.evals).
@@ -456,6 +575,10 @@ class Settings(BaseSettings):
     models_replay_strip_fields: list[str] = Field(default_factory=list[str])
     # Life of a reservation whose call never settled.
     models_reservation_seconds: int = Field(default=300, ge=1)
+    # The most one model call may take before its answer starts, its retries and their waits included; below
+    # models_reservation_seconds, so the reservation outlives the call. A provider's Retry-After longer than the time
+    # left ends the call with the provider's refusal.
+    models_call_deadline_s: float = Field(default=240, gt=0)
     # Output tokens a reservation assumes when the request sets no max_tokens.
     models_reserve_output_tokens: int = Field(default=1024, ge=1)
     # Calls of purpose check or judge admitted past a spent budget, per replay key.
@@ -465,6 +588,23 @@ class Settings(BaseSettings):
     # Refuse a model key of kind agent, workflow or purpose that sends no X-Budget-Id (422 budget_required). Off
     # until every caller sends the budget headers.
     models_require_budget: bool = False
+    # How many times LiteLLM sends again an openai-compatible call the provider failed as passing (a 429, a 5xx, a
+    # timeout, a dropped connection).
+    models_litellm_retries: int = Field(default=2, ge=0, le=5)
+    # How long one LiteLLM attempt waits on the provider (to connect, and between the parts of its answer) before it is
+    # refused as provider_timeout; a stream that keeps sending runs past it.
+    models_provider_wait_s: float = Field(default=PROVIDER_WAIT_S, gt=0)
+    # How long one attempt waits for a provider to accept the connection, on every adapter, before it is refused as
+    # provider_unreachable. Short, so a host that never answers is told from one that is slow: a connected provider
+    # keeps models_provider_wait_s to answer.
+    models_provider_connect_s: float = Field(default=5.0, gt=0)
+    # Fewest seconds a caller must have left after the backoff for models-service to retry a failed attempt; that
+    # retry's connect is cut to the time left. Below it the attempt's own failure is returned, since a connect much
+    # shorter than this can time out on a healthy provider and name it unreachable.
+    models_retry_floor_s: float = Field(default=1.0, gt=0)
+    # Seconds a caller keeps back from the time it has left when it tells models-service (X-Call-Deadline-S), so the
+    # answer reaches it before its own wait ends.
+    models_deadline_margin_s: float = Field(default=0.5, ge=0)
     # platform-service: the identity issuer. The public port serves sign-in and the key set; the internal port serves
     # API-key introspection and is never exposed by the public host.
     platform_url: str | None = None
@@ -486,8 +626,20 @@ class Settings(BaseSettings):
     platform_demo_password: SecretStr = SecretStr("northfield-demo")
     platform_seed_file: Path = _PLATFORM_SEED
     # Where the Risk area's reads come from (flag risk_area): "sample" serves the fictional portfolio in
-    # risk_sample_file to every team. A stored source takes its place here, in ops_platform.risk.source_for.
-    risk_source: Literal["sample"] = "sample"
+    # risk_sample_file to every team and refuses writes; "stored" serves each team's saved projects
+    # (ops_platform.risk.source_for) and needs the kb and agents endpoints. Saved projects are the default; the sample
+    # stays for a demo install, set by OPS_RISK_SOURCE=sample.
+    risk_source: Literal["sample", "stored"] = "stored"
+    # How many AI Risk questions one person may ask in an hour, counted from their `risk.ask` audit entries; past it
+    # an Ask is refused 429 `ask_limit` before Knowledge is asked, so one person cannot run up the model's cost.
+    risk_asks_per_hour: int = Field(default=60, ge=1)
+    # How long a risk project's hub waits, once, for agents-service to name the project's agent or workflow; past it
+    # the hub opens with the name unknown.
+    risk_subject_read_timeout_s: float = Field(default=1.0, gt=0)
+    # How long an Ask in AI Risk waits for kb-service's one answer over a project's base and the team corpus: a search
+    # and a rerank of each base, then the model's answer, which kb-service bounds at kb_search_wait_s + kb_rerank_wait_s
+    # + kb_answer_wait_s (4 + 6 + 15 s) with some room for the second base. Past it the Ask fails with 503.
+    risk_answer_timeout_s: float = Field(default=35.0, gt=0)
     risk_sample_file: Path = _REPO_ROOT / "services" / "platform-service" / "seed" / "risk-sample.json"
     # Dev only: the sample teams' manifests (`make sample-teams` installs them). Their people who have an account are
     # offered on the dev sign-in page beside the seed's; a missing folder offers none.
@@ -556,6 +708,11 @@ class Settings(BaseSettings):
     # How long a platform token lives; a session renews it with its refresh token. Use cases shorten it to watch one
     # expire.
     platform_token_ttl_seconds: int = Field(default=900, ge=1, le=3600)
+    # How long after a console refresh token rotates the previous one is still accepted: a renewal's reply can be lost
+    # to a page that unloads before it is stored, and the next page then presents the spent token. Past the window a
+    # rotated token is a copy and ends the session. 0 accepts no previous token. A minute is the most: a copied token
+    # works for as long as the window lasts.
+    platform_refresh_grace_seconds: int = Field(default=30, ge=0, le=60)
     # Service tokens (I13): each service signs the tokens it sends to another's internal routes with its own Ed25519
     # key (base64url private text, kid e.g. "svc-agents-1"). Unset in dev, a key derived from a public seed is used
     # under kid "svc-dev"; outside dev an unset key refuses to start.
@@ -575,6 +732,7 @@ class Settings(BaseSettings):
             # documents:view, documents:run: kb-service indexes each file of a source from its reading in
             # documents-service. audit:create: its relay writes its settings changes to the account's audit log.
             # knowledge:run: a source's sync reaches the addresses the source names (a crawled site) through tools.
+            # settings:view: a base shows its owner by name, which platform-service gives for an email or user id.
             "kb": [
                 "files:view",
                 "files:create",
@@ -584,6 +742,7 @@ class Settings(BaseSettings):
                 "documents:run",
                 "audit:create",
                 "knowledge:run",
+                "settings:view",
                 # events:emit: it reports a source that keeps failing as a service event.
                 "events:emit",
             ],
@@ -594,11 +753,15 @@ class Settings(BaseSettings):
             # documents:view, documents:run: the Extract from file step reads a file through documents-service and a
             # workflow save pins its document type versions there.
             # documents:delete: the system workflow on the file-deleted trigger purges what was derived from the file.
+            # documents:edit: a Save typed values step saves what a person typed in a task, named as enteredBy.
             # files:edit: a Save data on file step records what was read on the file.
+            # files:view: the Files changed trigger reads its watched folder's events after each check.
+            # files:check: kept for checks on a schedule (planned); the trigger asks no check today.
             "agents": [
                 "files:view",
                 "files:create",
                 "files:edit",
+                "files:check",
                 "knowledge:view",
                 "tools:view",
                 # connections:view: the Tools page's app state for the person it lists for, claimed only on that read.
@@ -607,6 +770,7 @@ class Settings(BaseSettings):
                 "settings:view",
                 "documents:view",
                 "documents:run",
+                "documents:edit",
                 "documents:delete",
                 # secrets_egress:manage: an approved held host joins the tenant's allow-list in tools-service;
                 # claimed only on that call (GatewayClient.egress_host_decision).
@@ -654,12 +818,21 @@ class Settings(BaseSettings):
                 "workflows:create",
                 "guardrails:create",
                 "workflows:run",
+                # audit:create: its relay writes a tool made to ask first at once to the account's audit log.
+                "audit:create",
+                # access:view: platform-service's access check, asked when a request is decided whether its asker
+                # holds Approvals decide there now (modules/policy.py `OwnRequests`).
+                "access:view",
+                # risk:manage: its system tool hands an AI Risk review decided in the Reviews queue back to
+                # platform-service, which checks the deciding person's own cells.
+                "risk:manage",
             ],
             # events:emit: it reports a deleted file as a service event, which purges what was derived from it, and a
             # watched folder's finished check. tools:view, tools:run: a watched folder's check reads the source
             # through tools-service with the team's sign-in, as kb-service does. audit:create: its relay writes
             # changes to watched folders to the account's audit log.
-            "files": ["events:emit", "tools:view", "tools:run", "audit:create"],
+            # workflows:view: the Watched folders list and Stop watching ask which workflows use a watch.
+            "files": ["events:emit", "tools:view", "tools:run", "audit:create", "workflows:view"],
             # files:view, files:edit: documents-service reads the bytes it reads from as the caller's team and keeps a
             # sample's file with a reference; settings:view: the extractionFloor policy.
             # events:emit: it reports a person's correction as a service event, which saves it on the file.
@@ -677,8 +850,9 @@ class Settings(BaseSettings):
             # workflows:view: it reads a team's runs in progress and live workflows before the team is deleted or its
             # workspace closed. connections:delete: a member removed from a team has their own accounts on its
             # apps deleted in tools-service. tools:create, agents:create: a new team's defaults are written
-            # by each service when platform-service reports the team.
-            "platform": ["workflows:view", "connections:delete", "tools:create", "agents:create"],
+            # by each service when platform-service reports the team. events:emit: an AI Risk review request is
+            # reported to agents-service as a service event, which starts the risk_review workflow.
+            "platform": ["workflows:view", "connections:delete", "tools:create", "agents:create", "events:emit"],
         }
     )
     # The embed app's own origins (apps/embed), such as https://ops.bank.example. A widget request from one of
@@ -697,7 +871,7 @@ class Settings(BaseSettings):
     tools_rate_per_caller_per_min: int = Field(default=30, ge=1)
     opa_url: str = "http://127.0.0.1:8181"
     # make/env.mk's OPS_INFRA: "external" in the devcontainer, where PostgreSQL and OPA are compose side containers and
-    # there is no docker to start a private OPA (opa_server.py).
+    # there is no docker: tests start a private OPA from the `opa` on PATH, or share the side container (opa_server.py).
     infra: str = ""
     # The review service signs approval tokens with this HMAC key; the gateway hands it to OPA, which verifies them.
     review_key: SecretStr = SecretStr(_DEV_REVIEW_KEY)
@@ -719,7 +893,7 @@ class Settings(BaseSettings):
     dev_user_name: str = "James Richardson"
     dev_user_email: str = "j.richardson@harborpine.example"
     # Dev only: the access policies the dev caller's identity carries, as a platform token would, e.g.
-    # OPS_DEV_POLICIES='{"requesterMayDecide": true}'. Empty: every policy at its default.
+    # OPS_DEV_POLICIES='{"stepUp": true}'. Empty: every policy at its default.
     dev_policies: dict[str, Any] = Field(default_factory=dict[str, Any])
 
     @model_validator(mode="before")
@@ -764,7 +938,8 @@ class Settings(BaseSettings):
         return ("platform_internal",) if self.auth_mode == "platform" else ()
 
     def require(self, *names: str) -> None:
-        """First call in every __main__: exits naming each endpoint that is unset, before anything opens."""
+        """Exits naming each endpoint that is unset. The shared start (`serve.prepare`) calls it with the service's
+        `endpoints` before anything opens."""
         unknown = [n for n in names if n not in ENDPOINTS]
         if unknown:
             raise ValueError(f"Settings has no endpoint {', '.join(unknown)}")
@@ -851,6 +1026,15 @@ class Settings(BaseSettings):
         return bool(self.plugin_folders) or _installed_plugins()
 
     @model_validator(mode="after")
+    def _call_inside_its_reservation(self) -> Settings:
+        if self.models_call_deadline_s >= self.models_reservation_seconds:
+            raise ValueError(
+                f"models_call_deadline_s ({self.models_call_deadline_s:g}) must be below models_reservation_seconds "
+                f"({self.models_reservation_seconds}): a reservation that lapses mid-call frees budget the call spends"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _signup_and_reserved_tenant(self) -> Settings:
         if self.public_signup and self.tenancy_mode == "single":
             raise ValueError("public_signup is on, but tenancy_mode is single: sign-up makes accounts, set multi")
@@ -887,12 +1071,70 @@ def endpoint_env(name: str) -> str:
     return f"OPS_{name.upper()}_URL"
 
 
+def enter_scope(name: str, environment: Mapping[str, str]) -> None:
+    """For the current context, the process is the service `name` and Settings() reads `environment` in place of the
+    process's own, so several services in one process each keep their own values. Every task and thread started
+    from the context inherits it (asyncio.create_task, asyncio.to_thread)."""
+    _SCOPE.set((name, dict(environment)))
+
+
+def scope() -> str | None:
+    """The service the current context runs as when several share the process; None in a process of one service.
+    What a module keeps once per process (a registry, a cached setting) it keeps once per scope."""
+    held = _SCOPE.get()
+    return held[0] if held is not None else None
+
+
+class _PerScope[T]:
+    def __init__(self, read: Callable[[], T]) -> None:
+        self._read = read
+        self._held: dict[str | None, T] = {}
+
+    def __call__(self) -> T:
+        key = scope()
+        if key not in self._held:
+            self._held[key] = self._read()
+        return self._held[key]
+
+    def cache_clear(self) -> None:
+        self._held.clear()
+
+
+def per_scope[T](read: Callable[[], T]) -> _PerScope[T]:
+    """`read`, answered once per service: what `functools.cache` is to a process of one service, for a value read
+    from settings, which a process that runs several services holds one of each."""
+    return _PerScope(read)
+
+
+def environment() -> Mapping[str, str]:
+    """The environment the current context's Settings are read from: the scope's inside one, else the process's. For
+    an entry point that hands each of several services its own (ops_mono); this module alone reads the process's."""
+    held = _SCOPE.get()
+    return held[1] if held is not None else os.environ
+
+
+def named_env_value(name: str | None) -> str | None:
+    """The trimmed value of the environment variable another setting names (a secret whose name varies by deploy, as
+    OPS_PROVIDER_KEY_ENV names OPENAI_API_KEY); None when no name is given or the variable is unset or blank."""
+    return environment().get(name, "").strip() or None if name else None
+
+
 SESSION_TOKEN_KEY_MIN = 32
 _PUBLIC_DEFAULTS = {
     "review_key": _DEV_REVIEW_KEY,
     "session_token_key": _DEV_SESSION_TOKEN_KEY,
     "secrets_key": _DEV_SECRETS_KEY,
 }
+
+
+class StartRefused(Exception):
+    """A start refused in the product's own words: a sentence that names a setting or a revision and says what to do,
+    with no value in it. An exit message and a log line print its text; any other error that stops a start is named by
+    its type alone (`serve._said`), since its text is whatever a library put there."""
+
+
+class KeyNotSet(StartRefused, ValueError):
+    """A key still at its public default, or too short, outside dev."""
 
 
 def require_keys(settings: Settings, *names: str) -> None:
@@ -905,10 +1147,10 @@ def require_keys(settings: Settings, *names: str) -> None:
     for name in names:
         value = getattr(settings, name).get_secret_value()
         if value == _PUBLIC_DEFAULTS[name]:
-            raise ValueError(f"{name} must be set outside dev; the default is public")
+            raise KeyNotSet(f"{name} must be set outside dev; the default is public")
         # Widget sessions, step-ups and resume links are HMACs under this key; a short one can be guessed.
         if name == "session_token_key" and len(value) < SESSION_TOKEN_KEY_MIN:
-            raise ValueError(f"{name} must be at least {SESSION_TOKEN_KEY_MIN} characters outside dev")
+            raise KeyNotSet(f"{name} must be at least {SESSION_TOKEN_KEY_MIN} characters outside dev")
 
 
 # Addresses of running services that make exports for the stack it starts (make/env.mk). A test whose Settings picked
@@ -928,6 +1170,13 @@ def unanswered_endpoints(*names: str) -> None:
 
 # The live stack's database name; tests refuse it (testdb.refusal).
 LIVE_DATABASE = "ops_runtime"
+
+
+def litellm_import_switches() -> None:
+    """Set before LiteLLM is first imported, through the environment, which is where it reads them: its price map is
+    read from the copy it ships with, never fetched from GitHub, and it loads no `.env` file from the working folder."""
+    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    os.environ.setdefault("LITELLM_MODE", "PRODUCTION")
 
 
 def migration_test_urls() -> tuple[str | None, str | None]:
@@ -989,6 +1238,25 @@ def isolate_from_stack() -> None:
     for name in STACK_SERVICE_ENV:
         os.environ.pop(name, None)
     os.environ.setdefault("OPS_AUTH_MODE", "dev")
+
+
+# The longest one test may run, set-up and teardown included, before the run ends itself (ops_store.hang_watch).
+TEST_HANG_SECONDS = 300.0
+
+
+def hang_watch_env(*, worker: bool) -> tuple[float, Path, str | None]:
+    """What a test run's hang watch reads: one test's limit in seconds (OPS_TEST_HANG_SECONDS; 0 is off), the folder of
+    this run in the system's temporary folder, and the test database's URL. The
+    first process of a run names the folder and exports it as OPS_TEST_HANG_RUN, so its pytest-xdist workers, which
+    pass `worker`, write beside it; a pytest started by a test is a first process again. Here because this module is
+    the one place the environment is read or written (check_standards rule 4)."""
+    seconds = float(os.environ.get("OPS_TEST_HANG_SECONDS") or TEST_HANG_SECONDS)
+    run = os.environ.get("OPS_TEST_HANG_RUN") if worker else None
+    if run is None:
+        home = Path(tempfile.gettempdir()) / "ops-test-hang"
+        run = str(home.resolve() / f"run-{os.getpid()}-{uuid.uuid4().hex[:8]}")
+        os.environ["OPS_TEST_HANG_RUN"] = run
+    return seconds, Path(run), os.environ.get("OPS_TEST_DATABASE_URL")
 
 
 def shared_default_on(settings: Settings) -> bool:

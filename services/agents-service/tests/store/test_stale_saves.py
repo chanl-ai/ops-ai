@@ -22,7 +22,7 @@ from ops_agents.store.agent_registry import AgentRegistry, digest_of
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.skills import SkillRegistry
 from ops_engine.store import DefinitionStore
-from ops_engine.store.definitions import StaleWorkingCopy, WorkingCopy
+from ops_engine.store.definitions import Published, StaleWorkingCopy
 from ops_engine.store.tables import engine_definitions
 from ops_service_kit.errors import Conflict
 from ops_service_kit.settings import Settings
@@ -55,15 +55,24 @@ async def engine(url: str) -> AsyncIterator[AsyncEngine]:
 
 
 async def _outcomes(saves: list[Any]) -> tuple[int, list[str]]:
-    """How many of the saves were written, and the code each refused one was refused with."""
+    """How many of the saves were written, and what each refused one was refused with: the code of a registry's
+    Conflict, or the name of the definition store's own StaleWorkingCopy, which the route turns into that code."""
     done = await asyncio.gather(*saves, return_exceptions=True)
-    refused = [r.code for r in done if isinstance(r, Conflict)]
-    assert all(isinstance(r, (int, Conflict)) for r in done), done
+    refused = [r.code if isinstance(r, Conflict) else type(r).__name__ for r in done if isinstance(r, Exception)]
+    assert all(isinstance(r, (int, Published, Conflict, StaleWorkingCopy)) for r in done), done
     return len(done) - len(refused), refused
 
 
 async def test_six_saves_made_from_one_copy_at_once_write_one_and_refuse_five(engine: AsyncEngine) -> None:
     agents, skills = AgentRegistry(engine), SkillRegistry(engine)
+    workflows = DefinitionStore(EngineTransactions(engine))
+    wid = f"card_disputes_{uuid4().hex[:8]}"
+    drawn: dict[str, Any] = {"schemaVersion": 2, "id": wid, "name": "Card disputes", "nodes": []}
+
+    def apply(name: str, base: tuple[int, str] | None = None) -> Any:
+        d = drawn | {"name": name}
+        return workflows.publish(wid, name=name, definition=d, digest=digest_of(d), now="n", by="maya", base=base)
+
     name = f"Card dispute {uuid4().hex[:8]}"
     content: dict[str, Any] = {
         "name": name,
@@ -75,6 +84,7 @@ async def test_six_saves_made_from_one_copy_at_once_write_one_and_refuse_five(en
     with isolation.scope(f"t_{uuid4().hex[:10]}", TEAM):
         agent = await agents.create(spec, by="maya@x.example", team_id=TEAM)
         skill = await skills.create(content, owner_team="Retail", team_id=TEAM, origin="blank", by="maya@x.example")
+        await apply("Card disputes")
         # Every saver read the same copy: version 1 with the digest of what was created.
         on_agent = await _outcomes(
             [
@@ -90,7 +100,9 @@ async def test_six_saves_made_from_one_copy_at_once_write_one_and_refuse_five(en
                 for i in range(SAVERS)
             ]
         )
+        on_workflow = await _outcomes([apply(f"Applied {i}", (1, digest_of(drawn))) for i in range(SAVERS)])
     assert (on_agent, on_skill) == ((1, ["stale_base"] * 5), (1, ["stale_base"] * 5))
+    assert on_workflow == (1, ["StaleWorkingCopy"] * 5)
 
 
 async def test_six_tabs_saving_one_workflow_copy_at_once_write_one(engine: AsyncEngine) -> None:
@@ -176,10 +188,7 @@ async def test_an_autosave_waits_on_a_publish_and_not_on_a_lock_of_an_older_vers
         assert not waiting.done(), "the save did not wait on a publish holding the versions"
         release.set()
         await held
-        # Once the publish commits, SQL Server reads version 5 and refuses the save; PostgreSQL keeps the row it waited
-        # on and writes the copy on version 4, which the view then shows as an outdated copy. Neither drops a change.
+        # The save waited on the workflow's lock, so it reads the newest version only once the publish has committed:
+        # it sees version 5 and is refused as made on an older one, on PostgreSQL and SQL Server alike.
         done = (await asyncio.wait_for(asyncio.gather(waiting, return_exceptions=True), timeout=5))[0]
-        if isinstance(done, StaleWorkingCopy):
-            assert done.version == 5, done
-        else:
-            assert isinstance(done, WorkingCopy) and (done.definition["name"], done.base_version) == ("Edited again", 4)
+        assert isinstance(done, StaleWorkingCopy) and done.version == 5, done

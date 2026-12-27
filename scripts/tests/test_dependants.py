@@ -34,7 +34,11 @@ def test_direct_stops_at_the_members_that_list_the_package_themselves() -> None:
 
 def test_a_directory_that_is_no_member_is_named_unknown() -> None:
     reached, unknown = dependants(["packages/usecase-runner", "packages/ops_signin"])
-    assert unknown == ["packages/usecase-runner"] and reached == ["packages/ops_signin", "services/platform-service"]
+    assert unknown == ["packages/usecase-runner"] and reached == [
+        "packages/ops_signin",
+        "services/mono",
+        "services/platform-service",
+    ]
 
 
 def plan(tmp_path: Path, *changed: str, depth: str = "", show: str = "1") -> str:
@@ -58,7 +62,7 @@ SIGNIN, STORE = "packages/ops_signin/src/ops_signin/__init__.py", "packages/ops_
     ("changed", "depth", "show", "expected"),
     [
         # A package change plans its dependants, not the full suite.
-        (SIGNIN, "", "1", "plan: packages [packages/ops_signin] services [platform-service]"),
+        (SIGNIN, "", "1", "plan: packages [packages/ops_signin] services [mono platform-service]"),
         (
             "services/tools-service/scripts/reimport_bank_module.py",
             "direct",
@@ -66,12 +70,14 @@ SIGNIN, STORE = "packages/ops_signin/src/ops_signin/__init__.py", "packages/ops_
             "plan: packages [] services [tools-service]",
         ),
         # A job list built from a failing substitution started nothing, and the run still ended green.
-        ("services/tools-service/src/ops_tools/app.py", "", "jobs", "jobs: tools-service"),
+        ("services/tools-service/src/ops_tools/app.py", "", "jobs", "jobs: mono tools-service"),
+        # services/mono starts every Python service's entry module but the runner's.
+        ("services/runner-service/src/ops_runner/app.py", "", "jobs", "jobs: runner-service"),
         (SIGNIN, "direct", "jobs", "jobs: platform-service ops_signin"),
         # A package that is no workspace member still runs everything.
         ("packages/ops_not_a_member/src/x.py", "", "1", "plan: full"),
     ],
-    ids=["package", "service-only", "jobs", "jobs-direct", "unknown-package"],
+    ids=["package", "service-only", "service-source", "runner-source", "jobs-direct", "unknown-package"],
 )
 def test_a_change_plans_and_starts_exactly_the_suites_that_depend_on_it(
     tmp_path: Path, changed: str, depth: str, show: str, expected: str

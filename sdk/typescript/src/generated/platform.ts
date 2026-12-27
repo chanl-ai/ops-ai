@@ -53,8 +53,10 @@ export interface paths {
         /**
          * Check
          * @description Whether a person may take `area.action` in the team the request acts in, by the same `can()` the
-         *     services run with the workspace's policies: allowed with the granting roles, or refused with the reason. The
-         *     caller needs access.view there; each check is audited as access.check.
+         *     services run with the workspace's policies: allowed with the granting roles, or refused with the reason. A
+         *     person caller needs access.view there and each check is audited as access.check. A service token needs the
+         *     `access:view` scope and a team, and names the person by `email`: tools-service asks whether an asker may
+         *     decide their own request at the moment it is decided.
          */
         post: operations["access_check"];
         delete?: never;
@@ -161,6 +163,27 @@ export interface paths {
          *     narrow the page; `facets` and `viewCounts` count every entry the reader may see.
          */
         get: operations["audit_read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/audit/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export
+         * @description The entries the Audit page's filters show, every page of them, as a CSV or JSON lines file, newest first.
+         *     The reader needs audit view, as for the page; 422 `export_too_large` names the limit past which it refuses.
+         */
+        get: operations["audit_export"];
         put?: never;
         post?: never;
         delete?: never;
@@ -771,9 +794,9 @@ export interface paths {
         };
         /**
          * Names
-         * @description The display names of the people `emails` names, so a list naming who did something shows a name
-         *     rather than an address. A person needs access.view where the request acts (no console screen calls it, a Chat
-         *     user's none); a service token needs the `settings:view` scope.
+         * @description The display names of the people `emails` and `ids` (user ids) name, so a list naming who did something
+         *     shows a name rather than an address or an id. A person needs access.view where the request acts (no console
+         *     screen calls it, a Chat user's none); a service token needs the `settings:view` scope.
          */
         get: operations["people_names"];
         put?: never;
@@ -900,6 +923,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/risk/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask Portfolio
+         * @description One written answer from the Policy library alone, never from a project's documents. Asked as the caller, who
+         *     needs `knowledge.view`. 409 `corpus_not_set` when the team has no corpus, `corpus_missing` when it cannot be
+         *     read, `sample_source` on an install that shows sample data; 429 `ask_limit` past the hourly limit per person;
+         *     503 `knowledge_unavailable` when Knowledge did not answer in time.
+         */
+        post: operations["risk_ask_portfolio"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/assessment-form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Assessment Form
+         * @description The assessment's questions in the order they are asked, each answer with its words and points; the risk
+         *     levels highest first with the lowest points of each band and whether a new project may start at it; and the
+         *     words for a project with no level. Every screen and the command line read this list, so none offers an answer
+         *     the intake refuses.
+         */
+        get: operations["risk_assessment_form"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/risk/assessments/{assessment_id}/draft": {
         parameters: {
             query?: never;
@@ -909,10 +978,235 @@ export interface paths {
         };
         /**
          * Assessment Draft
-         * @description One assessment's draft: its questions, the drafted risks of the open question with their citations, and the
-         *     cited passages. 404 when the team has no such assessment.
+         * @description One assessment's draft: its questions, the drafted risks with their citations, and the cited passages. On
+         *     saved data each question is one drafted item, approved once accepted or rewritten. 404 when the team has no
+         *     such assessment or the assessment has no draft yet.
          */
         get: operations["risk_assessment_draft"];
+        put?: never;
+        /**
+         * Make Draft
+         * @description Makes or remakes the assessment's draft: one cited answer per risk category from the project's documents and
+         *     the Policy library, asked as the caller. 201 with the draft, 200 with it for the same `id` again; 409
+         *     `id_taken` when the id belongs to another assessment, `sample_source` on an install that shows sample data;
+         *     429 `ask_limit` when the caller has fewer asks left this hour than the draft has questions, before any is
+         *     asked; 503 `knowledge_unavailable` when any answer failed, with nothing saved.
+         */
+        post: operations["risk_make_draft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/assessments/{assessment_id}/draft/items/{item_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Item
+         * @description Adds the drafted risk to the register with the caller's category, likelihood and impact. 201 with the
+         *     register entry, 200 with the same entry for a second accept; 409 `no_evidence` when no passage supports it
+         *     (send it as a question instead), `sample_source` on a sample install; 404 when there is no such item.
+         */
+        post: operations["risk_accept_item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/assessments/{assessment_id}/draft/items/{item_id}/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask Item
+         * @description Sends the drafted risk to the project team as a question: a waiting question review on the assessment and
+         *     one review request event. Not counted. 409 `already_sent` for an item sent before, `sample_source` on a
+         *     sample install; 404 when there is no such item.
+         */
+        post: operations["risk_ask_item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/assessments/{assessment_id}/draft/items/{item_id}/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Regenerate Item
+         * @description Asks Knowledge the item's question again as the caller, counted once against the hourly limit. 429
+         *     `ask_limit`, 503 `knowledge_unavailable` with the item unchanged, 409 `sample_source` on a sample install; 404
+         *     when there is no such item.
+         */
+        post: operations["risk_regenerate_item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/assessments/{assessment_id}/draft/items/{item_id}/rewrite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rewrite Item
+         * @description Saves the caller's own text for the drafted risk; no model call, not counted. 409 `sample_source` on a
+         *     sample install; 404 when there is no such item.
+         */
+        post: operations["risk_rewrite_item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/business-lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Business Lines
+         * @description The acting team's business lines, in the order they were added: the list New project picks from. The same
+         *     value Settings, AI Risk keeps.
+         */
+        get: operations["risk_business_lines"];
+        put?: never;
+        /**
+         * Add Business Line
+         * @description Adds a business line to the acting team and answers the team's lines: 201 when added, 200 when the team
+         *     already has it in any case. Needs `team.manage`; 409 `too_many_lines` past 50.
+         */
+        post: operations["risk_add_business_line"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/corpus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Corpus
+         * @description Whether the team has a Policy library (its corpus), the knowledge base AI Risk answers from beside each
+         *     project's documents, and
+         *     whether the caller can read it: `none` (not created), `ready` (with its document count) or `missing` (its base
+         *     was deleted in Knowledge). Any AI Risk user may read it; creating it needs `team.manage`.
+         */
+        get: operations["risk_corpus"];
+        put?: never;
+        /**
+         * Create Corpus
+         * @description Creates the team's Policy library, a knowledge base named "Policy library" made in Knowledge as the caller
+         *     (who needs `knowledge.create` there), and sets it as the team's corpus. Needs `team.manage` in the acting
+         *     team. Send a `requestId` of 20 lower-case letters or digits and keep it until a create succeeds: the same id
+         *     again finds the base an interrupted create left and sets it, and a team that already has a readable corpus
+         *     answers 200 with it. A deleted corpus is made again under a new `requestId`. 409 `sample_source` on an
+         *     install that shows sample data; 409 `corpus_name_taken` when another base holds the name; 409 `id_retired`
+         *     when the `requestId` named a base that was deleted, and `id_taken` when another base holds its id (nothing is
+         *     made; send a new `requestId`); 503 `knowledge_unavailable` when Knowledge did not answer, with nothing left
+         *     behind.
+         */
+        post: operations["risk_create_corpus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Inventory
+         * @description The acting team's AI systems: each saved risk project with its provider, model, version, owner and risk
+         *     level, on the shared list contract, by name unless sorted. Filters and facets: `kind`, `provider`, `riskLevel`
+         *     (`not_rated`: no level) and `source` (`built_here` for an agent or workflow of this install,
+         *     else `added`), each given once per value with any value matching. The filters are declared here so a bad value
+         *     is refused; ListQuery reads the same keys.
+         */
+        get: operations["risk_inventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/inventory/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Inventory Entry
+         * @description One AI system of the acting team's inventory; 404 for a project the team does not hold.
+         */
+        get: operations["risk_inventory_entry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/owner-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Owner Options
+         * @description Who a new project can be given to: the acting team's active people, searched by name or email. Each id is
+         *     a user id, the value `ownerUserId` takes on POST /v1/risk/projects; `ids` labels a stored owner. Kept apart from
+         *     GET /v1/settings/members/options, which answers member ids to reviewers.decide holders: this one answers user
+         *     ids, sits behind the risk_area flag and needs risk.manage, as every risk route does. Both read the same
+         *     store query.
+         */
+        get: operations["risk_owner_options"];
         put?: never;
         post?: never;
         delete?: never;
@@ -942,6 +1236,222 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/risk/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Project
+         * @description Saves a risk project in the acting team and makes its knowledge base, "Risk: {name}", in Knowledge as the
+         *     caller (who needs knowledge.create there too). Send `id` (rp_...) to make a repeat safe: the same body again
+         *     answers 200 with the saved project, or saves it on the base an interrupted create left. `ownerUserId` names who
+         *     answers for it (the caller when left out); 400 `validation_failed` on field `ownerUserId` when that person is
+         *     not an active member of the acting team. 409 `sample_source` on
+         *     an install that shows sample data; 409 `name_taken` for a name (any case) and `subject_taken` (with the
+         *     holding `projectId`) for an agent or workflow already a project here; 409 `already_created` (with its
+         *     `projectId`) when this `id` was saved with other values; 409 `id_retired` when the `id` belonged to a base
+         *     that was deleted, which Knowledge never issues again, and `id_taken` when another team holds it (nothing is
+         *     made; send a new `id`); 503 `knowledge_unavailable` when Knowledge did not answer, with nothing left
+         *     behind.
+         */
+        post: operations["risk_create_project"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/projects/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Project
+         * @description The saved project with its `revision`, which an edit sends back. 404 when the acting team has no such
+         *     project; 409 `sample_source` on an install that shows sample data.
+         */
+        get: operations["risk_get_project"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Project
+         * @description Deletes the project and its knowledge base in Knowledge, as the caller, with an audit entry. A team admin
+         *     (`team.manage`) only, 403 `admin_required` otherwise; 404 for a project the team does not hold; 409
+         *     `sample_source` on an install that shows sample data; 503 `knowledge_unavailable` when Knowledge did not
+         *     answer, with the project kept so the same delete can be sent again.
+         */
+        delete: operations["risk_delete_project"];
+        options?: never;
+        head?: never;
+        /**
+         * Edit Project
+         * @description Changes the fields sent (name, kind, subject, businessLine, usesAi, ownerUserId) and answers the project as
+         *     saved, with its revision one higher, and one `risk_project.updated` audit entry naming each change from and
+         *     to. A body that changes nothing answers the project as it is and writes nothing. `revision` is the one the
+         *     form was filled from: 409 `stale_revision` (with the saved `revision`) when the project was saved since. The
+         *     create's checks apply to what changes: 409 `name_taken` and `subject_taken` (with `projectId`), 400
+         *     `validation_failed` on `ownerUserId`, `subject` or `businessLine`. A changed owner also needs `team.manage` (403
+         *     `admin_required`). The knowledge base keeps the name it was
+         *     made with. 404 when the acting team has no such project; 409 `sample_source` on an install that shows sample
+         *     data.
+         */
+        patch: operations["risk_edit_project"];
+        trace?: never;
+    };
+    "/v1/risk/projects/{project_id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project Activity
+         * @description One page of the audit entries about this project on the shared list contract, newest first, in the Audit
+         *     page's shape. Needs audit view as well, the same as the Audit page (403 `admin_required`); 404 for a project
+         *     the team does not hold.
+         */
+        get: operations["risk_project_activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/projects/{project_id}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask Project
+         * @description One written answer from a project's documents and the Policy library, with citations that say which of
+         *     the two each came from. Asked as the caller, who needs `knowledge.view` (403 otherwise). With no library, or
+         *     one that cannot be read, it answers from the project's documents and says so in `notice`. 409
+         *     `project_base_deleted` when the project's documents were deleted, `sample_source` on an install that shows
+         *     sample data; 404 when the team has no such project; 429 `ask_limit` (with Retry-After) past the hourly limit
+         *     per person, counted from the `risk.ask` audit entry each Ask writes; 503 `knowledge_unavailable` when
+         *     Knowledge did not answer in time.
+         */
+        post: operations["risk_ask_project"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/projects/{project_id}/assessment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Latest Assessment
+         * @description The project's newest assessment, with the level the project holds now and whether a team admin set it by
+         *     hand; null before its first. 404 when the team holds no such project.
+         */
+        get: operations["risk_latest_assessment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/projects/{project_id}/assessments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Assessments
+         * @description One page of the project's assessments on the shared list contract, newest first, each with its answers,
+         *     level and reviews. 404 for a project the team does not hold.
+         */
+        get: operations["risk_list_assessments"];
+        put?: never;
+        /**
+         * Submit Assessment
+         * @description Saves the five answers of a project's assessment intake and sets the project's risk level from their points,
+         *     on the bands the assessment form lists, so the Portfolio and the AI inventory read it. Personal data answered
+         *     yes adds a privacy review, a vendor model answered yes a vendor review, each waiting. A client that sends its
+         *     own `id` may retry: the same answers again answer 200 with the saved assessment, other answers 409
+         *     `already_created`. 400 `validation_failed` naming a missing or unknown answer; 404 for a project the team
+         *     does not hold; 409 `sample_source` on an install that shows sample data.
+         */
+        post: operations["risk_submit_assessment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/projects/{project_id}/assessments/{assessment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Assessment
+         * @description One past assessment, in the shape of the latest one, with the level the project holds now. 404 when the
+         *     project, in this team, holds no such assessment.
+         */
+        get: operations["risk_get_assessment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/projects/{project_id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project Evidence
+         * @description One project's evidence as a JSON file to keep, wrapped as every other answer is: the project as its hub
+         *     shows it, its documents as Knowledge
+         *     lists them to the caller, its newest assessment and the team's audit entries about it. Needs the risk area
+         *     and audit view, the same as the Audit page (403 `admin_required`). 409 `sample_source` on an install that
+         *     shows sample data; 404 for a project the team does not hold; 422 `export_too_large` past
+         *     EVIDENCE_DOCUMENTS documents or the audit export limit; 503 `knowledge_unavailable` when Knowledge did not
+         *     answer. Each download leaves one audit entry, written after the file is read and never when it fails.
+         */
+        get: operations["risk_project_evidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/risk/projects/{project_id}/hub": {
         parameters: {
             query?: never;
@@ -952,9 +1462,203 @@ export interface paths {
         /**
          * Project Hub
          * @description One project's hub: its numbers, risk by category, documents by what triggers them, the latest activity, its
-         *     assessments and the knowledge its drafts answer from. 404 when the team has no such project.
+         *     assessments and the knowledge its drafts answer from. A saved project also names its knowledge base and the
+         *     agent or workflow it stands for, by that one's current name (null when it could not be read in time;
+         *     `removed` when it no longer exists). 404 when the team has no such project.
          */
         get: operations["risk_project_hub"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/projects/{project_id}/risk-level": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Level
+         * @description Sets the project's risk level by hand, with the reason the audit entry keeps beside the level before and
+         *     after. A team admin (`team.manage`) only, 403 `admin_required` otherwise; 400 `validation_failed` with no
+         *     reason; 404 for a project the team does not hold; 409 `sample_source` on an install that shows sample data.
+         */
+        put: operations["risk_set_level"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/projects/{project_id}/risks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Register
+         * @description One page of the project's register on the shared list contract, newest first, searched by title, open and
+         *     closed; `sortBy=status&sortOrder=desc` lists open risks first, newest first in each. Each risk comes with its
+         *     scores and band worked out here: the residual score when both residual ratings are
+         *     given, else the inherent one. 404 for a project the team does not hold.
+         */
+        get: operations["risk_register"];
+        put?: never;
+        /**
+         * Add Entry
+         * @description Adds a risk to the register with an audit entry. Send `id` (re_...) so a repeat is safe: the same body again
+         *     answers 200 with the saved risk, and other values under that id 409 `already_created`. Scores come from
+         *     `likelihood` and `impact` (and the residual pair); a score in the body is refused as an unknown field. A risk
+         *     added to an approved project moves it to `changes_needed`. 400 `owner_not_member` for an owner outside the
+         *     team; 404 for a project the team does not hold; 409 `sample_source` on an install that shows sample data.
+         */
+        post: operations["risk_add_entry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/projects/{project_id}/risks/{risk_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit Entry
+         * @description Changes the fields sent, from the `revision` the change was made from; scores are worked out again when a
+         *     rating changes. A change to an approved project moves it to `changes_needed`. 409 `stale_revision` when someone
+         *     changed the risk since, `sample_source` on an install that shows sample data; 400 `owner_not_member`; 404 for a
+         *     risk the project does not hold.
+         */
+        patch: operations["risk_edit_entry"];
+        trace?: never;
+    };
+    "/v1/risk/projects/{project_id}/risks/{risk_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close Entry
+         * @description Closes the risk, kept in the register and left out of every open count. 409 `stale_revision` and
+         *     `sample_source` as for a change; 404 for a risk the project does not hold.
+         */
+        post: operations["risk_close_entry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/projects/{project_id}/sign-off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Sign Off
+         * @description Sends the project for sign-off: a waiting sign-off review on its latest assessment, the project moved to In
+         *     review, one audit entry and one review request for the Reviews queue. Send `id` (rr_...) so a retry opens one
+         *     review. From Changes needed it also asks again for each rejected privacy or vendor review. 409 `no_assessment`
+         *     before the first assessment, `sign_off_waiting` while one waits, `already_approved` on an approved project,
+         *     `sample_source` on an install that shows sample data; 404 for a project the team does not hold.
+         */
+        post: operations["risk_request_sign_off"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/provider-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Provider Options
+         * @description Each provider the acting team's AI systems name, once, searched in any case: the id and the label are the
+         *     provider as saved. A provider not listed is added by naming it on the create.
+         */
+        get: operations["risk_provider_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/reviews/{review_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Review
+         * @description Applies a decision on one review of a risk project's assessment for the person who made it, and moves the
+         *     project by the status rules. Only a service token holding `risk:manage` may call it (tools-service's); a person
+         *     or another service is refused 403 `service_required` or `scope_required`. 403 `asker_may_not_decide` when the
+         *     person asked for the review and does not hold Approvals decide, `decider_lacks_risk` when they do not manage AI
+         *     Risk; either refusal asks the review again under a new id. 200 `applied` once saved, and again for the same
+         *     decision; 200 `not_needed` for a review that ended, was asked again or decided the other way, or a project that
+         *     is gone, with nothing changed; 409 `sample_source` on an install that shows sample data, which saves no reviews.
+         *     No request transaction: a refusal saves the new request before answering 403.
+         */
+        post: operations["risk_decide_review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/risk/subject-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Subject Options
+         * @description The agents and workflows a new project can stand for, searched by name as the caller lists them in
+         *     agents-service; each id is `agent:<id>` or `workflow:<id>`. One already a project here is
+         *     `disabled` with that project's name. `ids` labels stored choices. 409 `sample_source` on an install that shows
+         *     sample data; 503 `agents_unavailable` when agents-service did not answer.
+         */
+        get: operations["risk_subject_options"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1790,6 +2494,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/people-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * People Count
+         * @description How many people the workspace has, each counted once, for tools-service to tell a one-person workspace,
+         *     which meets no security step until a second person joins (securityStepsAlways turns them on sooner). Service
+         *     tokens only, with the `settings:view` scope, reading their own tenant's.
+         */
+        get: operations["workspace_people_count"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/restore": {
         parameters: {
             query?: never;
@@ -1843,16 +2569,21 @@ export interface components {
             /** Password */
             password?: string | null;
         };
-        /** AccessCheckIn */
+        /**
+         * AccessCheckIn
+         * @description The person by id, or by work email: a service deciding a request knows only the asker's address.
+         */
         AccessCheckIn: {
             /** Action */
             action: string;
             /** Area */
             area: string;
+            /** Email */
+            email?: string | null;
             /** Owner */
             owner?: string | null;
             /** Personid */
-            personId: string;
+            personId?: string | null;
             /** Requestedby */
             requestedBy?: string | null;
         };
@@ -1962,6 +2693,76 @@ export interface components {
             /** Teamid */
             teamId: string;
         };
+        /** AssessmentAnswers */
+        AssessmentAnswers: {
+            /**
+             * Actsonoutput
+             * @enum {string}
+             */
+            actsOnOutput: "advice" | "checked_first" | "unchecked";
+            /**
+             * Decides
+             * @enum {string}
+             */
+            decides: "internal" | "customers" | "person";
+            /**
+             * Personaldata
+             * @enum {string}
+             */
+            personalData: "no" | "not_sure" | "yes";
+            /**
+             * Reach
+             * @enum {string}
+             */
+            reach: "under_100" | "up_to_10000" | "over_10000";
+            /**
+             * Vendormodel
+             * @enum {string}
+             */
+            vendorModel: "no" | "yes";
+        };
+        /**
+         * AssessmentForm
+         * @description The questions in the order they are asked, the levels highest first, and the words for a project with none.
+         */
+        AssessmentForm: {
+            /** Levels */
+            levels: components["schemas"]["FormLevel"][];
+            /** Questions */
+            questions: components["schemas"]["FormQuestion"][];
+            unrated: components["schemas"]["FormUnrated"];
+        };
+        /** AssessmentIn */
+        AssessmentIn: {
+            answers: components["schemas"]["AssessmentAnswers"];
+            /** Id */
+            id?: string | null;
+        };
+        /** AssessmentReview */
+        AssessmentReview: {
+            /** Decidedat */
+            decidedAt?: string | null;
+            /** Decidedby */
+            decidedBy?: string | null;
+            /** Id */
+            id?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "privacy" | "vendor" | "sign_off" | "question";
+            /** Reason */
+            reason?: string | null;
+            /** Requestedat */
+            requestedAt?: string | null;
+            /** Requestedby */
+            requestedBy?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "waiting" | "approved" | "rejected" | "ended" | "asked_again";
+        };
         /** AssessmentRow */
         AssessmentRow: {
             /** Answered */
@@ -2022,7 +2823,12 @@ export interface components {
              * @description The action as the console names it
              * @enum {string}
              */
-            kind: "invited" | "joined" | "role_changed" | "deleted" | "created" | "revoked" | "login" | "edited" | "checked";
+            kind: "invited" | "joined" | "role_changed" | "deleted" | "created" | "revoked" | "login" | "edited" | "checked" | "requested" | "approved" | "rejected" | "returned" | "withdrawn" | "published";
+            /**
+             * Reason
+             * @description The reason recorded; null when the entry holds none
+             */
+            reason?: string | null;
             /** Requestid */
             requestId: string;
             /**
@@ -2036,7 +2842,7 @@ export interface components {
             targetKind: string;
             /**
              * Targetname
-             * @description A member's email or an API key's name; null for other targets
+             * @description A member's email, an API key's name, or the name its service gave; null for other targets
              */
             targetName: string | null;
             /**
@@ -2175,6 +2981,16 @@ export interface components {
             /** Projects */
             projects: number;
         };
+        /** BusinessLineIn */
+        BusinessLineIn: {
+            /** Name */
+            name: string;
+        };
+        /** BusinessLinesOut */
+        BusinessLinesOut: {
+            /** Data */
+            data: string[];
+        };
         /** CategoryMix */
         CategoryMix: {
             /** High */
@@ -2281,6 +3097,30 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** DecisionIn */
+        DecisionIn: {
+            /** Assessmentid */
+            assessmentId: string;
+            /** Decider */
+            decider: string;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approved" | "rejected";
+            /** Projectid */
+            projectId: string;
+            /** Reason */
+            reason?: string | null;
+        };
+        /** DecisionOut */
+        DecisionOut: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "applied" | "not_needed";
+        };
         /** DeleteIn */
         DeleteIn: {
             /** Ids */
@@ -2306,6 +3146,37 @@ export interface components {
             /** Verifiedat */
             verifiedAt: string | null;
         };
+        /** DraftAcceptIn */
+        DraftAcceptIn: {
+            /** Category */
+            category: string;
+            /** Impact */
+            impact: number;
+            /** Likelihood */
+            likelihood: number;
+            /**
+             * Origin
+             * @default internal
+             * @enum {string}
+             */
+            origin: "internal" | "third_party";
+        };
+        /** DraftAskIn */
+        DraftAskIn: {
+            /**
+             * Question
+             * @description The question for the project team.
+             */
+            question: string;
+        };
+        /** DraftMakeIn */
+        DraftMakeIn: {
+            /**
+             * Id
+             * @description The draft's id (rd_...), chosen by the client so a repeat is safe.
+             */
+            id: string;
+        };
         /** DraftQuestion */
         DraftQuestion: {
             /** Id */
@@ -2317,6 +3188,11 @@ export interface components {
             status: "not_started" | "drafting" | "in_review" | "approved";
             /** Title */
             title: string;
+        };
+        /** DraftRewriteIn */
+        DraftRewriteIn: {
+            /** Text */
+            text: string;
         };
         /** DraftRisk */
         DraftRisk: {
@@ -2379,6 +3255,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[AssessmentForm] */
+        Envelope_AssessmentForm_: {
+            data: components["schemas"]["AssessmentForm"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[AuditEventOut] */
         Envelope_AuditEventOut_: {
             data: components["schemas"]["AuditEventOut"];
@@ -2406,6 +3291,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[BusinessLinesOut] */
+        Envelope_BusinessLinesOut_: {
+            data: components["schemas"]["BusinessLinesOut"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[ConsentDecided] */
         Envelope_ConsentDecided_: {
             data: components["schemas"]["ConsentDecided"];
@@ -2424,9 +3318,36 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[DecisionOut] */
+        Envelope_DecisionOut_: {
+            data: components["schemas"]["DecisionOut"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[DraftRisk] */
+        Envelope_DraftRisk_: {
+            data: components["schemas"]["DraftRisk"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[HoldersOut] */
         Envelope_HoldersOut_: {
             data: components["schemas"]["HoldersOut"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[InventoryEntry] */
+        Envelope_InventoryEntry_: {
+            data: components["schemas"]["InventoryEntry"];
             /**
              * Success
              * @constant
@@ -2460,9 +3381,45 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[ListResult[InventoryEntry]] */
+        Envelope_ListResult_InventoryEntry__: {
+            data: components["schemas"]["ListResult_InventoryEntry_"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[ListResult[MemberOut]] */
         Envelope_ListResult_MemberOut__: {
             data: components["schemas"]["ListResult_MemberOut_"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[ListResult[PastAssessment]] */
+        Envelope_ListResult_PastAssessment__: {
+            data: components["schemas"]["ListResult_PastAssessment_"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[ListResult[RiskActivityEntry]] */
+        Envelope_ListResult_RiskActivityEntry__: {
+            data: components["schemas"]["ListResult_RiskActivityEntry_"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[ListResult[RiskEntry]] */
+        Envelope_ListResult_RiskEntry__: {
+            data: components["schemas"]["ListResult_RiskEntry_"];
             /**
              * Success
              * @constant
@@ -2550,6 +3507,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[PeopleCountOut] */
+        Envelope_PeopleCountOut_: {
+            data: components["schemas"]["PeopleCountOut"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[PermissionVersionOut] */
         Envelope_PermissionVersionOut_: {
             data: components["schemas"]["PermissionVersionOut"];
@@ -2604,9 +3570,63 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[RiskAnswer] */
+        Envelope_RiskAnswer_: {
+            data: components["schemas"]["RiskAnswer"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[RiskAssessmentDraft] */
         Envelope_RiskAssessmentDraft_: {
             data: components["schemas"]["RiskAssessmentDraft"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[RiskAssessment] */
+        Envelope_RiskAssessment_: {
+            data: components["schemas"]["RiskAssessment"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[RiskCorpus] */
+        Envelope_RiskCorpus_: {
+            data: components["schemas"]["RiskCorpus"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[RiskEntry] */
+        Envelope_RiskEntry_: {
+            data: components["schemas"]["RiskEntry"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[RiskEvidence] */
+        Envelope_RiskEvidence_: {
+            data: components["schemas"]["RiskEvidence"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[RiskLevelOut] */
+        Envelope_RiskLevelOut_: {
+            data: components["schemas"]["RiskLevelOut"];
             /**
              * Success
              * @constant
@@ -2625,6 +3645,15 @@ export interface components {
         /** Envelope[RiskProjectHub] */
         Envelope_RiskProjectHub_: {
             data: components["schemas"]["RiskProjectHub"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[RiskProject] */
+        Envelope_RiskProject_: {
+            data: components["schemas"]["RiskProject"];
             /**
              * Success
              * @constant
@@ -2739,9 +3768,36 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[SubjectOptions] */
+        Envelope_SubjectOptions_: {
+            data: components["schemas"]["SubjectOptions"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[TeamDeleteCheckOut] */
         Envelope_TeamDeleteCheckOut_: {
             data: components["schemas"]["TeamDeleteCheckOut"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[TeamPeople] */
+        Envelope_TeamPeople_: {
+            data: components["schemas"]["TeamPeople"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[Union[RiskAssessment, NoneType]] */
+        Envelope_Union_RiskAssessment__NoneType__: {
+            data: components["schemas"]["RiskAssessment"] | null;
             /**
              * Success
              * @constant
@@ -2922,6 +3978,13 @@ export interface components {
              */
             success: false;
         };
+        /** EvidenceCounts */
+        EvidenceCounts: {
+            /** Auditentries */
+            auditEntries: number;
+            /** Documents */
+            documents: number | null;
+        };
         /** EvidencePassage */
         EvidencePassage: {
             /** Citation */
@@ -2950,6 +4013,48 @@ export interface components {
         ForgotIn: {
             /** Email */
             email: string;
+        };
+        /** FormLevel */
+        FormLevel: {
+            /** Label */
+            label: string;
+            /** Minpoints */
+            minPoints: number;
+            /** Oncreate */
+            onCreate: boolean;
+            /**
+             * Value
+             * @enum {string}
+             */
+            value: "critical" | "high" | "medium" | "low";
+        };
+        /** FormOption */
+        FormOption: {
+            /** Label */
+            label: string;
+            /** Points */
+            points: number;
+            /** Value */
+            value: string;
+        };
+        /** FormQuestion */
+        FormQuestion: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Options */
+            options: components["schemas"]["FormOption"][];
+        };
+        /** FormUnrated */
+        FormUnrated: {
+            /** Label */
+            label: string;
+            /**
+             * Value
+             * @constant
+             */
+            value: "not_rated";
         };
         /** GrantOut */
         GrantOut: {
@@ -3071,6 +4176,49 @@ export interface components {
             /** Apikey */
             apiKey: string;
         };
+        /**
+         * InventoryEntry
+         * @description A risk project as the AI inventory lists it: the system, who answers for it and its risk level. `source` is
+         *     `built_here` for a project standing for an agent or workflow of this install, else `added`; `riskLevel` is None
+         *     until the project is rated.
+         */
+        InventoryEntry: {
+            /** Businessline */
+            businessLine: string | null;
+            /** Createdat */
+            createdAt: string;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: ("agent" | "workflow" | "outside_system" | "vendor_feature" | "model") | null;
+            /** Model */
+            model: string | null;
+            /** Name */
+            name: string;
+            /** Owner */
+            owner: string | null;
+            /** Owneruserid */
+            ownerUserId: string;
+            /** Provider */
+            provider: string | null;
+            /** Risklevel */
+            riskLevel: ("critical" | "high" | "medium" | "low") | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "built_here" | "added";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "scoping" | "drafting" | "in_review" | "evidence_gaps" | "mitigation_overdue" | "approved" | "changes_needed";
+            subject: components["schemas"]["RiskSubjectRef"] | null;
+            /** Usesai */
+            usesAi: boolean;
+            /** Version */
+            version: string | null;
+        };
         /** InviteBulkOut */
         InviteBulkOut: {
             /** Invites */
@@ -3146,6 +4294,7 @@ export interface components {
             /** Team */
             team?: string | null;
         };
+        JsonValue: unknown;
         /**
          * Jwk
          * @description A public key as RFC 7517 names its fields, so they stay snake-free and unaliased.
@@ -3217,6 +4366,11 @@ export interface components {
         };
         /** LevelMix */
         LevelMix: {
+            /**
+             * Critical
+             * @default 0
+             */
+            critical: number;
             /** High */
             high: number;
             /** Low */
@@ -3238,10 +4392,58 @@ export interface components {
             };
             pagination: components["schemas"]["Pagination"];
         };
+        /** ListResult[InventoryEntry] */
+        ListResult_InventoryEntry_: {
+            /** Data */
+            data: components["schemas"]["InventoryEntry"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            pagination: components["schemas"]["Pagination"];
+        };
         /** ListResult[MemberOut] */
         ListResult_MemberOut_: {
             /** Data */
             data: components["schemas"]["MemberOut"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            pagination: components["schemas"]["Pagination"];
+        };
+        /** ListResult[PastAssessment] */
+        ListResult_PastAssessment_: {
+            /** Data */
+            data: components["schemas"]["PastAssessment"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            pagination: components["schemas"]["Pagination"];
+        };
+        /** ListResult[RiskActivityEntry] */
+        ListResult_RiskActivityEntry_: {
+            /** Data */
+            data: components["schemas"]["RiskActivityEntry"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            pagination: components["schemas"]["Pagination"];
+        };
+        /** ListResult[RiskEntry] */
+        ListResult_RiskEntry_: {
+            /** Data */
+            data: components["schemas"]["RiskEntry"][];
             /** Facets */
             facets: {
                 [key: string]: {
@@ -3512,6 +4714,35 @@ export interface components {
             /** Totalpages */
             totalPages: number;
         };
+        /** PastAssessment */
+        PastAssessment: {
+            /** Answers */
+            answers: {
+                [key: string]: string;
+            };
+            /** Createdat */
+            createdAt: string;
+            /** Createdby */
+            createdBy: string;
+            /** Id */
+            id: string;
+            /** Points */
+            points: number;
+            /** Projectid */
+            projectId: string;
+            /** Reviews */
+            reviews: components["schemas"]["AssessmentReview"][];
+            /**
+             * Risklevel
+             * @enum {string}
+             */
+            riskLevel: "critical" | "high" | "medium" | "low";
+        };
+        /** PeopleCountOut */
+        PeopleCountOut: {
+            /** Count */
+            count: number;
+        };
         /** PermissionOut */
         PermissionOut: {
             /** Action */
@@ -3548,6 +4779,8 @@ export interface components {
         PersonName: {
             /** Email */
             email: string;
+            /** Id */
+            id: string;
             /** Name */
             name: string;
         };
@@ -3585,9 +4818,16 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "bool" | "floor" | "days" | "hours" | "publish_modes" | "names" | "choice" | "app_changes" | "app_changes_by_app" | "by_area" | "floor_rules";
+            kind: "bool" | "floor" | "days" | "hours" | "publish_modes" | "names" | "choice" | "app_changes" | "app_changes_by_app" | "by_area" | "floor_rules" | "record_id";
             /** Note */
             note?: string | null;
+            /** Onnote */
+            onNote?: string | null;
+            /**
+             * Shownon
+             * @enum {string}
+             */
+            shownOn: "policies" | "approvals" | "risk";
             /** Title */
             title: string;
             /** Value */
@@ -3636,7 +4876,7 @@ export interface components {
              * Residual
              * @enum {string}
              */
-            residual: "high" | "medium" | "low";
+            residual: "critical" | "high" | "medium" | "low";
             /** Risks */
             risks: number;
         };
@@ -3655,18 +4895,19 @@ export interface components {
             id: string;
             /** Internalrisks */
             internalRisks: number;
+            /** Kind */
+            kind?: ("agent" | "workflow" | "outside_system" | "vendor_feature" | "model") | null;
             /** Name */
             name: string;
-            /**
-             * Residual
-             * @enum {string}
-             */
-            residual: "high" | "medium" | "low";
+            /** Owner */
+            owner?: string | null;
+            /** Residual */
+            residual: ("critical" | "high" | "medium" | "low") | null;
             /**
              * Status
              * @enum {string}
              */
-            status: "scoping" | "drafting" | "in_review" | "evidence_gaps" | "mitigation_overdue" | "approved";
+            status: "scoping" | "drafting" | "in_review" | "evidence_gaps" | "mitigation_overdue" | "approved" | "changes_needed";
             /** Thirdpartyrisks */
             thirdPartyRisks: number;
             /** Usesai */
@@ -3690,11 +4931,8 @@ export interface components {
             openQuestions: number;
             /** Questionswaitingonproject */
             questionsWaitingOnProject: number;
-            /**
-             * Residual
-             * @enum {string}
-             */
-            residual: "high" | "medium" | "low";
+            /** Residual */
+            residual: ("critical" | "high" | "medium" | "low") | null;
             /** Risks */
             risks: number;
             /** Thirdpartyrisks */
@@ -3772,6 +5010,102 @@ export interface components {
             /** Token */
             token: string;
         };
+        /**
+         * RiskActivityEntry
+         * @description One audit entry about a risk project, in the Audit page's shape with its detail typed as JSON.
+         */
+        RiskActivityEntry: {
+            /** Action */
+            action: string;
+            /** Actor */
+            actor: string;
+            /** Actoremail */
+            actorEmail: string | null;
+            /** Actorname */
+            actorName: string | null;
+            /** At */
+            at: string;
+            /** Detail */
+            detail: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Reason */
+            reason: string | null;
+            /** Requestid */
+            requestId: string;
+            /** Summary */
+            summary: string;
+            /** Targetid */
+            targetId: string;
+            /** Targetkind */
+            targetKind: string;
+            /** Targetname */
+            targetName: string | null;
+            /** Team */
+            team: string | null;
+            /** Teamid */
+            teamId: string | null;
+        };
+        /** RiskAnswer */
+        RiskAnswer: {
+            /** Answer */
+            answer: string;
+            /** Answerskipped */
+            answerSkipped: string | null;
+            /** Citations */
+            citations: components["schemas"]["RiskCitation"][];
+            /** Id */
+            id: string;
+            /** Noanswer */
+            noAnswer: boolean | null;
+            /** Notice */
+            notice: string | null;
+            /** Question */
+            question: string;
+            /** Read */
+            read: string[];
+            /** Shape */
+            shape: string;
+        };
+        /** RiskAskIn */
+        RiskAskIn: {
+            /** Question */
+            question: string;
+        };
+        /** RiskAssessment */
+        RiskAssessment: {
+            /** Answers */
+            answers: {
+                [key: string]: string;
+            };
+            /** Createdat */
+            createdAt: string;
+            /** Createdby */
+            createdBy: string;
+            /** Id */
+            id: string;
+            /** Levelreason */
+            levelReason: string | null;
+            /** Levelsource */
+            levelSource: ("assessment" | "manual") | null;
+            /** Points */
+            points: number;
+            /** Projectid */
+            projectId: string;
+            /** Projectlevel */
+            projectLevel: ("critical" | "high" | "medium" | "low") | null;
+            /** Reviews */
+            reviews: components["schemas"]["AssessmentReview"][];
+            /**
+             * Risklevel
+             * @enum {string}
+             */
+            riskLevel: "critical" | "high" | "medium" | "low";
+        };
         /** RiskAssessmentDraft */
         RiskAssessmentDraft: {
             /** Answered */
@@ -3809,6 +5143,247 @@ export interface components {
             /** Total */
             total: number;
         };
+        /**
+         * RiskCitation
+         * @description A passage the answer cites, numbered as the answer cites it, and the base it came from.
+         */
+        RiskCitation: {
+            /** Documentid */
+            documentId: string;
+            /** Kbid */
+            kbId: string;
+            /** Label */
+            label: string;
+            /** N */
+            n: number;
+            /** Page */
+            page: number | null;
+            /** Piecenumber */
+            pieceNumber: number | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "project" | "corpus";
+            /** Section */
+            section: string;
+            /** Snippet */
+            snippet: string;
+            /** Title */
+            title: string;
+            /** Version */
+            version: string;
+        };
+        /** RiskCloseIn */
+        RiskCloseIn: {
+            /** Revision */
+            revision: number;
+        };
+        /** RiskCorpus */
+        RiskCorpus: {
+            /** Documents */
+            documents: number | null;
+            /** Kbid */
+            kbId: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "sample" | "stored";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "none" | "ready" | "missing";
+        };
+        /** RiskCorpusIn */
+        RiskCorpusIn: {
+            /** Requestid */
+            requestId: string;
+        };
+        /** RiskEntry */
+        RiskEntry: {
+            /**
+             * Band
+             * @enum {string}
+             */
+            band: "high" | "medium" | "low";
+            /** Category */
+            category: string;
+            /** Cause */
+            cause: string | null;
+            /** Closedat */
+            closedAt: string | null;
+            /** Consequence */
+            consequence: string | null;
+            /** Createdat */
+            createdAt: string;
+            /** Createdby */
+            createdBy: string;
+            /** Dueon */
+            dueOn: string | null;
+            /** Fromdraft */
+            fromDraft: boolean;
+            /** Id */
+            id: string;
+            /** Impact */
+            impact: number;
+            /** Inherentscore */
+            inherentScore: number;
+            /** Likelihood */
+            likelihood: number;
+            /** Mitigation */
+            mitigation: string | null;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "internal" | "third_party";
+            /** Owner */
+            owner: string | null;
+            /** Projectid */
+            projectId: string;
+            /** Residualimpact */
+            residualImpact: number | null;
+            /** Residuallikelihood */
+            residualLikelihood: number | null;
+            /** Residualscore */
+            residualScore: number | null;
+            /** Revision */
+            revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "closed";
+            /** Title */
+            title: string;
+            /** Updatedat */
+            updatedAt: string;
+        };
+        /** RiskEntryIn */
+        RiskEntryIn: {
+            /** Category */
+            category: string;
+            /** Cause */
+            cause?: string | null;
+            /** Consequence */
+            consequence?: string | null;
+            /** Dueon */
+            dueOn?: string | null;
+            /**
+             * Id
+             * @description The new risk's id (re_...), chosen by the client so a repeat is safe.
+             */
+            id: string;
+            /** Impact */
+            impact: number;
+            /** Likelihood */
+            likelihood: number;
+            /** Mitigation */
+            mitigation?: string | null;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "internal" | "third_party";
+            /**
+             * Owner
+             * @description A user id from GET /v1/risk/owner-options.
+             */
+            owner?: string | null;
+            /** Residualimpact */
+            residualImpact?: number | null;
+            /** Residuallikelihood */
+            residualLikelihood?: number | null;
+            /** Title */
+            title: string;
+        };
+        /** RiskEntryPatch */
+        RiskEntryPatch: {
+            /** Category */
+            category?: string | null;
+            /** Cause */
+            cause?: string | null;
+            /** Consequence */
+            consequence?: string | null;
+            /** Dueon */
+            dueOn?: string | null;
+            /** Impact */
+            impact?: number | null;
+            /** Likelihood */
+            likelihood?: number | null;
+            /** Mitigation */
+            mitigation?: string | null;
+            /** Owner */
+            owner?: string | null;
+            /** Residualimpact */
+            residualImpact?: number | null;
+            /** Residuallikelihood */
+            residualLikelihood?: number | null;
+            /**
+             * Revision
+             * @description The revision the change was made from.
+             */
+            revision: number;
+            /** Title */
+            title?: string | null;
+        };
+        /**
+         * RiskEvidence
+         * @description One project's evidence file, as a second line or an examiner keeps it. The header (when, who, how many) comes
+         *     first so a reader can check the file is whole; then the project as its hub shows it, its documents as Knowledge
+         *     lists them to the person who downloaded (null with `documents_notice` when it would not), its newest assessment
+         *     (null before the first) and every audit entry about it, newest first.
+         */
+        RiskEvidence: {
+            assessment: components["schemas"]["RiskAssessment"] | null;
+            /** Auditentries */
+            auditEntries: {
+                [key: string]: components["schemas"]["JsonValue"];
+            }[];
+            counts: components["schemas"]["EvidenceCounts"];
+            /** Documents */
+            documents: {
+                [key: string]: components["schemas"]["JsonValue"];
+            }[] | null;
+            /** Documentsnotice */
+            documentsNotice: string | null;
+            /** Generatedat */
+            generatedAt: string;
+            project: components["schemas"]["RiskProjectHub"];
+            /** Requestedby */
+            requestedBy: string;
+        };
+        /** RiskLevelIn */
+        RiskLevelIn: {
+            /** Reason */
+            reason: string;
+            /**
+             * Risklevel
+             * @enum {string}
+             */
+            riskLevel: "critical" | "high" | "medium" | "low";
+        };
+        /** RiskLevelOut */
+        RiskLevelOut: {
+            /**
+             * Levelsource
+             * @constant
+             */
+            levelSource: "manual";
+            /** Previouslevel */
+            previousLevel: ("critical" | "high" | "medium" | "low") | null;
+            /** Projectid */
+            projectId: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Risklevel
+             * @enum {string}
+             */
+            riskLevel: "critical" | "high" | "medium" | "low";
+        };
         /** RiskPortfolio */
         RiskPortfolio: {
             /** Attention */
@@ -3830,6 +5405,57 @@ export interface components {
             /** Weeks */
             weeks: components["schemas"]["RiskWeek"][];
         };
+        /** RiskProject */
+        RiskProject: {
+            /** Businessline */
+            businessLine: string | null;
+            /** Createdat */
+            createdAt: string;
+            /** Id */
+            id: string;
+            /** Kbid */
+            kbId: string;
+            /** Kind */
+            kind: ("agent" | "workflow" | "outside_system" | "vendor_feature" | "model") | null;
+            /** Model */
+            model?: string | null;
+            /** Name */
+            name: string;
+            /** Owneruserid */
+            ownerUserId: string;
+            /** Provider */
+            provider?: string | null;
+            /** Residual */
+            residual: ("critical" | "high" | "medium" | "low") | null;
+            /** Revision */
+            revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "scoping" | "drafting" | "in_review" | "evidence_gaps" | "mitigation_overdue" | "approved" | "changes_needed";
+            subject: components["schemas"]["RiskSubjectRef"] | null;
+            /** Usesai */
+            usesAi: boolean;
+            /** Version */
+            version?: string | null;
+        };
+        /** RiskProjectEditIn */
+        RiskProjectEditIn: {
+            /** Businessline */
+            businessLine?: string | null;
+            /** Kind */
+            kind?: ("agent" | "workflow" | "outside_system" | "vendor_feature" | "model") | null;
+            /** Name */
+            name?: string | null;
+            /** Owneruserid */
+            ownerUserId?: string | null;
+            /** Revision */
+            revision: number;
+            subject?: components["schemas"]["SubjectIn"] | null;
+            /** Usesai */
+            usesAi?: boolean | null;
+        };
         /** RiskProjectHub */
         RiskProjectHub: {
             /** Activity */
@@ -3840,6 +5466,8 @@ export interface components {
             categories: components["schemas"]["ProjectCategory"][];
             /** Documentgroups */
             documentGroups: components["schemas"]["DocumentGroup"][];
+            /** Kbid */
+            kbId?: string | null;
             project: components["schemas"]["ProjectRow"];
             /**
              * Source
@@ -3849,6 +5477,62 @@ export interface components {
             /** Sources */
             sources: components["schemas"]["KnowledgeSource"][];
             stats: components["schemas"]["ProjectStats"];
+            subject?: components["schemas"]["RiskSubject"] | null;
+        };
+        /** RiskProjectIn */
+        RiskProjectIn: {
+            /** Businessline */
+            businessLine?: string | null;
+            /** Id */
+            id?: string | null;
+            /** Kind */
+            kind?: ("agent" | "workflow" | "outside_system" | "vendor_feature" | "model") | null;
+            /** Model */
+            model?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Owneruserid
+             * @description Who answers for the project: a user id from GET /v1/risk/owner-options, an active member of the acting team. It gives them no access. Left out, the caller owns it.
+             */
+            ownerUserId?: string | null;
+            /** Provider */
+            provider?: string | null;
+            /** Residual */
+            residual?: ("high" | "medium" | "low") | null;
+            subject?: components["schemas"]["SubjectIn"] | null;
+            /** Usesai */
+            usesAi: boolean;
+            /** Version */
+            version?: string | null;
+        };
+        /**
+         * RiskSubject
+         * @description The agent or workflow a project stands for, kept by id; its name is read from agents-service when the hub
+         *     opens. `name` is None when it could not be read; `removed` is true only when agents-service no longer has it.
+         */
+        RiskSubject: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "agent" | "workflow";
+            /** Name */
+            name: string | null;
+            /** Removed */
+            removed: boolean;
+        };
+        /** RiskSubjectRef */
+        RiskSubjectRef: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "agent" | "workflow";
         };
         /** RiskSummary */
         RiskSummary: {
@@ -4201,6 +5885,11 @@ export interface components {
             /** Redirecturl */
             redirectUrl: string;
         };
+        /** SignOffIn */
+        SignOffIn: {
+            /** Id */
+            id: string;
+        };
         /** Skip */
         Skip: {
             /** Id */
@@ -4299,6 +5988,44 @@ export interface components {
             /** Next */
             next?: string | null;
         };
+        /** SubjectIn */
+        SubjectIn: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "agent" | "workflow";
+        };
+        /** SubjectOption */
+        SubjectOption: {
+            /** Disabled */
+            disabled?: string | null;
+            /** Hint */
+            hint: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /** SubjectOptions */
+        SubjectOptions: {
+            /** Data */
+            data: components["schemas"]["SubjectOption"][];
+            /** Nextcursor */
+            nextCursor: string | null;
+        };
+        /**
+         * TeamAdminName
+         * @description An admin of the team.
+         */
+        TeamAdminName: {
+            /** Email */
+            email: string;
+            /** Name */
+            name: string;
+        };
         /**
          * TeamDeleteCheckOut
          * @description Whether a team may be deleted now and why not: the Delete card reads it in one call.
@@ -4350,6 +6077,16 @@ export interface components {
             /** Scope */
             scope: string;
         };
+        /**
+         * TeamPeople
+         * @description Who may be named on a team's record, and the team's admins.
+         */
+        TeamPeople: {
+            /** Admins */
+            admins: components["schemas"]["TeamAdminName"][];
+            /** People */
+            people: components["schemas"]["TeamPerson"][];
+        };
         /** TeamPermissions */
         TeamPermissions: {
             /** Heldinteam */
@@ -4360,6 +6097,20 @@ export interface components {
             teamId: string;
             /** Teamname */
             teamName: string;
+        };
+        /**
+         * TeamPerson
+         * @description An active member of the team.
+         */
+        TeamPerson: {
+            /** Admin */
+            admin: boolean;
+            /** Email */
+            email: string;
+            /** Name */
+            name: string;
+            /** Role */
+            role: string;
         };
         /** TeamRenameIn */
         TeamRenameIn: {
@@ -5164,7 +6915,7 @@ export interface operations {
         parameters: {
             query?: {
                 action?: string | null;
-                kind?: ("invited" | "joined" | "role_changed" | "deleted" | "created" | "revoked" | "login" | "edited" | "checked") | null;
+                kind?: ("invited" | "joined" | "role_changed" | "deleted" | "created" | "revoked" | "login" | "edited" | "checked" | "requested" | "approved" | "rejected" | "returned" | "withdrawn" | "published") | null;
                 view?: "all" | "changes" | "publishes" | "access" | "deletions" | "sign_ins";
                 actor?: string | null;
                 targetKind?: string | null;
@@ -5190,6 +6941,117 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_AuditPage_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    audit_export: {
+        parameters: {
+            query?: {
+                format?: "csv" | "jsonl";
+                action?: string | null;
+                kind?: ("invited" | "joined" | "role_changed" | "deleted" | "created" | "revoked" | "login" | "edited" | "checked" | "requested" | "approved" | "rejected" | "returned" | "withdrawn" | "published") | null;
+                view?: "all" | "changes" | "publishes" | "access" | "deletions" | "sign_ins";
+                actor?: string | null;
+                targetKind?: string | null;
+                from?: string | null;
+                to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every matching entry, one a line */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": unknown;
+                    "text/csv": string;
                 };
             };
             /** @description Invalid request */
@@ -8391,8 +10253,9 @@ export interface operations {
     };
     people_names: {
         parameters: {
-            query: {
-                emails: string[];
+            query?: {
+                emails?: string[] | null;
+                ids?: string[] | null;
             };
             header?: never;
             path?: never;
@@ -9225,6 +11088,212 @@ export interface operations {
             };
         };
     };
+    risk_ask_portfolio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskAskIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskAnswer_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_assessment_form: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AssessmentForm_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     risk_assessment_draft: {
         parameters: {
             query?: never;
@@ -9243,6 +11312,1310 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_RiskAssessmentDraft_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_make_draft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assessment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftMakeIn"];
+            };
+        };
+        responses: {
+            /** @description The same make again: the saved draft. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskAssessmentDraft_"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskAssessmentDraft_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_accept_item: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assessment_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftAcceptIn"];
+            };
+        };
+        responses: {
+            /** @description A second accept: the first one's entry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskEntry_"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskEntry_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_ask_item: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assessment_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftAskIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_DraftRisk_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_regenerate_item: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assessment_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_DraftRisk_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_rewrite_item: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assessment_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftRewriteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_DraftRisk_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_business_lines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BusinessLinesOut_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_add_business_line: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BusinessLineIn"];
+            };
+        };
+        responses: {
+            /** @description The team already has the line; nothing changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BusinessLinesOut_"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BusinessLinesOut_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_corpus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskCorpus_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_create_corpus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskCorpusIn"];
+            };
+        };
+        responses: {
+            /** @description The corpus the team already has, readable. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskCorpus_"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskCorpus_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_inventory: {
+        parameters: {
+            query?: {
+                kind?: ("agent" | "workflow" | "outside_system" | "vendor_feature" | "model")[] | null;
+                provider?: string[] | null;
+                riskLevel?: ("critical" | "high" | "medium" | "low" | "not_rated")[] | null;
+                source?: ("built_here" | "added")[] | null;
+                page?: number;
+                pageSize?: number | null;
+                search?: string | null;
+                sortBy?: string | null;
+                sortOrder?: "asc" | "desc";
+                ids?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ListResult_InventoryEntry__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_inventory_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_InventoryEntry_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_owner_options: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                cursor?: string | null;
+                limit?: number;
+                ids?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_OptionsPage_"];
                 };
             };
             /** @description Invalid request */
@@ -9429,6 +12802,1184 @@ export interface operations {
             };
         };
     };
+    risk_create_project: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskProjectIn"];
+            };
+        };
+        responses: {
+            /** @description The same create again: the project it saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskProject_"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskProject_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_get_project: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskProject_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_delete_project: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_edit_project: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskProjectEditIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskProject_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_project_activity: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number | null;
+                search?: string | null;
+                sortBy?: string | null;
+                sortOrder?: "asc" | "desc";
+                ids?: string[] | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ListResult_RiskActivityEntry__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_ask_project: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskAskIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskAnswer_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_latest_assessment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Union_RiskAssessment__NoneType__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_list_assessments: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number | null;
+                search?: string | null;
+                sortBy?: string | null;
+                sortOrder?: "asc" | "desc";
+                ids?: string[] | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ListResult_PastAssessment__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_submit_assessment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssessmentIn"];
+            };
+        };
+        responses: {
+            /** @description The same intake again: the saved assessment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskAssessment_"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskAssessment_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_get_assessment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                assessment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskAssessment_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_project_evidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The evidence file, as an attachment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskEvidence_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     risk_project_hub: {
         parameters: {
             query?: never;
@@ -9447,6 +13998,981 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_RiskProjectHub_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_set_level: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskLevelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskLevelOut_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_register: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number | null;
+                search?: string | null;
+                sortBy?: string | null;
+                sortOrder?: "asc" | "desc";
+                ids?: string[] | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ListResult_RiskEntry__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_add_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskEntryIn"];
+            };
+        };
+        responses: {
+            /** @description The same create again: the saved risk. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskEntry_"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskEntry_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_edit_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                risk_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskEntryPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskEntry_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_close_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                risk_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskCloseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskEntry_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_request_sign_off: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignOffIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskProject_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_provider_options: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                cursor?: string | null;
+                limit?: number;
+                ids?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_OptionsPage_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_decide_review: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_DecisionOut_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    risk_subject_options: {
+        parameters: {
+            query?: {
+                search?: string | null;
+                cursor?: string | null;
+                limit?: number;
+                ids?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SubjectOptions_"];
                 };
             };
             /** @description Invalid request */
@@ -14462,6 +19988,107 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    workspace_people_count: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_PeopleCountOut_"];
+                };
             };
             /** @description Invalid request */
             400: {

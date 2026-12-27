@@ -6,13 +6,13 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { AGENTS_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, chromium, finish, sidePort, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { decideInConsole, publishReviewOn } from '../../lib/workflow_ui.mjs';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
-const MAILPIT = `http://127.0.0.1:${process.env.OPS_MAILPIT_HTTP_PORT ?? 8025}`;
-const GREENMAIL_SMTP = process.env.OPS_GREENMAIL_SMTP_PORT ?? '3025';
+const MAILPIT = `http://127.0.0.1:${sidePort('mailpit-http')}`;
+const GREENMAIL_SMTP = String(sidePort('greenmail-smtp'));
 const JAMES = 'j.richardson@harborpine.example';
 const MAYA = 'm.okafor@harborpine.example';
 const PRIYA = 'p.shah@harborpine.example';
@@ -104,6 +104,7 @@ await withUiStack(
     // A new workspace publishes at once; the workflows here must wait for another person, so review is on for
     // workflows first, before anyone signs in (a policy change refuses older tokens).
     await publishReviewOn({ workflows: 'always' });
+    // The requester may decide their own request by default; this use case is about a second person, so the team turns the rule on.
     const S = as(await tokenFor(SAM), 'team_security');
     const J = as(await tokenFor(JAMES));
     const P = as(await tokenFor(PRIYA));

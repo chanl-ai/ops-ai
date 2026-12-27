@@ -39,7 +39,7 @@ async def open_review(rt: Runtime, me: Principal, host: str, app: str) -> tuple[
         return latest, False
     body: Json = {"host": host, "app": app, "teamId": team, "requestedBy": me.email}
     made = await registry(rt).open_request(
-        KIND, host, 1, note=f"{app} calls {host}", by=me.email, body=body, approved=False
+        KIND, host, 1, note=f"{app} calls {host}", by=me.actor, body=body, approved=False
     )
     return made, True
 

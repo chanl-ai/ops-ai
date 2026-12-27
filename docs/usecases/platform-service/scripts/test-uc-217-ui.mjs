@@ -18,14 +18,18 @@ await withUiStack(
     const H = { Authorization: `Bearer ${token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' };
     const agent = (await (await fetch(`${agents}/v1/agents`, { method: 'POST', headers: H, body: JSON.stringify({ name: `Desk ${Date.now() % 10000}`, role: 'Answers' }) })).json()).data;
     const request = (await (await fetch(`${agents}/v1/agents/${agent.id}/publish-requests`, { method: 'POST', headers: H, body: JSON.stringify({ version: agent.version }) })).json()).data;
+    // An agent waiting for review locks its title, so editing is checked on a second agent with no request.
+    const spare = (await (await fetch(`${agents}/v1/agents`, { method: 'POST', headers: H, body: JSON.stringify({ name: `Spare ${Date.now() % 10000}`, role: 'Answers' }) })).json()).data;
     const browser = await chromium.launch();
     const errors = [];
     try {
       const page = await consoleSignIn(browser, consoleUrl, EMAIL, INVITED_PASSWORD, errors);
-      await page.goto(`${consoleUrl}/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await page.getByText(agent.name).first().waitFor({ timeout: 90_000 });
+      await page.goto(`${consoleUrl}/build/agents/${spare.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      // The agent's name is the editable page title, labelled "Agent name", on every tab.
+      const title = page.getByLabel('Agent name');
+      await title.waitFor({ timeout: 90_000 });
       await page.waitForTimeout(2000);
-      check('the builder edits their agent with no View only', (await page.getByTestId('read-only-notice').count()) === 0 && (await page.getByLabel('Name').first().isEditable()));
+      check('the builder edits their agent with no View only', (await page.getByTestId('read-only-notice').count()) === 0 && (await title.isEditable()));
       await page.goto(`${consoleUrl}/access`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByRole('row', { name: /Priya Shah/ }).waitFor({ timeout: 60_000 });
       check('Access offers the builder no Invite', (await page.getByTestId('access-invite').count()) === 0);

@@ -27,6 +27,7 @@ from tests.test_file_steps import Ports as FilePorts
 from tests.test_join import build as build_fork
 from tests.test_join import forked
 from tests.test_match_step import call as match_call
+from tests.test_split_step import THREE, Packet, notice
 from tests.test_start_workflow import FakeRuns
 
 REGISTRY = default_registry()
@@ -94,6 +95,12 @@ async def declared(n: NodeInstance) -> dict[str, Shape]:
     return await BUILDERS[t.executor](n, t, Lookups())
 
 
+def split_of(segments: list[dict[str, Any]]) -> Packet:
+    packet = Packet(segments)
+    packet.finish()
+    return packet
+
+
 def ports(**kw: Any) -> EnginePorts:
     return EnginePorts(tools=kw.pop("tools", FakeTools()), reviews=None, **kw)  # type: ignore[arg-type]
 
@@ -116,6 +123,22 @@ CASES: list[tuple[str, Callable[[], Awaitable[tuple[Outcome, Any]]]]] = [
         case(node("ops.trigger.request", inputSchema=CUSTOMER), ports(), {"id": "C-1", "name": "Ana"}),
     ),
     ("ops.trigger.event", case(node("ops.trigger.event", event="file.deleted"), ports(), {"fileId": "f"})),
+    (
+        "ops.trigger.files",
+        case(
+            node("ops.trigger.files", watch="wat_inv"),
+            ports(),
+            {
+                "fileId": "f",
+                "version": 1,
+                "name": "a.pdf",
+                "path": "Oct/a.pdf",
+                "change": "new",
+                "watchId": "wat_inv",
+                "group": None,
+            },
+        ),
+    ),
     ("ops.data.set", case(node("ops.data.set", values={"a": 1, "b": "x"}), ports())),
     (
         "ops.data.compute",
@@ -184,11 +207,28 @@ CASES: list[tuple[str, Callable[[], Awaitable[tuple[Outcome, Any]]]]] = [
             ports(documents=Files({"id": "ext_1", "status": "done", "outcome": "ok", "fields": {"debtor": "A"}})),
         ),
     ),
+    ("ops.ai.split", case(node("ops.ai.split", file="fil_packet"), ports(documents=split_of(THREE)))),
+    (
+        "ops.ai.split",
+        case(node("ops.ai.split", file="fil_packet"), ports(documents=split_of([*THREE, notice(4, None, [7])]))),
+    ),
     (
         "ops.files.setData",
         case(node("ops.files.setData", file="fil_1", read=READ, typeName="Notice"), ports(file_data=FilePorts())),
     ),
     ("ops.documents.purge", case(node("ops.documents.purge", file="fil_1"), ports(documents=FilePorts()))),
+    (
+        "ops.documents.correct",
+        case(
+            node(
+                "ops.documents.correct",
+                read={"extractionId": "ext_1", "fields": {"invoice": {"value": None}}},
+                edited={"invoice": {"value": "NWF-88213"}},
+                by="maya@harborpine.example",
+            ),
+            ports(documents=FilePorts()),
+        ),
+    ),
     ("ops.action.workflow", case(node("ops.action.workflow", workflow="child"), ports(runs=FakeRuns()))),
     ("ops.action.openCase", case(node("ops.action.openCase", subject="Levy"), ports(cases=Cases()))),
     ("ops.action.addToCase", case(node("ops.action.addToCase", caseId="case_1"), ports(cases=Cases()))),

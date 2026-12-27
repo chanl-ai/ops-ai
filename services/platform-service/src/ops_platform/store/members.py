@@ -19,6 +19,7 @@ from pydantic import JsonValue
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from ops_contracts.people import TeamAdminName, TeamPeople, TeamPerson
 from ops_service_kit.http import Out
 from ops_service_kit.ids import new_id
 from ops_service_kit.listing import ListParams
@@ -111,6 +112,7 @@ class Invite:
 
 
 class PersonName(Out):
+    id: str
     email: str
     name: str
 
@@ -147,7 +149,8 @@ class MemberRow(Out):
 
 
 class PersonOption(Out):
-    """A picker choice: the email is the value, the name the label; the hint is the email when they differ."""
+    """A picker choice: the email (or user id) is the value, the name the label; the hint is the email when it differs
+    from the name."""
 
     id: str
     label: str
@@ -164,13 +167,49 @@ class _MemberState(Out):
 class TeamStore(TenantDb):
     requires: ClassVar[frozenset[Guarantee]] = frozenset({Guarantee.TRANSACTION, Guarantee.RLS, Guarantee.LOCK})
 
-    async def people_names(self, tenant_id: str, emails: list[str]) -> list[PersonName]:
-        """The people of the workspace with these emails (any case), suspended ones too: a record keeps naming who
-        acted."""
+    async def people_names(self, tenant_id: str, emails: list[str], ids: list[str] | None = None) -> list[PersonName]:
+        """The people of the workspace with these emails (any case) or user ids, suspended ones too: a record keeps
+        naming who acted, and a service that knew a caller only by id stores the id."""
         wanted = sorted({e.lower() for e in emails})
-        q = sa.select(users.c.email, users.c.name).where(sa.func.lower(users.c.email).in_(wanted))
+        q = sa.select(users.c.id, users.c.email, users.c.name).where(
+            sa.or_(sa.func.lower(users.c.email).in_(wanted), users.c.id.in_(sorted(set(ids or []))))
+        )
         async with self.tenant_tx(tenant_id) as c:
             return await rows(c, q.order_by(users.c.email), PersonName)
+
+    async def team_people(self, tenant_id: str, team_id: str, emails: list[str]) -> TeamPeople:
+        """Which of the people with these emails (any case) are active members of the team, and the team's admins
+        (`team_admins`, asked for or not), each by name, in one read."""
+        wanted = {e.lower() for e in emails}
+        name = sa.func.coalesce(users.c.name, members.c.email)
+        admin = team_admins(team_id)
+        q = (
+            sa.select(members.c.email, name.label("name"), members.c.role, sa.case((admin, 1), else_=0).label("admin"))
+            .outerjoin(users, users.c.id == members.c.user_id)
+            .where(
+                members.c.team_id == team_id,
+                members.c.status == "active",
+                sa.or_(sa.func.lower(members.c.email).in_(sorted(wanted)), admin),
+            )
+            .order_by(name, members.c.email)
+        )
+        async with self.tenant_tx(tenant_id) as c:
+            found = (await c.execute(q)).all()
+        return TeamPeople(
+            people=[
+                TeamPerson(email=r.email, name=r.name, role=r.role, admin=bool(r.admin))
+                for r in found
+                if r.email.lower() in wanted
+            ],
+            admins=[TeamAdminName(email=r.email, name=r.name) for r in found if r.admin],
+        )
+
+    async def people_count(self, tenant_id: str) -> int:
+        """How many people the workspace has: active members, each counted once however many teams they are in. An
+        invited person has not joined yet."""
+        q = sa.select(sa.func.count(sa.distinct(sa.func.lower(members.c.email)))).where(members.c.status == "active")
+        async with self.tenant_tx(tenant_id) as c:
+            return int((await c.execute(q)).scalar_one())
 
     async def names(self, tenant_id: str, ids: list[str]) -> list[TeamName]:
         """The teams of the workspace with these ids, archived ones too, by name: a record keeps naming its team."""
@@ -335,25 +374,35 @@ class TeamStore(TenantDb):
             )
 
     async def people_options(
-        self, tenant_id: str, team_id: str, *, search: str | None, ids: list[str], offset: int, limit: int
+        self,
+        tenant_id: str,
+        team_id: str,
+        *,
+        search: str | None,
+        ids: list[str],
+        offset: int,
+        limit: int,
+        by_user: bool = False,
     ) -> list[PersonOption]:
         """The team's active people as picker choices, searched and paged here: the value is the email (assignments
-        match a person by email), the label their name. `ids` resolves stored emails to their names."""
+        match a person by email), or the user id with `by_user` (a record that names its person by id), and the label
+        their name. `ids` resolves stored values to their names."""
         name = sa.func.coalesce(users.c.name, members.c.email)
+        value = members.c.user_id if by_user else members.c.email
         q = (
-            sa.select(members.c.email, name)
+            sa.select(value, name, members.c.email)
             .outerjoin(users, users.c.id == members.c.user_id)
-            .where(members.c.team_id == team_id, members.c.status == "active")
+            .where(members.c.team_id == team_id, members.c.status == "active", value.is_not(None))
             .order_by(name, members.c.email)
         )
         if ids:
-            q = q.where(sa.func.lower(members.c.email).in_([i.lower() for i in ids]))
+            q = q.where(value.in_(ids) if by_user else sa.func.lower(value).in_([i.lower() for i in ids]))
         elif search:
             like = f"%{search.strip().lower()}%"
             q = q.where(sa.or_(sa.func.lower(name).like(like), sa.func.lower(members.c.email).like(like)))
         async with self.tenant_tx(tenant_id) as c:
             found = (await c.execute(q.offset(offset).limit(limit))).all()
-        return [PersonOption(id=r[0], label=r[1], hint=r[0] if r[1] != r[0] else None) for r in found]
+        return [PersonOption(id=r[0], label=r[1], hint=r[2] if r[1] != r[2] else None) for r in found]
 
     async def invite(
         self, actor: Actor, *, invites: dict[str, str], role: str, expires_at: str, at: str

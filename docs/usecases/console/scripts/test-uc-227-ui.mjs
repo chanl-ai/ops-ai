@@ -39,8 +39,7 @@ await withUiStack(
     if (!file) throw new Error(`setup: TEST012.pdf is not in Operations: ${listed.data.map((f) => f.name).join(', ')}`);
     const fileUrl = `${consoleUrl}/data/files/${file.id}`;
 
-    // A PDF draws inside a frame only in a full Chrome; Playwright's headless shell leaves the frame blank.
-    const browser = await chromium.launch({ channel: process.env.UC227_CHANNEL ?? 'chrome' });
+    const browser = await chromium.launch();
     const errors = [];
     try {
       const signIn = async (width) => {
@@ -103,6 +102,8 @@ await withUiStack(
         const caseRow = page.getByTestId('read-field-0-case_no');
         await caseRow.waitFor({ timeout: 60_000 });
         const caseText = await caseRow.innerText();
+        // The type has a social security number field and James's team hides personal data, so he reads no quote.
+        const quotes = [...caseText.matchAll(/“([^”]*)”/g)].map((m) => m[1]);
         const garnishee = await page.getByTestId('read-field-0-garnishee').getAttribute('data-needs-review');
         const debtor = await page.getByTestId('read-field-0-debtor_name').getAttribute('data-needs-review');
         // An optional field the notice does not carry reads as absent, with no confidence to show.
@@ -113,9 +114,9 @@ await withUiStack(
         const newest = reads.data[0];
         await page.screenshot({ path: join(SHOTS, 'file-fields-1280.png'), fullPage: true });
         check(
-          '3 Extract reads the file, lands on Fields and marks the field that is not on the page',
-          newest?.status === 'done' && newest.documentType?.id === 'restraining_notice' && caseText.includes('SYN-2026-0012') && garnishee === 'true' && debtor === 'false' && (newest.needsReview ?? []).includes('garnishee') && agencyText.includes('Not on the page') && agencyBars === 0 && toastAtTop,
-          { status: newest?.status, type: newest?.documentType, caseText: caseText.slice(0, 120), garnishee, debtor, needsReview: newest?.needsReview, agencyText, agencyBars, toastAtTop },
+          '3 Extract reads the file, lands on Fields and marks the field that is not on the page, a quote hidden',
+          newest?.status === 'done' && quotes.join() === '••••' && newest.documentType?.id === 'restraining_notice' && caseText.includes('SYN-2026-0012') && garnishee === 'true' && debtor === 'false' && (newest.needsReview ?? []).includes('garnishee') && agencyText.includes('Not on the page') && agencyBars === 0 && toastAtTop,
+          { status: newest?.status, type: newest?.documentType, caseText: caseText.slice(0, 120), quotes, garnishee, debtor, needsReview: newest?.needsReview, agencyText, agencyBars, toastAtTop },
         );
         check(
           '3b Extract ran the system extract workflow as James, the page links that run, and it waits for the doubtful field to be checked',
@@ -173,7 +174,7 @@ await withUiStack(
         check('6 at 400 px the file page does not scroll sideways', Object.values(widths).every((w) => w <= 400), widths);
       });
 
-      await step('7 beside the PDF each field is one line with its quote under it, the guessed one marked Check', async () => {
+      await step('7 beside the PDF each field is one line with its quote hidden, the guessed one marked Check', async () => {
         await page.goto(fileUrl, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByTestId('document-viewer').getByTestId('viewer-page-1').locator('img').waitFor({ timeout: 60_000 });
         const list = page.getByTestId('file-field-list');
@@ -183,12 +184,13 @@ await withUiStack(
           const value = el.querySelector('span.truncate:not(.uppercase)');
           return value ? Math.round(value.getBoundingClientRect().height / parseFloat(getComputedStyle(value).lineHeight || '20')) : -1;
         });
+        // The type has a social security number field and James's team hides personal data, so he reads no quote.
         const quoteTitle = await caseRow.locator('p[title]').getAttribute('title');
         const garnishee = await list.getByTestId('side-field-garnishee').getAttribute('data-needs-review');
         const agency = await list.getByTestId('side-field-issuing_agency').innerText();
         await page.waitForTimeout(2500);
         await page.screenshot({ path: join(SHOTS, 'file-preview-1280.png') });
-        check('7 beside the PDF each field is one line with its quote under it, the guessed one marked Check', caseLines === 1 && quoteTitle === 'SYN-2026-0012' && garnishee === 'true' && agency.includes('Not on the page') && !agency.includes('%'), { caseLines, quoteTitle, garnishee, agency });
+        check('7 beside the PDF each field is one line with its quote hidden, the guessed one marked Check', caseLines === 1 && quoteTitle === '••••' && garnishee === 'true' && agency.includes('Not on the page') && !agency.includes('%'), { caseLines, quoteTitle, garnishee, agency });
       });
 
       await step('8 a field and its box on the page select each other; a value not on the page has no box', async () => {

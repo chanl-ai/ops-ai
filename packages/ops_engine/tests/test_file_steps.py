@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ops_engine.compiler import NodeCall, documents_purge, files_set_data
+from ops_engine.compiler import NodeCall, documents_correct, documents_purge, files_set_data
 from ops_engine.definition import NodeInstance
 from ops_engine.node_types import default_registry
 from ops_engine.ports import EnginePorts
@@ -22,6 +22,7 @@ class Ports:
     def __init__(self) -> None:
         self.saved: list[tuple[str, dict[str, Any]]] = []
         self.purged: list[str] = []
+        self.corrected: list[tuple[str, list[dict[str, Any]], str]] = []
 
     async def set_data(self, run_id: str, file_id: str, data: dict[str, Any]) -> dict[str, Any]:
         self.saved.append((file_id, data))
@@ -30,6 +31,12 @@ class Ports:
     async def purge(self, run_id: str, file_id: str) -> dict[str, Any]:
         self.purged.append(file_id)
         return {"extractions": 2, "samples": 1}
+
+    async def correct(
+        self, run_id: str, extraction_id: str, corrections: list[dict[str, Any]], *, entered_by: str
+    ) -> dict[str, Any]:
+        self.corrected.append((extraction_id, corrections, entered_by))
+        return {"id": extraction_id}
 
 
 def call(kind: str, ports: Ports, **params: Any) -> NodeCall:
@@ -74,6 +81,25 @@ async def test_purge_removes_what_was_read_from_the_deleted_file() -> None:
     ports = Ports()
     done = await documents_purge(call("ops.documents.purge", ports, file="fil_gone"))
     assert (done.port, done.out, ports.purged) == ("ok", {"extractions": 2, "samples": 1}, ["fil_gone"])
+
+
+async def test_save_typed_values_sends_only_what_the_person_changed_named_as_them() -> None:
+    """Save typed values: values left as read are not saved as corrections, the decider is the one named, a records
+    read keeps each record's position, and an approve with nothing typed saves nothing."""
+    ports = Ports()
+    one = {"extractionId": "ext_1", "fields": {"invoice": {"value": None}, "amount": {"value": 12.0}}}
+    typed_one = {"invoice": {"value": "NWF-88213"}, "amount": {"value": 12.0}}
+    many = {"extractionId": "ext_2", "records": [{"values": {"name": "Ana"}}, {"values": {"name": "Bo"}}]}
+    typed_many = [{"values": {"name": "Ana"}}, {"values": {"name": "Bob"}}]
+    step = "ops.documents.correct"
+    first = await documents_correct(call(step, ports, read=one, edited=typed_one, by="maya@harborpine.example"))
+    second = await documents_correct(call(step, ports, read=many, edited=typed_many, by="joe@harborpine.example"))
+    nothing = await documents_correct(call(step, ports, read=one, edited=one["fields"], by="maya@harborpine.example"))
+    assert (first.port, second.port, nothing.out) == ("ok", "ok", {"saved": 0}), nothing
+    assert ports.corrected == [
+        ("ext_1", [{"field": "invoice", "value": "NWF-88213"}], "maya@harborpine.example"),
+        ("ext_2", [{"field": "name", "value": "Bob", "record": 1}], "joe@harborpine.example"),
+    ], ports.corrected
 
 
 async def test_a_detect_read_is_saved_as_the_kind_found_or_as_not_recognised() -> None:

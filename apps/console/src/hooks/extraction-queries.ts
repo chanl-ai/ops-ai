@@ -104,12 +104,13 @@ export function useStartExtraction() {
 /**
  * The file's bytes as a link the viewer can frame. files-service sends downloads as attachments, so a frame pointed at
  * a signed storage link would save the file instead of showing it; such a link's bytes are fetched once and shown from
- * memory. Each signed link issued is audited, so this asks for one per page visit.
+ * memory. Each signed link issued is audited, so this asks for one per page visit. `asLink` hands back the signed link itself,
+ * for text, markdown and tables: they read it as a stream and stop at their cap, so a 50 MB log is not downloaded whole.
  */
-export function useFilePreviewUrl(fileId: string, enabled: boolean) {
+export function useFilePreviewUrl(fileId: string, enabled: boolean, asLink = false) {
   // A side read: the preview says in its own place when the bytes cannot be had, and the page around it still works.
   const link = useTeamQuery({ queryKey: ['files', 'preview-link', fileId], queryFn: () => api.files.downloadUrl(fileId), enabled, staleTime: Infinity, gcTime: 0, retry: false, meta: { side: true } });
-  const [state, setState] = React.useState<{ url: string | null; error: string | null }>({ url: null, error: null });
+  const [state, setState] = React.useState<{ url: string | null; error: string | null; missing: boolean }>({ url: null, error: null, missing: false });
   const signed = link.data?.url;
   React.useEffect(() => {
     if (!signed) return;
@@ -117,18 +118,22 @@ export function useFilePreviewUrl(fileId: string, enabled: boolean) {
     let live = true;
     // On the local backend the client already hands back a blob link to the bytes. That link is the cached query's, so
     // it is never revoked here: a remount (a resize across the phone breakpoint) reads it again from the cache.
-    const bytes = signed.startsWith('blob:')
+    const bytes = signed.startsWith('blob:') || asLink
       ? Promise.resolve(signed)
       : fetch(signed)
-          .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(`The file could not be read (${r.status}).`))))
+          .then((r) => (r.ok ? r.blob() : Promise.reject(Object.assign(new Error('The file could not be read.'), { status: r.status }))))
           .then((b) => (created = URL.createObjectURL(b)));
-    bytes.then((u) => live && setState({ url: u, error: null })).catch((e: Error) => live && setState({ url: null, error: e.message }));
+    bytes.then((u) => live && setState({ url: u, error: null, missing: false })).catch((e: Error & { status?: number }) => live && setState({ url: null, error: e.message, missing: e.status === 404 }));
     return () => {
       live = false;
       if (created) URL.revokeObjectURL(created);
     };
-  }, [signed]);
-  return { url: state.url, error: link.error ? (link.error as Error).message : state.error, loading: link.isLoading || (!!signed && !state.url && !state.error) };
+  }, [signed, asLink]);
+  // A file whose bytes are gone answers 404 when they are read (files-service app.py:714): from the link call on the local
+  // backend, which reads them itself, and from the signed link's fetch on a storage-backed host. The viewer says so in its
+  // own words, not as a failure to try again.
+  const missing = state.missing || (link.error as { status?: number } | null)?.status === 404;
+  return { url: state.url, missing, error: link.error ? (link.error as Error).message : state.error, loading: link.isLoading || (!!signed && !state.url && !state.error) };
 }
 
 /** Saves a person's values for a read's fields, one call per changed field, then reads the file's reads again. */

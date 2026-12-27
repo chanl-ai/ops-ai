@@ -1,0 +1,13 @@
+/* Rules a converter-friendly deck adds on top of deck.css. Each block says what the converter does without it. */
+
+/* 1. Reflowable text. For white-space: normal the converter measures Chromium's line breaks, writes them as hard
+   <a:br/> and sets wrap="none", so edited text never rewraps. pre-wrap takes its other branch (wrap="square", no
+   breaks). The slide HTML has no stray whitespace, so Chromium renders the same. */
+h1, h2, h3, p { white-space: pre-wrap; }
+
+/* 2. One-sided border on a container with children. The converter turns it into a transparent picture the size of
+   the whole row with a 1px line at the top (nine fake pictures on the capabilities slide). A 1px absolutely
+   positioned strip is exported as a plain rectangle instead. */
+.cprow { position: relative; }
+.cprow:not(.cprowf) { border-top: 0; padding-top: 15px; }
+.cprow:not(.cprowf)::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: #D7E0D9; }

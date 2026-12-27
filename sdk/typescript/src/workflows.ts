@@ -96,6 +96,32 @@ export class Workflows {
     return this.raw.agents.batches_start_batch({ path: { workflow_id: workflowId }, body: body as never });
   }
 
+  /** The workflow's batches, uploads and checks of a watched folder, newest first, every page (`sortOrder`). */
+  batches(workflowId: string, query: Record<string, unknown> = {}) {
+    return eachPage((page) => this.raw.agents.batches_list({ path: { workflow_id: workflowId }, query: page }), query);
+  }
+
+  /** The workflow's groups still waiting for their Ready when, oldest first: name, files held, since when. */
+  async waitingGroups(workflowId: string) {
+    const found = (await this.raw.agents.batches_waiting_groups({ path: { workflow_id: workflowId } })) as { data?: unknown[] };
+    return found.data ?? [];
+  }
+
+  /** One batch with its counts and every row, failed first. */
+  getBatch(batchId: string) {
+    return this.raw.agents.batches_batch_page({ path: { batch_id: batchId } });
+  }
+
+  /** Starts each failed run again (workflows.decide); `notRetryable` counts the files that never ran. */
+  retryBatch(batchId: string) {
+    return this.raw.agents.batches_retry_batch({ path: { batch_id: batchId } });
+  }
+
+  /** The batch's results as CSV text, one line per row. */
+  async batchCsv(batchId: string): Promise<string> {
+    return String(await this.raw.agents.batches_batch_results({ path: { batch_id: batchId } }));
+  }
+
   async types(group?: string) {
     const found = (await this.raw.agents.workflows_node_types()) as Record<string, any>[];
     return group ? found.filter((t) => t.group === group) : found;
@@ -113,8 +139,10 @@ export class Workflows {
     );
   }
 
-  async apply(definition: DefinitionSource) {
-    return this.raw.agents.workflows_create_definition({ body: body(definition) as never });
+  /** `base` is the `version` and `digest` of the workflow as the definition was read; with it, a version saved since is refused with `stale_base`. */
+  async apply(definition: DefinitionSource, base?: { version: number; digest: string }) {
+    const named = base ? { baseVersion: base.version, baseDigest: base.digest } : {};
+    return this.raw.agents.workflows_create_definition({ body: { ...body(definition), ...named } as never });
   }
 
   getDefinition(id: string, version?: number) {

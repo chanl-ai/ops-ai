@@ -184,7 +184,7 @@ export default function SourcePage() {
                 <Layers className="size-4" />
                 <AlertTitle>Some items wait for a rebuild</AlertTitle>
                 <AlertDescription>
-                  <p>They were built under earlier settings. The next sync rebuilds them from their stored readings; search uses the current pieces until then.</p>
+                  <p>They were built under earlier settings. The next sync rebuilds them from their stored readings; search uses the current passages until then.</p>
                 </AlertDescription>
               </Alert>
             )}
@@ -263,7 +263,7 @@ export default function SourcePage() {
             entityType="source"
             entityName={s.name}
             requireNameConfirmation={s.readers.length > 0}
-            description={`Its sync history and ${plural(s.itemCount, 'item')} are removed.${s.readers.length ? ` Chunks leave ${s.readers.map((k) => k.name).join(', ')}.` : ''}`}
+            description={`Its sync history and ${plural(s.itemCount, 'item')} are removed.${s.readers.length ? ` Passages leave ${s.readers.map((k) => k.name).join(', ')}.` : ''}`}
             isLoading={remove.isPending}
             onConfirm={async () => {
               try {

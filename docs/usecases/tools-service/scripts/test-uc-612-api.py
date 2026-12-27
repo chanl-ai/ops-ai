@@ -85,9 +85,14 @@ with ExitStack() as stack:
     check("2 every flag is off with OPS_FLAGS unset", not any(flags.values()), flags)
     check("2 /mcp answers 404 feature_off", mcp_answer() == (404, "feature_off"), mcp_answer())
 
-# 3. OPS_FLAGS=mcp_gateway: the answer says on and the MCP adapter serves (it asks an anonymous caller to sign in).
+# 3. OPS_FLAGS=mcp_gateway: the answer says on and the MCP adapter serves (it asks an anonymous caller to sign in). The
+# install's two public addresses are set with it: the adapter answers 503 while it cannot name where to sign in.
 with ExitStack() as stack:
-    on = {"OPS_FLAGS": "mcp_gateway"}
+    on = {
+        "OPS_FLAGS": "mcp_gateway",
+        "OPS_TOOLS_PUBLIC_URL": f"http://127.0.0.1:{TOOLS_PORT}",
+        "OPS_PLATFORM_PUBLIC_URL": f"http://127.0.0.1:{PLATFORM_PORT}",
+    }
     api, _ = stack.enter_context(platform(env=on))
     stack.enter_context(tools({**AUTH, **on}))
     flags = flags_of(api)

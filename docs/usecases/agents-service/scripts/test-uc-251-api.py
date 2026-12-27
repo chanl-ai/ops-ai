@@ -2,34 +2,43 @@
 
 A real worker runs a fee dispute workflow (configuration below, nothing in code knows it): it opens a case of the
 seeded `complaint` type and waits on a person to approve waiving the fee. The case page's one call says what the case
-waits on, the drafted action, its typed fields and its links; once the task is approved on its own page, the case
-reads the action decided and the decision in its activity. No model call is made."""
+waits on, the drafted action, its typed fields and its links; once the task is approved on its own page, the fee is
+waived and the case reads the action approved and the decision in its activity. An admin's own run waits for her click
+all the same. No model call is made."""
 
 from __future__ import annotations
 
-import os
 from contextlib import ExitStack
 from typing import Any
 
-# The team's two-person rule on (requesterMayDecide off; the default is on), so the run's starter does not decide its
-# own write. The dev identity carries the policy as a platform token would.
-os.environ["OPS_DEV_POLICIES"] = '{"requesterMayDecide": false}'
-
 import httpx
 from usecase_harness import (
-    dev_user,
     AGENTS_PORT,
-    TEAM,
+    PLATFORM_INTERNAL_PORT,
+    PLATFORM_PORT,
     TOOLS_PORT,
     agents,
+    bearer,
     check,
     data,
     engine_worker,
     finish,
     platform,
+    signed_in,
     tools,
     until,
 )
+
+# Platform sign-in, so each person carries their roles: a dev header caller holds every cell and would decide (and start
+# runs that skip the wait for) its own write. James is a Builder, whose role lacks Approvals · decide; Priya is the team's
+# Admin, whose role has it.
+AUTH = {
+    "OPS_AUTH_MODE": "platform",
+    "OPS_PLATFORM_URL": f"http://127.0.0.1:{PLATFORM_PORT}",
+    "OPS_PLATFORM_INTERNAL_PORT": str(PLATFORM_INTERNAL_PORT),
+}
+JAMES, PRIYA = "j.richardson@harborpine.example", "p.shah@harborpine.example"
+TEAM: dict[str, str] = {}
 
 DEFINITION = """
 schemaVersion: 2
@@ -98,129 +107,116 @@ def case_of(api: httpx.Client, run_id: str) -> dict[str, Any]:
     return data(api.get(f"/v1/cases/{case_id}", headers=TEAM)) if case_id else {}
 
 
-# The gateway decides each write by the team's approval rules, which platform-service holds; without it a write is
-# refused (503 approval_rules_unavailable). One platform-service serves both stacks below: tools() points at it.
-with platform():
-    with ExitStack() as stack:
-        stack.enter_context(tools({"OPS_AGENTS_URL": f"http://127.0.0.1:{AGENTS_PORT}"}, approval_rules=True))
-        api = stack.enter_context(agents(gateway_url=f"http://127.0.0.1:{TOOLS_PORT}"))
-        created = api.post("/v1/workflows/definitions", json={"yaml": DEFINITION}, headers=TEAM)
-        live = api.post("/v1/workflows/definitions/uc251_fee_dispute/publish-requests", json={}, headers=TEAM)
-        check(
-            "0 the fee dispute workflow saves and goes live",
-            created.status_code == 201 and data(live)["status"] == "approved",
-            created.text[:300],
-        )
-        stack.enter_context(engine_worker("uc251", {"OPS_GATEWAY_URL": f"http://127.0.0.1:{TOOLS_PORT}"}))
+def settled(api: httpx.Client, run_id: str, *statuses: str) -> dict[str, Any]:
+    """The run once it reads one of `statuses`; empty when it never does."""
+    return until(lambda: (r := data(api.get(f"/v1/runs/{run_id}", headers=TEAM)) or {}).get("status") in statuses and r) or {}
 
-        started = api.post(
-            "/v1/runs", json={"workflowId": "uc251_fee_dispute", "input": DISPUTE, "runKey": "uc251-a"}, headers=TEAM
-        )
-        run_id = str(data(started)["runId"])
-        waiting = until(
-            lambda: (r := data(api.get(f"/v1/runs/{run_id}", headers=TEAM)) or {}).get("status") == "waiting" and r
-        )
-        case = case_of(api, run_id)
-        fields = [(f["key"], f["display"]) for f in case.get("typedFields") or []]
-        check(
-            "1 the case shows its fields in the complaint type's order, the amount as money",
-            fields == [("complaint", DISPUTE["complaint"]), ("category", "fees"), ("urgency", ""), ("amount", "35.00")]
-            and (case.get("caseType") or {}).get("id") == "complaint",
-            {"fields": fields, "type": case.get("caseType"), "waiting": bool(waiting)},
-        )
-        tasks, actions = case.get("waiting") or [], case.get("actions") or []
-        check(
-            "2 it says what it waits on, the drafted action and where to decide it",
-            len(tasks) == 1
-            and (case.get("nextAction") or {}).get("href") == tasks[0]["href"]
-            and len(actions) == 1
-            and actions[0]["status"] == "pending"
-            and actions[0]["href"] == tasks[0]["href"],
-            {"waiting": tasks, "actions": actions, "next": case.get("nextAction")},
-        )
-        links = case.get("links") or {}
-        check(
-            "3 it links the run that opened it, its workflow and the dispute letter",
-            [r["id"] for r in links.get("runs") or []] == [run_id]
-            and (case.get("workflow") or {}).get("name") == "Fee dispute (uc-251)"
-            and any(f["fileId"] == LETTER and f["name"] == "dispute-letter.pdf" for f in links.get("files") or []),
-            {"links": links, "workflow": case.get("workflow")},
-        )
 
-        review_id = tasks[0]["taskId"] if tasks else run_id
-        # The run's starter does not decide its own run's write (the two-person rule, pinned on above); Lee does.
-        own = api.post(f"/reviews/{review_id}/decision", json={"decision": "approved", "reason": "uc-251"}, headers=TEAM)
-        check("3a the person who started the run cannot approve its write (403)", own.status_code == 403, own.text[:200])
-        lee = {**TEAM, **dev_user("lee@harborpine.example")}
-        decided = api.post(f"/reviews/{review_id}/decision", json={"decision": "approved", "reason": "uc-251"}, headers=lee)
-        after = until(lambda: (c := case_of(api, run_id)) and not c.get("waiting") and c) or {}
-        done = [a for a in after.get("actions") or [] if a["taskId"] == review_id]
-        # The case tells its story as a feed of lines; the full list of one kind is the activity route below.
-        lines = [line["text"] for line in (after.get("feed") or {}).get("lines") or []]
-        waived = until(
-            lambda: (r := data(api.get(f"/v1/runs/{run_id}", headers=TEAM)) or {}).get("status") in ("succeeded", "failed")
-            and r
-        ) or {}
-        check(
-            "4a Lee's approval waives the fee: the run ends waived",
-            waived.get("status") == "succeeded" and waived.get("outcome") == "waived",
-            {
-                "status": waived.get("status"),
-                "outcome": waived.get("outcome"),
-                "waive": [x.get("output") for x in waived.get("steps") or [] if x.get("nodeId") == "waive"],
-            },
-        )
-        check(
-            "4 approved on its task page, the case reads the action decided and nothing waiting",
-            decided.status_code == 200
-            and after.get("waiting") == []
-            and after.get("nextAction") is None
-            and [a["status"] for a in done] == ["approved"],
-            {"decision": decided.status_code, "actions": after.get("actions"), "waiting": after.get("waiting")},
-        )
-        listed = data(api.get(f"/v1/activity?case={after.get('id')}&kind=decision", headers=TEAM)) or {}
-        check(
-            "5 the decision is a line of the case's activity",
-            (listed.get("pagination") or {}).get("total") == 1 and bool(lines),
-            {"feed": lines[:5], "decisions": listed.get("pagination")},
-        )
+def waives(run: dict[str, Any]) -> list[dict[str, Any]]:
+    return [s for s in run.get("steps") or [] if s.get("nodeId") == "waive"]
 
-    # 6-7. The default rule (an asker who may decide does): James, a Builder holding reviews.decide, may approve his own
-    # run's write, and it still waits for his click. Nothing is approved for him while nobody looks.
-    OWN = DEFINITION.replace("uc251_fee_dispute", "uc251_own_fee")
-    LOOSE = {"OPS_DEV_POLICIES": "{}"}
-    with ExitStack() as stack:
-        stack.enter_context(tools({"OPS_AGENTS_URL": f"http://127.0.0.1:{AGENTS_PORT}", **LOOSE}, approval_rules=True))
-        api = stack.enter_context(agents(gateway_url=f"http://127.0.0.1:{TOOLS_PORT}", env=LOOSE))
-        api.post("/v1/workflows/definitions", json={"yaml": OWN}, headers=TEAM)
-        api.post("/v1/workflows/definitions/uc251_own_fee/publish-requests", json={}, headers=TEAM)
-        stack.enter_context(engine_worker("uc251-own", {"OPS_GATEWAY_URL": f"http://127.0.0.1:{TOOLS_PORT}", **LOOSE}))
-        started = api.post(
-            "/v1/runs", json={"workflowId": "uc251_own_fee", "input": DISPUTE, "runKey": "uc251-b"}, headers=TEAM
-        )
-        own_run = str((data(started) or {}).get("runId"))
 
-        def settled() -> dict[str, Any]:
-            r = data(api.get(f"/v1/runs/{own_run}", headers=TEAM)) or {}
-            return r if r.get("status") in ("waiting", "succeeded", "failed") else {}
+with ExitStack() as stack:
+    people, _internal = stack.enter_context(platform())
+    TEAM.update(bearer(signed_in(people, JAMES), "team_ops"))
+    priya = bearer(signed_in(people, PRIYA), "team_ops")
+    # tools-service on platform sign-in too, so it takes the acting-for tokens platform-service mints for the worker.
+    stack.enter_context(tools({"OPS_AGENTS_URL": f"http://127.0.0.1:{AGENTS_PORT}"} | AUTH))
+    api = stack.enter_context(agents(gateway_url=f"http://127.0.0.1:{TOOLS_PORT}", env=AUTH))
+    created = api.post("/v1/workflows/definitions", json={"yaml": DEFINITION}, headers=TEAM)
+    live = api.post("/v1/workflows/definitions/uc251_fee_dispute/publish-requests", json={}, headers=TEAM)
+    check(
+        "0 the fee dispute workflow saves and goes live",
+        created.status_code == 201 and data(live)["status"] == "approved",
+        created.text[:300],
+    )
+    stack.enter_context(engine_worker("uc251", {"OPS_GATEWAY_URL": f"http://127.0.0.1:{TOOLS_PORT}"} | AUTH))
 
-        held = until(settled) or {}
-        ran = [s["nodeId"] for s in held.get("steps") or [] if s.get("nodeId") == "waive"]
-        check(
-            "6 James's own run holds at its review and waives nothing before a click",
-            held.get("status") == "waiting" and (held.get("waiting") or {}).get("node") == "review" and ran == [],
-            {"status": held.get("status"), "waiting": held.get("waiting"), "waive": ran},
-        )
-        mine = api.post(f"/reviews/{own_run}/decision", json={"decision": "approved", "reason": "uc-251"}, headers=TEAM)
-        ended = until(
-            lambda: (r := data(api.get(f"/v1/runs/{own_run}", headers=TEAM)) or {}).get("status") in ("succeeded", "failed")
-            and r
-        ) or {}
-        sent = [s for s in ended.get("steps") or [] if s.get("nodeId") == "waive"]
-        check(
-            "7 James approves it himself (200), and only then the fee is waived",
-            mine.status_code == 200 and len(sent) == 1 and ended.get("outcome") == "waived",
-            {"decision": mine.status_code, "outcome": ended.get("outcome"), "waive": [x.get("output") for x in sent]},
-        )
+    started = api.post(
+        "/v1/runs", json={"workflowId": "uc251_fee_dispute", "input": DISPUTE, "runKey": "uc251-a"}, headers=TEAM
+    )
+    run_id = str(data(started)["runId"])
+    waiting = settled(api, run_id, "waiting")
+    case = case_of(api, run_id)
+    fields = [(f["key"], f["display"]) for f in case.get("typedFields") or []]
+    check(
+        "1 the case shows its fields in the complaint type's order, the amount as money",
+        fields == [("complaint", DISPUTE["complaint"]), ("category", "fees"), ("urgency", ""), ("amount", "35.00")]
+        and (case.get("caseType") or {}).get("id") == "complaint",
+        {"fields": fields, "type": case.get("caseType"), "waiting": bool(waiting)},
+    )
+    tasks, actions = case.get("waiting") or [], case.get("actions") or []
+    check(
+        "2 it says what it waits on, the drafted action and where to decide it",
+        len(tasks) == 1
+        and (case.get("nextAction") or {}).get("href") == tasks[0]["href"]
+        and len(actions) == 1
+        and actions[0]["status"] == "pending"
+        and actions[0]["href"] == tasks[0]["href"],
+        {"waiting": tasks, "actions": actions, "next": case.get("nextAction")},
+    )
+    links = case.get("links") or {}
+    check(
+        "3 it links the run that opened it, its workflow and the dispute letter",
+        [r["id"] for r in links.get("runs") or []] == [run_id]
+        and (case.get("workflow") or {}).get("name") == "Fee dispute (uc-251)"
+        and any(f["fileId"] == LETTER and f["name"] == "dispute-letter.pdf" for f in links.get("files") or []),
+        {"links": links, "workflow": case.get("workflow")},
+    )
+
+    review_id = tasks[0]["taskId"] if tasks else run_id
+    # James, who started the run, has no Approvals · decide in his role, so he does not decide its write; Priya does.
+    own = api.post(f"/reviews/{review_id}/decision", json={"decision": "approved", "reason": "uc-251"}, headers=TEAM)
+    check("3a the person who started the run cannot approve its write (403)", own.status_code == 403, own.text[:200])
+    decided = api.post(f"/reviews/{review_id}/decision", json={"decision": "approved", "reason": "uc-251"}, headers=priya)
+    ended = settled(api, run_id, "succeeded", "failed")
+    check(
+        "4a Priya's approval waives the fee: the run ends waived",
+        ended.get("status") == "succeeded" and ended.get("outcome") == "waived",
+        {
+            "status": ended.get("status"),
+            "outcome": ended.get("outcome"),
+            "waive": [s.get("output") for s in waives(ended)],
+        },
+    )
+    # Read once the run has ended, so the action shows how the write ended and not the moment before it was sent.
+    after = until(lambda: (c := case_of(api, run_id)) and not c.get("waiting") and c) or {}
+    done = [a for a in after.get("actions") or [] if a["taskId"] == review_id]
+    # The case tells its story as a feed of lines; the full list of one kind is the activity route below.
+    lines = [line["text"] for line in (after.get("feed") or {}).get("lines") or []]
+    check(
+        "4 approved on its task page, the case reads the action approved and nothing waiting",
+        decided.status_code == 200
+        and after.get("waiting") == []
+        and after.get("nextAction") is None
+        and [a["status"] for a in done] == ["approved"],
+        {"decision": decided.status_code, "actions": after.get("actions"), "waiting": after.get("waiting")},
+    )
+    listed = data(api.get(f"/v1/activity?case={after.get('id')}&kind=decision", headers=TEAM)) or {}
+    check(
+        "5 the decision is a line of the case's activity",
+        (listed.get("pagination") or {}).get("total") == 1 and bool(lines),
+        {"feed": lines[:5], "decisions": listed.get("pagination")},
+    )
+
+    # 6-7. Priya may approve her own requests, and a run she starts still waits for her click: nothing is approved for
+    # her while nobody looks.
+    started = api.post(
+        "/v1/runs", json={"workflowId": "uc251_fee_dispute", "input": DISPUTE, "runKey": "uc251-b"}, headers=priya
+    )
+    her_run = str((data(started) or {}).get("runId"))
+    held = settled(api, her_run, "waiting", "succeeded", "failed")
+    check(
+        "6 Priya's own run holds at its review and waives nothing before a click",
+        held.get("status") == "waiting" and (held.get("waiting") or {}).get("node") == "review" and waives(held) == [],
+        {"status": held.get("status"), "waiting": held.get("waiting"), "waive": waives(held)},
+    )
+    mine = api.post(f"/reviews/{her_run}/decision", json={"decision": "approved", "reason": "uc-251"}, headers=priya)
+    hers = settled(api, her_run, "succeeded", "failed")
+    check(
+        "7 Priya approves it herself (200), and only then the fee is waived",
+        mine.status_code == 200 and len(waives(hers)) == 1 and hers.get("outcome") == "waived",
+        {"decision": mine.status_code, "outcome": hers.get("outcome"), "waive": [s.get("output") for s in waives(hers)]},
+    )
 
 finish()

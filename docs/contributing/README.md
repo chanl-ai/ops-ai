@@ -23,6 +23,7 @@ designs live, and how to check a change. Setting up, branching, commit messages 
 | You want | Go to |
 |---|---|
 | How the system fits together and why | [Architecture](../architecture/README.md) |
+| The rules for building a change: confirm the criteria, limits per pull request, dos and nevers | [Building a change](building-a-change.md) |
 | The rules a change is reviewed against, each with the check that enforces it | [Engineering standards](../architecture/engineering-standards.md) |
 | What one service does, its routes, tables and tests | [Services](../services/README.md) |
 | What one shared library does | [Packages](../packages/README.md) |

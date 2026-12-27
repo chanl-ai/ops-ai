@@ -249,6 +249,8 @@ export interface ChatMessage {
   stopped?: boolean;
   /** The reply failed part-way; the text so far is kept. */
   error?: string;
+  /** Set by the page when it lost sight of the reply, so it cannot say how it ended: its own words, shown as they are. */
+  pageError?: { title: string; text: string };
   /** Why the model endpoint refused the reply, e.g. `rate_limited`; kept so a reload reads the same as the stream. */
   errorCode?: string;
   /** The failure's kind and whether trying again can help, from the stream's error event (the one error model). */
@@ -256,6 +258,10 @@ export interface ChatMessage {
   errorRetryable?: boolean;
   /** The service's answer to whether Retry may run this failed reply again from the call that failed. */
   canRetry?: boolean;
+  /** True only on the reply still being written; the page follows its run (`runId`) to the end. */
+  running?: boolean | null;
+  /** True on the running reply a stop was already asked for: the page shows it as stopping, not as stoppable. */
+  stopping?: boolean | null;
   /** The pinned guardrail that refused the question (`before`), replaced the answer with its message (`after`) or had it rewritten once (`corrected`). */
   guardrail?: { guardrailId: string; version: number; name: string; topic: string; when: 'before' | 'after' | 'corrected' };
   /** What a guardrail kept back (`withheld`, never shown) or took back after it was shown (`retracted`). Present only
@@ -512,6 +518,8 @@ export interface SendInput {
   edit?: string;
   /** A skill, or one of its parts, picked from the / menu for this reply, with its inputs. */
   skill?: SkillPick;
+  /** The person's time zone, for the date the agent is told; the chat hook sets it on every send. */
+  timeZone?: string;
 }
 
 /** A published skill of the team picked for one reply; 422 when the agent's skill menu setting does not offer it. */

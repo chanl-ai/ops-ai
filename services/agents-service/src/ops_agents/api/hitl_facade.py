@@ -51,7 +51,7 @@ from .auth import (
     workspace_step_up,
 )
 from .deps import Runtime
-from .option_inputs import apply_inputs, held_calls
+from .option_inputs import apply_inputs, held_calls, is_blank
 from .review_sla import sla_hours
 from .review_text import describe_call, operations
 from .runs import Graph, config, definition, execute, graph_store, pending, resolve, resolve_rows
@@ -987,7 +987,7 @@ async def build_reviews(rt: Runtime, reads: ReviewReads) -> tuple[list[Listed], 
             out.append(_decided(d))
     # Agent and workflow publish requests are reviews too: one list, counted and filtered with the rest.
     rows = out + await publish_reviews.all_views(rt) + await engine_reviews.build_rows(rt, reads.engine)
-    assigned = await ReviewAssignments(rt.db).current([str(r["id"]) for r in rows])
+    assigned = await _assignees(rt, rows)
     listed: list[Listed] = []
     for r in rows:
         with_who = r.copy()
@@ -1052,9 +1052,22 @@ async def _thread_reviews(
     return out, resolved.versions
 
 
+async def _assignees(rt: Runtime, rows: Sequence[Listed]) -> dict[str, str]:
+    """Who each row is assigned to, by its id, in one read. An open question assigned before questions had ids of their
+    own is stored under its run's id, which is read when nothing is stored under the question's."""
+    ids = [str(r["id"]) for r in rows]
+    older = {
+        str(r["id"]): engine_reviews.run_of(str(r["id"]))
+        for r in rows
+        if r.get("kind") == engine_reviews.QUESTION_KIND and r.get("status") == "pending"
+    }
+    held = await ReviewAssignments(rt.db).current([*ids, *older.values()])
+    return {i: held[at] for i in ids if (at := i if i in held else older.get(i, i)) in held}
+
+
 async def with_assignee(rt: Runtime, review: Review) -> Review:
     """One review with who it is assigned to now."""
-    assigned = await ReviewAssignments(rt.db).current([str(review["id"])])
+    assigned = await _assignees(rt, [review])
     out = review.copy()
     out["assignee"] = assigned.get(str(review["id"]), review.get("assignee"))
     return out
@@ -1405,7 +1418,7 @@ async def decide(
     option = decision if names else None
     chosen = next((o for o in declared if o["name"] == option), None)
     call: Json | None = (
-        option_call(chosen, inputs, amount)
+        option_call(chosen, inputs, amount, reason)
         if chosen
         else (cast(Json | None, payload.get("call")) if decision == "approved" else None)
     )
@@ -1464,12 +1477,12 @@ async def check_thread_decider(
     rt: Runtime, approver: Principal, row: Json, payload: ThreadPayload | Json, calls: Sequence[object]
 ) -> None:
     """Who may decide a paused thread step: a reviewer or admin of the thread's team, whatever the writes it decides
-    (`calls`) are, and not who asked for it while requesterMayDecide is off."""
+    (`calls`) are, and not who asked for it unless they hold Approvals decide in the thread's team."""
     del calls
     team = str(row["team_id"])
     if payload.get("ask_first"):
-        # "Ask the person" is a confirmation: the asker alone answers it, whatever roles they hold and whatever
-        # requesterMayDecide says. Nobody else may answer for them.
+        # "Ask the person" is a confirmation: the asker alone answers it, whatever roles they hold and whether or not
+        # they hold Approvals decide. Nobody else may answer for them.
         require_asker(approver, requester_of(row, payload), what="this")
         return
     require_reviews_decide(review_teams(approver), team, "this review")
@@ -1511,11 +1524,17 @@ async def can_decide(rt: Runtime, approver: Principal, review_id: str) -> bool:
     return True
 
 
-def option_call(option: Json, inputs: Json | None, amount: float | None) -> Json:
+def option_call(option: Json, inputs: Json | None, amount: float | None, reason: str | None) -> Json:
     """The call behind a chosen option, with the reviewer's inputs applied and validated against the option's
     declaration (option_inputs.apply_inputs). `amount` fills the one declared input so named, as the console sends it;
-    it is refused when the option declares no such input."""
+    it is refused when the option declares no such input. The decision's own `reason` fills a required input named
+    `reason` that has no value yet, since a typed task asks for the reason once and sends it with the decision. An
+    optional one, or one the call already holds, is left as the step declared it."""
     given: Json = dict(inputs or {})
+    asks = [cast(Json, d) for d in cast(JsonList, option.get("inputs") or []) if cast(Json, d).get("name") == "reason"]
+    held = cast(Json, cast(Json, option.get("call") or {}).get("input") or {})
+    if reason and any(d.get("required") for d in asks) and is_blank(held.get("reason")):
+        given.setdefault("reason", reason)
     if amount is not None:
         raw_declared: JsonList = list(cast(JsonList, option.get("inputs") or []))
         declared_inputs: list[Json] = [dict(cast(Json, d)) for d in raw_declared]

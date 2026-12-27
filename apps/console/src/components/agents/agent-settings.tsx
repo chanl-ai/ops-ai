@@ -2,12 +2,13 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, BookOpen, LayoutTemplate } from 'lucide-react';
+import { ArrowUpRight, BookOpen, LayoutTemplate, Plus } from 'lucide-react';
 
 import { EvalSummaryLine } from '@/components/evals/eval-meta';
 import { AccountSelect } from '@/components/connections/account-select';
-import { AgentToolsByApp } from '@/components/agents/agent-tools-by-app';
+import { AgentToolsByApp, Editable } from '@/components/agents/agent-tools-by-app';
 import { EntityPicker } from '@/components/shared/entity-picker';
+import { OptionAddDialog } from '@/components/shared/option-add-dialog';
 import { FormField } from '@/components/shared/form-field';
 import { SettingsSection } from '@/components/shared/settings-section';
 import { LiveBadge } from '@/components/status-badges';
@@ -25,10 +26,12 @@ import { guardrailOptions, knowledgeBaseOptions, useOptionLabels, widgetOptionsF
 import { useGuardrailsByIds, type Guardrail } from '@/hooks/guardrail-queries';
 import type { Lookups } from '@/lib/api';
 import { relativeTime } from '@/lib/format';
+import { type AgentKnowledge, DISCOVERY_CAP_MAX, type KnowledgeReach, knowledgeReach, parseDiscoveryCap, pinsGranted, searchesKnowledge, type ToolUseDraft, type ToolUseProblems, toolUseDraftOf } from '@/lib/tool-use';
 import type { WidgetPin, WidgetSettings } from '@/lib/types/widgets';
+import { sameValue } from '@/lib/autosave';
+import { draftLimits, emptyLimitNumbers, sameLimits, startingTemperatureRange } from '@/lib/agent-spec-fields';
 import type { Agent, AgentControls, AgentGuardrails, AgentLimits, AgentPatterns, AgentPublicKeyOverride, AgentRun, Channel, GrantableTool, MemorySettings, ModelAlias, ModelSettings, SkillMenu } from '@/lib/types/domain';
 
-import { listChange } from '@/lib/agent-tools';
 
 /**
  * Everything one save of the agent page can change. The tool list is not here: a grant, an @ insert and a skill
@@ -54,6 +57,8 @@ export interface AgentDraft {
   skillMenu: SkillMenu;
   /** How the model works through a turn; saved with the version. */
   patterns: AgentPatterns;
+  /** The pinned tools, the search cap and the knowledge switch; saved whole as the spec's `tools`. */
+  toolUse: ToolUseDraft;
 }
 
 export const draftOf = (a: Agent): AgentDraft => ({
@@ -66,12 +71,13 @@ export const draftOf = (a: Agent): AgentDraft => ({
   accounts: a.accounts ?? {},
   guardrails: a.guardrails,
   guardrailPins: (a.guardrailPins ?? []).map((p) => ({ guardrailId: p.guardrailId, version: p.version, enabled: p.enabled ?? true })),
-  limits: a.limits,
+  limits: draftLimits(a.limits, a.modelSettings?.temperature),
   widgetPins: a.widgetPins ?? [],
   widgets: a.widgets ?? { compose: false, perTurn: null },
   memory: a.memory ?? { enabled: true, kinds: ['fact', 'preference', 'episode'] },
   skillMenu: a.skillMenu ?? 'team',
   patterns: a.patterns ?? { thinking: 'default', parallelReads: true },
+  toolUse: toolUseDraftOf(a.tools),
 });
 
 /**
@@ -107,20 +113,28 @@ const SECTION: Record<keyof AgentDraft, string> = {
   memory: 'Memory',
   skillMenu: 'Skills',
   patterns: 'Model and limits',
+  toolUse: 'Tools',
 };
 
-/** Section names whose values differ between the saved agent and the draft. */
-/** Key order aside: the API answers an object's keys in its own order, so a key-order difference is no edit. */
-const canonical = (v: unknown): string =>
-  JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b))) : x));
-
-/** Whether two values of a draft field are the same value. */
-export const sameValue = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
-
-export function changedSections(saved: AgentDraft, draft: AgentDraft) {
-  const keys = (Object.keys(draft) as (keyof AgentDraft)[]).filter((k) => !sameValue(saved[k], draft[k]));
-  return [...new Set(keys.map((k) => SECTION[k]))];
+/** Keeps the pinned tools among the granted ones, as the service does when it removes a grant. */
+export function followPins(d: AgentDraft, toolIds: string[]): AgentDraft {
+  const toolUse = pinsGranted(d.toolUse, toolIds);
+  return toolUse === d.toolUse ? d : { ...d, toolUse };
 }
+
+/** The draft's fields whose values differ from the saved agent's: what the page counts as unsaved and what a save sends. */
+export function changedFields(saved: AgentDraft, draft: AgentDraft): (keyof AgentDraft)[] {
+  const same = (k: keyof AgentDraft) => (k === 'limits' ? sameLimits(saved.limits, draft.limits, sameValue) : sameValue(saved[k], draft[k]));
+  return (Object.keys(draft) as (keyof AgentDraft)[]).filter((k) => !same(k));
+}
+
+/** Section names whose values differ between the saved agent and the draft. */
+export function changedSections(saved: AgentDraft, draft: AgentDraft) {
+  return [...new Set(changedFields(saved, draft).map((k) => SECTION[k]))];
+}
+
+/** The limit numbers left empty, by field id: each blocks saving until a number is typed (`emptyLimitNumbers`). */
+export const limitErrors = (draft: AgentDraft): Record<string, string> => emptyLimitNumbers(draft.limits);
 
 
 type Set = <K extends keyof AgentDraft>(k: K, v: AgentDraft[K]) => void;
@@ -153,18 +167,92 @@ export function InstructionsSection({ draft, set, toolbar, footer, textareaRef }
   );
 }
 
+/** What the knowledge switch says, by what the agent can search and whether the switch is on. */
+const KNOWLEDGE_COPY: Record<KnowledgeReach, { on: string; off: string }> = {
+  team: { on: 'It searches all of the team’s knowledge and cites it in answers. Turn off to have it answer without it.', off: 'Off: it answers without the team’s knowledge and cites nothing from it.' },
+  bases: { on: 'It searches its knowledge bases and cites them in answers. Turn off to have it answer without them.', off: 'Off: it answers without its knowledge bases and cites nothing from them.' },
+  none: { on: '', off: 'It has no knowledge bases to search. Add one under Knowledge.' },
+};
+
 /**
  * The tools the agent may call, grouped by app, added through the two-step picker. Grants the registry no longer
  * offers (unpublished, hidden or removed from their module) are listed apart with Remove.
  */
-export function ToolsSection({ agentId, agentName, draft, set, toolIds, onChange, stale = [] }: { agentId: string; agentName: string; draft: AgentDraft; set: Set; toolIds: string[]; onChange: (change: { add?: string[]; remove?: string[] }) => void; stale?: string[] }) {
+export function ToolsSection({
+  agentId,
+  agentName,
+  draft,
+  set,
+  toolIds,
+  onChange,
+  stale = [],
+  canEdit,
+  knowledge,
+  defaultCap,
+  problems,
+}: {
+  agentId: string;
+  agentName: string;
+  draft: AgentDraft;
+  set: Set;
+  toolIds: string[];
+  onChange: (change: { add?: string[]; remove?: string[] }) => void;
+  stale?: string[];
+  /** Whether the person may change the agent; the section stays readable (rows open) when not. */
+  canEdit: boolean;
+  /** What the agent can search; the knowledge switch reads on by default when there is anything to search. */
+  knowledge: AgentKnowledge;
+  /** The install's cap on tool searches per reply, shown while the agent sets none of its own. */
+  defaultCap: number | null;
+  /** What the service refused in the last save, by field. */
+  problems: ToolUseProblems;
+}) {
+  const use = draft.toolUse;
+  const setUse = (change: Partial<ToolUseDraft>) => set('toolUse', { ...use, ...change });
+  const reach = knowledgeReach(knowledge);
+  const searching = searchesKnowledge(use, knowledge);
   return (
-    <AgentToolsByApp agentId={agentId} agentName={agentName} count={toolIds.length} stale={stale.filter((id) => toolIds.includes(id))} onChange={onChange}>
-      <div className="border-t p-4">
-        <FormField id="agent-accounts" label="Account" hint="Which account of an app this agent’s calls use. A workflow step that names its own account wins.">
-          <AccountSelect id="agent-accounts" value={draft.accounts} onChange={(v) => set('accounts', v)} />
-        </FormField>
-      </div>
+    <AgentToolsByApp
+      agentId={agentId}
+      agentName={agentName}
+      count={toolIds.length}
+      stale={stale.filter((id) => toolIds.includes(id))}
+      onChange={onChange}
+      canEdit={canEdit}
+      pins={{ ids: use.pinned, problems: problems.pins, onChange: (id, on) => setUse({ pinned: on ? [...new Set([...use.pinned, id])] : use.pinned.filter((p) => p !== id) }) }}
+    >
+      <Editable canEdit={canEdit}>
+        <div className="border-t p-4">
+          <FormField id="agent-accounts" label="Account" hint="Which account of an app this agent’s calls use. A workflow step that names its own account wins.">
+            <AccountSelect id="agent-accounts" value={draft.accounts} onChange={(v) => set('accounts', v)} />
+          </FormField>
+        </div>
+        <div className="flex flex-col gap-4 border-t p-4" data-testid="agent-tool-use">
+          <p className="text-sm font-medium">How it uses its tools</p>
+          <CapField
+            id="agent-tool-cap"
+            testId="agent-tool-cap"
+            label="Tool searches per reply"
+            value={use.discoveryCap}
+            onChange={(v) => setUse({ discoveryCap: v })}
+            hint={`How many times it may search for a tool or load a skill in one reply, 0 to ${DISCOVERY_CAP_MAX}.${defaultCap === null ? '' : ` Default: ${defaultCap}.`}`}
+            placeholder={defaultCap === null ? 'e.g. 6' : `e.g. ${defaultCap}`}
+            read={parseDiscoveryCap}
+            min={0}
+            max={DISCOVERY_CAP_MAX}
+            error={problems.cap}
+          />
+          <div className="flex items-center justify-between gap-4 rounded-md border bg-card px-3 py-2.5">
+            <div className="min-w-0">
+              <Label htmlFor="agent-knowledge-search">Search its knowledge</Label>
+              <p className="text-xs text-muted-foreground">
+                {KNOWLEDGE_COPY[reach][searching ? 'on' : 'off']}
+              </p>
+            </div>
+            <Switch id="agent-knowledge-search" data-testid="agent-knowledge-search" checked={searching} disabled={reach === 'none'} onCheckedChange={(v) => setUse({ knowledgeSearch: v ? null : false })} />
+          </div>
+        </div>
+      </Editable>
     </AgentToolsByApp>
   );
 }
@@ -182,10 +270,23 @@ export function KnowledgeSection({ collections, onChange }: { collections: strin
       title="Knowledge"
       count={collections.length}
       description="Knowledge bases the agent may search and cite."
-      add={<EntityPicker source={knowledgeBaseOptions} value={collections} onChange={(ids) => onChange(listChange(collections, ids))} showChosen={false} addLabel="Add" searchPlaceholder="Search knowledge bases…" emptyText="No knowledge base matches." testId="agent-knowledge-picker" />}
+      add={<KnowledgeAdd collections={collections} onAdd={(id) => onChange({ add: [id], remove: [] })} />}
       rows={collections.map((id) => ({ id, title: labels.get(id)?.label ?? id, description: labels.get(id)?.hint ?? undefined, remove: { label: `Remove ${labels.get(id)?.label ?? id}`, onClick: () => onChange({ add: [], remove: [id] }) } }))}
       empty="No knowledge bases. The agent cannot cite policy or product documents."
     />
+  );
+}
+
+/** Add opens the shared search-and-add dialog over the team's knowledge bases; the one chosen is its own save. */
+function KnowledgeAdd({ collections, onAdd }: { collections: string[]; onAdd: (id: string) => void }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <>
+      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="agent-knowledge-picker">
+        <Plus /> Add
+      </Button>
+      <OptionAddDialog source={knowledgeBaseOptions} held={collections} open={open} onOpenChange={setOpen} title="Add knowledge" description="The agent may search and cite what it holds." what="knowledge bases" empty="This team has no knowledge bases yet. A builder can add one in Knowledge." onAdd={onAdd} testId="knowledge-picker" />
+    </>
   );
 }
 
@@ -228,28 +329,64 @@ const UNSURE: Record<AgentGuardrails['whenUnsure'], string> = {
 };
 
 /** A cap as a number field: empty is no cap, so a real agent is not held to a small menu of choices. */
-function CapField({ id, label, value, onChange, hint, placeholder, decimal }: { id: string; label: string; value: number | null; onChange: (v: number | null) => void; hint: string; placeholder: string; decimal?: boolean }) {
+function CapField({
+  id,
+  label,
+  value,
+  onChange,
+  hint,
+  placeholder,
+  decimal,
+  read,
+  min,
+  max,
+  error,
+  testId,
+}: {
+  id: string;
+  label: string;
+  value: number | null;
+  onChange: (v: number | null) => void;
+  hint: string;
+  placeholder: string;
+  decimal?: boolean;
+  /** Reads the typed text for a cap with its own range (zero allowed, an upper limit); the default reads a count or a cost of at least the smallest unit. */
+  read?: (raw: string) => { cap: number | null } | { problem: string };
+  min?: number;
+  max?: number;
+  /** What the service refused, shown while nothing typed is refused here. */
+  error?: string;
+  testId?: string;
+}) {
   // A cost cap takes cents; a count cap is a whole number of at least one.
   const least = decimal ? 0.01 : 1;
   const parse = (raw: string) => (decimal ? Math.round(Number(raw) * 100) / 100 : Math.floor(Number(raw)));
+  const reading = (raw: string): { cap: number | null } | { problem: string } => {
+    if (read) return read(raw);
+    if (raw === '') return { cap: null };
+    return parse(raw) >= least ? { cap: parse(raw) } : { problem: `Enter ${least} or more, or leave it empty for no cap.` };
+  };
   // What is typed while it is not a cap the agent can hold (zero, a negative): shown with its error, and not saved.
   const [refused, setRefused] = React.useState<string | null>(null);
+  const typed = refused === null ? null : reading(refused.trim());
   return (
-    <FormField id={id} label={label} hint={hint} error={refused === null ? undefined : `Enter ${least} or more, or leave it empty for no cap.`}>
+    <FormField id={id} label={label} hint={hint} error={typed && 'problem' in typed ? typed.problem : error}>
       <Input
         id={id}
+        data-testid={testId}
         type="number"
-        min={least}
+        min={min ?? least}
+        max={max}
         step={least}
         inputMode={decimal ? 'decimal' : 'numeric'}
         placeholder={placeholder}
         value={refused ?? value ?? ''}
-        aria-invalid={refused !== null}
+        aria-invalid={refused !== null || !!error}
         onChange={(e) => {
-          const raw = e.target.value.trim();
-          if (raw !== '' && !(parse(raw) >= least)) return setRefused(e.target.value);
+          const next = reading(e.target.value.trim());
+          if ('problem' in next) return setRefused(e.target.value);
           setRefused(null);
-          onChange(raw === '' ? null : parse(raw));
+          onChange(next.cap);
         }}
         className="bg-card"
       />
@@ -376,6 +513,20 @@ const PUBLIC_KEY: Record<AgentPublicKeyOverride, string> = {
 
 const num = (v: string) => (v.trim() === '' ? Number.NaN : Number(v));
 
+type TemperatureLimit = NonNullable<AgentLimits['temperature']>;
+
+/** The limit with one of its fields typed. An emptied Default is no default: the agent keeps its own temperature. */
+function withTemperature(t: TemperatureLimit, key: 'min' | 'default' | 'max', typed: string): TemperatureLimit {
+  if (key !== 'default' || typed.trim() !== '') return { ...t, [key]: num(typed) };
+  return { min: t.min, max: t.max };
+}
+
+/** Under an empty Default: what the agent answers with until a number is typed. */
+function defaultTemperatureHint(typed: number | undefined, own: unknown): string | undefined {
+  if (typed !== undefined) return undefined;
+  return typeof own === 'number' ? `Empty keeps the agent’s ${own}.` : 'Empty uses Lowest.';
+}
+
 /**
  * What callers may change when they use this agent: a banker in chat, a service through the API, a widget on a public
  * key. Saved with the version and approved in its publish review; anything outside these is refused, never adjusted.
@@ -388,6 +539,7 @@ export function LimitsSection({ draft, set, models, tools, toolIds, collections 
   const granted = tools.filter((t) => toolIds.includes(t.id));
   const t = l.temperature;
   const b = l.budget;
+  const empty = limitErrors(draft);
   return (
     <div data-testid="agent-limits">
     <SettingsSection title="Caller limits" description="What callers may change when they use this agent. Published with the version through its review; a request outside them is refused.">
@@ -407,13 +559,13 @@ export function LimitsSection({ draft, set, models, tools, toolIds, collections 
           <div className="flex flex-col gap-2 rounded-lg border bg-card p-3">
             <label className="flex items-center justify-between gap-3 text-sm font-medium" htmlFor="lim-temp">
               Callers may set temperature
-              <Switch id="lim-temp" checked={!!t} onCheckedChange={(on) => put({ temperature: on ? { min: 0, max: 1, default: 0.3 } : undefined })} />
+              <Switch id="lim-temp" checked={!!t} onCheckedChange={(on) => put({ temperature: on ? startingTemperatureRange(draft.modelSettings.temperature) : undefined })} />
             </label>
             {t && (
               <div className="grid grid-cols-3 gap-2">
                 {(['min', 'default', 'max'] as const).map((k) => (
-                  <FormField key={k} id={`lim-temp-${k}`} label={k === 'default' ? 'Default' : k === 'min' ? 'Lowest' : 'Highest'}>
-                    <Input id={`lim-temp-${k}`} type="number" step="0.1" min={0} max={2} value={Number.isNaN(t[k]) ? '' : t[k]} onChange={(e) => put({ temperature: { ...t, [k]: num(e.target.value) } })} className="bg-background" />
+                  <FormField key={k} id={`lim-temp-${k}`} label={k === 'default' ? 'Default' : k === 'min' ? 'Lowest' : 'Highest'} hint={k === 'default' ? defaultTemperatureHint(t.default, draft.modelSettings.temperature) : undefined} error={empty[`lim-temp-${k}`]}>
+                    <Input id={`lim-temp-${k}`} type="number" step="0.1" min={0} max={2} value={t[k] === undefined || Number.isNaN(t[k]) ? '' : t[k]} onChange={(e) => put({ temperature: withTemperature(t, k, e.target.value) })} className="bg-background" aria-invalid={!!empty[`lim-temp-${k}`]} />
                   </FormField>
                 ))}
               </div>
@@ -426,11 +578,11 @@ export function LimitsSection({ draft, set, models, tools, toolIds, collections 
             </label>
             {b && (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <FormField id="lim-budget-default" label="Default (USD)">
-                  <Input id="lim-budget-default" type="number" step="0.05" min={0} value={Number.isNaN(b.defaultUsd) ? '' : b.defaultUsd} onChange={(e) => put({ budget: { ...b, defaultUsd: num(e.target.value) } })} className="bg-background" />
+                <FormField id="lim-budget-default" label="Default (USD)" error={empty['lim-budget-default']}>
+                  <Input id="lim-budget-default" type="number" step="0.05" min={0} value={Number.isNaN(b.defaultUsd) ? '' : b.defaultUsd} onChange={(e) => put({ budget: { ...b, defaultUsd: num(e.target.value) } })} className="bg-background" aria-invalid={!!empty['lim-budget-default']} />
                 </FormField>
-                <FormField id="lim-budget-ceiling" label="Ceiling (USD)" hint="Callers may only lower it.">
-                  <Input id="lim-budget-ceiling" type="number" step="0.05" min={0} value={Number.isNaN(b.ceilingUsd) ? '' : b.ceilingUsd} onChange={(e) => put({ budget: { ...b, ceilingUsd: num(e.target.value) } })} className="bg-background" />
+                <FormField id="lim-budget-ceiling" label="Ceiling (USD)" hint="Callers may only lower it." error={empty['lim-budget-ceiling']}>
+                  <Input id="lim-budget-ceiling" type="number" step="0.05" min={0} value={Number.isNaN(b.ceilingUsd) ? '' : b.ceilingUsd} onChange={(e) => put({ budget: { ...b, ceilingUsd: num(e.target.value) } })} className="bg-background" aria-invalid={!!empty['lim-budget-ceiling']} />
                 </FormField>
               </div>
             )}

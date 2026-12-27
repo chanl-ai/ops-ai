@@ -470,8 +470,17 @@ class Packet:
     truth: dict[str, Any]
 
 
-def build(seed: int = SEED, *, small: bool = False) -> Packet:
-    """The clean PDF and its ground truth: every field with its value and the page it was drawn on."""
+def _routing_sheet(w: Writer) -> None:
+    """A last page that names no loan document, which a split answers as of no known type."""
+    w.start("unknown", "routing_sheet")
+    w.text("ROUTING SHEET - DOCUMENT TYPE NOT STATED", size=13, bold=True)
+    w.text("Hold for the loan officer. This sheet does not name a loan document.")
+
+
+def build(seed: int = SEED, *, small: bool = False, cover: bool = False) -> Packet:
+    """The clean PDF and its ground truth: every field with its value and the page it was drawn on. `cover` ends the
+    packet with a routing sheet of no known type, which only the workflow use case that holds a notice for a person
+    reads; the committed truth and the rules for the loan packet are those of the packet without it."""
     rng = random.Random(seed)
     pages = {k: (1 if small else v) for k, v in FULL_PAGES.items()}
     w = Writer()
@@ -486,6 +495,8 @@ def build(seed: int = SEED, *, small: bool = False) -> Packet:
     _stub(w, 2, date(2026, 10, 31), 92307.60)
     _w2(w)
     _appraisal(w, rng, pages["appraisal"])
+    if cover:
+        _routing_sheet(w)
     pdf = w.pdf()
     total = w.page
     fax = degradation(seed, total)

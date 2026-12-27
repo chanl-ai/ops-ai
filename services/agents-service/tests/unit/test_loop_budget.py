@@ -40,7 +40,9 @@ ANSWER = "Three cases are open."
 
 
 def settings(steps: int = 4) -> AgentSettings:
-    return AgentSettings("ag_ops", 1, [PromptFragment("You are Ops Assistant.")], "test-model", 10, steps)
+    return AgentSettings(
+        "ag_ops", 1, [PromptFragment("You are Ops Assistant.")], "test-model", 10, steps, max_builtin_calls=3
+    )
 
 
 class Tools:

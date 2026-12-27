@@ -12,11 +12,13 @@ from ._agents import based
 from ._io import (
     Definition,
     as_folder,
+    copy_base,
     definition_body,
     definition_in,
     dump_definition,
     load_data,
     load_definition,
+    read_definition,
 )
 from ._transport import iter_pages, iter_pages_async
 from .errors import NotFound
@@ -153,6 +155,26 @@ class Workflows:
         """Starts a batch over the rows of an uploaded file. The API refuses a field it does not name."""
         return self._raw.agents.batches_start_batch(workflow_id, _batch_body(file_id, mode, dry_run))
 
+    def batches(self, workflow_id: str, **query: Any) -> Iterator[Any]:
+        """The workflow's batches, uploads and checks of a watched folder, newest first, every page (`sort_order`)."""
+        return iter_pages(lambda **q: self._raw.agents.batches_list(workflow_id, **q), **query)
+
+    def waiting_groups(self, workflow_id: str) -> list[Any]:
+        """The workflow's groups still waiting for their Ready when, oldest first: name, files held, since when."""
+        return list(dict(self._raw.agents.batches_waiting_groups(workflow_id)).get("data") or [])
+
+    def get_batch(self, batch_id: str) -> Any:
+        """One batch with its counts and every row, failed first."""
+        return self._raw.agents.batches_batch_page(batch_id)
+
+    def retry_batch(self, batch_id: str) -> Any:
+        """Starts each failed run again (workflows.edit); `notRetryable` counts the files that never ran."""
+        return self._raw.agents.batches_retry_batch(batch_id)
+
+    def batch_csv(self, batch_id: str) -> str:
+        """The batch's results as CSV text, one line per row."""
+        return str(self._raw.agents.batches_batch_results(batch_id))
+
     def get(self, id: str, version: int | None = None) -> Any:
         return self.get_definition(id, version=version)
 
@@ -167,20 +189,28 @@ class Workflows:
         raise NotFound(404, "not_found", f"node type {id}")
 
     def validate(self, definition: Definition) -> WorkflowCheck:
-        return WorkflowCheck(self._raw.agents.workflows_validate_definition(definition_body(definition)))
+        return WorkflowCheck(
+            self._raw.agents.workflows_validate_definition(definition_body(read_definition(definition)[0]))
+        )
 
     def plan(self, definition: Definition) -> dict[str, Any]:
         """Validate and show node changes against the stored draft or live version. Writes nothing."""
-        parsed = load_definition(definition)
-        check = self.validate(definition)
+        sent = read_definition(definition)[0]
+        parsed = load_definition(sent)
+        check = self.validate(sent)
         current = None
         with suppress(NotFound):
             current = self.get_definition(str(parsed["id"]))
         return {"check": check, "current": current, "changes": _diff(parsed, current)}
 
-    def apply(self, definition: Definition) -> Any:
-        """Stores the next draft, or returns the existing digest when the definition is unchanged."""
-        return self._raw.agents.workflows_create_definition(definition_body(definition))
+    def apply(self, definition: Definition, *, base: dict[str, Any] | None = None) -> Any:
+        """Stores the next draft, or returns the existing digest when the definition is unchanged. `base` is the
+        `version` and `digest` of the workflow as the definition was read, and is the one a file `export` wrote holds
+        when left out; with it, a version saved since is refused with `stale_base`. The file is not changed: after an
+        apply, pass the answer as the next call's `base`."""
+        sent, held = read_definition(definition)
+        body, base = definition_body(sent), base or held
+        return self._raw.agents.workflows_create_definition(based(body, base) if base else body)
 
     def get_definition(self, id: str, version: int | None = None) -> Any:
         return self._raw.agents.workflows_get_definition(id, version=version)
@@ -191,10 +221,12 @@ class Workflows:
 
     def save_working_copy(self, id: str, definition: Definition, *, base: dict[str, Any] | None = None) -> Any:
         """Saves `definition` as the workflow's working copy, failing checks and all, and returns it with its checks.
-        It makes no version. `base` is the `saveBase` of the workflow as last read; left out, the workflow is read
-        first. A save made on an older copy is refused with `stale_base`."""
-        read = base or self.get_definition(id)["saveBase"]
-        body = based({"definition": load_definition(definition)}, read)
+        It makes no version. `base` is the `saveBase` of the workflow as last read; left out, it is the one the file
+        holds, and for a file with none the workflow is read first. A save made on an older copy is refused with
+        `stale_base`."""
+        sent, held = read_definition(definition)
+        read = base or copy_base(held) or self.get_definition(id)["saveBase"]
+        body = based({"definition": load_definition(sent)}, read)
         return self._raw.agents.workflows_save_working_copy(id, body)
 
     def diff(self, id: str, *, from_: str | int = "live", to: str | int = "working-copy") -> Any:
@@ -313,6 +345,21 @@ class AsyncWorkflows:
     ) -> Any:
         return await self._raw.agents.batches_start_batch(workflow_id, _batch_body(file_id, mode, dry_run))
 
+    def batches(self, workflow_id: str, **query: Any) -> AsyncIterator[Any]:
+        return iter_pages_async(lambda **q: self._raw.agents.batches_list(workflow_id, **q), **query)
+
+    async def waiting_groups(self, workflow_id: str) -> list[Any]:
+        return list(dict(await self._raw.agents.batches_waiting_groups(workflow_id)).get("data") or [])
+
+    async def get_batch(self, batch_id: str) -> Any:
+        return await self._raw.agents.batches_batch_page(batch_id)
+
+    async def retry_batch(self, batch_id: str) -> Any:
+        return await self._raw.agents.batches_retry_batch(batch_id)
+
+    async def batch_csv(self, batch_id: str) -> str:
+        return str(await self._raw.agents.batches_batch_results(batch_id))
+
     async def get(self, id: str, version: int | None = None) -> Any:
         return await self.get_definition(id, version=version)
 
@@ -327,18 +374,24 @@ class AsyncWorkflows:
         raise NotFound(404, "not_found", f"node type {id}")
 
     async def validate(self, definition: Definition) -> WorkflowCheck:
-        return WorkflowCheck(await self._raw.agents.workflows_validate_definition(definition_body(definition)))
+        return WorkflowCheck(
+            await self._raw.agents.workflows_validate_definition(definition_body(read_definition(definition)[0]))
+        )
 
     async def plan(self, definition: Definition) -> dict[str, Any]:
-        parsed = load_definition(definition)
-        check = await self.validate(definition)
+        sent = read_definition(definition)[0]
+        parsed = load_definition(sent)
+        check = await self.validate(sent)
         current = None
         with suppress(NotFound):
             current = await self.get_definition(str(parsed["id"]))
         return {"check": check, "current": current, "changes": _diff(parsed, current)}
 
-    async def apply(self, definition: Definition) -> Any:
-        return await self._raw.agents.workflows_create_definition(definition_body(definition))
+    async def apply(self, definition: Definition, *, base: dict[str, Any] | None = None) -> Any:
+        """As Workflows.apply."""
+        sent, held = read_definition(definition)
+        body, base = definition_body(sent), base or held
+        return await self._raw.agents.workflows_create_definition(based(body, base) if base else body)
 
     async def get_definition(self, id: str, version: int | None = None) -> Any:
         return await self._raw.agents.workflows_get_definition(id, version=version)
@@ -348,8 +401,9 @@ class AsyncWorkflows:
         return dump_definition(view["definition"], format)
 
     async def save_working_copy(self, id: str, definition: Definition, *, base: dict[str, Any] | None = None) -> Any:
-        read = base or (await self.get_definition(id))["saveBase"]
-        body = based({"definition": load_definition(definition)}, read)
+        sent, held = read_definition(definition)
+        read = base or copy_base(held) or (await self.get_definition(id))["saveBase"]
+        body = based({"definition": load_definition(sent)}, read)
         return await self._raw.agents.workflows_save_working_copy(id, body)
 
     async def diff(self, id: str, *, from_: str | int = "live", to: str | int = "working-copy") -> Any:

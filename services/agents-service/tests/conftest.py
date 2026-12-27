@@ -7,6 +7,7 @@ import inspect
 import json
 import os
 import re
+import time
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -46,10 +47,14 @@ from ops_agents.graphs.models import Facts, Grade
 from ops_agents.store.base import metadata
 from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
 from ops_engine.store import metadata as engine_metadata
+from ops_identity import Auth, Identity
+from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_policy import Ed25519Signer, mint
 from ops_service_kit.http import Json, JsonList
 from ops_service_kit.settings import Settings
 from ops_service_kit.testapps import released_apps
 from ops_service_kit.testdb import isolate_from_stack, refusal, use_worker_database
+from ops_store import hang_watch
 from tests.knowledge_fixture import FixtureKnowledge
 
 from .contract import response_checker
@@ -132,6 +137,7 @@ _IMAGE = re.compile(r"\bshow image (\S+)")
 
 def pytest_configure(config: pytest.Config) -> None:
     use_worker_database()
+    hang_watch.register(config)
     isolate_from_stack()
     for name in STACK_ENV:
         os.environ.pop(name, None)
@@ -336,6 +342,9 @@ def model_on(script: Script, *, chunk: int = 7) -> ModelEndpoint:
 # "(hold N seconds)" in the person's message holds the turn's first model call that long, so a use case can press Stop
 # while the turn runs; the answer after it is the one the rest of the message scripts.
 _HOLD = re.compile(r"\(hold (\d{1,2}) seconds\)")
+# "(over N seconds)" says the answer twelve times, spread over that long, so a use case can watch it being written: a
+# reply masks personal data, which holds back its last 48 characters, more than a scripted answer has.
+_OVER = re.compile(r"\(over (\d{1,2}) seconds\)")
 
 
 async def _held(messages: list[Json], tools: list[Json]) -> Answer:
@@ -344,7 +353,10 @@ async def _held(messages: list[Json], tools: list[Json]) -> Answer:
         await asyncio.sleep(int(hold.group(1)))
     answer = scripted(messages, tools)
     # A test that replaces `scripted` to hold the turn (test_turn_stop.Held) answers with a coroutine.
-    return await answer if inspect.isawaitable(answer) else answer
+    said = await answer if inspect.isawaitable(answer) else answer
+    if tools and (over := _OVER.search(last_user_text(messages))) and isinstance(said, str):
+        return Reply(" ".join([said] * 12), over=int(over.group(1)))
+    return said
 
 
 def scripted_model() -> ModelEndpoint:
@@ -395,11 +407,47 @@ class FakeGraphModels:
         return [m.groupdict() for m in block.finditer(text)]
 
 
-@pytest.fixture
-def requester_may_decide(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A workspace that turned requesterMayDecide on, for a test whose subject is not the four-eyes rule: the dev
-    caller carries it through OPS_DEV_POLICIES, read by every Settings built after this fixture."""
-    monkeypatch.setenv("OPS_DEV_POLICIES", '{"requesterMayDecide": true}')
+SIGN_IN = Ed25519Signer.generate("agents-tests-sign-in")
+
+
+async def _sign_in_keys() -> dict[str, Any]:
+    return {"keys": [SIGN_IN.public_jwk()]}
+
+
+async def _no_api_key(_key: str) -> dict[str, Any] | None:
+    return None
+
+
+def with_sign_in(settings: Settings) -> Auth:
+    """platform-service's sign-in beside the dev caller: a bearer from `signed_in` is a person holding only the role it
+    names; a request without one is the dev caller, which holds every cell (Approvals decide among them)."""
+    dev = Auth.for_dev(settings, audience="agents", name=settings.dev_user_name, email=settings.dev_user_email)
+    identity = Identity(
+        audience="agents",
+        jwks=_sign_in_keys,
+        introspect=_no_api_key,
+        key_cache_s=0,
+        dev_user=dev.identity.dev_user,
+        services=dev.services,
+    )
+    return Auth(identity, dev.services)
+
+
+def signed_in(email: str, role: str = "approver", team: str = "team_ops") -> dict[str, str]:
+    """A person's session in `team` with one membership role: an approver (Reviewer) decides the team's reviews but not
+    their own requests, which only Approvals decide (Admin by default) lets them."""
+    claims = {
+        "sub": f"usr_{email.split('@', maxsplit=1)[0]}",
+        "email": email,
+        "name": email,
+        "kind": "person",
+        "security_team": "team_security",
+        "aud": ["agents"],
+        "tenant_id": LOCAL_TENANT,
+        "team_ids": [team],
+        "roles": {team: role},
+    }
+    return {"Authorization": f"Bearer {mint(claims, SIGN_IN, ttl_s=TEST_TOKEN_TTL_S)}", "X-Team-Id": team}
 
 
 @pytest.fixture(autouse=True)
@@ -451,18 +499,33 @@ async def emptied(engine: AsyncEngine) -> None:
         await c.execute(sa.text(f"truncate {names} restart identity cascade"))
 
 
+def stopped_clock(monkeypatch: pytest.MonkeyPatch, *modules: str) -> list[float]:
+    """Stops the database clock that `modules` read their leases and claims from; by default the thread lease's. Nothing
+    then lapses unless the test moves the returned time, however slow the machine is."""
+    now = [time.time()]
+
+    def read(_conn: object) -> sa.BindParameter[float]:
+        return sa.literal(now[0])
+
+    for module in modules or ("ops_agents.store.leases",):
+        monkeypatch.setattr(f"{module}.db_now", read)
+    return now
+
+
 @pytest.fixture
-def emptied_database(database_url: str) -> str:
+def emptied_database(database_url: str) -> Iterator[str]:
     """The test database at head with the app's tables emptied, for a test that steps the migration chain down. A down
     step refuses rows it cannot carry back (0108 refuses an id two tenants hold, which head allows), so rows the tests
-    before it left would decide whether it runs, and that changes with the file order of each CI shard."""
+    before it left would decide whether it runs, and that changes with the file order of each CI shard. It is back at
+    head after the test, whichever revision the test stopped at: the tests after it read the newest columns."""
 
     async def empty() -> None:
         async with empty_engine(database_url):
             pass
 
     asyncio.run(empty())
-    return database_url
+    yield database_url
+    command.upgrade(Config(str(ROOT / "alembic.ini")), "head")
 
 
 @asynccontextmanager

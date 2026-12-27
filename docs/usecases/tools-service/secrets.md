@@ -1,6 +1,6 @@
 # A tool's credential is a secret that never comes back
 
-Status: current. Id: `uc-013`. Service: `tools-service`. Layers: api.
+Status: current. Id: `uc-013`. Service: `tools-service`. Layers: api, ui.
 
 ## Preconditions
 
@@ -18,12 +18,16 @@ in its answer, as a careless API might.
 | 4 | Rotate the secret; call again | the bank received the new key |
 | 5 | Read `/v1/executions` for the tool | neither value appears |
 | 6 | Delete the secret | 204 |
+| 7 | In the console, the team's admin opens Settings > Secrets and adds a secret | 201; it is listed at v1 with the header name that uses it; no answer and no page holds the value |
+| 8 | They add the same name again, then rotate the secret | 409 with a notice to rotate instead; rotating makes v2 and neither value comes back |
+| 9 | They delete it | 204; it leaves the list |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
 | api | `tools-service/scripts/test-uc-013-api.py` | passing |
+| ui | `tools-service/scripts/test-uc-013-ui.mjs` | passing |
 
 ## Non-vacuous check
 

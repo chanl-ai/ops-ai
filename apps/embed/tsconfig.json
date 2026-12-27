@@ -7,6 +7,6 @@
       "@/*": ["../console/src/*"]
     }
   },
-  "include": ["next-env.d.ts", "src/**/*.ts", "src/**/*.tsx", ".next/types/**/*.ts", ".next/dev/types/**/*.ts"],
+  "include": ["next-env.d.ts", "src/**/*.ts", "src/**/*.tsx", ".next/types/**/*.ts", ".next/dev/types/**/*.ts", ".next-own-stack/types/**/*.ts", ".next-own-stack/dev/types/**/*.ts"],
   "exclude": ["node_modules"]
 }

@@ -1,6 +1,7 @@
-# Checks on GitHub-hosted runners only, since a fork's pull request runs its own code. A push to develop or a hotfix/*
-# branch that passes ci-ok is then deployed to staging (job `staging`, which calls deploy-staging.yml); a release
-# candidate is deployed by `make release-rc`, which starts deploy-staging.yml for its tag.
+# Checks on GitHub-hosted runners only, since a fork's pull request runs its own code. A full run of develop (by the
+# clock, job `full-run`) or a push to a hotfix/* branch that passes ci-ok is then deployed to staging (job `staging`,
+# which calls deploy-staging.yml); a release candidate is deployed by `make release-rc`, which starts deploy-staging.yml
+# for its tag.
 name: ci
 
 on:
@@ -17,7 +18,9 @@ on:
   # as a pull request, planned from the queue's base, so ci-ok reports on it and the queue merges only on green.
   merge_group:
     types: [checks_requested]
-  # develop and main run the same checks after a merge; the staging job at the end deploys develop and a hotfix branch.
+  # A push to develop runs every job or none, by the clock (scripts/ci_clock.py): the queue already tested the commit. A
+  # push to main runs the jobs its paths pick, from the last green commit. The staging job at the end deploys develop and
+  # a hotfix branch.
   # A push of rc/X.Y.Z (make release-rc moves it to the candidate's tag) runs every job and release-proof on that
   # develop commit (docs/deploy/release.md).
   push:
@@ -42,22 +45,32 @@ env:
   OPS_SMTP_HOST: 127.0.0.1
   OPS_GREENMAIL_HOST: 127.0.0.1
   OPS_MAILPIT_HOST: 127.0.0.1
+  # Every pytest names each passing test in its short summary ("PASSED tests/x.py::test_y", p) as well as failures,
+  # errors and skips: the pm hub proves a criterion only from a PASSED line in a job's log at the merge commit. Lower-case
+  # p prints one line per test, not the captured output -rA would. A suite sets its own -r in its pytest addopts, which
+  # this overrides; a -r on a recipe's command line would override this (scripts/tests/test_ci_names_passes.py).
+  # --durations: every test's time, which `make test-seconds` adds up by file for the shards (scripts/test_shard.py).
+  PYTEST_ADDOPTS: -rfEsp --durations=0
   # What the changed-files plan compares against: the pull request's or merge group's base, or the branch tip before a push. A branch's
   # first push has no tip before it (an all-zero sha), so the whole difference from main is checked. The plan step
-  # replaces it for develop and main (below).
+  # replaces it for a push to main (the last green commit) and a pull request (the test merge's first parent); a push
+  # to develop is a full plan and compares nothing for it; its use case job compares with the last green full run
+  # (the plan's usecase_base).
   BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/main' }}
 
 jobs:
   plan:
     # The pull request of an rc or hotfix branch into main plans nothing: the push to that branch already ran every
     # job on the same commit, and ci-ok below reports that run's result instead of starting a second one.
-    # A draft pull request runs nothing; ci-ok below still reports (success), so no required check stays pending.
+    # A draft pull request runs nothing, and ci-ok below is skipped: a required check that is skipped counts as passed,
+    # so none stays pending, and its conclusion is `skipped`, not `success`, so the box gate and `make queue` still wait.
     if: ${{ github.event.pull_request.draft != true && !(github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
       full: ${{ steps.plan.outputs.full }}
       release: ${{ steps.plan.outputs.release }}
@@ -69,16 +82,37 @@ jobs:
       service_jobs: ${{ steps.plan.outputs.service_jobs }}
       repo_pool: ${{ steps.plan.outputs.repo_pool }}
       code: ${{ steps.plan.outputs.code }}
+      checklist: ${{ steps.plan.outputs.checklist }}
       mssql: ${{ steps.plan.outputs.mssql }}
       mssql_jobs: ${{ steps.plan.outputs.mssql_jobs }}
+      store: ${{ steps.plan.outputs.store }}
       heavy: ${{ steps.plan.outputs.heavy }}
       repo_jobs: ${{ steps.plan.outputs.repo_jobs }}
       trivial: ${{ steps.plan.outputs.trivial }}
+      # On a push to develop: true is the full run, false plans nothing. Empty on every other event.
+      clock: ${{ steps.plan.outputs.clock }}
+      # On a full run of develop: what its use case job picks from (scripts/ci_clock.py since).
+      usecase_base: ${{ steps.plan.outputs.usecase_base }}
+      usecase_owed: ${{ steps.plan.outputs.usecase_owed }}
       usecases: ${{ steps.plan.outputs.usecases }}
+      usecases_own: ${{ steps.plan.outputs.usecases_own }}
+      usecase_shards: ${{ steps.plan.outputs.usecase_shards }}
+      usecase_of: ${{ steps.plan.outputs.usecase_of }}
+      cache_keys: ${{ steps.plan.outputs.cache_keys }}
+      reused: ${{ steps.plan.outputs.reused }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - if: ${{ github.event_name == 'pull_request' }}
+        name: Warn when an older pull request edits the same CI file
+        # Names the older open pull request that changes a workflow, scripts/ci-plan.sh, make/checks.mk or
+        # scripts/pr_flow.py this one changes (scripts/pr_flow.py overlap). It informs only: it never fails the run.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: python3 scripts/pr_flow.py overlap --pr "$PR"
       - uses: ./.github/actions/setup
       - id: plan
         name: Plan the jobs
@@ -86,37 +120,67 @@ jobs:
           # [ci full] in the pull request's title, or its ci:full label, runs every job whatever changed.
           CI_FULL: ${{ contains(github.event.pull_request.title, '[ci full]') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
           GH_TOKEN: ${{ github.token }}
+          # A pull request, the merge queue and a push to develop ask the Actions cache list whether a service job's input
+          # hash passed (scripts/ci_cache.py), and drop that job from service_jobs: a pull request looks at develop's
+          # entries, develop and the queue at the queue's too. An entry counts when the workflow's run list (actions: read)
+          # shows the successful run that made it, and the notice names that run. A release branch and a [ci full] pull
+          # request read nothing.
+          CI_CACHE_LOOKUP: gh
+        shell: bash  # pipefail, so a failed plan fails the step and does not skip the jobs it names nothing for
         run: |
-          # The queue fast-forwards develop to the commit a merge_group run of this workflow tested, so a push to develop of
-          # a commit with a green merge_group run plans nothing (ci-ok and staging still run). Anything else pushed to
-          # develop, and main, is planned from the last commit whose run passed ci-ok, so a merge whose run was lost or
-          # failed is checked with the next one. With no such commit the plan is a full run.
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/develop ]; then
-            tested=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=merge_group&head_sha=$GITHUB_SHA&per_page=20" \
-              | scripts/ci-tested.sh "$GITHUB_SHA" || echo false)
-            if [ "$tested" = true ]; then export CI_TESTED=true; fi
-          fi
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "${CI_TESTED:-}" != true ] && { [ "$GITHUB_REF" = refs/heads/develop ] || [ "$GITHUB_REF" = refs/heads/main ]; }; then
+          # A push to develop is a full plan or none (scripts/ci_clock.py), so it needs no base. A push to main is
+          # planned from the last commit whose run passed ci-ok, so a merge whose run was lost or failed is checked with
+          # the next one. With no such commit the plan is a full run.
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
             green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=${GITHUB_REF#refs/heads/}&event=push&status=success&per_page=50" \
               | scripts/ci-last-green.sh "$GITHUB_SHA" || true)
             if [ -n "$green" ]; then BASE_SHA=$green; else export CI_FULL=true; fi
           fi
+          # A pull request is compared with the base tip (the test merge's first parent), as ci-plan.sh does: base.sha lags develop.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git rev-parse -q --verify HEAD^2 >/dev/null; then BASE_SHA=$(git rev-parse HEAD^1); fi
           if [ "$GITHUB_EVENT_NAME" = pull_request ] || [ "$GITHUB_EVENT_NAME" = merge_group ]; then
             if [ "$(python3 scripts/ci_trivial.py "$BASE_SHA" HEAD)" = true ]; then export CI_TRIVIAL=true; fi
           fi
           echo "trivial=${CI_TRIVIAL:-false}" >> "$GITHUB_OUTPUT"
-          base=$(git merge-base "$BASE_SHA" HEAD)
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/develop ]; then
+            clock=$(python3 scripts/ci_clock.py due)
+            echo "clock=$clock" >> "$GITHUB_OUTPUT"
+            if [ "$clock" = false ]; then export CI_NOT_DUE=true; fi
+            if [ "$clock" = true ]; then python3 scripts/ci_clock.py since >> "$GITHUB_OUTPUT"; fi
+          fi
+          base=$(scripts/ci-own-base.sh "$BASE_SHA")
           scripts/ci-plan.sh "$base" | tee -a "$GITHUB_OUTPUT"
 
-  checks:
-    # The one list of checks (make/checks.mk), the same one `make verify`, verify-changed.sh and pre-commit run.
+  full-run:
+    # The mark of a full run of develop, which scripts/ci_clock.py looks for: a run that planned nothing also ends green.
     needs: plan
-    # A change of documents only has nothing for these checks; the docs job and the leak scan check it.
-    if: (needs.plan.outputs.full != 'true' && needs.plan.outputs.code == 'true') || needs.plan.outputs.release == 'true'
+    if: needs.plan.outputs.clock == 'true'
     runs-on: ubuntu-24.04
-    # make checks takes about 6 minutes and, when scripts/ changed, the script tests about 8 more (2026-11-22: 6m + 7m41s
-    # was cancelled at 15).
-    timeout-minutes: 25
+    timeout-minutes: 5
+    steps:
+      - run: echo "the full run of develop"
+
+  checks:
+    # The one list of checks (make/checks.mk), the same one `make verify`, verify-changed.sh and pre-commit run, in two
+    # halves of about equal measured seconds side by side. No entry reads what another wrote: each half is a fresh
+    # checkout. A red, cancelled or missing half is a red `checks` to the jobs that need it.
+    name: checks ${{ matrix.half }}/2
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
+    # A change of documents only runs them too (the plan's checklist flag): entries such as known-traps and md-images
+    # read Markdown, and skipping them on the pull request met their first failure in the merge queue.
+    # A full plan runs the list in the `repo` job's checks part, which waits for heavy (the queue, a develop push, ci:full):
+    # a pull request whose plan is full and not heavy (a change of make/python.mk or uv.lock) would run it nowhere, so
+    # this job runs it there. Any plan therefore runs the list once, except a push to rc/* or hotfix/*: its release
+    # term runs this job and the repo job's checks part both. No other job runs one entry of the list. A change of
+    # documents only runs it too (checklist, not code): entries read Markdown, as the queue's run of the list does.
+    if: (needs.plan.outputs.checklist == 'true' &&(needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy != 'true')) || needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    # make checks takes about 8 minutes whole (2026-12-25), so about 4 a half.
+    timeout-minutes: 20
     services:
       postgres:
         # PostgreSQL 17 with pgvector, which knowledge search by meaning needs (kb_0021).
@@ -130,29 +194,90 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
-          # The SDK drift check, the changelog check and the console's standards run on node; the script tests drive
-          # the commit hooks, which run pnpm.
+          # The SDK drift check, the changelog check and the console's standards run on node.
           node: "true"
           # The use case runner's own tests (packages/usecase-runner sample-data.test.ts) drive its chromium; the action
           # caches the browser by the lockfile, so only a lockfile change downloads it again.
           browser: "true"
-          # The script tests start tools-service (scripts/tests/test_page_stack.py), which loads its review key into
-          # OPA at start and exits when none answers; with OPS_INFRA=external that is the side container infra starts.
-          infra: ${{ needs.plan.outputs.scripts }}
       - name: Lint and format the changed Python
+        if: matrix.half == 1
         run: |
-          base=$(git merge-base "$BASE_SHA" HEAD)
-          mapfile -t files < <(git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.py')
+          base=$(scripts/ci-own-base.sh "$BASE_SHA")
+          # Listed first: a failed diff inside `< <(...)` or an `if` is dropped, and nothing is then checked.
+          changed=$(git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.py')
+          files=()
+          if [ -n "$changed" ]; then mapfile -t files <<<"$changed"; fi
           if [ "${#files[@]}" -gt 0 ]; then uv run ruff format --check "${files[@]}" && uv run ruff check "${files[@]}"; fi
       - name: Types of the packages
+        if: matrix.half == 1
         run: |
-          base=$(git merge-base "$BASE_SHA" HEAD)
-          if git diff --name-only "$base" HEAD | grep -q '^packages/'; then uv run python scripts/check_tests_typecheck.py packages; fi
-      - run: make -s checks
-      - name: Script tests
-        # The slowest check here; it runs whenever scripts/ or a workflow changed, so a pull request sees what the queue will.
-        if: needs.plan.outputs.scripts == 'true'
-        run: uv run pytest -q -n auto --dist loadfile scripts/tests
+          base=$(scripts/ci-own-base.sh "$BASE_SHA")
+          changed=$(git diff --name-only "$base" HEAD)
+          if grep -q '^packages/' <<<"$changed"; then uv run python scripts/check_tests_typecheck.py packages; fi
+      # The gateway-route check (make/checks.mk) runs the Caddyfile under a real Caddy and fails, never skips, without
+      # one. The binary is the one the staging image copies, taken out of its pinned image so the test runs what ships.
+      - name: Install the image's Caddy for the gateway route check
+        run: |
+          pin=$(sed -n 's/^FROM \${IMAGE_REGISTRY}\(caddy:[^ ]*\) AS caddy-image$/\1/p' deploy/fly/Dockerfile)
+          scripts/retry-network.sh -t 120 -l "caddy pull" -- docker pull "$pin"
+          id=$(docker create "$pin")
+          sudo docker cp "$id":/usr/bin/caddy /usr/local/bin/caddy
+          docker rm "$id" >/dev/null
+          caddy version
+      - run: make -s checks CHECKS_PART=${{ matrix.half }}/2
+
+  script-tests:
+    # Beside `checks`, not after it. It runs when a file a script test reads changed (scripts/ci-plan.sh, `scripts`); a
+    # full heavy plan, a release push among them, runs the tests in the `repo` job's scripts part instead.
+    name: script tests ${{ matrix.half }}/2
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
+    if: needs.plan.outputs.scripts == 'true' && needs.plan.outputs.checklist == 'true' && (needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy != 'true')
+    runs-on: ubuntu-24.04
+    # About 6 minutes of tests whole (2026-12-25).
+    timeout-minutes: 20
+    services:
+      postgres:
+        # PostgreSQL 17 with pgvector, which knowledge search by meaning needs (kb_0021).
+        image: pgvector/pgvector:pg17
+        env: { POSTGRES_USER: ops, POSTGRES_PASSWORD: ops, POSTGRES_DB: ops_runtime }
+        ports: ["5477:5432"]
+        options: --health-cmd "pg_isready -U ops -d ops_runtime" --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          # The tests drive the commit hooks, which run pnpm, and the use case harness, which drives chromium.
+          node: "true"
+          browser: "true"
+          # scripts/tests/test_page_stack.py starts tools-service, which loads its review key into OPA at start and exits
+          # when none answers; with OPS_INFRA=external that is the side container infra starts.
+          infra: "true"
+      - run: make -s python-scripts SCRIPTS_PART=${{ matrix.half }}/2
+
+  golden-ddl:
+    # The SQL Server DDL the store models compile to equals the reviewed golden files under deploy/database/golden/mssql.
+    # It needs no server and takes about 75 seconds, so it runs on every plan whose `store` key is true (scripts/ci-plan.sh:
+    # a service's store/ or migrations/, packages/ops_store, deploy/database, the engine's store and the checkpointer's
+    # tables that a chain hosts, deploy/images/chains): on a pull request, so the change that
+    # drifts the golden is the one that goes red, and in the merge queue and on a develop push. Not behind `full` or
+    # `heavy`: a pull request that also edits a Makefile plans the full suite and still runs this. `repo pool-deploy`
+    # runs the same test again on a full plan and on a migration's narrow one.
+    needs: plan
+    if: needs.plan.outputs.store == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - name: The golden SQL Server DDL is what the models compile to
+        # A red run names the chain's file; review the new DDL and run `make db-ddl-golden`.
+        run: uv run pytest -q deploy/database/tests/test_mssql_ddl.py
 
   service:
     # One job per service; the long suites as test shards beside one job for their lint, types and gates. The services
@@ -187,9 +312,19 @@ jobs:
           # Only the checks run the chat loader in a browser; installing one took most of a test shard's time.
           browser: ${{ matrix.service == 'agents-service' && !startsWith(matrix.part, 'test') }}
           infra: "true"
+          # documents-service has one `verify` job of its own (scripts/ci-plan.sh), which runs its tests.
+          document_tools: ${{ contains(matrix.service, 'documents-service') && matrix.part == 'verify' }}
+      - name: S3 test store
+        # The S3 plugin's tests run against it and skip without it. A service container takes no command, and
+        # SeaweedFS needs one, so make starts it.
+        if: contains(matrix.service, 'tools-service')
+        run: make -s s3-test-store
       - env:
           SERVICE: ${{ matrix.service }}
           PART: ${{ matrix.part }}
+          OPS_TEST_S3_URL: ${{ matrix.service == 'tools-service' && 'http://127.0.0.1:19000' || '' }}
+          OPS_TEST_S3_KEY: opsai-test
+          OPS_TEST_S3_SECRET: opsai-test-secret
         run: |
           case "$PART" in
             verify)
@@ -204,6 +339,26 @@ jobs:
             test\ *) make -C "services/$SERVICE" test T="$(python3 scripts/test_shard.py "services/$SERVICE/tests" "${PART#test }")" ;;
             *) echo "unknown part $PART"; exit 1 ;;
           esac
+      # The result cache (scripts/ci_cache.py): a job that passed in the merge queue or on a push to develop stores its
+      # result under the key the plan printed. Develop's run after a merge skips the job when the queue stored that key
+      # for the same tree, and a later pull request skips it when the key exists on develop.
+      # Both steps run only after every step before them passed and never on a pull request: a failure is never stored
+      # (an Actions cache key cannot be written twice, so it would also keep the green result out).
+      - id: result
+        name: Record this job's result for pull requests
+        if: ${{ success() && (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) }}
+        env:
+          CACHE_KEY: ${{ fromJSON(needs.plan.outputs.cache_keys)[format('{0} {1}', matrix.service, matrix.part)] }}
+        run: |
+          if [ -z "$CACHE_KEY" ]; then echo "no result key for this job: it reads a setting it does not declare"; exit 0; fi
+          python3 scripts/ci_cache.py record "$CACHE_KEY" success --store "$RUNNER_TEMP/ci-result"
+          echo "key=$CACHE_KEY" >> "$GITHUB_OUTPUT"
+      - name: Save the result
+        if: ${{ success() && (github.event_name == 'merge_group' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) && steps.result.outputs.key != '' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ci-result
+          key: ${{ steps.result.outputs.key }}
 
   package:
     # Every changed package's suite in one job, one after the other: a suite takes 15 to 30 seconds and the checkout, setup
@@ -226,7 +381,15 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           infra: "true"
+      - name: S3 test store
+        # The S3 plugin's tests run against it and skip without it. A service container takes no command, and
+        # SeaweedFS needs one, so make starts it.
+        if: contains(join(fromJSON(needs.plan.outputs.packages), ' '), 'ops_plugin_sdk')
+        run: make -s s3-test-store
       - env:
+          OPS_TEST_S3_URL: ${{ contains(join(fromJSON(needs.plan.outputs.packages), ' '), 'ops_plugin_sdk') && 'http://127.0.0.1:19000' || '' }}
+          OPS_TEST_S3_KEY: opsai-test
+          OPS_TEST_S3_SECRET: opsai-test-secret
           PACKAGES: ${{ join(fromJSON(needs.plan.outputs.packages), ' ') }}
         run: |
           failed=""
@@ -261,20 +424,22 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The workspace's Python: the examples check reads YAML through it (make/docs.mk).
+      # The workspace's Python (the examples check reads YAML through it, make/docs.mk) and its node packages, which the
+      # docs app's checks (check:links) read pages through (remark).
       - uses: ./.github/actions/setup
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node: "true"
       - run: make -s docs-verify
 
   repo:
     # A full plan's checks outside the services: the rest of python-verify (its other suites and repo-wide checks),
     # sdk-verify and changelog-verify; with the service, console and docs jobs, everything `make verify` runs. One job
     # per entry of the plan's repo_jobs (a suite, the check list, the script tests, the SDK checks) side by side: in one
-    # job they took 31 minutes. Not on a pull request: the merge queue and develop pushes run it (heavy).
+    # job they took 31 minutes. A full plan's entries do not run on a pull request: the merge queue and develop pushes
+    # run them (heavy). A narrow plan's entries (sdk, a migration's pool-deploy, and pool-store for a models-service
+    # migration) run on both.
     needs: plan
-    if: needs.plan.outputs.full == 'true' && needs.plan.outputs.heavy == 'true'
+    if: needs.plan.outputs.repo_jobs != '[]' && (needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -296,17 +461,36 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup
         with:
-          node: ${{ matrix.part == 'checks' || matrix.part == 'sdk' || matrix.part == 'scripts' }}
-          # The check list's usecase-runner check drives Chromium (as in the checks job).
-          browser: ${{ matrix.part == 'checks' }}
+          node: ${{ startsWith(matrix.part, 'checks') || matrix.part == 'sdk' || startsWith(matrix.part, 'scripts') }}
+          # The check list's usecase-runner check and the script tests' walk self-test (test_agents_scripts.py) drive
+          # Chromium, as in the checks job; the setup action caches the browser by the lockfile.
+          browser: ${{ startsWith(matrix.part, 'checks') || startsWith(matrix.part, 'scripts') }}
           infra: "true"
+      # The check list's gateway-route check needs the image's Caddy (the checks job installs it the same way).
+      - name: Install the image's Caddy for the gateway route check
+        if: startsWith(matrix.part, 'checks')
+        run: |
+          pin=$(sed -n 's/^FROM \${IMAGE_REGISTRY}\(caddy:[^ ]*\) AS caddy-image$/\1/p' deploy/fly/Dockerfile)
+          scripts/retry-network.sh -t 120 -l "caddy pull" -- docker pull "$pin"
+          id=$(docker create "$pin")
+          sudo docker cp "$id":/usr/bin/caddy /usr/local/bin/caddy
+          docker rm "$id" >/dev/null
+          caddy version
+      - name: S3 test store
+        # The S3 plugin's tests run against it and skip without it. A service container takes no command, and
+        # SeaweedFS needs one, so make starts it.
+        if: startsWith(matrix.part, 'pool-')
+        run: make -s s3-test-store
       - env:
           PART: ${{ matrix.part }}
+          OPS_TEST_S3_URL: ${{ startsWith(matrix.part, 'pool-') && 'http://127.0.0.1:19000' || '' }}
+          OPS_TEST_S3_KEY: opsai-test
+          OPS_TEST_S3_SECRET: opsai-test-secret
         run: |
           case "$PART" in
             pool-*) make python-pool VERIFY_POOL="$PART" ;;
-            checks) make -k python-lint python-checks ;;
-            scripts) make python-scripts ;;
+            checks\ *) make -k python-lint python-checks CHECKS_PART="${PART#checks }" ;;
+            scripts\ *) make python-scripts SCRIPTS_PART="${PART#scripts }" ;;
             sdk) make sdk-verify changelog-verify ;;
             *) echo "unknown part $PART"; exit 1 ;;
           esac
@@ -315,20 +499,24 @@ jobs:
     # The store, kit and identity suites on SQL Server beside PostgreSQL: the tests that run on both databases skip
     # SQL Server unless OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set (packages/ops_store/CLAUDE.md), so a run that
     # skips any of them fails here. The image is the pinned one deploy/fly/mssql/Dockerfile builds on.
-    # Never on a pull request (heavy is false there, a store change included) unless it carries ci:full: the merge queue
-    # and develop pushes run it whenever the plan says mssql, and an rc or hotfix branch runs it with its full plan,
-    # so a SQL Server failure first shows in the queue.
+    # Never on a pull request or in the merge queue (the plan prints mssql=false there, a store change included) unless
+    # the pull request carries ci:full: a develop push runs it with its full plan, and an rc or hotfix branch too, so a
+    # SQL Server failure first shows on the develop push, before staging deploys it.
     # One job per unit, side by side, each with its own SQL Server: the shared packages and every service in
-    # scripts/mssql-store-tests.json (the plan prints them as mssql_jobs). Run in turn they took 30 minutes.
+    # scripts/mssql-store-tests.json (the plan prints them as mssql_jobs), platform-service's split in three shards
+    # (scripts/mssql_store_tests.py SHARDS). Run in turn they took 30 minutes.
     needs: plan
     if: needs.plan.outputs.mssql == 'true' && needs.plan.outputs.heavy == 'true'
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.mssql_jobs) }}
-    name: store-mssql ${{ matrix.unit }}
+    name: store-mssql ${{ matrix.unit }} ${{ matrix.shard }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The three retried steps (scripts/retry-network.sh header) take up to 1120 s when an outage clears late; the job's
+    # limit must stay past that, or the cancel prints no ::error:: line. A third of platform-service's tests take about
+    # 10 minutes.
+    timeout-minutes: 45
     services:
       postgres:
         # PostgreSQL 17 with pgvector, which knowledge search by meaning needs (kb_0021).
@@ -341,6 +529,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           infra: "true"
+          mssql_driver: "true"
       - name: SQL Server
         run: |
           # A password made for this run, masked before it is used; it never reaches a file or the log.
@@ -348,8 +537,11 @@ jobs:
           echo "::add-mask::$pw"
           echo "MSSQL_SA_PASSWORD=$pw" >> "$GITHUB_ENV"
           echo "OPS_MSSQL_SERVER=127.0.0.1,1433" >> "$GITHUB_ENV"
+          # Pulled first, retried like the driver below: `docker run` pulls once and a registry outage fails the job.
+          image=mcr.microsoft.com/mssql/server:2025-latest@sha256:21cba63f9e5f93ae72d211e50bceca8f047a6233da18ed5ecb497152f97eca7b
+          scripts/retry-network.sh -l "docker pull mssql" -- docker pull "$image"
           docker run -d --name ops-mssql -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD="$pw" \
-            -p 127.0.0.1:1433:1433 mcr.microsoft.com/mssql/server:2025-latest@sha256:21cba63f9e5f93ae72d211e50bceca8f047a6233da18ed5ecb497152f97eca7b
+            -p 127.0.0.1:1433:1433 "$image"
           scripts/install-sql-server-driver.sh
           odbcinst -q -d | grep -q "ODBC Driver 18 for SQL Server" || { odbcinst -q -d; echo "::error::ODBC Driver 18 is not registered"; exit 1; }
           for _ in $(seq 60); do docker logs ops-mssql 2>&1 | grep -q "ready for client" && break; sleep 2; done
@@ -371,6 +563,7 @@ jobs:
         shell: bash
         env:
           SERVICE: ${{ matrix.unit }}
+          SHARD: ${{ matrix.shard }}
         run: |
           # The service's database_url runs on PostgreSQL and on a scratch SQL Server database holding its golden DDL
           # (ops_store.testing.sql_server_schema). The files that exercise stores, isolation and migrations only
@@ -378,10 +571,12 @@ jobs:
           uv run python scripts/test_db.py "$OPS_TEST_DATABASE_URL"
           printf '| service | PostgreSQL passed | SQL Server passed | result |\n|---|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
           log="$RUNNER_TEMP/mssql-$SERVICE.log"
-          read -ra picked <<<"$(python3 scripts/mssql_store_tests.py files "$SERVICE")"
+          read -ra picked <<<"$(python3 scripts/mssql_store_tests.py files "$SERVICE" $SHARD)"
           failed=0
           (cd "services/$SERVICE" && OPS_DATABASE_URL=$OPS_TEST_DATABASE_URL uv run pytest -vv -rs -p no:cacheprovider "${picked[@]}") > "$log" 2>&1 || failed=1
           grep -E " (FAILED|ERROR)|^(FAILED|ERROR|SKIPPED)|^E  " "$log" | head -60 || true
+          # A run its hang watch ended (ops_store.hang_watch): the test each worker was in and what the database waited for.
+          grep -E "^(hang|database|machine): |^pid [0-9]+ \|" "$log" | head -320 || true
           pg=$(grep " PASSED" "$log" | grep -c "postgresql" || true)
           ms=$(grep " PASSED" "$log" | grep -c "mssql" || true)
           result=$(tail -1 "$log")
@@ -391,6 +586,16 @@ jobs:
             echo "::error title=SQL Server not tested::$SERVICE passed no SQL Server case, or skipped one."; failed=1
           fi
           exit $failed
+      - name: Where the tests were when the job was cancelled
+        # The step above keeps pytest's output in a file, which a cancelled job never prints. The last line names the
+        # test that was running, and its percentage tells a slow run from a stuck one.
+        if: cancelled() && matrix.unit != 'packages'
+        shell: bash
+        env:
+          SERVICE: ${{ matrix.unit }}
+        run: |
+          log="$RUNNER_TEMP/mssql-$SERVICE.log"
+          if [ -f "$log" ]; then tail -n 60 "$log"; else echo "the tests had not started"; fi
 
   release-proof:
     # An rc or hotfix branch: its version file matches its name, the upgrade from the offline floor and from the
@@ -457,7 +662,8 @@ jobs:
           TRUSTED: >-
             scripts/check_review_approval.py scripts/baseline_history.py scripts/check_access_exceptions.py
             scripts/check_portable_store.py scripts/check_config_literals.py scripts/check_typed_boundaries.py
-            scripts/check_console_baselines.py
+            scripts/check_console_baselines.py scripts/check_tests_typecheck.py
+            scripts/check_usecases.py docs/usecases/lib/deployed_guard.py
             scripts/keep_going.sh make/checks.mk Makefile
             packages/ops_store/tests/test_isolation_sites.py packages/ops_store/tests/test_relay_sites.py
             packages/ops_store/tests/test_loop_health.py deploy/database/tests/test_indexes.py
@@ -478,25 +684,31 @@ jobs:
         run: |
           review=$(uv run python scripts/check_review_approval.py --repo "$GITHUB_REPOSITORY" --pr "$PR" --base "$BASE_SHA" --head "$HEAD_SHA")
           echo "maintainer review: $review"
-          OPS_STANDARDS_BASE=$(git merge-base "$BASE_SHA" HEAD) OPS_STANDARDS_REVIEW="$review" make -s checks-history
+          OPS_STANDARDS_BASE=$(scripts/ci-own-base.sh "$BASE_SHA") OPS_STANDARDS_REVIEW="$review" make -s checks-history
 
   usecases:
     # Only the use cases the changed files affect (scripts/agents/usecase_map.json, the map `make usecase-pick` prints),
-    # on a pull request and on the merge queue's group alike, so a use case is never run on the owner's Mac. A failure
-    # config/quarantine.json covers is printed and does not fail the job; the nightly runs every use case
-    # (nightly-usecases.yml). A diff that affects more than ci_usecases.MAX_PICK use cases runs none here and prints why.
+    # on a develop push and on a pull request that carries ci:full, so a use case is never run on the owner's Mac. A
+    # failure config/quarantine.json covers is printed and does not fail the job; the nightly runs every use case
+    # (nightly-usecases.yml). Over ci_usecases.MAX_PICK, it runs that many and names the ones left to the nightly. A full
+    # run of develop picks from the last green full run, keeps what was red since, and takes the newest merges first.
     needs: plan
-    # A queue group of docs and tests only skips them (ci-plan.sh usecases); its pull requests' own runs ran them.
-    if: needs.plan.outputs.code == 'true' && needs.plan.outputs.usecases == 'true'
+    # A pull request and a queue group run only the use cases they free from the skip list or edit, those that read a
+    # shared helper they edit (none for a helper more than MAX_HELPER_PICK use cases read), and those whose row in
+    # docs/usecases/README.md is new, starts to run or gains a layer (usecases_own, ci_usecases.py pick --own), and none
+    # when there are none; a page is one of them though it is no code change.
+    if: needs.plan.outputs.usecases == 'true'
     # Blocking again from 2026-12-03: a red shard fails the job, so `needs` and ci-ok both see it (ci-ok also reads the
     # run's job list, scripts/ci_ok.py, so a continue-on-error added later cannot hide a red shard).
-    # The pick is split over four runners, each its own slice (ci_usecases.py pick --shard), so a wide change finishes
+    # The pick is split over up to four runners (usecase_shards), each its own slice (ci_usecases.py pick --shard), so a wide change finishes
     # inside the limit: a run takes about 50 seconds to boot a stack, on three slots per runner. A runner with no
     # use case in its slice ends after the pick.
+    # A script on scratch()/client() starts nothing and calls the stack `make up` started, so a runner whose pick holds
+    # one starts that stack once (.github/actions/usecase-stack); a pick without one skips it.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(needs.plan.outputs.usecase_shards) }}
     name: usecases (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -515,10 +727,20 @@ jobs:
       - name: Pick the use cases
         id: pick
         shell: bash
+        env:
+          USECASE_BASE: ${{ needs.plan.outputs.usecase_base }}
+          USECASE_OWED: ${{ needs.plan.outputs.usecase_owed }}
+          FULL_RUN: ${{ needs.plan.outputs.clock }}
+          OWN: ${{ needs.plan.outputs.usecases_own }}
+          OF: ${{ needs.plan.outputs.usecase_of }}
         run: |
           set -o pipefail
-          base=$(git merge-base "$BASE_SHA" HEAD)
-          ids=$(python3 scripts/ci_usecases.py pick --base "$base" --shard "${{ matrix.shard }}/4" | tr '\n' ' ' | xargs)
+          base=${USECASE_BASE:-$(scripts/ci-own-base.sh "$BASE_SHA")}
+          full=()
+          if [ "$FULL_RUN" = true ]; then full=(--full-run --owed "$USECASE_OWED"); fi
+          if [ "$OWN" = true ]; then full=(--own); fi
+          if [ "$FULL_RUN" = true ] && [ -z "$USECASE_BASE" ]; then echo "no green full run to pick from: the newest push only"; fi
+          ids=$(python3 scripts/ci_usecases.py pick --base "$base" ${full[@]+"${full[@]}"} --shard "${{ matrix.shard }}/$OF" | tr '\n' ' ' | xargs)
           echo "ids=$ids" >> "$GITHUB_OUTPUT"
           echo "use cases: ${ids:-none}"
       - if: steps.pick.outputs.ids != ''
@@ -534,9 +756,16 @@ jobs:
           infra: "true"
           usecase_tools: "true"
       - if: steps.pick.outputs.ids != ''
+        uses: ./.github/actions/usecase-stack
+        with:
+          ids: ${{ steps.pick.outputs.ids }}
+      - if: steps.pick.outputs.ids != ''
         name: Run them on the scripted model
         env:
           IDS: ${{ steps.pick.outputs.ids }}
+          # Logs go outside the checkout: on a red pull request run .logs/usecases was gone by the upload, leaving the
+          # failing use cases with no log to read.
+          OPS_EVIDENCE_DIR: ${{ runner.temp }}/uc-logs
         run: |
           scripts/ensure-sdk-ts-built.sh
           # A pull request honours its base branch's quarantine list (develop's, or a hotfix branch's) and never its own
@@ -544,13 +773,20 @@ jobs:
           ref=""
           if [ "${{ github.event_name }}" = pull_request ]; then ref="origin/${{ github.base_ref }}"; fi
           # shellcheck disable=SC2086
-          python3 scripts/ci_usecases.py run --base "$(git merge-base "$BASE_SHA" HEAD)" ${ref:+--quarantine-ref "$ref"} --out "$RUNNER_TEMP/usecases.json" $IDS
+          python3 scripts/ci_usecases.py run --base "$(scripts/ci-own-base.sh "$BASE_SHA")" ${ref:+--quarantine-ref "$ref"} --out "$RUNNER_TEMP/usecases.json" $IDS
+      - name: Gather the stack's logs
+        if: always() && steps.pick.outputs.ids != ''
+        # upload-artifact skips a hidden folder it has to search, so the logs leave .logs/ first. Only *.log files.
+        run: |
+          mkdir -p "$RUNNER_TEMP/stack-logs"
+          cp .logs/*.log "$RUNNER_TEMP/stack-logs/" 2>/dev/null || true
       - if: always() && steps.pick.outputs.ids != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: usecase-logs-${{ matrix.shard }}
           path: |
-            .logs/usecases
+            ${{ runner.temp }}/uc-logs
+            ${{ runner.temp }}/stack-logs
             ${{ runner.temp }}/usecases.json
           if-no-files-found: ignore
           retention-days: 7
@@ -576,8 +812,10 @@ jobs:
       - id: touched
         name: Did a route, a model or the SDK generator change
         run: |
-          base=$(git merge-base "$BASE_SHA" HEAD)
-          if git diff --name-only "$base" HEAD | grep -qE '^(services|packages|sdk)/'; then echo "run=true" >> "$GITHUB_OUTPUT"; fi
+          base=$(scripts/ci-own-base.sh "$BASE_SHA")
+          # Listed first: in a pipe a failed diff read as no change, and nothing was regenerated.
+          changed=$(git diff --name-only "$base" HEAD)
+          if grep -qE '^(services|packages|sdk)/' <<<"$changed"; then echo "run=true" >> "$GITHUB_OUTPUT"; fi
       - if: steps.touched.outputs.run == 'true'
         uses: ./.github/actions/setup
         with:
@@ -647,8 +885,8 @@ jobs:
     # a push are built on develop, and CodeQL reports on pull requests, so there only the jobs are judged.
     # scripts/pr_flow.py ready; its --self-test is in make checks.
     name: ready
-    if: always() && github.event.pull_request.draft != true && !(github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')))
-    needs: [plan, checks, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review]
+    if: always() && github.event.pull_request.draft != true && needs.plan.outputs.clock != 'false' && !(github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')))
+    needs: [plan, checks, script-tests, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review]
     runs-on: ubuntu-24.04
     # CodeQL may still be running when the last job ends; this waits for it (codeql.yml allows it 45 minutes).
     timeout-minutes: 50
@@ -659,14 +897,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The base revision's copy of the gate
         # The queue's run judges the review with scripts/pr_flow.py; the pull request being merged must not be able to
-        # edit the check that judges it, so the queue run uses develop's copy (as maintainer-review does for its gate).
+        # edit the check that judges it, so the queue run uses develop's copy (as maintainer-review does for its gate),
+        # kept outside the checkout. pr_flow.py imports only the standard library (scripts/tests/test_pr_flow.py), so
+        # that one file is the whole gate; the step below runs it isolated, so no file of the pull request is imported.
         if: github.event_name == 'merge_group'
         env:
           BASE: ${{ github.event.merge_group.base_sha }}
         run: |
+          gate="$RUNNER_TEMP/gate"
+          mkdir -p "$gate"
           git fetch -q --depth=1 origin "$BASE"
-          git show "$BASE:scripts/pr_flow.py" > scripts/pr_flow.py
-          echo "scripts/pr_flow.py taken from $BASE"
+          git show "$BASE:scripts/pr_flow.py" > "$gate/pr_flow.py"
+          echo "GATE=$gate" >> "$GITHUB_ENV"
+          echo "pr_flow.py taken from $BASE"
       - name: Ready for the queue
         env:
           NEEDS: ${{ toJSON(needs) }}
@@ -674,18 +917,28 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           # A pull request that changes no file runs no CodeQL; only then does ready not wait for it.
           TRIVIAL: ${{ needs.plan.outputs.trivial }}
-          # In the merge queue, the pull request of this entry must carry a valid `reviewed` label (pr_flow.py review_problems).
+          # In the merge queue, the pull request of this entry must carry a valid `reviewed` label (pr_flow.py review_problems)
+          # and a review verdict comment that clears its paths (pr_flow.py verdict_reasons, config/review-levels.txt).
           GROUP_REF: ${{ github.event.merge_group.head_ref }}
-        run: python3 scripts/pr_flow.py ready
+          # Develop's tip under the entry: a review given before a push still holds when it is bound to the same diff
+          # (pr_flow.py kept_over): the head's files are exactly what `git merge-tree` (git 2.38; the runner has it)
+          # makes of the reviewed commit and develop, or the pull request's own diff in its reviewed paths is unchanged.
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+        # -I: no script folder, no working folder and no PYTHON* variable on the import path, so a scripts/json.py of the
+        # pull request is not the gate's json.
+        run: python3 -I "${GATE:-scripts}/pr_flow.py" ready
 
   ci-ok:
-    # The one required check: it always runs, waits for every other job, and fails when any of them failed or was
-    # cancelled. A job the plan skipped counts as passed, so a narrow change is not held up by suites it did not touch;
-    # a draft pull request skips the plan and so every job, and this reports success without waiting for any.
+    # The one required check: it runs whatever the other jobs did, waits for every one of them, and fails when any of
+    # them failed or was cancelled. A job the plan skipped counts as passed, so a narrow change is not held up by suites
+    # it did not touch. A draft pull request skips the plan and so every job, and this job too: that is neutral (not
+    # red, not `success`), so a success of ci-ok always means a run. 21 of the 60 newest failed pull request runs failed
+    # only here, as a draft. Marking the pull request ready starts the run.
     # `ready` is one of them, so the queue requires it without a second required check.
     name: ci-ok
-    if: always()
-    needs: [plan, checks, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
+    # Skipped on a push to develop that planned nothing, so no green here reads as a test of that commit.
+    if: always() && github.event.pull_request.draft != true && needs.plan.outputs.clock != 'false'
+    needs: [plan, full-run, checks, script-tests, golden-ddl, service, package, console, docs, repo, store-mssql, release-proof, usecases, maintainer-review, generated, generated-commit, ready]
     runs-on: ubuntu-24.04
     # The CodeQL step waits up to 5 minutes for an analysis `ready` did not already wait for.
     timeout-minutes: 15
@@ -753,9 +1006,17 @@ jobs:
       - env:
           NEEDS: ${{ toJSON(needs) }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          EVENT: ${{ github.event_name }}
+          PLAN_MAY_SKIP: ${{ github.base_ref == 'main' && (startsWith(github.head_ref, 'rc/') || startsWith(github.head_ref, 'hotfix/')) }}
         run: |
           if grep -qE '"result": "(failure|cancelled)"' <<<"$NEEDS"; then echo "$NEEDS"; exit 1; fi
-          if [ "$DRAFT" = true ]; then echo "draft pull request: no job ran; the checks start when it is marked ready"; exit 0; fi
+          flat=$(tr -d '\n' <<<"$NEEDS")
+          # On a pull request that is not a draft, a skipped plan or ready means nothing was tested, and a green here
+          # would read as a pass; release-gate judges rc and hotfix.
+          if [ "$EVENT" = pull_request ] && [ "$PLAN_MAY_SKIP" != true ] \
+            && grep -qE '"(plan|ready)": \{[^}]*"result": "skipped"' <<<"$flat"; then
+            echo "ci-ok: plan or ready was skipped, so no check ran on this commit"; exit 1
+          fi
           echo "every check that ran passed"
 
   release-gate:
@@ -812,19 +1073,124 @@ jobs:
           echo "::error title=Candidate not tested::no finished push run of $SHA on $BRANCH after 150 minutes; push the branch or re-run this job"; exit 1
 
   staging:
-    # Every merge to develop, and every push to a hotfix branch, goes to staging once ci-ok passed for that commit, so
+    # A full run of develop, and every push to a hotfix branch, goes to staging once ci-ok passed for that commit, so
     # the owner tests the real combination. Pull requests, pushes to main and rc branches never reach this job: a
     # candidate is deployed by `make release-rc`, which starts deploy-staging.yml for its tag.
-    # deploy-staging.yml holds the deploy, the freeze rules (an rc or hotfix branch on origin, or STAGING_HOLD, skips
-    # a develop deploy and skips the deploy with a notice), the checks, the rollback and the summary.
-    needs: ci-ok
-    if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/hotfix/')) && needs.ci-ok.result == 'success' }}
+    # deploy-staging.yml holds the deploy, the one hold (STAGING_HOLD skips
+    # a develop deploy with a notice; no branch on origin does), the checks, the rollback and the summary.
+    needs: [plan, ci-ok]
+    if: ${{ !cancelled() && github.event_name == 'push' && ((github.ref == 'refs/heads/develop' && needs.plan.outputs.clock == 'true') || startsWith(github.ref, 'refs/heads/hotfix/')) && needs.ci-ok.result == 'success' }}
     permissions:
       contents: read
     uses: ./.github/workflows/deploy-staging.yml
     with:
       ref: ${{ github.sha }}
     secrets: inherit
+
+  develop-report:
+    # What a full run of develop says: the merges since the last green one and, when red, the failed jobs, in the run
+    # summary and, since a red here blocks no pull request, in one issue (scripts/ci_clock.py).
+    needs: [plan, ci-ok]
+    if: ${{ always() && needs.plan.outputs.clock == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Report the full run
+        shell: bash  # pipefail, so a failed report fails the step
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.ci-ok.result }}
+        run: |
+          python3 scripts/ci_clock.py report --result "$RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  staging-batch:
+    # Advisory: the staging use cases run once per batch of merges (scripts/staging_batch.py decides), not once per pull
+    # request. It is not in ci-ok's needs, and ci-ok has finished before staging starts, so a red here never blocks a
+    # merge; the result is the commit status `batch` on the deployed commit. A workflow on `schedule` runs only from the
+    # default branch, so the batch hangs off this push run instead.
+    needs: [ci-ok, staging]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/develop' && needs.staging.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: staging
+    # One batch at a time, never cancelled: two batches on one staging app would write to each other's data, and a
+    # cancelled one would leave its `batch` status pending. (The deploy has its own group, staging-deploy.)
+    concurrency:
+      group: staging-batch
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      STG_APP: ${{ vars.STG_APP }}
+      STG_DB_APP: ${{ vars.STG_DB_APP }}
+      STG_APP_PREFIX: ${{ vars.STG_APP_PREFIX }}
+      STAGING_ADMIN_ENV: ${{ secrets.STAGING_ADMIN_ENV }}
+      STAGING_ROLES_ENV: ${{ secrets.STAGING_ROLES_ENV }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: batch
+        name: Is a batch due
+        shell: bash  # pipefail, so a failed check is not read as no batch due
+        run: python3 scripts/staging_batch.py | tee -a "$GITHUB_OUTPUT"
+        env:
+          SHA: ${{ github.sha }}
+          DEPLOYED: ${{ needs.staging.outputs.sha }}
+      - if: steps.batch.outputs.due == 'true'
+        name: Mark the batch running
+        env:
+          TARGET: ${{ steps.batch.outputs.sha }}
+          NOTE: ${{ steps.batch.outputs.note }}
+        run: gh api "repos/$GITHUB_REPOSITORY/statuses/$TARGET" -f state=pending -f context=batch -f description="staging use cases running${NOTE:+ ($NOTE)}" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - if: steps.batch.outputs.due == 'true'
+        uses: ./.github/actions/setup
+        with:
+          node: "true"
+          browser: "true"
+      - if: steps.batch.outputs.due == 'true'
+        name: Staging config from secrets
+        run: |
+          umask 077
+          conf="$RUNNER_TEMP/ops-ai"; mkdir -p "$conf"
+          echo "OPS_STAGING_CONFIG=$conf" >> "$GITHUB_ENV"
+          printf '%s\n' "$STAGING_ADMIN_ENV" > "$conf/staging-admin.env"
+          printf '%s\n' "$STAGING_ROLES_ENV" > "$conf/staging-roles.env"
+          printf 'STG_APP=%s\nSTG_DB_APP=%s\n' "$STG_APP" "$STG_DB_APP" > "$conf/staging.env"
+          [ -z "$STG_APP_PREFIX" ] || printf 'STG_APP_PREFIX=%s\n' "$STG_APP_PREFIX" >> "$conf/staging.env"
+      - id: run
+        if: steps.batch.outputs.due == 'true'
+        name: Use cases on staging
+        # The deploy already ran the click walk and the smoke check on this commit; this runs every use case marked safe.
+        run: |
+          scripts/ensure-sdk-ts-built.sh
+          set +e
+          make -s usecase-test ENV=staging 2>&1 | tee "$RUNNER_TEMP/batch.txt"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "failed=$(grep -c '^FAIL' "$RUNNER_TEMP/batch.txt" || true)" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.batch.outputs.due == 'true'
+        name: Record the batch result
+        env:
+          FAILED: ${{ steps.run.outputs.failed }}
+          CODE: ${{ steps.run.outputs.code }}
+          TARGET: ${{ steps.batch.outputs.sha }}
+          NOTE: ${{ steps.batch.outputs.note }}
+        run: |
+          if [ "$CODE" = 0 ]; then state=success; text="staging use cases: 0 failed"
+          elif [ -n "$CODE" ] && [ "${FAILED:-0}" != 0 ]; then state=failure; text="staging use cases: $FAILED failed"
+          else state=failure; text="staging use cases did not finish"; fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$TARGET" -f state="$state" -f context=batch -f description="$text${NOTE:+ ($NOTE)}" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   staging-scan:
     # An rc or hotfix branch's web scan: an OWASP ZAP baseline of staging after the candidate's deploy, so it reads the
@@ -843,6 +1209,8 @@ jobs:
       # By digest, so a moved tag cannot change what runs here.
       ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:2.16.1@sha256:7840969c7c9fead565bf9734b12f49f6886db90b1d35b1f74d79710bbd081dab
     steps:
+      # Only scripts/retry-network.sh is used from the checkout; the scan reads staging over the network.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Require a staging host
         run: |
           host="${ORIGIN#https://}"; host="${host%.fly.dev}"
@@ -850,6 +1218,8 @@ jobs:
       - name: ZAP baseline scan of staging
         run: |
           mkdir -p zap && chmod 777 zap
+          # `docker run` pulls the image once; the pull comes first so a registry outage is retried.
+          scripts/retry-network.sh -t 120 -l "docker pull zap" -- docker pull "$ZAP_IMAGE"
           docker run --rm -v "$PWD/zap:/zap/wrk:rw" "$ZAP_IMAGE" zap-baseline.py -t "$ORIGIN" -m 1 -I -r zap.html -J zap.json
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -87,6 +87,17 @@ export const kbOperations = {
     "query": [],
     "stream": false
   },
+  "items_get_card": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/items/{item_id}/card",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "items_get_text": {
     "body": null,
     "headers": [],
@@ -159,6 +170,15 @@ export const kbOperations = {
     "pathParams": [
       "kb_id"
     ],
+    "query": [],
+    "stream": false
+  },
+  "knowledge_bases_answer": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/knowledge-bases/answers",
+    "pathParams": [],
     "query": [],
     "stream": false
   },

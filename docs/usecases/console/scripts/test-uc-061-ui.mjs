@@ -101,7 +101,8 @@ await withUiStack(
 
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.getByRole('textbox', { name: 'Message' }).waitFor({ timeout: 120_000 });
-      await widget('metric').waitFor({ timeout: 60_000 }).catch(() => undefined);
+      // The console first draws its saved copy, which can lack the last reply, so the wait is for the last widget.
+      await page.getByTestId('widget').nth(5).waitFor({ timeout: 60_000 }).catch(() => undefined);
       const reloaded = await drawn();
       check('after a reload the thread draws the same widgets from the stored parts', JSON.stringify(reloaded) === JSON.stringify(live), reloaded);
 

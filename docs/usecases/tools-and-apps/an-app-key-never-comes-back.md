@@ -27,7 +27,7 @@ import json
 import os
 from ops_ai import OpsAI
 
-ops = OpsAI(profile="admin")
+ops = OpsAI.from_login("admin")
 CARRIER_URL = os.environ["CARRIER_URL"]
 ```
 
@@ -35,7 +35,7 @@ CARRIER_URL = os.environ["CARRIER_URL"]
 import assert from 'node:assert/strict';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const ops = new OpsAI({ profile: 'admin' });
+const ops = OpsAI.fromLogin('admin');
 const CARRIER_URL = process.env.CARRIER_URL!;
 ```
 
@@ -141,7 +141,6 @@ This page does not pass while a row here is open. Each open gap is a product cha
 
 | Product fix | Step | Tab | What is missing | Where |
 |---|---|---|---|---|
-| The TypeScript SDK reads the saved profile | All | TypeScript | `new OpsAI({ profile })` cannot read the saved sign-in profile | `sdk/typescript/src/client.ts:257-263` |
 | `opsai apps add-custom` and `set-key` | 1 | CLI | `opsai apps add-custom` | `sdk/python/src/ops_ai/_cli/apps.py:20-51` |
 | `opsai apps add-custom` and `set-key` | 3 | CLI | `opsai apps set-key` | `sdk/python/src/ops_ai/_cli/apps.py:20-51` |
 

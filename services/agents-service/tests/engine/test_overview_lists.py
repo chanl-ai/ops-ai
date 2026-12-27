@@ -5,12 +5,14 @@ isolation is tests/api/test_overview_team.py."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
-from typing import Any
+from datetime import UTC, datetime, timedelta, tzinfo
+from typing import Any, cast
 from uuid import uuid4
 
 import httpx
+import pytest
 
+from ops_agents.api.routers import overview as overview_routes
 from ops_engine.worker import Worker
 from tests.engine.test_lifecycle import (
     JAMES,
@@ -32,8 +34,21 @@ EARLIEST = "1999-01-01T00:00:00.000Z"
 FRESH = {"X-Dev-User": f"p{uuid4().hex[:8]}@harborpine.example"}
 
 
-def soon(**delta: float) -> str:
-    return (datetime.now(UTC) + timedelta(**delta)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+def stamp(at: datetime, **delta: float) -> str:
+    return (at + timedelta(**delta)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def frozen(at: datetime) -> type[datetime]:
+    """A `datetime` whose now() is `at`. The Overview counts a case as due when its deadline is before the next UTC
+    midnight, so a deadline a minute ahead falls on the next day when the test runs in the last minute of a UTC day;
+    a fixed midday keeps every deadline on today's side of the line however the run is timed."""
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> Frozen:
+            return cast(Frozen, at if tz is None else at.astimezone(tz))
+
+    return Frozen
 
 
 async def case(c: httpx.AsyncClient, subject: str, **patch: Any) -> str:
@@ -45,8 +60,11 @@ async def case(c: httpx.AsyncClient, subject: str, **patch: Any) -> str:
 
 async def test_the_overview_lists_what_waits_on_the_person_in_order(
     stack: tuple[httpx.AsyncClient, Worker],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     c, w = stack
+    midday = datetime.now(UTC).replace(hour=12, minute=0, second=0, microsecond=0)
+    monkeypatch.setattr(overview_routes, "datetime", frozen(midday))
     await drain(w)
     wid = f"wf_{uuid4().hex[:8]}"
     await save(c, definition(wid))
@@ -63,8 +81,8 @@ async def test_the_overview_lists_what_waits_on_the_person_in_order(
 
     before = data(await c.get("/v1/overview", headers=JAMES))["counts"]["casesDue"]
     overdue = await case(c, f"Overdue {wid}", resolutionDueAt=EARLIEST)
-    await case(c, f"Due shortly {wid}", resolutionDueAt=soon(minutes=1))
-    await case(c, f"Later {wid}", resolutionDueAt=soon(days=3))
+    await case(c, f"Due shortly {wid}", resolutionDueAt=stamp(midday, minutes=1))
+    await case(c, f"Later {wid}", resolutionDueAt=stamp(midday, days=3))
     await case(c, f"Resolved {wid}", status="resolved", resolutionDueAt=PAST)
     await case(c, f"Waiting on the customer {wid}", status="waiting_on_customer", resolutionDueAt=PAST)
 

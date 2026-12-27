@@ -66,7 +66,7 @@ started = ops.runs.start(
     },
 )
 run = ops.runs.wait(started["runId"])  # returns at the approval, with the task's id
-approver = OpsAI(profile="approver")  # the approver signs in as themselves; a key never decides
+approver = OpsAI.from_login("approver")  # the approver signs in as themselves; a key never decides
 approver.tasks.decide(run["taskId"], "approved", reason="Inside the 90-day debit limit.")
 print(ops.runs.wait(started["runId"])["outcome"])  # credited
 ```
@@ -83,7 +83,7 @@ const started = await ops.runs.start('card_dispute_intake', {
   },
 });
 const run = await ops.runs.wait(started.runId);
-const approver = new OpsAI({ profile: 'approver' });  // the approver signs in as themselves; a key never decides
+const approver = OpsAI.fromLogin('approver');  // the approver signs in as themselves; a key never decides
 await approver.tasks.decide(run.taskId!, 'approved', { reason: 'Inside the 90-day debit limit.' });
 console.log((await ops.runs.wait(started.runId)).outcome);   // credited
 ```

@@ -107,7 +107,7 @@ The workflow below takes a support request, maps its fields onto one shape and e
    ```python
    from ops_ai import OpsAI
 
-   ops = OpsAI()
+   ops = OpsAI.from_login()
    run = ops.workflows.run("normalize_support_request", wait=True,
        input={"customerEmail": "ada@example.test", "subject": "Card", "message": "Where is my refund?"})
    print(run["status"], run.get("outcome"))

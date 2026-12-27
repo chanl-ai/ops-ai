@@ -1,0 +1,195 @@
+{
+  "title": "Commercial lending assistant - Harborline Credit Union (sample, fictional)",
+  "transition": "fade",
+  "slides": [
+    {
+      "block": "cover",
+      "kicker": "Harborline Credit Union  ·  Commercial lending",
+      "title": "Commercial lending assistant",
+      "subtitle": "Portfolio review, covenant monitoring and loan-agreement drafting, prepared ahead and checked by the officer.",
+      "motif": {
+        "tag": "Lend",
+        "bands": ["Portfolio review", "Covenant monitoring", "Agreement drafting", "Audit log"],
+        "highlight": "Harborline Credit Union"
+      },
+      "footer": "Prepared for the commercial lending team  ·  Working draft",
+      "notes": "Sample deck with made-up content. Every figure on every slide is illustrative."
+    },
+    {
+      "block": "stat",
+      "kicker": "The gap",
+      "number": "33%",
+      "statement": "of our commercial loan officers test covenants in a spreadsheet only they can read, and 42% start a new agreement by copying an old one.",
+      "quote": {
+        "text": "I learn a covenant is at risk when the borrower calls me, not when the spreadsheet tells me.",
+        "by": "Senior commercial lender, Harborline (illustrative)"
+      },
+      "chart": {
+        "label": "24 commercial loan officers",
+        "groups": [
+          { "count": 8, "style": "full", "label": "Personal covenant spreadsheet" },
+          { "count": 10, "style": "run", "label": "Copy an old agreement" },
+          { "count": 6, "style": "not", "label": "Use the shared template" }
+        ]
+      },
+      "footer": "Illustrative survey of Harborline loan officers, made up for this sample"
+    },
+    {
+      "block": "tiles_stats",
+      "kicker": "The work",
+      "title": "Every commercial loan carries the same checks, and two of them keep changing",
+      "groups": [
+        {
+          "label": "Every loan",
+          "tiles": [
+            { "label": "KYC", "sub": "Know the borrower" },
+            { "label": "CRR", "sub": "Credit risk rating" },
+            { "label": "COL", "sub": "Collateral" }
+          ]
+        },
+        {
+          "label": "Loans with covenants",
+          "highlight": true,
+          "tiles": [
+            { "label": "COV", "sub": "Covenant test", "highlight": true },
+            { "label": "AGR", "sub": "Agreement", "highlight": true }
+          ]
+        }
+      ],
+      "stats": [
+        { "value": "6 hrs", "label": "to prepare one borrower's covenant package by hand" },
+        { "value": "40", "label": "clauses in the standard loan agreement" },
+        { "value": "1 in 3", "label": "agreements changed after the first draft is sent" }
+      ],
+      "takeaway": "Which borrower, which covenant, which clause: the same facts are retyped into every document."
+    },
+    {
+      "block": "list_card",
+      "kicker": "The offering",
+      "title": "An assistant that prepares the work and leaves every decision with the loan officer",
+      "rows": [
+        { "label": "For", "text": "Commercial loan officers, credit analysts and loan operations at community credit unions" },
+        { "label": "Problem", "text": "Portfolio reviews, covenant tests and agreements are rebuilt by hand for every borrower, every quarter" },
+        { "label": "What you get", "text": "One borrower file, covenant tests that rerun when a statement arrives, and agreement drafts built from approved clauses" },
+        { "label": "What stays with you", "text": "Every credit decision, waiver and signature" },
+        { "label": "First step", "text": "A pilot on fifteen existing facilities, run beside the normal quarterly review" }
+      ],
+      "card": {
+        "kicker": "Runs on your systems",
+        "text": "Reads the loan system and the document store, so nothing is retyped",
+        "pills": [
+          { "label": "Intake", "icon": "file-text" },
+          { "label": "Covenants", "icon": "scale" },
+          { "label": "Drafting", "icon": "pen-line" },
+          { "label": "Audit log", "icon": "shield-check" }
+        ]
+      }
+    },
+    {
+      "block": "flow_hub",
+      "kicker": "One borrower file",
+      "title": "Statements, loan records and policy flow into one borrower file that every task reads",
+      "sources": [
+        { "name": "Loan system", "desc": "Balances, rates, maturities and payment history", "icon": "landmark" },
+        { "name": "Financial statements", "desc": "Tax returns, balance sheets and rent rolls", "icon": "file-spreadsheet" },
+        { "name": "Collateral files", "desc": "Appraisals, liens and insurance certificates", "icon": "folder-open" },
+        { "name": "Email and notes", "desc": "Borrower replies and call notes from loan officers", "icon": "mail" },
+        { "name": "Credit policy", "desc": "Limits, covenant templates and approved clauses", "icon": "book-open" }
+      ],
+      "hub": {
+        "kicker": "Borrower file",
+        "title": "One record per borrower",
+        "bullets": [
+          "Each figure traced to its source document",
+          "Covenant definitions kept beside the numbers",
+          "Versioned with every new statement",
+          "Conflicts flagged for a person to settle"
+        ]
+      },
+      "outputs": [
+        { "name": "Covenant tests", "desc": "Rerun when a statement arrives" },
+        { "name": "Portfolio review pack", "desc": "One view by officer, industry and risk rating" },
+        { "name": "Agreement drafts", "desc": "Built from approved clauses, changes marked" },
+        { "name": "Exceptions queue", "desc": "Breaches and missing documents sent to a named owner" }
+      ],
+      "footer": "Design concept  ·  integrations shown are examples"
+    },
+    {
+      "block": "columns",
+      "kicker": "What it does",
+      "title": "Three jobs on one platform: review the portfolio, watch covenants, draft agreements",
+      "columns": [
+        {
+          "icon": "search",
+          "title": "Review",
+          "sub": "know the portfolio",
+          "rows": [
+            { "name": "Portfolio snapshot", "chip": "In pilot", "desc": "Exposure by officer, industry and rating, current to the last statement" },
+            { "name": "Rating changes", "chip": "In pilot", "desc": "Facilities whose risk rating moved since the last review" },
+            { "name": "Concentration view", "chip": "Proposed", "chip_style": "outline", "desc": "Largest borrowers and sectors against policy limits" },
+            { "name": "Annual review packs", "chip": "Proposed", "chip_style": "outline", "desc": "One document per borrower, filled from the file" }
+          ]
+        },
+        {
+          "icon": "bell-ring",
+          "title": "Watch",
+          "sub": "catch covenants early",
+          "rows": [
+            { "name": "Covenant tests", "chip": "In pilot", "desc": "Ratios recalculated when a new statement arrives" },
+            { "name": "Early warnings", "chip": "In pilot", "desc": "Alerts when a ratio is within 10% of its limit" },
+            { "name": "Waiver tracking", "chip": "Proposed", "chip_style": "outline", "desc": "Each waiver with its approver, reason and end date" },
+            { "name": "Insurance expiry", "chip": "Proposed", "chip_style": "outline", "desc": "Certificates checked against collateral records" }
+          ]
+        },
+        {
+          "icon": "pen-line",
+          "title": "Draft",
+          "sub": "agree terms faster",
+          "rows": [
+            { "name": "Clause library", "chip": "In pilot", "desc": "Approved clauses with the fallbacks legal allows" },
+            { "name": "Agreement drafts", "chip": "In pilot", "desc": "First draft from the term sheet, every change marked" },
+            { "name": "Policy redlines", "chip": "Proposed", "chip_style": "outline", "desc": "Edits compared with credit policy before they go out" },
+            { "name": "Signature packets", "chip": "Proposed", "chip_style": "outline", "desc": "Documents assembled in signing order" }
+          ]
+        }
+      ],
+      "footer": "In pilot: running on the sample portfolio  ·  Proposed: for discussion, not built"
+    },
+    {
+      "block": "table",
+      "kicker": "Covenant status",
+      "title": "Two of six sample facilities breached a covenant this quarter",
+      "columns": ["Borrower", "Facility", "Covenant", "Required", "Actual", "Status"],
+      "widths": [27, 21, 24, 10, 9, 14],
+      "align": ["l", "l", "l", "r", "r", "l"],
+      "rows": [
+        ["Cedar Mill Hardware LLC", "Term loan, $1.2M", "Debt service coverage", "1.25x", "1.41x", { "text": "In compliance", "tone": "ok" }],
+        ["Larkspur Dental Group", "Line of credit, $600K", "Leverage ratio", "3.0x max", "2.8x", { "text": "In compliance", "tone": "ok" }],
+        ["Northgate Freight Co.", "Equipment loan, $2.4M", "Debt service coverage", "1.20x", "1.22x", { "text": "Watch", "tone": "warn", "bold": true }],
+        ["Tidewater Marine Supply", "Line of credit, $1.8M", "Current ratio", "1.50", "1.31", { "text": "Breach", "tone": "alert", "bold": true }],
+        ["Pinecrest Bakery Inc.", "Term loan, $450K", "Leverage ratio", "3.5x max", "3.1x", { "text": "In compliance", "tone": "ok" }],
+        ["Quarry Lane Properties", "Mortgage, $3.1M", "Debt service coverage", "1.15x", "1.08x", { "text": "Breach", "tone": "alert", "bold": true }]
+      ],
+      "source": "Illustrative data: borrowers and figures are made up for this sample."
+    },
+    {
+      "block": "divider",
+      "kicker": "Appendix",
+      "title": "How the drafting studio works",
+      "pills": ["Clause library", "Approved fallbacks", "Marked changes", "Signature packets", "Audit trail"]
+    },
+    {
+      "block": "media",
+      "kicker": "Appendix  ·  Screens",
+      "title": "The covenant monitor flags a breach before the quarterly review",
+      "image": "assets/screenshot.png",
+      "alt": "Covenant monitor screen: counts of facilities in compliance, on the watch list and in breach, and a table of six borrowers with their covenant ratios and status",
+      "points": [
+        "Counts of facilities in compliance, on watch and in breach sit at the top",
+        "Each row shows the covenant, the limit and the latest tested value",
+        "A breach opens an exception with a named owner and a due date"
+      ],
+      "note": "Concept · illustrative data"
+    }
+  ]
+}

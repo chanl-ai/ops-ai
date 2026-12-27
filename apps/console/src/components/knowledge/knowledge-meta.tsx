@@ -193,8 +193,9 @@ export function SourceKindIcon({ kind, className }: { kind: SourceKind; classNam
   return <Icon className={className ?? 'size-4 shrink-0 text-muted-foreground'} />;
 }
 
-/** A source's health as kb-service reports it, in one cell: healthy, failing with its days and runs, or needs reconnect. */
-export function SourceHealthText({ health }: { health?: SourceHealth }) {
+/** A source's health as kb-service reports it, in one cell: failing with its days and runs, needs reconnect, degraded
+ * with the count of its documents that failed to index (`failed`, the source's own count), never synced, or healthy. */
+export function SourceHealthText({ health, failed = 0 }: { health?: SourceHealth; failed?: number }) {
   const h = health ?? { state: 'never' as const, daysFailing: 0, failedRuns: 0, tombstoned: 0 };
   const removed = h.tombstoned ? ` · ${h.tombstoned} removed` : '';
   if (h.state === 'failing')
@@ -207,6 +208,12 @@ export function SourceHealthText({ health }: { health?: SourceHealth }) {
     return (
       <span className="inline-flex items-center gap-1 text-sm whitespace-nowrap text-warning-text">
         <AlertTriangle className="size-3.5" /> Needs reconnect{removed}
+      </span>
+    );
+  if (h.degraded)
+    return (
+      <span className="inline-flex items-center gap-1 text-sm whitespace-nowrap text-warning-text">
+        <AlertTriangle className="size-3.5" /> Degraded · {failed === 1 ? '1 document' : `${failed} documents`} failed to index{removed}
       </span>
     );
   if (h.state === 'never')
@@ -242,7 +249,7 @@ export const SCHEDULE_KIND_LABEL: Record<Schedule['kind'], string> = { manual: '
 export const TRIGGER_LABEL: Record<RunTrigger, string> = { manual: 'Sync now', schedule: 'Schedule', full: 'Full resync', retry: 'Retry failed', settings: 'Settings changed' };
 export const triggerLabel = (t: string) => TRIGGER_LABEL[t as RunTrigger] ?? t;
 
-export const ERROR_CLASS_LABEL: Record<ErrorClass, string> = { parse: 'Parse', fetch: 'Fetch', permission: 'Permission', too_large: 'Too large', rate_limited: 'Rate limited', scan: 'Virus scan' };
+export { ERROR_CLASS_LABEL } from './error-class-label';
 
 /** The step of a run an error happened at. */
 const STEP_LABEL: Record<string, string> = { list: 'List', get: 'Fetch', store: 'Store', parse: 'Read' };

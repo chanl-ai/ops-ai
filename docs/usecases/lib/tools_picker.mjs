@@ -1,6 +1,7 @@
 // The agent page's Add tools picker as a person drives it, shared by every ui script that grants a tool: open Add tools,
-// type a word, click the tool the search names under its app (or open an app and tick its first tool), and close.
-// Test ids are the picker's own (apps/console/src/components/agents/agent-tools-picker.tsx).
+// type a word, click the tool the search names under its app (or open an app and tick its first tool), and press Add.
+// A click only ticks; the agent changes when Add is pressed. Test ids are the picker's own
+// (apps/console/src/components/agents/agent-tools-picker.tsx).
 
 /** Presses Add tools and waits for the picker's search. */
 export async function openToolsPicker(page) {
@@ -24,10 +25,10 @@ export async function searchMatchedTool(page, search, toolId) {
   return matches.first();
 }
 
-/** Clicks a tool found by `findMatchedTool` (it is granted at once) and waits for the dialog to close. */
+/** Ticks a tool found by `findMatchedTool`, adds it with the footer's Add, and waits for the dialog to close. */
 export async function chooseMatchedTool(page, match) {
   await match.click({ timeout: 60_000 });
-  await page.keyboard.press('Escape');
+  await page.getByTestId('tools-app-add').click({ timeout: 30_000 });
   await page.getByTestId('tools-picker-dialog').waitFor({ state: 'detached', timeout: 30_000 });
 }
 
@@ -64,12 +65,16 @@ export async function removeStaleTools(page) {
   const rows = page.getByTestId('agent-tools-rows');
   await rows.waitFor({ timeout: 60_000 });
   for (let n = 0; n < 12; n++) {
-    const remove = rows.getByRole('button', { name: /Remove/ }).first();
-    if (!(await remove.waitFor({ timeout: n === 0 ? 8_000 : 2_000 }).then(() => true, () => false))) return;
+    const first = rows.getByRole('button', { name: /^Remove / }).first();
+    if (!(await first.waitFor({ timeout: n === 0 ? 8_000 : 2_000 }).then(() => true, () => false))) return;
+    // The row is named by its tool ("Remove <id>"), so the removal is followed by that name and not by its place.
+    const name = await first.getAttribute('aria-label');
     // Each removal saves the draft; the next one is sent from the version that save made, so it waits for the answer.
     const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/spec'), { timeout: 30_000 });
-    await remove.click();
+    await first.click();
     await saved;
-    await page.waitForTimeout(1_000);
+    // The row goes only when the page has read the agent again. A second press on a row still drawn changes nothing
+    // and sends no save (apps/console/src/lib/agent-tools.ts, `toolChange`), so the next removal waits for it to go.
+    await rows.getByRole('button', { name, exact: true }).waitFor({ state: 'detached', timeout: 30_000 });
   }
 }

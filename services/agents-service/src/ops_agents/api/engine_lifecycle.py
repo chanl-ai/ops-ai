@@ -24,6 +24,7 @@ from ops_engine.store.definitions import ListColumns
 from ops_service_kit import narrow
 from ops_service_kit.errors import ApiError, Conflict, Forbidden, NotFound, Unprocessable
 from ops_service_kit.http import Json
+from ops_store import isolation
 
 from ..store.agent_registry import PublishRequestRow
 from ..store.engine import EngineTransactions
@@ -32,7 +33,7 @@ from ..store.schedules import WorkflowSchedules
 from ..store.tenancy import current_team
 from . import ai_steps_gate
 from .account_names import require_team_accounts, step_names
-from .agent_registry import ReviewView, registry, review_view
+from .agent_registry import ReviewView, deleted_record, registry, review_view
 from .auth import Principal, require_builder
 from .deps import Runtime
 from .email_trigger import EMAIL_TRIGGER, require_binding
@@ -42,6 +43,7 @@ from .routers.tool_catalog import directory_tools, known_tools
 from .schedule_clock import required_beyond_due
 
 KIND = "engine"
+AGENT_PAUSED = "agent_paused"
 REGISTRY = default_registry()
 
 
@@ -56,8 +58,12 @@ def definitions(rt: Runtime) -> DefinitionStore:
 
 
 async def pending(rt: Runtime, workflow_id: str) -> PublishRequestRow | None:
-    """The workflow's open publish request, if any."""
-    return next((r for r in await registry(rt).requests(KIND, workflow_id) if r.status == "pending"), None)
+    """The workflow's open publish request, if any; one left open by a delete of an earlier workflow with this id is
+    not this one's."""
+    for r in await registry(rt).requests(KIND, workflow_id):
+        if r.status == "pending" and is_asked(r, await definitions(rt).row(workflow_id, int(r.version))):
+            return r
+    return None
 
 
 def stage_of(version: DefinitionRow | DefinitionVersion, request: PublishRequestRow | None) -> str:
@@ -182,15 +188,57 @@ async def _missing_tools(rt: Runtime, definition: Json) -> list[Blocker]:
     return out
 
 
+async def _agent_problems(rt: Runtime, definition: Json, team_id: str | None) -> list[Blocker]:
+    """An agent step whose agent the run could not start, in step order: not published, not in the team the run enters
+    (the workflow's own, `team_id`; a workflow no team owns runs across the account), or paused. Another team's agent is
+    refused in the same words as one that does not exist, so the refusal never tells which ids other teams hold: on a
+    workflow no team owns, only the acting team's paused agent, or one no team owns, is said to be paused."""
+    steps = [
+        (nid, str(cast(Json, n.get("parameters") or {}).get("agent") or ""))
+        for nid, n in nodes_of(definition).items()
+        if n.get("type") == "ops.ai.agent"
+    ]
+    held = await registry(rt).helpers({agent for _, agent in steps if agent})
+    out: list[Blocker] = []
+    for nid, agent in steps:
+        if not agent:
+            continue
+        found = held.get(agent)
+        err: ApiError
+        if (
+            found is None
+            or found.published_version is None
+            or (team_id and found.team_id != team_id)
+            or (found.paused and found.team_id not in (team_id or current_team(), ""))
+        ):
+            err = Unprocessable(
+                f"Step {nid} runs agent {agent}, which is not a published agent of this team; publish the agent or "
+                "choose another.",
+                code="agent_not_available",
+                details={"node": nid, "field": "agent"},
+            )
+        elif found.paused:
+            err = Conflict(
+                f"{found.name} is paused. Resume it to publish.",
+                code=AGENT_PAUSED,
+                details={"node": nid, "field": "agent"},
+            )
+        else:
+            continue
+        check: Json = {"node": nid, "level": "error", "code": err.code, "message": err.message, "field": "agent"}
+        out.append(Blocker(check, err))
+    return out
+
+
 async def blockers(
     rt: Runtime, me: Principal, row: DefinitionRow, definition: Json, *, digest: str | None = None
 ) -> list[Blocker]:
     """Every reason publishing `definition` as a version of `row`'s workflow is refused: a publish request already
-    open, its error checks, AI steps while the team has them off, an email trigger on a mailbox the publisher may not
-    bind, accounts the team does not have, and with `digest` (the definition as its version would store it) a stored
-    version it equals that is no draft. The publish dialog lists them all and the publish refuses on the first, before
-    any version is made, so the two cannot differ. Asks platform-service and tools-service, so it runs with no
-    transaction open."""
+    open, its error checks, a tool or an agent its steps cannot run, AI steps while the team has them off, an email
+    trigger on a mailbox the publisher may not bind, accounts the team does not have, and with
+    `digest` (the definition as its version would store it) a stored version it equals that is no draft. The publish
+    dialog lists them all and the publish refuses on the first, before any version is made, so the two cannot differ.
+    Asks platform-service and tools-service, so it runs with no transaction open."""
     out: list[Blocker] = []
     if (request := await pending(rt, row.workflow_id)) is not None:
         message = f"Version {request.version} is waiting for review ({request.id}); decide it in Reviews first."
@@ -228,6 +276,7 @@ async def blockers(
         )
         out += [Blocker(c, failing) for c in checks]
     out += await _missing_tools(rt, definition)
+    out += await _agent_problems(rt, definition, row.team_id)
     team = current_team() or (row.team_id or "")
     # The owning team's policy, as a version is stored under (`_store_version`): a workflow no team owns runs none.
     if (uses := ai_steps_gate.ai_nodes(d, REGISTRY)) and not await ai_steps_gate.allowed(rt, row.team_id):
@@ -329,6 +378,7 @@ async def open_publish(
     nodes = len(narrow.json_list(row.definition.get("nodes")))
     body: Json = {
         "workflowId": workflow_id,
+        "workflowName": row.name,
         "fromVersion": current.version if current else 0,
         "toVersion": row.version,
         "note": note,
@@ -351,26 +401,63 @@ async def open_publish(
     )
     body |= decision.record()
     approved = not decision.review_required
+    for old in await registry(rt).requests(KIND, workflow_id):
+        # Left open by a delete of an earlier workflow with this id: nobody can decide it, so it may not block this.
+        if old.status == "pending" and not is_asked(old, await definitions(rt).row(workflow_id, int(old.version))):
+            await registry(rt).withdraw_request(old.id, by, team=team)
     req = await registry(rt).open_request(
         KIND, workflow_id, row.version, note=note, by=by, body=body, approved=approved
     )
     if approved:
-        await approve(rt, req)
+        await approve(rt, req, by)
     return req
 
 
 async def view(rt: Runtime, req: PublishRequestRow, *, name: str | None = None) -> ReviewView:
     """The request as the console's Review, named after the version it publishes; `name` when a list read the
     versions together (publish_reviews.all_views)."""
+    if (kept := deleted_record(req)) is not None:
+        name = narrow.required(kept, "name", str)
     if name is None:
         row = await definitions(rt).row(str(req.subject_id), int(req.version))
         name = row.name if row else str(req.subject_id)
     return review_view(req, name=name, slug="", sla_hours=await sla_hours(rt))
 
 
-async def approve(rt: Runtime, req: PublishRequestRow) -> None:
-    """An approved request makes its version live and supersedes the one before; a paused workflow stays paused."""
-    try:
-        await definitions(rt).go_live(str(req.subject_id), int(req.version))
-    except LookupError as e:
-        raise Conflict(f"{req.subject_id} v{req.version} was deleted before it was approved.") from e
+async def require_agents_running(rt: Runtime, req: PublishRequestRow) -> None:
+    """Refuses to approve a request whose version runs an agent it could not start, one paused or gone since it was
+    asked, as the publish itself would be (409 `agent_paused`, 422 `agent_not_available`)."""
+    row = await definitions(rt).row(str(req.subject_id), int(req.version))
+    if row is not None:
+        refuse(await _agent_problems(rt, row.definition, row.team_id))
+
+
+def is_asked(req: PublishRequestRow, row: DefinitionRow | None) -> bool:
+    """Whether `row`, stored now at the request's id and version, is the one it asked to publish: a workflow deleted
+    and saved again starts at version 1, so the digest kept with the request tells them apart. A request kept
+    without one is matched by version."""
+    return row is not None and req.body.get("digest") in (None, row.digest)
+
+
+async def approve(rt: Runtime, req: PublishRequestRow, by: str) -> None:
+    """An approved request makes its version live and supersedes the one before; a paused workflow stays paused. `by`
+    is who approved it, or who asked where no review was needed."""
+    wid, version = str(req.subject_id), int(req.version)
+    row = await definitions(rt).row(wid, version)
+    if row is None or not is_asked(req, row):
+        raise Conflict(f"{wid} v{version} was deleted before it was approved.")
+    async with isolation.request_transaction():
+        try:
+            was = await definitions(rt).go_live(wid, version)
+        except LookupError as e:
+            raise Conflict(f"{wid} v{version} was deleted before it was approved.") from e
+        await registry(rt).record_live(
+            KIND,
+            wid,
+            name=row.name,
+            team=row.team_id,
+            was=was,
+            now=version,
+            by=by,
+            review_id=req.id,
+        )

@@ -128,6 +128,7 @@ Mailed document. One emailed document: read every debtor it names, a person chec
 | Document (`start`) | `ops.trigger.request` |
 | Read the debtors (`read`) | `ops.ai.extract` |
 | Check the read (`check`) | `ops.flow.humanReview` |
+| Save typed values (`save_typed`) | `ops.documents.correct` |
 | Open a case per debtor (`open`) | `ops.action.workflow` |
 | No mailbox or sender? (`reply_check`) | `ops.flow.if` |
 | Send the acknowledgement (`ack`) | `ops.flow.humanReview` |
@@ -148,7 +149,9 @@ Mailed document. One emailed document: read every debtor it names, a person chec
 | `read` | review | `save_for_check` |
 | `read` | unreadable | `manual` |
 | `read` | error | `manual` |
-| `check` | approve | `open` |
+| `check` | approve | `save_typed` |
+| `save_typed` | ok | `open` |
+| `save_typed` | error | `manual` |
 | `check` | reject | `manual` |
 | `open` | started | `reply_check` |
 | `open` | error | `not_opened` |
@@ -190,6 +193,7 @@ Read one levy document. One document of a levy email: its kind is detected, a do
 | Document to read (`start`) | `ops.trigger.request` |
 | Detect the kind and read it (`read`) | `ops.ai.extract` |
 | Check the read (`check`) | `ops.flow.humanReview` |
+| Save typed values (`save_typed`) | `ops.documents.correct` |
 | The fields to use (`facts`) | `ops.data.set` |
 | By kind (`kind`) | `ops.flow.switch` |
 | A person decides (`person`) | `ops.flow.humanReview` |
@@ -215,7 +219,9 @@ Read one levy document. One document of a levy email: its kind is detected, a do
 | `read` | review | `save_for_check` |
 | `read` | unreadable | `person` |
 | `read` | error | `failed` |
-| `check` | approve | `facts` |
+| `check` | approve | `save_typed` |
+| `save_typed` | ok | `facts` |
+| `save_typed` | error | `person` |
 | `check` | reject | `person` |
 | `facts` | out | `kind` |
 | `kind` | restraining_notice | `notice_terms` |

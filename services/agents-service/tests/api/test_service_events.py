@@ -31,8 +31,8 @@ from ops_engine.definition import parse
 from ops_engine.store import DefinitionStore, RunStore
 from ops_engine.store import metadata as engine_metadata
 from ops_engine.store.tables import engine_runs
-from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, mint_service_token, service_verifiers
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, service_verifiers
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import mint
 from ops_service_kit.settings import Settings
 from ops_store import isolation
@@ -94,8 +94,14 @@ def event_workflow(wid: str = "sys_file_deleted", event: str = EVENT) -> dict[st
 def service(
     scopes: tuple[str, ...] = ("events:emit",), name: str = "files", team: str | None = "team_ops"
 ) -> dict[str, str]:
-    token = mint_service_token(
-        dev_service_signer(), service=name, audience="agents", tenant_id=TENANT, scopes=list(scopes), team_id=team
+    token = service_token(
+        dev_service_signer(),
+        service=name,
+        audience="agents",
+        tenant_id=TENANT,
+        scopes=list(scopes),
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 
@@ -234,6 +240,14 @@ async def test_kb_service_reports_its_knowledge_events_and_no_other_service_can(
         files = await c.post("/v1/events", json={**body, "key": f"f-{name}"}, headers=service())
         got[name] = (kb.status_code, files.status_code)
     assert got == {"kb.changed": (202, 403), "knowledge.source.failing": (202, 403)}, got
+
+
+async def test_documents_service_reports_a_split_s_end_and_no_other_service_can(stack: Stack) -> None:
+    c, _ = stack
+    body: dict[str, Any] = {"name": "split.finished", "key": "spl_1", "teamId": "team_ops", "payload": {}}
+    documents = await c.post("/v1/events", json=body, headers=service(name="documents"))
+    files = await c.post("/v1/events", json={**body, "key": "spl_2"}, headers=service())
+    assert (documents.status_code, files.status_code) == (202, 403), (documents.text, files.text)
 
 
 async def test_a_reading_that_failed_wakes_the_full_text_step_parked_on_its_end(stack: Stack) -> None:

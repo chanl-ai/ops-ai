@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Check, ChevronsUpDown, Loader2 } from 'lucide-react';
+import { Check, ChevronsUpDown, Loader2, Plus } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandItem, CommandInput, CommandList } from '@/components/ui/command';
@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
  * Pick one entity from an `/options` source: the search runs on the server as the person types and the list pages in
  * as it scrolls, so a team with hundreds of choices never loads them all. The trigger shows the chosen one's label,
  * which the caller already holds (a stored choice is shown by name, not looked up in a list). `noneLabel` adds a
- * first row that clears the choice.
+ * first row that clears the choice; `add` a last row that adds the typed name when no option has it.
  */
 export function SearchSelect<P extends OptionsPage = OptionsPage>({
   source,
@@ -36,6 +36,7 @@ export function SearchSelect<P extends OptionsPage = OptionsPage>({
   id,
   ariaLabel,
   error,
+  add,
 }: {
   source: OptionSource<P>;
   value: { id: string; label: string } | null;
@@ -53,11 +54,16 @@ export function SearchSelect<P extends OptionsPage = OptionsPage>({
   ariaLabel?: string;
   /** Shown in the trigger in place of the choice when the first read failed. */
   error?: string;
+  /** A trailing row that adds the typed name, offered when no option already has it. */
+  add?: { label: (name: string) => string; noMatch: (name: string) => string; note?: string; onAdd: (name: string) => void };
 }) {
   const [open, setOpen] = React.useState(false);
   const [search, setSearch] = React.useState('');
   const results = useOptionSearch(source, search, open);
   const options = (results.data?.pages ?? []).flatMap((p) => p.data);
+  // A typed name no option carries (in any case) may be added, when the caller offers that.
+  const typed = search.trim();
+  const adding = !!add && !!typed && !results.isPending && !options.some((o) => o.label.toLowerCase() === typed.toLowerCase());
   const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 48 && results.hasNextPage && !results.isFetchingNextPage) void results.fetchNextPage();
@@ -95,7 +101,11 @@ export function SearchSelect<P extends OptionsPage = OptionsPage>({
               </p>
             ) : (
               <>
-                <CommandEmpty>{emptyText}</CommandEmpty>
+                {adding ? (
+                  options.length === 0 && <p className="px-3 pt-3 pb-1 text-sm text-muted-foreground">{add?.noMatch(search.trim())}</p>
+                ) : (
+                  <CommandEmpty>{emptyText}</CommandEmpty>
+                )}
                 <CommandGroup>
                   {noneLabel && !search && (
                     <CommandItem value="__none__" onSelect={() => choose('', null)}>
@@ -109,7 +119,23 @@ export function SearchSelect<P extends OptionsPage = OptionsPage>({
                       {renderOption ? renderOption(o) : <span className="truncate">{o.label}</span>}
                     </CommandItem>
                   ))}
+                  {adding && add && (
+                    <CommandItem
+                      value="__add__"
+                      onSelect={() => {
+                        add.onAdd(search.trim());
+                        setOpen(false);
+                        setSearch('');
+                      }}
+                      data-testid={testId ? `${testId}-add` : undefined}
+                    >
+                      <Plus className="size-4 shrink-0" />
+                      {/* Wraps: the typed name is the point of the row, so it is never cut. */}
+                      <span className="min-w-0 break-words">{add.label(search.trim())}</span>
+                    </CommandItem>
+                  )}
                 </CommandGroup>
+                {adding && add?.note && <p className="px-3 pb-2 text-xs text-muted-foreground">{add.note}</p>}
                 {results.isFetchingNextPage && (
                   <div className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
                     <Loader2 className="size-3 animate-spin" /> Loading more…

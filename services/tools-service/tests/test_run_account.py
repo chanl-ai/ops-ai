@@ -6,13 +6,14 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import service_token
 from ops_service_kit.contract import response_checker
 from ops_service_kit.ids import new_id
 from ops_store import isolation
@@ -58,7 +59,7 @@ async def _module_on(engine: AsyncEngine, tenant: str, suffix: str, accounts: tu
         if "live" in accounts and "sandbox" in accounts:
             other: NewAccount = {**row, "id": f"{row['id']}_sbx", "sandbox": True, "account_name": "Sandbox"}
             await ConnectionStore(engine).create(other, actor="test", at=now)
-    await ModuleStore(engine).put({**module, "connection_id": row["id"]}, expected_revision=None)
+    await ModuleStore(engine).put(cast(Any, {**module, "connection_id": row["id"]}), expected_revision=None)
 
 
 Call = Any
@@ -92,7 +93,11 @@ def gateway_on(engine: AsyncEngine, seed: dict[str, Any], tenant: str, catalog_t
                         "key": step,
                         "runContext": {"thread": "t-run", "step": step, "act": "test", "environment": run},
                     }
-                    return await c.post("/v1/calls", json=body, headers=service_headers(tenant))
+                    return await c.post(
+                        "/v1/calls",
+                        json=body,
+                        headers=service_headers(tenant, team=bank_module(tenant, suffix)["team_id"]),
+                    )
 
                 yield call
 
@@ -158,7 +163,7 @@ async def test_agents_are_told_which_apps_write_to_a_test_account_so_chat_never_
             httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tools") as c,
         ):
             team = bank_module(tenant, suffix)["team_id"]
-            token = mint_service_token(
+            token = service_token(
                 dev_service_signer(), service="agents", audience="tools", tenant_id=tenant, team_id=team,
                 scopes=["tools:view"],
             )  # fmt: skip

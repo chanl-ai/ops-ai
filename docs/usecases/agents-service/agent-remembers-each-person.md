@@ -19,7 +19,7 @@ The agents service runs on the scripted model, which answers the memory extracti
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Maya tells Branch Concierge "My timezone is Eastern." | Her memories list timezone: Eastern |
+| 1 | Maya tells Branch Concierge "Remember that my timezone is Eastern." (a fact told without asking is only suggested) | Her memories list timezone: Eastern |
 | 2 | In a new chat she asks it to search its memory for her timezone | The search_memory call returns Eastern |
 | 3 | She corrects it to Pacific | Her list shows Pacific only |
 | 4 | James lists his memories | None |

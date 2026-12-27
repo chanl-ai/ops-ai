@@ -7,13 +7,13 @@ sdk/typescript, by their named knowledge calls. Own kb-service with its files-se
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-from usecase_harness import ROOT, check, finish, kb
+import httpx
+from usecase_harness import ROOT, check, finish, in_team, kb
 
 sys.path.insert(0, str(ROOT / "sdk" / "python" / "src"))
 from ops_ai import OpsAI
@@ -26,8 +26,8 @@ ITEM = {
 }
 TS_CHECK = """
 import { OpsAI } from '%(sdk)s';
-// Address, service and team come from the saved sign-in named by OPS_CONFIG, as the Python SDK and opsai read them.
-const ops = new OpsAI({ profile: 'local' });
+// The stack under test names the person by the team header alone, so the client brings its own fetch and no key.
+const ops = new OpsAI({ baseUrl: 'http://127.0.0.1', services: { kb: '%(kb)s' }, team: 'team_ops', fetch: (...args) => fetch(...args) });
 const base = await ops.knowledge.addBase('TS deposit fees', { owner: '%(owner)s' });
 const feed = await ops.knowledge.addSource('TS fee feed', [base.id]);
 const put = await ops.knowledge.push(feed.id, '%(name)s', { title: '%(title)s', text: '%(text)s' });
@@ -40,7 +40,9 @@ console.log(JSON.stringify({ outcome: put.outcome, page: page.status, text: foun
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="uc-676-sdk-") as tmp, kb(Path(tmp) / "files") as k:
         url = str(k.base_url).rstrip("/")
-        ops = OpsAI(base_url="http://127.0.0.1", services={"kb": url}, team="team_ops")
+        # The stack under test names the person by the team header alone, so the client carries it in its own http client.
+        team_http = httpx.Client(headers=in_team("team_ops"), timeout=60)
+        ops = OpsAI.anonymous("http://127.0.0.1", services={"kb": url}, http=team_http)
         base = ops.knowledge.add_base("Deposit fees", owner=OWNER)
         src = ops.knowledge.add_source("Fee schedule feed", [base["id"]])
         first = ops.knowledge.push(src["id"], ITEM["name"], title=ITEM["title"], text=ITEM["text"])
@@ -54,27 +56,18 @@ def main() -> None:
         page = ops.knowledge.add_page(base["id"], "Opening hours", "Branches open at nine.")
         check("9b add_page writes a page into the base", page.get("status") == "indexed", page)
 
-        config = Path(tmp) / "ops-config.json"
-        config.write_text(
-            json.dumps(
-                {"profiles": {"local": {"baseUrl": "http://127.0.0.1", "team": "team_ops", "services": {"kb": url}}}}
-            )
-        )
         sdk = ROOT / "sdk" / "typescript"
         subprocess.run(["npx", "tsc", "-p", "tsconfig.json"], cwd=sdk, check=True, capture_output=True)
         script = TS_CHECK % {
             "sdk": (sdk / "dist" / "index.js").as_posix(),
+            "kb": url,
             "owner": OWNER,
             **{key: ITEM[key] for key in ("name", "title", "text")},
         }
-        env = {**os.environ, "OPS_CONFIG": str(config)}
-        ran = subprocess.run(
-            ["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=False, env=env
-        )
+        ran = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=False)
         seen = json.loads(ran.stdout or "{}") if ran.returncode == 0 else {}
         check(
-            "10 the TypeScript SDK, signed in from the saved profile, creates its own base and source, pushes the item "
-            "and its search returns the pushed text",
+            "10 the TypeScript SDK creates its own base and source, pushes the item and its search returns the pushed text",
             seen.get("outcome") == "created" and "25 dollars" in str(seen.get("text")),
             seen or ran.stderr[-600:],
         )

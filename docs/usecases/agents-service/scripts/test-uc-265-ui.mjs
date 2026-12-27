@@ -47,8 +47,8 @@ await withUiStack(
       check('2 after a reload the stored reply is masked the same way', stored.includes('Ann Lee') && shows(stored).length === 0, stored.slice(-300));
 
       // Redact personal data off on the agent's page: the edit saves into the draft, and Publish puts it live.
-      await page.goto(`${consoleUrl}/agents/${made.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/v1/agents/${made.id}/spec`) && (r.request().postData() ?? '').includes('"redactPii":false'), { timeout: 60_000 }).catch(() => undefined);
+      await page.goto(`${consoleUrl}/build/agents/${made.id}/settings`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/v1/agents/${made.id}/spec`) && (r.request().postData() ?? '').includes('"maskPersonalData":false'), { timeout: 60_000 }).catch(() => undefined);
       await page.locator('#g-pii').click({ timeout: 60_000 });
       const patch = await saved;
       await page.getByTestId('request-agent-publish').click({ timeout: 60_000 });

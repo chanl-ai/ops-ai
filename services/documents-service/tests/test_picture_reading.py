@@ -166,6 +166,9 @@ async def test_picture_reading_stops_at_its_limit_per_file_and_says_so(make: Mak
         (False, None, "Not described: this team does not send page pictures to a model."),
         (True, "key_budget_exhausted", "Not described: today's limit for reading pictures was reached."),
         (True, "images_not_cleared", "Not described: the model is not cleared to see page pictures."),
+        (True, "provider_unreachable", "Not described: the model provider could not be reached."),
+        (True, "provider_timeout", "Not described: the model took too long."),
+        (True, "models_timeout", "Not described: the model took too long."),
     ],
 )
 async def test_a_refused_picture_leaves_its_page_unread_with_the_reason(
@@ -179,6 +182,9 @@ async def test_a_refused_picture_leaves_its_page_unread_with_the_reason(
     assert body["status"] == "done" and body["pages"][1]["source"] == "none", body
     assert body["pages"][1]["unreadReason"] == reason
     assert len(model.calls) == (0 if not policy else 1), "a picture never leaves when the policy says no"
+    if policy:
+        # The call says when the page's wait ends, so models-service answers inside it.
+        assert model.calls[0].get("deadline") is not None, model.calls[0]
 
 
 async def test_turning_the_policy_on_reads_a_file_read_while_it_was_off(make: Make) -> None:
@@ -245,6 +251,7 @@ async def test_a_retry_describes_only_the_refused_page_and_serves_the_reading_me
     ("refuse", "minutes", "sent"),
     [
         ("rate_limited", 11, 4),
+        ("provider_unreachable", 11, 4),
         ("upstream_failed", 11, 1),
         ("key_budget_exhausted", 11, 1),
         ("key_budget_exhausted", 1440, 6),

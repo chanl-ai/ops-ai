@@ -10,6 +10,7 @@ include make/db.mk
 include make/db-scripts.mk
 include make/release.mk
 include make/pr.mk
+include make/gateway.mk
 include make/update.mk
 include make/staging.mk
 include make/services.mk
@@ -21,12 +22,14 @@ include make/deps.mk
 include make/docs.mk
 include make/sdk.mk
 include make/usecase.mk
+include make/uc.mk
 include make/experiments.mk
 include make/git.mk
 include make/preview.mk
 include make/plugins.mk
 include make/box.mk
 include make/agents.mk
+include make/videos.mk
 
 ##@ General
 

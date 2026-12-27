@@ -18,6 +18,7 @@ import { STEP_KIND, StepsTable, tokensText, tookText, traceStepColumns, traceSte
 import { useAgent } from '@/hooks/queries';
 import { type TraceStep, useRunTrace } from '@/hooks/trace-queries';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { capReached } from '@/lib/tool-use';
 
 /** "3 model calls · 1,240 tokens", as the server counted them. */
 const usageLine = (u: { calls: number; inputTokens: number; outputTokens: number }) =>
@@ -122,6 +123,11 @@ export default function RunTracePage() {
               </Section>
             )}
             <Section title="Detail">
+              {capReached(step.detail) && (
+                <p className="mb-2 text-sm text-warning-text" data-testid="trace-tool-search-limit-detail">
+                  Tool search limit reached: the agent used all of its tool searches for this reply.
+                </p>
+              )}
               <JsonBlock value={step.detail ?? null} wrap />
             </Section>
           </div>

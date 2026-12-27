@@ -14,6 +14,7 @@ commands: [../CLAUDE.md](../CLAUDE.md); repo-wide rules: [../../CLAUDE.md](../..
 | `settings` | `Settings` (pydantic-settings, prefix `OPS_`, secrets as files from `/run/secrets` or `OPS_SECRETS_DIR`, empty values unset); `Endpoint` (another service's address, timeout and retries), `PoolSettings` (`OPS_DB__*`), `Settings.require(...)` and `Settings.endpoint(name)` | every service and most packages |
 | `http` | `In` (every request body: refuses unknown fields), `Out` (every reply and store row: frozen, refuses unknown fields), `ExternalIn` and `ExternalOut` (another system's wire format: names as declared, no camelCase), `Passthrough` (a body forwarded whole), `JsonValue` (a reply field holding any JSON value, typed without `Any`), `Envelope`, `ErrorEnvelope`, `ListResult`, `LabelledListResult`, `Pagination`, `ok()`, `paged()`, `pagination()`, `page_window()`, `options_page()`, `install_error_handlers()`, `mark_public()`, `operation_id()` | every service's routes |
 | `listing` | `ListQuery` (`ListParams`, `list_params`): the query every list route takes; page size capped at `OPS_PAGE_SIZE_MAX`, every other query key a filter | every list route, with `ops_store.listing.list_page` |
+| `serve` | How every service starts and stops: `Service` (what differs: build, endpoints, keys, checks, schema check, seed), `main` for one process, `prepare` and `serve` for a caller that runs several in one loop (`serve` installs no signal handler and ends when its event is set) | every service's `__main__` |
 | `errors` | `ApiError` and its subclasses (`ValidationFailed`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `Unprocessable`, `TooManyRequests`, `ServiceUnavailable`, `StepUpRequired`), turned into `{success: false, error: {code, message, status}}` | services and packages |
 | `ids` | `new_id`, `now_iso`, `canonical_json`, `input_hash`, `action_id` | kernel and services |
 | `logging` | `get_logger`, `configure_logging(service=)`, `add_context`, `json_formatter`, `redact`: one JSON line per event on stdout ([docs/packages/ops_service_kit/logging.md](../../docs/packages/ops_service_kit/logging.md)) | services |
@@ -26,7 +27,7 @@ commands: [../CLAUDE.md](../CLAUDE.md); repo-wide rules: [../../CLAUDE.md](../..
 | `contract` | `response_checker(app)`: an httpx hook that checks every test response against the app's own OpenAPI document; `boundaries(app)`: each route whose body is not an `In` or reply not an `Out` (`scripts/check_typed_boundaries.py`) | service tests (`testing` extra) |
 | `openapi` | `report(...)`: the OpenAPI gate each `services/<x>/scripts/check_openapi.py` runs | service scripts (`testing` extra) |
 | `testdb` | `refusal` and `isolate_from_stack`: a test refuses any PostgreSQL database except `OPS_TEST_DATABASE_URL` | service conftests |
-| `opa_server`, `harness_containers` | A private OPA container per test session, and container cleanup for killed runs | tests and use cases only |
+| `opa_server`, `harness_containers` | A private OPA per test session (a container, or with `OPS_INFRA=external` a process of the `opa` on PATH), and container cleanup for killed runs | tests and use cases only |
 | `testapps` | Frees the FastAPI app a test built | tests |
 | `template_merge` | `merge(base, yours, template, fields)` and `apply(...)`: the field-by-field rule a team's copy of a template takes an update by (kept, taken, conflict); pure, no input or output | agents-service, documents-service |
 
@@ -41,7 +42,7 @@ commands: [../CLAUDE.md](../CLAUDE.md); repo-wide rules: [../../CLAUDE.md](../..
 - Another service is an `Endpoint` on `Settings` (`agents`, `tools`, `kb`, `files`, `documents`, `models` (default
   timeout 120 s, a model's answer), `platform` (the public port), `platform_internal`), set by its address alone (`OPS_AGENTS_URL`) or whole (`OPS_AGENTS__URL`,
   `OPS_AGENTS__TIMEOUT_S`, `OPS_AGENTS__RETRIES`). A process names the ones it cannot run without in
-  `settings.require(...)`, first in its `__main__`, and exits naming each unset one; `settings.endpoint(name)` raises
+  `Service.endpoints` in its `__main__`; `serve.prepare` passes them to `settings.require(...)`, which exits naming each unset one; `settings.endpoint(name)` raises
   the same name later. No address falls back to this machine (`scripts/check_config_literals.py`).
 - Routes return hand-built JSON through `ok()`, which FastAPI does not validate. `contract.response_checker` closes the
   gap in each service's tests, and `openapi.report` keeps every operation typed, named `<tag>_<handler>` and marked

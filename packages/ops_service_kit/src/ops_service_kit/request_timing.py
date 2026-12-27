@@ -49,6 +49,8 @@ class RequestTiming:
     # The verified caller's tenant and team (note_caller), for the request's log line.
     tenant_id: str | None = None
     team_id: str | None = None
+    # The calling API key's row id (note_key): never its text, prefix or hash.
+    key_id: str | None = None
 
     db_tx: int = 0
     # The longest one transaction of the request stayed open, BEGIN to COMMIT or ROLLBACK.
@@ -112,6 +114,14 @@ def note_caller(tenant_id: str | None, team_id: str | None) -> None:
     timing = _current.get()
     if timing is not None:
         timing.tenant_id, timing.team_id = tenant_id, team_id
+
+
+def note_key(key_id: str | None) -> None:
+    """The calling API key's row id, for the request's `http.request` line, set where every key caller is built
+    (ops_identity's `Identity._from_key`, under both FastAPI's dependency and the MCP path's `bearer`)."""
+    timing = _current.get()
+    if timing is not None:
+        timing.key_id = key_id
 
 
 def _log_ids() -> dict[str, str | None]:
@@ -188,5 +198,6 @@ def _request_line(scope: Scope, timing: RequestTiming, status: int) -> None:
         "http.client.calls_in_tx": timing.service_calls_in_tx,
         "tenant_id": timing.tenant_id,
         "team_id": timing.team_id,
+        "key_id": timing.key_id,
     }
     log.info("http.request", **fields)

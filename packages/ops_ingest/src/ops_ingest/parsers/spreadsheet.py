@@ -11,11 +11,12 @@ from __future__ import annotations
 import csv
 import datetime as dt
 import io
+import zipfile
 
 from openpyxl import load_workbook
 
 from ops_ingest.models import ParsedDocument, ParsingSettings, SourceMetadata
-from ops_ingest.parsers.builder import DocumentBuilder
+from ops_ingest.parsers.builder import DocumentBuilder, UnreadableFileError
 from ops_ingest.parsers.text import decode
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -88,7 +89,10 @@ def parse_xlsx(
     fields: dict[str, str] | None = None,
 ) -> ParsedDocument:
     parsing = parsing or ParsingSettings()
-    workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    try:
+        workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except (zipfile.BadZipFile, KeyError) as exc:
+        raise UnreadableFileError(filename, "an Excel") from exc
     builder = DocumentBuilder()
     try:
         for sheet in workbook.worksheets:

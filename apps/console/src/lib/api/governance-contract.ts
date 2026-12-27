@@ -29,6 +29,8 @@ export interface GovernanceApi {
   };
   audit: {
     list(params: ListParams<AuditFilters> & { view: AuditView }): Promise<ListResult<AuditEntry> & { viewCounts: AuditViewCounts }>;
+    /** The entries in this view as a CSV file, written by the service; `url` is a blob link the page downloads. */
+    exportCsv(params: ListParams<AuditFilters> & { view: AuditView }): Promise<{ url: string; name: string }>;
   };
   access: {
     identities(params: ListParams): Promise<ListResult<WorkflowIdentity> & { stats: AccessStats }>;

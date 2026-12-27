@@ -3,10 +3,11 @@ console owns the shape of (retrieval, access, ingest) are documented as objects;
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
-from pydantic import Field
+from pydantic import Field, StringConstraints, model_validator
 
+from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import In, Json, JsonValue, ListResult, Out
 from ops_service_kit.names import Name
 
@@ -55,11 +56,13 @@ class RetrievalSettings(_Section):
 
 class AnswerSettings(_Section):
     """What the base gives back to an agent's turn: an answer with citations or the pieces alone, whether an answer
-    citing none of its pieces is withheld, and what is said when nothing is found. The model, temperature, length and
-    instructions are the agent's."""
+    citing none of its pieces is withheld, whether a question naming a subject no cited piece mentions is declined
+    (the check reads English nouns, so a base in another language turns it off), and what is said when nothing is
+    found. The model, temperature, length and instructions are the agent's."""
 
     shape: Literal["answer_with_citations", "chunks"]
     withhold_uncited: bool
+    decline_other_subjects: bool = True
     no_answer_message: str = Field(min_length=1, max_length=500)
 
 
@@ -294,15 +297,24 @@ class AttachIn(In):
     source_ids: list[str]
 
 
+# The name to keep a file's document under, by file id, such as its path inside an added folder. Files keeps base
+# names only.
+FileNames = dict[str, Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]] | None
+
+
 class SourceIn(In):
     type: str
     name: Name
     collection: str = ""
     owner: str | None = None
     sensitivity: str = "internal"
+    # Who reads the source's documents. `team` (everyone on the team that uses the base) is the only value and what
+    # leaving it out means; any other is refused 400 by the service, which a `Literal` here would answer 422.
+    access: str | None = None
     status: str | None = None
     tags: list[str] = Field(default=[])
     file_ids: list[str] = Field(default=[])
+    names: FileNames = None
     kb_ids: list[str] = Field(default=[])
     sync: bool = False
     # A "tool" source's plugin and source names: {"plugin": "opsai.salesforce", "source": "articles"}. Any
@@ -335,6 +347,8 @@ class KnowledgeBase(Out):
     description: str
     color: str
     owner: str
+    # The owner's display name, read from platform-service; "Former member" when the workspace no longer knows them.
+    owner_name: str
     sources: list[KbSourceLink]
     collections: list[str]
     precedence: list[PrecedenceRule]
@@ -440,6 +454,9 @@ class SourceHealth(Out):
     days_failing: int
     failed_runs: int
     tombstoned: int
+    # Any of the source's documents failed to index, beside `state`, which stays as it was so older clients still read
+    # it: a source can be healthy and degraded at once.
+    degraded: bool
 
 
 class ErrorGroup(Out):
@@ -479,6 +496,8 @@ class Source(Out):
     tags: list[str]
     title_from: str
     permissions: SourcePermissions
+    # Who reads the source's documents: `team`, everyone on the team that uses the base.
+    access: str
     schedule: SourceSchedule
     deleted_at_source: str
     stale_after_days: int
@@ -606,6 +625,9 @@ class Item(Out):
     metadata: dict[str, str]
     acl: list[str]
     owner: str
+    # The owner's display name, read from platform-service: "Former member" when the workspace no longer knows them,
+    # text typed as an owner (a team's name) as written, and the stored value while the directory cannot answer.
+    owner_name: str
     version: str
     effective_date: str
     review_by: str
@@ -738,6 +760,30 @@ class TextPage(Out):
     warnings: list[str]
 
 
+class CardClaim(Out):
+    """One fact a document states, with the piece (and page) that states it."""
+
+    text: str
+    piece_id: str
+    page: int | None
+    quote: str = ""
+
+
+class ItemCard(Out):
+    """What a document is, written by the model under the source's approved AI steps: its type, author and date as the
+    document gives them, a summary, and the claims it makes, each tied to its piece. `status` is done, or none with the
+    `reason` in plain words (the AI steps are not approved, the document could not be read, no card was written yet)."""
+
+    item_id: str
+    status: Literal["done", "none"]
+    reason: str | None
+    type: str
+    author: str
+    date: str
+    summary: str
+    claims: list[CardClaim]
+
+
 class ItemText(Out):
     """What was read from an item's file, section by section after the source's cleaning, with each block's place on
     its page, for the document view beside the original. `status` is done, reading (documents-service has not
@@ -770,15 +816,36 @@ class ItemWithDetail(Item):
     settings_used: ItemSettingsUsed | None = None
 
 
-class QueryIn(In):
+# Fields a search once accepted and never read. A value in one is refused by name, so no caller believes it narrowed
+# what it got; an empty one is dropped.
+UNREAD_SEARCH_FIELDS = ("settings", "overrides", "runtime", "runAsId", "run_as_id")
+
+
+class Narrowed(In):
+    """What a caller may ask of one search, on top of each base's own settings and only ever stricter than them."""
+
     question: str
     # Only pieces of this collection, on top of the base's own scope (the Test sheet's filter).
     collection: str | None = Field(default=None, min_length=1, max_length=120)
-    # Sent by the console's QueryInput; not run yet, so accepted and ignored.
-    settings: Json | None = None
-    overrides: Json | None = None
-    runtime: Json | None = None
-    run_as_id: str | None = None
+    # Only pieces whose metadata passes these, on top of the base's own filters.
+    filters: FilterGroup | None = None
+    # The least score a piece needs in the keyword and in the meaning lane; below the base's own it changes nothing.
+    threshold: float | None = Field(default=None, ge=0, le=1)
+    meaning_threshold: float | None = Field(default=None, ge=0, le=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def refuse_unread(cls, sent: object) -> object:
+        if not isinstance(sent, dict):
+            return sent
+        body = dict(cast(Json, sent))
+        for name in UNREAD_SEARCH_FIELDS:
+            if body.pop(name, None) not in (None, "", {}):
+                raise ValidationFailed(f"A search does not take {name}.", code="unsupported_field")
+        return body
+
+
+class QueryIn(Narrowed):
     also_kb_ids: list[str] | None = None
 
 
@@ -808,18 +875,12 @@ class WrittenItem(Out):
     item: Item
 
 
-class SearchIn(In):
+class SearchIn(Narrowed):
     kb_ids: list[str]
-    question: str
     # At most this many pieces; left out, the bases' own limit (their retrieval settings' chunkLimit) decides.
     limit: int | None = Field(default=None, ge=1, le=20)
-    # Only pieces of this collection, on top of each base's own scope (the Test sheet's filter).
-    collection: str | None = Field(default=None, min_length=1, max_length=120)
-    # Sent by the console's RetrieveInput; not run yet, so accepted and ignored.
-    settings: Json | None = None
-    overrides: Json | None = None
-    runtime: Json | None = None
-    run_as_id: str | None = None
+    # How long the caller will still wait: the search's model steps end inside it, or inside kb's own wait when shorter.
+    deadline_ms: int | None = Field(default=None, ge=1)
 
 
 class PassageOut(Out):
@@ -908,6 +969,9 @@ class PlaygroundCitation(Out):
     page: int | None = None
     # The piece's number as the document's pieces tab shows it, when the passage has a position.
     piece_number: int | None = None
+    # How the page was read: text (its own text layer), ocr (text read from the page picture) or model (a model
+    # described the picture); None when the reading is not at hand.
+    read_by: str | None = None
     version: str
     snippet: str
 
@@ -924,6 +988,7 @@ class PlaygroundChunk(Out):
     location: str
     text: str
     rejected: bool
+    read_by: str | None = None
     version: str
 
 
@@ -946,6 +1011,41 @@ class PlaygroundAnswer(Out):
     # Why no answer was written for a base whose shape asks for one (no_query_model, timeout, model_unavailable: <code>,
     # unreadable_answer); the passages are the answer then and shape is chunks.
     answer_skipped: str | None = None
+
+
+class AnswersIn(In):
+    # The bases to answer from, first first: a risk project's own base then its team's corpus, or the corpus alone.
+    kb_ids: list[str] = Field(min_length=1, max_length=2)
+    question: str = Field(min_length=1, max_length=500)
+
+
+class BasesCitation(Out):
+    """A passage the answer cites, numbered as the answer cites it, with the base it came from."""
+
+    n: int
+    kb_id: str
+    document_id: str
+    title: str
+    section: str
+    page: int | None = None
+    piece_number: int | None = None
+    version: str
+    snippet: str
+
+
+class BasesAnswer(Out):
+    id: str
+    question: str
+    answer: str
+    citations: list[BasesCitation]
+    # The bases read, in the order asked: a further base the caller may not read, or one deleted, is left out.
+    read: list[str]
+    no_answer: bool | None = None
+    shape: str
+    # Why no answer was written though the first base asks for one; the citations are then the passages that matched.
+    answer_skipped: str | None = None
+    retrieval_ms: int
+    synthesis_ms: int
 
 
 class FaqDraft(Out):
@@ -1165,11 +1265,25 @@ class SourcePatch(In):
 
 class FileIdsIn(In):
     file_ids: list[str] = Field(min_length=1, max_length=50)
+    names: FileNames = None
+
+
+class AddDocumentsIn(FileIdsIn):
+    """The files to add to a knowledge base's documents."""
 
 
 class AddedFile(Out):
     file_id: str
     name: str
+    # Another file already had this name in the source: this one takes that document's place.
+    replaced: bool
+    # A document held under this file's base name alone, from an add without its folder. It stays and still answers.
+    beside: str | None = None
+
+
+class CreatedSource(Source):
+    # The files named at creation, as the add routes answer them.
+    files: list[AddedFile] = Field(default=[])
 
 
 class AddedDocuments(Out):

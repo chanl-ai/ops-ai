@@ -1,6 +1,6 @@
 """The `opsai` command, by failure mode: an area it does not know runs anything, `opsai plugin` without the plugin kit
 fails with a traceback in place of what to install, and `opsai plugin` loses the verb or the folder on the way to the
-kit."""
+kit; a run that ended failed exits 0, or loses the run or the reason."""
 
 from __future__ import annotations
 
@@ -14,6 +14,17 @@ import pytest
 from ops_ai import OpsAI
 from ops_ai._cli.common import payload
 from ops_ai.cli import main, main_ops
+from ops_ai.errors import RunFailed
+
+
+def _answering(handler: Any) -> type[OpsAI]:
+    """`OpsAI` as the CLI builds it (constructor, `from_login`, `anonymous`), every call answered by `handler`."""
+
+    class Answering(OpsAI):
+        def _setup(self, config: Any, http: Any) -> None:
+            super()._setup(config, http or httpx.Client(transport=httpx.MockTransport(handler)))
+
+    return Answering
 
 
 def test_an_unknown_area_is_a_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
@@ -107,10 +118,7 @@ def test_ops_login_keeps_the_session_in_the_profile_and_prints_no_token(
             200, json={"success": True, "data": {"token": "t1", "refreshToken": "r1", "principal": principal}}
         )
 
-    real = OpsAI
-    monkeypatch.setattr(
-        "ops_ai._cli.common.OpsAI", lambda **kw: real(http=httpx.Client(transport=httpx.MockTransport(handler)), **kw)
-    )
+    monkeypatch.setattr("ops_ai._cli.common.OpsAI", _answering(handler))
     config = tmp_path / "ops" / "config.json"
     monkeypatch.setenv("OPS_CONFIG", str(config))
     monkeypatch.setattr("sys.stdin", types.SimpleNamespace(readline=lambda: "pw-123\n"))
@@ -144,10 +152,7 @@ def test_tasks_approve_asks_for_the_password_each_time_and_ignores_ops_password(
             return httpx.Response(200, json={"success": True, "data": {"decided": "approve"}})
         return httpx.Response(400, json={"success": False, "error": {"code": "step_up_required", "message": "confirm"}})
 
-    real = OpsAI
-    monkeypatch.setattr(
-        "ops_ai._cli.common.OpsAI", lambda **kw: real(http=httpx.Client(transport=httpx.MockTransport(handler)), **kw)
-    )
+    monkeypatch.setattr("ops_ai._cli.common.OpsAI", _answering(handler))
     monkeypatch.setenv("OPS_PASSWORD", "standing-secret")
     monkeypatch.setenv("OPS_API_KEY", "ok_test")
     monkeypatch.setenv("OPS_BASE_URL", "https://ops.test")
@@ -184,6 +189,13 @@ def test_ops_runs_exit_with_one_status_per_error_kind(
     assert main(["runs", "start", "wf_card", "--wait"]) == 4
     line = capsys.readouterr().err.strip()
     assert line.startswith('failed · upstream/tool_failed at "Find customer" · attempt 3 of 3 · retryable'), line
+    # `opsai workflows run --wait` waits on the same run: it exits by the same kind, says the same line on stderr, and
+    # still prints the run for a script to read, started from an input or from a test email.
+    monkeypatch.setattr("ops_ai._cli.workflows.client", lambda _ns: _runs_client(upstream))
+    run = {"id": "wfrun_1", "status": "failed", "error": "Find customer failed.", "failure": upstream}
+    for asked in (["--wait", "--json"], ["--wait"], ["--event", "{}", "--wait", "--json"]):
+        code, said = main(["workflows", "run", "wf_card", *asked]), capsys.readouterr()
+        assert (code, said.err, json.loads(said.out)) == (4, RunFailed(run).line() + "\n", run), asked
     monkeypatch.setattr("ops_ai._cli.runs.client", lambda _ns: _runs_client(None, start_status=403))
     assert main(["runs", "start", "wf_card", "--wait"]) == 3
     assert capsys.readouterr().err.startswith("forbidden: ")

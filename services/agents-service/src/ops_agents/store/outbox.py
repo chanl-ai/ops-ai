@@ -1,5 +1,6 @@
-"""agents-service's outbox: the audit entries of schedule changes, written in the transaction of the change and relayed
-to platform-service's one audit log (ops_store.audit); read across tenants by the relay as ops_runtime_system."""
+"""agents-service's outbox: the audit entries of schedules, publishes and grants, written in the change's transaction
+and relayed to platform-service's one audit log (ops_store.audit); read across tenants by the relay as
+ops_runtime_system."""
 
 from __future__ import annotations
 

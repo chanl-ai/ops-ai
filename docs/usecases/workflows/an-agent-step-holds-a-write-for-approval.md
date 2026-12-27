@@ -1,6 +1,6 @@
 # Hold an agent's write for approval inside a workflow
 
-Status: draft for review.
+Status: current.
 
 In this example we will build a workflow with one agent step, whose agent freezes a disputed bank account. The write needs a person's approval, so we run the workflow, see the held write waiting for the reviewer, see the person who started the run refused when they try to approve it themselves, and let the reviewer approve it so the run finishes with the account frozen. A second run shows the other way out: the reviewer rejects the write, and the run stops with the reason. It assumes a signed-in builder, a signed-in reviewer in the same team, and a published agent named Account desk that holds the bank's freeze write.
 
@@ -15,10 +15,22 @@ In this example we will build a workflow with one agent step, whose agent freeze
 
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
-| S1 | A run whose agent step wants a write waits, and the write shows waiting for the reviewer | api, sdk, cli, ui | 2 | 2 |
-| S2 | The person who started the run cannot approve its write | api, sdk, cli, ui | 3 | 3 |
-| S3 | The reviewer approves and the run finishes with the write applied once | api, sdk, cli, ui | 4 | 4 |
-| S4 | A rejected write stops the run with the reviewer's reason | api, sdk, cli, ui | 5 | 5 |
+| S1 | A run whose agent step wants a write waits, and the write shows waiting for the reviewer | api | 2 | 2 |
+| S2 | The person who started the run cannot approve its write | api | 3 | 3 |
+| S3 | The reviewer approves and the run finishes with the write applied once | api | 4 | 4 |
+| S4 | A rejected write stops the run with the reviewer's reason | api | 5 | 5 |
+| S5 | A run whose agent step wants a write waits, and the write shows waiting for the reviewer | sdk | 2 | 2 |
+| S6 | The person who started the run cannot approve its write | sdk | 3 | 3 |
+| S7 | The reviewer approves and the run finishes with the write applied once | sdk | 4 | 4 |
+| S8 | A rejected write stops the run with the reviewer's reason | sdk | 5 | 5 |
+| S9 | A run whose agent step wants a write waits, and the write shows waiting for the reviewer | cli | 2 | 2 |
+| S10 | The person who started the run cannot approve its write | cli | 3 | 3 |
+| S11 | The reviewer approves and the run finishes with the write applied once | cli | 4 | 4 |
+| S12 | A rejected write stops the run with the reviewer's reason | cli | 5 | 5 |
+| S13 | A run whose agent step wants a write waits, and the write shows waiting for the reviewer | ui | 2 | 2 |
+| S14 | The person who started the run cannot approve its write | ui | 3 | 3 |
+| S15 | The reviewer approves and the run finishes with the write applied once | ui | 4 | 4 |
+| S16 | A rejected write stops the run with the reviewer's reason | ui | 5 | 5 |
 
 ## Who is in it
 
@@ -79,8 +91,8 @@ import pytest
 from ops_ai import OpsAI
 from ops_ai.errors import Forbidden
 
-james = OpsAI(profile="builder")
-maya = OpsAI(profile="approver")
+james = OpsAI.from_login("builder")
+maya = OpsAI.from_login("approver")
 ```
 
 ```ts tab="TypeScript"
@@ -89,8 +101,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { Forbidden, OpsAI } from '@chanl-ai/ops-ai';
 
-const james = new OpsAI({ profile: 'builder' });
-const maya = new OpsAI({ profile: 'approver' });
+const james = OpsAI.fromLogin('builder');
+const maya = OpsAI.fromLogin('approver');
 ```
 
 ```bash tab="CLI"
@@ -146,7 +158,7 @@ waiting = james.runs.wait(started["runId"])
 assert waiting["status"] == "waiting", waiting
 task = waiting["taskId"]
 
-assert task in [t["id"] for t in maya.tasks.list(view="open")]
+assert started["runId"] in [t.get("runId") for t in maya.tasks.list(view="open")]
 ```
 
 ```ts tab="TypeScript"
@@ -157,8 +169,8 @@ assert.equal(waiting.status, 'waiting', JSON.stringify(waiting));
 const task = waiting.taskId;
 
 const open = [];
-for await (const t of maya.tasks.list({ view: 'open' })) open.push(t.id);
-assert.ok(open.includes(task));
+for await (const t of maya.tasks.list({ view: 'open' })) open.push(t.runId);
+assert.ok(open.includes(started.runId));
 ```
 
 ```bash tab="CLI"
@@ -166,10 +178,11 @@ assert.ok(open.includes(task));
 RUN=$(opsai runs --json start freeze_disputed_account --input '{"account": "CHQ-2219"}' --live --wait)
 jq -e '.status == "waiting"' <<<"$RUN"
 TASK=$(jq -r .taskId <<<"$RUN")
-opsai tasks --profile approver --json list --view open | jq -e --arg t "$TASK" 'any(.[]; .id == $t)'
+opsai tasks --profile approver --json list --view open | jq -e --arg r "$(jq -r .id <<<"$RUN")" 'any(.[]; .runId == $r)'
 ```
 
-Expected: the run is `waiting` and names a task; Maya's open queue lists that task. The bank has received nothing.
+Expected: the run is `waiting` and names a task; Maya's open queue lists the run's held write. The bank has received
+nothing; only the API script reads the bank itself, here and in steps 4 and 5.
 
 ### 3. The person who started the run cannot approve its write
 

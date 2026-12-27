@@ -45,6 +45,18 @@ async def test_the_list_carries_and_filters_what_each_file_was_read_as(client: C
     assert listed["facets"]["readAs"] == {"restraining_notice": 1}, "a file not read is not counted"
 
 
+async def test_a_read_filled_from_a_fillable_form_is_recorded_and_listed_by_its_path(client: Client) -> None:
+    """The extract step records the path the read took, which is `form` for a fillable form's typed values: the save
+    must take it rather than refuse it as a path it does not know, and the list must filter by it."""
+    async with client() as c:
+        typed, read = await stored(c), await stored(c, PDF + b"\n% second", "other.pdf")
+        put = await c.put(f"/v1/files/{typed}/data", json=READ | {"path": "form"}, headers=OPS)
+        await c.put(f"/v1/files/{read}/data", json=READ, headers=OPS)
+        forms = _data(await c.get("/v1/files", params={"readPath": "form"}, headers=OPS))
+    assert put.status_code == 200 and _data(put)["data"]["path"] == "form", put.text
+    assert [r["id"] for r in forms["data"]] == [typed]
+
+
 async def test_only_a_caller_who_may_change_files_records_data(client: Client, tenant: str) -> None:
     async with client() as builder:
         fid = await stored(builder)

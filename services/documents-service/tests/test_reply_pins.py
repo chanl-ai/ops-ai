@@ -14,7 +14,8 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_documents.store.document_types import document_type_versions, document_types
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import service_token
 
 from .conftest import OPS, Make
 from .test_classify import Models as Classifier
@@ -111,6 +112,7 @@ async def test_a_version_saved_before_its_options_existed_reads_as_their_default
         "createdBy": "j.richardson@harborpine.example",
         "createdAt": "<time+00:00>",
         "samples": [],
+        "hiddenSamples": 0,
         "canEdit": True,
     }, got
     assert version == {
@@ -122,6 +124,8 @@ async def test_a_version_saved_before_its_options_existed_reads_as_their_default
         "templates": [],
         "checks": [],
         "pageImages": False,
+        "readingTier": None,
+        "instructions": None,
         "offerAt": 5,
         "note": None,
         "createdBy": "j.richardson@harborpine.example",
@@ -138,7 +142,7 @@ async def test_the_layout_purge_classify_and_template_replies_keep_every_key_and
     s = make(Classifier("invoice_notice", 0.95), Floor(0.5), Prices())
     wire(s, [LETTER])
     seen: dict[str, Any] = {}
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="agents",
         audience="documents",

@@ -196,6 +196,14 @@ forbidden_modules =
     ops_tools
 unmatched_ignore_imports_alerting = error
 
+[importlinter:contract:store-below-engine]
+name = ops_store never imports the workflow runner (ops_engine builds on ops_store; the job queue in ops_store.jobs stands beside it)
+type = forbidden
+source_modules =
+    ops_store
+forbidden_modules =
+    ops_engine
+
 
 
 [importlinter:contract:http-clients-in-their-owners]

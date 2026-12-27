@@ -73,3 +73,20 @@ test('a draft waits past the client default and Stop cancels it', async () => {
   await assert.rejects(stopped, { name: 'AbortError' });
   assert.ok(seen.aborted);
 });
+
+test('a brief section saved without a name is headed by its label in the workspace list', async () => {
+  let saved;
+  const ops = new OpsAI({
+    apiKey: 'ok', baseUrl: 'https://ops.test', team: 't',
+    fetch: async (url, init = {}) => {
+      const path = new URL(url).pathname.replace(/^\/api\/agents/, '');
+      if (path === '/v1/agent-instruction-sections') return ok({ sections: [{ id: 'tone', label: 'Voice', kind: 'menu' }] });
+      if (path === '/v1/agents/ag1/spec' && (init.method ?? 'GET') === 'GET') return ok({ agentId: 'ag1', version: 4, digest: 'd4', spec });
+      if (path === '/v1/agents/ag1/spec') return (saved = JSON.parse(init.body)), ok({ version: 5 });
+      return new Response(JSON.stringify({ unmatched: `${init.method} ${path}` }), { status: 500 });
+    },
+  });
+  await ops.agents.update('ag1', { brief: { purpose: 'Quotes payoff amounts.', sections: [{ kind: 'tone', text: 'Calm and plain.' }] } }, { version: 4, digest: 'd4' });
+  const sections = (saved?.spec ?? saved)?.brief?.sections ?? [];
+  assert.deepEqual(sections.find((s) => s.kind === 'tone'), { kind: 'tone', heading: 'Voice', text: 'Calm and plain.' });
+});

@@ -51,7 +51,7 @@ from ops_kb.store.knowledge import BaseRow
 from ops_platform.store.members import Actor
 from ops_platform.store.roles import Holdings
 from ops_platform.teams import Members
-from ops_service_kit.errors import Forbidden
+from ops_service_kit.errors import Forbidden, NotFound
 from ops_tools.callers import security_admin
 from ops_tools.connections.service import connection_rights
 from ops_tools.modules.directory import Team
@@ -229,7 +229,14 @@ def kb_change(step: str) -> Verdict:
         def allowed(owner: str) -> bool:
             service = KnowledgeService.__new__(KnowledgeService)
             service.store = cast(Any, _Bases(str(p.team_id), owner))
-            return passes(lambda: service._changeable(w, "kb_1", step))  # pyright: ignore[reportPrivateUsage]
+            try:
+                return passes(lambda: service._changeable(w, "kb_1", step))  # pyright: ignore[reportPrivateUsage]
+            except NotFound:
+                # `_changeable` answers a person who may not read the base as a made-up id, so a refusal never names
+                # it. That is a refusal only when `can` refuses the read; a base the store lacks still fails the test.
+                if w.reads(str(p.team_id)):
+                    raise
+                return False
 
         return own_or_all(allowed)
 
@@ -411,8 +418,11 @@ TODAY: dict[tuple[str, str], Verdict] = {
             "watches",
             "install",
             "team",
+            "risk",
         )
     },
+    # AI Risk has one action (ONE_ACTION_AREAS): every risk route, read or write, checks risk.manage.
+    ("risk", "manage"): platform_admin("risk", "manage"),
     ("chat", "view"): chat_owner,
     ("chat", "edit"): chat_changer("edit"),
     ("chat", "delete"): chat_changer("delete"),

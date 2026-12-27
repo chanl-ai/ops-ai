@@ -159,7 +159,7 @@ const SORT_COLUMNS = { name: 'name', createdAt: 'createdAt', rotatedAt: 'rotated
 
 /**
  * The team's secrets: the values tool calls send, such as API keys, with Add, Rotate, Rename and Delete for the Security
- * team's admins. Shown on Apps › Credentials; storage credentials are on the Storage settings page.
+ * team's admins. Shown on Connected apps › Credentials; storage credentials are on the Storage settings page.
  */
 export function SecretsPanel() {
   const list = useListParams('name', undefined, undefined, SORT_COLUMNS);

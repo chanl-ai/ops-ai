@@ -17,6 +17,7 @@ from typing import Any, Protocol, TypedDict, cast
 
 from ops_access import tool_waits
 from ops_agent_kernel.types import Access, ToolGrant
+from ops_contracts.data_class import DataClass, is_data_class
 from ops_identity import (
     ACTING_FOR_HEADER,
     ActingForTokens,
@@ -61,6 +62,8 @@ class OperationRef:
     # "reviewer" (someone holding `reviewer_role`). A row that names none is the person.
     answer: str = "person"
     reviewer_role: str | None = None
+    # The class of data its module declares; None when it declares none, which is never read as public.
+    data_class: DataClass | None = None
 
     def grant(self) -> ToolGrant:
         return ToolGrant(
@@ -125,7 +128,10 @@ class ToolsOperations:
     async def _listed(self) -> list[OperationRef]:
         key = (current_tenant(), current_team())
         hit = self._cache.get(key)
-        if hit is not None and self.clock() - hit[0] < self.ttl_s:
+        # A kept list may answer for a read, but never lets a write through unasked: a write kept as "no approval
+        # needed" is read again, since the team may have turned approvals on since (the policy change reaches this
+        # service as an event that can land after the next ask). A failed read raises, so the write is never run.
+        if hit is not None and self.clock() - hit[0] < self.ttl_s and not _unasked_write(hit[1]):
             return hit[1]
         try:
             rows = cast(list[dict[str, Any]], await self.tools.get("/v1/grantable-operations"))
@@ -150,6 +156,7 @@ class ToolsOperations:
                 added=o.get("added") is not False,
                 answer=str(o.get("answer") or "person"),
                 reviewer_role=o.get("reviewerRole"),
+                data_class=held if is_data_class(held := o.get("dataClassification")) else None,
             )
             for o in rows
         ]
@@ -163,6 +170,10 @@ class ToolsOperations:
     def forget_for(self, tenant: str, team: str | None) -> None:
         """Drops one team's kept list, for a change heard from platform-service (the team's approval answers)."""
         self._cache.pop((tenant, team), None)
+
+
+def _unasked_write(ops: list[OperationRef]) -> bool:
+    return any(o.access not in ("read", "workflow") and not o.requires_approval for o in ops)
 
 
 class CatalogTools:

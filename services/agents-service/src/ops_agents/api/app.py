@@ -53,7 +53,7 @@ from ..store.channels import ChannelStore, Deployment
 from ..store.graphs import GraphStore
 from ..store.leases import Leases
 from ..store.mailboxes import MailboxRow, MailboxStore
-from ..store.tenancy import LOCAL_TENANT, SEED, current_team, current_tenant
+from ..store.tenancy import LOCAL_TENANT, SEED, current_tenant, note_principal_team, token_team
 from . import agent_registry, engine_seed, guardrails, skills, workflow_registry
 from .acting_for import CallPeople, acting_for_tokens
 from .agent_calls import AgentCalls
@@ -65,7 +65,7 @@ from .chat_attachments import ChatAttachmentReader
 from .child_runs import ChildRuns
 from .deps import Runtime
 from .envelope import install_error_handlers
-from .fencing import ToolsFence
+from .fencing import DeadRuns, ToolsFence
 from .file_names import FilesServiceNames
 from .file_text import ReadingText
 from .memory import MemoryReads
@@ -73,7 +73,7 @@ from .memory_retention import PlatformRetention, expire_forever
 from .metering import CountingModels
 from .model_aliases import HttpModelAliases, ModelAliases, StaticModelAliases
 from .ops_tools import OpsReads, catch_up_assistants, team_created_handlers
-from .people_names import PlatformPeopleNames
+from .people_names import PlatformPeopleNames, PlatformTeamPeople
 from .platform_policies import PlatformPolicies
 from .read_caches import ChatReads
 from .review_sla import PlatformReviewSla
@@ -241,7 +241,7 @@ def required_client(
         audience=audience,
         scopes=scopes,
         tenant=current_tenant,
-        team=current_team if scopes is not None else _no_team,
+        team=token_team if scopes is not None else _no_team,
         timeout=timeout,
     )
 
@@ -285,6 +285,8 @@ async def open_runtime(
         settings.agents_seed_file,
         tool_search=settings.feature_flags.on("tool_search"),
         tool_search_above=settings.tool_search_above,
+        tool_search_tokens=settings.tool_search_tokens,
+        max_builtin_calls=settings.max_builtin_calls,
     )
     db = engine or open_database(settings.database_url)
     model_error: str | None = None
@@ -360,6 +362,7 @@ async def open_runtime(
         rt.policies = PlatformPolicies(platform)
         rt.team_names = PlatformTeamNames(platform)
         rt.people_names = PlatformPeopleNames(platform)
+        rt.team_people = PlatformTeamPeople(platform)
     rt.gateway = gateway_client is not None
     rt.model_aliases = (
         HttpModelAliases(service_client(settings, models_http, "models"))
@@ -396,7 +399,7 @@ async def open_runtime(
             # The Tools page's app states, on a client of its own: only this read claims connections:view.
             apps_client = ServiceClient.for_settings(
                 settings, gateway_http, service="agents", audience="tools",
-                scopes=["tools:view", "connections:view"], tenant=current_tenant, team=current_team, timeout=30,
+                scopes=["tools:view", "connections:view"], tenant=current_tenant, team=token_team, timeout=30,
             )  # fmt: skip
             rt.app_states = ToolsApps(apps_client, gateway_client.people.tokens)
     # Published versions and the registry are database rows: they load, list and publish with no model key.
@@ -419,7 +422,9 @@ async def open_runtime(
                 replies,
                 settings.model_alias,
                 files=ReadingText(
-                    DocumentsClient.from_settings(settings, service="agents", scopes=["documents:run"]),
+                    DocumentsClient.from_settings(
+                        settings, service="agents", scopes=["documents:view", "documents:run"]
+                    ),
                     ocr=settings.attachments_ocr,
                 )
                 if settings.documents_url
@@ -441,6 +446,7 @@ async def open_runtime(
                 owner=owner or instance_owner(settings.port),
                 ttl=settings.lease_ttl_seconds,
                 on_takeover=ToolsFence(gateway_client, rt.graph_store) if gateway_client else None,
+                on_dead_run=DeadRuns(rt.graph_store),
             )
             rt.agent_graph = lambda agent_id: agent_wrapper.build(deps, saver, agent_id=agent_id)
             rt.graph_deps = deps
@@ -552,7 +558,10 @@ def create_app(
         openapi_url="/v1/openapi.json",
         generate_unique_id_function=operation_id,
     )
-    install_auth(app, auth or Auth.from_settings(settings, audience="agents"))
+    auth = auth or Auth.from_settings(settings, audience="agents")
+    if auth.on_principal is None:
+        auth.on_principal = note_principal_team
+    install_auth(app, auth)
     # The thread stream's events, typed in the document (ops_contracts.thread_events) so each SDK reads them typed.
     declare_streams(app, {"threads_stream_run": StreamFrame})
     # The spec routes carry the document as stored JSON; its shape is still typed for the SDKs and the console.
@@ -616,6 +625,7 @@ def create_app(
     mount(tool_uses_routes.router, "agents")
     mount(team_assistant_routes.router, "agents")
     mount(tool_uses_routes.document_type_router, "workflows")
+    mount(tool_uses_routes.watch_uses_router, "workflows")
     mount(tool_uses_routes.account_router, "workflows")
     mount(tool_uses_routes.model_alias_router, "agents")
     mount(tool_uses_routes.review_approvals_router, "agents")

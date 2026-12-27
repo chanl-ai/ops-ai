@@ -21,6 +21,7 @@ from ops_service_kit.http import Json, JsonList
 from ..store.agent_registry import PublishRequestRow
 from ..store.guardrails import GuardrailConfig, GuardrailRegistry, GuardrailRow
 from ..store.pin_users import PinUsers
+from ..store.publish_log import Step
 from .agent_registry import SEED_TEAM, seed_agent_version
 from .agent_registry import registry as agent_registry
 from .auth import Principal, review_teams
@@ -188,7 +189,7 @@ async def decide(  # noqa: PLR0917 - the route passes each part of the decision
     reason: str | None,
 ) -> None:
     """A guardrail publish is decided by a reviewer or admin of the guardrail's team, and not by who asked or
-    saved the version while requesterMayDecide is off, as an agent's is."""
+    saved the version unless they hold Approvals decide in that team, as an agent's is."""
     from .publish_reviews import require_not_asker, require_publish_reviewer  # noqa: PLC0415 - imports this module
 
     reg = agent_registry(rt)
@@ -204,10 +205,10 @@ async def decide(  # noqa: PLR0917 - the route passes each part of the decision
     reason = (reason or "").strip() or None
     if decision == "rejected" and reason is None:
         raise ValidationFailed("A reason is required to reject.", code="reason_required")
-    if not await reg.decide_request(request_id, decision, approver.email, reason):
+    if not await reg.decide_request(request_id, cast(Step, decision), approver.actor, reason):
         raise Conflict(f"{request_id} was decided by someone else first.", code="already_decided")
     if decision == "approved":
-        await publish(rt, req, approver.email)
+        await publish(rt, req, approver.actor)
 
 
 class GuardrailSeed(TypedDict):

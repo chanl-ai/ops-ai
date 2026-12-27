@@ -5,17 +5,21 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
-import { createConnection } from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ensureConsoleBuild, materializeConsoleBuild, processAlive } from './console-build.ts';
+import { sidePort } from './addresses.ts';
 import { caseDir } from './evidence.ts';
 import { BASE_URL_VAR, pgUrl } from './isolation.ts';
+import { ownConnectionPerCall } from './own-connection.ts';
 import { commandFor } from './run.ts';
+import { CHROME_URL_VAR, endingOnStop, isHolding, keepFrom, keeping, portBusy } from './watch.ts';
 export { requireStagingOrigin } from './deployed.ts';
+// The local addresses a script asks for instead of building one from a literal port.
+export { pgUrl, sidePort, stackUrl } from './addresses.ts';
 
-import { chromium as playwrightChromium, type Browser, type BrowserContext } from 'playwright';
+import { chromium as playwrightChromium, type Browser, type BrowserContext, type Page } from 'playwright';
 
 /** The tree the runner was invoked from (OPS_USECASE_ROOT, set by the runner), else the one this package sits in. */
 export const ROOT = process.env.OPS_USECASE_ROOT ?? resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
@@ -42,7 +46,7 @@ export const IDP_PORT = Number(process.env.OPS_USECASE_IDP_PORT ?? 8797);
 export const RUNNER_PORT = Number(process.env.OPS_USECASE_RUNNER_PORT ?? 8789);
 /** The OIDC client secret name a `signIn` stack's platform-service holds. */
 export const SIGNIN_SECRET = 'uc-oidc';
-const FAKE_OPENAI_PORT = Number(process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795);
+export const FAKE_OPENAI_PORT = Number(process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795);
 /** The committed fake-OpenAI rules (the levy's and the demo's); services/models-service/scripts/fake_openai reads `<folder>/script.json`. */
 const DEMO_RULES = 'services/models-service/seed/demo-fake-openai';
 /** The provider key the run's fake OpenAI expects from a connection that names one (FAKE_OPENAI_API_KEY): a use case
@@ -71,6 +75,10 @@ function writeRunTsconfig(app = 'apps/console', file = CONSOLE_TSCONFIG): void {
   const config = { extends: `${up}tsconfig.json`, include: (committed.include ?? []).map((p) => `${up}${p}`) };
   mkdirSync(join(appDir, 'node_modules/.cache'), { recursive: true });
   writeFileSync(join(appDir, file), `${JSON.stringify(config, null, 2)}\n`);
+}
+/** Next 16.4 exits on a security-upgrade nudge when it sees a coding agent's variables. */
+function forgetAgent(env: NodeJS.ProcessEnv): void {
+  for (const name of ['AI_AGENT', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT']) delete env[name];
 }
 const DB = process.env.OPS_USECASE_DB ?? 'ops_usecase';
 // The running script's own folder for the services' logs: use-case-NNN-layer.ext names its case, any other script its file name.
@@ -107,6 +115,58 @@ export function check(name: string, ok: boolean, detail: unknown = ''): boolean 
     reportTrouble();
   }
   return ok;
+}
+
+/**
+ * A check the harness makes for itself, such as the console's tsconfig being as the run found it. A pass prints `HOUSE`,
+ * which the runner does not count as one of the script's checks, so a script whose own checks never ran cannot pass on
+ * the harness's. A failure prints FAIL like any other and fails the run.
+ */
+export function houseCheck(name: string, ok: boolean, detail: unknown = ''): boolean {
+  if (ok) console.log(`HOUSE ${name}`);
+  else {
+    failed++;
+    console.log(`FAIL ${name}: ${typeof detail === 'string' ? detail : JSON.stringify(detail)}`);
+    reportTrouble();
+  }
+  return ok;
+}
+
+/** What a page element offers for the two helpers below; a Playwright Locator satisfies both. */
+interface Drawn {
+  waitFor(options?: { state?: 'visible' | 'attached'; timeout?: number }): Promise<unknown>;
+}
+interface Countable {
+  count(): Promise<number>;
+}
+
+/**
+ * An absence check that cannot pass on a page that did not draw: `proof` is an element that is on the page once it has
+ * drawn what the check is about, and `absent` is what must not be there. `.count() === 0` alone passes on a blank page
+ * or an error page, because nothing is there either.
+ */
+export async function absentAfter(proof: Drawn, absent: Countable, name: string, timeoutMs = 15_000): Promise<boolean> {
+  try {
+    await proof.waitFor({ state: 'visible', timeout: timeoutMs });
+  } catch (e) {
+    return check(name, false, `the page did not draw the element that proves it loaded, so absence proves nothing: ${errorText(e)}`);
+  }
+  const found = await absent.count();
+  return check(name, found === 0, `${found} found, expected none`);
+}
+
+/** A wait that prints nothing when it is met and a FAIL line when it times out, instead of a `false` the script drops. */
+export async function waitOrFail(name: string, wait: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await wait();
+    return true;
+  } catch (e) {
+    return check(name, false, errorText(e));
+  }
+}
+
+function errorText(e: unknown): string {
+  return String((e as Error)?.message ?? e).split('\n')[0] ?? '';
 }
 
 /** A refusal as the platform words it: the error envelope's code and message when the body has them, else the raw text. */
@@ -167,6 +227,24 @@ export async function approvePublishRequest(answered: { id: string; status?: str
   });
   if (!r.ok) throw new Error(`approving ${answered.id}: ${r.status} ${await r.text()}`);
   return ((await r.json()) as { data: Record<string, unknown> }).data;
+}
+
+/**
+ * Attaches a published skill to an agent as `builder` and publishes that version, as the agent page does; `approver`
+ * decides it when the team's rule asks for a second person. A seed pin that waited for review is never retried (the
+ * guardrail and skill seeds skip what already exists), so a demo stack attaches the skill the way a customer would.
+ * Does nothing when the agent already holds the skill, as it will once the seed applies the pin itself.
+ */
+async function attachSkillAndPublish(agentId: string, skillId: string, builder: Record<string, string>, approver: Record<string, string>): Promise<void> {
+  const base = `http://127.0.0.1:${AGENTS_PORT}/v1/agents/${agentId}`;
+  const held = (await (await fetch(`${base}/skills`, { headers: builder })).json()) as { data?: { pins?: { skillId: string }[] } };
+  if (held.data?.pins?.some((p) => p.skillId === skillId)) return;
+  const attached = await fetch(`${base}/skills/${skillId}`, { method: 'PUT', headers: builder, body: '{}' });
+  if (!attached.ok) throw new Error(`attaching ${skillId} to ${agentId}: ${attached.status} ${await attached.text()}`);
+  const spec = ((await (await fetch(`${base}/spec`, { headers: builder })).json()) as { data: { version: number } }).data;
+  const asked = await fetch(`${base}/publish-requests`, { method: 'POST', headers: builder, body: JSON.stringify({ version: spec.version }) });
+  if (!asked.ok) throw new Error(`publishing ${agentId} v${spec.version}: ${asked.status} ${await asked.text()}`);
+  await approvePublishRequest(((await asked.json()) as { data: { id: string; status?: string } }).data, approver);
 }
 
 /**
@@ -232,7 +310,27 @@ export async function asRole(role: string, team?: string): Promise<Record<string
   return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(acting ? { 'X-Team-Id': acting } : {}) };
 }
 
+/** The person the script last signed in to the console as: a kept run's command line signs in as them. */
+let lastSignIn: { email: string; password: string } | undefined;
+
+/**
+ * The command line for a kept stack: `opsai` signed in as the script's person on this stack's own ports (the names
+ * sdk/python's command line reads), with the password read from a file only this user can read (never printed) and
+ * removed when the hold ends. Undefined when the script signed nobody in.
+ */
+function keptCommandLine(): { line: string; forget: () => void } | undefined {
+  if (!lastSignIn) return undefined;
+  mkdirSync(LOG_DIR, { recursive: true });
+  const file = join(LOG_DIR, `watch-sign-in-${CONSOLE_PORT}`);
+  writeFileSync(file, `${lastSignIn.password}\n`, { mode: 0o600 });
+  const ports = { PLATFORM: PLATFORM_PORT, AGENTS: AGENTS_PORT, TOOLS: TOOLS_PORT, KB: KB_PORT, FILES: FILES_PORT, DOCUMENTS: DOCUMENTS_PORT, MODELS: MODELS_PORT };
+  const named = Object.entries(ports).map(([name, port]) => `OPS_${name}_PORT=${port}`).join(' ');
+  const line = `command line: ${named} OPS_PLATFORM_DEMO_PASSWORD="$(cat ${file})" uv run opsai agents list --as ${lastSignIn.email}`;
+  return { line, forget: () => rmSync(file, { force: true }) };
+}
+
 export async function consoleSignIn(browser: import('playwright').Browser, consoleUrl: string, email: string, password: string, errors: string[]): Promise<import('playwright').Page> {
+  lastSignIn = { email, password };
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
   page.on('pageerror', (e) => errors.push(`${email}: ${e.message}`));
   await page.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -251,6 +349,9 @@ export async function consoleSignIn(browser: import('playwright').Browser, conso
 export async function replyDone(res: import('playwright').Response | null | undefined, maxMs = 60_000): Promise<void> {
   const page = res?.request().frame()?.page();
   await page?.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'hidden', timeout: maxMs }).catch(() => undefined);
+  // The page stops waiting on a reply that sends it nothing for its limit, while the service goes on with it.
+  const gaveUp = page?.getByText(/^No reply after/).first();
+  if (await gaveUp?.isVisible()) throw new Error(`the page gave up on the reply: ${await gaveUp?.innerText()}`);
 }
 
 /**
@@ -270,7 +371,8 @@ export async function shootBothWidths(page: import('playwright').Page, area: str
     await show();
     const file = mediaPath(area, `${name}-${width}.png`);
     await page.screenshot({ path: file });
-    check(`screenshot ${name} at ${width}`, statSync(file).size > 5_000, file);
+    // An error page also draws more than 5 KB, so a screenshot is no proof the page worked: it is house, never the script's.
+    houseCheck(`screenshot ${name} at ${width}`, statSync(file).size > 5_000, file);
   }
 }
 
@@ -285,7 +387,7 @@ export function videoToGif(videoDir: string, area: string, name: string, skipMs:
   const filter = 'fps=8,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle';
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', (skipMs / 1000).toFixed(2), '-i', join(videoDir, webm), '-t', Math.min(durationMs / 1000, 14.5).toFixed(2), '-vf', filter, gif]);
   const size = statSync(gif).size;
-  check(`clip ${name} is under 15 s and 2 MB`, durationMs < 15_000 && size < 2_000_000, { seconds: durationMs / 1000, bytes: size });
+  houseCheck(`clip ${name} is under 15 s and 2 MB`, durationMs < 15_000 && size < 2_000_000, { seconds: durationMs / 1000, bytes: size });
   return gif;
 }
 
@@ -372,12 +474,40 @@ async function signInContext(context: BrowserContext): Promise<BrowserContext> {
   return context;
 }
 
+/** The pages a script opened itself, per browser, oldest first. */
+const ownPages = new WeakMap<Browser, Page[]>();
+
+/**
+ * The page the script opened last through this browser and has not closed, for what a failing script prints. Never
+ * `browser.contexts()[0].pages()[0]`: in a Chrome the run is attached to, that is a tab somebody else has open.
+ */
+export function ownPage(browser: Browser): Page | undefined {
+  return (ownPages.get(browser) ?? []).findLast((page) => !page.isClosed());
+}
+
+/** Set while a kept ui stack runs its body: takes what closes a browser, to call when the hold ends. */
+let deferClose: ((close: () => Promise<void>) => void) | undefined;
+
 function watchBrowser(browser: Browser): Browser {
   const newContext = browser.newContext.bind(browser);
   const newPage = browser.newPage.bind(browser);
-  browser.newContext = async (...args) => signInContext(watchContext(await newContext(...args)));
+  const opened: Page[] = [];
+  const own = (page: Page) => void (opened.includes(page) || opened.push(page));
+  ownPages.set(browser, opened);
+  if (deferClose) {
+    // A kept run's page stays until the hold ends (watch.ts, keeping); the script's own close waits for that.
+    const close = browser.close.bind(browser);
+    const defer = deferClose;
+    browser.close = async () => defer(() => close());
+  }
+  browser.newContext = async (...args) => {
+    const context = await newContext(...args);
+    context.on('page', own);
+    return signInContext(watchContext(context));
+  };
   browser.newPage = async (...args) => {
     const page = await newPage(...args);
+    own(page);
     await signInContext(watchContext(page.context()));
     return page;
   };
@@ -414,10 +544,21 @@ function signBareFetches(role: string): () => void {
   };
 }
 
-/** Playwright's Chromium, with every browser it launches watched for pages that draw sample data. */
+/**
+ * Playwright's Chromium, with every browser it launches watched for pages that draw sample data. When
+ * OPS_USECASE_CHROME_URL holds the DevTools address of a Chrome that is already running (http://127.0.0.1:9222),
+ * `launch` connects to that one instead of starting another, and closing the browser leaves it running.
+ */
 export const chromium: typeof playwrightChromium = new Proxy(playwrightChromium, {
   get(target, key) {
-    if (key === 'launch') return async (...args: Parameters<typeof target.launch>) => watchBrowser(await target.launch(...args));
+    if (key === 'launch')
+      return async (...args: Parameters<typeof target.launch>) => {
+        const running = process.env.OPS_USECASE_CHROME_URL;
+        if (!running) return watchBrowser(await target.launch(...args));
+        // noDefaults: the tabs already open keep their theme and their downloads folder. slowMo: a watched run can
+        // still be slowed (WALK_SLOW_MS, VIDEO_SLOWMO).
+        return watchBrowser(await target.connectOverCDP(running, { noDefaults: true, slowMo: args[0]?.slowMo }));
+      };
     if (key === 'launchPersistentContext')
       return async (...args: Parameters<typeof target.launchPersistentContext>) => signInContext(watchContext(await target.launchPersistentContext(...args)));
     const value: unknown = Reflect.get(target, key, target);
@@ -430,13 +571,7 @@ export function finish(): never {
   process.exit(!checked || failed ? 1 : 0);
 }
 
-export function portBusy(port: number): Promise<boolean> {
-  return new Promise((done) => {
-    const s = createConnection({ port, host: '127.0.0.1' });
-    s.once('connect', () => (s.destroy(), done(true)));
-    s.once('error', () => done(false));
-  });
-}
+export { portBusy };
 
 async function waitFor(url: string, child: ChildProcess, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -506,7 +641,11 @@ function trapEnd(): void {
   process.on('exit', killLeft);
   const codes: Partial<Record<NodeJS.Signals, number>> = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
   for (const [signal, code] of Object.entries(codes) as [NodeJS.Signals, number][]) {
-    process.once(signal, () => {
+    let ending = false;
+    process.on(signal, () => {
+      // A kept run waiting (watch.ts) ends its hold on this signal and stops its stack the way any run does.
+      if (isHolding() || ending) return;
+      ending = true;
       for (const pgid of groups) signalGroup(pgid, 'SIGTERM');
       void settle(5_000).finally(() => process.exit(code));
     });
@@ -551,6 +690,23 @@ async function serveNow(name: string, port: number, argv: string[], cwd: string,
 function stop(child: ChildProcess): void {
   // Each service runs in its own process group so the wrapper (uv, pnpm) and the server it started stop together.
   signalGroup(child.pid!, 'SIGTERM');
+}
+
+/** Stops the run's embed server and removes its build folder and tsconfig. An embed app that never answered leaves no
+ * `server` but has written both, so they go once the run has read `committed`, the tsconfig as it found it. */
+export async function clearEmbed(server: ChildProcess | undefined, committed: string | undefined): Promise<void> {
+  if (committed === undefined) return;
+  if (server) stop(server);
+  for (let i = 0; i < 40 && (await portBusy(EMBED_PORT)); i++) await new Promise((r) => setTimeout(r, 250));
+  await new Promise((r) => setTimeout(r, 500));
+  const after = readFileSync(join(ROOT, 'apps/embed/tsconfig.json'), 'utf8');
+  houseCheck('apps/embed/tsconfig.json is as the run found it', after === committed, 'the embed server wrote into the committed tsconfig');
+  try {
+    rmSync(join(ROOT, 'apps/embed', EMBED_DIST_DIR), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+    rmSync(join(ROOT, 'apps/embed', EMBED_TSCONFIG), { force: true });
+  } catch {
+    // Cleanup never fails a run: a straggling write can still race the delete, which then leaves the folder behind.
+  }
 }
 
 /** Runs a command to its end, its output in the use-case log; rejects on a non-zero exit. */
@@ -640,8 +796,9 @@ export interface StackOptions {
   sampleTeam?: boolean;
   /** Console variables baked into its build, such as `{ NEXT_PUBLIC_OPS_CACHE: 'off' }`. */
   consoleSwitches?: Record<string, string>;
-  /** Also start the embed app (apps/embed) on its own port, its `/v1` and loader routed to the run's agents service. */
-  embed?: boolean;
+  /** Also start the embed app (apps/embed) on its own port, its `/v1` and loader routed to the run's agents service.
+   * `built` serves the production build, as an install does, which compresses its answers where the dev server may not. */
+  embed?: boolean | 'built';
   /**
    * With `platform`: also start the local fake identity provider (`python -m ops_signin.fake_idp`) on the IdP port and
    * set platform-service up for sign-in providers (its public and the console's URLs, the OIDC client secret
@@ -669,6 +826,9 @@ export interface Stack {
    * with none waits in the queue. Every worker still running stops with the stack.
    */
   startWorker(env?: Record<string, string>): Promise<EngineWorker>;
+  /** Kills the agents service as a crash does (SIGKILL), leaves it down for `downMs`, and starts it again on the same
+   * database and port; resolves once it answers. For a use case that proves what a restart mid-way leaves behind. */
+  crashAgents(downMs: number): Promise<void>;
 }
 
 export interface EngineWorker {
@@ -678,15 +838,44 @@ export interface EngineWorker {
   exited: Promise<number | null>;
 }
 
-/** Removes the containers of runs whose process is gone, labelled as ops_service_kit.harness_containers labels them. */
-function reapHarnessContainers() {
-  const listed = execFileSync('docker', ['ps', '--filter', 'label=ops.harness.owner', '--format', '{{.ID}} {{.Label "ops.harness.owner"}}'], { encoding: 'utf8' });
+/** How long a `docker run -d` or `docker ps` may take: a wedged Docker Desktop never answers a container start.
+ * The same 60 s is START_TIMEOUT_S in ops_service_kit/harness_containers.py and OPS_DOCKER_TIMEOUT_S in scripts/stack.sh. */
+export const DOCKER_TIMEOUT_MS = 60_000;
+const OWNER_LABEL = 'ops.harness.owner';
+
+/** Removes the containers of runs whose process is gone, running or stuck in Created, labelled as
+ * ops_service_kit.harness_containers labels them. A Docker that does not answer in time is left for the start to report. */
+export function reapHarnessContainers(timeoutMs = DOCKER_TIMEOUT_MS) {
+  let listed: string;
+  try {
+    listed = execFileSync('docker', ['ps', '-a', '--filter', `label=${OWNER_LABEL}`, '--filter', 'status=running', '--filter', 'status=created', '--format', `{{.ID}} {{.Label "${OWNER_LABEL}"}}`], { encoding: 'utf8', timeout: timeoutMs });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ETIMEDOUT') return;
+    throw e;
+  }
   const orphans = listed
     .split('\n')
     .map((l) => l.split(' '))
     .filter(([cid, pid]) => cid && /^\d+$/.test(pid ?? '') && !processAlive(Number(pid)))
     .map(([cid]) => cid!);
-  if (orphans.length) execFileSync('docker', ['rm', '-f', ...orphans], { stdio: 'ignore' });
+  if (orphans.length) execFileSync('docker', ['rm', '-f', ...orphans], { stdio: 'ignore', timeout: timeoutMs });
+}
+
+/** `docker run -d --rm` owned by this process. A start that does not return in time fails naming Docker, and the
+ * half-started container (left in Created) is removed. */
+export function startHarnessContainer(args: string[], timeoutMs = DOCKER_TIMEOUT_MS): string {
+  try {
+    return execFileSync('docker', ['run', '-d', '--rm', '--label', `${OWNER_LABEL}=${process.pid}`, ...args], { encoding: 'utf8', timeout: timeoutMs }).trim();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ETIMEDOUT') throw e;
+    try {
+      const own = execFileSync('docker', ['ps', '-aq', '--filter', `label=${OWNER_LABEL}=${process.pid}`], { encoding: 'utf8', timeout: timeoutMs }).split('\n').filter(Boolean);
+      if (own.length) execFileSync('docker', ['rm', '-f', ...own], { stdio: 'ignore', timeout: timeoutMs });
+    } catch {
+      // Docker is not answering at all; the message below says so.
+    }
+    throw new Error(`Docker did not start the container within ${timeoutMs / 1000} s; restart Docker Desktop`);
+  }
 }
 
 /** The OPA tools-service writes its key and policy into: a container of its own, like ops_service_kit.opa_server.
@@ -694,11 +883,12 @@ function reapHarnessContainers() {
  * container carries this process's pid, a signal or the process's exit removes it (trapEnd), and each start removes
  * the containers of runs that died without either. */
 async function startOpa(): Promise<{ url: string; stop: () => void }> {
-  // The devcontainer (OPS_INFRA=external) has no docker; its compose project's OPA is one person's, as in opa_server.py.
+  // Without docker (OPS_INFRA=external) every ui run shares the side container's OPA; opa_server.py starts one of its own
+  // from the `opa` on PATH, which this does not do yet.
   if (process.env.OPS_INFRA === 'external') return { url: process.env.OPS_OPA_URL ?? 'http://opa:8181', stop: () => {} };
   const policy = join(ROOT, 'services/tools-service/policy');
   reapHarnessContainers();
-  const cid = execFileSync('docker', ['run', '-d', '--rm', '--label', `ops.harness.owner=${process.pid}`, '-p', '127.0.0.1::8181', '-v', `${policy}:/policy:ro`, 'openpolicyagent/opa:1.21.4', 'run', '--server', '--addr', '0.0.0.0:8181', '--log-level', 'error', '/policy'], { encoding: 'utf8' }).trim();
+  const cid = startHarnessContainer(['-p', '127.0.0.1::8181', '-v', `${policy}:/policy:ro`, 'openpolicyagent/opa:1.21.4', 'run', '--server', '--addr', '0.0.0.0:8181', '--log-level', 'error', '/policy']);
   const stopOpa = () => {
     cleanups.delete(stopOpa);
     try {
@@ -880,13 +1070,26 @@ export function uiTarget(role: string, local: { email: string; password: string;
   };
 }
 
-export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>, given: StackOptions = {}): Promise<T> {
+export function withUiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>, given: StackOptions = {}): Promise<T> {
+  // A kept run that a person stopped ends here, once this stack is down (watch.ts).
+  return endingOnStop(async () => {
+    const undo = ownConnectionPerCall();
+    try {
+      return await uiStack(body, given);
+    } finally {
+      undo();
+    }
+  });
+}
+
+async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>, given: StackOptions): Promise<T> {
   // On staging nothing is started: the console is the deployed one, and the script signs in as a role account (uiTarget).
   if (process.env[BASE_URL_VAR]) {
     pythonLib(['guard', process.argv[1] ?? '']);
-    return body(process.env[BASE_URL_VAR].replace(/\/+$/, ''), { startWorker: async () => ({ stop: async () => undefined }) } as unknown as Stack);
+    return body(process.env[BASE_URL_VAR].replace(/\/+$/, ''), { startWorker: async () => ({ stop: async () => undefined }), crashAgents: async () => undefined } as unknown as Stack);
   }
   const { options, signedInAs } = resolveStack(given);
+  let forgetSignIn: (() => void) | undefined;
   const stackStart = Date.now();
   const env = stackEnv(process.env);
   const consoleUrl = `http://localhost:${CONSOLE_PORT}`;
@@ -918,7 +1121,7 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
     modelsRoute.OPS_AGENTS_SEED_FILE = 'seed/chat_agents.json';
   }
   let agentsEnv: NodeJS.ProcessEnv = {};
-  const agents = await serve(
+  const startAgents = () => serve(
     'agents',
     AGENTS_PORT,
     [
@@ -952,6 +1155,7 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
     `http://127.0.0.1:${AGENTS_PORT}/health`,
     90_000,
   );
+  let agents = await startAgents();
   let consoleProc: ChildProcess | undefined;
   let embedProc: ChildProcess | undefined;
   let embedTsconfig: string | undefined;
@@ -969,6 +1173,11 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
   let opa: { url: string; stop: () => void } | undefined;
   const workers: ChildProcess[] = [];
   const stack: Stack = {
+    crashAgents: async (downMs) => {
+      signalGroup(agents.pid!, 'SIGKILL');
+      await new Promise((r) => setTimeout(r, downMs));
+      agents = await startAgents();
+    },
     startWorker: async (extra = {}) => {
       mkdirSync(LOG_DIR, { recursive: true });
       const logPath = join(LOG_DIR, `worker-${AGENTS_PORT}-${workers.length + 1}.log`);
@@ -1026,8 +1235,8 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       if (options.tools.mail) {
         const here = privateAddress();
         const resolve = JSON.parse(bankSettings.OPS_EGRESS_RESOLVE ?? '{}') as Record<string, string>;
-        resolve['mail.harborpine.test'] = `${here}:${process.env.OPS_GREENMAIL_IMAP_PORT ?? 3143}`;
-        resolve['smtp.harborpine.test'] = `${here}:${process.env.OPS_MAILPIT_SMTP_PORT ?? 1025}`;
+        resolve['mail.harborpine.test'] = `${here}:${sidePort('greenmail-imap')}`;
+        resolve['smtp.harborpine.test'] = `${here}:${sidePort('mailpit-smtp')}`;
         bankSettings.OPS_EGRESS_RESOLVE = JSON.stringify(resolve);
         stack.mail = { imapHost: 'mail.harborpine.test', smtpHost: 'smtp.harborpine.test', range: `${here}/32` };
       }
@@ -1086,6 +1295,9 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
         OPS_CORS_ORIGINS: JSON.stringify([consoleUrl]),
         // What still runs in a team, read before a team is deleted or the workspace closed.
         OPS_AGENTS_URL: `http://127.0.0.1:${AGENTS_PORT}`,
+        // The risk area's projects and Policy library are knowledge bases; with risk_source stored, platform-service
+        // refuses to start without it.
+        OPS_KB_URL: `http://127.0.0.1:${KB_PORT}`,
         ...(stack.mailDir
           ? {
               OPS_PLATFORM_PUBLIC_URL: `http://127.0.0.1:${PLATFORM_PORT}`,
@@ -1189,8 +1401,13 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       // The bank reads first: the demo seed grants ag_advisor operations the reimport publishes.
       await runToEnd('demo-bank-module', ['uv', 'run', 'python', 'scripts/reimport_bank_module.py', '--tools', `http://127.0.0.1:${TOOLS_PORT}`, '--platform', `http://127.0.0.1:${PLATFORM_PORT}`, '--agents', `http://127.0.0.1:${AGENTS_PORT}`, '--as', JAMES, '--decide-as', NADIA], join(ROOT, 'services/tools-service'), demoEnv);
       await runToEnd('demo-knowledge', ['uv', 'run', 'python', 'scripts/seed_demo_knowledge.py', '--kb', `http://127.0.0.1:${KB_PORT}`, '--files', `http://127.0.0.1:${FILES_PORT}`, '--platform', `http://127.0.0.1:${PLATFORM_PORT}`, '--agents', `http://127.0.0.1:${AGENTS_PORT}`], kbDir, demoEnv);
+      // The advisor's hardship skill (services/agents-service/seed/skills.json, pinnedBy ag_advisor) is not attached by
+      // the seed on this stack: it opened a review the seed never retries. Attached here as the builder and decided by the approver.
+      await attachSkillAndPublish('ag_advisor', 'sk_hardship_triage', await asRole('builder'), await asRole('approver'));
     }
     if (options.sampleTeam) {
+      // The installer starts one dispute run and waits for it at its approval, which only a workflow worker carries it to.
+      await stack.startWorker();
       // The installer exits with its FAIL count, so a partial install stops the run before its first step.
       const dir = mkdtempSync(join(tmpdir(), 'sample-team-'));
       const adminEnv = join(dir, 'admin.env');
@@ -1222,13 +1439,12 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       // A console switch the use case turns on (NEXT_PUBLIC_*); part of the build's key, so it gets its own build.
       ...options.consoleSwitches,
     };
-    // Production build by default: built once per source hash and stack shape, then a copy per run (console-build.ts).
+    // Production build by default: built once per source hash and console switches, then a copy per run (console-build.ts).
     // OPS_USECASE_CONSOLE=dev keeps `next dev`, for a run that needs hot reload or a page the build omits.
     const dev = process.env.OPS_USECASE_CONSOLE === 'dev';
     let consoleArgv = ['pnpm', 'exec', 'next', 'dev', '-p', String(CONSOLE_PORT)];
     const consoleEnv: NodeJS.ProcessEnv = { ...env, ...publicEnv };
-    // Next 16.4 exits on a security-upgrade nudge when it sees a coding agent's variables.
-    for (const name of ['AI_AGENT', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT']) delete consoleEnv[name];
+    forgetAgent(consoleEnv);
     if (dev) {
       writeRunTsconfig();
     } else {
@@ -1257,19 +1473,27 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       embedTsconfig = readFileSync(join(ROOT, 'apps/embed/tsconfig.json'), 'utf8');
       writeRunTsconfig('apps/embed', EMBED_TSCONFIG);
       const embedUrl = `http://localhost:${EMBED_PORT}`;
+      const embedEnv: NodeJS.ProcessEnv = {
+        ...env,
+        OPS_EMBED_AGENTS_URL: `http://127.0.0.1:${AGENTS_PORT}`,
+        OPS_EMBED_DIST_DIR: EMBED_DIST_DIR,
+        OPS_EMBED_TSCONFIG: EMBED_TSCONFIG,
+        // The console may frame the embed page (frame-ancestors), for its Preview.
+        OPS_CONSOLE_URL: consoleUrl,
+      };
+      forgetAgent(embedEnv);
+      const built = options.embed === 'built';
+      if (built) {
+        Object.assign(embedEnv, { NODE_ENV: 'production' });
+        // Built for each run: the address its `/v1` goes to is fixed in the build, and is the run's own.
+        await runToEnd('embed-build', ['pnpm', 'exec', 'next', 'build'], join(ROOT, 'apps/embed'), embedEnv);
+      }
       embedProc = await serve(
         'embed',
         EMBED_PORT,
-        ['pnpm', 'exec', 'next', 'dev', '-p', String(EMBED_PORT)],
+        ['pnpm', 'exec', 'next', built ? 'start' : 'dev', '-p', String(EMBED_PORT)],
         join(ROOT, 'apps/embed'),
-        {
-          ...env,
-          OPS_EMBED_AGENTS_URL: `http://127.0.0.1:${AGENTS_PORT}`,
-          OPS_EMBED_DIST_DIR: EMBED_DIST_DIR,
-          OPS_EMBED_TSCONFIG: EMBED_TSCONFIG,
-          // The console may frame the embed page (frame-ancestors), for its Preview.
-          OPS_CONSOLE_URL: consoleUrl,
-        },
+        embedEnv,
         // The loader route is the embed host's rewrite to agents-service, so it answers once both are up.
         `${embedUrl}/embed/v1.js`,
         180_000,
@@ -1281,26 +1505,26 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       signedInRole = signedInAs;
       unsignFetches = signBareFetches(signedInAs);
     }
-    return await timed('body', body(consoleUrl, stack));
+    const kept = keepFrom(process.env);
+    const links = () => {
+      const cli = keptCommandLine();
+      forgetSignIn = cli?.forget;
+      return [`app: ${consoleUrl}`, ...(process.env[CHROME_URL_VAR] ? [`Chrome: ${process.env[CHROME_URL_VAR]}`] : []), ...(cli ? [cli.line] : [])];
+    };
+    return await keeping(
+      (defer) => {
+        deferClose = kept.keep ? defer : undefined;
+        return timed('body', body(consoleUrl, stack));
+      },
+      { ...kept, signals: process, say: console.log, links },
+    );
   } finally {
+    forgetSignIn?.();
+    deferClose = undefined;
     signedInRole = null;
     unsignFetches?.();
     for (const w of workers) if (w.exitCode === null) stop(w);
-    if (embedProc) {
-      stop(embedProc);
-      for (let i = 0; i < 40 && (await portBusy(EMBED_PORT)); i++) await new Promise((r) => setTimeout(r, 250));
-      await new Promise((r) => setTimeout(r, 500));
-      if (embedTsconfig !== undefined) {
-        const after = readFileSync(join(ROOT, 'apps/embed/tsconfig.json'), 'utf8');
-        check('apps/embed/tsconfig.json is as the run found it', after === embedTsconfig, 'the embed server wrote into the committed tsconfig');
-      }
-      try {
-        rmSync(join(ROOT, 'apps/embed', EMBED_DIST_DIR), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
-        rmSync(join(ROOT, 'apps/embed', EMBED_TSCONFIG), { force: true });
-      } catch {
-        // As for the console below: cleanup never fails a run.
-      }
-    }
+    await clearEmbed(embedProc, embedTsconfig);
     if (consoleProc) {
       // The Next server (a child of pnpm) writes its build directory until it exits, after pnpm does; removing the
       // directory sooner leaves it recreated. It holds the console port until then.
@@ -1312,7 +1536,7 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
     // the committed file means that broke, and the shared tree would carry the diff into someone's commit.
     if (committedTsconfig !== undefined) {
       const after = readFileSync(join(ROOT, 'apps/console/tsconfig.json'), 'utf8');
-      check('apps/console/tsconfig.json is as the run found it', after === committedTsconfig, 'the console server wrote into the committed tsconfig');
+      houseCheck('apps/console/tsconfig.json is as the run found it', after === committedTsconfig, 'the console server wrote into the committed tsconfig');
     }
     // Cleanup never fails a run: a straggling write can still race the delete, which then leaves the folder behind.
     try {

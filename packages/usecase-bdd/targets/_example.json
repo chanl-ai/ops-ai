@@ -1,0 +1,9 @@
+{
+  "about": "Copy to <host>.json beside this file (git ignores it) to run use cases on that host. Each password is read from the named UC_PASSWORD_ variable, never written here.",
+  "people": {
+    "James": { "email": "builder@box.example.dev", "team": "team_ops", "passwordEnv": "UC_PASSWORD_JAMES" },
+    "Maya": { "email": "approver@box.example.dev", "team": "team_ops", "passwordEnv": "UC_PASSWORD_MAYA" },
+    "Priya": { "email": "admin@box.example.dev", "team": "team_ops", "passwordEnv": "UC_PASSWORD_PRIYA" },
+    "Rohan": { "email": "viewer@box.example.dev", "team": "team_ops", "passwordEnv": "UC_PASSWORD_ROHAN" }
+  }
+}

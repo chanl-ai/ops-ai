@@ -263,7 +263,7 @@ Every tree, composed or filled, is rebuilt from the closed field lists before a 
 
 | Control | Rule | Status |
 |---|---|---|
-| Who defines named widgets | Builders, in their team. Publishing needs someone who neither requested nor saved the version while the team's two-person rule is on (`requesterMayDecide` off), unless that person is an Admin of the team (`publish_reviews.py:95-98`) | built |
+| Who defines named widgets | Builders, in their team. Publishing needs someone who neither requested nor saved the version, unless that person holds Approvals · decide in the team (Admin by default) (`publish_reviews.py:95-98`) | built |
 | Who may compose | The model, only for agents that allow it; a caller can switch composition off | built |
 | Clicks | A click only sends a message. The named action is a request the agent weighs against its grants and the operation's approval policy. Reply text is untrusted input to the agent | built |
 | Prompt injection | A tool result cannot draw a fake approval: the approval card is not a primitive, composed parts are labelled, images are blocked, and no links exist | built |

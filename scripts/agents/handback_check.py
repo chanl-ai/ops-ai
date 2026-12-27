@@ -2,7 +2,7 @@
 
 make agent-handback-check BRANCH=feat/x  (run from the main checkout).
 
-The lane's tree stays: scripts/pm/worktree-cleanup.sh removes it when the branch merges. A running stack in a tree
+The lane's tree stays, after the merge too, and takes the lane's next branch (`make lane`). A running stack in a tree
 keeps its ports and its disk, so the check fails while any of these is true, naming the fix:
 - a worktree has BRANCH checked out and is dirty or unpushed;
 - BRANCH is not on origin, or the local branch has commits origin lacks;
@@ -67,9 +67,9 @@ def check(repo: Path, branch: str, remote: str = "origin") -> tuple[bool, str]:
     wt = worktree_for(repo, branch)
     if wt is not None:
         if git(wt, "status", "--porcelain"):
-            return False, f"{wt} has uncommitted files: commit or drop them, push, then git worktree remove {wt}"
+            return False, f"{wt} has uncommitted files: commit or drop them, then push"
         if git(wt, "rev-parse", "HEAD") != remote_sha:
-            return False, f"{branch} is not pushed at its head: git push, then git worktree remove {wt}"
+            return False, f"{branch} is not pushed at its head: git push from {wt}"
     if not remote_sha:
         return False, f"{branch} is not on {remote}: push it before handing back"
     if local_sha and local_sha != remote_sha:

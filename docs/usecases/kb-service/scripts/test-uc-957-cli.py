@@ -29,7 +29,8 @@ def main() -> None:
         body = {"name": "project-update.pptx", "content": base64.b64encode(api.deck(closing="Questions")).decode(), "mime": api.PPTX}
         item = data(k.post(f"/v1/sources/{src['id']}/items", json=body))["item"]
         config = Path(tmp) / "ops-config.json"
-        profile = {"baseUrl": "http://127.0.0.1", "team": "team_ops", "services": {"kb": str(k.base_url).rstrip("/")}}
+        kb_url = str(k.base_url).rstrip("/")
+        profile = {"baseUrl": "http://127.0.0.1", "team": "team_ops", "anonymous": True, "services": {"kb": kb_url}}
         config.write_text(json.dumps({"profiles": {"local": profile}, "current": "local"}))
         env = {**os.environ, "OPS_CONFIG": str(config)}
         env.pop("VIRTUAL_ENV", None)

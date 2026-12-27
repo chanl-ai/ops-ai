@@ -35,8 +35,8 @@ import time
 import httpx
 from ops_ai import OpsAI
 
-james = OpsAI(profile="james")
-wanjiru = OpsAI(profile="wanjiru")
+james = OpsAI.from_login("james")
+wanjiru = OpsAI.from_login("wanjiru")
 
 # The run's stand-in for a person's browser: it opens a sign-in address at the fake Salesforce as an account, and
 # answers with the state and code the browser would come back with.
@@ -52,8 +52,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { OpsAI } from '@chanl-ai/ops-ai';
 
-const james = new OpsAI({ profile: 'james' });
-const wanjiru = new OpsAI({ profile: 'wanjiru' });
+const james = OpsAI.fromLogin('james');
+const wanjiru = OpsAI.fromLogin('wanjiru');
 
 // The run's stand-in for a person's browser: it opens a sign-in address at the fake Salesforce as an account, and
 // answers with the state and code the browser would come back with.

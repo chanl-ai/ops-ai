@@ -12,7 +12,7 @@ assistant message of a run is `m_<run id>`. Feedback and superseded turns are th
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, cast
@@ -57,6 +57,7 @@ from ops_contracts.chat import (
     StatusEvent,
     StepUsage,
     TextEvent,
+    ThreadSettings,
     ToolCall,
     ToolEndEvent,
     ToolGate,
@@ -91,6 +92,7 @@ from .memory import fill_remembered
 from .review_text import call_label, input_rows, tool_titles
 from .run_person import person_of_thread
 from .runs import graph_store
+from .turn_stop import stop_of
 
 CHAT_GRAPH = "agent_wrapper"
 NEW_TITLE = "New chat"
@@ -185,6 +187,8 @@ class AssistantBuilder:
     modes: list[ModeStep] | None = None
     # Whether the reader may open a helper's steps, given the helper's team (may_open_helper); None with no reader.
     opens: Callable[[str | None], bool] | None = None
+    # Whether the reader may open a cited knowledge document (may_open_document); None with no reader.
+    reads_knowledge: bool | None = None
 
     def _turn(self) -> TurnBlocks:
         return self.message.turn or TurnBlocks()
@@ -369,7 +373,13 @@ class AssistantBuilder:
                         m.parts = [*kept, part]
                         return [PartEvent(part=part)]
                     return []
-                m.tool_calls = [*(c for c in m.tool_calls or [] if c.id != call.id), call]
+                held = m.tool_calls or []
+                # A call told again (waiting, now with its run; then ended) is redrawn in its place.
+                m.tool_calls = (
+                    [call if c.id == call.id else c for c in held]
+                    if any(c.id == call.id for c in held)
+                    else [*held, call]
+                )
                 asked = self._asked(call, json_object(data))
                 if call.status == "running":
                     return [ToolStartEvent(call=call), *asked]
@@ -400,6 +410,9 @@ class AssistantBuilder:
                 return out
             case "citation":
                 m.citations = [Citation.model_validate(c) for c in cast(list[Any], data or [])]
+                if self.reads_knowledge is not None:
+                    # Stamped for this reader at read time, never stored: a later reader may hold other rights.
+                    m.citations = stamped_for(m.citations, self.reads_knowledge)
                 return [CitationsEvent(citations=m.citations)]
             case "memory":
                 saved = cast(list[Any], json_object(data).get("saved") or [])
@@ -574,21 +587,58 @@ async def messages_of(
     out: dict[str, list[MessageDraft]] = {}
     if not thread_ids:
         return out
-    rows = await EventLog(store.engine).for_threads(thread_ids)
-    by_thread: dict[str, list[EventOut]] = {t: [] for t in thread_ids}
-    for r in rows:
-        by_thread[r.thread_id].append(r)
+    # The runs before the events: a reply logs its ending frame before its run closes, so a run read as ended here
+    # has its ending in the events read after it. The other order can drop a reply that ends between the two reads.
+    # An edit or a new ask between the two reads leaves events that name a run the runs read does not hold (`byRun`):
+    # both are read once more, since the old messages are replaced by a reply only the newer runs know.
+    for again in (True, False):
+        runs = {tid: [r for r in await store.runs(tid) if r.kind in REPLY_KINDS] for tid in thread_ids}
+        rows = await EventLog(store.engine).for_threads(thread_ids)
+        by_thread: dict[str, list[EventOut]] = {t: [] for t in thread_ids}
+        for r in rows:
+            by_thread[r.thread_id].append(r)
+        if not (again and _names_unknown_run(runs, by_thread)):
+            break
     for tid in thread_ids:
-        out[tid] = await _thread_messages(rt, tid, by_thread[tid], audit=audit, me=me)
+        out[tid] = await _thread_messages(rt, tid, runs[tid], by_thread[tid], audit=audit, me=me)
     # A reply's memory event holds ids only; what was remembered is read from the memories as they are now.
     await fill_remembered(rt, [m for messages in out.values() for m in messages], reader)
     return out
 
 
+def _names_unknown_run(runs: dict[str, list[RunRow]], events: dict[str, list[EventOut]]) -> bool:
+    """Whether a thread's events say its messages were replaced by a run that is not among the runs read."""
+    for tid, known in runs.items():
+        ids = {r.id for r in known}
+        for e in events[tid]:
+            if e.type == "superseded" and (by := json_object(e.data).get("byRun")) and by not in ids:
+                return True
+    return False
+
+
+async def left_running(rt: Runtime, thread_id: str, run_id: str) -> bool:
+    """Whether a run stored as running is one nobody writes any more: its process died, and its lease on the
+    conversation lapsed or went to a later run. The next message is taken then, as `Leases.acquire` takes it. A run
+    still being written holds a live lease until it has ended, so a run without one is read once more: one that ended
+    since the first read was running at that read."""
+    if rt.leases is None:
+        return False
+    held = await rt.leases.held(thread_id)
+    if held is not None and held.run_id == run_id and not held.lapsed:
+        return False
+    now = await graph_store(rt).run(run_id)
+    return now is not None and now.status == "running"
+
+
 async def _thread_messages(
-    rt: Runtime, thread_id: str, events: list[EventOut], *, audit: bool = False, me: Principal | None = None
+    rt: Runtime,
+    thread_id: str,
+    runs: list[RunRow],
+    events: list[EventOut],
+    *,
+    audit: bool = False,
+    me: Principal | None = None,
 ) -> list[MessageDraft]:
-    runs = [r for r in await graph_store(rt).runs(thread_id) if r.kind in REPLY_KINDS]
     decisions = await decisions_of(rt, thread_id) if runs else {}
     approvals = await approvals_of(rt, thread_id) if runs else {}
     titles = await tool_titles(rt) if runs else {}
@@ -626,7 +676,8 @@ async def _thread_messages(
             )
         reply = MessageDraft(id=assistant_id(run.id), role="assistant", content="", at=run.created_at, run_id=run.id)
         if run.kind in ASKED_KINDS and given.get("settings"):
-            reply.settings = EffectiveSettings.model_validate(given["settings"])
+            settings = EffectiveSettings.model_validate(given["settings"])
+            reply.settings = seen_by(me, settings) if me is not None else settings
         if given.get("agent_id"):
             # Who answered, so a reload after a handover still credits the agent that wrote each reply.
             answered = rt.catalog.agent_in_flight(str(given["agent_id"]))
@@ -640,15 +691,29 @@ async def _thread_messages(
             titles=titles,
             think_alias=rt.settings.think_harder_alias,
             opens=(lambda team, me=me: may_open_helper(me, team)) if me is not None else None,
+            reads_knowledge=may_open_document(me) if me is not None else None,
         )
         for e in per_run.get(run.id, []):
             builder.apply(e.type, e.data, e.at)
+        if builder.ended and run.status == "running":
+            # Its ending was logged after the runs were read: the row as it is now, so the reply's seconds are those
+            # the next read shows.
+            closed = await graph_store(rt).run(run.id)
+            runs = [closed if closed is not None and r.id == run.id else r for r in runs]
         if not builder.ended and run.status != "running":
             reply.stopped = True  # the client left mid-reply, or the process died before the run ended
+        elif not builder.ended and not await left_running(rt, thread_id, run.id):
+            # Still being written. A reader follows the run's frames; a run continued after its process died writes
+            # none under this id, so a stream that closes with no ending frame means read the thread again.
+            reply.running = True
+            if stop_of(await graph_store(rt).meta(thread_id), run.id) is not None:
+                reply.stopping = True
+        elif not builder.ended:
+            reply.stopped = True  # its process died; a run that recovers it writes a reply of its own
         # A reply a person stopped is kept though it said nothing, so the thread shows where it stopped.
         stopped_by_person = bool(reply.stopped and builder.ended)
         shown = reply.content or reply.tool_calls or reply.widgets or reply.error or reply.budget or stopped_by_person
-        if shown or run.status == "running":
+        if shown or (run.status == "running" and not reply.stopped):
             messages.append(reply)
         for e in finished_children.get(run.id, []):
             d = json_object(e.data)
@@ -738,15 +803,15 @@ def thread_base(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage])
     }
 
 
-def thread_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage]) -> ChatThread:
-    return ChatThread.model_validate({**thread_base(rt, row, messages), "messages": messages})
+def thread_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage], me: Principal) -> ChatThread:
+    return ChatThread.model_validate({**thread_base(rt, seen_by(me, row), messages), "messages": messages})
 
 
-def thread_row_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage]) -> ChatThreadRow:
+def thread_row_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage], me: Principal) -> ChatThreadRow:
     last = next((m for m in reversed(messages) if m.content), None)
     return ChatThreadRow.model_validate(
         {
-            **thread_base(rt, row, messages),
+            **thread_base(rt, seen_by(me, row), messages),
             "preview": (last.content if last else "").replace("**", "")[:140],
             "widgets": sum(len(m.widgets or []) for m in messages),
             "citations": sum(len(m.citations or []) for m in messages),
@@ -806,6 +871,86 @@ def may_open_helper(me: Principal, team: str | None) -> bool:
     except Forbidden:
         return False
     return True
+
+
+def may_open_document(me: Principal) -> bool:
+    """knowledge.view in the reader's team, what kb-service's search and item routes ask: a citation offers Open
+    document, and a chat reply names the bases a conversation searches, only when this answers yes. A chat user chats
+    on the agent's own bases without being told which they are."""
+    try:
+        can(caller_of(me), "knowledge", "view", team=me.team_id, what="this document")
+    except Forbidden:
+        return False
+    return True
+
+
+def require_choosing_kbs(me: Principal, *chosen: Sequence[str] | None) -> None:
+    """Every way of choosing a chat's bases (a thread's `kbIds`, its settings' or one turn's `knowledgeBaseIds`) asks
+    knowledge.view, before any base is looked up, so a refusal names none and an unknown base is refused like a known
+    one. Choosing none names no base and is allowed."""
+    if any(chosen):
+        # Reads "Your role cannot view knowledge bases, so it cannot choose which ones this chat searches; ... can."
+        what = "knowledge bases, so it cannot choose which ones this chat searches"
+        can(caller_of(me), "knowledge", "view", team=me.team_id, what=what)
+
+
+# The keys that name a chat's bases, in a thread's meta, its run values and the list's facets. What is stored keeps
+# them, since the thread's turns search those bases; only what a person is shown has them emptied.
+KB_KEYS = frozenset(
+    {"kbIds", "kbNames", "startKbIds", "startKbNames", "kb_ids", "kb_names", "knowledgeBaseIds", "knowledge_base_ids"}
+    | {"defaultKbIds", "kbs"}
+)
+
+
+def _emptied(value: JsonValue) -> JsonValue:
+    return [] if isinstance(value, list) else {} if isinstance(value, dict) else None
+
+
+def _no_bases(value: JsonValue) -> JsonValue:
+    if isinstance(value, dict):
+        return {k: _emptied(v) if k in KB_KEYS else _no_bases(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_no_bases(v) for v in value]
+    return value
+
+
+def _settings_without_bases(s: EffectiveSettings) -> EffectiveSettings:
+    sources = {k: v for k, v in s.sources.items() if k != "knowledgeBaseIds"}
+    return s.model_copy(update={"knowledge_base_ids": [], "sources": sources})
+
+
+def seen_by[T](me: Principal, value: T) -> T:
+    """`value` as `me` is shown it: the bases a chat searches, by id or name, are named to a knowledge reader only
+    (`may_open_document`). The one owner of that rule: each read of a thread for a person (a chat's view and row, its
+    messages and their settings, the settings panel, the list's filter and facets, a graph thread's meta, its run
+    state and its run events) passes what it answers through here, and nothing else hides the bases."""
+    if may_open_document(me):
+        return value
+    shown: object
+    match value:
+        case StoredThread():
+            shown = value.model_copy(update={"meta": _no_bases(json_object(value.meta))})
+        case EffectiveSettings():
+            shown = _settings_without_bases(value)
+        case ChatMessage() if value.settings is not None:
+            shown = value.model_copy(update={"settings": _settings_without_bases(value.settings)})
+        case ThreadSettings():
+            overrides = value.overrides and value.overrides.model_copy(update={"knowledge_base_ids": None})
+            limits = value.limits.model_copy(update={"knowledge_bases": []})
+            effective = _settings_without_bases(value.effective)
+            shown = value.model_copy(update={"limits": limits, "overrides": overrides, "effective": effective})
+        case ChatListQuery():
+            shown = replace(value, kbs=[])  # a filter on bases they are not shown is ignored
+        case dict() | list():
+            shown = _no_bases(cast(JsonValue, value))
+        case _:
+            shown = value
+    return cast(T, shown)
+
+
+def stamped_for(citations: list[Citation], opens: bool) -> list[Citation]:
+    """`citations` with whether their knowledge document opens for one reader; a file's citation opens in Files."""
+    return [c if c.file_id else c.model_copy(update={"may_open_document": opens}) for c in citations]
 
 
 def may_read_run_steps(row: Json, me: Principal) -> bool:

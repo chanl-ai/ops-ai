@@ -1,6 +1,7 @@
 """Human Tasks shows a document read and the reply a review approves, by failure mode: the read shown as raw
 JSON (no typed `read`, the proposal a dumped dict), a correction lost from the decided review, the acknowledgement
-naming cases of runs it did not start or none for a run that has its case, and a review with neither breaking."""
+naming cases of runs it did not start or none for a run that has its case, a read that needed a person shown without
+its reason, and a review with neither breaking."""
 
 from __future__ import annotations
 
@@ -142,6 +143,29 @@ async def test_a_read_check_whose_step_names_the_file_under_file_shows_that_name
     assert review["read"]["fileName"] == "TEST012.pdf"
 
 
+async def test_a_read_no_model_reply_answered_carries_its_reason_on_the_check_and_on_the_list_line() -> None:
+    reason = {
+        "code": "incomplete_reply",
+        "message": "The model did not finish reading this file, even after a second try.",
+        "cause": "reply_cut_off",
+        "tries": 2,
+        "details": None,
+    }
+    check: dict[str, Any] = {**CHECK, "draft": {**CHECK["draft"], "read": {**READ, "reason": reason}}}
+    review: Any = await engine_reviews.view(
+        RT, {**RUN, "waiting": {"payload": check}}, case_id="", titles=TITLES, approvals={}
+    )
+    shown: dict[str, Any] = review["read"].get("reason") or {}
+    listed: dict[str, Any] = review.get("reason") or {}
+    assert (shown.get("code"), shown.get("message"), shown.get("cause"), shown.get("tries")) == (
+        "incomplete_reply",
+        reason["message"],
+        "reply_cut_off",
+        2,
+    ), review["read"]
+    assert listed.get("code") == "incomplete_reply", "the list line names why it needs a person"
+
+
 async def test_a_field_the_document_type_marks_key_is_marked_key_in_the_check() -> None:
     schema = [{**READ["schema"][0], "keyField": True}, READ["schema"][1]]
     check = {**CHECK, "draft": {**CHECK["draft"], "read": {**READ, "schema": schema}}}
@@ -196,6 +220,24 @@ async def test_a_decided_check_keeps_the_corrected_values_it_was_approved_with()
     assert review["status"] == "approved"
     assert review["read"]["corrected"] == [fixed[0]["values"]]
     # The read's own values stay as read, so the sheet shows what was corrected from what.
+    assert review["read"]["records"][0]["values"]["address"] == "ON Mav: 1A5"
+
+
+async def test_a_decided_one_record_check_keeps_the_values_typed_for_it() -> None:
+    one: dict[str, Any] = {"fileId": "file_scan", "schema": READ["schema"], "fields": READ["records"][0]["fields"]}
+    check: Any = {
+        **CHECK,
+        "draft": {"document": "levy_notice_scan.pdf", "read": one},
+        "editable": {"path": "$.nodes.read.out.fields", "value": one["fields"]},
+    }
+    # What a decision records is what correction() makes of the console's list of the one record.
+    edited, _ = engine_reviews.correction(
+        check, {"edited": [{"values": {"address": "18 Oak Avenue, Toronto ON M4V 1A5"}}]}
+    )
+    decided: dict[str, Any] = {"payload": check, "resume": {"decision": "approved", "edited": edited}, "at": "now"}
+    review: Any = await engine_reviews.view(RT, RUN, decided, case_id="", titles=TITLES, approvals={})
+    assert review["status"] == "approved"
+    assert review["read"]["corrected"] == [{"name": "Priya Natarajan", "address": "18 Oak Avenue, Toronto ON M4V 1A5"}]
     assert review["read"]["records"][0]["values"]["address"] == "ON Mav: 1A5"
 
 

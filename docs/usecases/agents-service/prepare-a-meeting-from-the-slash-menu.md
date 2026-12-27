@@ -33,7 +33,7 @@ from mcp_types import Implementation
 from ops_ai import OpsAI
 
 profile = json.load(open(os.environ["OPS_CONFIG"]))["profiles"]["priya"]
-priya = OpsAI(profile="priya")
+priya = OpsAI.from_login("priya")
 
 
 @asynccontextmanager
@@ -64,7 +64,7 @@ def get_prompt(name, args):
 from ops_ai import OpsAI
 from steps import publish_agent
 
-priya = OpsAI(profile="priya")
+priya = OpsAI.from_login("priya")
 SALESFORCE_TOOLS = ["salesforce_search", "salesforce_query", "salesforce_get_record", "salesforce_field_values", "salesforce_save_records"]
 ```
 ```ts tab="TypeScript" tab-group="language"
@@ -73,7 +73,7 @@ import { OpsAI } from '@chanl-ai/ops-ai';
 import { publishAgent } from '@ops-ai/usecase-runner/steps';
 
 const SALESFORCE_TOOLS = ['salesforce_search', 'salesforce_query', 'salesforce_get_record', 'salesforce_field_values', 'salesforce_save_records'];
-const priya = new OpsAI({ profile: 'priya' });
+const priya = OpsAI.fromLogin('priya');
 ```
 
 ```bash tab="CLI"

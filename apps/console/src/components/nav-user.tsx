@@ -43,9 +43,10 @@ import { useRouter } from "next/navigation"
 import { useTheme } from "next-themes"
 import { useSession, useSignOut } from "@/hooks/auth-queries"
 import { clearChatDrafts } from "@/components/chat/composer"
+import { clearKeptTurns } from "@/components/knowledge/ask-memory"
 import { noteChosenSignOut } from "@/components/shell/session-end"
 import { initials } from "@/lib/format"
-import { MY_APPS } from '@/lib/nav';
+import { MY_CONNECTIONS } from '@/lib/nav';
 import { useFlag } from '@/hooks/flag-queries';
 import { SAMPLE_SETTINGS } from '@/lib/settings-tree';
 
@@ -129,9 +130,9 @@ export function NavUser({
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem asChild>
-                <Link href="/work/apps" data-testid="nav-connections">
+                <Link href="/work/connections" data-testid="nav-connections">
                   <IconPlug />
-                  {MY_APPS}
+                  {MY_CONNECTIONS}
                 </Link>
               </DropdownMenuItem>
               {sampleSettings && (
@@ -163,6 +164,7 @@ export function NavUser({
               onSelect={async () => {
                 noteChosenSignOut()
                 clearChatDrafts()
+                clearKeptTurns()
                 await signOut.mutateAsync()
                 router.replace("/login")
               }}

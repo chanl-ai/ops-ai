@@ -14,7 +14,9 @@ posts to models-service's model routes (`ops_service_kit.standards`, rule SC1)."
 
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, NotRequired, TypedDict, cast
@@ -41,6 +43,19 @@ REFUSAL_CHARS = 300
 # models-service's model routes; only this client posts to them (rule SC1, `standards.check_model_calls`).
 CHAT_ROUTE = "/v1/models/chat/completions"
 EMBED_ROUTE = "/v1/models/embeddings"
+# Tells models-service how many seconds the caller will still wait, so a provider that cannot be reached is answered
+# inside that wait instead of after it.
+DEADLINE_HEADER = "X-Call-Deadline-S"
+
+
+def _deadline_header(deadline: float | None, now: float, margin_s: float) -> dict[str, str]:
+    """The header for a request sent at `now` by a caller that waits until `deadline` (on the clock `now` reads): the
+    seconds left, less `margin_s` for the answer to travel back. None without a deadline, and none when no time is left,
+    where the caller's own wait is over before models-service could answer."""
+    if deadline is None:
+        return {}
+    left = deadline - now - margin_s
+    return {DEADLINE_HEADER: f"{left:.3f}"} if left > 0 else {}
 
 
 class ModelCallError(Exception):
@@ -62,6 +77,8 @@ class ModelCallError(Exception):
         self.alias = alias
         # The model's own words when it declined (`reply_declined`), cut to REFUSAL_CHARS.
         self.refusal = refusal
+        # Seconds models-service's Retry-After asked a busy caller (429) to wait; None when it named none.
+        self.retry_after: float | None = None
 
 
 def _unreached(e: httpx.HTTPError) -> ModelCallError:
@@ -186,7 +203,20 @@ def refusal(r: httpx.Response) -> ModelCallError:
         error = _Error()
     code = str(error.get("code") or f"http_{r.status_code}")
     message = str(error.get("message") or r.text[:300])
-    return ModelCallError(f"models-service answered {r.status_code} {code}: {message}", code=code, status=r.status_code)
+    said = f"models-service answered {r.status_code} {code}: {message}"
+    refused = ModelCallError(said, code=code, status=r.status_code)
+    try:
+        refused.retry_after = max(0.0, float(r.headers.get("Retry-After", "")))
+    except ValueError:
+        refused.retry_after = None  # absent, or an HTTP date: the caller picks its own wait
+    return refused
+
+
+class _ChatOptions(TypedDict, total=False):
+    """The optional fields of a structured chat request."""
+
+    max_completion_tokens: int
+    temperature: float
 
 
 def _chat_body(alias: str, messages: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
@@ -242,6 +272,9 @@ class ModelCalls:
     http: httpx.AsyncClient
     key: str
     alias: str = FALLBACK_ALIAS
+    # Seconds a call that names a `deadline` keeps back from the time it has left when it tells models-service
+    # (`Settings.models_deadline_margin_s`, passed in by the service that builds this client).
+    margin_s: float = 0.0
 
     async def structured(
         self,
@@ -256,25 +289,35 @@ class ModelCalls:
         parts: Sequence[dict[str, Any]] = (),
         usage: Usage | None = None,
         max_tokens: int | None = None,
+        temperature: float | None = None,
+        replay_key: str | None = None,
+        deadline: float | None = None,
     ) -> Any:
         """The answer's arguments; {} when the model answered with something unreadable, which fails the caller's own
         schema check rather than raising. `parts` go after the user text in its message (a page image's
         `image_url`), `run` is the X-Run-Id the call is logged and capped under, and `usage` is added to once the call
-        is answered."""
+        is answered. `replay_key` (X-Replay-Key) names the call so models-service answers a repeat of it from the
+        recorded answer without charging again (a background job retaken after its worker was lost). `deadline` is the
+        time on the event loop's clock the caller stops waiting; each request tells models-service how long is left, so
+        an unreachable provider is answered inside it."""
         content: str | list[dict[str, Any]] = [{"type": "text", "text": user}, *parts] if parts else user
         messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
         tools = [{"type": "function", "function": {"name": "final_result", "parameters": schema}}]
         headers = {**_headers(self.key, tenant, step, sensitivity), **({"X-Run-Id": run} if run else {})}
-        limit = {"max_completion_tokens": max_tokens} if max_tokens is not None else {}
+        if replay_key:
+            headers["X-Replay-Key"] = replay_key
+        limit = _ChatOptions(max_completion_tokens=max_tokens) if max_tokens is not None else _ChatOptions()
+        pinned = _ChatOptions(limit)
+        if temperature is not None:
+            pinned["temperature"] = temperature
         for name in dict.fromkeys((self.alias, FALLBACK_ALIAS)):
-            try:
-                r = await self.http.post(
-                    CHAT_ROUTE,
-                    headers=headers,
-                    json=_chat_body(name, messages, tools=tools, tool_choice="required", **limit),
-                )
-            except httpx.HTTPError as e:
-                raise _unreached(e) from e
+            # A pinned temperature makes a scoring call repeatable; a model that takes none (400 naming it) is asked
+            # again without it.
+            body = _chat_body(name, messages, tools=tools, tool_choice="required", **pinned)
+            r = await self._post_chat(headers, body, deadline)
+            if temperature is not None and r.status_code == 400 and "temperature" in r.text:
+                body = _chat_body(name, messages, tools=tools, tool_choice="required", **limit)
+                r = await self._post_chat(headers, body, deadline)
             if r.status_code == 404 and "alias_not_found" in r.text and name != FALLBACK_ALIAS:
                 continue
             if r.status_code >= 400:
@@ -283,6 +326,15 @@ class ModelCalls:
                 raise refused
             return _structured_answer(r, name, usage)
         raise ModelCallError(f"models-service has neither {self.alias} nor {FALLBACK_ALIAS}", code="alias_not_found")
+
+    async def _post_chat(self, headers: dict[str, str], body: object, deadline: float | None = None) -> httpx.Response:
+        """One structured chat request, its body built by _chat_body. The time left is worked out here, at each post: a
+        re-ask goes later than the first ask."""
+        timed = _deadline_header(deadline, asyncio.get_running_loop().time(), self.margin_s)
+        try:
+            return await self.http.post(CHAT_ROUTE, headers={**headers, **timed}, json=body)
+        except httpx.HTTPError as e:
+            raise _unreached(e) from e
 
     async def embed(
         self,
@@ -293,16 +345,21 @@ class ModelCalls:
         tenant: str,
         step: str,
         sensitivity: str = "internal",
+        deadline: float | None = None,
     ) -> Embedded:
         """Vectors for `texts` from the embedding alias, `width` wide when given. One request for the batch; the
-        caller keeps a batch within models-service's limit."""
+        caller keeps a batch within models-service's limit. `deadline` is as for `structured`."""
         if not texts:
             return Embedded([], 0)
         body: dict[str, Any] = {"model": alias, "input": texts}
         if width is not None:
             body["dimensions"] = width
+        headers = {
+            **_headers(self.key, tenant, step, sensitivity),
+            **_deadline_header(deadline, asyncio.get_running_loop().time(), self.margin_s),
+        }
         try:
-            r = await self.http.post(EMBED_ROUTE, headers=_headers(self.key, tenant, step, sensitivity), json=body)
+            r = await self.http.post(EMBED_ROUTE, headers=headers, json=body)
         except httpx.HTTPError as e:
             raise _unreached(e) from e
         if r.status_code >= 400:
@@ -328,12 +385,18 @@ class IngestModel:
     calls: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
+    # Seconds a call that names a `deadline` keeps back from the time it has left, as for `ModelCalls`.
+    margin_s: float = 0.0
 
-    def complete(self, prompt: str, *, alias: str, max_tokens: int) -> str:
+    def complete(
+        self, prompt: str, *, alias: str, max_tokens: int, step: str | None = None, deadline: float | None = None
+    ) -> str:
         """The reply's text from `alias`, else from FALLBACK_ALIAS while models-service has no alias of that name, as
-        `structured` does: a source's step names a model only some installs define."""
+        `structured` does: a source's step names a model only some installs define. `step` bills one call under
+        another step of the same run. `deadline` is the time on `time.monotonic()` the caller stops waiting; each
+        request tells models-service how long is left."""
         headers = {
-            **_headers(self.key, self.tenant, self.step, self.sensitivity),
+            **_headers(self.key, self.tenant, step or self.step, self.sensitivity),
             **({"X-Run-Id": self.run_id} if self.run_id else {}),
             **({"X-Run-Spend-Cap": self.run_cap} if self.run_id and self.run_cap else {}),
         }
@@ -341,7 +404,7 @@ class IngestModel:
             try:
                 r = self.http.post(
                     CHAT_ROUTE,
-                    headers=headers,
+                    headers={**headers, **_deadline_header(deadline, time.monotonic(), self.margin_s)},
                     json=_chat_body(name, [{"role": "user", "content": prompt}], max_completion_tokens=max_tokens),
                 )
             except httpx.HTTPError as e:

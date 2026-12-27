@@ -157,11 +157,11 @@ def test_the_async_client_unwraps_and_raises_the_same_way() -> None:
     asyncio.run(run())
 
 
-def test_a_person_token_from_the_profile_or_ops_token_acts_as_that_person(
+def test_a_person_token_in_the_saved_login_acts_as_that_person_even_beside_a_key(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A workflow is edited by a person, never by an API key, so a token the profile or OPS_TOKEN holds is who
-    # the call acts as, even beside a key.
+    # A workflow is edited by a person, never by an API key, so the login's token is who the call acts as. OPS_TOKEN
+    # in the environment changes nothing: from_login reads the saved login only.
     seen: list[httpx.Request] = []
 
     def handler(r: httpx.Request) -> httpx.Response:
@@ -172,14 +172,10 @@ def test_a_person_token_from_the_profile_or_ops_token_acts_as_that_person(
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"current": "local", "profiles": {"local": profile}}))
     monkeypatch.setenv("OPS_CONFIG", str(config))
-    monkeypatch.delenv("OPS_API_KEY", raising=False)
-    monkeypatch.delenv("OPS_TOKEN", raising=False)
-    http = httpx.Client(transport=httpx.MockTransport(handler))
-    OpsAI(profile="local", http=http).agents.get("ag_1")
     monkeypatch.setenv("OPS_TOKEN", "person_from_env")
-    OpsAI(profile="local", http=http).agents.get("ag_1")
-    got = [(r.headers.get("authorization"), r.headers.get("x-api-key")) for r in seen]
-    assert got == [("Bearer person_from_profile", None), ("Bearer person_from_env", None)], got
+    OpsAI.from_login("local", http=httpx.Client(transport=httpx.MockTransport(handler))).agents.get("ag_1")
+    got = [(r.headers.get("authorization"), r.headers.get("x-api-key"), r.headers.get("x-team-id")) for r in seen]
+    assert got == [("Bearer person_from_profile", None, "team_a")], got
 
 
 def _session_handler(seen: list[httpx.Request]) -> Any:
@@ -243,13 +239,11 @@ def test_a_profile_session_renews_on_401_and_keeps_the_new_tokens(
     config = tmp_path / "config.json"
     config.write_text(json.dumps({"current": "local", "profiles": {"local": profile}}))
     monkeypatch.setenv("OPS_CONFIG", str(config))
-    monkeypatch.delenv("OPS_TOKEN", raising=False)
-    monkeypatch.delenv("OPS_API_KEY", raising=False)
     http = httpx.Client(transport=httpx.MockTransport(_session_handler(seen)))
-    assert OpsAI(profile="local", http=http).agents.get("ag_1") == {"id": "ag_1"}
+    assert OpsAI.from_login("local", http=http).agents.get("ag_1") == {"id": "ag_1"}
     saved = json.loads(config.read_text())["profiles"]["local"]
     assert (saved["accessToken"], saved["refreshToken"]) == ("t2", "r2"), saved
-    assert OpsAI(profile="local", http=http).agents.get("ag_1") == {"id": "ag_1"}
+    assert OpsAI.from_login("local", http=http).agents.get("ag_1") == {"id": "ag_1"}
     assert [r.url.path for r in seen].count("/api/platform/v1/auth/refresh") == 1
 
 

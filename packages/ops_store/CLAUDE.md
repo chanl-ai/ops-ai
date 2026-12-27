@@ -28,6 +28,7 @@ commands shared by every package: [../CLAUDE.md](../CLAUDE.md); repo-wide rules:
 | `background` | `PROCESSES`, `run`, `Beat`, heartbeats (`MemoryHeartbeats`, `DbHeartbeats`) behind `/health/background`; `retention`, `register` and `run_sweep` for an append-only table's sweep; `give_pass` for a listed process whose pass is the service's own |
 | `copies` | `copy_table`, `live`, `apply`, `resync`: a local copy of another service's records keyed by tenant and id, with a revision and a deleted flag on the one row (a delete keeps the row as its tombstone, so every read for a screen carries `live(table)`). Events write only over a lower (revision, deleted) pair; a registered resync of the owner's full list, asked with no transaction open (`Process.cycle`), sets the copy to that list at any revision |
 | `testing` | `loop_reports_failure`: the test every background process has in its service (`tests/test_loop_health.py`) |
+| `hang_watch` | `register(config)`, called in a service conftest's `pytest_configure`: a test past `OPS_TEST_HANG_SECONDS` ends the run, the output names the test each worker was in, and the output and `hang.txt` say what each PostgreSQL connection to the test databases waits for (state, wait, lock and table; never a statement's text, and SQL Server is not read) |
 | `reference` | `SqlAuditLog`: a reference audit log for a service that has none, and the audit suite's own check |
 
 ## Contract with callers
@@ -116,6 +117,7 @@ images crash under Docker Desktop's emulation; the pinned 2025 image runs on the
 - A system transaction on SQL Server => revert inside it; reverting after the commit counts two transactions
 - A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test <member> -q <tests>` before the push
 - The relay or a worker loop throws `ProgrammingError` after a stack starts on an empty database without migrating => run `make migrate`, then restart the stack
+- A claim filter that leaves rows out (the `lapses` limit in `jobs.py`) => end every row it leaves out in `_fail_lapsed`, queued as well as lapsed-claimed; a row requeued at the limit (snooze, give_back) is otherwise never claimed or failed
 
 ## Reference docs
 

@@ -193,6 +193,7 @@ class TeamName(Out):
 
 
 class PersonName(Out):
+    id: str
     email: str
     name: str
 
@@ -288,6 +289,10 @@ class SignInSecretOut(Out):
     created_by: str
     created_at: str
     rotated_at: str | None
+
+
+class PeopleCountOut(Out):
+    count: int
 
 
 class WorkspaceTeamsOut(Out):
@@ -472,7 +477,10 @@ class ApiKeyCreated(Out):
     secret: str
 
 
-AuditKind = Literal["invited", "joined", "role_changed", "deleted", "created", "revoked", "login", "edited", "checked"]
+AuditKind = Literal[
+    "invited", "joined", "role_changed", "deleted", "created", "revoked", "login", "edited", "checked",
+    "requested", "approved", "rejected", "returned", "withdrawn", "published",
+]  # fmt: skip
 
 
 class AuditEntryOut(Out):
@@ -485,9 +493,12 @@ class AuditEntryOut(Out):
     action: str
     kind: AuditKind = Field(description="The action as the console names it")
     summary: str = Field(description="One line a person reads")
+    reason: str | None = Field(default=None, description="The reason recorded; null when the entry holds none")
     target_kind: str
     target_id: str
-    target_name: str | None = Field(description="A member's email or an API key's name; null for other targets")
+    target_name: str | None = Field(
+        description="A member's email, an API key's name, or the name its service gave; null for other targets"
+    )
     request_id: str
     at: str
     detail: dict[str, Any]
@@ -618,12 +629,21 @@ class HoldersOut(Out):
 
 
 class AccessCheckIn(In):
-    person_id: str = Field(pattern=r"^[A-Za-z0-9_\-]{1,64}$")
+    """The person by id, or by work email: a service deciding a request knows only the asker's address."""
+
+    person_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_\-]{1,64}$")
+    email: str | None = Field(default=None, min_length=3, max_length=320, pattern=EMAIL)
     area: str = Field(max_length=32)
     action: str = Field(max_length=16)
     # The record's owner or creator (email), for an `own` scope; the person who asked, for separation of duties.
     owner: str | None = Field(default=None, max_length=320)
     requested_by: str | None = Field(default=None, max_length=320)
+
+    @model_validator(mode="after")
+    def _one_person(self) -> AccessCheckIn:
+        if (self.person_id is None) == (self.email is None):
+            raise ValueError("give either personId or email")
+        return self
 
 
 class CheckRefusal(Out):
@@ -966,13 +986,18 @@ class PolicyOut(Out):
     effect: str
     kind: Literal[
         "bool", "floor", "days", "hours", "publish_modes", "names", "choice", "app_changes", "app_changes_by_app",
-        "by_area", "floor_rules",
+        "by_area", "floor_rules", "record_id",
     ]  # fmt: skip
     title: str
+    # The console page that draws it: "policies", "approvals" (the team's approval rules) or "risk" (Settings, AI
+    # Risk; listed only while the area is on).
+    shown_on: Literal["policies", "approvals", "risk"]
     # A "choice" policy's options, in order.
     choices: list[PolicyChoice] | None = None
     # A fact no value of the policy changes.
     note: str | None = None
+    # What a switch means while it is on, shown only while On is chosen.
+    on_note: str | None = None
 
 
 class DevSignInIn(In):

@@ -10,6 +10,7 @@ recorded response on a re-run instead of calling the model again.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import datetime
 from decimal import Decimal
 from typing import Any, Protocol, cast
 
@@ -46,6 +47,7 @@ from ops_service_kit.model_calls import CUT_OFF, EMPTY, FILTERED
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
+from ..graphs.common import today
 from ..graphs.metering import step_calls
 from ..store.agent_registry import AgentRegistry
 from ..store.engine import AsyncEngine
@@ -204,6 +206,7 @@ def _ran(result: TurnResult) -> tuple[Json, ...]:
     them again; reads and the kernel's own tools reach no system that keeps an effect."""
     return tuple(
         {"key": r.key, "tool": r.tool, "inputHash": r.input_hash, "output": r.output}
+        | ({"notEnded": r.not_ended} if r.not_ended else {})
         for r in result.tool_calls
         if r.status == "ok" and r.access != "read" and not r.cached and r.tool not in KERNEL_TOOLS
     )
@@ -279,7 +282,7 @@ class KernelAgents:
             turn_id=request.turn_id,
             run_id=request.turn_id,
             settings=settings,
-            tools=await grants_for(self.directory, list(agent.tools)),
+            tools=await grants_for(self.directory, agent.granted_tools()),
             transcript=[],
             user_turn=request.message,
             search_text=prompt if sep else request.message,
@@ -291,8 +294,16 @@ class KernelAgents:
             carried_plan=request.carried_plan,
             approved_calls=await self._approved(request),
             ran_calls=[
-                RanCall(str(r["key"]), str(r["tool"]), str(r["inputHash"]), r.get("output")) for r in request.ran_calls
+                RanCall(
+                    str(r["key"]),
+                    str(r["tool"]),
+                    str(r["inputHash"]),
+                    r.get("output"),
+                    str(r["notEnded"]) if r.get("notEnded") else None,
+                )
+                for r in request.ran_calls
             ],
+            today=today(at=datetime.fromisoformat(request.started_at) if request.started_at else None),
         )
         result: TurnResult | None = None
         # The agent's own account per app, under the choice of the chat or agent that started the run.
@@ -385,6 +396,8 @@ def kernel_agents(
         settings.agents_seed_file,
         tool_search=settings.feature_flags.on("tool_search"),
         tool_search_above=settings.tool_search_above,
+        tool_search_tokens=settings.tool_search_tokens,
+        max_builtin_calls=settings.max_builtin_calls,
     )
     through: ModelsServiceModels | None = None
     if settings.models_url and settings.models_key is not None:

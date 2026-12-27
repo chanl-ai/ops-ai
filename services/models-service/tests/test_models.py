@@ -48,6 +48,31 @@ async def test_spend_reaches_the_cap_and_the_next_call_is_refused(models: Models
     assert second.status_code == 429
 
 
+async def test_a_gateway_key_whose_spend_reaches_its_cap_gets_429_on_its_next_chat_call(models: Models) -> None:
+    """A key for a client outside the services (deploy/fly/connect_model.py gateway_key: `outside:<name>`, kind agent,
+    with a cap, a rate and an expiry) keeps spending only while it is under its cap; the call after the one that
+    reached it is refused with the code staging's gateway clients read, and reaches no provider."""
+    key_id = f"outside:test_{uuid4().hex[:8]}"
+    body = {
+        "id": key_id,
+        "kind": "agent",
+        "budget": "0.000049",
+        "rateLimitPerMinute": 60,
+        "expiresAt": (datetime.now(UTC) + timedelta(days=7)).isoformat(),
+    }
+    made = await models.client.post("/v1/models/keys", json=body, headers=SERVICE)
+    assert made.status_code == 201, made.text
+    secret = str(made.json()["data"]["secret"])
+    first = await models.complete_short(secret)
+    assert first.status_code == 200, first.text
+    assert await models.spent(key_id) >= Decimal(body["budget"])
+    second = await models.complete_short(secret)
+    assert second.status_code == 429, second.text
+    assert second.json()["error"]["code"] == "key_budget_exhausted"
+    rows = [(c["outcome"], c["reason"]) for c in reversed(await models.calls(key_id))]
+    assert rows == [("ok", None), ("denied", "key_budget_exhausted")]
+
+
 async def test_an_estimate_over_what_is_left_is_refused(models: Models) -> None:
     key_id, _ = await models.key(budget="0.01")
     assert await admit(models, key_id) == (200, None)

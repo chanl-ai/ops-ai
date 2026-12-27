@@ -105,7 +105,8 @@ def check_pnpm(w: list[str]) -> str | None:
     if w[1:2] == ["verify"] or w[1:3] == ["run", "verify"]:
         return (
             "Refused: a whole `pnpm verify` outside a commit. Run `make test-impacted BASE=origin/develop`, "
-            "or `pnpm --filter @ops-ai/console exec node --test <file>`; `git commit` runs the gates on what you stage."
+            "or `make console-test FILE=<path>` for one console or embed test; "
+            "`git commit` runs the gates on what you stage."
         )
     return None
 

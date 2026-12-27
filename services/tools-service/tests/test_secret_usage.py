@@ -27,7 +27,7 @@ async def k(keyed: Bank) -> Bank:  # noqa: F811
 
 async def _call(bank: Bank, tool: str) -> Any:
     body = {"tool": tool, "input": {}, "key": "s1", "runContext": {"act": "workflow:dispute_email"}}
-    return await bank.api.client.post("/v1/calls", json=body, headers=service_headers(bank.api.tenant))
+    return await bank.api.client.post("/v1/calls", json=body, headers=service_headers(bank.api.tenant, team=TEAM))
 
 
 async def _secret(bank: Bank, name: str) -> dict[str, Any]:

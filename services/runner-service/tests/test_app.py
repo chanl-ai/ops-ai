@@ -9,7 +9,8 @@ import time
 import httpx
 from fastapi.testclient import TestClient
 
-from ops_identity import ServiceClient, dev_service_signer, mint_service_token
+from ops_identity import ServiceClient, dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_runner.app import LimitsIn, capped, create_runner_app
 from ops_runner.wasm import WasmPython
 from ops_service_kit.settings import Settings
@@ -21,7 +22,9 @@ def client(runtime: WasmPython) -> TestClient:
 
 
 def service() -> dict[str, str]:
-    token = mint_service_token(dev_service_signer(), service="tools", audience="runner", tenant_id="local", ttl_s=3600)
+    token = service_token(
+        dev_service_signer(), service="tools", audience="runner", tenant_id="local", ttl_s=TEST_TOKEN_TTL_S
+    )
     return {"Authorization": f"Bearer {token}"}
 
 

@@ -20,6 +20,7 @@ import httpx
 from ops_service_kit.http import Json
 from ops_service_kit.narrow import entries
 
+from .html_text import cap_body, html_text
 from .inbound import DeltaPage, InboundAttachment, InboundMessage, normalise_message_id, synthetic_key, text_at
 from .outbound import OutboundMessage
 
@@ -86,6 +87,12 @@ def references(item: Json) -> list[str]:
     return refs
 
 
+def body_text(item: Json) -> str:
+    """The message body as text: Graph sends HTML unless asked for text, and markup never reaches a run."""
+    content = text_at(item, "body", "content")
+    return cap_body(html_text(content) if text_at(item, "body", "contentType").lower() == "html" else content)
+
+
 def parse_item(item: Json) -> InboundMessage:
     """One Graph message (or `@removed` marker) as an `InboundMessage`."""
     if "@removed" in item:
@@ -95,7 +102,7 @@ def parse_item(item: Json) -> InboundMessage:
         key=message_key(item),
         sender=text_at(item, "from", "emailAddress", "address"),
         subject=text_at(item, "subject"),
-        body=text_at(item, "body", "content"),
+        body=body_text(item),
         received_at=text_at(item, "receivedDateTime"),
         references=tuple(references(item)),
         attachments=tuple(

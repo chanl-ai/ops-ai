@@ -28,6 +28,7 @@ from ops_platform.store.identity import IdentityStore
 from ops_platform.store.roles import mirror_membership
 from ops_platform.store.tables import audit_entries, members, role_assignments, sessions, users
 from ops_service_kit.ids import new_id, now_iso
+from ops_service_kit.settings import Settings
 
 from .conftest import DEMO_PASSWORD, MCP_URL, PUBLIC_URL, SignInRig
 
@@ -368,6 +369,41 @@ async def test_a_renewal_used_twice_ends_the_grant_and_no_renewal_works_at_the_o
     async with signin.engine.connect() as c:
         actions = (await c.execute(sa.select(audit_entries.c.action).where(audit_entries.c.team_id == team))).scalars()
         assert "auth.refresh_reuse" in list(actions)
+
+
+async def test_a_secret_that_is_not_the_grants_fails_only_its_own_renewal_and_is_audited(signin: SignInRig) -> None:
+    a = Assistant(signin)
+    client = await a.client()
+    who, team = await a.person()
+    got = await a.connect(who, a.params(client, team))
+    grant_id = got["refresh_token"].partition(".")[0]
+
+    wrong = await a.renew(f"{grant_id}.not-the-secret", client)
+    assert (wrong.status_code, wrong.json()["error"]) == (400, "invalid_grant")
+
+    assert (await a.renew(got["refresh_token"], client)).status_code == 200
+    async with signin.engine.connect() as c:
+        actions = list(
+            (await c.execute(sa.select(audit_entries.c.action).where(audit_entries.c.team_id == team))).scalars()
+        )
+    assert "auth.refresh_refused" in actions and "auth.refresh_reuse" not in actions
+
+
+async def test_a_disconnected_assistant_presenting_its_own_token_is_never_counted_as_a_guess(
+    signin: SignInRig,
+) -> None:
+    a = Assistant(signin)
+    client = await a.client()
+    who, team = await a.person()
+    got = await a.connect(who, a.params(client, team))
+    [grant] = (await signin.public.get("/v1/oauth/grants", headers=who)).json()["data"]
+    assert (await signin.public.delete(f"/v1/oauth/grants/{grant['id']}", headers=who)).status_code == 204
+
+    for _ in range(Settings().signin_max_failures + 1):
+        assert (await a.renew(got["refresh_token"], client)).status_code == 400
+    async with signin.engine.connect() as c:
+        actions = (await c.execute(sa.select(audit_entries.c.action).where(audit_entries.c.team_id == team))).scalars()
+        assert "auth.refresh_refused" not in list(actions)
 
 
 # uc-mcp-5

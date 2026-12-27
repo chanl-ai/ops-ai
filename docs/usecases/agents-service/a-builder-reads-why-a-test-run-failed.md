@@ -41,6 +41,7 @@ own draft workflow and one test run.
 | 6 | Read the raised error's `user_message` and the run's `failure.details` | The sentence of step 3 and the details of step 4 |
 | 7 | `opsai workflows apply <file>`, then `opsai runs start <workflow> --input <request> --wait` | Exit 3 (refused); one line naming `refused/ended_as_failure`, the step and `not retryable` |
 | 8 | `opsai runs show <run> --json` | The failure of steps 2 to 4 |
+| 9 | `opsai workflows --json run <workflow> --input <request> --wait` | Exit 3, as in step 7; the failed run on stdout |
 
 ## Acceptance layers
 
@@ -56,4 +57,4 @@ own draft workflow and one test run.
 `4 the failure's details name the End the run stopped at` fails while the run route drops the error's details. `2`
 fails when a step that left by its error port reads as an app failing (`tool_failed`, retryable) rather than the
 workflow's own End. `7`
-fails when the command line exits 1 for every failure, since the exit status is taken from the failure's kind.
+fails when the command line exits 1 for every failure, since the exit status is taken from the failure's kind. `9` fails when the command prints a failed run and exits 0.

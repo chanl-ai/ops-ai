@@ -37,7 +37,7 @@ live pages, one check per rule (rule 2 on two further pages).
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-127-ui.mjs` | passing (9/9) |
+| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `field-contrast, row-tab-stops and header` check (`scripts/agents/ui_walk.mjs`); not carried over: the drag-handle split and header-actions steps |
 
 ## Non-vacuous check
 

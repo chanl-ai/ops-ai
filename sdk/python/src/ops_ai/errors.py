@@ -27,6 +27,8 @@ class OpsError(Exception):
     ) -> None:
         super().__init__(f"{status} {code}: {message}" + (f" (request {request_id})" if request_id else ""))
         self.status, self.code, self.message, self.request_id, self.details = status, code, message, request_id, details
+        # An upload that fails after its ticket names the file it started, so the caller can delete or retry it.
+        self.file_id: str | None = None
         # The code's row in the one error model's table wins; then what the body says; the status only when neither.
         row = CODES.get(code)
         said = status_row(status)
@@ -44,6 +46,21 @@ def status_row(status: int) -> dict[str, Any]:
 
 def kind_of_status(status: int) -> Kind:
     return status_row(status)["kind"]
+
+
+class MissingCredential(ValueError):
+    """A client was made with no credential. Nothing is read from OPS_* variables or the saved login unless the caller
+    asks: pass `api_key=` or `access_token=`, or build the client with `OpsAI.from_login()`."""
+
+
+class AmbiguousName(ValueError):
+    """More than one agent has the name, so none is picked. `matches` holds each one (its id and name); pass the id."""
+
+    def __init__(self, name: str, matches: list[dict[str, Any]]) -> None:
+        self.name = name
+        self.matches = matches
+        ids = ", ".join(str(m.get("id")) for m in matches)
+        super().__init__(f'{len(matches)} agents are named "{name}": {ids}. Pass the id of the one you mean.')
 
 
 class RunFailed(Exception):

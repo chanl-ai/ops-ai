@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useSaveAlias } from '@/hooks/model-queries';
 import { providerConnectionOptions, modelOptions } from '@/hooks/options-queries';
-import { aliasNameProblem, aliasSaveErrors, aliasSaveMode, SENSITIVITIES, priceProblem } from '@/lib/model-forms';
+import { aliasNameProblem, aliasSaveErrors, aliasSaveMode, keptPriceNote, pricesAfterPick, SENSITIVITIES, priceProblem } from '@/lib/model-forms';
 import type { CatalogModel, ModelAliasRow, ProviderConnection } from '@/lib/types/models';
 
 type Picked = { id: string; label: string };
@@ -36,12 +36,15 @@ export function AliasDialog({ open, onOpenChange, editing }: { open: boolean; on
   const [cleared, setCleared] = React.useState('internal');
   const [input, setInput] = React.useState('');
   const [output, setOutput] = React.useState('');
+  // Set when a picked model's catalog price was not applied because the field holds another rate.
+  const [priceNote, setPriceNote] = React.useState<string | null>(null);
   const [errors, setErrors] = React.useState<Errors>({});
 
   React.useEffect(() => {
     if (!open) return;
     setErrors({});
     setCatalog(null);
+    setPriceNote(null);
     setName(editing?.name ?? '');
     setCleared(editing?.clearedSensitivity ?? 'internal');
     setInput(editing?.inputPerMillion ?? '');
@@ -141,8 +144,10 @@ export function AliasDialog({ open, onOpenChange, editing }: { open: boolean; on
                 setModel({ id, label: id });
                 setCatalog(o?.model ?? null);
                 if (o?.model) {
-                  if (o.model.inputPerMillion !== null) setInput(String(o.model.inputPerMillion));
-                  if (o.model.outputPerMillion !== null) setOutput(String(o.model.outputPerMillion));
+                  const picked = pricesAfterPick({ input, output }, catalog, o.model);
+                  setInput(picked.prices.input);
+                  setOutput(picked.prices.output);
+                  setPriceNote(picked.kept ? keptPriceNote(picked.kept) : null);
                 }
                 setErrors({});
               }}
@@ -185,7 +190,7 @@ export function AliasDialog({ open, onOpenChange, editing }: { open: boolean; on
           </Select>
         </FormField>
         <div className="flex flex-col gap-4">
-          <FormField id="al-in" label="Input price per 1M tokens" error={errors.inputPerMillion} hint="Catalog price. Change it for a negotiated rate.">
+          <FormField id="al-in" label="Input price per 1M tokens" error={errors.inputPerMillion} hint={priceNote ?? 'Catalog price. Change it for a negotiated rate.'}>
             <Input id="al-in" type="number" min={0} step="any" value={input} onChange={(e) => (setInput(e.target.value), setErrors({}))} placeholder="0.00" data-testid="alias-input-price" />
           </FormField>
           <FormField id="al-out" label="Output price per 1M tokens" error={errors.outputPerMillion}>

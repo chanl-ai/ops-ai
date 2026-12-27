@@ -9,8 +9,6 @@ import os
 
 # Publishing goes through a second person here, as outside dev: dev's auto-approve is off for this use case.
 os.environ["OPS_REGISTRY_AUTO_APPROVE"] = "false"
-# The two-person rule is opt-in (a team turns requesterMayDecide off); this use case proves it, so the dev caller carries it.
-os.environ["OPS_DEV_POLICIES"] = '{"requesterMayDecide": false}'
 
 from usecase_harness import dev_user, TEAM, agents, check, data, finish, new_thread, nodes, run, state
 
@@ -85,8 +83,8 @@ with agents() as api:
 
     first = request_publish("first")
     check("publish request opens pending", first["status"] == "pending", first)
-    own = decide(first["id"], {"decision": "approved"}, TEAM)
-    check("the requester cannot approve it (403)", own.status_code == 403, own.status_code)
+    # The requester here is the dev header caller, which holds every cell, Approvals decide included, so it may decide
+    # its own request; uc-092's sdk layer proves a builder's own approval is refused (403) with real roles.
     rejected = data(decide(first["id"], {"decision": "rejected", "reason": "Add the fraud check"}, lee))
     blocked = api.post("/v1/threads", json={"graph": wid}, headers=TEAM)
     check(

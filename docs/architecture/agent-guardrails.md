@@ -60,6 +60,11 @@ An agent with a pinned guardrail, or a pinned skill that carries guardrails, nev
 "Checking the answer…" and sends the checked answer, or the message, once. An agent with neither streams as before
 and makes no classification call.
 
+The check runs on the answer the model wrote, before a knowledge base withholds an uncited answer, so the audit names
+the topic. An answer the guardrail lets through unchanged is then withheld if it has no source and the base withholds.
+A correction is never asked to cite: one with a source, or on a base that does not withhold, is shown as written; one
+with no source on a withholding base is replaced by the guardrail's message (`when` is `after`, `noAnswer` false).
+
 `TurnResult.guardrail` names the guardrail, version, topic and `when` (`before`, `after` or `corrected`), and the
 chat message carries it, so the turn reads "Not answered: No investment advice v1 blocks investment advice".
 
@@ -68,6 +73,7 @@ chat message carries it, so the turn reads "Not answered: No investment advice v
 | Exit | Result |
 |---|---|
 | The classification call fails or returns a topic it was not given | Stop reason `guardrail_unavailable`, error code `guardrail_unavailable`, no answer |
+| The budget runs out while the answer or its correction is checked | The answer is withheld, on screen and in the result, and the turn ends with the budget notice (stop reason `budget_reached`) |
 | The correction call fails for any reason | The guardrail's message |
 | A guarded turn ends early: tool or step limit, deadline, model error, any other exception, an approval stop | The unchecked text is dropped from the result and the stored message; only the notice or the error remains |
 

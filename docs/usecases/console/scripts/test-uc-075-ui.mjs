@@ -25,6 +25,22 @@ const files = `http://127.0.0.1:${FILES_PORT}`;
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD }) })).json()).data.token;
 // A wait armed before a click must not reject unhandled if the script fails first; that crash skips harness cleanup.
 const armed = (p) => (p.catch(() => undefined), p);
+// A PDF with lines of text on each page and no headings, written by hand so no library is needed.
+function pagesPdf(pages) {
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}] /Count ${pages.length} >>`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  pages.forEach((lines, i) => {
+    const stream = `BT /F1 10 Tf 14 TL 72 760 Td ${lines.map((l) => `(${l}) '`).join(' ')} ET`;
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${5 + i * 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`);
+    objs.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+  });
+  let out = '%PDF-1.4\n';
+  const at = [];
+  objs.forEach((o, i) => { at.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
 
 await withUiStack(
   async (consoleUrl) => {
@@ -119,9 +135,11 @@ await withUiStack(
       await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 15_000 }).catch(() => undefined);
       const popover = await page.getByRole('dialog').innerText().catch(() => '');
       const citedPage = popover.match(/p\.\s?(\d+)/)?.[1];
-      const citedPiece = popover.match(/piece (\d+)/)?.[1];
-      await page.getByRole('button', { name: /^Open (document|at p\.\d+|at piece \d+)$/ }).click().catch(() => undefined);
-      // The document opens on the cited piece, numbered as the citation names it, marked and scrolled into view.
+      const citedPiece = popover.match(/passage (\d+)/)?.[1];
+      await page.getByRole('button', { name: /^Open (document|at p\.\d+|at passage \d+)$/ }).click().catch(() => undefined);
+      // A PDF citation opens the original at its page; the Passages tab holds the cited piece, numbered as the citation
+      // names it, marked and scrolled into view.
+      await page.getByRole('tab', { name: /^Passages/ }).click({ timeout: 15_000 }).catch(() => undefined);
       const landed = page.getByTestId('cited-piece').first();
       const shown = await landed.waitFor({ timeout: 30_000 }).then(() => true, () => false);
       const where = shown ? await landed.innerText() : '';
@@ -129,7 +147,7 @@ await withUiStack(
       const panel = await page.getByRole('dialog').last().innerText().catch(() => '');
       check(
         'the citation shows the PDF passage with page, piece, section and version and opens the document on that piece',
-        /Branch Operations Manual/.test(popover) && !!citedPage && !!citedPiece && /·\s*v\d+/.test(popover) && /branch-operations-manual\.pdf/.test(panel) && where.startsWith(`#${citedPiece}\n`) && /Cited piece/.test(where) && inView,
+        /Branch Operations Manual/.test(popover) && !!citedPage && !!citedPiece && /·\s*v\d+/.test(popover) && /branch-operations-manual\.pdf/.test(panel) && where.startsWith(`#${citedPiece}\n`) && /Cited passage/.test(where) && inView,
         { popover: popover.slice(0, 240), citedPage, citedPiece, where: where.slice(0, 160), inView },
       );
 
@@ -161,13 +179,99 @@ await withUiStack(
       // The answer cited v1; its piece number may name other text in v2, so the citation now opens on the cited page.
       await page.goto(`${consoleUrl}/chat/${thread.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 60_000 }).catch(() => undefined);
-      await page.getByRole('button', { name: /^Open at piece \d+$/ }).click({ timeout: 15_000 }).catch(() => undefined);
-      const sheet = page.getByRole('dialog').last();
+      await page.getByRole('button', { name: /^Open at passage \d+$/ }).click({ timeout: 15_000 }).catch(() => undefined);
+      const sheet = page.getByRole('dialog').filter({ has: page.getByRole('tab', { name: /^Content/ }) });
+      // The sheet opens on the original at the cited page, with its first drawn page in view; the cited piece, if any, is marked in the Passages list.
+      const onContent = await sheet.getByRole('tab', { name: /^Content/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
+      const pageDrawn = await sheet.locator('[data-page]').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      check('a PDF citation opens the sheet on the original with its pages drawn', onContent && pageDrawn, { onContent, pageDrawn });
+      await sheet.getByRole('tab', { name: /^Passages/ }).click({ timeout: 30_000 });
       const pieces = await sheet.getByTestId('item-pieces').waitFor({ timeout: 30_000 }).then(() => true, () => false);
       await page.waitForTimeout(1_000);
       const oldPiece = await sheet.getByTestId('cited-piece').count();
       const version = await sheet.innerText().then((t) => t.match(/\bv\d+\b/)?.[0]).catch(() => undefined);
       check('after v2 replaces it, the v1 citation opens the document without marking a piece', pieces && oldPiece === 0 && version === 'v2', { pieces, oldPiece, version });
+
+      // A markdown document is not drawn as pages, so its citation opens the sheet on Passages. The sheet asks for the file's
+      // link only once its Content tab is shown: each link is logged, and opening a sheet to read passages must not mint one.
+      const linkAsked = [];
+      page.on('request', (r) => /\/files\/[^/?]+\/download/.test(r.url()) && linkAsked.push(r.url()));
+      const mdSource = (await (await fetch(`${kb}/v1/sources`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'push', name: `Courier notes ${TAG}`, kbIds: [kbId] }) })).json()).data;
+      await fetch(`${kb}/v1/sources/${mdSource.id}/items`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'courier-cutoffs.md', content: Buffer.from('# Courier cut-offs\n\nThe daily wire transfer limit is 25,000 dollars.\n').toString('base64'), mime: 'text/markdown' }) });
+      await page.waitForTimeout(5_000);
+      const thread2 = (await (await fetch(`${agents}/chat/threads`, { method: 'POST', headers: J, body: JSON.stringify({ agentId: agent.id, kbIds: [kbId] }) })).json()).data;
+      await page.goto(`${consoleUrl}/chat/${thread2.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const box2 = page.getByRole('textbox', { name: 'Message' });
+      await box2.waitFor({ timeout: 120_000 });
+      await box2.fill('What is the daily wire transfer limit?');
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 90_000 }).catch(() => undefined);
+      const asked0 = linkAsked.length;
+      await page.getByRole('button', { name: /^Open (document|at passage \d+)$/ }).click({ timeout: 15_000 }).catch(() => undefined);
+      const mdSheet = page.getByRole('dialog').filter({ has: page.getByRole('tab', { name: /^Content/ }) });
+      const onPassages = await mdSheet.getByRole('tab', { name: /^Passages/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
+      await page.waitForTimeout(1_500);
+      const askedOnPassages = linkAsked.length - asked0;
+      await mdSheet.getByRole('tab', { name: /^Content/ }).click({ timeout: 15_000 }).catch(() => undefined);
+      const textShown = await mdSheet.getByTestId('document-text-view').getByText('Courier cut-offs').waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      check('a markdown citation opens the sheet on Passages with no file link asked for, and Content then asks for exactly one', onPassages && askedOnPassages === 0 && textShown && linkAsked.length - asked0 === 1, { onPassages, askedOnPassages, textShown, total: linkAsked.length - asked0 });
+      await page.keyboard.press('Escape');
+
+      // Opened again, the file's details are cached. The sheet must still start on Passages in its first render: a Content tab
+      // that mounts for one render with cached details asks for the link of a file the citation never shows.
+      const askedBeforeReopen = linkAsked.length;
+      await mdSheet.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => undefined);
+      await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 30_000 }).catch(() => undefined);
+      await page.getByRole('button', { name: /^Open (document|at passage \d+)$/ }).click({ timeout: 15_000 }).catch(() => undefined);
+      const reopenedOnPassages = await mdSheet.getByRole('tab', { name: /^Passages/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
+      await page.waitForTimeout(1_500);
+      const askedOnReopen = linkAsked.length - askedBeforeReopen;
+      check('a markdown citation opened again with the file already cached opens on Passages and asks for no file link', reopenedOnPassages && askedOnReopen === 0, { reopenedOnPassages, askedOnReopen });
+      await page.keyboard.press('Escape');
+
+      // A four-page PDF with no heading after page 1, its fact on page 3 below more than one passage of text: the citation
+      // names page 3, the page its passage starts on, and opens the sheet on Content with page 3 in the viewer's frame.
+      const filler = (n) => Array.from({ length: 40 }, (_, i) => `Clause ${n}.${i} covers routine branch filing rule ${n * 100 + i}.`);
+      const longPdf = pagesPdf([filler(1), filler(2), [...filler(3), 'The overnight vault courier limit is forty thousand dollars per branch.'], filler(4)]);
+      await fetch(`${kb}/v1/sources/${mdSource.id}/items`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'vault-procedures.pdf', content: longPdf.toString('base64'), mime: 'application/pdf' }) });
+      // Asking before the PDF is indexed would cite an older passage, so wait for its item to settle.
+      let longStatus = '';
+      for (let i = 0; i < 60 && longStatus !== 'indexed' && longStatus !== 'failed'; i++) {
+        const listed = await (await fetch(`${kb}/v1/sources/${mdSource.id}/items?search=vault-procedures`, { headers: H })).json().catch(() => ({}));
+        const rows = Array.isArray(listed.data) ? listed.data : (listed.data?.items ?? listed.items ?? []);
+        longStatus = rows.find((r) => /vault-procedures/.test(r.title ?? r.name ?? r.path ?? ''))?.status ?? '';
+        if (longStatus !== 'indexed') await page.waitForTimeout(2_000);
+      }
+      const thread3 = (await (await fetch(`${agents}/chat/threads`, { method: 'POST', headers: J, body: JSON.stringify({ agentId: agent.id, kbIds: [kbId] }) })).json()).data;
+      await page.goto(`${consoleUrl}/chat/${thread3.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const box3 = page.getByRole('textbox', { name: 'Message' });
+      await box3.waitFor({ timeout: 120_000 });
+      await box3.fill('What is the overnight vault courier limit?');
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await page.getByRole('button', { name: /^Citation 1: / }).last().click({ timeout: 90_000 }).catch(() => undefined);
+      const popover3 = await page.getByRole('dialog').innerText().catch(() => '');
+      const cited3 = Number(popover3.match(/p\.\s?(\d+)/)?.[1]);
+      await page.getByRole('button', { name: /^Open (document|at p\.\d+|at passage \d+)$/ }).click({ timeout: 15_000 }).catch(() => undefined);
+      const sheet3 = page.getByRole('dialog').filter({ has: page.getByRole('tab', { name: /^Content/ }) });
+      const onContent3 = await sheet3.getByRole('tab', { name: /^Content/ }).getAttribute('aria-selected', { timeout: 30_000 }).then((v) => v === 'true', () => false);
+      const placed = sheet3.locator(`[data-page="${cited3}"]`);
+      const placedDrawn = await placed.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      await page.waitForTimeout(1_500);
+      const inFrame = placedDrawn && (await placed.evaluate((el) => { const frame = el.closest('[data-testid="document-viewer"]'); if (!frame) return false; const a = el.getBoundingClientRect(); const f = frame.getBoundingClientRect(); return a.top >= f.top - 2 && a.top < f.bottom - 40; }));
+      check('a citation of page 3 text of a PDF headed only on page 1 names page 3 and opens the sheet on Content with page 3 in the viewer frame', cited3 === 3 && onContent3 && inFrame, { longStatus, cited3, popover: popover3.slice(0, 200), onContent3, placedDrawn, inFrame });
+      await page.keyboard.press('Escape');
+
+      // The composer's chip for a file not yet sent opens it in a side sheet, and the typed draft is still there after.
+      await box2.fill('keep this draft');
+      // Attach files opens a dialog that uploads the file; its submit puts the chip in the composer.
+      await page.getByTestId('chat-attach').click({ timeout: 30_000 });
+      await page.getByRole('dialog').locator('input[type="file"]').first().setInputFiles({ name: 'branch-handover.txt', mimeType: 'text/plain', buffer: Buffer.from('Handover: the safe code changes on Friday.\n') });
+      await page.getByTestId('add-documents-submit').click({ timeout: 60_000 });
+      await page.getByTestId('chat-attached-file-open').click({ timeout: 60_000 }).catch(() => undefined);
+      const chipShown = await page.getByRole('dialog').last().getByTestId('document-text-view').getByText('the safe code changes on Friday').waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      await page.keyboard.press('Escape');
+      const draft = await box2.inputValue().catch(() => '');
+      check('the composer chip opens the unsent file in the viewer and the typed draft is kept', chipShown && draft === 'keep this draft', { chipShown, draft });
 
       check('no knowledge call answered 404', unserved.length === 0, unserved);
       check('no page errors', errors.length === 0, errors);

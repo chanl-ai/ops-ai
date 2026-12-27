@@ -1,0 +1,87 @@
+# Example 2: a fuller proposal. Shows `repeat` (a clause per covenant, a table row per use of funds), `when`
+# (guaranty clause only when the borrower has a guarantor) and a block that renders in only one output (flow: deck).
+spec: proposal/1
+title: "Term loan proposal for {{ borrower.name }}"
+brand: harbor
+data:
+  customer: data/larkspur.json
+  policy: ../data/policy.yaml
+outputs: [deck, letter, workbook]
+
+blocks:
+  - type: cover
+    title: "{{ facility.amount | money }} term loan"
+    text: "Prepared for {{ borrower.name }}, {{ proposal.date | date }}"
+    items:
+      - "{{ facility.term_months }} months"
+      - "{{ facility.rate | percent }} fixed"
+      - "Ref {{ proposal.reference }}"
+
+  - type: text
+    title: What we are offering
+    text: "{{ lender.name }} will lend {{ borrower.name }} {{ facility.amount | words }}. Purpose: {{ facility.purpose }}."
+    items:
+      - "Fixed rate of {{ facility.rate | percent }} for the full {{ facility.term_months }} months"
+      - "No prepayment fee after the first year"
+
+  - type: terms
+    title: Facility at a glance
+    rows:
+      - label: Amount
+        value: "{{ facility.amount | money }}"
+        name: Amount
+      - label: Rate (fixed)
+        value: "{{ facility.rate | percent }}"
+        name: Rate
+      - label: Term (months)
+        value: "{{ facility.term_months }}"
+        name: TermMonths
+      - label: Monthly payment
+        value: "{{ calc.payment | money }}"
+      - label: Origination fee
+        value: "{{ calc.fee | money }}"
+
+  - type: table
+    title: Use of funds
+    items: [Use, Amount]
+    rows:
+      - repeat: use_of_funds
+        as: u
+        cells: ["{{ u.item }}", "{{ u.amount | money }}"]
+
+  - type: schedule
+    title: Repayment
+    text: Equal monthly payments; interest is charged on the unpaid balance.
+
+  - type: covenants
+    title: Financial covenants
+
+  - type: flow
+    title: From acceptance to funds in four steps
+    items:
+      - title: Accept
+        text: Sign and return this proposal
+      - title: Review
+        text: Credit committee meets on Tuesdays
+      - title: Close
+        text: Documents signed at the branch
+      - title: Fund
+        text: Funds sent the next business day
+
+  - type: clause
+    clause: collateral.standard
+
+  - type: clause
+    clause: guaranty.personal
+    when: guarantor
+
+  - repeat: covenants
+    as: cov
+    type: clause
+    clause: "covenant.{{ cov.metric }}"
+
+  - type: signoff
+    text: "Sincerely,"
+    rows:
+      - label: "{{ lender.officer.name }}"
+        value: "{{ lender.officer.title }}"

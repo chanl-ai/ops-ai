@@ -61,7 +61,7 @@ export const TOOLS: Tool[] = [
   { id: 'tl_12', name: 'transfer_funds', description: 'Move funds between a customer’s own accounts', type: 'http', system: 'Core Banking', access: 'write', requiresReview: true, enabled: false, calls24h: 0, errorRate: 0, p95Ms: 0, grantedAgentIds: [], sampleInput: '{\n  "from": "CHQ-1182",\n  "to": "SAV-2219",\n  "amount": 500\n}' },
 ];
 
-type AgentSeed = Omit<Agent, 'usedIn' | 'publishedVersion' | 'availability' | 'staleToolIds' | 'limits' | 'controls'> & { limits?: AgentLimits } & MockOwned;
+type AgentSeed = Omit<Agent, 'usedIn' | 'publishedVersion' | 'availability' | 'staleToolIds' | 'limits' | 'controls' | 'allTeamKnowledgeBases'> & { limits?: AgentLimits; allTeamKnowledgeBases?: boolean } & MockOwned;
 const AGENT_ROWS: Omit<AgentSeed, 'teamId'>[] = [
   {
     id: 'ag_fraud', guardrails: { redactPii: true, maxToolCallsPerTurn: 6, whenUnsure: 'handoff', blockedTopics: ['Investment advice'] }, name: 'Wire Fraud Sentinel', slug: 'fraud-sentinel', role: 'Scores outbound wires and places holds', model: 'claude-sonnet-5', channels: ['api'], toolIds: ['tl_1', 'tl_2', 'tl_9'], collections: ['Fraud & payments', 'Compliance'], owner: 'Fraud Strategy', paused: false, version: 7, updatedAt: ago(60 * 26), tasks24h: 1204, autoResolvedRate: 0.81, workflowIds: ['wf_wire'],
@@ -76,7 +76,7 @@ const AGENT_ROWS: Omit<AgentSeed, 'teamId'>[] = [
   { id: 'ag_branch', guardrails: { redactPii: true, maxToolCallsPerTurn: 4, whenUnsure: 'handoff', blockedTopics: ['Account-specific questions', 'Investment advice'] }, name: 'Branch Concierge', slug: 'branch-concierge', role: 'Books appointments and answers product questions', model: 'claude-haiku-4-5', channels: ['voice', 'chat'], toolIds: ['tl_9', 'tl_10'], collections: ['Retail banking'], owner: 'Retail Banking', paused: false, version: 12, updatedAt: ago(60 * 30), tasks24h: 795, autoResolvedRate: 0.94, workflowIds: [], instructions: 'Answer questions about accounts, cards and branch services from the Retail banking knowledge base, and book appointments. Hand off anything about a specific account to a person.' },
   { id: 'ag_advisor', guardrails: { redactPii: true, maxToolCallsPerTurn: 6, whenUnsure: 'decline', blockedTopics: [] }, name: 'Advisor Copilot', slug: 'advisor-copilot', role: 'Drafts portfolio review notes for advisors', model: 'claude-opus-5-5', channels: ['chat'], toolIds: [], collections: [], owner: 'Wealth', paused: false, version: 1, updatedAt: ago(90), tasks24h: 0, autoResolvedRate: 0, workflowIds: ['wf_advisor'], instructions: '' },
 ];
-export const AGENTS: AgentSeed[] = AGENT_ROWS.map((a) => ({ ...a, teamId: teamIdOf(a.owner) }));
+export const AGENTS: (AgentSeed & { allTeamKnowledgeBases: boolean })[] = AGENT_ROWS.map((a) => ({ ...a, teamId: teamIdOf(a.owner), allTeamKnowledgeBases: a.allTeamKnowledgeBases ?? false }));
 
 export const POLICIES: Omit<GatePolicy, 'workflowName'>[] = [
   { id: 'gp_1', name: 'High-value new payee', workflowId: 'wf_wire', condition: 'amount > 50,000 AND payee.age < 72h', reviewers: 'Fraud Analysts L2', sla: '30 min', onTimeout: 'Hold stays, page on-call', fourEyes: true, hits7d: 214 },

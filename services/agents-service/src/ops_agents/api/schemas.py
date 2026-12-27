@@ -10,15 +10,16 @@ fails a test.
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, StringConstraints, model_validator
 from pydantic.alias_generators import to_camel
 
 from ops_agent_kernel.prompt_writer import titled
 from ops_agent_kernel.steps import IfNot, Jump, Ref, ReturnField, StepCheck
 from ops_agents.activities.agent_limits import AgentLimits
 from ops_contracts.chat import StepUsage
+from ops_contracts.data_class import DataClass
 
 # The envelope models live in ops_service_kit.http; the routers keep importing them from here.
 from ops_service_kit.http import (
@@ -26,6 +27,7 @@ from ops_service_kit.http import (
     ErrorBody,  # noqa: F401  # pyright: ignore[reportUnusedImport]
     ErrorEnvelope,  # noqa: F401  # pyright: ignore[reportUnusedImport]
     ExternalOut,
+    In,
     Json,
     JsonValue,
     ListResult,
@@ -220,6 +222,19 @@ class PatternsView(Out):
     parallel_reads: bool = True
 
 
+class ToolUseView(Out):
+    """How the agent uses its tools, as replied; saved as the spec's `tools`. Unset values are null."""
+
+    # Granted tools offered on every turn, even above the count where the rest hide behind search.
+    pinned: list[str] = Field(default_factory=list[str])
+    # The agent's own per-turn cap on search_tools, present and load_skill (0-20); null takes the install's.
+    discovery_cap: int | None = None
+    # Whether it may search its own knowledge; null is on when it has knowledge bases.
+    knowledge_search: bool | None = None
+    # The install's cap, which a null discoveryCap runs on; on the detail reply only, never saved.
+    discovery_cap_default: int | None = None
+
+
 class AgentUses(Out):
     """How many of each kind the agent holds, for the page's one-line summary."""
 
@@ -228,6 +243,57 @@ class AgentUses(Out):
     skills: int = 0
     agents: int = 0
     workflows: int = 0
+
+
+class GovernancePerson(Out):
+    """The agent's owner or sponsor. `email` and `name` are null for a caller who may not read the team's people."""
+
+    email: str | None
+    name: str | None
+    # Their role id in the agent's team (builder, admin, a custom role's id); null when unread or no longer in it.
+    role: str | None
+    # Whether they are one of the team's admins.
+    admin: bool
+    # False once they are no longer an active member of the agent's team; null when it was not read, as on a list row.
+    in_team: bool | None
+
+
+class GovernanceDataClass(Out):
+    """The class of data the agent works with: the higher of the declared one and the tools' highest."""
+
+    # Null when it is unknown or not set; an unknown class is never reported as public.
+    value: DataClass | None
+    status: Literal["declared", "from_tools", "unknown", "not_set"]
+    # What a builder set, whatever the tools say.
+    declared: DataClass | None
+    # The highest class among the granted tools that declare one.
+    from_tools: DataClass | None
+    # The tools service could not answer, so the class is unknown.
+    tools_unread: bool
+    # Grants that declare no class: workflows, agents, tools no longer offered and tools of no module.
+    not_counted: list[str]
+
+
+class Governance(Out):
+    """Who answers for the agent and the class of data it works with; kept on the agent, not in a version."""
+
+    owner: GovernancePerson | None
+    sponsor: GovernancePerson | None
+    data_class: GovernanceDataClass
+
+
+# Compared and kept in lower case, as platform-service matches an email.
+PersonEmail = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=200)]
+
+
+class GovernanceIn(In):
+    """What to change: a field left out stays as it is, and null clears it."""
+
+    # The email of an active member of the agent's team.
+    owner: PersonEmail | None = None
+    sponsor: PersonEmail | None = None
+    # Never below the highest class the agent's tools declare.
+    data_class: DataClass | None = None
 
 
 class Agent(Out):
@@ -282,11 +348,14 @@ class Agent(Out):
     # brief: the prompt is written from the brief. full: the builder's own instructions, with the never rules last.
     prompt_mode: Literal["brief", "full"] | None = None
     patterns: PatternsView = Field(default_factory=PatternsView)
+    tools: ToolUseView = Field(default_factory=ToolUseView)
     # The model settings the version saved, by knob name; empty runs on the model's defaults.
     model_settings: dict[str, float | int | str] = Field(default_factory=dict[str, float | int | str])
     uses: AgentUses = Field(default_factory=AgentUses)
     controls: AgentControls
     used_in: list[UsedIn]
+    # On a list row the people are not looked up: their name and role are null and `inTeam` is null.
+    governance: Governance
 
 
 class AgentVersion(Out):
@@ -680,7 +749,15 @@ class PublishDecisionFields(Out):
     policy: Literal["always", "major", "never"] | None = None
     major_change: bool | None = None
     review_reason: (
-        Literal["policy_always", "security_change", "policy_never", "major_change", "dev_auto_approve", "minor_change"]
+        Literal[
+            "policy_always",
+            "security_change",
+            "policy_never",
+            "major_change",
+            "dev_auto_approve",
+            "minor_change",
+            "policy_unread",
+        ]
         | None
     ) = None
 
@@ -1017,12 +1094,23 @@ class ValidationRun(Out):
     summary: ValidationSummary
 
 
+class TestToolError(Out):
+    tool: str
+    status: int | None
+    code: str | None
+    message: str
+
+
 class WorkflowTestRun(Out):
     status: Literal["completed", "stopped"]
     pauses_approved: int
     visited: list[str]
     output: str | None
     end_status: str | None
+    tool_error: TestToolError | None = Field(
+        default=None,
+        description="The newest tool step that gave no result, also when a later step worked; null when none failed.",
+    )
 
 
 class Version(Out):
@@ -1247,11 +1335,16 @@ class ReadField(Out):
     required: bool
     # The document type marks it key: the check asks a person to confirm it on its own before Approve.
     key_field: bool = False
+    # A group's fields or a list's columns, in the type's order; None for a field that holds a single value.
+    fields: list[ReadField] | None = None
 
 
 class ReadCitation(Out):
     page: int | None
     quote: str | None
+    # How the value sits on the page (drawn, form_field, ...) and a form field's name, when documents-service says.
+    kind: str | None = None
+    name: str | None = None
 
 
 class ReadBox(Out):
@@ -1264,9 +1357,19 @@ class ReadBox(Out):
     h: float
 
 
+class ReadSides(Out):
+    """What each reader read of a field the readers disagreed on or the judge settled, and what the judge chose."""
+
+    first: JsonValue = None
+    second: JsonValue = None
+    judge: JsonValue = None
+    doubts: list[str] = Field(default_factory=list[str])
+
+
 class FieldRead(Out):
     """One field of one record as read: the normalised value, what the model said, the confidence from the engine's
-    checks, whether a person must check it, and where on the file it came from."""
+    checks, whether a person must check it, and where on the file it came from. A group holds its `fields`, a list its
+    `rows`, each cell scored as a field is."""
 
     value: JsonValue = None
     extracted_value: JsonValue = None
@@ -1274,15 +1377,51 @@ class FieldRead(Out):
     needs_review: bool
     citation: ReadCitation | None
     boxes: list[ReadBox] = Field(default_factory=list[ReadBox])
+    # Where the field sits in the record (`bill_to.name`, `lines[2].amount`), the form the read's `reads` are keyed by.
+    path: str
+    # How documents-service marked it: found, not_on_page, judged, disagreed, one_reader, rejected, corrected or
+    # confirmed (an open text, so a status added there reaches the screen), why it needs a person, where its value came
+    # from (judge), how it was located on the page (box, page or text), and what each reader read. None for a read
+    # stored before them: the screen then goes by `needs_review`.
+    status: str | None = None
+    reason: str | None = None
+    source: str | None = None
+    located: str | None = None
+    reads: ReadSides | None = None
+    fields: dict[str, FieldRead] | None = None
+    rows: list[ReadRow] | None = None
     # When the step also combined this read with other sources (Combine facts): each source's value for the
     # field, and whether the sources disagree on it.
     by_source: dict[str, JsonValue] | None = None
     conflict: bool = False
 
 
+class ReadRow(Out):
+    """One row of a list field: the page and line it was read from, and its cells."""
+
+    page: int | None = None
+    quote: str | None = None
+    cells: dict[str, FieldRead]
+
+
+FieldRead.model_rebuild()
+
+
 class ReadRecord(Out):
     values: dict[str, JsonValue]
     fields: dict[str, FieldRead]
+
+
+class ReadReason(Out):
+    """Why no model reply answered a read, so a person types its required fields: documents-service's `reason`."""
+
+    code: str
+    message: str
+    # The ending that caused it (reply_cut_off, reply_empty, reply_declined, reply_filtered, or the outage that followed
+    # one), and how many times the model was asked.
+    cause: str | None = None
+    tries: int | None = None
+    details: JsonValue = None
 
 
 class DocumentRead(Out):
@@ -1292,6 +1431,8 @@ class DocumentRead(Out):
 
     file_id: str
     file_name: str | None
+    # The extraction the read came from; None for a read stored without it.
+    extraction_id: str | None = None
     floor: float | None
     schema_: list[ReadField] = Field(alias="schema")
     records: list[ReadRecord]
@@ -1299,6 +1440,8 @@ class DocumentRead(Out):
     corrected: list[dict[str, JsonValue]] | None
     # The sources a Combine facts step weighed against this read, in order; empty for a read of one source.
     sources: list[str] = Field(default_factory=list[str])
+    # Set only when no model reply answered the read: its fields are empty and a person types the required ones.
+    reason: ReadReason | None = None
 
 
 class ReplyCase(Out):
@@ -1405,8 +1548,10 @@ class ThreadReview(Out):
     # Who the review is assigned to now; None while nobody has it.
     assignee: str | None = None
     agent_slug: str
-    # connect_account: a run waiting for the person it acts for to connect their own account of an app.
-    kind: Literal["approval", "connect_account"]
+    # connect_account: a run waiting for the person it acts for to connect their own account of an app. question: a
+    # run waiting at an Ask step, with the step's prompt as `title` and `question`, due when the step's own time limit
+    # ends.
+    kind: Literal["approval", "connect_account", "question"]
     # The app and the person a connect_account task asks; None on every other review.
     connect: ConnectWait | None = None
     risk: Literal["critical", "high", "medium", "low"]
@@ -1455,6 +1600,8 @@ class ThreadReview(Out):
     case_title: str | None = None
     # The document read the step asks a person to check, and the reply it approves; None on other reviews.
     read: DocumentRead | None = None
+    # The read's reason, so a task list says why a person is asked; None when the read was answered or there is none.
+    reason: ReadReason | None = None
     reply: ReplyPreview | None = None
     # The one question the step asks, in a reviewer's words, and the file the decision is about (the first file id in
     # the run's input or the step's summary).
@@ -1931,6 +2078,12 @@ class PublishBlocker(Out):
         "eval_not_run",
         "eval_no_cases",
         "eval_setting_unread",
+        # The agent's owner (api/owner_gate.py), while its team requires one: there is none, they left the team, or the
+        # setting (owner_setting_unread) or whether they are still in the team (owner_unread) could not be read.
+        "owner_missing",
+        "owner_left",
+        "owner_setting_unread",
+        "owner_unread",
     ]
     id: str | None = None
     position: BlockerPosition | None = None

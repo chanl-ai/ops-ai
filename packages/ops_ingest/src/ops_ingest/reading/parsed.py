@@ -12,7 +12,15 @@ from __future__ import annotations
 from ops_ingest.models import ParsedDocument, ParsingSettings, SourceMetadata, Table
 from ops_ingest.parsers import parse
 from ops_ingest.parsers.builder import DocumentBuilder
-from ops_ingest.reading.models import Block, Cell, FileFacts, Page, Reading, page_text
+from ops_ingest.reading.models import (
+    NO_WORDS,
+    Block,
+    Cell,
+    FileFacts,
+    Page,
+    Reading,
+    page_text,
+)
 
 #: The section a filled form's fields are listed under, so typed values are searchable.
 FORM_FIELDS_HEADING = "Form fields"
@@ -114,9 +122,9 @@ def to_parsed_document(
     dropped = 0
     for page in reading.pages:
         at = page.number if paged else None
-        if page.source == "model":
-            # A model's description of a picture is its own evidence: cited at its page, never folded into the
-            # author's text of the page before it.
+        if page.source in ("model", "ocr", "mixed"):
+            # Words a model described or OCR read from a picture are their own evidence: cited at their page, never
+            # folded into the author's text of the page before it.
             builder.break_at(at)
         for block in page.blocks:
             if (furniture and block.furniture) or (has_main and not block.main and block.kind != "title"):
@@ -126,7 +134,7 @@ def to_parsed_document(
                 case "title" | "heading":
                     builder.heading(block.text, block.level or 1, at)
                 case "paragraph":
-                    builder.paragraph(block.text, at)
+                    builder.paragraph(block.text, at, furniture=paged and block.furniture)
                 case "table":
                     rows = [r for r in _rows(block.cells) if any(t.strip() for t in r)]
                     if rows:
@@ -140,6 +148,8 @@ def to_parsed_document(
                         )
         if page.source == "none":
             builder.pages_without_text.append(page.number)
+            if page.unread_code == NO_WORDS:
+                builder.pages_without_words.append(page.number)
             builder.warnings.append(f"Page {page.number} was not read: {page.unread_reason}.")
         elif page.source in ("ocr", "mixed"):
             builder.ocr_pages.append(page.number)

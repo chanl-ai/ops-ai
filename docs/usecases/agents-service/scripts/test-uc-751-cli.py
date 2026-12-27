@@ -1,7 +1,7 @@
 """uc-751, cli layer: docs/usecases/agents-service/evals-keep-saved-cases-and-runs.md, story S9. A builder runs
 `opsai agents eval` as CI does: a saved judged case that fails stops it (exit 1, the blocked step named, a cost above 0),
-a passing case lets it through (exit 0), and an agent that does not exist is exit 2. Platform sign-in and agents-service
-on the scripted model."""
+a passing case lets it through (exit 0), and an agent that does not exist, or has no saved cases, is exit 2 (the second
+says "no eval cases yet"). Platform sign-in and agents-service on the scripted model."""
 
 from __future__ import annotations
 
@@ -68,6 +68,18 @@ def main() -> None:
 
         code, _ = ops_cli("builder", "agents", "eval", "ag_does_not_exist")
         check(f"37 an agent that does not exist exits {code} (2: could not run)", code == 2, code)
+
+        # A new agent has no saved cases; `aid` has them by now, so it cannot stand in. Exit 2 alone does not tell this from
+        # a bad input file (the service's `empty_cases: cases must not be empty` also exits 2), so the words are checked.
+        empty = data(
+            api.post("/v1/agents", json=new_agent("Claims desk", "Answers questions about claims"), headers=builder)
+        )
+        code, said = ops_cli("builder", "agents", "eval", empty["id"])
+        check(
+            f"38 `opsai agents eval` on an agent with no saved cases exits {code} (2) and says there are no eval cases yet",
+            code == 2 and isinstance(said, str) and "no eval cases yet" in said,
+            {"exit": code, "reply": str(said)[:300]},
+        )
     finish()
 
 

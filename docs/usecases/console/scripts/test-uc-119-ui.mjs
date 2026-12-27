@@ -3,8 +3,9 @@
 // this script serves the bank's intranet page (which mints sessions on its own server with the deployment's mint key)
 // and a page on an origin the deployment does not list, then drives them in a browser. Each check stands alone.
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { join } from 'node:path';
+import { createGunzip } from 'node:zlib';
 
 import { AGENTS_PORT, PLATFORM_PORT, check, chromium, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
@@ -70,6 +71,28 @@ function otherPage(embedUrl, dep, tenant) {
   });
 }
 
+/** Asks for a reply as a browser does, compressed if the host will, and says when its text came: ms after the ask. */
+const timeReply = (url, origin, session, content) =>
+  new Promise((done, fail) => {
+    const start = Date.now();
+    const texts = [];
+    const req = httpRequest(url, { method: 'POST', headers: { 'X-Widget-Session': session, Origin: origin, 'Content-Type': 'application/json', Accept: 'text/event-stream', 'Accept-Encoding': 'gzip' } }, (res) => {
+      const encoding = res.headers['content-encoding'] ?? 'none';
+      const body = encoding === 'gzip' ? res.pipe(createGunzip()) : res;
+      let rest = '';
+      body.setEncoding('utf8');
+      body.on('data', (piece) => {
+        const lines = (rest + piece).split('\n');
+        rest = lines.pop();
+        for (const line of lines) if (/"type":\s*"text"/.test(line)) texts.push(Date.now() - start);
+      });
+      body.on('end', () => done({ status: res.statusCode, encoding, cache: res.headers['cache-control'], pieces: texts.length, first: texts[0], last: texts.at(-1), end: Date.now() - start }));
+      body.on('error', fail);
+    });
+    req.on('error', fail);
+    req.end(JSON.stringify({ content }));
+  });
+
 const listen = (server, port) => new Promise((r) => server.listen(port, '127.0.0.1', () => r(server)));
 
 await withUiStack(
@@ -92,6 +115,9 @@ await withUiStack(
       const consoleErrors = [];
       page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text().slice(0, 300)));
       const threadPosts = [];
+      // The session the loader handed the chat, as its requests carry it.
+      let session;
+      page.on('request', (r) => (session = r.headers()['x-widget-session'] ?? session));
       const widgetCalls = [];
       page.on('response', (r) => r.url().includes('/v1/widget/') && widgetCalls.push(`${r.request().method()} ${new URL(r.url()).pathname.split('/').slice(4).join('/')} ${r.status()}`));
       page.on('request', (r) => r.method() === 'POST' && /\/v1\/widget\/[^/]+\/threads$/.test(r.url()) && threadPosts.push(r.url()));
@@ -172,6 +198,106 @@ await withUiStack(
         check('5 the host page cannot read the transcript', read.shadow === null && !read.doc && !read.text.includes('W-1') && !read.events.includes('W-1'), { doc: read.doc, events: read.events.slice(0, 200) });
       });
 
+      // 8. The website chat has no route to cancel a run, so its Stop closes the stream and the composer is back.
+      await step('8 Stop in the website chat', async () => {
+        const current = page.frames().find((x) => x.url().startsWith(`${embedUrl}/embed/${dep}`));
+        await current.getByRole('textbox', { name: 'Message' }).fill('What can you help me with? (hold 20 seconds)');
+        await current.getByRole('button', { name: 'Send', exact: true }).click();
+        const stop = current.getByRole('button', { name: 'Stop', exact: true });
+        await stop.waitFor({ timeout: 30_000 });
+        // The run is named by the reply's first frame.
+        await page.waitForTimeout(3_000);
+        await stop.click();
+        const sendBack = await current.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 8_000 }).then(() => true, () => false);
+        const stops = await stop.count();
+        // The run was not cancelled and still holds the chat, so a message sent now is refused, and must not be lost.
+        const NEXT = 'And how do I reach you?';
+        await current.getByRole('textbox', { name: 'Message' }).fill(NEXT);
+        await current.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 5_000 }).catch(() => undefined);
+        const retry = await current.getByRole('button', { name: 'Retry', exact: true }).waitFor({ timeout: 10_000 }).then(() => true, () => false);
+        const kept = await current.getByText(NEXT, { exact: true }).count();
+        check('8 Stop in the website chat closes the reply and offers Send again, and a message refused while the run goes on keeps its text and Retry', sendBack && stops === 0 && retry && kept === 1, { sendBack, stops, retry, kept });
+      });
+
+      // 9. The message arrives though its connection drops. The browser answers the first read from before it was stored,
+      // so Retry is offered; by then the reply is being written. The website chat cannot follow a run, only read again.
+      await step('9 Retry on a message that arrived', async () => {
+        const current = page.frames().find((x) => x.url().startsWith(`${embedUrl}/embed/${dep}`));
+        await current.getByRole('button', { name: 'Chat menu' }).click();
+        await current.getByTestId('embed-new-conversation').click();
+        await current.getByTestId('embed-welcome').waitFor({ timeout: 30_000 });
+        const SENDS = /\/v1\/widget\/[^/]+\/threads\/[^/]+\/messages$/;
+        const READS = /\/v1\/widget\/[^/]+\/threads\/[^/]+$/;
+        const ARRIVED = 'What can you help me with? (hold 20 seconds)';
+        let [posts, early, stored] = [0, true, []];
+        const reads = [];
+        await page.route(SENDS, async (route) => {
+          posts += 1;
+          if (posts > 1) return route.continue();
+          route.fetch().catch(() => undefined);
+          await page.waitForTimeout(3_000);
+          return route.abort('connectionreset');
+        });
+        // Read as the page reads: a request the script made itself would not come from a page, and is refused.
+        let made;
+        const seeAnswer = async (r) => {
+          const [method, path] = [r.request().method(), new URL(r.url()).pathname];
+          if (method === 'POST' && /\/threads$/.test(path)) made = await r.json().catch(() => undefined);
+          if (method !== 'GET' || !READS.test(path)) return;
+          stored = (await r.json().catch(() => ({}))).data?.messages ?? [];
+          reads.push([r.status(), stored.length]);
+        };
+        page.on('response', seeAnswer);
+        await page.route(READS, (route) => (route.request().method() === 'GET' && early && made ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(made) }) : route.continue()));
+        await current.getByRole('textbox', { name: 'Message' }).fill(ARRIVED);
+        await current.getByRole('button', { name: 'Send', exact: true }).click();
+        const retry = current.getByRole('button', { name: 'Retry', exact: true });
+        const offered = await retry.waitFor({ timeout: 20_000 }).then(() => true, () => false);
+        early = false;
+        await retry.click({ timeout: 5_000 }).catch(() => undefined);
+        const text = () => stored.findLast((m) => m.role === 'assistant' && !m.running)?.content ?? '';
+        for (let i = 0; i < 120 && !text(); i++) await page.waitForTimeout(500);
+        const answered = !!text() && (await current.getByText(text(), { exact: true }).first().waitFor({ timeout: 10_000 }).then(() => true, () => false));
+        const questions = await current.getByText(ARRIVED, { exact: true }).count();
+        const answers = text() ? await current.getByText(text(), { exact: true }).count() : 0;
+        const kept = [stored.filter((m) => m.role === 'user').length, stored.filter((m) => m.role === 'assistant').length];
+        const waiting = await current.getByRole('button', { name: 'Stop', exact: true }).count();
+        const says = await current.getByTestId('send-failed').innerText().catch(() => '');
+        await page.unroute(SENDS);
+        await page.unroute(READS);
+        page.off('response', seeAnswer);
+        check('9 Retry on a message that did arrive sends nothing: the website chat shows the question once and its one reply once that is written, without a reload', offered && posts === 1 && answered && questions === 1 && answers === 1 && kept.join() === '1,1' && waiting === 0, { offered, posts, answered, questions, answers, stored: kept, waiting, reads, says });
+      });
+
+      // 10. A reply written over eight seconds: its first words reach the page long before its last ones, through the embed
+      // host as an install runs it and a browser that takes compressed answers. Measured against the reply's own length.
+      await step('10 a reply shows as it is written', async () => {
+        const current = page.frames().find((x) => x.url().startsWith(`${embedUrl}/embed/${dep}`));
+        await current.getByRole('textbox', { name: 'Message' }).fill('What can you help me with? (over 8 seconds)');
+        const sent = Date.now();
+        await current.getByRole('button', { name: 'Send', exact: true }).click();
+        const stop = current.getByRole('button', { name: 'Stop', exact: true });
+        await stop.waitFor({ timeout: 10_000 });
+        const written = [];
+        const reply = current.getByTestId('embed-chat');
+        const before = (await reply.innerText()).length;
+        while (await stop.isVisible()) {
+          const length = (await reply.innerText()).length;
+          if (length > before + 20 && length !== written.at(-1)?.[1]) written.push([Date.now() - sent, length]);
+          await page.waitForTimeout(100);
+        }
+        const shown = { first: written[0]?.[0], end: Date.now() - sent, sizes: written.length };
+        const ask = async (base) => {
+          const headers = { 'X-Widget-Session': session, Origin: embedUrl, 'Content-Type': 'application/json' };
+          const thread = await (await fetch(`${base}/v1/widget/${dep}/threads`, { method: 'POST', headers, body: '{}' })).json();
+          return timeReply(`${base}/v1/widget/${dep}/threads/${thread.data.id}/messages`, embedUrl, session, 'What can you help me with? (over 8 seconds)');
+        };
+        const [direct, hosted] = await Promise.all([ask(agents), ask(embedUrl)]);
+        const early = (r) => r.first < r.end / 2;
+        console.log(`first words and end, ms: chat ${shown.first} ${shown.end}, direct ${direct.first} ${direct.end}, host ${hosted.first} ${hosted.end}`);
+        check('10 a reply shows in the website chat as it is written, its first words before half its time has passed, through a host that compresses its answers', early(shown) && shown.sizes > 3 && early(direct) && early(hosted) && hosted.pieces > 3, { shown, direct, hosted });
+      });
+
       // 6. Signed out, the chat shows Sign in, which runs the page's own login.
       await step('6 signed out, Sign in runs the page login', async () => {
         const out = await (await browser.newContext()).newPage();
@@ -206,7 +332,7 @@ await withUiStack(
       for (const s of servers) s.close();
     }
   },
-  { platform: true, embed: true },
+  { platform: true, embed: 'built' },
 );
 
 finish();

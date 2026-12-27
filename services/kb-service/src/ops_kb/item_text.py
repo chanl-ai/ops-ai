@@ -7,8 +7,10 @@ read, since a piece keeps only its page."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
+from ops_ingest.reading.models import NOT_DESCRIBED
 from ops_kb.source_settings import Cleaning
 from ops_service_kit import narrow
 from ops_service_kit.http import Json, JsonList
@@ -18,6 +20,10 @@ from ops_service_kit.narrow import json_list, json_object
 NO_FILE = "This document has no file, so only what was indexed can be shown."
 NOT_READ_YET = "The file is still being read; its text appears here when the reading ends."
 NO_READING = "The file's reading could not be had just now; try again in a minute."
+
+# A paragraph ending without one of these runs on into the next page's first paragraph when that one starts in lower
+# case; a reading has no mark for it, and a page-final phone number, link or label ends without one too.
+_FINISHED = re.compile(r"[.!?:;][\"'\u201d\u2019)\]]*$")
 
 
 def dropped_by(cleaning: Cleaning, pages: list[Json]) -> Callable[[Json], bool]:
@@ -53,6 +59,11 @@ def _boxes(page: int | None, block: Json) -> JsonList:
     return [whole] if whole else []
 
 
+def _on_page(block: Json, page: int) -> bool:
+    """A block is on the page it starts on and on any page one of its boxes is on (a paragraph over a page break)."""
+    return block.get("page") == page or any(json_object(b).get("page") == page for b in json_list(block.get("boxes")))
+
+
 def _notes(pages: list[Json]) -> list[str]:
     """Unread pages in plain words, runs of pages with the same reason said once, then OCR pages whose picture was
     not described, with why."""
@@ -70,13 +81,24 @@ def _notes(pages: list[Json]) -> list[str]:
     ]
     # A picture that could not be described on a page OCR read keeps the OCR words; the reason is a warning there.
     kept = [
-        f"Page {narrow.field(p, 'number', int, 0)} has only the words OCR read. {w}"
+        f"Page {narrow.field(p, 'number', int, 0)} has only the text read from the page. {w}"
         for p in pages
         if p.get("source") == "ocr"
         for w in (str(x) for x in json_list(p.get("warnings")))
-        if w.startswith("Not described")
+        if w.startswith(NOT_DESCRIBED)
     ]
     return [*unread, *kept]
+
+
+def _rows_text(block: Json) -> str:
+    """A table's text as one line per row, cells joined by ' | ' (the form its pieces are searched in); the block's own
+    text lists one cell per line, which cannot be read across to match a value to its measure."""
+    rows: dict[int, dict[int, str]] = {}
+    for c in (json_object(x) for x in json_list(block.get("cells"))):
+        rows.setdefault(narrow.field(c, "row", int, 0), {})[narrow.field(c, "col", int, 0)] = str(c.get("text") or "")
+    if not rows:
+        return str(block.get("text") or "")
+    return "\n".join(" | ".join(rows[r][c] for c in sorted(rows[r])) for r in sorted(rows))
 
 
 def item_text(
@@ -87,10 +109,12 @@ def item_text(
     cleaning: Cleaning,
     *,
     page: int | None = None,
+    every_page: bool = False,
 ) -> Json:
     """The `ItemText` reply for an item whose file's reading answered `answer` (None: no file, or no answer now). A
     paged file answers one page's sections at a time (`page`, clamped to the file's pages; the first when left out),
-    with headings carried from the pages before it; a file without pages answers all of its sections."""
+    with headings carried from the pages before it; a file without pages answers all of its sections. `every_page`
+    answers a paged file's sections on every page at once, for a reader of the whole document (a card's claims)."""
     head: Json = {
         "itemId": item_id, "fileId": file_id, "mimeType": mime, "readerVersion": None, "page": None,
         "renditionId": None,
@@ -100,19 +124,26 @@ def item_text(
         return {**empty, "status": "none", "notes": [NO_FILE]}
     if answer is None:
         return {**empty, "status": "none", "notes": [NO_READING]}
+    if answer.get("status") == "failed":
+        # The document's own failed notice says why; a line that it is still being read would contradict it.
+        return {**empty, "status": "none", "notes": []}
     if answer.get("status") != "done":
         return {**empty, "status": "reading", "notes": [NOT_READ_YET]}
     pages = [json_object(p) for p in json_list(answer.get("pages"))]
-    paged = bool(json_object(answer.get("facts")).get("paged", True))
+    facts = json_object(answer.get("facts"))
+    # A reading that does not say is paged only when it counts pages, as documents-service decides it (parsed.py).
+    paged = bool(facts["paged"]) if "paged" in facts else bool(facts.get("pageCount"))
     dropped = dropped_by(cleaning, pages)
     sections: JsonList = []
     stack: list[tuple[int, str]] = []
     current: Json | None = None
+    ends_on_furniture = False
     for p in pages:
         number = narrow.field(p, "number", int, 0)
         at = number if paged else None
         headings: list[tuple[Json, list[str]]] = []
         body = False
+        first_on_page = True
         for b in (json_object(x) for x in json_list(p.get("blocks"))):
             if dropped(b):
                 continue
@@ -126,6 +157,25 @@ def item_text(
                 current = None
                 continue
             body = True
+            last: Json | None = None
+            if first_on_page and paged and current is not None and kind == "paragraph":
+                so_far = json_list(current["blocks"])
+                last = json_object(so_far[-1]) if so_far else None
+            first_on_page = False
+            # Furniture the cleaning keeps (a "Page 1 of 2" footer) ends no sentence the next page carries on.
+            after_furniture, ends_on_furniture = ends_on_furniture, bool(b.get("furniture"))
+            if (
+                last is not None
+                and not after_furniture
+                and last.get("kind") == "paragraph"
+                and last.get("page") == number - 1
+                and not _FINISHED.search(str(last.get("text") or "").rstrip())
+                and text.lstrip()[:1].islower()
+            ):
+                # One paragraph over a page break is one block with boxes on both pages, so selecting it selects all.
+                last["text"] = f"{str(last.get('text') or '').rstrip()} {text.lstrip()}"
+                last["boxes"] = [*json_list(last.get("boxes")), *_boxes(at, b)]
+                continue
             if current is None:
                 current = {
                     "id": f"s{len(sections) + 1}",
@@ -138,7 +188,7 @@ def item_text(
                 {
                     "id": str(b.get("id") or f"p{number}.b{len(json_list(current['blocks']))}"),
                     "kind": "table" if kind == "table" else "paragraph",
-                    "text": text,
+                    "text": _rows_text(b) if kind == "table" else text,
                     "page": at,
                     "readBy": str(b.get("readBy") or "text"),
                     "boxes": _boxes(at, b),
@@ -170,11 +220,11 @@ def item_text(
         for p in pages
     ]
     shown: int | None = None
-    if paged and pages:
+    if paged and pages and not every_page:
         shown = min(max(page or 1, 1), len(pages))
         kept: JsonList = []
         for sec in (json_object(x) for x in sections):
-            on = [b for b in json_list(sec.get("blocks")) if json_object(b).get("page") == shown]
+            on = [b for b in json_list(sec.get("blocks")) if _on_page(json_object(b), shown)]
             if on:
                 # A section that runs on from an earlier page is shown at this one, under the same headings.
                 kept.append({**sec, "page": shown, "blocks": on})

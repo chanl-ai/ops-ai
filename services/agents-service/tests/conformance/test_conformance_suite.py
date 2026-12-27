@@ -40,7 +40,7 @@ from ops_service_kit import narrow
 from ops_service_kit.http import Json
 from ops_service_kit.ids import new_id
 from ops_service_kit.settings import Settings
-from tests.conftest import FakeGraphModels, fixture_knowledge, model_on, scripted, sse_events
+from tests.conftest import FakeGraphModels, fixture_knowledge, model_on, scripted, sse_events, stopped_clock
 from tests.gateway.conftest import REVIEW_KEY, SEED, Gateway, engine, gateway, gateway_db_url
 
 __all__ = ["engine", "gateway", "gateway_db_url"]  # pytest fixtures, used by name
@@ -327,7 +327,7 @@ async def wire_waiting(a: Adapter) -> str:
 
 
 # Neither approver started the run: the run acts for the dev caller, and the gateway refuses an approval the person a
-# call acts for gave themselves while requesterMayDecide is off, its default.
+# call acts for gave themselves unless they hold Approvals decide.
 FIRST = "kim@harborpine.example"
 SECOND = "lee@harborpine.example"
 
@@ -424,6 +424,7 @@ async def test_routing_to_people_lets_the_write_finish_and_skips_the_rest(
     adapter: Adapter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     tid = await paused_definition_dispute(adapter)
+    stopped_clock(monkeypatch)  # the run keeps its hold on the thread for as long as routing takes to ask
     real = gw.GatewayReplySender.send
     routed: list[str] = []
 

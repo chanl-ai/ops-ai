@@ -4,9 +4,11 @@ A platform token is short-lived (15 minutes) and names every service it may be p
 it lives 8 hours and is renewed only by its opaque refresh token, `<session id>.<secret>`, never by the token itself.
 The token's `access` names, per team, the role ids the person holds there and `perm_version` the tenant's permission
 version when it was issued; ops_access decides from them with no call back here, caching role grids under the version.
-The session id in the refresh token is what lets a reused, already-rotated token be traced to its session and end it.
-Every refusal is the same 401, whatever the reason, so a caller learns nothing about which part failed, and no secret or
-part of one reaches a log.
+The session id in the refresh token picks the session, and is no secret between people who share a workspace: a secret
+that matches nothing the session holds fails only its own request, is counted and audited, and leaves the session as it
+was. Only the session's own spent token, the previous one after the grace window, is a copy of what it issued, and ends
+it. Every refusal is the same 401, whatever the reason, so a caller learns nothing about which part failed, except the
+429 for a session whose refused renewals reached the limit; no secret or part of one reaches a log.
 """
 
 from __future__ import annotations
@@ -14,18 +16,19 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Required, TypedDict, cast
 
 from ops_access import ANY_TEAM, BUILTIN_ROLES, base_role
 from ops_policy import STEP_UP_TTL_S, Ed25519Signer, TokenError, mint, verify
-from ops_service_kit.errors import Forbidden, Unauthorized
+from ops_service_kit.errors import Forbidden, TooManyRequests, Unauthorized
 from ops_service_kit.http import Json
 from ops_service_kit.ids import new_id
 
 from .passwords import Passwords
-from .store.identity import Grant, IdentityStore, SessionRef, User
+from .store.identity import Grant, IdentityStore, Rotation, SessionRef, User
 from .store.policies import PolicyStore
 from .store.workspace import WorkspaceStore
 
@@ -39,6 +42,10 @@ STEP_UP_TYPE = "step_up"
 
 def _iso(t: datetime) -> str:
     return t.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 def _hash(secret: str) -> str:
@@ -174,6 +181,10 @@ class Auth:
     step_up_ttl_s: int = STEP_UP_TTL_S
     # The workspace's security team for the token; unset in tests that build Auth by hand.
     workspace: WorkspaceStore | None = None
+    # Seconds the previous refresh token stays accepted after a rotation; 0 accepts none. The app passes the setting.
+    refresh_grace_s: int = 0
+    # Where every session time comes from; a test moves it to pass the window with no sleep.
+    clock: Callable[[], datetime] = utc_now
 
     async def sign_in(self, email: str, password: str, *, request_id: str, source: str | None = None) -> Issued:
         """`source` is the caller's address behind the install's proxies; its wrong passwords are counted beside the
@@ -208,7 +219,7 @@ class Auth:
                 raise _refused()
             case _:
                 pass
-        now = datetime.now(UTC)
+        now = self.clock()
         session_id, secret = new_id("ses"), secrets.token_urlsafe(32)
         await self.store.open_session(
             user,
@@ -230,36 +241,60 @@ class Auth:
         # An assistant's renewal is made at /oauth/token, never here, and is left untouched (not rotated, not revoked).
         if await self.store.grant(ref) is not None:
             raise _refused()
-        now = datetime.now(UTC)
+        now = self.clock()
         fresh = secrets.token_urlsafe(32)
+        # Only hashes are stored, so a retry inside the window gets a new token and the one it let go of becomes the
+        # previous. The spent token the retry used is then neither the current nor the previous one: it matches
+        # nothing and is refused, like a token two rotations back, with the session left as it is.
+        grace_since = _iso(now - timedelta(seconds=self.refresh_grace_s)) if self.refresh_grace_s > 0 else None
         rotated = await self.store.rotate(
-            ref, presented=_hash(secret), replacement=_hash(fresh), at=_iso(now), request_id=request_id
+            ref,
+            presented=_hash(secret),
+            replacement=_hash(fresh),
+            at=_iso(now),
+            request_id=request_id,
+            grace_since=grace_since,
         )
-        user = await self.store.user(ref.tenant_id, ref.user_id) if rotated else None
+        if rotated is Rotation.REFUSED:
+            raise await self.renewal_refused(ref, request_id=request_id)
+        user = await self.store.user(ref.tenant_id, ref.user_id) if rotated is Rotation.RENEWED else None
         method = await self.store.method(ref) if user else None
         if user is None or method is None:
             raise _refused()
         return await self._issue(user, ref.id, f"{ref.id}.{fresh}", method.auth_method, now)
 
+    async def renewal_refused(
+        self, ref: SessionRef, *, request_id: str, team_id: str | None = None
+    ) -> Unauthorized | TooManyRequests:
+        """Counts and audits one renewal whose secret matched nothing the session holds, and returns the refusal to
+        raise. A session id reaches more people than its owner, so the secret is checked first and a mismatch only
+        fails its own request; the count caps how many such guesses are tried and audited. Each is counted and audited
+        until the limit is reached, then answered 429 with nothing more written."""
+        if (locked := await self.passwords.refresh_locked(ref.id)) is not None:
+            return locked
+        locked = await self.passwords.count_refresh_failure(ref.id)
+        await self.store.record_refused_renewal(ref, request_id=request_id, team_id=team_id)
+        return locked or _refused()
+
     async def session_of(self, token: str, *, seen: bool = True) -> tuple[SessionRef, Claims]:
         """The live session behind a token this service issued; a signed-out session is refused at once. `seen`
         records the moment as the session's last seen; a read request passes False and writes nothing."""
         try:
-            claims = cast(Claims, verify(token, self.signer.verifier(AUDIENCE)))
+            claims = cast(Claims, verify(token, self.signer.verifier(AUDIENCE), now=self.clock().timestamp()))
         except TokenError as e:
             raise _refused() from e
         # A step-up names the same session but is not one: only a person's token opens the session behind it.
         if claims.get("kind", "person") != "person":
             raise _refused()
         ref = SessionRef(str(claims.get("tenant_id")), str(claims.get("sub")), str(claims.get("sid")))
-        at = _iso(datetime.now(UTC))
+        at = _iso(self.clock())
         if not await (self.store.touch(ref, at=at) if seen else self.store.live(ref, at=at)):
             raise _refused()
         return ref, claims
 
     async def sign_out(self, token: str, *, request_id: str) -> None:
         ref, _ = await self.session_of(token)
-        await self.store.sign_out(ref, at=_iso(datetime.now(UTC)), request_id=request_id)
+        await self.store.sign_out(ref, at=_iso(self.clock()), request_id=request_id)
 
     async def step_up(self, token: str, password: str, *, request_id: str) -> StepUpIssued:
         """A short-lived proof that the signed-in person re-entered their password. A wrong password is told apart from
@@ -280,7 +315,7 @@ class Auth:
         """Refuses unless `step_up` is this service's unexpired step-up for the session `ref`: the same person and the
         same session, so a step-up taken in another session or by someone else proves nothing here."""
         try:
-            claims = verify(step_up, self.signer.verifier(AUDIENCE))
+            claims = verify(step_up, self.signer.verifier(AUDIENCE), now=self.clock().timestamp())
         except TokenError as e:
             raise Unauthorized("Confirm it is you first.", code="step_up_required") from e
         if (claims.get("typ"), claims.get("sub"), claims.get("sid")) != (STEP_UP_TYPE, ref.user_id, ref.id):
@@ -290,7 +325,7 @@ class Auth:
         """Signed with the same key as the session token, so every service verifies it through the published key
         set. It names the person by `sub` and `email` and carries the session's `aud`; a service compares the subject
         to the person deciding."""
-        now = datetime.now(UTC)
+        now = self.clock()
         claims = {
             "sub": user.id,
             "sid": ref.id,

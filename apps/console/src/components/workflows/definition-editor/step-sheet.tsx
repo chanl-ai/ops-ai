@@ -7,6 +7,7 @@ import { TryPanel } from '@/components/agents/try-panel';
 import { DetailSheet } from '@/components/shared/detail-sheet';
 import { FormField } from '@/components/shared/form-field';
 import { QueryError } from '@/components/shared/query-states';
+import { asObject, without } from '@/components/shared/schema-form';
 import { KeyValues, Section } from '@/components/shared/surface';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -21,6 +22,7 @@ import type { DefinitionCheck, EngineNode, EngineNodeType, SampleStep } from '@/
 import { groupLook } from './definition-node';
 import { type FieldSource, FieldSourceContext, SAVE_FIRST } from './field-picker';
 import { NodeSettingsForm, type StepRefs } from './node-form';
+import { ToolInputsField } from './tool-inputs-field';
 import { HowItStarts } from './trigger-panels';
 
 const EXTRACT = 'ops.ai.extract';
@@ -53,8 +55,11 @@ export interface StepSheetProps {
 function fixField(nodeId: string, field: string) {
   const id = `node-${nodeId}-${field}`;
   const holder = document.getElementById(id) ?? document.querySelector<HTMLElement>(`[data-field="${id}"], [data-mapping="${id}"], [data-testid="${id}-rows"]`);
-  // A list or a picked value has no control of its own with that id: its first control takes the focus.
-  const el = holder?.matches('input, textarea, select, button, [role="combobox"]') ? holder : (holder?.querySelector<HTMLElement>('input, textarea, button, [role="combobox"]') ?? holder);
+  // A list or a picked value has no control of its own with that id: its first control takes the focus. A text editor's
+  // own text comes before its button bar, whose first button would otherwise take it.
+  const el = holder?.matches('input, textarea, select, button, [role="combobox"], [contenteditable="true"]')
+    ? holder
+    : (holder?.querySelector<HTMLElement>('[contenteditable="true"]') ?? holder?.querySelector<HTMLElement>('input, textarea, button, [role="combobox"]') ?? holder);
   // A setting the form does not show (found only under All settings) brings the Settings section into view instead.
   (el ?? document.querySelector<HTMLElement>('[data-testid="step-settings"]'))?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   el?.focus({ preventScroll: true });
@@ -358,10 +363,17 @@ function StepFields({
         <Input id="definition-node-name" value={node.name ?? ''} placeholder={`e.g. ${type?.label ?? 'Review the refund'}`} onChange={(e) => onChange({ name: e.target.value || undefined })} />
       </FormField>
       {type?.ui?.order.length ? (
-        <NodeSettingsForm form={type.ui} schema={type.parameters} value={node.parameters ?? {}} steps={steps} idPrefix={`node-${node.id}`}
+        <NodeSettingsForm form={type.ui} schema={type.parameters} value={node.parameters ?? {}} steps={steps} idPrefix={`node-${node.id}`} nodeType={node.type}
           errors={errors}
           advanced={scheduled && node.type === 'ops.trigger.schedule' ? ['key'] : undefined}
           onChange={(parameters) => onChange({ parameters })}
+          renderField={(name, spec) => {
+            if (!spec.schemaOf) return undefined;
+            const picked = node.parameters?.[spec.schemaOf];
+            const action = typeof picked === 'string' && picked ? picked : undefined;
+            const set = (v: Record<string, unknown>) => onChange({ parameters: without(node.parameters ?? {}, name, Object.keys(v).length ? v : undefined) });
+            return <ToolInputsField id={`node-${node.id}-${name}`} label={spec.label} action={action} value={asObject(node.parameters?.[name])} error={errors[name]} onChange={set} />;
+          }}
           testIds={node.type === EXTRACT ? { read: 'step-what-to-read' } : undefined}
         />
       ) : null}

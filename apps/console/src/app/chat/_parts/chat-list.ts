@@ -15,7 +15,24 @@ export type FlagState = 'on' | 'off' | 'loading';
 export function chatListPlace(areaTabs: FlagState, pathname: string): 'sidebar' | 'column' | 'none' {
   if (areaTabs === 'loading') return 'none';
   if (areaTabs === 'on') return 'sidebar';
-  return pathname === '/chat' || (pathname.startsWith('/chat/') && pathname !== '/chat/conversations') ? 'column' : 'none';
+  return inChatWorkspace(pathname) ? 'column' : 'none';
+}
+
+/**
+ * The new chat and an open conversation draw one bar of their own in place of the site header. Area tabs live in that
+ * header, so it stays with them on; while the flag loads it is already left out, or it would show and then vanish.
+ */
+export function chatOwnsHeader(areaTabs: FlagState, pathname: string): boolean {
+  return areaTabs !== 'on' && inChatWorkspace(pathname);
+}
+
+/**
+ * The full-height chat pages (the new chat and an open conversation). All chats and a turn's run trace are ordinary
+ * pages, not a conversation beside its list.
+ */
+export function inChatWorkspace(pathname: string): boolean {
+  const fullPage = pathname === '/chat/conversations' || /^\/chat\/[^/]+\/runs\//.test(pathname);
+  return pathname === '/chat' || (pathname.startsWith('/chat/') && !fullPage);
 }
 
 /**

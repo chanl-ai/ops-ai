@@ -3,13 +3,14 @@ before any request."""
 
 from __future__ import annotations
 
+import asyncio
 import math
 import subprocess
 import sys
 from typing import Any
 
 import pytest
-from ops_ai import ToolRefused, tool
+from ops_ai import AsyncOpsAI, ToolRefused, tool
 from ops_ai._tools import code_body, publish
 
 RATE = 0.05
@@ -67,3 +68,34 @@ def test_importing_the_sdk_loads_no_plugin_sdk_dependency() -> None:
     probe = "import sys, ops_ai; print(sorted(m for m in ('pydantic', 'yaml', 'jinja2') if m in sys.modules))"
     out = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "[]"
+
+
+class _AsyncTools:
+    """An async transport's tools service: no module named `score` yet, so the first upload makes one."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def tool_modules_list(self, **query: Any) -> dict[str, Any]:
+        self.calls.append("list")
+        return {"data": []}
+
+    async def tool_modules_create(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(f"create {body['name']} {body['type']}")
+        return {"id": "tm_1"}
+
+    async def tool_modules_request_review(self, module_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(f"review {module_id}")
+        return {"versions": [{"version": "1.0.0", "status": "in_review"}]}
+
+
+def test_the_async_client_uploads_and_answers_as_the_sync_one_does() -> None:
+    ops = AsyncOpsAI(base_url="http://ops.test", api_key="k")
+    fake = _AsyncTools()
+    ops.tools._raw = type("Raw", (), {"tools": fake})()
+    out = asyncio.run(ops.tools.publish(score))
+    assert out == {"moduleId": "tm_1", "version": "1.0.0", "status": "in_review"}
+    assert fake.calls == ["list", "create score code", "review tm_1"]
+    with pytest.raises(ToolRefused, match="RATE"):
+        asyncio.run(ops.tools.publish(uses_a_constant))
+    assert len(fake.calls) == 3

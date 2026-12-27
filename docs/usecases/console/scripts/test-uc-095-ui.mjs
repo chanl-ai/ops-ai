@@ -37,7 +37,7 @@ await withUiStack(
 
       // Step 1: the agent page's Widgets section. Hold review's button (the scripted stack's fixture library) asks for
       // lookup_account, which this agent does not hold yet, so the widget cannot be chosen until the tool is granted.
-      await page.goto(`${consoleUrl}/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.goto(`${consoleUrl}/build/agents/${agent.id}/settings`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       // The widget picker (EntityPicker) offers Hold review disabled, naming the tool it needs.
       await page.getByTestId('agent-widget-pins').getByRole('button', { name: 'Choose widgets' }).click({ timeout: 120_000 });
       await page.getByPlaceholder('Search widgets…').fill('Hold review');
@@ -50,7 +50,7 @@ await withUiStack(
       await page.goto('about:blank');
       const granted = await saveAgent(agentsUrl, J, agent.id, { toolIds: ['lookup_account'] });
       if (!granted.ok) throw new Error(`setup: granting lookup_account answered ${granted.status}: ${await granted.text()}`);
-      await page.goto(`${consoleUrl}/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.goto(`${consoleUrl}/build/agents/${agent.id}/settings`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByTestId('agent-widget-pins').getByRole('button', { name: 'Choose widgets' }).click({ timeout: 120_000 });
       await page.getByPlaceholder('Search widgets…').fill('Hold review');
       await page.getByRole('option', { name: /Hold review/ }).click({ timeout: 30_000 });
@@ -114,7 +114,8 @@ await withUiStack(
       // Step 6: reload.
       await page.reload({ waitUntil: 'domcontentloaded' });
       await box.waitFor({ timeout: 120_000 });
-      await layouts.first().waitFor({ timeout: 60_000 }).catch(() => undefined);
+      // The console first draws its saved copy, which can lack the last reply, so the wait is for the last widget.
+      await layouts.nth(before - 1).waitFor({ timeout: 60_000 }).catch(() => undefined);
       check('after a reload both widgets draw from the stored parts', (await layouts.count()) === before, { count: await layouts.count() });
 
       check('no page errors', errors.length === 0, errors);

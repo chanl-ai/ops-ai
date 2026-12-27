@@ -74,6 +74,11 @@ def read_with(answer: ReadingAnswer) -> str:
     return f"{answer.readerVersion}:{settings.ocr if settings else None}:{settings.language if settings else None}"
 
 
+def page_readers(answer: ReadingAnswer) -> dict[str, str]:
+    """How each page was read (text, ocr, model, mixed or none), by page number, as the item keeps it for citations."""
+    return {str(p.number): str(p.source) for p in answer.pages}
+
+
 def parsed_of(
     answer: ReadingAnswer,
     *,

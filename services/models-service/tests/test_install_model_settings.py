@@ -6,18 +6,25 @@ rewrites the shared default to what the settings name, and no other service read
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 import sqlalchemy as sa
 from pydantic import SecretStr, ValidationError
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from ops_models import shared_default
+from ops_models.__main__ import SERVICE
 from ops_models.connection_settings import ModelConnectionSettings
 from ops_models.shared_default import SHARED_CONNECTION, install_connection, write_shared_default
-from ops_models.store import ProviderKeyStore, provider_connections
+from ops_models.store import Aliases, ProviderKeyStore, provider_connections
+from ops_models.store.aliases import AliasFields
 from ops_models.store.providers import InstallConnection
 from ops_service_kit.credentials import credential_store
+from ops_service_kit.serve import prepare
 from ops_service_kit.settings import Settings
 from ops_service_kit.tenancy import SHARED_SCOPE
+from ops_store import isolation
 
 from .conftest import as_account
 
@@ -91,6 +98,30 @@ def test_an_unknown_type_or_a_base_that_is_not_a_url_stops_naming_it(monkeypatch
     _refused(monkeypatch, {"OPENAI_API_BASE": "api.openai.com"}, "OPENAI_API_BASE")
 
 
+@pytest.mark.parametrize(
+    ("env", "named", "refused"),
+    [
+        ({"OPENAI_API_BASE": "sk-live-4f9c2d7e81aa"}, "OPENAI_API_BASE", "sk-live-4f9c2d7e81aa"),
+        (
+            {**AZURE, "OPENAI_API_BASE": "https://reader:hunter2-4f9c@contoso-claims.openai.azure.com/openai"},
+            "OPENAI_API_BASE",
+            "hunter2-4f9c",
+        ),
+    ],
+    ids=["not-a-url", "azure-endpoint-with-a-password-and-a-path"],
+)
+def test_a_refused_base_stops_the_start_naming_the_variable_and_never_printing_what_it_held(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], named: str, refused: str
+) -> None:
+    _env(monkeypatch, env)
+    with pytest.raises(SystemExit) as stopped:
+        prepare(replace(SERVICE, schema=None))
+    said = str(stopped.value)
+    assert named in said, said
+    assert refused not in said, said
+    assert stopped.value.__suppress_context__, "the error it came from holds the value and a traceback would print it"
+
+
 def test_with_none_set_nothing_changes(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _connection(monkeypatch, {}) is None
     openai = _connection(monkeypatch, {"OPENAI_API_TYPE": "openai"})
@@ -131,3 +162,38 @@ async def test_a_dev_restart_rewrites_the_shared_default_to_the_azure_resource(
         "openai",
     )
     await engine.dispose()
+
+
+async def test_a_release_that_adds_a_shared_alias_keeps_the_team_s_default_and_adds_the_new_one(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = create_async_engine(database_url)
+    settings = Settings().model_copy(
+        update={"environment": "dev", "models_fake_openai_url": "http://127.0.0.1:6199/v1", "model_provider_keys": {}}
+    )
+    keys = ProviderKeyStore(engine, credential_store(settings))
+    aliases = Aliases(engine)
+    # The install as the release before `extract` wrote it.
+    monkeypatch.setattr(shared_default, "SHARED_ALIASES", ("default", "assistant", "builder"))
+    await write_shared_default(engine, settings, _settings(monkeypatch, {}), keys)
+    with isolation.scope(SHARED_SCOPE, None):
+        before = await aliases.current("default")
+        assert before is not None
+        await aliases.delete("extract")
+        edited = AliasFields(
+            provider_id=SHARED_CONNECTION,
+            model_id="claims-tuned",
+            cleared_sensitivity="confidential",
+            input_per_million=before.input_per_million,
+            output_per_million=before.output_per_million,
+        )
+        await aliases.add_version("default", edited)
+    monkeypatch.undo()
+    await write_shared_default(engine, settings, _settings(monkeypatch, {}), keys)
+    with isolation.scope(SHARED_SCOPE, None):
+        kept, added = await aliases.current("default"), await aliases.current("extract")
+        # Back to the model every other test of this database expects.
+        await aliases.add_version("default", {**edited, "model_id": before.model_id})
+    await engine.dispose()
+    assert kept is not None and kept.model_id == "claims-tuned"
+    assert added is not None and added.provider_id == SHARED_CONNECTION

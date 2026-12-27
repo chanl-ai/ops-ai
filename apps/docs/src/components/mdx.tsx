@@ -7,7 +7,7 @@ import { BoxDiagram } from './box-diagram';
 import { DocStatus } from './doc-status';
 import { FileLink } from './file-link';
 import * as figures from './figures';
-import { OpsFigure } from './figure';
+import { OpsFigure, OpsVideo } from './figure';
 import { OpsMermaid } from './mermaid';
 import { StatusBadge } from './status-badge';
 import { SummaryCard, SummaryCards } from './summary-cards';
@@ -22,6 +22,7 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
     DocStatus,
     FileLink,
     OpsFigure,
+    OpsVideo,
     OpsMermaid,
     Step,
     Steps,

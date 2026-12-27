@@ -20,7 +20,7 @@ each step stages a minor change (a new operation description) before he publishe
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Priya sets Tool modules to Publish at once and saves; James publishes the module's change | The save answers 200; the publish says "Published …" |
+| 1 | Priya opens Publish reviews, where Tool modules reads Publish at once (the team's starting setting); James publishes the module's change | The publish says "Published …" |
 | 2 | Priya sets Tool modules to Review every change and saves; James publishes the next change | The save answers 200; the publish says "Sent … for review", with no restart between |
 
 ## Acceptance layers

@@ -24,7 +24,7 @@ from ops_contracts.errors import Detail, RunError, run_error
 from ops_documents_client import DocumentNotFound, DocumentsClient
 from ops_engine import default_registry
 from ops_engine.compiler import shown
-from ops_engine.definition import InvalidDefinitionError, WorkflowDefinition, advise, parse, validate
+from ops_engine.definition import InvalidDefinitionError, WorkflowDefinition, advise, changed_since, parse, validate
 from ops_engine.diff import diff as definition_diff
 from ops_engine.document_types import pinned, unpinned
 from ops_engine.node_types import start_form
@@ -35,6 +35,7 @@ from ops_engine.store import (
     DefinitionStore,
     DefinitionSummary,
     ListedRun,
+    Repin,
     RunStore,
     StaleWorkingCopy,
     WorkflowOwnedError,
@@ -96,6 +97,7 @@ from ..envelope import ok
 from ..file_names import named, names_asked_once
 from ..publish_policy import decide, team_document
 from ..run_story import Decision, decisions_in, files_in, steps_view
+from ..runs import graph_store
 from ..schedule_view import ScheduleView, schedule_views
 from ..schemas import (  # pyright: ignore[reportPrivateImportUsage]
     SSE_RESPONSE,
@@ -104,6 +106,7 @@ from ..schemas import (  # pyright: ignore[reportPrivateImportUsage]
     PublishDecisionFields,
     PublishReview,
 )
+from ..sse import event_stream
 from ..unattended_sign_in import unattended_sign_in_warnings
 from .tool_catalog import known_tools
 
@@ -208,16 +211,27 @@ async def node_types(rt: Rt, me: Reader) -> JSONResponse:
 
 
 class DefinitionInput(In):
-    """Exactly one of `yaml` (YAML or JSON text) and `definition` (the parsed object)."""
+    """Exactly one of `yaml` (YAML or JSON text) and `definition` (the parsed object); `baseVersion` and `baseDigest`
+    together, or neither."""
 
     yaml: str | None = None
     definition: dict[str, JsonValue] | None = None
+    # The newest version and its digest as the definition's author read them; left out, the save is not compared.
+    base_version: int | None = None
+    base_digest: str | None = None
 
     @model_validator(mode="after")
     def _one(self) -> DefinitionInput:
         if (self.yaml is None) == (self.definition is None):
             raise ValueError("send exactly one of yaml and definition")
+        if (self.base_version is None) != (self.base_digest is None):
+            raise ValueError("send both of baseVersion and baseDigest, or neither")
         return self
+
+    def base(self) -> tuple[int, str] | None:
+        if self.base_version is None or self.base_digest is None:
+            return None
+        return self.base_version, self.base_digest
 
 
 class DefinitionCheck(Out):
@@ -286,6 +300,8 @@ class DefinitionPublished(Out):
     digest: str
     # False when this exact definition was stored before; its version is returned.
     created: bool
+    # The version that was the newest before this one was stored; None for the first, and when none was stored.
+    replaced_version: int | None = None
     # What the definition leaves out that does not stop it saving, such as a typed review step's missing param.
     warnings: list[DefinitionWarning] = Field(default_factory=list[DefinitionWarning])
 
@@ -424,22 +440,31 @@ async def _checked(
 async def create_definition(rt: Rt, me: Me, body: DefinitionInput) -> JSONResponse:
     """Stores the definition as the workflow's next version, once it passes every check; the same definition again
     returns its version (200). A definition with failing checks is refused with them in `details.checks`. 403 unless
-    the caller is a builder or admin of the team that owns the workflow (the acting team for a new one).
+    the caller is a builder or admin of the team that owns the workflow (the acting team for a new one). With
+    `baseVersion` and `baseDigest`, 409 `stale_base` when they are not the newest version, with who saved it and when,
+    and nothing is stored. `replacedVersion` is the version that was the newest before the one stored.
     No request transaction: the AI-steps policy (platform-service) and document types (documents-service) are asked
     between its reads and its write, with none open."""
     d = _parsed(body)
     held = await definitions(rt).row(d.id, team=current_team())
-    data = await _store_version(rt, me, d, held)
+    data = await _store_version(rt, me, d, held, base=body.base())
     return ok(data, status=201 if data["created"] else 200)
 
 
 async def _store_version(
-    rt: Runtime, me: Principal, d: WorkflowDefinition, held: StoredDefinition | None, *, reopen: bool = False
+    rt: Runtime,
+    me: Principal,
+    d: WorkflowDefinition,
+    held: StoredDefinition | None,
+    *,
+    reopen: bool = False,
+    base: tuple[int, str] | None = None,
 ) -> Json:
     """Stores `d` as the next version of a workflow `held` is the newest version of (None for a new one), once it
     passes every check and the AI-steps gate, with its type references pinned; returns the version as
     DefinitionPublished. A new definition and a version made from the working copy both come here; the copy passes
-    `reopen`, so a restored older version becomes a new draft instead of returning the superseded one."""
+    `reopen`, so a restored older version becomes a new draft instead of returning the superseded one. A `base` that
+    is no longer the newest version is refused by the write itself (409 `stale_base`)."""
     # A new workflow belongs to the team the caller names, or its own; a dev session acts across teams, so with neither
     # it is refused rather than saved as no team's, which every team would see.
     new_team = current_team() or me.team_id or None
@@ -465,7 +490,7 @@ async def _store_version(
     # workflow through review instead of being told it is another team's.
     team = held.team_id if held is not None else new_team
     try:
-        version, created = await definitions(rt).publish(
+        published = await definitions(rt).publish(
             d.id,
             name=d.name or d.id,
             definition=d.wire(),
@@ -474,9 +499,16 @@ async def _store_version(
             by=me.actor,
             team=team,
             reopen=reopen,
+            base=base,
         )
     except WorkflowOwnedError as e:
         raise Conflict(f"{d.id} is another team's workflow; choose another id.", code="workflow_owned") from e
+    except StaleWorkingCopy as e:
+        # Only a save that names a base is compared.
+        if base is not None:
+            refuse_stale(base, e.version, e.digest, saved_by=e.saved_by, saved_at=e.saved_at)
+        raise
+    version, created = published
     acting = team or current_team() or ""
     found = advise(d, REGISTRY) + await step_shapes.field_warnings(rt, acting, d)
     found += await unattended_sign_in_warnings(rt, acting, d)
@@ -487,6 +519,7 @@ async def _store_version(
         "version": version,
         "digest": digest,
         "created": created,
+        "replacedVersion": published.replaced,
         "warnings": cast(JsonList, warnings),
     }
 
@@ -578,9 +611,12 @@ async def list_definitions(
 
 
 async def pending_requests(rt: Runtime) -> dict[str, PublishRequestRow]:
-    """Open publish requests of v2 workflows, by workflow id."""
+    """Open publish requests of v2 workflows, by workflow id, without those a delete of an earlier workflow with the
+    same id left open."""
     rows = await agent_registry(rt).all_requests()
-    return {r.subject_id: r for r in rows if r.kind == engine_lifecycle.KIND and r.status == "pending"}
+    waiting = [r for r in rows if r.kind == engine_lifecycle.KIND and r.status == "pending"]
+    versions = await definitions(rt).pinned({(r.subject_id, r.version) for r in waiting})
+    return {r.subject_id: r for r in waiting if engine_lifecycle.is_asked(r, versions.get((r.subject_id, r.version)))}
 
 
 def workflow_status(summary: DefinitionSummary, request: PublishRequestRow | None) -> str:
@@ -713,6 +749,14 @@ async def delete_definition(rt: Rt, me: Me, _: Tx, workflow_id: str) -> Response
     if row is None:
         raise NotFound(f"Workflow definition {workflow_id}")
     engine_lifecycle.require_rights(me, row, "delete")
+    await agent_registry(rt).withdraw_for_delete(
+        engine_lifecycle.KIND,
+        workflow_id,
+        team=row.team_id or "",
+        name=row.name,
+        by=me.actor,
+        digests={v.version: v.digest for v in await definitions(rt).versions(workflow_id)},
+    )
     outcome = await definitions(rt).delete_draft(workflow_id, team=current_team())
     if outcome == "missing":
         raise NotFound(f"Workflow definition {workflow_id}")
@@ -1167,9 +1211,9 @@ async def request_definition_publish(rt: Rt, me: Me, workflow_id: str, body: Def
     under the dev auto-approve setting). 409 when the version is not a draft or a request is already open, 422 when it
     no longer passes its checks, 403 unless the caller is a builder or admin of the owning team (an admin for a
     workflow no team owns). With `baseVersion` and `baseDigest` it publishes the working copy: every blocker the
-    publish preview lists refuses it (422, or 403 for a mailbox the caller may not watch) before any version is made,
-    then the next version is made and its request opened. The request lists what each step acts on: its operation,
-    agent and approver.
+    publish preview lists refuses it (422, 409 `agent_paused` while an agent it runs is paused, or 403 for a mailbox
+    the caller may not watch) before any version is made, then the next version is made and its request opened. The
+    request lists what each step acts on: its operation, agent and approver.
     No request transaction: the team's accounts (tools-service) and the review deadline (platform-service) are asked
     with none open."""
     if body.base_version is not None and body.base_digest is not None:
@@ -1891,8 +1935,12 @@ async def list_engine_runs(
 
 
 @runs_router.get("/{run_id}", name="get_engine", tags=["runs"], response_model=Envelope[RunDetail])
-async def get_engine_run(rt: Rt, me: Reader, run_id: str) -> JSONResponse:
+async def get_engine_run(
+    rt: Rt, me: Reader, run_id: str, in_chat: Annotated[bool, Query(alias="inChat")] = False
+) -> JSONResponse:
     """The run with every step from the journal: per node its input, output, port, attempts and errors.
+    With `inChat`, as the card in the chat that started it shows it: masked too when that chat's agent masks personal
+    data, whatever the team's setting is.
     No request transaction. One transaction reads the run (a run the caller may not see is not found before any other
     service is asked) and what it is told from; names, the masking policy and file names come from platform-service and
     files-service with none open; the reply is then built from those answers."""
@@ -1908,8 +1956,11 @@ async def get_engine_run(rt: Rt, me: Reader, run_id: str) -> JSONResponse:
             ends, versions = await run_story.outcome_reads(rt, [raw])
             children = await started_runs(store, steps)
             known = await actor_reads(rt, [*reads.raws(raw, steps), started_by_of(raw)])
+            chat = await graph_store(rt).thread_row(run.chat_id) if in_chat and run.chat_id else None
         who = await named_actors(rt, known)
-        masking = await ai_steps_gate.people_see_masked(rt, run.team_id or None)
+        masking = (in_chat and ai_steps_gate.agent_masks(rt, chat)) or await ai_steps_gate.people_see_masked(
+            rt, run.team_id or None
+        )
         names = getattr(rt, "team_names", None)
         team = (await names.name(run.team_id) if names is not None else None) or run.team_id
         await run_story.ask_story(rt, raw, steps, reads)
@@ -2065,23 +2116,61 @@ async def retry_engine_run(rt: Rt, me: Me, run_id: str) -> JSONResponse:
     )
 
 
+class RedriveRequest(In):
+    """`version: live` moves the run onto the workflow's live version before it runs again, so an item that failed
+    on a version since fixed runs on the fix; left out, the run stays on the version it pinned."""
+
+    version: Literal["pinned", "live"] = "pinned"
+
+
+# A redrive sent with no body stays on the pinned version, as it did before the body existed.
+_PINNED = RedriveRequest()
+
+
 @runs_router.post("/{run_id}/redrive", name="redrive_engine", tags=["runs"], response_model=Envelope[RunRow])
-async def redrive_engine_run(rt: Rt, me: Me, run_id: str) -> JSONResponse:
+async def redrive_engine_run(rt: Rt, me: Me, run_id: str, body: RedriveRequest = _PINNED) -> JSONResponse:
     """Queues a Failed or Stuck run again from its failed step, on the version the run pinned: steps it recorded are
     not run again. A failed write is sent again, on its earlier approval, only when its answer proves it did nothing
     (refused, never sent, or refused before acting); any other is reconciled by its key at the gateway first. Who may
     cancel the run may redrive it; a run neither Failed nor Stuck is refused (409 run_not_redrivable).
+    With `version: live` the run moves to the live version first: steps of nodes the live version changed (and every
+    node after one) run again, a write among them reconciled by its key; a workflow with no live version is refused
+    (409 not_live), and so is a run whose failed step the live version removed (409 step_not_in_version).
     No request transaction: the masking policy (platform-service) is asked after the write, with none open."""
     run = await visible_run(rt, run_id, me)
     require_runs_cancel(me, team_id=run.team_id, started_by=run.created_by, what=f"run {run_id}")
-    redriven, changed = await runs(rt).redrive(run_id)
+    onto = await _repin_to_live(rt, run) if body.version == "live" else None
+    redriven, changed = await runs(rt).redrive(run_id, onto=onto)
     if not changed or redriven is None:
-        raise Conflict("Only a failed or stuck run can be redriven.", code="run_not_redrivable")
+        raise Conflict("Only a failed or stuck run can be retried from its failed step.", code="run_not_redrivable")
     await EventLog(rt.db).append(
         thread_id=run_id, team_id=run.team_id, run_id=run_id, type_="redriven", node=None, data={"by": me.actor}
     )
     view = run_view(redriven) | {"canCancel": can_cancel(me, redriven), "canRetry": False, "canRedrive": False}
     return ok(await for_people(rt, redriven, view))
+
+
+async def _repin_to_live(rt: Runtime, run: StoredRun) -> Repin | None:
+    """The live version this run moves to, or None when it already runs on it (a plain redrive)."""
+    store = definitions(rt)
+    live = await store.live(run.workflow_id)
+    if live is None:
+        raise Conflict("This workflow has no live version to run the item on.", code="not_live")
+    if live.version == run.version:
+        return None
+    pinned = await store.row(run.workflow_id, run.version)
+    new = parse(live.definition)
+    failure = run.failure or {}
+    step = cast(Json | None, failure.get("step")) or {}
+    # A stuck run records no failed step; the node it waits at is the one it would go on from.
+    at = step.get("id") or (run.waiting or {}).get("node")
+    if at and new.node(str(at)) is None:
+        raise Conflict(
+            f"Version {live.version} no longer has the step that failed, so the item cannot run on from it.",
+            code="step_not_in_version",
+        )
+    rerun = changed_since(parse(pinned.definition), new) if pinned else {n.id for n in new.nodes}
+    return Repin(live.version, live.digest, frozenset(rerun))
 
 
 class RunsFilter(In):
@@ -2207,4 +2296,4 @@ async def engine_run_events(
     No request transaction: the masking policy comes from platform-service, and each frame's read opens its own."""
     run = await visible_run(rt, run_id, me)
     mask = await ai_steps_gate.people_see_masked(rt, run.team_id or None)
-    return EventSourceResponse(event_frames(rt, run_id, after, follow=follow, mask=mask), sep="\n", ping=15)
+    return event_stream(event_frames(rt, run_id, after, follow=follow, mask=mask))

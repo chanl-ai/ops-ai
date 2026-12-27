@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-12",
+  "title": "Every document is read as pages",
+  "description": "With the document converter on, Word, OpenDocument, RTF, HTML, Excel and PowerPoint files are read as page images, so deck charts are read too.",
+  "tag": "improved"
+}

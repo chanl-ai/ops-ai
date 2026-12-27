@@ -67,15 +67,16 @@ await withUiStack(
       await page.getByRole('button', { name: /^Sign in/ }).first().click();
       await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
 
-      await page.goto(`${consoleUrl}/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      // Grants no longer offered are listed under the tools picker, each with Remove.
-      const stale = page.getByTestId('stale-grants');
-      const shown = await stale.waitFor({ timeout: 120_000 }).then(() => true, () => false);
-      check('the tools section lists the grant under "No longer offered"', shown && (await stale.getByText(tool.id).count()) === 1);
+      await page.goto(`${consoleUrl}/build/agents/${agent.id}/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      // Grants no longer offered are listed in the tools rows with a Gone badge, each with Remove.
+      const rows = page.getByTestId('agent-tools-rows');
+      const remove = rows.getByRole('button', { name: `Remove ${tool.id}` });
+      const shown = await remove.waitFor({ timeout: 120_000 }).then(() => true, () => false);
+      check('the tools section lists the grant under "No longer offered"', shown && (await rows.getByText(tool.id, { exact: true }).count()) === 1 && (await rows.getByText(/No longer offered/).count()) === 1);
       // The removal saves itself into the draft a second later, so the wait is armed before it.
       const patched = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/v1/agents/${agent.id}/spec`), { timeout: 60_000 });
-      await stale.getByRole('button', { name: `Remove ${tool.id}` }).click();
-      check('Remove takes it off the list', (await page.getByTestId('stale-grants').count()) === 0);
+      await remove.click();
+      check('Remove takes it off the list', await remove.waitFor({ state: 'detached', timeout: 10_000 }).then(() => true, () => false));
       const res = await patched;
       const after = await json(await fetch(`${agentsUrl}/v1/agents/${agent.id}`, { headers: J }));
       check('saving drops the removed grant, keeps the one still offered, and leaves nothing stale', res.status() === 200 && JSON.stringify(after.toolIds) === JSON.stringify([kept.id]) && after.staleToolIds.length === 0, { status: res.status(), stale: after.staleToolIds, after: after.toolIds });

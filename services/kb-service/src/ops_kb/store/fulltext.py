@@ -42,14 +42,20 @@ class NarrowedScope(Protocol):
 
 
 class Narrowing(Protocol):
-    """What the lanes read of a search (retrieval.Search): each base's scope and the request's one collection. A
-    protocol, so the store never imports the retrieval layer above it."""
+    """What the lanes read of a search (retrieval.Search): each base's scope and the request's collection and
+    conditions. A protocol, so the store never imports the retrieval layer above it."""
 
     @property
     def scopes(self) -> Mapping[str, NarrowedScope]: ...
 
     @property
     def collection(self) -> str | None: ...
+
+    @property
+    def match(self) -> str: ...
+
+    @property
+    def conditions(self) -> Sequence[tuple[str, str, str]]: ...
 
 
 # The bases' threshold is the least share of the question's terms a unit holds. At the default, half: "mortgage
@@ -61,10 +67,40 @@ MIN_SHARED_TERMS = 2
 TERM_CAP = 6
 
 
-def scope_sql(kb_ids: list[str], how: Narrowing | None) -> tuple[str, dict[str, str]]:
+# Whether the item aliased `{i}` can answer from its live pieces. Its status describes its newest file, so one being
+# read or failed still answers from the version before, unless that version was a skipped copy (`service.SKIPPED_COPY`,
+# the empty marker). A document that `duplicate_of` names is not read: it may be gone, or out of the searched base.
+ANSWERS = "({i}.status = 'indexed' OR ({i}.status IN ('reading', 'failed') AND {i}.duplicate_of IS DISTINCT FROM ''))"
+# The file a passage of item `i` was read from: the item's own once it is indexed, else that of its current version
+# `cv`, because the item then names the newer file. NULL when the version kept no file.
+ANSWERING_FILE = "CASE WHEN cv.file_id = '' THEN NULL WHEN i.status = 'indexed' THEN i.file_id ELSE cv.file_id END"
+
+
+def last_copy_sql(kb_ids: list[str], how: Narrowing | None) -> str:
+    """The SQL each lane adds so that a text answers once per base: of the documents with one `content_digest` that a
+    base reads within its scope, only the last one processed answers (`knowledge.copy_order`). Decided at each search,
+    so a copy that stays answers as soon as the other is gone. It filters a lane's hits, ranked and aliased `h` with
+    their `kb_id`, `item_id`, `content_digest` and `settled_at`; its parameters are those of `scope_sql` for the same
+    search."""
+    within, _ = scope_sql(kb_ids, how, "2")
+    # A filter on the hits, kept one by `IS TRUE`: it is asked of every match the lane reads (all of the keyword
+    # lane's, the meaning lane's nearest candidates). Joined into the search instead, the meaning lane reads every
+    # vector and not its HNSW index.
+    return f"""(NOT EXISTS (
+        SELECT 1 FROM kb_items i2
+        JOIN kb_base_sources l2 ON l2.tenant_id = i2.tenant_id AND l2.source_id = i2.source_id AND l2.kb_id = h.kb_id
+        JOIN kb_sources s2 ON s2.tenant_id = i2.tenant_id AND s2.id = i2.source_id
+        JOIN kb_chunks c2 ON c2.tenant_id = i2.tenant_id AND c2.item_id = i2.id AND c2.withdrawn_at IS NULL
+        WHERE i2.tenant_id = :tenant AND i2.content_digest = h.content_digest AND {ANSWERS.format(i="i2")}
+          AND (COALESCE(i2.processed_at, i2.created_at), i2.id) > (h.settled_at, h.item_id)
+          AND {within})) IS TRUE"""  # noqa: S608
+
+
+def scope_sql(kb_ids: list[str], how: Narrowing | None, n: str = "") -> tuple[str, dict[str, str]]:
     """The SQL each lane adds to keep a base's pieces within its own scope (`Search.scopes`) and the request's
     collection, with its parameters. It reads the aliases both lanes use: `l` the base's link to a source, `s` the
-    source, `i` the item and `c` the piece. Tags are the source's; metadata is the piece's, compared as text."""
+    source, `i` the item and `c` the piece, each with the suffix `n`. Tags are the source's; metadata is the piece's,
+    compared as text."""
     params: dict[str, str] = {}
 
     def bind(value: str) -> str:
@@ -75,17 +111,22 @@ def scope_sql(kb_ids: list[str], how: Narrowing | None) -> tuple[str, dict[str, 
     def listed(values: Sequence[str]) -> str:
         return ", ".join(bind(v) for v in values)
 
-    tags, meta = "CAST(s.tags AS jsonb)", "CAST(c.metadata AS jsonb)"
+    tags, meta = f"CAST(s{n}.tags AS jsonb)", f"CAST(c{n}.metadata AS jsonb)"
     untagged = f"jsonb_array_length({tags}) = 0"
+
+    def held(match: str, asked: Sequence[tuple[str, str, str]]) -> str:
+        each = [_condition(f"({meta} ->> {bind(k)})", op, v, bind, listed) for k, op, v in asked]
+        return "(" + (" OR " if match == "any" else " AND ").join(each) + ")"
+
     parts: list[str] = []
     for kb_id in kb_ids:
         sc = how.scopes.get(kb_id) if how is not None else None
-        rule = [f"l.kb_id = {bind(kb_id)}"]
+        rule = [f"l{n}.kb_id = {bind(kb_id)}"]
         if sc is not None and sc.narrows():
             if sc.collections:
-                rule.append(f"s.collection IN ({listed(sc.collections)})")
+                rule.append(f"s{n}.collection IN ({listed(sc.collections)})")
             if sc.source_ids:
-                rule.append(f"i.source_id IN ({listed(sc.source_ids)})")
+                rule.append(f"i{n}.source_id IN ({listed(sc.source_ids)})")
             if sc.tags_exclude:
                 rule.append(f"NOT jsonb_exists_any({tags}, CAST(ARRAY[{listed(sc.tags_exclude)}] AS text[]))")
             if sc.tags_include:
@@ -93,13 +134,14 @@ def scope_sql(kb_ids: list[str], how: Narrowing | None) -> tuple[str, dict[str, 
                 rule.append(f"({given} OR {untagged})" if sc.include_untagged else given)
             elif not sc.include_untagged:
                 rule.append(f"NOT {untagged}")
-            conditions = [_condition(f"({meta} ->> {bind(k)})", op, v, bind, listed) for k, op, v in sc.conditions]
-            if conditions:
-                rule.append("(" + (" OR " if sc.match == "any" else " AND ").join(conditions) + ")")
+            if sc.conditions:
+                rule.append(held(sc.match, sc.conditions))
         parts.append("(" + " AND ".join(rule) + ")")
     clause = "(" + " OR ".join(parts) + ")" if parts else "TRUE"
     if how is not None and how.collection:
-        clause += f" AND s.collection = {bind(how.collection)}"
+        clause += f" AND s{n}.collection = {bind(how.collection)}"
+    if how is not None and how.conditions:
+        clause += f" AND {held(how.match, how.conditions)}"
     return clause, params
 
 
@@ -110,13 +152,16 @@ def _condition(field: str, op: str, value: str, bind: Callable[[str], str], list
     if op == "is_not":
         return f"COALESCE({field}, '') <> {bind(value)}"
     if op == "one_of":
-        return f"{field} IN ({listed([v.strip() for v in value.split(',') if v.strip()] or [''])})"
+        values = [v.strip() for v in value.split(",") if v.strip()]
+        return f"{field} IN ({listed(values)})" if values else "FALSE"
     if op in ("before", "after"):
-        return f"{field} {'<' if op == 'before' else '>'} {bind(value)}"
+        # By code point, as `retrieval._holds` orders text: a database's own collation ignores case and accents.
+        return f'{field} COLLATE "C" {"<" if op == "before" else ">"} {bind(value)}'
     return f"{field} = {bind(value)}"
 
 
-# Every index unit of a live piece of an indexed item in a source the knowledge base reads, scored against the
+# Every index unit of a live piece in a source the knowledge base reads (an item's status describes its newest file,
+# so one being read or failed still answers from its live pieces; a skipped one does not), scored against the
 # question's lexemes. A piece is returned by its best unit (its own text, a child, a question).
 _SEARCH = """
     WITH q AS (
@@ -124,7 +169,9 @@ _SEARCH = """
     ),
     hits AS (
         SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
-               u.kind AS unit_kind, u.text AS unit_text, i.file_id, i.url, i.verified,
+               u.kind AS unit_kind, u.text AS unit_text, i.url, i.verified,
+               {answering_file} AS file_id,
+               i.content_digest, COALESCE(i.processed_at, i.created_at) AS settled_at,
                (SELECT count(*) FROM unnest(q.terms) t WHERE u.tsv @@ to_tsquery('english', quote_literal(t)))
                    AS shared,
                cardinality(q.terms) AS total,
@@ -132,8 +179,8 @@ _SEARCH = """
                    array(SELECT quote_literal(t) FROM unnest(q.terms) t), ' | '))) AS rank
         FROM q, kb_units u
         JOIN kb_chunks c ON c.tenant_id = u.tenant_id AND c.id = u.chunk_id AND c.withdrawn_at IS NULL
-        JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id AND i.status = 'indexed'
-             AND i.duplicate_of IS NULL
+        JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id AND {answers}
+        LEFT JOIN kb_item_versions cv ON cv.tenant_id = i.tenant_id AND cv.item_id = i.id AND cv.status = 'current'
         JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
         JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id
         WHERE u.tenant_id = :tenant AND l.kb_id IN :kb_ids AND {scope}
@@ -141,9 +188,13 @@ _SEARCH = """
           AND u.tsv @@ to_tsquery('english', array_to_string(
               array(SELECT quote_literal(t) FROM unnest(q.terms) t), ' | '))
     )
-    SELECT * FROM hits
-    WHERE shared >= LEAST(:min_shared, total)
-      AND CAST(shared AS FLOAT) / LEAST(total, :term_cap) >= :floor
+    SELECT * FROM (
+        SELECT * FROM hits
+        WHERE shared >= LEAST(:min_shared, total)
+          AND CAST(shared AS FLOAT) / LEAST(total, :term_cap) >= :floor
+        ORDER BY CAST(shared AS FLOAT) / LEAST(total, :term_cap) DESC, rank DESC
+    ) h
+    WHERE {last_copy}
     ORDER BY CAST(shared AS FLOAT) / LEAST(total, :term_cap) DESC, rank DESC
     LIMIT :limit
     """
@@ -154,6 +205,8 @@ OVERFETCH = 4
 
 class PieceHit(TypedDict):
     """The columns both lanes read for a matching unit: its base, its piece and the item and file it comes from."""
+
+    content_digest: str | None
 
     kb_id: str
     chunk_id: str
@@ -185,6 +238,7 @@ class KeywordHit(PieceHit):
 def piece_of(r: RowMapping) -> PieceHit:
     """The piece columns of a result row."""
     return PieceHit(
+        content_digest=r["content_digest"],
         kb_id=r["kb_id"],
         chunk_id=r["chunk_id"],
         item_id=r["item_id"],
@@ -225,7 +279,9 @@ class KeywordLane(Store):
         if not kb_ids or not question.strip():
             return []
         scope, scoped = scope_sql(kb_ids, how)
-        search = sa.text(_SEARCH.replace("{scope}", scope)).bindparams(sa.bindparam("kb_ids", expanding=True))
+        sql = _SEARCH.replace("{answers}", ANSWERS.format(i="i")).replace("{scope}", scope)
+        sql = sql.replace("{answering_file}", ANSWERING_FILE).replace("{last_copy}", last_copy_sql(kb_ids, how))
+        search = sa.text(sql).bindparams(sa.bindparam("kb_ids", expanding=True))
         params = {
             **scoped,
             "tenant": tenant,

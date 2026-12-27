@@ -32,7 +32,7 @@ tokens. It assumes the committed model catalog; nothing is fetched at run time.
 | S3 | The admin maps alias fast, and a builder sees only the settings its model takes, with catalog defaults | api | 4-5 | 5 |
 | S4 | A setting outside the model's range is refused naming it; settings in range are saved | api | 6 | 6 |
 | S5 | The agent's chat reaches the provider with the saved settings | api | 7 | 7 |
-| S6 | On Settings, Models, the admin connects Anthropic from the searched list with a masked key, sees the test refused for a loopback address, and reads the catalog's models | ui | 8-10 | 8 |
+| S6 | On Settings, Models, the admin connects Anthropic from the searched list with a masked key, sees the key accepted with the number of models it reaches, and reads the catalog's models | ui | 8-10 | 8 |
 | S7 | The admin makes alias fast from that connection's catalog and the Aliases list shows it | ui | 11 | 11 |
 | S8 | The builder picks the alias and sees only the five settings Claude Haiku takes, each on its default | ui | 12 | 12 |
 | S9 | A setting is changed, reset on its own and saved with the agent, and the agent's chat reaches the provider with it | ui | 13-14 | 14 |
@@ -57,7 +57,7 @@ tokens. It assumes the committed model catalog; nothing is fetched at run time.
 | 5 | The builder reads `GET /v1/model-aliases/{alias}/knobs` on agents-service | Exactly temperature, top p, top k, thinking budget and longest answer; temperature's default is 1 and maximum 1 |
 | 6 | The builder makes an agent on the alias and saves temperature 1.6, then temperature 0.4, top k 30 and a thinking budget of 2,000 | The first is 422 naming Temperature; the second is saved and read back |
 | 7 | The builder tests the agent | 200; the fake received temperature 0.4, `top_k` 30 and `thinking: {type: enabled, budget_tokens: 2000}` |
-| 8 | Sam opens Settings, Models, Connections, picks Anthropic from the searched provider list, names it and gives the fake as base URL and the key | The form is the registry's two fields, the key is masked, and the saved connection's test is refused for the loopback address in the dialog |
+| 8 | Sam opens Settings, Models, Connections, picks Anthropic from the searched provider list, names it and gives the fake as base URL and the key | The form is the registry's two fields, the key is masked, and the dialog says the key is accepted and how many models it reaches (the ui stack lets a test reach this machine; step 3 proves the refusal without that) |
 | 9 | Sam closes the dialog | The list shows the connection as Anthropic with its endpoint and the key name; no page shows the key |
 | 10 | Sam opens the row's Models | The catalog's Claude models show with what each can do |
 | 11 | Sam makes alias `fast-…` from the connection's catalog, cleared for Confidential | The Aliases list shows it with connection, model and clearance |

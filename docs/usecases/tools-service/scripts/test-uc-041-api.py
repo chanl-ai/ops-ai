@@ -54,7 +54,7 @@ with tools(settings={"OPS_AGENTS_URL": f"http://127.0.0.1:{AGENTS_PORT}"}) as gw
                 "key": "w1",
                 "runContext": {"thread": THREAD, "step": "w1", "act": "workflow:dispute_email"},
             },
-            headers=service_headers("tools"),
+            headers=service_headers("tools", team="team_platform"),
         )
         logged = data(gw.get("/v1/executions", params={"thread": THREAD})).get("data", [])
         check(

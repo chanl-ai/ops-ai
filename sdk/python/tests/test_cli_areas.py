@@ -255,6 +255,54 @@ def test_kb_add_file_uploads_for_knowledge_and_adds_it_to_the_base(
     assert json.loads(seen[-1].content) == {"fileIds": ["fil_1"]}
 
 
+def test_kb_add_source_sends_the_access_asked_for_and_prints_the_refusal(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    message = "Only team access is available: everyone on the team that uses the base reads its documents."
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        if json.loads(r.content).get("access", "team") != "team":
+            return httpx.Response(
+                400, json={"success": False, "error": {"code": "access_unavailable", "message": message}}
+            )
+        return _ok({"id": "src_1", "access": "team"}, 201)
+
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "kb", _client(seen, answer))
+    add = ["kb", "add-source", "Fee feed", "--kb", "kb_1", "--json"]
+
+    assert main([*add, "--access", "workspace"]) != 0, "another access made a source"
+    assert f"access_unavailable: {message}" in capsys.readouterr().err
+    assert main([*add, "--access", "team"]) == 0
+    assert main(add) == 0
+    assert [json.loads(r.content).get("access") for r in seen] == ["workspace", "team", None]
+
+
+def test_kb_search_plain_view_prints_each_passages_piece_number_and_place(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The service replies with `chunks` (a title and text, no number) beside `passages`; the plain view has to take the
+    # number and place from the passages, as the pieces tab shows them, so #1 and #10 are told apart in the terminal.
+    passages = [
+        {"itemId": "itm_1", "title": "Claims process", "pieceNumber": 1, "location": "Reporting", "score": 0.9},
+        {"itemId": "itm_1", "title": "Claims process", "pieceNumber": 10, "location": "Payout", "score": 0.8},
+    ]
+    texts = ["Report a burst pipe within 14 days.", "A payout follows within 30 days of the report."]
+    reply = {
+        "answer": "Report within 14 days.",
+        "passages": [{**p, "text": t} for p, t in zip(passages, texts, strict=True)],
+        "chunks": [{"chunkId": f"chk_{i}", "documentTitle": "Claims process", "text": t} for i, t in enumerate(texts)],
+    }
+    _use(monkeypatch, "kb", _client([], lambda _r: _ok(reply)))
+
+    assert main(["kb", "search", "kb_1", "payout within days"]) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    for passage, text in zip(passages, texts, strict=True):
+        line = next(line for line in lines if text in line)
+        assert f" #{passage['pieceNumber']} {passage['location']}: " in line, lines
+
+
 def test_skills_apply_saves_the_named_skill_as_a_draft_and_an_export_applies_again(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -304,6 +352,191 @@ def test_people_invite_sends_nothing_without_send(monkeypatch: pytest.MonkeyPatc
     assert json.loads(seen[-1].content) == {"emails": ["a@bank.example"], "role": "viewer"}
 
 
+def test_risk_lines_lists_and_adds_the_acting_teams_business_lines(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "risk", _client(seen, lambda _r: _ok({"data": ["Retail lending", "Wealth advisory"]})))
+    assert main(["risk", "lines", "list"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/risk/business-lines")
+    assert "Wealth advisory" in capsys.readouterr().out
+    assert main(["risk", "lines", "add", "Wealth advisory", "--json"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("POST", "/api/platform/v1/risk/business-lines")
+    assert json.loads(seen[-1].content) == {"name": "Wealth advisory"}
+
+
+def test_risk_owners_lists_the_teams_people_who_can_own_a_project(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    rows = {"data": [{"id": "usr_1", "label": "Rosa Okafor", "hint": "r.okafor@bank.example"}], "nextCursor": None}
+    _use(monkeypatch, "risk", _client(seen, lambda _r: _ok(rows)))
+    assert main(["risk", "owners", "--search", "rosa"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/risk/owner-options")
+    assert seen[-1].url.params["search"] == "rosa"
+    assert "Rosa Okafor" in capsys.readouterr().out
+
+
+def test_risk_delete_sends_nothing_without_confirm_and_deletes_with_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    _use(monkeypatch, "risk", _client(seen, lambda _r: httpx.Response(204)))
+    assert main(["risk", "projects", "delete", "rp_card"]) != 0
+    assert seen == []
+    assert main(["risk", "projects", "delete", "rp_card", "--confirm"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("DELETE", "/api/platform/v1/risk/projects/rp_card")
+    assert "rp_card" in capsys.readouterr().out
+
+
+def test_risk_ask_asks_the_library_or_a_project_and_prints_the_answer(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    answer = {"answer": "Six years [1].", "citations": [], "read": [], "shape": "answer_with_citations"}
+    _use(monkeypatch, "risk", _client(seen, lambda _r: _ok(answer)))
+    assert main(["risk", "ask", "How long do we keep complaints?"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("POST", "/api/platform/v1/risk/answers")
+    assert main(["risk", "ask", "Same?", "--project", "rp_card"]) == 0
+    assert seen[-1].url.path == "/api/platform/v1/risk/projects/rp_card/answers"
+    assert "Six years [1]." in capsys.readouterr().out
+
+
+def test_risk_inventory_lists_shows_and_adds_an_ai_system_built_elsewhere(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    entry = {"id": "rp_fraud", "name": "Fraud score model", "kind": "model", "source": "added", "riskLevel": None}
+    page = {"data": [entry], "pagination": {"page": 1, "total": 1}, "facets": {}}
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        if r.url.path.endswith("assessment-form"):
+            return _ok(ASSESSMENT_FORM)
+        return _ok(page if r.url.path.endswith("inventory") else entry)
+
+    _use(monkeypatch, "risk", _client(seen, answer))
+    assert main(["risk", "inventory", "list", "--provider", "Northwind Scoring", "--not-assessed"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/risk/inventory")
+    assert seen[-1].url.params["provider"] == "Northwind Scoring"
+    assert seen[-1].url.params["riskLevel"] == "not_rated"
+    listed = capsys.readouterr().out
+    assert "Fraud score model" in listed and "Not assessed" in listed, listed
+    assert main(["risk", "inventory", "show", "rp_fraud"]) == 0
+    assert seen[-1].url.path == "/api/platform/v1/risk/inventory/rp_fraud"
+    added = ["risk", "inventory", "add", "Fraud score model", "--kind", "model", "--provider", "Northwind Scoring"]
+    assert main([*added, "--model", "fraud-v12", "--version", "v12", "--owner", "usr_1"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("POST", "/api/platform/v1/risk/projects")
+    body = json.loads(seen[-1].content)
+    assert body == {
+        "name": "Fraud score model",
+        "kind": "model",
+        "provider": "Northwind Scoring",
+        "model": "fraud-v12",
+        "version": "v12",
+        "ownerUserId": "usr_1",
+        "usesAi": True,
+    }, body
+
+
+def test_risk_level_says_a_project_never_assessed_moved_from_not_assessed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    done = {"projectLevel": "high", "riskLevel": "high", "previousLevel": None}
+    _use(
+        monkeypatch,
+        "risk",
+        _client(seen, lambda r: _ok(ASSESSMENT_FORM if r.url.path.endswith("assessment-form") else done)),
+    )
+    assert main(["risk", "level", "rp_fraud", "high", "--reason", "Pilot in one region"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("PUT", "/api/platform/v1/risk/projects/rp_fraud/risk-level")
+    said = capsys.readouterr().out
+    assert "Not assessed -> high" in said, said
+
+
+def _form_question(key: str, label: str, *values: str) -> dict[str, Any]:
+    return {
+        "key": key,
+        "label": label,
+        "options": [{"value": v, "label": v, "points": i} for i, v in enumerate(values)],
+    }
+
+
+# The words are the server's, and none is the CLI's own: a screen that prints them has read them from the route.
+ASSESSMENT_FORM = {
+    "questions": [
+        _form_question("decides", "Which regulator reads the output?", "internal", "customers", "person"),
+        _form_question("personalData", "Is any of it personal?", "no", "not_sure", "yes"),
+        _form_question("actsOnOutput", "Who acts on the output?", "advice", "checked_first", "unchecked"),
+        _form_question("vendorModel", "Is the model bought in?", "no", "yes"),
+        _form_question("reach", "How far does it reach?", "under_100", "up_to_10000", "over_10000"),
+    ],
+    "levels": [{"value": "low", "label": "Low", "minPoints": 0, "onCreate": True}],
+    "unrated": {"value": "not_rated", "label": "Not assessed"},
+}
+
+
+def test_risk_assess_sends_a_wrong_answer_to_the_server_and_prints_its_refusal_and_questions_come_from_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    message = "answers.decides: choose one of internal, customers, person."
+    refused = {"success": False, "error": {"code": "validation_failed", "message": message, "status": 400}}
+    _use(
+        monkeypatch,
+        "risk",
+        _client(seen, lambda r: _ok(ASSESSMENT_FORM) if r.method == "GET" else httpx.Response(400, json=refused)),
+    )
+    wrong = ["--decides", "robots", "--personal-data", "no", "--acts-on-output", "advice", "--vendor-model", "no"]
+    try:
+        code = main(["risk", "assess", "rp_card", *wrong, "--reach", "under_100"])
+    except SystemExit as stop:  # argparse refusing with its own list is the failure, not a way out of the test
+        code = stop.code
+    # The server is the only judge of an answer: the request goes out as typed, and its refusal is what is printed.
+    assert [(r.method, r.url.path) for r in seen] == [("POST", "/api/platform/v1/risk/projects/rp_card/assessments")]
+    body = json.loads(seen[-1].content)
+    assert body["answers"]["decides"] == "robots" and body["id"].startswith("ra_"), body
+    assert code == 2
+    assert "choose one of internal, customers, person" in capsys.readouterr().err
+    assert main(["risk", "assess", "--questions"]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/risk/assessment-form")
+    shown = capsys.readouterr().out
+    assert all(q["label"] in shown for q in ASSESSMENT_FORM["questions"]), shown
+    assert all(o["value"] in shown for q in ASSESSMENT_FORM["questions"] for o in q["options"]), shown
+
+
+def test_risk_inventory_and_owners_lists_show_every_page_and_not_the_first(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    systems = [
+        {"id": f"rp_{n}", "name": f"System {n}", "kind": "model", "source": "added", "riskLevel": None} for n in "123"
+    ]
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        if r.url.path.endswith("assessment-form"):
+            return _ok(ASSESSMENT_FORM)
+        if r.url.path.endswith("/inventory"):
+            page = int(r.url.params.get("page", "1"))
+            more = {
+                "page": page,
+                "pageSize": 2,
+                "total": 3,
+                "totalPages": 2,
+                "hasNext": page == 1,
+                "hasPrev": page == 2,
+            }
+            return _ok({"data": systems[:2] if page == 1 else systems[2:], "pagination": more, "facets": {}})
+        if r.url.params.get("cursor"):
+            return _ok({"data": [{"id": "usr_2", "label": "Sam Idowu"}], "nextCursor": None})
+        return _ok({"data": [{"id": "usr_1", "label": "Rosa Okafor"}], "nextCursor": "after_rosa"})
+
+    _use(monkeypatch, "risk", _client([], answer))
+    assert main(["risk", "inventory", "list"]) == 0
+    assert "System 3" in capsys.readouterr().out
+    assert main(["risk", "owners"]) == 0
+    assert "Sam Idowu" in capsys.readouterr().out
+
+
 def test_models_test_spends_nothing_without_confirm(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -325,6 +558,21 @@ def test_the_same_bytes_for_another_purpose_are_another_upload() -> None:
     _, again = _upload_meta("notice.pdf", b"%PDF", "application/pdf", "knowledge_source")
     _, other = _upload_meta("notice.pdf", b"%PDF", "application/pdf", "case_attachment")
     assert first == again and first != other
+
+
+def test_an_upload_sends_the_key_its_caller_names_and_the_sdk_key_without_one() -> None:
+    """A caller that deletes its files after each run names a key per run: under the SDK's key, a later run of the same
+    bytes is answered with the file the earlier run deleted."""
+    seen: list[httpx.Request] = []
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        return _ok({"file": {"id": "fil_1"}} if r.url.path.endswith("/complete") else {"fileId": "fil_1"})
+
+    ops = _client(seen, answer)
+    ops.upload("a.md", b"x", mime="text/markdown", purpose="knowledge_source", idempotency_key="kb-proof-run1-0")
+    ops.upload("a.md", b"x", mime="text/markdown", purpose="knowledge_source")
+    keys = [r.headers.get("idempotency-key") for r in seen if not r.url.path.endswith("/complete")]
+    assert keys[0] == "kb-proof-run1-0" and str(keys[1]).startswith("sdk-")
 
 
 def _fake_sign_in(signed: list[str]) -> Any:
@@ -375,6 +623,49 @@ def test_a_sign_in_nobody_answers_names_the_address_and_how_to_reach_the_stack(
     monkeypatch.setattr(common, "sign_in", sign_in)
     with pytest.raises(ValueError, match=r"http://127\.0\.0\.1:8710.*make"):
         common.dev_sign_in(argparse.Namespace(as_role="james", base_url=None, team=None))
+
+
+@pytest.mark.parametrize(("offset", "platform", "agents"), [(None, 8710, 8700), ("400", 9110, 9100)])
+def test_with_no_port_variables_the_cli_finds_the_stack_at_the_makefile_ports_and_offset(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, offset: str | None, platform: int, agents: int
+) -> None:
+    # Outside make nothing named the ports, so the sign-in went to an empty service map and said no stack answered
+    # while the platform service was healthy at its default port.
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setenv("OPS_API_TOKENS", str(tmp_path))
+    for v in common.SERVICE_PORTS.values():
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.delenv("OPS_BASE_URL", raising=False)
+    if offset:
+        monkeypatch.setenv("OPS_PORT_OFFSET", offset)
+    else:
+        monkeypatch.delenv("OPS_PORT_OFFSET", raising=False)
+    maps: list[dict[str, str]] = []
+    later = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600))
+
+    def sign_in(_base: str, services: dict[str, str], email: str, _password: str) -> dict[str, Any]:
+        maps.append(services)
+        return {"token": "t", "refreshToken": "r", "expiresAt": later, "principal": {"email": email}}
+
+    monkeypatch.setattr(common, "sign_in", sign_in)
+    common.dev_sign_in(argparse.Namespace(as_role="james", base_url=None, team=None))
+    assert maps[0]["platform"] == f"http://127.0.0.1:{platform}"
+    assert maps[0]["agents"] == f"http://127.0.0.1:{agents}"
+
+
+def test_a_named_port_beats_the_default_and_a_base_url_keeps_the_stack_unguessed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setenv("OPS_API_TOKENS", str(tmp_path))
+    for v in common.SERVICE_PORTS.values():
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.delenv("OPS_PORT_OFFSET", raising=False)
+    monkeypatch.setenv("OPS_AGENTS_PORT", "8750")
+    assert common.local_services(None)["agents"] == "http://127.0.0.1:8750"
+    assert common.local_services(None)["platform"] == "http://127.0.0.1:8710"
+    # A base URL (the console's address) already reaches every service, so no ports are guessed beside it.
+    assert common.local_services("http://localhost:3016") == {"agents": "http://127.0.0.1:8750"}
 
 
 def test_ops_login_as_signs_in_afresh_so_the_profile_can_renew(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -849,3 +1140,41 @@ def test_key_check_carries_the_region_a_bedrock_connection_needs() -> None:
     ops.models.key_models("aws", "bedrock", region="eu-west-1")
     assert json.loads(seen[0].content)["region"] == "eu-west-1"
     assert seen[1].url.params["region"] == "eu-west-1"
+
+
+def test_split_starts_shows_and_moves_pages_on_the_split_routes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    segment = {"id": "seg_1", "typeId": None, "pages": [3], "confidence": "low", "quote": None}
+    split = {
+        "id": "spl_1", "fileId": "fil_1", "status": "done", "revision": 2, "pageCount": 3, "askedBy": "j@x",
+        "askedAt": "2026-12-11T00:00:00Z", "finishedAt": None, "error": None,
+        "segments": [{**segment, "readState": "review", "extractionId": None}],
+    }  # fmt: skip
+    _use(monkeypatch, "records", _client(seen, lambda r: _ok(split, 202 if r.method == "POST" else 200)))
+    moved = '[{"typeId":"bank_statement","pages":[1,2,3]}]'
+    assert main(["documents", "split", "fil_1", "--types", "bank_statement"]) == 0
+    assert main(["documents", "split", "show", "spl_1"]) == 0
+    assert main(["documents", "split", "move", "spl_1", "--revision", "2", "--segments", moved]) == 0
+    calls = [(r.method, r.url.path, json.loads(r.content) if r.content else None) for r in seen]
+    route = "/api/documents/v1/documents/splits"
+    assert calls == [
+        ("POST", route, {"fileId": "fil_1", "typeIds": ["bank_statement"]}),
+        ("GET", f"{route}/spl_1", None),
+        ("PUT", f"{route}/spl_1/segments", {"revision": 2, "segments": json.loads(moved)}),
+    ]
+    assert "uncategorized  pages 3  low  review" in capsys.readouterr().out
+
+
+def test_audit_export_saves_the_file_the_server_sends(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # One entry of JSON lines is itself valid JSON; the file is still written as sent, not as a parsed object.
+    seen: list[httpx.Request] = []
+    line = '{"at": "2026-12-14T09:42:00Z", "action": "risk_project.created"}\n'
+    sent = httpx.Response(200, text=line, headers={"Content-Type": "application/x-ndjson"})
+    _use(monkeypatch, "audit", _client(seen, lambda _r: sent))
+    out = tmp_path / "audit.jsonl"
+    assert main(["audit", "export", "--format", "jsonl", "--view", "changes", "--out", str(out)]) == 0
+    assert (seen[-1].method, seen[-1].url.path) == ("GET", "/api/platform/v1/audit/export")
+    assert (seen[-1].url.params["format"], seen[-1].url.params["view"]) == ("jsonl", "changes")
+    assert out.read_text() == line

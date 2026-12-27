@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,62 @@ LOGS = Path(os.environ.get("OPS_EVIDENCE_DIR", ROOT / ".logs" / "usecases")) / "
 
 
 STARTED_ENV = "OPS_SLOT_STARTED_FILE"
+# Seconds a cut use case gets to stop after TERM: more than the 3 s + 1 s scripts/at-most.py takes to stop its command.
+GRACE = 10
+# A pid that is gone, or now belongs to someone else (EPERM), is not ours to wait for.
+GONE = (ProcessLookupError, PermissionError)
+
+
+def process_tree(root: int) -> list[int]:
+    """root and every process under it, each parent before its children, from one snapshot of the process table;
+    only root when `ps` fails. Signals go out in this order: a child stopped first lets its parent go on to its
+    failure path before the parent's own TERM arrives."""
+    # scripts/at-most.py and the runner start their own sessions, so a process group does not hold them, but their
+    # parent pids still link them (scripts/qa-batch-box.sh kill_tree walks them the same way).
+    try:
+        table = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, check=True, timeout=5)
+        children: dict[int, list[int]] = {}
+        for line in table.stdout.splitlines():
+            pid, ppid = map(int, line.split())
+            children.setdefault(ppid, []).append(pid)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return [root]
+    tree = [root]
+    seen = {root}
+    for pid in tree:  # grows as it is read: one generation after another
+        for child in children.get(pid, []):
+            if child not in seen:
+                seen.add(child)
+                tree.append(child)
+    return tree
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except GONE:
+        return False
+    return True
+
+
+def send(pids: list[int], sig: signal.Signals) -> None:
+    for pid in pids:
+        with contextlib.suppress(*GONE):
+            os.kill(pid, sig)
+
+
+def end_tree(proc: subprocess.Popen[bytes]) -> None:
+    """TERM make and everything under it, wait up to GRACE for them to stop, KILL what is left, then reap make."""
+    pids = process_tree(proc.pid)
+    send(pids, signal.SIGTERM)
+    deadline = time.monotonic() + GRACE
+    while time.monotonic() < deadline:
+        proc.poll()  # an unreaped make still counts as alive
+        if not any(map(alive, pids)):
+            break
+        time.sleep(0.05)
+    send([pid for pid in pids if alive(pid)], signal.SIGKILL)
+    proc.wait()
 
 
 def run(item: str, timeout: int, cmd: list[str] | None = None) -> tuple[str, int, float, float, Path]:
@@ -31,6 +88,8 @@ def run(item: str, timeout: int, cmd: list[str] | None = None) -> tuple[str, int
     timed from its start.
     """
     uc, _, layer = item.partition(":")
+    if uc.startswith("story-"):  # a Gherkin story (scripts/ci_usecases.py), on the stack that is already up
+        cmd = cmd or ["make", "-s", "uc", f"UC=@{uc.removeprefix('story-')}", "TARGET=local", "LAYER=all"]
     cmd = cmd or ["make", "-s", "usecase-test", f"UC={uc}"] + ([f"LAYER={layer}"] if layer else [])
     log = LOGS / f"{item.replace(':', '-')}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
@@ -38,7 +97,8 @@ def run(item: str, timeout: int, cmd: list[str] | None = None) -> tuple[str, int
         marker = Path(tmp) / "started"
         env = {**os.environ, STARTED_ENV: str(marker)}
         began = time.monotonic()
-        started: float | None = None
+        # A story takes no slot (`make uc`), so no marker will appear.
+        started: float | None = began if uc.startswith("story-") else None
         with log.open("w") as out:
             proc = subprocess.Popen(cmd, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT, env=env)
             code: int | None = None
@@ -48,8 +108,7 @@ def run(item: str, timeout: int, cmd: list[str] | None = None) -> tuple[str, int
                 if started is None and marker.exists():
                     started = time.monotonic()
                 if code is None and started is not None and time.monotonic() - started > timeout:
-                    proc.kill()
-                    proc.wait()
+                    end_tree(proc)
                     code = 124
         end = time.monotonic()
     started = began if started is None else started

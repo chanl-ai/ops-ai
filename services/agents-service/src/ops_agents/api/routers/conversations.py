@@ -33,6 +33,7 @@ from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..runs import graph_store
 from ..schemas import SSE_RESPONSE, ThreadView
+from ..sse import event_stream
 from . import chat, chat_connectors, chat_settings
 from .graphs import thread_for, thread_view
 
@@ -166,7 +167,7 @@ async def get_thread(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
         return await chat.get_thread(rt, me, thread_id)
     async with isolation.request_transaction():
         found, _ = await thread_for(rt, me, thread_id)
-    return ok(thread_view(found))
+    return ok(thread_view(found, me))
 
 
 @router.patch("/{thread_id}", name="update", tags=["threads"], response_model=Envelope[ChatThread])
@@ -212,7 +213,7 @@ async def retry_message(rt: Rt, me: Me, thread_id: str, message_id: str, body: R
     retryable error, or its run or its queue row is still open. No request transaction: the reply calls models while
     it streams."""
     run_id = body.run_id
-    return EventSourceResponse(await chat.chat_retry(rt, me, thread_id, message_id, run_id=run_id), sep="\n", ping=15)
+    return event_stream(await chat.chat_retry(rt, me, thread_id, message_id, run_id=run_id))
 
 
 @router.get("/{thread_id}/settings", name="settings_get", tags=["threads"], response_model=Envelope[ThreadSettings])

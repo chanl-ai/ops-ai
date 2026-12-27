@@ -20,6 +20,8 @@ export interface McpLink {
   /** The address an assistant connects to; null while the install names no public address for its MCP service. */
   url: string | null;
   tools: McpLinkTool[];
+  /** The knowledge bases the link's `search_knowledge` may search; empty, it searches none. */
+  knowledgeBases: string[];
   toolCount: number;
   paused: boolean;
   createdBy: string;

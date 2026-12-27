@@ -17,10 +17,10 @@ workflow that started the run, so every rule a direct call meets still applies.
 | Database | None |
 | Isolation | Each run gets its own WASI store and its own `/app` directory with an empty environment; the tenant and team come from the caller's service token and go back on every `ops.call` (`services/runner-service/tests/test_app.py::test_each_call_goes_to_tools_service_as_the_runs_tenant_and_team`) |
 | Secrets it holds | Its own service signing key only. `ops.secret(NAME)` leaves the sandbox as a handle, `{"$secret": NAME}`, which tools-service fills (`services/runner-service/tests/test_sandbox.py::test_a_secret_leaves_the_sandbox_as_a_handle`) |
-| Calls out to | tools-service `POST /v1/code-runs/calls`, with its own service token (scope `tools:run`) and the run's call token (`services/runner-service/src/ops_runner/__main__.py:28`) |
-| Called by | tools-service only, for an operation of a code module (`services/tools-service/src/ops_tools/code_runs.py:66`) |
+| Calls out to | tools-service `POST /v1/code-runs/calls`, with its own service token (scope `tools:run`) and the run's call token (`services/runner-service/src/ops_runner/__main__.py:27`) |
+| Called by | tools-service only, for an operation of a code module (`services/tools-service/src/ops_tools/code_runs.py:202`) |
 | Events | None sent or received |
-| When something is down | Without a tools address the runner refuses to start (`services/runner-service/src/ops_runner/__main__.py:19`). Without a runner, tools-service fails every code operation with `runner_unavailable` (`services/tools-service/src/ops_tools/code_runs.py:116`) |
+| When something is down | Without a tools address the runner refuses to start (`services/runner-service/src/ops_runner/__main__.py:36`). Without a runner, tools-service fails every code operation with `runner_unavailable` (`services/tools-service/src/ops_tools/code_runs.py:190`) |
 | Routes | `POST /v1/runs` (service token only) and `GET /health`. The typed contract is `services/runner-service/openapi.json`; it is not shown in the API reference tab, since no person or SDK calls it |
 
 ```mermaid
@@ -52,9 +52,9 @@ sequenceDiagram
 
 | Item | Detail |
 |---|---|
-| Runtime | CPython 3.12.0 compiled to WASI (VMware Wasm Labs build, pinned by URL and SHA-256 in `packages/ops_service_kit/src/ops_service_kit/settings.py:336-340`), run by wasmtime 49.0.0. The service refuses to start without the file or on a SHA mismatch |
+| Runtime | CPython 3.12.0 compiled to WASI (VMware Wasm Labs build, pinned by URL and SHA-256 in `packages/ops_service_kit/src/ops_service_kit/settings.py:489-493`), run by wasmtime 49.0.0. The service refuses to start without the file or on a SHA mismatch |
 | Request | `source`, `entry`, `input`, `limits`, `callToken`. The answer carries `ok`, `output` or `error`, `log` (the last 8 KB of stderr and `print`), `calls`, `createMs`, `executeMs` and `trace` |
-| Settings | `runner_port` 8770, `runner_url` (where tools-service finds it), `runner_wasm_url`, `runner_wasm_sha256`, `runner_cache_dir`, `runner_compiled_dir` (wasmtime's compiled-module cache, default `runner_cache_dir/compiled`), `runner_concurrency` (default 2), and the caps `runner_max_memory_mb` 1024, `runner_max_time_s` 60, `runner_max_calls` 100 (`packages/ops_service_kit/src/ops_service_kit/settings.py:334-349`) |
+| Settings | `runner_port` 8770, `runner_url` (where tools-service finds it), `runner_wasm_url`, `runner_wasm_sha256`, `runner_cache_dir`, `runner_compiled_dir` (wasmtime's compiled-module cache, default `runner_cache_dir/compiled`), `runner_concurrency` (default 2), and the caps `runner_max_memory_mb` 1024, `runner_max_time_s` 60, `runner_max_calls` 100 (`packages/ops_service_kit/src/ops_service_kit/settings.py:484-502`) |
 | Deploy | Image target `runner` in `deploy/fly/Dockerfile`, which fetches the build at image time; Compose service `runner` in `deploy/compose/app.yaml`; Kubernetes workload `runner` from `deploy/k8s/generate.py`, with the compiled cache under `/tmp` and 1 GiB of memory |
 
 ## Walls
@@ -97,4 +97,4 @@ time limit (`services/runner-service/tests/test_app.py::test_a_tool_that_answers
 |---|---|
 | A trapped store holds its pipe ends until it is dropped | Every read has a deadline (`select`) and the guest thread drops the store in `finally`; without both, the host hangs after a time-limit trap |
 | `Linker.define_func` takes ownership of its `FuncType` | Build a fresh type per run; a module-level one is freed by the first run and aborts the process on the next |
-| wasmtime's cache config takes no `enabled` key | The cache toml carries only `directory` (`services/runner-service/src/ops_runner/wasm.py:64`); an `enabled` line fails engine start |
+| wasmtime's cache config takes no `enabled` key | The cache toml carries only `directory` (`services/runner-service/src/ops_runner/wasm.py:91`); an `enabled` line fails engine start |

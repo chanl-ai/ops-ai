@@ -10,8 +10,8 @@ from dataclasses import dataclass, field
 from typing import TypedDict, cast
 
 from ops_ingest.model_client import ModelClient
-from ops_ingest.models import IngestSettings, IngestStrategy, Paragraph, Section
-from ops_ingest.text import TokenCounter, approx_tokens
+from ops_ingest.models import Block, Chunk, IngestSettings, IngestStrategy, Paragraph, ParsedDocument, Section
+from ops_ingest.text import TokenCounter, approx_tokens, pack_sentence_starts
 
 
 @dataclass
@@ -54,6 +54,34 @@ def unfenced(text: str) -> str:
     return re.sub(r"</?\s*document\s*>", "", text, flags=re.IGNORECASE)
 
 
+def set_furniture_apart(document: ParsedDocument) -> tuple[ParsedDocument, list[Chunk]]:
+    """`document` without the furniture paragraphs cleaning kept, and those as pieces of their own (neighbours on one
+    page together), so no splitter joins a page's footer to the words around it, and a sentence that runs over the
+    page break stays whole."""
+    sections: list[Section] = []
+    pieces: list[Chunk] = []
+    for section in document.sections:
+        body: list[Block] = []
+        runs: list[list[Paragraph]] = []
+        joins = False
+        for block in section.blocks:
+            if isinstance(block, Paragraph) and block.furniture:
+                if joins and runs[-1][-1].page == block.page:
+                    runs[-1].append(block)
+                else:
+                    runs.append([block])
+                joins = True
+            else:
+                body.append(block)
+                joins = False
+        sections.append(section.model_copy(update={"blocks": body}))
+        for run in runs:
+            text = "\n".join(p.text for p in run)
+            path = list(section.heading_path)
+            pieces.append(Chunk(index=0, text=text, indexed_text=text, section_path=path, page=run[0].page))
+    return document.model_copy(update={"sections": sections}), pieces
+
+
 def section_text(section: Section, *, include_tables: bool) -> str:
     parts: list[str] = []
     for block in section.blocks:
@@ -62,6 +90,26 @@ def section_text(section: Section, *, include_tables: bool) -> str:
         elif include_tables:
             parts.append(block.as_text())
     return "\n".join(parts)
+
+
+def section_words(section: Section, *, include_tables: bool) -> list[tuple[str, int | None]]:
+    """Each word of `section_text`, in order, with the page of the block it is in."""
+    words: list[tuple[str, int | None]] = []
+    for block in section.blocks:
+        if isinstance(block, Paragraph):
+            words.extend((w, block.page) for w in block.text.split())
+        elif include_tables:
+            words.extend((w, block.page) for w in block.as_text().split())
+    return words
+
+
+def pack_with_pages(words: list[tuple[str, int | None]], text: str, ctx: SplitContext) -> list[tuple[str, int | None]]:
+    """`text` packed into pieces, each with the page of its first word. A section is not cut at page breaks, so a
+    piece that runs over one is labelled where its text starts. `words` is `text.split()` with pages, and the packer
+    gives each piece's start in it."""
+    size, overlap = ctx.settings.size, ctx.settings.overlap
+    starts = [(text, 0)] if ctx.count(text) <= size else pack_sentence_starts(text, size, overlap, ctx.count)
+    return [(piece, words[at][1] if at < len(words) else None) for piece, at in starts]
 
 
 class ModelReply(TypedDict, total=False):

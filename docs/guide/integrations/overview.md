@@ -16,14 +16,15 @@ a single leaked key does not open every system.
 | [Salesforce](salesforce.md) | Cases, accounts and contacts to read and change, Knowledge articles, and a case helper agent | OAuth, team or each person |
 | [GitHub](github.md) | Issues to read and comment on, and an issue helper agent | OAuth, team or each person |
 | [SharePoint and OneDrive](sharepoint.md) | Files in document libraries, kept current in a knowledge base | OAuth, team |
+| [Amazon S3](s3.md) | Files in S3 buckets or any S3-compatible store, in a knowledge base or a watched folder | Access key, team |
 | [Confluence](confluence.md) | Pages of the spaces you pick, kept current in a knowledge base | Key or token, team |
 | [Website](website.md) | Pages of a website, kept current from its sitemaps and links | None |
 
 Two more packs ship with every install, and neither needs a sign-in. One holds the case and task types a team starts from, such as complaints, account holds, document checks and write approvals. The other holds starter skills for drafting, reviewing, planning and research.
 
-To try it now, open **Data Gateway › Apps** and turn on Website, which needs no sign-in.
+To try it now, open **Data Gateway › Connected apps** and turn on Website, which needs no sign-in.
 
-You can also bring in any other REST API as an app. Press **Add custom app** on **Data Gateway › Apps** and [build a
+You can also bring in any other REST API as an app. Press **Add custom app** on **Data Gateway › Connected apps** and [build a
 tool](../build-your-first-tool.md) on it, or [build a plugin](build-a-plugin.md) to share it across teams.
 
 ## App sign-in

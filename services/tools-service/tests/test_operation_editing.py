@@ -119,7 +119,8 @@ async def test_a_default_reaches_the_agents_schema_once_published(api: Api) -> N
     await _ok(await api.call("POST", f"{MOD}/versions", json={"note": "Default line2"}))
     # A default changes what a read sends, so the version waits for Security; it is served once approved.
     await _ok(await api.decide(MOD))
-    served = await _ok(await api.client.get("/v1/grantable-operations", headers=service_headers(api.tenant)))
+    team = await api.team_of("mod_core_banking")
+    served = await _ok(await api.client.get("/v1/grantable-operations", headers=service_headers(api.tenant, team=team)))
     schema = next(o for o in served if o["name"] == "update_address")["inputSchema"]
     assert schema["properties"]["line2"]["default"] == "Unit 1", schema
 

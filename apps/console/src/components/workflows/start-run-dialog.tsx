@@ -18,9 +18,11 @@ import { Textarea } from '@/components/ui/textarea';
 import { BatchFilePicker, batchCheckHref, type PickedFile } from '@/components/workflows/start-from-file';
 import { useDefinition, useStartEngineRun, useStartWorkflow } from '@/hooks/engine-queries';
 import { fileWorkflowOptions, type OptionSource, startableWorkflowOptions } from '@/hooks/options-queries';
+import { useCanBuild } from '@/hooks/me-queries';
+import { defaultRunMode, LIVE_RUN_ACCOUNTS, type RunMode, TEST_RUN_ACCOUNTS, TEST_RUN_LOCKED } from '@/lib/run-mode';
 import type { StartForm } from '@/lib/types/engine';
 
-export type RunMode = 'live' | 'test';
+export type { RunMode };
 
 /**
  * The frame both ways of starting a run share: the title and description, Cancel and Start run in the footer, and the
@@ -120,11 +122,16 @@ export function StartDefinitionRunDialog({
   /** Where the file pickers' files come from; a design preview passes sample files. */
   fileSource?: OptionSource;
 }) {
+  // A test run needs workflows.edit, a live run workflows.run and a live, unpaused version.
+  const canTest = useCanBuild('workflows');
   const canLive = liveVersion !== null && !paused;
-  const [mode, setMode] = React.useState<RunMode>(canLive ? 'live' : 'test');
+  const [mode, setMode] = React.useState<RunMode>(() => defaultRunMode({ canTest, canLive }));
+  // Follows the permissions as well as each opening: they read false while loading, and a builder who opens the
+  // dialog before they arrive still lands on Test.
   React.useEffect(() => {
-    if (open) setMode(canLive ? 'live' : 'test');
-  }, [open, canLive]);
+    if (open) setMode(defaultRunMode({ canTest, canLive }));
+  }, [open, canTest, canLive]);
+  const allowed = mode === 'test' ? canTest : canLive;
   const [text, setText] = React.useState('{}');
   const [values, setValues] = React.useState<Record<string, unknown>>({});
   const [error, setError] = React.useState<string | undefined>();
@@ -197,8 +204,8 @@ export function StartDefinitionRunDialog({
       pending={pending}
       loadingText="Starting…"
       {...(fromFile && tab === 'file'
-        ? { submitTestId: 'batch-check', startLabel: 'Check the file', canStart: !!picked, onStart: checkFile }
-        : { submitTestId: 'definition-start-run-submit', startLabel: schema ? startForm!.action : 'Start run', onStart: submit })}
+        ? { submitTestId: 'batch-check', startLabel: 'Check the file', canStart: allowed && !!picked, onStart: checkFile }
+        : { submitTestId: 'definition-start-run-submit', startLabel: schema ? startForm!.action : 'Start run', canStart: allowed, onStart: submit })}
     >
       <RadioGroup value={mode} onValueChange={(v) => setMode(v as RunMode)} className="mb-4 gap-2" aria-label="Run mode">
         <Label htmlFor="definition-run-live" className="flex items-start gap-2 font-normal">
@@ -206,15 +213,17 @@ export function StartDefinitionRunDialog({
           <span>
             <span className="font-medium">Live run</span>
             <span className="block text-xs text-muted-foreground">
-              {liveVersion === null ? 'No version is live yet; publish one through Reviews first.' : paused ? `Version ${liveVersion} is live but paused.` : `On version ${liveVersion}, the live version.`}
+              {liveVersion === null ? 'No version is live yet; publish one through Reviews first.' : paused ? `Version ${liveVersion} is live but paused.` : `On version ${liveVersion}, the live version. ${LIVE_RUN_ACCOUNTS}`}
             </span>
           </span>
         </Label>
         <Label htmlFor="definition-run-test" className="flex items-start gap-2 font-normal">
-          <RadioGroupItem id="definition-run-test" value="test" className="mt-0.5" />
+          <RadioGroupItem id="definition-run-test" value="test" disabled={!canTest} className="mt-0.5" />
           <span>
             <span className="font-medium">Test run</span>
-            <span className="block text-xs text-muted-foreground">On version {latestVersion}, the latest saved, whatever its stage.</span>
+            <span className="block text-xs text-muted-foreground">
+              {canTest ? `On version ${latestVersion}, the latest saved, whatever its stage. ${TEST_RUN_ACCOUNTS}` : TEST_RUN_LOCKED}
+            </span>
           </span>
         </Label>
       </RadioGroup>

@@ -148,6 +148,14 @@ try {
   await withUiStack(
     async (consoleUrl, stack) => {
       await stack.startWorker();
+      // A team that masks personal data gets no fields from a proposed read (step 33), so the team shows them in full.
+      // The change ends the session it was made with, so James signs in again after it.
+      const shown = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/policies/aiStepsMaskPersonalData`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${await tokenFor(JAMES)}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ value: false }),
+      });
+      if (!shown.ok) throw new Error(`setup: ${await said(shown)}`);
       const J = { Authorization: `Bearer ${await tokenFor(JAMES)}`, 'X-Team-Id': 'team_ops' };
       const H = { ...J, 'Content-Type': 'application/json' };
       for (const flow of [READ_FLOW, FORM_FLOW, BATCH_FLOW]) {
@@ -416,14 +424,12 @@ try {
         // 40. The batch page: counts, failed rows first, Retry failed rows, Download as CSV.
         await step('40 the batch page shows progress, retries failed rows and downloads the table', async () => {
           if (!batchUrl) throw new Error('no batch page: Start from a file did not start a batch');
-          const headline = async () => {
-            await page.reload({ waitUntil: 'domcontentloaded' });
-            return (await page.getByTestId('batch-headline').innerText({ timeout: 30_000 }).catch(() => '')).trim();
-          };
-          const settled = await until(async () => {
-            const h = await headline();
-            return /10 of 12 finished, 2 failed/.test(h) ? h : null;
-          }, 180_000);
+          // The page counts by itself as runs end. A reload would first draw the console's saved copy, an older count.
+          const headline = page.getByTestId('batch-headline');
+          const settled = await headline
+            .filter({ hasText: /10 of 12 finished, 2 failed/ })
+            .innerText({ timeout: 180_000 })
+            .catch(() => null);
           const rows = await page.getByTestId('batch-row').allInnerTexts();
           // The bar shows the failed share in the error colour beside the finished share: 2 of 12 failed, 10 finished.
           const share = async (id) => {
@@ -439,6 +445,7 @@ try {
           narrow.batch = await sideways(page);
           await page.screenshot({ path: join(SHOTS, 'batch-375.png'), fullPage: true });
           await page.setViewportSize({ width: 1280, height: 900 });
+          if (!settled) throw new Error(`the headline still reads "${await headline.innerText({ timeout: 5_000 }).catch(() => 'nothing')}"`);
           await page.getByTestId('batch-retry-failed').click();
           const confirm = page.getByRole('alertdialog').getByRole('button', { name: /Retry/ });
           if (await seen(confirm, 2_000)) await confirm.click();

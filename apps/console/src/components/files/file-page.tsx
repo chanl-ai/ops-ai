@@ -105,7 +105,7 @@ export function FilePage({ children }: { children: (ctx: FilePageContext) => Rea
       }
     >
       {lastRun && (
-        <Alert className="mb-4" data-testid="file-last-run">
+        <Alert data-testid="file-last-run">
           <AlertDescription className="block">
             Read by{' '}
             <Link href={`/build/runs/${encodeURIComponent(lastRun)}`} className="font-medium underline underline-offset-2" data-testid="file-last-run-link">

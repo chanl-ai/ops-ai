@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-19",
+  "title": "Sources say when documents failed to index",
+  "description": "A source whose documents failed to read now shows Degraded with the count, and its sync run counts those failures.",
+  "tag": "fix"
+}

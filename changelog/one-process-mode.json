@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "Run the Python services and the worker as one process", "description": "A development stack can run its Python services and the workflow worker as one process, using much less memory. The code-tools runner stays apart.", "tag": "new"}

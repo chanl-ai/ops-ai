@@ -2,7 +2,7 @@
 // layer: docs/usecases/console/console-areas.md. Headless Chromium on the demo stack, signed in through platform-service as
 // the seeded people (services/platform-service/seed/people.json) and the fixtures added for this card: Lena (chat only)
 // and Tomas (a builder in Operations, a chat user in Platform). Nothing names a role: what a person is offered is what
-// their cells open. Steps 1 to 15 run on an install with no flags; step 16 runs a second stack with OPS_FLAGS=area_tabs.
+// their cells open. Steps 1 to 15 and 17 run on an install with no flags; step 16 runs a second stack with OPS_FLAGS=area_tabs.
 // Screenshots go to evidenceDir('723', 'uc').
 //
 // UC723_STEPS=1,4 runs only those steps.
@@ -59,6 +59,17 @@ async function walk(consoleUrl, browser, errors, mode) {
     page.evaluate(() => {
       const a = document.querySelector('[data-sidebar=content] [data-active=true]');
       return a ? { row: a.innerText.split('\n')[0].trim(), section: a.closest('[data-nav-group]')?.getAttribute('data-nav-group') ?? null } : null;
+    });
+  // Every row lit for the page, since two rows can share an address (New chat and Chat both open /chat). `under` is the
+  // top row of the lit one's menu item: a page listed as a sub-row (Runs) names the row it sits under (Workflows).
+  const litRows = async (page) =>
+    page.evaluate(() => {
+      const name = (a) => (a?.innerText || a?.textContent || '').split('\n')[0].trim();
+      return [...document.querySelectorAll('[data-sidebar=content] [data-active=true]')].map((a) => ({
+        row: name(a),
+        under: name(a.closest('[data-sidebar=menu-item]')?.querySelector('a')),
+        section: a.closest('[data-nav-group]')?.getAttribute('data-nav-group') ?? null,
+      }));
     });
   // Settled: the sidebar has drawn a row and the cells have answered (no skeleton left).
   const settle = async (page) => {
@@ -118,7 +129,7 @@ async function walk(consoleUrl, browser, errors, mode) {
       [WANJIRU]: { has: ['Policies', 'Reviews', 'Activity', 'Evals', 'Access', 'Settings'], lacks: [] },
       [JAMES]: { has: ['Reviews', 'Activity', 'Evals', 'Access'], lacks: ['Policies', 'Settings', 'Background'] },
       [MAYA]: { has: ['Reviews', 'Activity', 'Evals', 'Access'], lacks: ['Audit log', 'Policies', 'Settings', 'Background'] },
-      [RAVI]: { has: ['Access'], lacks: ['Activity', 'Tool calls', 'Audit log', 'Evals', 'Policies', 'Settings', 'Background'] },
+      [RAVI]: { has: ['Evals', 'Access'], lacks: ['Activity', 'Tool calls', 'Audit log', 'Policies', 'Settings', 'Background'] },
     };
     let ok = true;
     for (const [email, w] of Object.entries(want)) {
@@ -252,7 +263,7 @@ async function walk(consoleUrl, browser, errors, mode) {
 
   await step('8 a page reached by an old link lights its row in the right section, and the trail draws', async () => {
     const seen = {};
-    const routes = [['/deployments', /^Channels$/, /^Agent Builder$/], ['/prompt-blocks', /^Skills$/, /^Agent Builder$/], ['/sources', /^(Connectors|Apps)$/, /^Data Gateway$/], ['/wiki', /^Knowledge/, /^Data Gateway$/], ['/connect', /^Channels$/, /^Agent Builder$/], ['/reviews/all', /^Reviews$/, /^Governance$/]];
+    const routes = [['/deployments', /^Channels$/, /^Agent Builder$/], ['/prompt-blocks', /^Skills$/, /^Agent Builder$/], ['/sources', /^(Connectors|Connected apps)$/, /^Data Gateway$/], ['/wiki', /^Knowledge/, /^Data Gateway$/], ['/connect', /^Channels$/, /^Agent Builder$/], ['/reviews/all', /^Reviews$/, /^Governance$/]];
     for (const [route] of routes) {
       await priya.goto(`${consoleUrl}${route}`, { waitUntil: 'domcontentloaded' });
       await settle(priya);
@@ -260,6 +271,28 @@ async function walk(consoleUrl, browser, errors, mode) {
       seen[route] = { lit: await litRow(priya), crumbs };
     }
     check('8 a page reached by an old link lights its row in the right section, and the trail draws', routes.every(([r, row, section]) => row.test(seen[r].lit?.row ?? '') && section.test(seen[r].lit?.section ?? '') && seen[r].crumbs > 0), seen);
+  });
+
+  await step('9 an address two rows could claim lights exactly one: New chat on /chat, Chat on All chats, Workflows for Runs, and one for a chat-only person', async () => {
+    const seen = {};
+    for (const route of ['/chat', '/chat/conversations', '/build/runs']) {
+      await open(priya, route);
+      seen[route] = await litRows(priya);
+    }
+    // Lena has chat only: her sidebar is drawn by another branch, and /chat must still light a row for her.
+    const lena = await signedIn(LENA);
+    await open(lena, '/chat');
+    seen.lena = await litRows(lena);
+    await lena.context().close();
+    const one = (rows, want) => rows.length === 1 && want(rows[0]);
+    check(
+      '9 an address two rows could claim lights exactly one: New chat on /chat, Chat on All chats, Workflows for Runs, and one for a chat-only person',
+      one(seen['/chat'], (r) => r.row === 'New chat' && r.section === 'Work') &&
+        one(seen['/chat/conversations'], (r) => r.row === 'Chat' && r.section === 'Work') &&
+        one(seen['/build/runs'], (r) => r.under === 'Workflows' && r.section === 'Agent Builder') &&
+        one(seen.lena, (r) => /^(New chat|Chat)$/.test(r.row)),
+      seen,
+    );
   });
 
   await step('12 while cells load there are skeleton rows and no sections; when they fail there is one way to try again', async () => {
@@ -299,10 +332,19 @@ async function walk(consoleUrl, browser, errors, mode) {
     await retry.waitFor({ timeout: 12_000 });
     const failed = { retry: await retry.count(), sections: (await sectionsOf(page)).length, trigger: await page.locator('[data-slot=sidebar-trigger]').count() };
     await page.screenshot({ path: join(SHOTS, 'cells-error-1440.png') });
+    // A section address has no sidebar row to retry from: it says the pages did not load and offers Try again itself.
+    await page.goto(`${consoleUrl}/work`, { waitUntil: 'domcontentloaded' });
+    const rootFailed = page.getByTestId('section-root-failed');
+    await rootFailed.waitFor({ timeout: 20_000 }).catch(() => undefined);
+    const root = { failed: await rootFailed.count(), title: await page.getByText('Couldn’t load pages').count(), retry: await rootFailed.getByRole('button', { name: 'Try again', exact: true }).count(), skeleton: await page.getByTestId('section-root-loading').count() };
+    await page.screenshot({ path: join(SHOTS, 'cells-error-section-root-1440.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: join(SHOTS, 'cells-error-section-root-390.png') });
+    await page.setViewportSize({ width: 1440, height: 1000 });
     mode = 'pass';
     await retry.click();
     await page.locator('[data-sidebar=content] [data-nav-group="Governance"]').waitFor({ timeout: 30_000 });
-    check('12 while cells load there are skeleton rows and no sections; when they fail there is one way to try again', slow.skeletons > 0 && slow.sections === 0 && new Set(counts).size === 1 && counts[0] >= SECTIONS.length && failed.retry >= 1 && failed.sections === 0 && failed.trigger >= 1, { slow, counts, failed });
+    check('12 while cells load there are skeleton rows and no sections; when they fail there is one way to try again', slow.skeletons > 0 && slow.sections === 0 && new Set(counts).size === 1 && counts[0] >= SECTIONS.length && failed.retry >= 1 && failed.sections === 0 && failed.trigger >= 1 && root.failed === 1 && root.title >= 1 && root.retry === 1 && root.skeleton === 0, { slow, counts, failed, root });
     await context.close();
   });
 
@@ -359,9 +401,9 @@ async function walk(consoleUrl, browser, errors, mode) {
       const page = await signedIn(email);
       await page.setViewportSize({ width: 1440, height: 1000 });
       await settle(page);
-      // The first page the sidebar draws in each section. Work's start is Overview, drawn above the Work group beside New chat; Chat is its own entry and My apps is where to go from Chat, so neither is a start.
+      // The first page the sidebar draws in each section. Work's start is Overview, drawn above the Work group beside New chat; Chat is its own entry and My connections is where to go from Chat, so neither is a start.
       const first = await page.evaluate(() => {
-        const start = (links) => links.map((a) => a.getAttribute('href')).find((h) => h && !h.startsWith('/chat') && h !== '/work/apps');
+        const start = (links) => links.map((a) => a.getAttribute('href')).find((h) => h && !h.startsWith('/chat') && h !== '/work/connections');
         const groups = [...document.querySelectorAll('[data-sidebar=content] [data-nav-group]')];
         const top = [...document.querySelectorAll('[data-sidebar=header] a')];
         return Object.fromEntries(groups.map((g) => [g.getAttribute('data-nav-group'), start(g.getAttribute('data-nav-group') === 'Work' ? [...top, ...g.querySelectorAll('a')] : [...g.querySelectorAll('a')])]));
@@ -376,6 +418,19 @@ async function walk(consoleUrl, browser, errors, mode) {
       await page.screenshot({ path: join(SHOTS, `section-roots-${email[0]}-1440.png`) });
       await page.context().close();
     }
+    // Lena has Chat only: /work opens it, and a section with no page for her is the normal not-found, not a spinner.
+    const lena = await signedIn(LENA);
+    await lena.setViewportSize({ width: 1440, height: 1000 });
+    await settle(lena);
+    await lena.goto(`${consoleUrl}/work`, { waitUntil: 'domcontentloaded' });
+    await lena.waitForURL((u) => u.pathname === '/chat', { timeout: 20_000 }).catch(() => undefined);
+    const lenaWork = path(lena);
+    await lena.goto(`${consoleUrl}/build`, { waitUntil: 'domcontentloaded' });
+    await lena.waitForTimeout(3000);
+    seen['lena'] = { work: lenaWork, build: path(lena), notFound: await lena.getByText(/could not be found|not found/i).count() };
+    await lena.screenshot({ path: join(SHOTS, 'section-roots-lena-1440.png') });
+    ok = ok && seen['lena'].work === '/chat' && seen['lena'].build === '/build' && seen['lena'].notFound > 0;
+    await lena.context().close();
     check('17 a section address (/work, /build, /data, /govern) opens the first page of it the person may open, for an admin and a member', ok, seen);
   });
 

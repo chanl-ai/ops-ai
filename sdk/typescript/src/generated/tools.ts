@@ -934,7 +934,7 @@ export interface paths {
         };
         /**
          * My Connections
-         * @description The caller's connectors, My apps: one row per app that acts as them, with what it can do, who it
+         * @description The caller's connectors, My connections: one row per app that acts as them, with what it can do, who it
          *     signs in as, its appState and appGroup, and where it is used; an app the team has off is listed when each
          *     person signs in to it. `app` keeps that one app, for its page. No request transaction: the team's write
          *     approval policies and who uses each tool are asked of the platform and agents-service.
@@ -2556,6 +2556,19 @@ export interface components {
             /** Tokenid */
             tokenId?: string | null;
         };
+        /**
+         * CallContext
+         * @description What the calling service says about a call that the model's arguments cannot.
+         */
+        CallContext: {
+            /**
+             * Allteamknowledgebases
+             * @default false
+             */
+            allTeamKnowledgeBases: boolean;
+            /** Knowledgebases */
+            knowledgeBases?: string[];
+        };
         /** CallIdentity */
         CallIdentity: {
             /** Id */
@@ -2569,6 +2582,7 @@ export interface components {
         CallIn: {
             /** Approvaltoken */
             approvalToken?: string | null;
+            context?: components["schemas"]["CallContext"] | null;
             /** Input */
             input: {
                 [key: string]: unknown;
@@ -3964,6 +3978,8 @@ export interface components {
             answer: string;
             /** Approvers */
             approvers: number;
+            /** Dataclassification */
+            dataClassification?: ("public" | "internal" | "confidential" | "restricted") | null;
             /** Description */
             description: string;
             /** Inputschema */
@@ -4337,6 +4353,8 @@ export interface components {
              * @constant
              */
             environment: "test";
+            /** Knowledgebases */
+            knowledgeBases?: string[];
             /** Name */
             name: string;
             /** Tools */
@@ -4360,6 +4378,8 @@ export interface components {
             environment: "test";
             /** Id */
             id: string;
+            /** Knowledgebases */
+            knowledgeBases: string[];
             lastCall: components["schemas"]["LastCall"] | null;
             /** Name */
             name: string;
@@ -4668,6 +4688,10 @@ export interface components {
             idempotent: boolean;
             /** Input */
             input: components["schemas"]["SchemaField"][];
+            /** Liveanswer */
+            liveAnswer?: ("none" | "person" | "reviewer") | null;
+            /** Liveapprovers */
+            liveApprovers?: number | null;
             /** Maskedoutput */
             maskedOutput: string[];
             /** Method */
@@ -5038,6 +5062,16 @@ export interface components {
              */
             signIn: "team" | "person";
         };
+        /**
+         * NotSaved
+         * @description The fields a save left unsaved, named as the patch sends them, and one sentence that says why.
+         */
+        NotSaved: {
+            /** Fields */
+            fields: string[];
+            /** Message */
+            message: string;
+        };
         /** NoteIn */
         NoteIn: {
             /** Note */
@@ -5047,6 +5081,8 @@ export interface components {
         OperationChange: {
             /** Detail */
             detail: string;
+            /** Field */
+            field?: string | null;
             /**
              * Kind
              * @enum {string}
@@ -5056,6 +5092,7 @@ export interface components {
             major: boolean;
             /** Operation */
             operation: string;
+            staged?: components["schemas"]["JsonValue"] | null;
         };
         /** OperationHeader */
         OperationHeader: {
@@ -6436,6 +6473,8 @@ export interface components {
             canEdit?: boolean | null;
             /** Canpublish */
             canPublish?: boolean | null;
+            /** Canrevoke */
+            canRevoke?: boolean | null;
             connection: components["schemas"]["ConnectionRef"] | null;
             /** Connectionid */
             connectionId?: string | null;
@@ -6464,6 +6503,7 @@ export interface components {
             name: string;
             /** Nextexpiry */
             nextExpiry?: string | null;
+            notSaved?: components["schemas"]["NotSaved"] | null;
             /** Operationcount */
             operationCount: number;
             /** Operations */

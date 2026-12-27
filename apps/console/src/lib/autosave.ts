@@ -16,6 +16,13 @@ export interface AutosaveState {
 
 export const canSend = (s: AutosaveState): boolean => !!s.waiting && s.enabled && !s.paused && !s.saving && !s.stale && s.failed !== s.waiting;
 
+/** Key order aside: the API answers an object's keys in its own order, so a key-order difference is no edit. */
+const canonical = (v: unknown): string =>
+  JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b))) : x));
+
+/** Whether two values of a draft are the same value. */
+export const sameValue = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
+
 /**
  * The edits to carry onto the saved version when it arrives: the fields changed after the save was sent, or null when
  * none were. The saved version redraws the form, so without this a change typed during the save is lost.

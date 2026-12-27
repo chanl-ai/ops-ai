@@ -28,7 +28,7 @@ class Paragraph(_Model):
     kind: Literal["paragraph"] = "paragraph"
     text: str
     page: int | None = None
-    #: Inside page furniture (navigation, banners, footers), kept so cleaning decides; set by the HTML reader.
+    #: Inside page furniture (navigation, banners, footers), kept so cleaning decides; set by the HTML and deck readers.
     furniture: bool = False
     #: Inside the page's main or article element; set by the HTML reader.
     main: bool = False
@@ -97,6 +97,8 @@ class ParsedDocument(_Model):
     ocr_pages: list[int] = Field(default_factory=list[int])
     #: 1-based page numbers with no text layer that were not OCR'd.
     pages_without_text: list[int] = Field(default_factory=list[int])
+    #: Those of `pages_without_text` whose picture was read for words and holds none.
+    pages_without_words: list[int] = Field(default_factory=list[int])
     #: Characters dropped by boilerplate removal during parsing.
     removed_chars: int = 0
     warnings: list[str] = Field(default_factory=list[str])
@@ -127,14 +129,16 @@ class ParsingSettings(_Model):
 # ---------------------------------------------------------------------------------------------------------
 
 IngestStrategy = Literal[
-    "structure", "fixed", "topic", "faq", "faq_pairs", "context_headers", "parent_child", "table_rows", "clean"
+    "structure", "fixed", "topic", "faq", "faq_pairs", "context_headers", "parent_child", "table_rows", "clean", "card"
 ]
 IngestPresetId = Literal["documents", "policy_manual", "help_centre", "rate_table", "email_templates", "custom"]
 ColumnRole = Literal["searchable", "metadata", "ignored"]
 
 SPLITTERS: tuple[IngestStrategy, ...] = ("structure", "fixed", "topic")
 # `faq` writes likely questions (index units, no review); `faq_pairs` drafts question-and-answer pairs for review.
-AI_STEPS: tuple[IngestStrategy, ...] = ("topic", "faq", "faq_pairs")
+SPLIT_AI_STEPS: tuple[IngestStrategy, ...] = ("topic", "faq", "faq_pairs")
+# `card` writes one card per document after its split and changes no piece, so turning it on or off splits nothing.
+AI_STEPS: tuple[IngestStrategy, ...] = (*SPLIT_AI_STEPS, "card")
 
 
 class TableColumn(_Model):

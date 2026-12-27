@@ -1,0 +1,941 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "proposal-spec/1",
+  "title": "Proposal spec",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "spec",
+    "brand",
+    "data",
+    "outputs",
+    "blocks"
+  ],
+  "properties": {
+    "spec": {
+      "const": "proposal/1"
+    },
+    "title": {
+      "type": "string",
+      "description": "Document title (browser tab, Word and PowerPoint properties)"
+    },
+    "brand": {
+      "type": "string",
+      "description": "Brand name: brand-<name>.json in the brands folder"
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "customer",
+        "policy"
+      ],
+      "properties": {
+        "customer": {
+          "type": "string",
+          "description": "Path to customer.json"
+        },
+        "policy": {
+          "type": "string",
+          "description": "Path to policy.yaml"
+        }
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "uniqueItems": true,
+      "minItems": 1,
+      "items": {
+        "enum": [
+          "deck",
+          "letter",
+          "workbook"
+        ]
+      }
+    },
+    "blocks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "cover"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "$ref": "#/$defs/block_cover"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "text"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "$ref": "#/$defs/block_text"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "stat"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "$ref": "#/$defs/block_stat"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "terms"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "$ref": "#/$defs/block_terms"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "schedule"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "$ref": "#/$defs/block_schedule"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "covenants"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "$ref": "#/$defs/block_covenants"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "table"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "$ref": "#/$defs/block_table"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "clause"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "$ref": "#/$defs/block_clause"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "flow"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "$ref": "#/$defs/block_flow"
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "signoff"
+                }
+              },
+              "required": [
+                "type"
+              ]
+            },
+            "then": {
+              "$ref": "#/$defs/block_signoff"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "block_cover": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "title"
+      ],
+      "properties": {
+        "type": {
+          "const": "cover"
+        },
+        "when": {
+          "type": "string",
+          "description": "Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`",
+          "x-example": "collateral"
+        },
+        "repeat": {
+          "type": "string",
+          "description": "Repeat this block once per item of a list in the data",
+          "x-example": "covenants"
+        },
+        "as": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$",
+          "description": "Name for the current item inside a repeat",
+          "x-example": "cov"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 70,
+          "description": "Proposal title",
+          "x-example": "{{ facility.amount | money }} term loan",
+          "x-limit-from": "deck"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 140,
+          "description": "One line under the title",
+          "x-example": "Prepared for {{ borrower.name }}",
+          "x-limit-from": "deck"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "x-maxChars": 24
+          },
+          "description": "Chips shown beside the title",
+          "x-example": [
+            "{{ facility.term_months }} months",
+            "{{ facility.rate | percent }} fixed"
+          ],
+          "x-limit-from": "deck"
+        }
+      },
+      "x-summary": "Opening page: the proposal title, one line under it and up to four at-a-glance chips."
+    },
+    "block_text": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "title",
+        "text"
+      ],
+      "properties": {
+        "type": {
+          "const": "text"
+        },
+        "when": {
+          "type": "string",
+          "description": "Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`",
+          "x-example": "collateral"
+        },
+        "repeat": {
+          "type": "string",
+          "description": "Repeat this block once per item of a list in the data",
+          "x-example": "covenants"
+        },
+        "as": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$",
+          "description": "Name for the current item inside a repeat",
+          "x-example": "cov"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 60,
+          "description": "Section heading",
+          "x-example": "Why this structure fits"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 700,
+          "description": "Paragraph",
+          "x-example": "Five years matches the useful life of the racking and the van."
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "x-maxChars": 160
+          },
+          "description": "Bullets under the paragraph",
+          "x-example": [
+            "Fixed rate for the full term"
+          ]
+        }
+      },
+      "x-summary": "A short heading with a paragraph and optional bullets."
+    },
+    "block_stat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "title",
+        "figure",
+        "text"
+      ],
+      "properties": {
+        "type": {
+          "const": "stat"
+        },
+        "when": {
+          "type": "string",
+          "description": "Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`",
+          "x-example": "collateral"
+        },
+        "repeat": {
+          "type": "string",
+          "description": "Repeat this block once per item of a list in the data",
+          "x-example": "covenants"
+        },
+        "as": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$",
+          "description": "Name for the current item inside a repeat",
+          "x-example": "cov"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 60,
+          "description": "Small heading above the number",
+          "x-example": "Monthly payment",
+          "x-limit-from": "deck"
+        },
+        "figure": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 10,
+          "description": "The number, already formatted",
+          "x-example": "{{ calc.payment | money }}",
+          "x-limit-from": "deck"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 220,
+          "description": "What the number means",
+          "x-example": "a month for {{ facility.term_months }} months, fixed at {{ facility.rate | percent }}",
+          "x-limit-from": "deck"
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 100,
+          "description": "Where the number comes from",
+          "x-example": "Harborline pricing sheet, December 2026"
+        }
+      },
+      "x-summary": "One large number and the sentence that explains it."
+    },
+    "block_terms": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "title",
+        "rows"
+      ],
+      "properties": {
+        "type": {
+          "const": "terms"
+        },
+        "when": {
+          "type": "string",
+          "description": "Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`",
+          "x-example": "collateral"
+        },
+        "repeat": {
+          "type": "string",
+          "description": "Repeat this block once per item of a list in the data",
+          "x-example": "covenants"
+        },
+        "as": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$",
+          "description": "Name for the current item inside a repeat",
+          "x-example": "cov"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 60,
+          "description": "Table heading",
+          "x-example": "Facility at a glance",
+          "x-limit-from": "deck"
+        },
+        "rows": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "label",
+              "value"
+            ],
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "x-maxChars": 40,
+                "description": "Row label",
+                "x-example": "Interest rate"
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "x-maxChars": 120,
+                "description": "Row value",
+                "x-example": "{{ facility.rate | percent }} fixed"
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Za-z0-9]*$",
+                "description": "Excel name for this cell, when the value is a single number",
+                "x-example": "Rate"
+              },
+              "when": {
+                "type": "string",
+                "description": "Keep this row only when the condition holds: a data path, `not path`, or `path >= 1.25`",
+                "x-example": "guarantor"
+              },
+              "repeat": {
+                "type": "string",
+                "description": "Repeat this row once per item of a list in the data",
+                "x-example": "use_of_funds"
+              },
+              "as": {
+                "type": "string",
+                "pattern": "^[a-z_][a-z0-9_]*$",
+                "description": "Name for the current item inside a repeat, used as {{ name.field }}",
+                "x-example": "u"
+              }
+            }
+          },
+          "description": "Label and value rows",
+          "x-example": [
+            {
+              "label": "Amount",
+              "value": "{{ facility.amount | money }}",
+              "name": "Amount"
+            }
+          ]
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 100,
+          "description": "Where the terms come from",
+          "x-example": "Harborline commercial rate sheet"
+        }
+      },
+      "x-summary": "The facility terms as label and value rows."
+    },
+    "block_schedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "title"
+      ],
+      "properties": {
+        "type": {
+          "const": "schedule"
+        },
+        "when": {
+          "type": "string",
+          "description": "Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`",
+          "x-example": "collateral"
+        },
+        "repeat": {
+          "type": "string",
+          "description": "Repeat this block once per item of a list in the data",
+          "x-example": "covenants"
+        },
+        "as": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$",
+          "description": "Name for the current item inside a repeat",
+          "x-example": "cov"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 60,
+          "description": "Heading",
+          "x-example": "Repayment",
+          "x-limit-from": "deck"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 200,
+          "description": "Sentence under the heading",
+          "x-example": "Equal monthly payments; interest is charged on the unpaid balance."
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 100,
+          "description": "Note under the table",
+          "x-example": "Interest on actual balance, 30/360"
+        }
+      },
+      "x-summary": "The repayment schedule, worked out from the facility amount, rate and term."
+    },
+    "block_covenants": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "title"
+      ],
+      "properties": {
+        "type": {
+          "const": "covenants"
+        },
+        "when": {
+          "type": "string",
+          "description": "Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`",
+          "x-example": "collateral"
+        },
+        "repeat": {
+          "type": "string",
+          "description": "Repeat this block once per item of a list in the data",
+          "x-example": "covenants"
+        },
+        "as": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$",
+          "description": "Name for the current item inside a repeat",
+          "x-example": "cov"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 60,
+          "description": "Heading",
+          "x-example": "Financial covenants",
+          "x-limit-from": "deck"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 200,
+          "description": "Sentence under the heading",
+          "x-example": "Tested quarterly from the borrower's financial statements."
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "x-maxChars": 20
+          },
+          "description": "Covenant ids to show; leave out for all",
+          "x-example": [
+            "dscr",
+            "leverage"
+          ],
+          "x-limit-from": "deck"
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 100,
+          "description": "Note under the table",
+          "x-example": "Pro forma on 2025 financial statements"
+        }
+      },
+      "x-summary": "Each financial covenant with its limit, the pro forma result and a pass or fail."
+    },
+    "block_table": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "title",
+        "items",
+        "rows"
+      ],
+      "properties": {
+        "type": {
+          "const": "table"
+        },
+        "when": {
+          "type": "string",
+          "description": "Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`",
+          "x-example": "collateral"
+        },
+        "repeat": {
+          "type": "string",
+          "description": "Repeat this block once per item of a list in the data",
+          "x-example": "covenants"
+        },
+        "as": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$",
+          "description": "Name for the current item inside a repeat",
+          "x-example": "cov"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 60,
+          "description": "Table heading",
+          "x-example": "Use of funds",
+          "x-limit-from": "deck"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 5,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "x-maxChars": 30
+          },
+          "description": "Column headings",
+          "x-example": [
+            "Use",
+            "Amount"
+          ],
+          "x-limit-from": "deck"
+        },
+        "rows": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 14,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "cells"
+            ],
+            "properties": {
+              "cells": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 5,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "x-maxChars": 80
+                },
+                "description": "One value per column",
+                "x-example": [
+                  "{{ u.item }}",
+                  "{{ u.amount | money }}"
+                ]
+              },
+              "when": {
+                "type": "string",
+                "description": "Keep this row only when the condition holds: a data path, `not path`, or `path >= 1.25`",
+                "x-example": "guarantor"
+              },
+              "repeat": {
+                "type": "string",
+                "description": "Repeat this row once per item of a list in the data",
+                "x-example": "use_of_funds"
+              },
+              "as": {
+                "type": "string",
+                "pattern": "^[a-z_][a-z0-9_]*$",
+                "description": "Name for the current item inside a repeat, used as {{ name.field }}",
+                "x-example": "u"
+              }
+            }
+          },
+          "description": "Table rows",
+          "x-example": [
+            {
+              "cells": [
+                "Delivery van",
+                "{{ facility.amount | money }}"
+              ]
+            }
+          ]
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 100,
+          "description": "Note under the table",
+          "x-example": "Quotes dated November 2026"
+        }
+      },
+      "x-summary": "A free table with column headings; money columns get a total row."
+    },
+    "block_clause": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "clause"
+      ],
+      "properties": {
+        "type": {
+          "const": "clause"
+        },
+        "when": {
+          "type": "string",
+          "description": "Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`",
+          "x-example": "collateral"
+        },
+        "repeat": {
+          "type": "string",
+          "description": "Repeat this block once per item of a list in the data",
+          "x-example": "covenants"
+        },
+        "as": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$",
+          "description": "Name for the current item inside a repeat",
+          "x-example": "cov"
+        },
+        "clause": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Clause id from the policy file; may use {{ }}",
+          "x-example": "collateral.standard"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 60,
+          "description": "Overrides the clause's own heading",
+          "x-example": "Security"
+        }
+      },
+      "x-summary": "A clause from the lender's policy file, filled from the data and cited to its policy source."
+    },
+    "block_flow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "title",
+        "items"
+      ],
+      "properties": {
+        "type": {
+          "const": "flow"
+        },
+        "when": {
+          "type": "string",
+          "description": "Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`",
+          "x-example": "collateral"
+        },
+        "repeat": {
+          "type": "string",
+          "description": "Repeat this block once per item of a list in the data",
+          "x-example": "covenants"
+        },
+        "as": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$",
+          "description": "Name for the current item inside a repeat",
+          "x-example": "cov"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 80,
+          "description": "Heading",
+          "x-example": "From approval to funds in four steps",
+          "x-limit-from": "deck"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "text"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "x-maxChars": 28,
+                "description": "Step name",
+                "x-example": "Credit decision",
+                "x-limit-from": "deck"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "x-maxChars": 110,
+                "description": "One sentence",
+                "x-example": "Committee meets on Tuesdays",
+                "x-limit-from": "deck"
+              }
+            }
+          },
+          "description": "Steps",
+          "x-example": [
+            {
+              "title": "Application",
+              "text": "Signed application and 2025 statements"
+            }
+          ]
+        }
+      },
+      "x-summary": "Three to five steps in order."
+    },
+    "block_signoff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "text",
+        "rows"
+      ],
+      "properties": {
+        "type": {
+          "const": "signoff"
+        },
+        "when": {
+          "type": "string",
+          "description": "Keep this block only when the condition holds: a data path, `not path`, or `path >= 1.25`",
+          "x-example": "collateral"
+        },
+        "repeat": {
+          "type": "string",
+          "description": "Repeat this block once per item of a list in the data",
+          "x-example": "covenants"
+        },
+        "as": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$",
+          "description": "Name for the current item inside a repeat",
+          "x-example": "cov"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "x-maxChars": 60,
+          "description": "Closing line",
+          "x-example": "Sincerely,"
+        },
+        "rows": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "label",
+              "value"
+            ],
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "x-maxChars": 60,
+                "description": "Name",
+                "x-example": "{{ lender.officer.name }}"
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "x-maxChars": 80,
+                "description": "Title",
+                "x-example": "{{ lender.officer.title }}"
+              }
+            }
+          },
+          "description": "Signatories",
+          "x-example": [
+            {
+              "label": "{{ lender.officer.name }}",
+              "value": "{{ lender.officer.title }}"
+            }
+          ]
+        }
+      },
+      "x-summary": "Closing line and signature block."
+    }
+  }
+}

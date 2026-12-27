@@ -43,6 +43,7 @@ kill_timeout = 20
   OPS_ATTACHMENTS_OCR = "auto"
   OPS_MAIL_PROVIDER = "none"
   OPS_BOOTSTRAP_TENANT_ID = "local"
+  OPS_KB_TABLE_ROWS_DEFAULT = "false"
 
 [checks.health]
   type = "http"

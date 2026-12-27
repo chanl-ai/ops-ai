@@ -56,6 +56,7 @@ here also runs agents-service's suite under `make test` with no `PKG`.
 | The work queue claims with `with_for_update(skip_locked=True)` (`src/ops_engine/store/work.py:56`), which renders nothing on SQL Server | The queue is PostgreSQL only today, as its docstring says; SQL Server support needs `ops_store.dialect.claim` |
 | Definitions with `schemaVersion: 1` belong to agents-service's v1 compiler (`src/ops_engine/definition.py:15`) | This package reads only version 2 |
 | A step's AI call goes through `EnginePorts.prompts`, never a provider client | Tests stay on fakes; real model calls follow the cap in the root guide's [tests](../../CLAUDE.md#tests) section |
+| An extraction failure a retry cannot change (a refused alias, a reply that ended) is missing from `EXTRACT_STANDS_DOWN` in `src/ops_engine/compiler.py` | The node's Retry(2) asks the model again and pays for the same answer; add the code there (the ending codes come from `ops_service_kit.model_calls.ENDINGS`) and a case to `tests/test_extract_step.py` |
 
 ## Reference docs
 

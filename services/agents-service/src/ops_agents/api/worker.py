@@ -11,8 +11,8 @@ OPS_DATABASE_URL, OPS_GATEWAY_URL, OPS_LEASE_TTL_SECONDS, OPS_ENGINE_POLL_SECOND
 from __future__ import annotations
 
 import asyncio
-import signal
-from contextlib import AbstractContextManager, AsyncExitStack
+from collections.abc import AsyncGenerator
+from contextlib import AbstractContextManager, AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 import httpx
@@ -27,8 +27,10 @@ from ops_engine.store import DefinitionStore, RunRow, RunStore
 from ops_engine.worker import Worker, WorkerHost
 from ops_files_client import FilesClient
 from ops_identity import ServiceClient
-from ops_service_kit.logging import configure_logging, get_logger
-from ops_service_kit.settings import Settings, require_keys
+from ops_service_kit.logging import get_logger
+from ops_service_kit.serve import Parts, Service
+from ops_service_kit.serve import main as start
+from ops_service_kit.settings import Settings
 from ops_store import background, isolation
 from ops_store.audit import AUDIT_SCOPE
 from ops_store.isolation import Isolation
@@ -68,7 +70,9 @@ from .engine_host import (
 )
 from .engine_resume import resume_link
 from .engine_runs import WorkflowStarts
-from .fencing import ToolsFence
+from .fencing import DeadRuns, ToolsFence
+from .files_trigger import KEY as FILES_KEY
+from .files_trigger import collect_forever as collect_files_forever
 from .mailbox_gateway import mailbox_client, mailbox_source
 from .platform_policies import PlatformPolicies
 from .review_sla import PlatformReviewSla
@@ -85,6 +89,9 @@ MIGRATIONS = Path(__file__).resolve().parents[3] / "migrations"
 GATEWAY_TIMEOUT_S = 600.0
 
 log = get_logger("ops_agents.api.worker")
+# What the workflow worker's documents steps call: Extract from file and text (run), the read and its type (view),
+# Purge (delete), Save typed values (edit, the corrections route).
+DOCUMENTS_SCOPES = ("documents:view", "documents:run", "documents:delete", "documents:edit")
 
 
 async def serve(settings: Settings, stop: asyncio.Event) -> None:
@@ -131,6 +138,7 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
             ttl=settings.lease_ttl_seconds,
             # A takeover raises tools-service's fence first, as the v1 sweeper's does (E2c).
             on_takeover=ToolsFence(gateway, GraphStore(db)) if gateway else None,
+            on_dead_run=DeadRuns(GraphStore(db)),
         )
         minter = ApprovalMinter(db, gateway) if gateway is not None else None
         if agents is not None:
@@ -153,9 +161,7 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
         if settings.documents_url:
             # Extract from file asks documents-service's extraction API as the run's team.
             # Purge steps remove what was read from a deleted file.
-            documents = DocumentsClient.from_settings(
-                settings, service="agents", scopes=["documents:view", "documents:run", "documents:delete"]
-            )
+            documents = DocumentsClient.from_settings(settings, service="agents", scopes=list(DOCUMENTS_SCOPES))
             stack.push_async_callback(documents.aclose)
             ports.documents = DocumentsExtractions(documents, EngineTransactions(db))
             # Extract from text reads a document type's fields from the same service.
@@ -223,6 +229,12 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
         stack.push_async_callback(lambda: asyncio.wait_for(starting, None))
         # The API key copy's resync reads platform-service's keys as this service (settings:view).
         key_reader = service_client(settings, platform_http, "platform") if platform_http is not None else None
+        # Made before the supervisor, so its client closes after the collector on it is cancelled.
+        watches = (
+            FilesClient.from_settings(settings, service="agents", scopes=["files:view"]) if settings.files_url else None
+        )
+        if watches is not None:
+            stack.push_async_callback(watches.aclose)
         # The lifespan's supervisor: every loop started below runs on it, its failure on /health/background.
         await stack.enter_async_context(background.supervisor())
         if tools is not None:
@@ -257,6 +269,9 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
                 key="agents_relay",
                 store=heartbeats(db),
             )
+        if watches is not None:
+            # The Files changed trigger: each live workflow's watched folder, read after its cursor every 5 s.
+            await background.start(collect_files_forever(db, watches, stop), key=FILES_KEY, store=heartbeats(db))
         listener = email_listener(settings, db, owner, stack)
         if listener is not None:
             listening = asyncio.create_task(keep_mail_listening(listener, stop, settings.email_poll_seconds))
@@ -326,21 +341,23 @@ def email_listener(settings: Settings, db: AsyncEngine, owner: str, stack: Async
     return triggers
 
 
+@asynccontextmanager
+async def build(settings: Settings) -> AsyncGenerator[Parts]:
+    # No port: the worker is its own work, and its process ends when that does.
+    yield Parts(listeners=(), run=lambda stop: serve(settings, stop))
+
+
+SERVICE = Service(
+    name="agents-worker",
+    build=build,
+    endpoints=lambda settings: settings.identity_endpoints,
+    keys=("session_token_key",),
+    schema=lambda settings: require_current_schema(settings.database_url, MIGRATIONS),
+)
+
+
 def main() -> None:
-    configure_logging(service="agents-worker")
-    settings = Settings()
-    settings.require(*settings.identity_endpoints)
-    require_keys(settings, "session_token_key")
-    require_current_schema(settings.database_url, MIGRATIONS)
-
-    async def run() -> None:
-        stop = asyncio.Event()
-        loop = asyncio.get_running_loop()
-        for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.add_signal_handler(sig, stop.set)
-        await serve(settings, stop)
-
-    asyncio.run(run())
+    start(SERVICE)
 
 
 if __name__ == "__main__":

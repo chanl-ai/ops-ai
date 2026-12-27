@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, join, resolve, sep } from 'node:path';
 
 import type { NextConfig } from 'next';
 
@@ -37,11 +37,27 @@ const commit = (process.env.OPS_COMMIT || git(['rev-parse', '--short', 'HEAD']))
 const branchRaw = process.env.OPS_BRANCH || git(['rev-parse', '--abbrev-ref', 'HEAD']);
 const branch = branchRaw === 'HEAD' ? '' : branchRaw;
 
+// A lane's node_modules links into the main checkout (scripts/lane.sh), so `next` resolves to a real path outside this
+// tree, and Turbopack, whose root is this tree, answers "Could not find the Next.js package" and every request 500s.
+// Its root is then the nearest folder holding both. In the main checkout `next` is inside the tree and nothing is set.
+const treeRoot = resolve(process.cwd(), '../..');
+let nextDir = '';
+try { nextDir = realpathSync(join(process.cwd(), 'node_modules/next')); } catch { /* no install yet: Next reports it */ }
+let turbopackRoot = treeRoot;
+while (nextDir && !(nextDir + sep).startsWith(turbopackRoot + sep) && dirname(turbopackRoot) !== turbopackRoot) turbopackRoot = dirname(turbopackRoot);
+
 const nextConfig: NextConfig = {
+  ...(turbopackRoot !== treeRoot ? { turbopack: { root: turbopackRoot } } : {}),
   // Next's development badge sits over the bottom-left corner, where the Settings sidebar's last row is (PM test 10-29).
   devIndicators: false,
   // A cloud box serves `next dev` through a proxy on its own host name; Next 16 refuses dev assets from any other origin.
-  ...(process.env.OPS_PUBLIC_ORIGIN ? { allowedDevOrigins: [new URL(process.env.OPS_PUBLIC_ORIGIN).hostname] } : {}),
+  // Next blocks its dev live-reload channel for any host not listed, and a page opened at 127.0.0.1 then never hydrates
+  // in a browser, so both loopback names are always allowed.
+  allowedDevOrigins: [
+    "127.0.0.1",
+    "localhost",
+    ...(process.env.OPS_PUBLIC_ORIGIN ? [new URL(process.env.OPS_PUBLIC_ORIGIN).hostname] : []),
+  ],
   env: { OPS_CHANGELOG: JSON.stringify(changelog), OPS_ROADMAP: JSON.stringify(roadmap), NEXT_PUBLIC_OPS_VERSION: version, NEXT_PUBLIC_OPS_COMMIT: commit, NEXT_PUBLIC_OPS_BRANCH: branch },
   // The console image ships Next's traced server alone (deploy/fly/Dockerfile, target console). Traced from the
   // workspace root, so packages pnpm links from there are found.
@@ -65,6 +81,7 @@ const nextConfig: NextConfig = {
       { source: '/settings/policies', destination: '/policies', permanent: false },
       { source: '/account', destination: '/settings/account', permanent: false },
       { source: '/account/security', destination: '/settings/account/security', permanent: false },
+      { source: '/risk/corpus', destination: '/risk/library', permanent: false },
     ];
   },
   // The consent page is where a person lets an assistant use their team's tools; if another site could frame it, a

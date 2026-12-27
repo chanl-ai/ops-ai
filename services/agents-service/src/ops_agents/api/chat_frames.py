@@ -21,6 +21,7 @@ from ops_access.check import DEFAULT as ACCESS
 from ops_contracts.chat import (
     ApprovalWidget,
     ChatStreamEvent,
+    CitationsEvent,
     DoneEvent,
     ErrorEvent,
     StartEvent,
@@ -41,7 +42,11 @@ from .chat_threads import (
     approvals_of,
     assistant_id,
     decisions_of,
+    left_running,
+    may_open_document,
     messages_of,
+    seen_by,
+    stamped_for,
 )
 from .deps import Runtime
 from .memory import person_of
@@ -92,7 +97,7 @@ async def as_read(rt: Runtime, me: Principal, row: StoredThread, messages: list[
 async def read_messages(rt: Runtime, me: Principal, row: StoredThread) -> list[MessageDraft]:
     """The conversation's messages exactly as its thread read answers them to `me`."""
     audit = ACCESS.may(caller_of(me), "audit", "view", team=me.team_id)
-    messages = (await messages_of(rt, [row.id], audit=audit, reader=person_of(me)))[row.id]
+    messages = (await messages_of(rt, [row.id], audit=audit, reader=person_of(me), me=me))[row.id]
     return await as_read(rt, me, row, messages)
 
 
@@ -105,10 +110,16 @@ async def seen(rt: Runtime, me: Principal, row: StoredThread, frame: ChatStreamE
         return frame.model_copy(update={"widget": hitl_facade.card_as_seen_by(me, card, row.team_id)})
     if isinstance(frame, DoneEvent):
         read = next((m for m in await read_messages(rt, me, row) if m.id == frame.message.id), None)
-        message = read or hitl_facade.message_as_seen_by(me, frame.message, row.team_id)
+        message = read or seen_by(me, hitl_facade.message_as_seen_by(me, frame.message, row.team_id))
         return frame.model_copy(update={"message": message})
     if isinstance(frame, ErrorEvent):
-        return frame.model_copy(update={"partial": hitl_facade.message_as_seen_by(me, frame.partial, row.team_id)})
+        partial = seen_by(me, hitl_facade.message_as_seen_by(me, frame.partial, row.team_id))
+        if partial.citations:
+            partial = partial.model_copy(update={"citations": stamped_for(partial.citations, may_open_document(me))})
+        return frame.model_copy(update={"partial": partial})
+    if isinstance(frame, CitationsEvent):
+        # Logged without a reader, so whether a citation opens is this reader's, as the thread read stamps it.
+        return frame.model_copy(update={"citations": stamped_for(frame.citations, may_open_document(me))})
     return frame
 
 
@@ -149,7 +160,7 @@ async def follow(
     rt: Runtime, me: Principal, row: StoredThread, run_id: str, after: int, *, live: bool = True
 ) -> AsyncGenerator[dict[str, str]]:
     """The run's frames with a seq above `after`, as envelopes. Ends at the reply's done or error frame; a run that
-    ended without one (its process died) ends after a short wait for its last frames."""
+    ended without one (its process died) ends after a short wait for its last frames, stored as running still or not."""
     store, cursor, quiet = graph_store(rt), after, 0
     while True:
         batch = await EventLog(store.engine).run_events(row.id, run_id, cursor)
@@ -165,7 +176,8 @@ async def follow(
         run = await store.run(run_id)
         if run is None:
             return
-        quiet = 0 if batch or run.status == "running" else quiet + 1
+        written = bool(batch) or (run.status == "running" and not await left_running(rt, row.id, run_id))
+        quiet = 0 if written else quiet + 1
         if quiet > _GRACE_POLLS:
             return
         await asyncio.sleep(POLL_SECONDS)

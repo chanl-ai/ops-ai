@@ -75,6 +75,9 @@ AREAS = (
     # agent every member's new chat starts on. Admin's by default, and tickable on a custom role; builders do not
     # hold it (D59 keeps the team's settings with its admins). Reading the default needs no cell.
     "team",
+    # AI Risk: the team's risk projects, assessments, register, drafts and sign-off. One cell, `manage`, opens all of
+    # it (decided 2026-12-20); Admin holds it, and a custom role may carry it. Viewers and builders hold none.
+    "risk",
 )
 ACTIONS = ("view", "create", "edit", "publish", "delete", "run", "decide", "manage")
 Scope = Literal["all", "own"]
@@ -98,6 +101,15 @@ SECURITY_TEAM_ACTIONS = frozenset(
 )
 
 Grant = tuple[str, str, Scope]
+
+# Areas that carry one action only: a role may hold that action and no other in the area.
+ONE_ACTION_AREAS: Mapping[str, str] = {"risk": "manage"}
+
+
+def in_catalogue(area: str, action: str) -> bool:
+    """Whether (area, action) is a cell of the catalogue: a known area and action, and the only action of a one-action
+    area."""
+    return area in AREAS and action in ACTIONS and ONE_ACTION_AREAS.get(area, action) == action
 
 
 def _all(area: str, *actions: str) -> list[Grant]:
@@ -123,6 +135,7 @@ _READS: list[Grant] = [
         "watches",
         "install",
         "team",
+        "risk",
     )
 ]
 _DEFINITIONS = ("agents", "workflows", "skills", "guardrails", "widgets", "tools")
@@ -155,7 +168,7 @@ _MEMBER: list[Grant] = [
 # remember about a person stays that person's to edit.
 _NOT_BUILDERS = (
     "access", "settings", "workspace", "install", "webhooks", "usage", "connections", "secrets_egress", "approvals",
-    "team",
+    "team", "risk",
 )  # fmt: skip
 # A team's builders add, change and remove that team's own secrets (the Security team keeps the egress list and
 # workspace-wide secrets, `manage`); the `securityTeamAddsSecrets` policy moves the team's writes back to Security.
@@ -203,6 +216,7 @@ ADMIN = BuiltinRole(
         for area in AREAS
         if area not in OWNER_AREAS
         for action in ACTIONS
+        if in_catalogue(area, action)
     ),
 )
 BUILDER = BuiltinRole(
@@ -276,6 +290,10 @@ SEEDED_ROLES = (ADMIN, BUILDER, REVIEWER, VIEWER, CHAT_USER)
 # hide what the seed still grants. Reset still puts any of them back to its seed.
 FIXED_ROLES = frozenset({ADMIN.id, SECURITY_ADMIN.id, OWNER.id})
 
+# "Approve own requests": a person holding this cell in the deciding team may decide a request they asked for. Admin
+# holds it; any other role only where someone ticked it, never by copying a role or through a sign-in group.
+SELF_APPROVAL: tuple[str, str] = ("approvals", "decide")
+
 # Cells a group's assignment never carries, so editing a group at the identity provider never makes anyone an admin:
 # changing who may do what (every `access` action but reading it, which every member holds), the workspace itself, and
 # what every team may reach (the Security team's actions).
@@ -286,6 +304,7 @@ PRIVILEGED = frozenset(
         *(("access", action) for action in ACTIONS if action != "view"),
         *OWNER_CELLS,
         *SECURITY_TEAM_ACTIONS,
+        SELF_APPROVAL,
     }
 )
 _ONLY_IN_SECURITY_TEAM = frozenset({("secrets_egress", "decide")})
@@ -295,6 +314,11 @@ _ONLY_IN_SECURITY_TEAM = frozenset({("secrets_egress", "decide")})
 # a role `<role>@group` (`access_role`), which holds the role's cells everywhere but these in the Security team.
 SECRET_WRITES = frozenset(("secrets_egress", action) for action in ("create", "edit", "delete"))
 GROUP_SUFFIX = "@group"
+
+# Cells an API key may never hold, whatever its maker holds: the privileged cells above (making, revoking or widening
+# keys and inviting people, the workspace, the install, the Security team's actions), managing the team, and writing a
+# team's secrets. Data only until keys carry cells; the register's KEY_NEVER row records it.
+KEY_NEVER = frozenset({*PRIVILEGED, ("team", "manage"), *SECRET_WRITES})
 
 
 def access_role(role_id: str, via: str) -> str:

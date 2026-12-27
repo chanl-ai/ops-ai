@@ -22,7 +22,7 @@ password. No model is called.
 | 2 | They create and edit an agent and ask to publish it | Created, saved, and the request waits for review |
 | 3 | A viewer of the team decides the request (builders decide their team's reviews since D59) | 403 |
 | 4 | They invite someone, change a policy | 403 each |
-| 5 | ui: they open their agent, the pending review and Access | Editable with no View only; who decides and no Approve; no Invite |
+| 5 | ui: they open an agent with no request waiting, then the pending review and Access | Editable with no View only (an agent waiting for review locks its title, so this runs on a second agent); who decides and no Approve; no Invite |
 
 ## Acceptance layers
 

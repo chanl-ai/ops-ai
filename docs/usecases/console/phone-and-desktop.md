@@ -40,4 +40,4 @@ The non-vacuous checks are step 1 (Decide is pressed while nothing is picked and
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-562-ui.mjs` | passing |
+| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `phone-tabs and phone-list` check (`scripts/agents/ui_walk.mjs`); not carried over: the Human Task, Settings and old-link steps |

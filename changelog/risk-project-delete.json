@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-15",
+  "title": "Delete a risk project",
+  "description": "A team admin can delete a risk project; its documents in Knowledge go with it and the delete is in the audit log.",
+  "tag": "improved"
+}

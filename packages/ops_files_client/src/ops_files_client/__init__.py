@@ -13,10 +13,11 @@ from collections.abc import AsyncIterator
 from typing import Any, Literal, cast
 
 import httpx
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from ops_identity import ServiceCallError, ServiceClient, segment
+from ops_access import can
+from ops_identity import Principal, ServiceCallError, ServiceClient, segment
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.settings import Settings
 
@@ -24,11 +25,15 @@ __all__ = [
     "FileInfo",
     "FileNotFound",
     "FileNotReady",
+    "FileRef",
     "FileScan",
     "FilesClient",
     "FilesRefused",
     "Purpose",
     "StoredFile",
+    "WatchEvent",
+    "WatchInfo",
+    "readable_by",
 ]
 
 ReferenceType = Literal["source", "case", "chat", "eval_set", "test_set", "evidence", "export", "tool_module"]
@@ -59,6 +64,13 @@ class FileScan(_In):
     detail: str | None = None
 
 
+class FileRef(_In):
+    """What uses a file: a `source` is a knowledge base's source."""
+
+    type: str
+    id: str
+
+
 class FileInfo(_In):
     id: str
     name: str
@@ -72,11 +84,55 @@ class FileInfo(_In):
     reference_count: int = 0
     # public, internal, confidential or restricted (files-service's label); internal when an older service sends none.
     sensitivity: str = "internal"
+    # Sent on one file's detail (`get`); a list or a write answers none.
+    references: list[FileRef] = Field(default_factory=list[FileRef])
+
+    @property
+    def knowledge(self) -> bool:
+        """A knowledge base's file, read only by whoever may read knowledge: a `knowledge_*` purpose, or any file a
+        source uses (files-service's rule, tenant_files._knowledge_file)."""
+        return self.purpose.startswith("knowledge_") or any(r.type == "source" for r in self.references)
+
+
+def readable_by(person: Principal, file: FileInfo, *, team: str) -> FileInfo:
+    """The file, when `person` may read it: a service reads Files with its own token, so files-service's person checks
+    are skipped and this is where they are asked. A knowledge base's file needs `knowledge.view` in `team`, the cell
+    knowledge search asks; Forbidden (403 `role_required`) otherwise. Every by-id read for a person goes through
+    here."""
+    if file.knowledge:
+        can(person, "knowledge", "view", team=team, what="knowledge")
+    return file
 
 
 class StoredFile(_In):
     file: FileInfo
     deduplicated: bool
+
+
+class WatchInfo(_In):
+    """A watched folder as a Files changed trigger reads it: where its events end and how its last check ended."""
+
+    id: str
+    name: str
+    plugin: str
+    checking: bool
+    last_event: int = 0
+    last_check_at: str | None = None
+    last_check: Json | None = None
+
+
+class WatchEvent(_In):
+    """One numbered finding of a watch's checks; `code` says why a failed one failed (too_large, fetch_failed)."""
+
+    number: int
+    file_id: str | None = None
+    version: int | None = None
+    kind: Literal["new", "changed", "renamed", "removed", "failed"]
+    reason: str | None = None
+    code: str | None = None
+    size: int | None = None
+    path: str | None = None
+    at: str
 
 
 class FilesRefused(Exception):
@@ -266,6 +322,46 @@ class FilesClient:
         if digest is not None:
             body["digest"] = digest
         return await self._json("POST", "/v1/files/scan-results", tenant, None, json=body)
+
+    async def watch(self, tenant: str, team: str, watch_id: str) -> WatchInfo:
+        """The team's watch; `FileNotFound` when it is gone or another team's."""
+        try:
+            data = await self._files.request("GET", f"/v1/watches/{_file(watch_id)}", tenant=tenant, team=team)
+        except ServiceCallError as e:
+            raise _refused(e) from e
+        return WatchInfo.model_validate(data)
+
+    async def watch_events(
+        self, tenant: str, team: str, watch_id: str, *, after: int, limit: int = 500
+    ) -> tuple[list[WatchEvent], int | None]:
+        """The watch's events after number `after`, oldest first, and the `after` of the next page (None at the end)."""
+        try:
+            page: JsonValue = await self._files.request(
+                "GET",
+                f"/v1/watches/{_file(watch_id)}/events",
+                params={"after": after, "limit": limit},
+                tenant=tenant,
+                team=team,
+            )
+        except ServiceCallError as e:
+            raise _refused(e) from e
+        body = cast(Json, page if isinstance(page, dict) else {})
+        rows = cast(JsonList, body.get("data") or [])
+        more = body.get("nextAfter")
+        return [WatchEvent.model_validate(r) for r in rows], int(more) if isinstance(more, int) else None
+
+    async def ask_check(self, tenant: str, team: str, watch_id: str, *, by: str) -> bool:
+        """Asks a check of the watch as `by` (the audit actor); False when one is already asked for or running.
+        Needs the files:check scope."""
+        try:
+            await self._files.request(
+                "POST", f"/v1/watches/{_file(watch_id)}/check", json={"by": by}, tenant=tenant, team=team
+            )
+        except ServiceCallError as e:
+            if e.status == 409 and e.code == "already_checking":
+                return False
+            raise _refused(e) from e
+        return True
 
     async def aclose(self) -> None:
         await self._files.http.aclose()

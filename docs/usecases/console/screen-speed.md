@@ -60,4 +60,4 @@ the console once per run, so a script cannot flip it.
 | Layer | Script | State |
 |---|---|---|
 | api | `console/scripts/test-uc-560-api.py` | passing |
-| ui | `console/scripts/test-uc-560-ui.mjs` | passing |
+| ui | none | removed 2026-12-04: the per-screen part runs on every walk screen as the shared `stuck-loading` check (`scripts/agents/ui_walk.mjs`); not carried over: the saved-data cache, sign-out and team-switch steps |

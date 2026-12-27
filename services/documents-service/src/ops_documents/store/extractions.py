@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Sequence
 from datetime import datetime
-from typing import Annotated, Any, Literal, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
@@ -20,6 +21,15 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ops_documents.store.columns import JSON_TEXT
 from ops_documents.store.document_types import EXAMPLES_KEPT_PER_FIELD, document_type_examples
+from ops_documents.store.jobs import (
+    EXTRACTION,
+    documents_jobs,
+    drop_jobs,
+    fence_held,
+    job_state,
+    jobs_for,
+    queue_job,
+)
 from ops_documents.store.metadata import RECOVER_PENDING, ROLE, SYSTEM_ROLE, metadata
 from ops_service_kit.http import Json, JsonValue, Out
 from ops_service_kit.listing import ListParams
@@ -56,6 +66,8 @@ extractions = sa.Table(
     sa.Column("attempts", sa.Integer, nullable=False),
     sa.Column("key_hash", sa.String(64), nullable=False),
     sa.Column("request_hash", sa.String(64), nullable=False),
+    # Raised by every change to the answer, so a correction made against an older answer is refused (409).
+    sa.Column("revision", sa.Integer, nullable=False, server_default="0"),
     sa.Column("asked_by", sa.String(320), nullable=False),
     sa.Column("asked_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("started_at", sa.DateTime(timezone=True)),
@@ -68,6 +80,9 @@ extractions = sa.Table(
     # A model read's layout without its values (ops_extract.templates.fingerprint), so template offers group stored
     # values instead of reading every file's layout again.
     sa.Column("layout_fingerprint", sa.String(32)),
+    # The split segment that first asked for this read (ops_documents.splits); a later segment with the same pages and
+    # type reuses the read by its key, so this names the first asker only.
+    sa.Column("segment_id", sa.String(64)),
     sa.UniqueConstraint("tenant_id", "key_hash", name="uq_extractions_key"),
     sa.Index("ix_extractions_status", "status"),
     sa.Index("ix_extractions_file", "tenant_id", "file_id"),
@@ -90,6 +105,8 @@ FINISHED_EVENT = "extraction.finished"
 # shows it in Files, not only one whose workflow has a Save data on file step.
 READ_EVENT = "extraction.read"
 SUPERSEDED = "superseded by a newer correction"
+# Ids in one IN list: well under SQL Server's 2,100 parameters a statement, with room for the tenant and team.
+IN_CHUNK = 1000
 
 extraction_corrections = sa.Table(
     "extraction_corrections",
@@ -97,7 +114,10 @@ extraction_corrections = sa.Table(
     sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
     sa.Column("tenant_id", sa.String(64), nullable=False),
     sa.Column("extraction_id", sa.String(64), nullable=False),
-    sa.Column("field", sa.String(128), nullable=False),
+    # The leaf's path: a top-level key, or a group or list path such as line_items[2].amount.
+    sa.Column("field", sa.String(256), nullable=False),
+    # set | confirm | add_row | remove_row; rows written before actions existed are set.
+    sa.Column("action", sa.String(16), nullable=False, server_default="set"),
     # The record's position for an extraction of several records; null for a single one.
     sa.Column("record", sa.Integer),
     sa.Column("original", sa.Text, nullable=False),
@@ -110,6 +130,10 @@ extraction_corrections = sa.Table(
     sa.Column("team", sa.String(64), nullable=False),
     info={**TENANT_SCOPED, **team_owned("team")},
 )
+
+
+class RevisionChangedError(Exception):
+    """The extraction's revision moved on since the change was made against it."""
 
 
 class NewExtraction(TypedDict):
@@ -130,6 +154,7 @@ class NewExtraction(TypedDict):
     type_id: JsonValue
     asked_by: str
     asked_at: datetime
+    segment_id: NotRequired[str | None]
 
 
 class NewCorrection(TypedDict):
@@ -137,7 +162,9 @@ class NewCorrection(TypedDict):
 
     tenant_id: str
     extraction_id: str
+    # The leaf's path (`line_items[2].amount`), or the row's (`line_items[2]`) for an added or removed row.
     field: str
+    action: str
     record: int | None
     original: JsonValue
     original_confidence: float
@@ -208,6 +235,7 @@ class ExtractionRow(Out):
     error: str | None
     attempts: int
     request_hash: str
+    revision: int = 0
     asked_by: str
     asked_at: datetime
     finished_at: datetime | None
@@ -218,6 +246,7 @@ class CorrectionRow(Out):
     """One correction: the value it replaced, with its confidence, and the one a person put in its place."""
 
     field: str
+    action: str = "set"
     record: int | None
     original: Annotated[Any, JSON_TEXT]
     original_confidence: float
@@ -266,6 +295,24 @@ class ExtractionsStore(Store):
         tenant = isolation.tenant()
         return await self._one(extractions.c.tenant_id == tenant, extractions.c.id == extraction_id)
 
+    async def files_of(self, team: str, extraction_ids: Sequence[str]) -> dict[str, str]:
+        """{extraction id: its file id} for the team's extractions among `extraction_ids`: what a list of items made
+        from reads (a type's examples, a test run's samples) asks Files about. A purged read is absent. The ids go in
+        chunks of IN_CHUNK, one query each, since SQL Server refuses a statement with more than 2,100 parameters."""
+        ids = list(dict.fromkeys(extraction_ids))
+        e = extractions.c
+        found: dict[str, str] = {}
+        async with self.tx() as c:
+            for start in range(0, len(ids), IN_CHUNK):
+                q = sa.select(e.id, e.file_id).where(
+                    e.tenant_id == isolation.tenant(),
+                    e.team == team,
+                    e.id.in_(ids[start : start + IN_CHUNK]),
+                    team_visible(extractions),
+                )
+                found.update({str(i): str(f) for i, f in (await c.execute(q)).all()})
+        return found
+
     async def _one(self, *where: Any) -> ExtractionRow | None:
         async with self.tx() as c:
             return await one(c, sa.select(*ROW).where(*where, team_visible(extractions)), ExtractionRow)
@@ -274,6 +321,7 @@ class ExtractionsStore(Store):
         """Marks a queued or running row running and counts the attempt; False when it is already finished."""
         tenant = isolation.tenant()
         async with self.tx() as c:
+            await fence_held(c)  # a worker that lost the extraction's job writes nothing (LeaseLost)
             done = await c.execute(
                 sa.update(extractions)
                 .where(
@@ -285,14 +333,49 @@ class ExtractionsStore(Store):
             )
         return done.rowcount == 1
 
+    async def queue_job(self, row: ExtractionRow) -> None:
+        """The extraction's job queued to be run in the background, or its finished job queued again, tries kept."""
+        async with self.tx() as c:
+            await queue_job(c, jobs_for(self.engine, "documents:asker"), team=row.team, kind=EXTRACTION, key=row.id)
+
+    async def job_failed(self, row: ExtractionRow) -> str | None:
+        """Why the extraction's job failed while the extraction still waits (its worker lost too often), else None."""
+        async with self.tx() as c:
+            state = await job_state(c, kind=EXTRACTION, key=row.id)
+        if state is None or state[0] != "failed":
+            return None
+        return state[1] or "failed"
+
+    async def tries_used(self, row: ExtractionRow) -> int:
+        """How often the extraction's job was claimed; 0 when it never ran in the background."""
+        t = documents_jobs
+        q = sa.select(t.c.attempts).where(t.c.tenant_id == row.tenant_id, t.c.kind == EXTRACTION, t.c.key == row.id)
+        async with self.tx() as c:
+            return int((await c.execute(q)).scalar_one_or_none() or 0)
+
     async def requeue(self, extraction_id: str) -> ExtractionRow:
-        """A failed extraction queued again, its error cleared, for a retry under the same Idempotency-Key."""
+        """A failed extraction queued again, its error cleared, for a retry under the same Idempotency-Key; or a running
+        one queued again for its job to wait (a busy model). A finished extraction is never queued again: its answer
+        stays, whoever asks."""
         tenant = isolation.tenant()
         async with self.tx() as c:
+            await fence_held(c)
             await c.execute(
                 sa.update(extractions)
-                .where(extractions.c.tenant_id == tenant, extractions.c.id == extraction_id)
-                .values(status="queued", error_code=None, error=None, result=None, outcome=None, finished_at=None)
+                .where(
+                    extractions.c.tenant_id == tenant,
+                    extractions.c.id == extraction_id,
+                    extractions.c.status.in_(("failed", "running")),
+                )
+                .values(
+                    status="queued",
+                    error_code=None,
+                    error=None,
+                    result=None,
+                    outcome=None,
+                    finished_at=None,
+                    revision=extractions.c.revision + 1,
+                )
             )
         found = await self.get(extraction_id)
         assert found is not None
@@ -322,6 +405,8 @@ class ExtractionsStore(Store):
                 error_code=error_code,
                 error=error,
                 finished_at=at,
+                # A finished answer is a new answer: a correction made against the one before is stale.
+                revision=extractions.c.revision + 1,
             )
         )
         if tokens is not None:
@@ -329,6 +414,7 @@ class ExtractionsStore(Store):
         if fingerprint is not None:
             change = change.values(layout_fingerprint=fingerprint)
         async with self.tx() as c:
+            await fence_held(c)
             await c.execute(change)
             e = extractions
             q = sa.select(e.c.team, e.c.file_id, e.c.type_id, e.c.asked_by, e.c.request).where(
@@ -351,7 +437,10 @@ class ExtractionsStore(Store):
                     key=extraction_id, payload=payload, actor=row.asked_by,
                 )  # fmt: skip
                 doc_type = an_object(json.loads(row.request), "a stored request").get("documentType")
-                if status == "done" and outcome in ("ok", "review") and isinstance(doc_type, dict):
+                # A result with a reason is a read no model reply answered: every value is null, and extraction.read
+                # saves its fields on the file, so a read of nulls must not become the file's data.
+                answered = not (result or {}).get("reason")
+                if status == "done" and outcome in ("ok", "review") and answered and isinstance(doc_type, dict):
                     read = file_read(row.file_id, extraction_id, doc_type, result or {})
                     await add(
                         c, service_outbox, tenant_id=tenant, team_id=row.team, name=READ_EVENT,
@@ -432,15 +521,33 @@ class ExtractionsStore(Store):
 
     async def correct(
         self,
-        values: NewCorrection,
+        changes: list[NewCorrection],
         result: Json,
         *,
+        revision: int | None = None,
+        outcome: str | None = None,
         event: CorrectedEvent | None = None,
         example: NewExample | None = None,
     ) -> None:
-        """Records a correction and writes the extraction's answer with the corrected value, its event when given, and
-        the example it teaches its document type, in one transaction."""
+        """Records a change's correction rows and writes the extraction's answer (and its outcome, when the verdict was
+        worked out again), its event when given and the example it teaches its document type, in one transaction.
+        Every change adds 1 to the revision; one made against `revision` writes only while the row still has it, so
+        two people changing the same answer, or one sending the same change twice, cannot both land
+        (RevisionChangedError)."""
+        first = changes[0]
         async with self.tx() as c:
+            x = extractions.c
+            change = (
+                sa.update(extractions)
+                .where(x.tenant_id == first["tenant_id"], x.id == first["extraction_id"])
+                .values(result=json.dumps(result), revision=x.revision + 1)
+            )
+            if revision is not None:
+                change = change.where(x.revision == revision)
+            if outcome is not None:
+                change = change.values(outcome=outcome)
+            if (await c.execute(change)).rowcount != 1:
+                raise RevisionChangedError(f"{first['extraction_id']} changed since revision {revision}; read it again")
             if example is not None:
                 await _keep_example(c, example)
             if event is not None:
@@ -451,30 +558,26 @@ class ExtractionsStore(Store):
                     .where(
                         o.c.tenant_id == event["tenant_id"],
                         o.c.name == event["name"],
-                        o.c.event_key.like(f"{values['extraction_id']}:%"),
+                        o.c.event_key.like(f"{first['extraction_id']}:%"),
                         o.c.sent_at.is_(None),
                     )
                     # Never sent and never due again: a superseded event must not look delivered.
                     .values(next_at=None, last_error=SUPERSEDED)
                 )
                 await add(c, service_outbox, **event, now=now, due_at=now + CORRECTION_SETTLE_SECONDS)
-            await c.execute(
-                sa.insert(extraction_corrections).values(
-                    **{
-                        **values,
-                        "original": json.dumps(values["original"]),
-                        "corrected": json.dumps(values["corrected"]),
-                        "team": sa.select(extractions.c.team)
-                        .where(extractions.c.id == values["extraction_id"], team_visible(extractions))
-                        .scalar_subquery(),
-                    }
+            for values in changes:
+                await c.execute(
+                    sa.insert(extraction_corrections).values(
+                        **{
+                            **values,
+                            "original": json.dumps(values["original"]),
+                            "corrected": json.dumps(values["corrected"]),
+                            "team": sa.select(extractions.c.team)
+                            .where(extractions.c.id == values["extraction_id"], team_visible(extractions))
+                            .scalar_subquery(),
+                        }
+                    )
                 )
-            )
-            await c.execute(
-                sa.update(extractions)
-                .where(extractions.c.tenant_id == values["tenant_id"], extractions.c.id == values["extraction_id"])
-                .values(result=json.dumps(result))
-            )
 
     async def corrections(self, extraction_id: str) -> list[CorrectionRow]:
         k = extraction_corrections.c
@@ -522,6 +625,7 @@ class ExtractionsStore(Store):
                 await c.execute(
                     sa.delete(extractions).where(extractions.c.tenant_id == tenant, extractions.c.id.in_(ids))
                 )
+                await drop_jobs(c, EXTRACTION, documents_jobs.c.key.in_(ids))
         return len(ids)
 
 

@@ -4,13 +4,15 @@ workflows. `api/agent_registry.py` decides what is live and builds the console's
 from __future__ import annotations
 
 import hashlib
-from typing import ClassVar
+from collections.abc import Mapping
+from typing import ClassVar, Final, Literal
 
 import sqlalchemy as sa
 from pydantic import BaseModel, Field, JsonValue, TypeAdapter
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from ops_contracts.agent_settings import DOCUMENT_KEY, settings_of
 from ops_service_kit import narrow
 from ops_service_kit.errors import Conflict, NotFound
 from ops_service_kit.http import Json, JsonList, Out
@@ -19,7 +21,8 @@ from ops_service_kit.listing import ListParams
 from ops_service_kit.names import SLUG_SUFFIX
 from ops_service_kit.names import slugify as kit_slugify
 from ops_store import Guarantee, isolation
-from ops_store.dialect import json_text
+from ops_store.audit import record as record_audit
+from ops_store.dialect import json_text, locked
 from ops_store.listing import LISTED, ListPage, list_page
 from ops_store.rows import one
 from ops_store.rows import rows as read_rows
@@ -28,9 +31,12 @@ from ops_store.search import contains
 from ops_store.team_scope import any_team, team_visible
 
 from .base import metadata
+from .evals import eval_runs
 from .graphs import graph_threads, mine
+from .outbox import agents_outbox
+from .publish_log import AUTO_APPROVED_BY, Step, move_live, record_live, record_step
 from .tenancy import HELPER_VIEWS, OWNER, SERVE_PUBLISHED, UNIQUE_KEY, current_tenant
-from .versioned import VersionedRegistry
+from .versioned import VersionedRegistry, change_list, changed_fields
 
 registry_agents = sa.Table(
     "registry_agents",
@@ -51,6 +57,11 @@ registry_agents = sa.Table(
     # changed by a person, `managed` can, and the template's fields come back on the next provisioning run.
     sa.Column("template_id", sa.String(120), index=True, info=LISTED),
     sa.Column("protection", sa.String(16)),
+    # Who answers for the agent, and the class of data a builder declared for it; null is not set. They are the
+    # agent's, not a version's, so changing one saves no version.
+    sa.Column("owner_email", sa.String(200)),
+    sa.Column("sponsor_email", sa.String(200)),
+    sa.Column("declared_data_class", sa.String(16)),
     # A slug is unique within its tenant only.
     sa.UniqueConstraint("tenant_id", "slug", name="uq_registry_agents_tenant_slug"),
     # The agents list, one team's page by update time or version.
@@ -114,7 +125,8 @@ publish_requests = sa.Table(
     sa.Column("decided_by", sa.String(200)),
     sa.Column("decision_reason", sa.Text),
     sa.Column("body", sa.JSON, nullable=False),
-    # The team of the agent or workflow the request publishes (agents 0106); empty until the stores write it.
+    # The team of the record the request publishes (agents 0106), written when that record is deleted; empty
+    # while it exists, since the record itself names its team.
     sa.Column("team_id", sa.String(64), nullable=False, server_default=""),
     sa.Index("ix_registry_publish_requests_team", "tenant_id", "team_id"),
     # The primary key leads with tenant_id, so this adds nothing; it stays until a migration drops it.
@@ -124,6 +136,9 @@ publish_requests = sa.Table(
 sa.Index("ix_registry_publish_requests_subject", publish_requests.c.kind, publish_requests.c.subject_id)
 # Whether one workflow's request is pending, within the tenant (agents 0112).
 sa.Index("ix_registry_publish_requests_tenant_subject", publish_requests.c.tenant_id, publish_requests.c.subject_id)
+# What a request keeps of its record once that is deleted (`withdraw_for_delete`): its name, slug and owner team,
+# so the request still opens for the team that owned it.
+DELETED_RECORD = "deletedRecord"
 # A request id's prefix by kind; workflow kinds take WFP.
 REQUEST_PREFIXES = {
     "agent": "AGP",
@@ -136,6 +151,7 @@ REQUEST_PREFIXES = {
     "egress_host": "EGH",
 }
 
+# The fields a template update merges (api/routers/templates.py). A change list compares every stored field instead.
 SPEC_FIELDS = (
     "name",
     "role",
@@ -153,19 +169,36 @@ SPEC_FIELDS = (
     "brief",
     "promptMode",
     "patterns",
+    "tools",
     "modelSettings",
 )
-# What a key a version was saved without reads as: a version from before `modelSettings` runs on the model's
-# defaults, the same as one saved with no settings, so saving it with `{}` is no change.
-# What a version without the key reads as: a spec save writes each of these, a version saved before it may not.
-ABSENT_AS: dict[str, JsonValue] = {
-    "modelSettings": {},
-    "skillPins": [],
-    "guardrailPins": [],
-    "widgetPins": [],
-    "skillMenu": "team",
-    "allTeamKnowledgeBases": False,
-    "patterns": {"thinking": "default", "parallelReads": True},
+ALL_TEAM = "allTeamKnowledgeBases"
+# A version's settings as its change list words them, in the order it lists them.
+CHANGE_LABELS = {
+    **{k: k for k in SPEC_FIELDS},
+    "toolIds": "tools",
+    "collections": "knowledge bases",
+    "guardrailPins": "guardrail pins",
+    "skillPins": "skill pins",
+    "limits": "caller limits",
+    "widgetPins": "widgets",
+    "widgets": "widget settings",
+    "promptMode": "prompt mode",
+    "patterns": "thinking and parallel reads",
+    "tools": "pinned tools, discovery cap and knowledge search",
+    "modelSettings": "model settings",
+    "modelFallback": "model fallback",
+    "accounts": "accounts",
+    "memory": "memory",
+    "skillMenu": "skill menu",
+    "suggestions": "suggested questions",
+    "neverHeading": "never rules heading",
+    f"{DOCUMENT_KEY}.loop": "loop",
+    f"{DOCUMENT_KEY}.agents": "helper agents",
+    f"{DOCUMENT_KEY}.sandbox": "sandbox",
+    f"{DOCUMENT_KEY}.hooks": "hooks",
+    f"{DOCUMENT_KEY}.output": "output format",
+    f"{DOCUMENT_KEY}.evals": "evals",
 }
 
 
@@ -176,6 +209,16 @@ PAIRS_PER_QUERY = 500
 OWNER_IDS_PER_QUERY = 1000
 # A JSON boolean as text: 'true' on PostgreSQL and SQL Server, '1' on SQLite.
 _TRUE = ("true", "1")
+
+
+# What `set_governance` changes: each field as the API and the audit log name it, with its column and its words.
+type GovernanceField = Literal["owner", "sponsor", "dataClass"]
+GOVERNANCE_COLUMNS: Final[dict[GovernanceField, tuple[str, str]]] = {
+    "owner": ("owner_email", "owner"),
+    "sponsor": ("sponsor_email", "sponsor"),
+    "dataClass": ("declared_data_class", "data class"),
+}
+GOVERNANCE_CHANGED = "agent.governance.changed"
 
 
 def _word(word: str) -> sa.ColumnClause[str]:
@@ -209,26 +252,13 @@ def slugify(name: str) -> str:
     return kit_slugify(name, width=120, reserve=SLUG_SUFFIX, fallback="agent")
 
 
-def changes_between(old: Json | None, new: Json) -> list[str]:
-    if old is None:
-        return ["Created"]
-    labels = {
-        "toolIds": "tools",
-        "collections": "knowledge bases",
-        "guardrailPins": "guardrail pins",
-        "skillPins": "skill pins",
-        "limits": "caller limits",
-        "widgetPins": "widgets",
-        "widgets": "widget settings",
-        "promptMode": "prompt mode",
-        "patterns": "thinking and parallel reads",
-        "modelSettings": "model settings",
-    }
-    out = [
-        f"Changed {labels.get(k, k)}"
-        for k in SPEC_FIELDS
-        if old.get(k, ABSENT_AS.get(k)) != new.get(k, ABSENT_AS.get(k))
-    ]
+def changes_between(old: Json, new: Json) -> list[str]:
+    was_set, now_set = settings_of(old), settings_of(new)
+    # The widest knowledge grant says which way it went, as its audit entry does.
+    had, has = was_set.pop(ALL_TEAM, False), now_set.pop(ALL_TEAM, False)
+    out = changed_fields(was_set, now_set, CHANGE_LABELS)
+    if bool(had) != bool(has):
+        out.append(f"Switched all of the team's knowledge bases {'on' if has else 'off'}")
     # A guardrail switched off or on names itself, so the review says what stopped (or started) being checked.
     # A pin without an id, or a list of something else, raises as indexing it did.
     pins = [narrow.an_object(p, "guardrail pin") for p in narrow.a_list(new.get("guardrailPins") or [], "pins")]
@@ -239,7 +269,7 @@ def changes_between(old: Json | None, new: Json) -> list[str]:
         if before is not None and before.get("enabled", True) != p.get("enabled", True):
             state = "on" if p.get("enabled", True) else "off"
             out.append(f"Switched {p['name']} v{p['version']} {state}")
-    return out or ["No changes"]
+    return out
 
 
 def _mine() -> sa.ColumnElement[bool]:
@@ -282,22 +312,26 @@ async def hold_pins(c: AsyncConnection, agent_id: str, team_id: str, held: JsonV
         await c.execute(p.insert(), rows)
 
 
-async def publish_requested(c: AsyncConnection, kind: str, subject_id: str, version: int) -> bool:
-    """Whether a publish request names this version, decided or not. A saver that finds one opens the next version
-    instead of rewriting the draft a reviewer saw. The request table is read under RLS, so the tenant is named for
-    its policy in this transaction (the registry tables are not per tenant yet, phase B)."""
+async def publish_requested(c: AsyncConnection, kind: str, subject_id: str, version: int, saved_at: str) -> bool:
+    """Whether a publish request names this copy of the version, decided or not. A saver that finds one opens the next
+    version instead of rewriting the draft a reviewer saw. Only a request made since the copy was last saved counts:
+    a decided request kept from a discarded draft still names the same number, and the next draft takes that number
+    again, so it is not that draft's request. The request table is read under RLS, so the tenant is named for its
+    policy in this transaction (the registry tables are not per tenant yet, phase B)."""
     await _name_tenant(c)
     q = sa.select(publish_requests.c.id).where(
         _mine(),
         publish_requests.c.kind == kind,
         publish_requests.c.subject_id == subject_id,
         publish_requests.c.version == version,
+        publish_requests.c.created_at >= saved_at,
     )
     return (await c.execute(q)).first() is not None
 
 
 class AgentRow(Out):
-    """An agent's row: its slug, owning team, newest and served version, and the template that made it."""
+    """An agent's row: its slug, owning team, newest and served version, the template that made it, and who answers
+    for it."""
 
     tenant_id: str
     id: str
@@ -310,6 +344,9 @@ class AgentRow(Out):
     updated_at: str
     template_id: str | None
     protection: str | None
+    owner_email: str | None
+    sponsor_email: str | None
+    declared_data_class: str | None
 
 
 class AgentVersionRow(Out):
@@ -350,12 +387,13 @@ class PublishRequestRow(Out):
 
 
 class HelperRow(Out):
-    """A helper agent as its asker's helpers list reads it: its team, live version, and the served version's name
-    and role."""
+    """A helper agent as its asker's helpers list reads it: its team, live version, whether it is paused, and the
+    served version's name and role."""
 
     id: str
     team_id: str
     published_version: int | None
+    paused: bool
     name: str
     role: str
 
@@ -413,15 +451,15 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
         refusal by the owning team, never for showing the agent."""
         return (await self.owner_teams(conn, registry_agents, {agent_id}, OWNER)).get(agent_id)
 
-    async def tenant_owners(self, ids: set[str]) -> dict[str, str]:
-        """Of `ids`, the agents the caller's tenant holds, each with its owning team ('' for none), whoever is acting.
-        The serving catalogue holds every tenant's agents by id, so a route asks this before it serves one from it;
-        only for deciding a refusal, never for showing the agent."""
+    async def tenant_owners(self, ids: set[str], table: sa.Table = registry_agents) -> dict[str, str]:
+        """Of `ids`, the agents (or the records of `table`) the caller's tenant holds, each with its owning team (''
+        for none), whoever is acting. The serving catalogue holds every tenant's agents by id, so a route asks this
+        before it serves one from it; only for deciding a refusal, never for showing the record."""
         if not ids:
             return {}
-        named = registry_agents.c.id.in_(sorted(ids)) if len(ids) <= OWNER_IDS_PER_QUERY else sa.true()
-        q = sa.select(registry_agents.c.id, registry_agents.c.team_id).where(
-            registry_agents.c.tenant_id == current_tenant(), named, any_team(registry_agents, OWNER)
+        named = table.c.id.in_(sorted(ids)) if len(ids) <= OWNER_IDS_PER_QUERY else sa.true()
+        q = sa.select(table.c.id, table.c.team_id).where(
+            table.c.tenant_id == current_tenant(), named, any_team(table, OWNER)
         )
         with isolation.tenant_wide(OWNER):
             async with self.tx() as c:
@@ -429,14 +467,15 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
         return {str(i): str(team or "") for i, team in found if str(i) in ids}
 
     async def helpers(self, ids: set[str]) -> dict[str, HelperRow]:
-        """Of `ids`, each agent of the caller's tenant with its team, live version and the name and role of the version
-        it serves, in any team and in one query. The caller decides per row what it may show (`HELPER_VIEWS`)."""
+        """Of `ids`, each agent of the caller's tenant with its team, live version, whether it is paused, and the name
+        and role of the version it serves, in any team and in one query. The caller decides per row what it may show
+        (`HELPER_VIEWS`)."""
         if not ids:
             return {}
         a, v = registry_agents, registry_agent_versions
         served = sa.func.coalesce(a.c.published_version, a.c.version)
         q = (
-            sa.select(a.c.id, a.c.team_id, a.c.published_version, v.c.spec)
+            sa.select(a.c.id, a.c.team_id, a.c.published_version, a.c.paused, v.c.spec)
             .join(v, sa.and_(v.c.agent_id == a.c.id, v.c.version == served, v.c.tenant_id == a.c.tenant_id))
             .where(a.c.tenant_id == current_tenant(), a.c.id.in_(sorted(ids)), any_team(a, HELPER_VIEWS))
         )
@@ -448,6 +487,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 id=str(r["id"]),
                 team_id=str(r["team_id"] or ""),
                 published_version=r["published_version"],
+                paused=bool(r["paused"]),
                 name=str(r["spec"].get("name") or r["id"]),
                 role=str(r["spec"].get("role") or ""),
             )
@@ -552,7 +592,8 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
 
     async def named_versions(self, keys: set[tuple[str, int]]) -> dict[tuple[str, int], tuple[str, str]]:
         """Each (agent, version) of `keys` the acting team sees, as that version's name and the agent's slug, in one
-        query; a key the team does not see is left out. A list of publish requests reads its agents this way."""
+        query (a second for versions a discard dropped); a key the team does not see is left out. A list of publish
+        requests reads its agents this way."""
         if not keys:
             return {}
         v, a = registry_agent_versions, registry_agents
@@ -564,7 +605,21 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
         )
         async with self.tx() as c:
             rows = (await c.execute(q)).mappings().all()
-        return {(str(r["agent_id"]), int(r["version"])): (str(r["spec"]["name"]), str(r["slug"])) for r in rows}
+            found = {(str(r["agent_id"]), int(r["version"])): (str(r["spec"]["name"]), str(r["slug"])) for r in rows}
+            # A decided request kept from a discarded draft names a version that is gone; the agent's newest version
+            # names it, so the request still opens and still lists.
+            gone = {agent for agent, n in keys if (agent, n) not in found}
+            if gone:
+                newest = (
+                    sa.select(a.c.id, a.c.slug, v.c.spec)
+                    .join(v, sa.and_(v.c.agent_id == a.c.id, v.c.version == a.c.version))
+                    .where(a.c.id.in_(sorted(gone)), team_visible(a), team_visible(v))
+                )
+                for r in (await c.execute(newest)).mappings().all():
+                    for agent, n in keys:
+                        if agent == r["id"] and (agent, n) not in found:
+                            found[(agent, n)] = (str(r["spec"]["name"]), str(r["slug"]))
+        return found
 
     async def published_spec(self, agent_id: str, version: int) -> Json | None:
         """A version's spec when it was published at some point, so a deployment pinned to it keeps serving it after a
@@ -626,6 +681,8 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
         published: bool = False,
         template_id: str | None = None,
         protection: str | None = None,
+        owner: str | None = None,
+        sponsor: str | None = None,
         conn: AsyncConnection | None = None,
     ) -> str:
         if conn is None:
@@ -639,6 +696,8 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                     published=published,
                     template_id=template_id,
                     protection=protection,
+                    owner=owner,
+                    sponsor=sponsor,
                     conn=c,
                 )
         c = conn
@@ -657,6 +716,8 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 updated_at=at,
                 template_id=template_id,
                 protection=protection,
+                owner_email=owner,
+                sponsor_email=sponsor,
             )
         )
         await c.execute(
@@ -666,7 +727,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 spec=spec,
                 digest=digest_of(spec),
                 note="Seeded" if published else "",
-                changes=["Created"],
+                changes=change_list(None),
                 saved_at=at,
                 saved_by=by,
                 published_at=at if published else None,
@@ -674,7 +735,31 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
             )
         )
         await hold_pins(c, aid, team_id, spec.get("skillPins"))
+        await self._audit_all_team(c, aid, team_id, by=by, before={}, after=spec)
         return aid
+
+    async def _audit_all_team(
+        self, c: AsyncConnection, agent_id: str, team_id: str, *, by: str, before: Json, after: Json
+    ) -> None:
+        """The widest knowledge grant turned on or off leaves an audit entry, on the connection of the save."""
+        now = bool(after.get("allTeamKnowledgeBases"))
+        if bool(before.get("allTeamKnowledgeBases")) == now:
+            return
+        name = str(after.get("name") or agent_id)
+        await record_audit(
+            c,
+            agents_outbox,
+            tenant_id=current_tenant(),
+            team_id=team_id,
+            actor=by,
+            action="agent.knowledge.all_team",
+            target_kind="agent",
+            target_id=agent_id,
+            summary=f"Gave {name} all of the team's knowledge bases"
+            if now
+            else f"Took all of the team's knowledge bases from {name}",
+            detail={"allTeamKnowledgeBases": now},
+        )
 
     async def save(
         self, agent_id: str, spec: Json, *, by: str, note: str = "", base: tuple[int, str] | None = None
@@ -699,10 +784,9 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
             newest = await self.newest(c, agent_id, n)
             if base is not None:
                 refuse_stale(base, n, digest_of(newest.spec), saved_by=newest.saved_by, saved_at=newest.saved_at)
-            asked = await publish_requested(c, "agent", agent_id, n)
+            asked = await publish_requested(c, "agent", agent_id, n, newest.saved_at)
             if newest.published_at is None and not asked:
-                # The draft keeps every change made to it, so its history entry reads as one change set.
-                changes = list(dict.fromkeys([*newest.changes, *changes_between(newest.spec, spec)]))
+                changes = await self.changed_in(c, agent_id, n, lambda v: changes_between(v.spec, spec))
                 await c.execute(
                     v.update()
                     .where(v.c.agent_id == agent_id, v.c.version == n)
@@ -724,7 +808,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                         spec=spec,
                         digest=digest_of(spec),
                         note=note,
-                        changes=changes_between(newest.spec, spec),
+                        changes=await self.changed_in(c, agent_id, n, lambda v: changes_between(v.spec, spec)),
                         saved_at=at,
                         saved_by=by,
                     )
@@ -733,7 +817,59 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 registry_agents.update().where(registry_agents.c.id == agent_id).values(version=n, updated_at=at)
             )
             await hold_pins(c, agent_id, row.team_id, spec.get("skillPins"))
+            await self._audit_all_team(c, agent_id, str(row.team_id), by=by, before=newest.spec, after=spec)
         return n
+
+    async def discard_draft(self, agent_id: str, *, by: str) -> int:
+        """Drops every version newer than the live one and points the agent back at it; returns the live version. The
+        live version and the history up to it are untouched. Decided requests that named a dropped version stay as
+        review history; the next draft takes the same number, and `publish_requested` tells its requests from theirs by
+        when they were made. The dropped versions' eval runs go, so they do not show against that draft.
+
+        Raises:
+            Conflict: `never_published` when nothing is live to go back to, `no_draft` when the live version is the
+                newest, `review_open` while a request for a dropped version is pending.
+        """
+        v = registry_agent_versions
+        async with self.tx() as c:
+            row = await self.row(agent_id, c, lock=True)
+            live = row.published_version
+            if live is None:
+                raise Conflict(
+                    "This agent was never published, so there is no live version to go back to.", code="never_published"
+                )
+            if row.version <= live:
+                raise Conflict("This agent has no draft to discard.", code="no_draft")
+            await _name_tenant(c)
+            dropped = publish_requests.c.version > live
+            scope = (_mine(), publish_requests.c.kind == "agent", publish_requests.c.subject_id == agent_id, dropped)
+            open_ = await c.execute(
+                sa.select(publish_requests.c.id).where(*scope, publish_requests.c.status == "pending")
+            )
+            if (pending := open_.scalars().first()) is not None:
+                raise Conflict(
+                    f"Publish request {pending} is open on the draft. Withdraw it first.", code="review_open"
+                )
+            await c.execute(
+                eval_runs.delete().where(
+                    mine(eval_runs),
+                    eval_runs.c.kind == "agent",
+                    eval_runs.c.asset_id == agent_id,
+                    eval_runs.c.version > live,
+                )
+            )
+            dropped_spec = (await self.newest(c, agent_id, row.version)).spec
+            await c.execute(v.delete().where(v.c.agent_id == agent_id, v.c.version > live))
+            await c.execute(
+                registry_agents.update()
+                .where(registry_agents.c.id == agent_id)
+                .values(version=live, updated_at=now_iso())
+            )
+            kept = await self.newest(c, agent_id, live)
+            await hold_pins(c, agent_id, row.team_id, kept.spec.get("skillPins"))
+            # A dropped draft's all-team grant ends with it, so the log says so.
+            await self._audit_all_team(c, agent_id, str(row.team_id), by=by, before=dropped_spec, after=kept.spec)
+        return live
 
     async def publish(self, agent_id: str, version: int, *, by: str | None, review_id: str) -> None:
         at = now_iso()
@@ -743,10 +879,17 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 .where(registry_agent_versions.c.agent_id == agent_id, registry_agent_versions.c.version == version)
                 .values(published_at=at, published_by=by, review_id=review_id)
             )
-            await c.execute(
-                registry_agents.update()
-                .where(registry_agents.c.id == agent_id)
-                .values(published_version=version, updated_at=at)
+            published = await self.newest(c, agent_id, version)
+            await move_live(
+                c,
+                registry_agents,
+                registry_agents.c.id == agent_id,
+                kind="agent",
+                version=version,
+                by=by or "",
+                review_id=review_id,
+                name=str(published.spec.get("name") or agent_id),
+                updated_at=at,
             )
 
     async def set_paused(self, agent_id: str, paused: bool) -> None:
@@ -757,19 +900,57 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 .values(paused=paused, updated_at=now_iso())
             )
 
+    async def set_governance(
+        self, agent_id: str, changes: Mapping[GovernanceField, str | None], *, by: str
+    ) -> AgentRow:
+        """Sets who answers for the agent and its declared data class: a field left out of `changes` stays, None clears
+        it. Each field whose value differs leaves one audit entry in the same transaction; when none differs nothing
+        is written. No version is saved and `updated_at` stays, as the agent's content did not change.
+
+        Raises:
+            NotFound: when the acting team has no such agent.
+        """
+        async with self.tx() as c:
+            # Locked so two changes at once take turns, and each entry's `before` is what the change replaced.
+            row = await self.row(agent_id, c, lock=True)
+            held = row.model_dump()
+            changed: dict[GovernanceField, str | None] = {
+                f: new for f, new in changes.items() if held[GOVERNANCE_COLUMNS[f][0]] != new
+            }
+            if not changed:
+                return row
+            values = {GOVERNANCE_COLUMNS[f][0]: new for f, new in changed.items()}
+            await c.execute(registry_agents.update().where(registry_agents.c.id == agent_id).values(**values))
+            for field, new in changed.items():
+                column, words = GOVERNANCE_COLUMNS[field]
+                await record_audit(
+                    c,
+                    agents_outbox,
+                    tenant_id=current_tenant(),
+                    team_id=row.team_id,
+                    actor=by,
+                    action=GOVERNANCE_CHANGED,
+                    target_kind="agent",
+                    target_id=agent_id,
+                    summary=f"Changed the {words} of agent {row.slug}",
+                    detail={"field": field, "before": held[column], "after": new},
+                )
+            return row.model_copy(update=values)
+
     async def delete(self, agent_id: str) -> None:
         async with self.tx() as c:
             await self.row(agent_id, c)
-            await c.execute(
-                agent_skill_pins.delete().where(mine(agent_skill_pins), agent_skill_pins.c.agent_id == agent_id)
-            )
-            await c.execute(registry_agent_versions.delete().where(registry_agent_versions.c.agent_id == agent_id))
-            await c.execute(registry_agents.delete().where(registry_agents.c.id == agent_id))
+            # Before the agent's own rows, the order an approval locks them in, so the two never deadlock.
             await c.execute(
                 publish_requests.delete().where(
                     _mine(), publish_requests.c.kind == "agent", publish_requests.c.subject_id == agent_id
                 )
             )
+            await c.execute(
+                agent_skill_pins.delete().where(mine(agent_skill_pins), agent_skill_pins.c.agent_id == agent_id)
+            )
+            await c.execute(registry_agent_versions.delete().where(registry_agent_versions.c.agent_id == agent_id))
+            await c.execute(registry_agents.delete().where(registry_agents.c.id == agent_id))
 
     async def open_request(
         self,
@@ -835,16 +1016,8 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
             raise Conflict(f"Publish request {pending[0]} is already open.", code="review_open")
         if pending is not None:
             # Returned, the state a reviewer's send-back leaves, so a late approval of it answers already_decided.
-            await c.execute(
-                publish_requests.update()
-                .where(_mine(), publish_requests.c.id == pending[0], publish_requests.c.status == "pending")
-                .values(
-                    status="returned",
-                    decided_at=at,
-                    decided_by=by,
-                    decision_reason=f"Replaced by the request for version {version}.",
-                )
-            )
+            replaced = f"Replaced by the request for version {version}."
+            await self._close(c, pending[0], "returned", by=by, reason=replaced, decided_by=by)
         # The next number after the tenant's highest for this prefix. A row count repeats a number once a request
         # is deleted (an agent's are deleted with it).
         taken = (
@@ -861,13 +1034,58 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
             "requested_by": by,
             "created_at": at,
             "decided_at": at if approved else None,
-            "decided_by": "auto-approve (dev)" if approved else None,
+            "decided_by": AUTO_APPROVED_BY if approved else None,
             "decision_reason": None,
             "body": body,
         }
         made = await one(c, publish_requests.insert().values(**row).returning(publish_requests), PublishRequestRow)
         assert made is not None  # an insert that succeeds returns its row
+        await record_step(c, "requested", made, by=by, reason=None, team=None)
         return made
+
+    async def record_live(
+        self,
+        kind: str,
+        record_id: str,
+        *,
+        name: str,
+        team: str | None,
+        was: int | None,
+        now: int,
+        by: str,
+        review_id: str | None,
+    ) -> None:
+        """The entry of a version another store made live (`publish_log.record_live`), in the caller's transaction."""
+        async with self.tx() as c:
+            await record_live(c, kind, record_id, name=name, team=team, was=was, now=now, by=by, review_id=review_id)
+
+    async def _close(
+        self,
+        c: AsyncConnection,
+        request_id: str,
+        step: Step,
+        *,
+        by: str,
+        reason: str | None,
+        decided_by: str | None,
+        team: str | None = None,
+        note: str | None = None,
+    ) -> bool:
+        """Moves a pending request to `step` and records it; False, with nothing written, when another decision got
+        there first. `note` is the reason stored where the entry needs none."""
+        q = (
+            publish_requests.update()
+            .where(_mine(), publish_requests.c.id == request_id, publish_requests.c.status == "pending")
+            .values(status=step, decided_at=now_iso(), decided_by=decided_by, decision_reason=note or reason)
+        )
+        if (await c.execute(q)).rowcount != 1:
+            return False
+        closed = await one(
+            c, sa.select(publish_requests).where(_mine(), publish_requests.c.id == request_id), PublishRequestRow
+        )
+        assert closed is not None  # the row this transaction just wrote
+        await record_step(c, step, closed, by=by, reason=reason, team=team)
+        return True
 
     async def all_requests(self) -> list[PublishRequestRow]:
         q = sa.select(publish_requests).where(_mine()).order_by(publish_requests.c.created_at.desc())
@@ -888,23 +1106,54 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 publish_requests.update().where(_mine(), publish_requests.c.id == request_id).values(body=body)
             )
 
-    async def withdraw_request(self, request_id: str, by: str) -> bool:
+    async def withdraw_request(self, request_id: str, by: str, *, team: str | None = None) -> bool:
         """Marks a pending request withdrawn by its requester, with no decider, so the review lists no approval; False
-        when a decision got there first."""
-        q = (
-            publish_requests.update()
-            .where(_mine(), publish_requests.c.id == request_id, publish_requests.c.status == "pending")
-            .values(status="withdrawn", decided_at=now_iso(), decision_reason=f"Withdrawn by {by}")
-        )
+        when a decision got there first. `team` owns the record, when it is not the acting team."""
         async with self.tx() as c:
-            return (await c.execute(q)).rowcount == 1
+            return await self._close(
+                c, request_id, "withdrawn", by=by, reason=None, decided_by=None, team=team, note=f"Withdrawn by {by}"
+            )
 
-    async def decide_request(self, request_id: str, status: str, by: str, reason: str | None) -> bool:
-        """Records the decision on a pending request; False when another decision got there first."""
-        q = (
-            publish_requests.update()
-            .where(_mine(), publish_requests.c.id == request_id, publish_requests.c.status == "pending")
-            .values(status=status, decided_at=now_iso(), decided_by=by, decision_reason=reason)
-        )
+    async def withdraw_for_delete(
+        self,
+        kind: str,
+        subject_id: str,
+        *,
+        team: str,
+        name: str,
+        slug: str = "",
+        owner_team: str = "",
+        by: str,
+        digests: Mapping[int, str] | None = None,
+    ) -> None:
+        """Called first in the transaction that deletes a record: its pending requests are withdrawn, with no decider,
+        and every request of it, decided ones too, keeps the record's team, name and slug, so only that team opens it
+        after and a record saved later under the same id never lends it another. The request rows are locked before
+        the record's, the order an approval takes, so a delete beside an approval waits instead of deadlocking.
+        `digests`: the record's versions, for a kind whose id can be saved again after a delete; a request that kept
+        another digest asked for the earlier record, so it is not given this one's team."""
+        r = publish_requests
+        mine_of = sa.select(r).where(_mine(), r.c.kind == kind, r.c.subject_id == subject_id).order_by(r.c.id)
+        record: Json = {"name": name, "slug": slug, "ownerTeam": owner_team}
         async with self.tx() as c:
-            return (await c.execute(q)).rowcount == 1
+            for req in await read_rows(c, locked(mine_of, r), PublishRequestRow):
+                asked = req.body.get("digest")
+                other = digests is not None and asked is not None and digests.get(req.version) != asked
+                if req.team_id or other:
+                    continue  # an earlier record's, deleted before this one was saved under its id
+                values: Json = {"team_id": team, "body": {**req.body, DELETED_RECORD: record}}
+                if req.status == "pending":
+                    values |= {
+                        "status": "withdrawn",
+                        "decided_at": now_iso(),
+                        "decision_reason": f"Withdrawn when {by} deleted what it asked to publish",
+                    }
+                await c.execute(r.update().where(_mine(), r.c.id == req.id).values(**values))
+                if req.status == "pending":
+                    why = "It was deleted."
+                    await record_step(c, "withdrawn", req, by=by, reason=why, team=team)
+
+    async def decide_request(self, request_id: str, status: Step, by: str, reason: str | None) -> bool:
+        """Records the decision on a pending request; False when another decision got there first."""
+        async with self.tx() as c:
+            return await self._close(c, request_id, status, by=by, reason=reason, decided_by=by)
