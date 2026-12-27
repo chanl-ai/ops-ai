@@ -5,7 +5,7 @@ never signed in. Rig and fake system: test_plugin_sign_in."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import ANY
 
@@ -76,13 +76,13 @@ async def test_an_ended_team_sign_in_reads_expired_not_never_signed_in(rig: Rig,
     on = await turn_on(rig, tenant, "test.person", signIn="team", client=("person-app", "person-app-secret"))
     assert on.status_code == 200, on.text
     connection_id = str(on.json()["data"]["connectionId"])
-    # A sign-in that gave no refresh token, whose token ended a minute ago.
+    # A sign-in that gave no refresh token, whose token ended a minute ago: yesterday, just after midnight.
+    ended = datetime.now(UTC) - timedelta(seconds=60)
     await rig.auth.tokens.store_answer(tenant, connection_id, {"access_token": "at-ended", "expires_in": -60}, SHARED)
     failed = await call_as_team(rig, tenant, "test.person")
     error = failed.output["error"]
     assert "Person desk needs reconnecting" in error["message"], error
-    today = datetime.now(UTC)
-    assert f"ended on {today.day} {today:%b %Y}" in error["message"], error
+    assert f"ended on {ended.day} {ended:%b %Y}" in error["message"], error
     assert error["details"]["state"] == "expired", error
     await call_as_team(rig, tenant, "test.person")
     told = await notices(rig, tenant)
