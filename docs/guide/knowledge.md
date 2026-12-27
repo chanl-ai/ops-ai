@@ -392,7 +392,7 @@ where it stopped.
 
 ### Push an item with its link
 
-A push source takes one item at a time from another system. `--url` stores the address of the page the item came
+A push source takes one item at a time from another system, and the source's history marks each run as `pushed`. `--url` stores the address of the page the item came
 from, and a chunk of the item carries it, so an answer that cites the chunk links back to that page:
 
 ```bash
