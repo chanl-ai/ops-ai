@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "An indexed document is not reported as an error",
+  "description": "When a document's page picture cannot be stored at the end of a sync, the document still counts as indexed and the picture follows later.",
+  "tag": "fix"
+}

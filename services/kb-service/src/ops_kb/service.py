@@ -36,7 +36,7 @@ from ops_identity import Principal, ServiceUnreachable
 from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, validate_settings
 from ops_ingest.models import AI_STEPS, SPLIT_AI_STEPS, FaqPair, IngestApproval, IngestSettings, IngestStrategy
 from ops_ingest.parsers import MAX_FILE_BYTES
-from ops_ingest.rules import ItemFacts, evaluate_rules
+from ops_ingest.rules import ItemFacts
 from ops_ingest.split import LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, document_digest
 from ops_ingest.strategies.clean import clean_document
 from ops_ingest.strategies.faq import piece_digest
@@ -133,7 +133,7 @@ from .schemas import (
     Trial,
 )
 from .search import lanes_for
-from .settled import Settled, parse_error, settled_new, settled_row
+from .settled import EXCLUDED, Settled, parse_error, settled_new, settled_row
 from .source_settings import (
     FILE_SPLIT,
     WEB_SCHEDULE,
@@ -154,6 +154,7 @@ from .store.document_list import doc_type, document_page
 from .store.knowledge import (
     HELD,
     NEWEST_NOT_INDEXED,
+    PUSHED,
     SHOWN_STATUS,
     SKIPPED_COPY,
     WAITING,
@@ -198,6 +199,7 @@ from .store.knowledge import (
 )
 from .store.passage_details import SourceAsSaved, passage_details
 from .store.vectors import PgVectorStore
+from .title_rules import has_title_rule, ruled_out
 from .tool_sources import (
     HOSTS,
     TRIES_KEPT,
@@ -2126,7 +2128,7 @@ class KnowledgeService:
     async def _write_queued(self, who: Who, s: SourceRow, name: str, before: ItemRow | None) -> WrittenItemView:
         """The stored write's sync, queued behind whatever holds the source. It reads every changed file, so writes
         waiting together share one run."""
-        run_id = await self.queue_run(who, s, "sync", trigger="manual")
+        run_id = await self.queue_run(who, s, "sync", trigger=_written_by(s))
         run = _run((await self.store.runs(who.tenant_id, run_id=run_id))[0])
         run["status"] = "queued"
         item = None
@@ -2566,9 +2568,13 @@ class KnowledgeService:
             facts = ItemFacts(
                 path=name, title=name, mime=found.mime, modified=found.uploaded_at or started, size=found.size
             )
-            if not (decision := evaluate_rules(settings.rules, facts)).included:
+            # Its title is known before it is read when its caller sent one, or while its content is the one indexed.
+            known = title_sent(s, name)
+            if known is None and existing is not None and existing.digest == found.digest:
+                known = existing.title if existing.status not in NEWEST_NOT_INDEXED else None
+            if (why_out := ruled_out(settings.rules, facts, known)) is not None:
                 counts["excluded"] += 1
-                log.append(f"{name}: {decision.excluded_by}")
+                log.append(f"{name}: {why_out}")
                 if existing is not None:
                     excluded.append(existing.id)
                 continue
@@ -2605,6 +2611,12 @@ class KnowledgeService:
                     )
             rebuild = same
             item = await self._read_file(who, s, existing, name=name, found=found, rebuild=rebuild, run=run_id)
+            if item.status == EXCLUDED:
+                counts["excluded"] += 1
+                log.append(f"{name}: {item.error}")
+                if existing is not None:
+                    excluded.append(existing.id)
+                continue
             if item.status not in ("failed", "reading"):
                 # Indexed: the earlier version no longer answers. A read still going or failed keeps it until a sync
                 # finds this version unchanged.
@@ -3095,6 +3107,11 @@ class KnowledgeService:
         fields = origin.extra.get("fields") or kept_fields
         with stages.stage("cleaning"):
             doc, lines = cleaned_reading(answer, self.settings_of(s).cleaning, repeats_of(s), fields=fields)
+        # Another file than the one indexed is judged now that its own title is read.
+        if existing is None or existing.status in NEWEST_NOT_INDEXED or existing.digest != found.digest:
+            why = await self._left_out(who, s, name, found, item_title(s, name, doc, origin.title))
+            if why is not None:
+                return Settled(existing.id if existing else "", name, EXCLUDED, found.digest, error=why)
         # A version is split again only from its own file. Anything else is the next version, so a first success
         # after a failed read is version 1.
         if existing is not None and (rebuild or existing.status in NEWEST_NOT_INDEXED):
@@ -3126,6 +3143,19 @@ class KnowledgeService:
             await self._keep_rendition(who, s, existing, settled.id, answer.renditionId)
         return settled
 
+    async def _left_out(self, who: Who, s: SourceRow, name: str, found: Stored, title: str) -> str | None:
+        """Why the source's rules leave out a file now that its title is read; None when they take it in, and always for
+        an app's or a website's item, judged by its own title before it is fetched."""
+        rules = self.settings_of(s).rules
+        if s.type == "tool" or not has_title_rule(rules):
+            return None
+        if found.uploaded_at is None:
+            # A reading that ended late comes with no date, and a rule may ask for one.
+            with contextlib.suppress(FileMissing, FileNotScanned):
+                found = await self.files.describe(who.tenant_id, source_team(s), found.file_id)
+        at = found.uploaded_at or datetime.now(UTC)
+        return ruled_out(rules, ItemFacts(path=name, title=name, mime=found.mime, modified=at, size=found.size), title)
+
     async def _approved_since(self, who: Who, read: ItemRow, digest: str) -> ItemRow | None:
         """The item at the version made since it was `read`, when that version is not of the file being indexed
         (`digest`); None when there is none. A sync holds its source, so only a decision on an earlier file or an
@@ -3153,7 +3183,8 @@ class KnowledgeService:
         self, who: Who, s: SourceRow, existing: ItemRow | None, item_id: str, rendition_id: str | None
     ) -> None:
         """Holds a Files reference on the PDF the item's file was drawn into, as the source, and lets go of the one
-        it showed before; a PDF Files no longer has, or has not cleared, is not named."""
+        it showed before; a PDF Files no longer has, or has not cleared, is not named, and one Files cannot be asked
+        about is tried again later."""
         before = existing.rendition_id if existing is not None else None
         if rendition_id == before:
             return
@@ -3164,6 +3195,11 @@ class KnowledgeService:
                 )  # fmt: skip
             except (FileMissing, FileNotScanned):
                 rendition_id = None
+            except ServiceUnavailable:
+                # The document is indexed all the same. Split again by the next sync or rebuild, it takes the PDF then.
+                logger.warning("kb_picture_deferred", source=s.id, item=item_id)
+                await self.store.update_item(who.tenant_id, item_id, {"indexed_with": READ_AGAIN})
+                return
         await self.store.update_item(who.tenant_id, item_id, {"rendition_id": rendition_id})
         if before is not None:
             await self._let_go_unused(who, s, [before])
@@ -3288,12 +3324,14 @@ class KnowledgeService:
                 done = await self._read_file(
                     who, source, item, name=item.path, found=found, rebuild=False, origin=origin, settle=True
                 )
-            # An item left reading before items kept their run adds its spend to the source's newest run instead.
-            counted = item.reading_run or next(
-                (r.id for r in await self.store.runs(who.tenant_id, source_id=source.id, limit=1)), None
-            )
+            # An item its run did not leave reading keeps no run: it was read by the one under way when it was indexed.
+            counted = item.reading_run or await self.store.run_under_way(who.tenant_id, source.id, item.processed_at)
             if counted:
                 await self.store.add_to_run(who.tenant_id, source.id, counted, run.spend())
+            if done.status == EXCLUDED:
+                if await self.store.leave_out(who.tenant_id, item.id, f"{item.path}: {done.error}"):
+                    settled += 1
+                continue
             if done.status != "reading" and not (item.status == "indexed" and done.unchanged):
                 settled += 1
                 if done.status == "indexed":
@@ -3633,9 +3671,6 @@ class KnowledgeService:
             # The approval stands. The next sync reads the file again, or says why it cannot be read.
             _log_unusable(held["item"]["file_id"], e)
             await self.store.update_item(who.tenant_id, now.id, {"indexed_with": READ_AGAIN})
-        except ServiceUnavailable:
-            # The approval stands. The earlier drawing stays held until the document is next split again.
-            logger.warning("kb_approval_picture_failed", source=s.id, item=now.id)
         with contextlib.suppress(NotFound):  # deleted since, with the version just approved
             await self.save_addresses(who, str(s.id))
         return True
@@ -5073,7 +5108,7 @@ class KnowledgeService:
             # The same run as a sync, reading only this item: the source's other items are as they were.
             row = await self._source_row(who, source_id)
             try:
-                run = await self._held_sync(who, row, full=False, retry=False, only=name)
+                run = await self._held_sync(who, row, full=False, retry=False, trigger=_written_by(row), only=name)
             except Conflict as e:
                 if e.code != "sync_running":
                     raise
@@ -5757,6 +5792,11 @@ def written_bytes(i: ItemInput, title: str) -> tuple[bytes, str]:
     if title and mime == "text/markdown" and body.split("\n", 1)[0].strip() != f"# {title}":
         body = f"# {title}\n\n{body}"
     return f"{body}\n".encode(), mime
+
+
+def _written_by(s: SourceRow) -> str:
+    """The trigger of the run that indexes a written item: a caller pushed it, or a person typed it."""
+    return PUSHED if s.type == "push" else "manual"
 
 
 def title_sent(s: SourceRow, name: str) -> str | None:

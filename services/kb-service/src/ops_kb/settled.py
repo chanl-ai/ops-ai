@@ -6,6 +6,10 @@ from dataclasses import dataclass
 
 from .store.knowledge import ItemChanges, ItemRow, ItemWrite, RunError, parse_line
 
+# The status of a file a rule of its source leaves out once its title is read (`error` names the rule). No document has
+# it: nothing is stored for the file, and a document it had goes.
+EXCLUDED = "excluded"
+
 
 @dataclass(frozen=True)
 class Settled:
