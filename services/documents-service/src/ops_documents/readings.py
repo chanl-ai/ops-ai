@@ -934,6 +934,9 @@ class Readings:
         except (FileMissingError, FileNotReadyError) as e:
             await self._fail(row, "file_unavailable", str(e), held=held)
             return
+        except Exception as e:
+            await self._last_try(row, held, e)
+            raise
         settings, wanted, sensitivity = key_parts(row.key)
         started = time.perf_counter()
         stack = ExitStack()
@@ -1054,14 +1057,16 @@ class Readings:
                 # while it waits, and any server may take it up.
                 await held.jobs.retry(held.job, e.wait_s(tries), error=CONVERTER_BUSY)
         except Exception as e:
-            if tries >= MAX_TRIES:
-                await self._fail(row, "too_many_tries", f"{TOO_MANY_TRIES}: {e}", held=held)
-            else:
-                # Due again at once with this try used; the pages saved so far are kept.
-                await held.jobs.retry(held.job, 0.0, error=f"{type(e).__name__}: {e}")
+            await self._last_try(row, held, e)
             raise
         finally:
             stack.close()
+
+    async def _last_try(self, row: ReadingRow, held: Held, e: Exception) -> None:
+        """Fails the reading when an unexpected error used its last try. Before that it writes nothing: the error goes
+        on to the job runner, which queues the job again after its wait for the try, the pages saved so far kept."""
+        if held.job.attempts >= MAX_TRIES:
+            await self._fail(row, "too_many_tries", f"{TOO_MANY_TRIES}: {e}", held=held)
 
     async def _drawn(
         self, who: Who, row: ReadingRow, file: FileInfo, data: bytes, reader: FileReader, *, held: Held

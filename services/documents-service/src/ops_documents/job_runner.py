@@ -19,6 +19,9 @@ BUSY_CODES = frozenset({"rate_limited", "provider_rate_limited"})
 PROCESS = "document_reading"
 # The claim loop of each server, judged per server on /health/background.
 JOBS_PROCESS = "document_jobs"
+# How long a job waits after each try that ended on an unexpected error: long enough together to outlast a restart of
+# files-service or the database.
+RETRY_S = (30.0, 120.0)
 
 
 def busy(e: ModelCallError) -> Busy | None:
@@ -36,6 +39,7 @@ def worker_name() -> str:
 class JobRunner(job_runner.JobRunner):
     process: str = PROCESS
     jobs_process: str = JOBS_PROCESS
+    retry_s: tuple[float, ...] = RETRY_S
 
 
 __all__ = [

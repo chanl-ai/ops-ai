@@ -1,6 +1,6 @@
 """What a job's outcome does to the reading it carries, by failure mode: a busy model uses up a healthy file's tries, a
 worker that does not know a job's kind fails the job for the workers that do, and a job whose workers were lost past the
-limit leaves its reading, or its extraction, waiting for ever.
+limit leaves its reading, or its extraction, waiting for ever, and a short outage uses up every try of a reading.
 
 The seam is the process, as in test_reading_jobs.py: models-service's answer on the wire (a 429, with or without
 Retry-After), the job rows' own clock (`Jobs.now`, a LeaseClock the test moves on, so nothing sleeps), and the
@@ -92,6 +92,35 @@ async def test_a_busy_model_delays_the_job_and_fails_nothing(
     assert job["status"] == DONE and job["attempts"] == 1, job
     got = await read_back(p, fid)
     assert got["status"] == "done" and [page["text"] for page in got["pages"]] == ["a diagram"], got
+
+
+@pytest.mark.parametrize("down", ["files", "database"])
+async def test_a_reading_waits_longer_after_each_unexpected_error_and_then_fails(
+    make: Make, monkeypatch: pytest.MonkeyPatch, engine: AsyncEngine, down: str
+) -> None:
+    seed, fid = await queued(make, monkeypatch, pages=1)
+    p = process(make, seed, Wire("a diagram"))
+    readings, clock = readings_of(p), LeaseClock()
+
+    async def refused(*_: Any, **__: Any) -> Any:
+        raise httpx.ConnectError("no answer")
+
+    # The file's bytes are asked for before the reading opens; the page count is saved once it is open.
+    monkeypatch.setattr(*((readings.files, "read") if down == "files" else (readings.store, "opened")), refused)
+    readings.jobs.jobs.now = clock.sql
+    clock.advance(60)  # the ask stamped the job on the database's clock
+    waits: list[int] = []
+    for _ in range(6):
+        await readings.jobs.pump()
+        await readings.drain()
+        job = await job_of(engine, seed.tenant, READING)
+        if job["status"] != QUEUED:
+            break
+        waits.append(round(job["available_at"] - clock.now))
+        clock.advance(waits[-1])
+    assert waits == [30, 120], f"the tries were spaced by {waits} seconds"
+    got = await read_back(p, fid)
+    assert got["status"] == "failed" and got["error"]["code"] == "too_many_tries", got
 
 
 async def test_a_worker_with_no_handler_for_a_kind_leaves_the_job_to_one_that_has_it(
