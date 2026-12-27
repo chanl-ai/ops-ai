@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs inside a box (piped by scripts/sprite-lane.sh): one owner drives the box at a time. The lock file holds
 # "<owner> <epoch seconds> <kind>" by the box's clock; kind is `run` (taken for one command, given back when it ends)
-# or `hold` (make box-lock, kept until make box-unlock). Every read-decide-write happens under a mutex directory, so two
+# or `hold` (make box-lock, kept until make box-unlock). Every read-decide-write happens under a mutex file, so two
 # takers of a stale lock cannot both win.
 #   VERB=take|renew|put|release|show|runs|guard OWNER=<name> [KIND=run|hold] [LOCK_FILE=~/box/lock] [NOW=<epoch>] bash -s <box-lock.sh
 # guard: read-only, BUSY=<qa-batch-box.sh busy's line> NAME=<box>: exit 2 naming the holder and what holds the box while
@@ -79,16 +79,17 @@ case "${VERB:-}" in
 esac
 [[ "$owner" =~ ^[A-Za-z0-9._@-]+$ ]] || { echo "box-lock: name the owner, e.g. OWNER=builder-roles" >&2; exit 2; }
 mkdir -p "$(dirname "$file")" || { echo "box-lock: could not create $(dirname "$file"); the box is not locked" >&2; exit 1; }
-# The mutex: mkdir is atomic. One left by a killed taker is removed after a minute.
+# The mutex: a file the shell creates only when it is not there (noclobber, O_EXCL); the mkdir command of some systems
+# (uutils coreutils) can succeed for two callers at once. One left by a killed taker is removed after a minute.
 mutex="$file.mutex"
 got=
 for _ in $(seq 300); do
-  mkdir "$mutex" 2>/dev/null && { got=1; break; }
-  if [[ -n "$(find "$mutex" -maxdepth 0 -mmin +1 2>/dev/null)" ]]; then rmdir "$mutex" 2>/dev/null; fi
+  (set -C; : >"$mutex") 2>/dev/null && { got=1; break; }
+  if [[ -n "$(find "$mutex" -maxdepth 0 -mmin +1 2>/dev/null)" ]]; then rm -f "$mutex" 2>/dev/null || rmdir "$mutex"; fi
   sleep 0.1
 done
 [[ -n "$got" ]] || { echo "box-lock: could not get $mutex" >&2; exit 1; }
-trap 'rmdir "$mutex" 2>/dev/null' EXIT
+trap 'rm -f "$mutex"' EXIT
 
 case "$VERB" in
   runs)
