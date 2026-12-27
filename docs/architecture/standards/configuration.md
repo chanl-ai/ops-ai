@@ -139,10 +139,10 @@ Why: one switch between the mock and the services, in one file, is what lets a s
 Today (`apps/console/src/components/shared/ui-feedback.tsx:18`, `apps/console/src/lib/utils/logger.ts:17`): two files
 read `process.env.NODE_ENV` themselves. `apps/console/src/proxy.ts:18` is the one allowed server-side read.
 
-Pattern (`apps/console/src/lib/api/index.ts:25`):
+Pattern (`apps/console/src/lib/api/index.ts:27`), for one service's URL:
 
 ```ts
-const baseUrl = process.env.NEXT_PUBLIC_OPS_API_URL;
+const chatUrl = address(process.env.NEXT_PUBLIC_OPS_CHAT_API_URL);
 ```
 
 Check: `apps/console/scripts/check-standards.mjs` rule 4 (`apps/console/scripts/check-standards.mjs:73`).

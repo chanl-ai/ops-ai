@@ -4,13 +4,18 @@ system transaction serves one statement: the worker claiming a work row (ops_eng
 
 from __future__ import annotations
 
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncGenerator
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
+import sqlalchemy as sa
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ops_store.database import open_database
+from ops_store.dialect import locked
+from ops_store.team_scope import team_visible
 
+from .graphs import graph_threads
 from .leases import check_fence
 from .tenancy import RuntimeStore, current_tenant
 
@@ -40,3 +45,30 @@ class EngineTransactions(RuntimeStore):
 
     async def check_fence(self, conn: AsyncConnection, thread_id: str, generation: int | None) -> None:
         await check_fence(conn, thread_id, generation)
+
+    @asynccontextmanager
+    async def holding_thread(self, thread_id: str) -> AsyncGenerator[EngineTransactions]:
+        """One short transaction that holds `thread_id`'s row from its first statement, as the engine's port: every
+        `tenant_tx()` of the port it yields is this transaction, so a check and the write that follows it are one
+        change, and a second caller for the same thread waits here until it commits. Nothing slow belongs inside:
+        the row is the one a turn's own writes take (`GraphStore.merge_meta` with `lock`), and this takes no other
+        thread's row, so the order is always the thread first, then the engine's rows."""
+        async with self.tx() as conn:
+            held = sa.select(graph_threads.c.id).where(graph_threads.c.id == thread_id, team_visible(graph_threads))
+            await conn.execute(locked(held, graph_threads))
+            yield _Within(self.engine, conn)
+
+
+class _Within(EngineTransactions):
+    """The engine's port inside one open transaction (`EngineTransactions.holding_thread`)."""
+
+    def __init__(self, engine: AsyncEngine, conn: AsyncConnection) -> None:
+        super().__init__(engine)
+        self._conn = conn
+
+    @asynccontextmanager
+    async def _same(self) -> AsyncGenerator[AsyncConnection]:
+        yield self._conn
+
+    def tenant_tx(self) -> AbstractAsyncContextManager[AsyncConnection]:
+        return self._same()

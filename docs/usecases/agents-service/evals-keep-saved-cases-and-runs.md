@@ -1,6 +1,6 @@
 # Evals keep saved cases and runs for the team
 
-Status: draft. Id: `uc-751`. Service: `agents-service`. Layers: api, sdk, cli, ui.
+Status: current. Id: `uc-751`. Service: `agents-service`. Layers: api, sdk, cli, ui.
 
 Short title: Evals keep saved cases and runs for the team
 
@@ -70,10 +70,10 @@ and agents and the scripted model, so no real model is called.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `agents-service/scripts/test-uc-751-api.py` | written |
-| sdk | `agents-service/scripts/test-uc-751-sdk.py` | written |
-| cli | `agents-service/scripts/test-uc-751-cli.py` | written |
-| ui | `agents-service/scripts/test-uc-751-ui.mjs` | written |
+| api | `agents-service/scripts/test-uc-751-api.py` | passing, 16 checks |
+| sdk | `agents-service/scripts/test-uc-751-sdk.py` | passing, 8 checks |
+| cli | `agents-service/scripts/test-uc-751-cli.py` | passing, 7 checks |
+| ui | `agents-service/scripts/test-uc-751-ui.mjs` | passing, 30 checks |
 
 ## Non-vacuous check
 

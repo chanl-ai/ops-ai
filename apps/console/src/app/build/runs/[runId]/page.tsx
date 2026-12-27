@@ -31,6 +31,7 @@ import { RunStatus } from '@/components/workflows/run-journal/run-status';
 import { StepSheet } from '@/components/workflows/run-journal/step-sheet';
 import { engineStepColumns, engineStepRowId, StepsTable } from '@/components/workflows/run-journal/steps-table';
 import { TERMINAL_RUN, useCancelEngineRun, useDefinition, useEngineRun, useNodeTypes, useRedriveEngineRun, useRetryEngineRun } from '@/hooks/engine-queries';
+import { runReviewHref } from '@/lib/chat-run';
 import { failureTitle, failureWhere } from '@/lib/failure-words';
 import { relativeTime } from '@/lib/format';
 
@@ -255,8 +256,7 @@ export default function EngineRunPage() {
                 <AlertTitle>Waiting at {nodeName(run.waiting.node)}</AlertTitle>
                 <AlertDescription className="flex flex-wrap items-center gap-2">
                   The run continues once a person decides this step.
-                  {/* A runner review's id is the run, the step and its iteration, as Human Tasks lists it. */}
-                  <Link href={`/work/tasks?review=${encodeURIComponent(`${run.id}:${run.waiting.node}:${run.waiting.iteration}`)}`} className="font-medium underline underline-offset-2" data-testid="run-open-review">
+                  <Link href={runReviewHref(run) ?? '/work/tasks'} className="font-medium underline underline-offset-2" data-testid="run-open-review">
                     Open in Human Tasks
                   </Link>
                 </AlertDescription>

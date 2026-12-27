@@ -328,6 +328,25 @@ async def test_a_follow_up_acts_on_what_an_earlier_message_asked() -> None:
     assert not alone.tool_calls
 
 
+async def test_a_told_rule_answers_from_the_system_prompt_and_only_when_it_matches(tmp_path: Path) -> None:
+    """A reply that must turn on what the caller told the model: without `told` a rule sees the question alone, so it
+    answers the same whatever the system prompt says."""
+    mod = fake()
+    rules = [
+        {"when": "Is it done", "told": r"export: (?P<how>its run finished)", "text": "Yes: {how}."},
+        {"when": "Is it done", "text": "I was told of no run."},
+    ]
+    (tmp_path / "script.json").write_text(json.dumps({"rules": rules}))
+    s = mod.load_script(tmp_path)
+
+    async def said(system: str) -> str:
+        messages = [{"role": "system", "content": system}, user("Is it done?")]
+        return (await mod.answer(s, "default", {"messages": messages})).text
+
+    assert await said("You are Desk.\n- export: its run finished") == "Yes: its run finished."
+    assert await said("You are Desk.\n- export: its run has not ended") == "I was told of no run."
+
+
 async def test_call_with_json_sends_those_arguments() -> None:
     """A new plugin's tool has no rule in the stack's script, so `call <tool> {json}` is how a developer has the fake
     call it in chat; with the arguments dropped the gateway refused the call for its required inputs."""

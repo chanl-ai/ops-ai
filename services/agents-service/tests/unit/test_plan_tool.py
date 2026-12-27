@@ -1,12 +1,15 @@
 """The plan tool, by failure mode: two steps doing at once, a done step reopened or renamed, endless replanning, a
 step that spends the whole turn's budget, a plan title that shows personal data, a plan lost at a pause, a finished
-plan left open, and a plan an earlier turn left open forgotten by the next."""
+plan left open, a plan an earlier turn left open forgotten by the next, and a step paused in two messages drawn with
+its pause note twice."""
 
 from __future__ import annotations
 
 import copy
 from dataclasses import replace
 from typing import Any
+
+import pytest
 
 from ops_agent_kernel import plan as planner
 from ops_agent_kernel import steps as skill_steps
@@ -177,6 +180,16 @@ async def test_a_turn_stopped_by_a_sign_in_marks_the_step_blocked() -> None:
     assert [s["state"] for s in rows(part)] == ["failed", "pending", "pending"]
     assert str(rows(part)[0]["title"]).endswith("waiting for you")
     assert planner.from_part(part) is not None
+
+
+@pytest.mark.parametrize("note", planner.PAUSES)
+def test_a_step_paused_again_in_the_next_message_shows_its_note_once(note: str) -> None:
+    first = planner.part(planner.paused(plan_of("done", "doing", "todo"), note))
+    carried = planner.from_part(first)
+    assert carried is not None, "a paused plan goes on in the next message"
+    assert carried["steps"][1]["title"] == "Step 2", f"the note became part of the step's title: {carried['steps']}"
+    again = planner.part(planner.paused(carried, note))
+    assert rows(again)[1] == {"title": f"Step 2: {note}", "state": "failed"}, rows(again)
 
 
 async def test_an_answer_with_nothing_waiting_finishes_the_plan() -> None:

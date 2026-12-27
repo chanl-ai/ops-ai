@@ -33,7 +33,9 @@ import { DocumentReadSection, type ReadChecks, type ReadEdits } from '@/componen
 import { FileViewer } from '@/components/files/file-viewer';
 import { documentCore } from '@/components/knowledge/document-core';
 import { EmailPreview } from '@/components/shared/email-preview';
+import { useChatRun } from '@/hooks/engine-queries';
 import { useFile } from '@/hooks/file-queries';
+import { type ChatRunView, followed, type RunStep, stepRun, stepsByRuns } from '@/lib/chat-run';
 import { initials, money } from '@/lib/format';
 import { shown } from '@/lib/masked-values';
 import { cn } from '@/lib/utils';
@@ -97,13 +99,32 @@ function ActionButtons({ actions, onReply, primaryLast = true }: { actions?: Kin
 }
 
 /** The words StepIcon already gives as its labels, shown beside it so a state is not told by an icon alone. */
-const STEP_WORD: Record<StepStateKind, string> = { done: 'Done', active: 'In progress', failed: 'Failed', pending: 'Not started' };
+const STEP_WORD: Record<StepStateKind, string> = { done: 'Done', active: 'In progress', failed: 'Failed', pending: 'Not started', unknown: 'State unknown' };
 
 function StepIcon({ state }: { state: StepStateKind | 'done' | 'active' | 'pending' }) {
   if (state === 'done') return <Check className="size-4 shrink-0 text-success-text" aria-label="Done" />;
   if (state === 'active') return <Loader2 className="size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-label="In progress" />;
   if (state === 'failed') return <CircleX className="size-4 shrink-0 text-destructive-text" aria-label="Failed" />;
-  return <CircleDashed className="size-4 shrink-0 text-muted-foreground" aria-label="Not started" />;
+  return <CircleDashed className="size-4 shrink-0 text-muted-foreground" aria-label={STEP_WORD[state]} />;
+}
+
+/**
+ * Steps drawn from the workflow runs they name. A reply ends before a long run does, so a step it left being worked is
+ * read from its run, through the one read the run's card makes; each run is read by one level here, since a card can
+ * name any number of them.
+ */
+function StepsByRuns<S extends RunStep>({ steps, children }: { steps: S[]; children: (steps: S[]) => React.ReactNode }) {
+  const ids = steps.flatMap(followed);
+  return <RunsRead ids={ids} read={[]} then={(runs) => children(stepsByRuns(steps, runs))} />;
+}
+
+function RunsRead({ ids, read, then }: { ids: string[]; read: ChatRunView[]; then: (runs: ChatRunView[]) => React.ReactNode }) {
+  return ids.length > read.length ? <RunRead id={ids[read.length]} ids={ids} read={read} then={then} /> : <>{then(read)}</>;
+}
+
+function RunRead({ id, ...rest }: { id: string; ids: string[]; read: ChatRunView[]; then: (runs: ChatRunView[]) => React.ReactNode }) {
+  const run = useChatRun(stepRun(id), { follow: false });
+  return <RunsRead {...rest} read={[...rest.read, run]} />;
 }
 
 // ── figures and data ──
@@ -798,7 +819,7 @@ export function KindView({ node, actions = {}, onOpenFile, truncatedFrom, fieldE
     case 'timeline':
       return <TimelineKind node={node} />;
     case 'tracker':
-      return <TrackerKind node={node} />;
+      return <StepsByRuns steps={node.steps}>{(steps) => <TrackerKind node={{ ...node, steps }} />}</StepsByRuns>;
     case 'entity':
       return <EntityKind node={node} onReply={reply} />;
     case 'brief':

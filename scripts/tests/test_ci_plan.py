@@ -605,7 +605,8 @@ def test_the_repo_job_is_one_matrix_entry_per_suite_and_check(tmp_path: Path) ->
 
 
 def test_a_change_to_the_sdk_or_a_file_its_tests_read_runs_the_sdk_entry_alone(tmp_path: Path) -> None:
-    for changed in ("sdk/python/src/ops_ai/_config.py", "services/kb-service/openapi.json", "docs/sdk/upgrading.md"):
+    read = ["docs/sdk/upgrading.md", *(f"services/platform-service/seed/{f}.json" for f in ("dev-roles", "people"))]
+    for changed in ("sdk/python/src/ops_ai/_config.py", "services/kb-service/openapi.json", *read):
         for event in ("pull_request", "merge_group"):
             p = plan(tmp_path, changed, event=event)
             ran = (p["full"], json.loads(p["repo_jobs"]), _runs("repo", p))
@@ -622,6 +623,41 @@ def test_a_change_no_sdk_is_generated_from_starts_no_repo_job(tmp_path: Path) ->
             p = plan(tmp_path, changed, event=event)
             ran = (p["full"], p["repo_jobs"], _runs("repo", p))
             assert ran == ("false", "[]", False), (event, changed, ran)
+
+
+def test_a_change_of_the_make_guide_or_the_check_list_is_narrow_and_of_another_make_file_is_full(
+    tmp_path: Path,
+) -> None:
+    """The guide and make/checks.mk decide no service's suite: the check list, the script tests and the docs job's guide
+    check, which looks up every make target a guide names, read them. Every other make file can change what a suite
+    runs."""
+    for event in ("pull_request", "merge_group"):
+        for changed in ("make/CLAUDE.md", "make/checks.mk"):
+            p = plan(tmp_path, changed, event=event)
+            picked = (p["full"], p["service_jobs"], p["checklist"], p["scripts"])
+            assert picked == ("false", "[]", "true", "true"), (event, changed, picked)
+            assert _runs("docs", p), (event, changed, "a renamed target would leave a guide naming the old one")
+            assert _check_list_runs(p) == ["checks"] and _runs("script-tests", p), (event, changed, p)
+        for changed in (("make/env.mk",), ("make/python.mk",), ("make/checks.mk", "make/env.mk")):
+            assert plan(tmp_path, *changed, event=event)["full"] == "true", (event, changed)
+
+
+def test_a_migration_runs_the_suites_that_read_it_on_a_pull_request_and_in_the_queue(tmp_path: Path) -> None:
+    """The deploy suite reads every service's migrations and the store suite models-service's. Neither runs for a change
+    of the service alone, so a migration that broke one was first seen on develop."""
+    migration = "services/kb-service/migrations/versions/kb_0042_x.py"
+    models = "services/models-service/migrations/versions/models_0042_x.py"
+    assert {"pool-deploy", "pool-store"} <= verify_pool()
+    for event in ("pull_request", "merge_group"):
+        for changed, expected in (
+            ((migration,), ["pool-deploy"]),
+            ((models,), ["pool-deploy", "pool-store"]),
+            ((models, "sdk/python/src/ops_ai/_config.py"), ["pool-deploy", "pool-store", "sdk"]),
+            (("services/kb-service/tests/test_migrations.py",), []),
+        ):
+            p = plan(tmp_path, *changed, event=event)
+            ran = (p["full"], sorted(e["part"] for e in json.loads(p["repo_jobs"])), _runs("repo", p))
+            assert ran == ("false", expected, bool(expected)), (event, changed, ran)
 
 
 def test_a_full_plan_with_an_sdk_change_holds_the_sdk_entry_once_and_waits_for_the_queue(tmp_path: Path) -> None:

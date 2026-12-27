@@ -12,11 +12,12 @@
 # clock, not by every merge. Besides that, only a pull request or queue group that changes nothing against its base
 # (CI_TRIVIAL) plans nothing.
 # heavy=false on a pull request (unless CI_FULL=true): the slow jobs (a full plan's repo, release-proof) then wait for the merge queue, which runs them before anything reaches develop, and full runs of develop.
-# mssql=false and, unless the change frees or edits use cases, usecases=false on a pull request and a queue group (unless CI_FULL=true): the use-case shards and the SQL Server copies (store-mssql) run on a full run of develop, in the nightly (use cases) and by hand.
+# mssql=false and, unless the change frees use cases, edits them or gives them a layer, usecases=false on a pull request and a queue group (unless CI_FULL=true): the use-case shards and the SQL Server copies (store-mssql) run on a full run of develop, in the nightly (use cases) and by hand.
 # The repo job's checks part is `make checks`, so a full plan with heavy=false runs it as ci.yml's `checks` job instead: that job's `if` reads full and heavy, and exactly one of the two runs the list on any plan, except a push to rc/* or hotfix/* (release=true), where the `checks` job's release term and the repo job's checks part both run it.
 # repo_jobs is the repo job's matrix: one entry per suite of the full plan outside the services, plus the check list,
-# the script tests and the SDK/changelog checks, so they run side by side. A narrow plan holds one of them, sdk, and only
-# for a change of sdk/ or of a file outside it that its generator or tests read.
+# the script tests and the SDK/changelog checks, so they run side by side. A narrow plan holds sdk for a
+# change of sdk/ or of a file outside it that its generator or tests read, pool-deploy for a migration,
+# and pool-store for one of models-service.
 # A full plan runs what `make verify` runs, spread over jobs: every service of its suite list (make/python.mk,
 # VERIFY_POOL) in the service matrix, and the rest of python-verify, sdk-verify and changelog-verify in one job.
 set -euo pipefail
@@ -112,6 +113,12 @@ elif [ "$(flag '^(sdk/|services/[^/]+/openapi\.json$|docs/sdk/upgrading\.md$|ser
   # seed files are read by the Python tests.
   repo_json+=('{"part":"sdk"}')
 fi
+# deploy/database/tests builds every service's chain, and no other job runs it. packages/ops_store reads one real chain,
+# models-service's (test_schema_version.py); its suite runs in `test packages` only when the package itself is planned.
+if [ "$full" != true ]; then
+  if [ "$(flag '(^|/)migrations/')" = true ]; then repo_json+=('{"part":"pool-deploy"}'); fi
+  if [ "$(flag '^services/models-service/migrations/')" = true ]; then repo_json+=('{"part":"pool-store"}'); fi
+fi
 if [ "${#repo_json[@]}" -eq 0 ]; then echo "repo_jobs=[]"; else echo "repo_jobs=[$(IFS=,; echo "${repo_json[*]}")]"; fi
 echo "release=$release"
 # The suites of make verify that are not a service's, which a full plan's repo job runs through python-verify.
@@ -124,8 +131,9 @@ if [ "$full" = true ]; then echo "console=true"; echo "docs=true"; else
   # use case imports, so the console job type-checks it; the masker's token list is read from its source by the console's
   # masked-values test, which fails there when a token has no word.
   echo "console=$(flag '^(apps/|sdk/|packages/usecase-runner/|packages/ops_pii/)')"
-  # The docs job also runs the docs app's checks (check:links), which read the nav and the changelog fragments.
-  echo "docs=$(flag '(\.md$|^docs/|^apps/docs/|^changelog/)')"
+  # The docs job also runs the docs app's checks (check:links), which read the nav and the changelog fragments, and the
+  # guide check, which looks up every make target a guide names: make/checks.mk is the one make file no full plan covers.
+  echo "docs=$(flag '(\.md$|^docs/|^apps/docs/|^changelog/|^make/checks\.mk$)')"
 fi
 # The script tests read ci.yml (test_ci_plan.py), so a workflow change runs them too; they also hold the parity and
 # guard tests of docs/usecases/lib (test_usecase_deployed_guard.py), and they copy files out of deploy/fly and
@@ -149,8 +157,8 @@ echo "code=$code"
 if grep -qE '.' <<<"$changed" || [ "$full" = true ]; then echo "checklist=true"; else echo "checklist=false"; fi
 # The use-case shards and the SQL Server copies are the heaviest jobs, so a pull request and a queue group plan
 # neither, with one exception (CI_FULL=true, a pull request titled [ci full] or labelled ci:full, asks for both by hand).
-# The exception: a change that frees a use case from config/quarantine.json or edits its script, its page or a helper
-# its script reads runs exactly those (usecases_own=true, `ci_usecases.py pick --own`), since nothing else runs them before the merge.
+# The exception: a change that frees a use case from config/quarantine.json, edits its script, its page or a helper
+# its script reads, or whose row in docs/usecases/README.md is new or gains a layer, runs exactly those (usecases_own=true, `ci_usecases.py pick --own`), since nothing else runs them before the merge.
 # A full run of develop and the nightly's own use-case run still run the rest, so a red there first shows on that run,
 # which holds the staging deploy. golden-ddl (the store key below) and the service tests stay on the queue.
 light=false

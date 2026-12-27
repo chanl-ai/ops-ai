@@ -38,6 +38,7 @@
   "md-images": 1.0,
   "md-images-self-test": 1.0,
   "migration-heads": 1.0,
+  "merge-dropped-checks": 6.0,
   "migration-parents": 1.0,
   "network-retries": 1.0,
   "new-migration-self-test": 1.0,
