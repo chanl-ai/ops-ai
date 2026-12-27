@@ -79,12 +79,7 @@ export function HostedFormPage({ slug, token }: { slug: string; token: string })
           </Card>
         )}
         {opened.kind === 'refused' && <HostedFormRefused title={opened.title} message={opened.message} />}
-        {opened.kind === 'ready' && (
-          <>
-            <HostedForm form={opened.form} onSubmit={submit} fileControl={fileControl} />
-            {opened.form.form.takesFiles && <p className="text-center text-xs text-muted-foreground">Files are scanned before anyone opens them.</p>}
-          </>
-        )}
+        {opened.kind === 'ready' && <HostedForm form={opened.form} onSubmit={submit} fileControl={fileControl} />}
       </div>
     </main>
   );

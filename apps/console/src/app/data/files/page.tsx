@@ -238,7 +238,7 @@ export default function FilesPage() {
               // files-service scopes to the caller's team (the switcher is the team filter) and has no retention facet.
               ...(onService ? [] : [{ column: 'team', title: 'Team', options: optionsOf<string>('team', (k) => k) }]),
               { column: 'sensitivity', title: 'Sensitivity', options: optionsOf<FileSensitivity>('sensitivity', (k) => SENSITIVITY_LABEL[k] ?? k) },
-              { column: 'scan', title: 'Scan', options: optionsOf<ScanStatus>('scan', (k) => SCAN_LABEL[k] ?? k) },
+              { column: 'scan', title: 'Scan', options: optionsOf<ScanStatus>('scan', (k) => (k === 'clean' ? 'Clean or not scanned' : (SCAN_LABEL[k] ?? k))) },
               ...(onService ? [] : [{ column: 'retention', title: 'Retention', options: optionsOf<string>('retention', className) }]),
             ]}
             onColumnFiltersChange={list.onColumnFiltersChange}
@@ -345,7 +345,7 @@ export default function FilesPage() {
         open={uploadOpen}
         onOpenChange={setUploadOpen}
         title="Upload files"
-        description="Each file is scanned before anyone can open it, then appears in the list."
+        description="Each file appears in the list once it is uploaded."
         pick={false}
         noun="file"
         isPending={false}
