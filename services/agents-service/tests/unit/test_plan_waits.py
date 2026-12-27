@@ -324,6 +324,15 @@ async def test_a_sign_in_step_waits_only_until_its_app_answers(answered: ToolOut
     assert _plan(second)[0][0] == f"Step 1: {said}"
 
 
+async def test_a_reply_stopped_before_it_answers_leaves_the_sign_in_step_waiting() -> None:
+    first = await _asked_to_sign_in()
+    second, ended, _ = await _reply_after([first], [_search("a")], "Never written.", stop=True)
+    assert ended.stop_reason == "cancelled"
+    assert _plan(second)[0] == ("Step 1: waiting for you", "waiting")
+    third, _, _ = await _reply_after([first, second], [_search("b")], "One case is open.")
+    assert _plan(third)[0] == ("Step 1: waiting for you", "waiting"), "a read of another app does not sign in"
+
+
 def _reply(*steps: Json) -> MessageDraft:
     builder = AssistantBuilder(load_catalog(SEED), MessageDraft(id="m", role="assistant", content="", at="t"))
     builder.apply("tool_call", _plan_call(*steps))

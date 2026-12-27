@@ -950,6 +950,13 @@ def _plan_left(
     return ToolOutput(rec)
 
 
+def _cut_short(state: _TurnState, guarded: bool) -> list[KernelEvent]:
+    """What a reply that ends before its answer (Stop, a limit, an error) sends first: its unchecked text cleared, and
+    the plan's step drawn waiting again when it still waits for an account, so the next reply knows."""
+    sent = [_withhold(state, guarded), _plan_left(state, planner.ACCOUNT) if state.asks_app else None]
+    return [e for e in sent if e is not None]
+
+
 def _run_line(run: EarlierRun, said: str | None = None) -> str:
     """One of the conversation's runs as the model is told of it: still going, waiting for a person, finished with its
     result, or how it ended otherwise."""
@@ -2193,8 +2200,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                     raise
                 raise raised_as from e
     except TimeoutError:
-        if (cleared := _withhold(state, guarded)) is not None:
-            yield cleared
+        for left in _cut_short(state, guarded):
+            yield left
         for closed in _close_open(state, NOT_RUN["deadline"]):
             yield closed
         yield finish(
@@ -2204,8 +2211,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         )
         return
     except NobodyToAsk:
-        if (cleared := _withhold(state, guarded)) is not None:
-            yield cleared
+        for left in _cut_short(state, guarded):
+            yield left
         for closed in _close_open(state, ASK_NO_PERSON):
             yield closed
         yield finish("failed", "error", error=ASK_NO_PERSON)
@@ -2222,23 +2229,23 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         return
     except contract.TurnStopped:
         # Stopped by a person (KernelPorts.stop): what streamed stays, and a call that had not started never runs.
-        if (cleared := _withhold(state, guarded)) is not None:
-            yield cleared
+        for left in _cut_short(state, guarded):
+            yield left
         for closed in _close_open(state, NOT_RUN["cancelled"]):
             yield closed
         yield finish("completed", "cancelled", error=None)
         return
     except WidgetLimitReached:
-        if (cleared := _withhold(state, guarded)) is not None:
-            yield cleared
+        for left in _cut_short(state, guarded):
+            yield left
         if not state.text and not state.shown:
             state.text = STEP_LIMIT_REACHED
             yield TextDelta(STEP_LIMIT_REACHED)
         yield finish("completed", "final", error=None)
         return
     except BudgetReachedError:
-        if (cleared := _withhold(state, guarded)) is not None:
-            yield cleared
+        for left in _cut_short(state, guarded):
+            yield left
         for closed in _close_open(state, NOT_RUN["budget_reached"]):
             yield closed
         closing = ""
@@ -2260,8 +2267,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         return
     except TurnLimitReached as e:
         tools = isinstance(e, ToolLimitExceeded)
-        if (cleared := _withhold(state, guarded)) is not None:
-            yield cleared
+        for left in _cut_short(state, guarded):
+            yield left
         # Stopped before writing anything: say why, never an empty reply. Stopped mid-answer: say it was cut short,
         # never a partial reply that reads as a complete one.
         notice = (
@@ -2279,16 +2286,16 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     except contract.ReplyEnded as e:
         # The provider cut the reply off at its length limit or filtered it: the turn fails with the kit's code and a
         # plain sentence, keeping what was written, never as a complete answer or in the loop library's wording.
-        if (cleared := _withhold(state, guarded)) is not None:
-            yield cleared
+        for left in _cut_short(state, guarded):
+            yield left
         code, said = ENDED[e.reason]
         for closed in _close_open(state, said):
             yield closed
         yield finish("failed", "error", error=said, error_code=code)
         return
     except contract.SchemaMismatch as e:
-        if (cleared := _withhold(state, guarded)) is not None:
-            yield cleared
+        for left in _cut_short(state, guarded):
+            yield left
         # The model did not return output matching the step's schema: a failure any caller sees (a workflow step's
         # error port, a chat turn), never a completed turn without its output.
         yield finish(
@@ -2300,8 +2307,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         )
         return
     except contract.LoopRefused as e:
-        if (cleared := _withhold(state, guarded)) is not None:
-            yield cleared
+        for left in _cut_short(state, guarded):
+            yield left
         code = refusal_code(e.body)
         yield finish(
             "failed",
@@ -2312,8 +2319,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         )
         return
     except Exception as e:  # The turn fails with its partial text kept; the caller reports it (spec 15 4.7).
-        if (cleared := _withhold(state, guarded)) is not None:
-            yield cleared
+        for left in _cut_short(state, guarded):
+            yield left
         yield finish("failed", "error", error=f"The model call failed: {type(e).__name__}: {e}")
         return
 
