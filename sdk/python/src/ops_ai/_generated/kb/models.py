@@ -514,6 +514,7 @@ class PrecedenceRule(TypedDict, closed=True):
 
 class PreviewIn(TypedDict, closed=True):
     config: dict[str, JsonValue]
+    reader: NotRequired[Literal["knowledge", "watchedFolder"]]
 
 
 class PreviewPage(TypedDict, closed=True):

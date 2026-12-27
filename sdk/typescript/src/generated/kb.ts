@@ -3632,6 +3632,12 @@ export interface components {
             config: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
+            /**
+             * Reader
+             * @default knowledge
+             * @enum {string}
+             */
+            reader: "knowledge" | "watchedFolder";
         };
         /** PreviewPage */
         PreviewPage: {
