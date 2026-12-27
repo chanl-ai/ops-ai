@@ -141,7 +141,7 @@ class Scope:
         *,
         outdated: bool,
     ) -> bool:
-        """Whether a search of the base may return a document, for the pages: the terms `fulltext.scope_sql` puts in
+        """Whether a search of the base may return a document, for the pages: the terms `scope.in_scope` puts in
         SQL. `pieces` is the metadata of each live piece, read only when the scope has conditions."""
         if outdated and not self.use_outdated:
             return False
@@ -160,7 +160,7 @@ class Scope:
 
 
 def _holds(value: JsonValue, op: str, wanted: str) -> bool:
-    """One metadata condition on a piece's value, as `fulltext._condition` compares it: as text, absent as NULL."""
+    """One metadata condition on a piece's value, as `scope._condition` compares it: as text, absent as NULL."""
     text = value if isinstance(value, str) or value is None else json.dumps(value, ensure_ascii=False)
     if op == "is_not":
         return (text or "") != wanted

@@ -5,7 +5,7 @@ vector with each unit's by cosine distance (ops_store.dialect) and returns each 
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TypedDict
+from typing import Any, TypedDict
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -15,15 +15,15 @@ from ops_store.dialect import (
     db_now,
     lock_key,
     upsert,
-    vector_distance_sql,
+    vector_distance,
     vector_search_setup,
     vector_text,
 )
 from ops_store.store import Store
 from ops_store.team_scope import team_visible
 
-from .fulltext import Narrowing, PieceHit, last_copy_sql, piece_of, scope_sql
-from .knowledge import ANSWERS, ROLE, kb_chunks, kb_unit_claims, kb_unit_vectors, kb_units
+from .knowledge import ROLE, kb_chunks, kb_unit_claims, kb_unit_vectors, kb_units
+from .scope import UNITS, Narrowing, PieceHit, last_copy, passages, piece_of
 
 # Units read per piece asked for, as the keyword lane reads them: a piece's text, children and questions can all be
 # near, and each piece is returned once.
@@ -35,39 +35,38 @@ COPY_OVERFETCH = 4
 FIRST_PIECES = 50
 
 
-def _search_sql(width: int, scope: str = "TRUE", last_copy: str = "TRUE") -> sa.TextClause:
-    # The width is written into the statement: the vector index holds one width only, and a plan PostgreSQL makes for
-    # any value of a parameter cannot use it.
-    distance = vector_distance_sql("postgresql", "v.embedding", "query", width)
-    return sa.text(
-        f"""
-        SELECT h.*, 1 - h.distance AS similarity
-        FROM (
-        SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page,
-               c.page_end, c.position, c.text,
-               u.kind AS unit_kind, u.text AS unit_text, i.url, i.verified,
-               CASE WHEN cv.file_id = '' THEN NULL WHEN i.status = 'indexed' THEN i.file_id ELSE cv.file_id END
-                   AS file_id,
-               (i.verified AND (i.review_by IS NULL OR i.review_by >= CURRENT_DATE)) AS boosted,
-               (i.review_by IS NOT NULL AND i.review_by < CURRENT_DATE) AS review_overdue,
-               i.content_digest, COALESCE(i.processed_at, i.created_at) AS settled_at,
-               {distance} AS distance
-        FROM kb_unit_vectors v
-        JOIN kb_units u ON u.tenant_id = v.tenant_id AND u.id = v.unit_id
-        JOIN kb_chunks c ON c.tenant_id = u.tenant_id AND c.id = u.chunk_id AND c.withdrawn_at IS NULL
-        JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id AND {ANSWERS.format(i="i")}
-        LEFT JOIN kb_item_versions cv ON cv.tenant_id = i.tenant_id AND cv.item_id = i.id AND cv.status = 'current'
-        JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
-        JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id
-        WHERE v.tenant_id = :tenant AND l.kb_id IN :kb_ids AND v.model = :model AND v.width = {int(width)} AND {scope}
-        ORDER BY {distance}
-        LIMIT :candidates
-        ) h
-        WHERE {last_copy}
-        ORDER BY h.distance, h.chunk_id
-        LIMIT :limit
-        """  # noqa: S608
-    ).bindparams(sa.bindparam("kb_ids", expanding=True))
+def _search(
+    tenant: str,
+    kb_ids: list[str],
+    how: Narrowing | None,
+    query: list[float],
+    *,
+    model: str,
+    width: int,
+    limit: int,
+    copies: bool,
+) -> sa.Select[*tuple[Any, ...]]:
+    v, u = kb_unit_vectors.alias("v"), UNITS
+    units = v.join(u, sa.and_(u.c.tenant_id == v.c.tenant_id, u.c.id == v.c.unit_id))
+    distance = vector_distance(v.c.embedding, vector_text(query), width)
+    h = (
+        passages(tenant, kb_ids, how, units)
+        .add_columns(distance.label("distance"))
+        # The width as a literal, like the distance's: it is the vector index's own condition.
+        .where(
+            v.c.tenant_id == tenant,
+            v.c.model == model,
+            v.c.width == sa.literal_column(str(int(width))),
+            team_visible(v),
+        )
+        .order_by(distance)
+        .limit(limit * OVERFETCH * COPY_OVERFETCH)
+        .subquery("h")
+    )
+    found = sa.select(h, (sa.literal_column("1", sa.Float()) - h.c.distance).label("similarity"))
+    if not copies:
+        found = found.where(last_copy(h, tenant, kb_ids, how))
+    return found.order_by(h.c.distance, h.c.chunk_id).limit(limit * OVERFETCH)
 
 
 class PendingUnit(TypedDict):
@@ -311,21 +310,8 @@ class PgVectorStore(Store):
         """The units nearest the question's vector within each base's scope, with their piece and similarity (1 is the
         same direction). The scope is in the query, so the nearest units out of scope never take the places. `copies`
         keeps those of a document whose text another answers with, which a search leaves out."""
-        scope, scoped = scope_sql(kb_ids, how)
-        last_copy = "TRUE" if copies else last_copy_sql(kb_ids, how)
-        params = {
-            **scoped,
-            "tenant": tenant,
-            "kb_ids": kb_ids,
-            "query": vector_text(query),
-            "model": model,
-            "limit": limit * OVERFETCH,
-            "candidates": limit * OVERFETCH * COPY_OVERFETCH,
-        }
+        q = _search(tenant, kb_ids, how, query, model=model, width=width, limit=limit, copies=copies)
         async with self.tx() as conn:
             for statement in vector_search_setup(conn.dialect.name):
                 await conn.execute(sa.text(statement))
-            return [
-                VectorHit(**piece_of(r), similarity=r["similarity"])
-                for r in (await conn.execute(_search_sql(width, scope, last_copy), params)).mappings()
-            ]
+            return [VectorHit(**piece_of(r), similarity=r["similarity"]) for r in (await conn.execute(q)).mappings()]

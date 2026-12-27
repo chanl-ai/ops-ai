@@ -3703,7 +3703,7 @@ class KnowledgeService:
         """A source set to skip copies keeps out an item whose cleaned text other indexed items already hold, when
         every base that reads this one also reads one of them, so no base loses the text; it says which hold it. A
         `retired` item answers nothing, so nothing is left out for it. Flagged (the default) writes nothing: which
-        copy answers is decided at each search (`fulltext.last_copy_sql`), so it stays right when a copy goes."""
+        copy answers is decided at each search (`scope.last_copy`), so it stays right when a copy goes."""
         digest = item.content_digest
         if retired or item.status != "indexed" or not digest or self.settings_of(s).cleaning.duplicates != "skip":
             return item

@@ -1,4 +1,4 @@
-"""A base's scope is judged twice: in SQL by a search (`fulltext.scope_sql`) and in Python by the pages
+"""A base's scope is judged twice: in SQL by a search (`scope.in_scope`) and in Python by the pages
 (`retrieval.Scope.reads`). One table of cases, both rules: they must read the same documents."""
 
 from __future__ import annotations
@@ -10,18 +10,26 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.retrieval import Scope, Search
 from ops_kb.store import KnowledgeStore
-from ops_kb.store.fulltext import scope_sql
 from ops_kb.store.knowledge import kb_chunks, kb_items
+from ops_kb.store.scope import FOUND, in_scope
 from ops_store import isolation
 
 from .test_list_routes import base_row, insert_rows, item_row, source_row
 
+ODD_NAME = """cost "centre" v1.2's"""
+LONG = "x" * 5000
 # Each document is one source with its collection and tags, and one piece with its metadata.
 DOCUMENTS: dict[str, tuple[str, list[str], dict[str, Any]]] = {
     "plain": ("Policies", [], {}),
     "tagged": ("Policies", ["uk"], {"region": "uk", "since": "2026-01-02", "grade": "apple"}),
     "other": ("Rates", ["uk", "draft"], {"region": "", "since": "2025-12-31", "grade": "Banana"}),
     "typed": ("Rates", ["us"], {"region": None, "since": 7, "grade": "éclair"}),
+    # What a database may read as equal, cut short or refuse: letter case, a trailing space, a field name that is no
+    # plain word, text over 4,000 characters, a list, and a character outside the basic plane.
+    "cased": ("rates", ["UK"], {"region": "UK", "grade": "\U0001f600"}),
+    "spaced": ("Rates ", ["uk "], {"region": "uk ", ODD_NAME: "yes"}),
+    "long": ("Policies", ["it's"], {"region": LONG}),
+    "listed": ("Policies", ["uk", "us"], {"region": ["uk"]}),
 }
 
 
@@ -51,6 +59,16 @@ CASES: dict[str, Scope] = {
     "after a word": conditions(("grade", "after", "apple")),
     "all of two": conditions(("region", "is", "uk"), ("grade", "is", "apple")),
     "any of two": conditions(("region", "is", "uk"), ("grade", "is", "Banana"), match="any"),
+    "a collection with a trailing space": Scope(collections=("Rates ",)),
+    "a tag in capitals": Scope(tags_include=("UK",), include_untagged=False),
+    "tags with a space or a quote": Scope(tags_include=("uk ", "it's"), include_untagged=False),
+    "a tag left out, not its other spellings": Scope(tags_exclude=("uk",)),
+    "is, with a trailing space": conditions(("region", "is", "uk ")),
+    "is not, with a trailing space": conditions(("region", "is_not", "uk ")),
+    "a field name that is no plain word": conditions((ODD_NAME, "is", "yes")),
+    "such a field left empty": conditions((ODD_NAME, "is_not", "yes")),
+    "is long": conditions(("region", "is", LONG)),
+    "after, past the basic plane": conditions(("grade", "after", "\uf900")),
 }
 
 
@@ -76,19 +94,15 @@ async def test_search_and_pages_read_the_same_documents_under_each_scope(engine:
     with isolation.scope(tenant, "team_ops"):
         await store.create_base(other, [s["id"] for s in sources.values()])
 
+    link, _, i, _ = FOUND
     differs: dict[str, tuple[list[str], list[str]]] = {}
     for label, scope in CASES.items():
-        clause, params = scope_sql([base["id"]], Search(scopes={base["id"]: scope}))
-        query = sa.text(
-            "SELECT i.title FROM kb_items i "  # noqa: S608
-            "JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id "
-            "JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id "
-            "JOIN kb_chunks c ON c.tenant_id = i.tenant_id AND c.item_id = i.id "
-            f"WHERE i.tenant_id = :tenant AND {clause}"
+        query = sa.select(i.c.title).where(
+            i.c.tenant_id == tenant, FOUND.joined(), in_scope([base["id"]], Search(scopes={base["id"]: scope}))
         )
         with isolation.scope(tenant, "team_ops"):
             async with store.tx() as c:
-                searched = sorted((await c.execute(query, {"tenant": tenant, **params})).scalars())
+                searched = sorted((await c.execute(query)).scalars())
         paged = sorted(
             name
             for name, (collection, tags, metadata) in DOCUMENTS.items()
@@ -99,19 +113,13 @@ async def test_search_and_pages_read_the_same_documents_under_each_scope(engine:
     assert differs == {}, "(search, pages) per case"
 
     named = Scope(source_ids=(sources["plain"]["id"],))
-    clause, params = scope_sql([base["id"], other["id"]], Search(scopes={base["id"]: named}))
+    both = sa.select(i.c.title, link.c.kb_id).where(
+        i.c.tenant_id == tenant,
+        FOUND.joined(),
+        in_scope([base["id"], other["id"]], Search(scopes={base["id"]: named})),
+    )
     with isolation.scope(tenant, "team_ops"):
         async with store.tx() as c:
-            both = await c.execute(
-                sa.text(
-                    "SELECT DISTINCT i.title, l.kb_id FROM kb_items i "  # noqa: S608
-                    "JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id "
-                    "JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id "
-                    "JOIN kb_chunks c ON c.tenant_id = i.tenant_id AND c.item_id = i.id "
-                    f"WHERE i.tenant_id = :tenant AND {clause}"
-                ),
-                {"tenant": tenant, **params},
-            )
-            read = sorted((str(title), str(kb)) for title, kb in both)
+            read = sorted((str(title), str(kb)) for title, kb in await c.execute(both))
     assert read == sorted([("plain", base["id"]), *((name, other["id"]) for name in DOCUMENTS)])
     assert [n for n in DOCUMENTS if named.reads(sources[n]["id"], "Policies", [], [], outdated=False)] == ["plain"]

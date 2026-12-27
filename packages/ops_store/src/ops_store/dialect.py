@@ -243,6 +243,23 @@ class db_after(FunctionElement[Any]):  # noqa: N801
     inherit_cache = True
 
 
+class db_today(FunctionElement[Any]):  # noqa: N801
+    """The date on the database's clock, in the session's time zone."""
+
+    type = sa.Date()
+    inherit_cache = True
+
+
+@compiles(db_today, "mssql")
+def _today_mssql(_e: db_today, _c: SQLCompiler, **_kw: Any) -> str:
+    return "CAST(SYSDATETIMEOFFSET() AS DATE)"
+
+
+@compiles(db_today)
+def _today_other(_e: db_today, _c: SQLCompiler, **_kw: Any) -> str:
+    return "CURRENT_DATE"
+
+
 @compiles(db_now, "postgresql")
 def _now_pg(_e: db_now, _c: SQLCompiler, **_kw: Any) -> str:
     return "now()"
@@ -559,6 +576,159 @@ def _has_other(e: json_array_has, c: SQLCompiler, **kw: Any) -> str:
     return f"EXISTS (SELECT 1 FROM json_each({col}, '$.{key}') WHERE value = {val})"  # noqa: S608 - the key goes through _literal_text
 
 
+# JSON read under names and values a request gives, which are bound. SQL Server's OPENJSON refuses text that is neither
+# an object nor an array, a stored JSON null among them, so `_opened` reads such a column as empty.
+
+
+def _opened(col: str) -> str:
+    return f"OPENJSON(CASE WHEN ISJSON({col}) = 1 THEN {col} END)"
+
+
+class json_named_text(FunctionElement[str]):  # noqa: N801
+    """The field `name` of a JSON object column as text, of any length: NULL when it is absent or JSON null. An array
+    or object reads as JSON text whose spacing and escapes are the database's own."""
+
+    type = sa.String()
+    inherit_cache = True
+
+    def __init__(self, column: sa.ColumnElement[Any], name: str) -> None:
+        super().__init__(column, sa.literal(name, sa.String()))
+
+
+@compiles(json_named_text, "postgresql")
+def _named_pg(e: json_named_text, c: SQLCompiler, **kw: Any) -> str:
+    col, name = (c.process(x, **kw) for x in e.clauses.clauses)
+    return f"(CAST({col} AS JSONB) ->> {name})"
+
+
+@compiles(json_named_text, "mssql")
+def _named_mssql(e: json_named_text, c: SQLCompiler, **kw: Any) -> str:
+    col, name = e.clauses.clauses
+    opened = _opened(c.process(col, **kw))
+    # MAX, since text stored elsewhere may repeat a name and a scalar subquery may return one row.
+    return f"(SELECT MAX(j.[value]) FROM {opened} j WHERE j.[key] = {c.process(name, **kw)})"  # noqa: S608
+
+
+@compiles(json_named_text)
+def _named_other(e: json_named_text, c: SQLCompiler, **kw: Any) -> str:
+    col, name = (c.process(x, **kw) for x in e.clauses.clauses)
+    return f"(SELECT MAX(CAST(j.value AS TEXT)) FROM json_each({col}) j WHERE j.key = {name})"  # noqa: S608
+
+
+class json_list_size(FunctionElement[int]):  # noqa: N801
+    """The number of items in a column that is itself a JSON array."""
+
+    type = sa.Integer()
+    inherit_cache = True
+
+
+@compiles(json_list_size, "postgresql")
+def _list_size_pg(e: json_list_size, c: SQLCompiler, **kw: Any) -> str:
+    return f"jsonb_array_length(CAST({c.process(e.clauses, **kw)} AS JSONB))"
+
+
+@compiles(json_list_size, "mssql")
+def _list_size_mssql(e: json_list_size, c: SQLCompiler, **kw: Any) -> str:
+    return f"(SELECT COUNT(*) FROM {_opened(c.process(e.clauses, **kw))})"  # noqa: S608
+
+
+@compiles(json_list_size)
+def _list_size_other(e: json_list_size, c: SQLCompiler, **kw: Any) -> str:
+    return f"json_array_length({c.process(e.clauses, **kw)})"
+
+
+class json_list_has_any(FunctionElement[Any]):  # noqa: N801
+    """Rows whose column, itself a JSON array, holds one of the strings `values`, compared exactly."""
+
+    # A condition and not a value: see json_array_has.
+    type = sa.types.NullType()
+    inherit_cache = True
+
+    def __init__(self, column: sa.ColumnElement[Any], values: Sequence[str]) -> None:
+        if not values:
+            raise ValueError("ops_store.dialect: json_list_has_any needs a value to look for")
+        super().__init__(column, *(exact_text(sa.literal(v, sa.String())) for v in values))
+
+
+@compiles(json_list_has_any, "postgresql")
+def _list_has_pg(e: json_list_has_any, c: SQLCompiler, **kw: Any) -> str:
+    col, *values = (c.process(x, **kw) for x in e.clauses.clauses)
+    return f"jsonb_exists_any(CAST({col} AS JSONB), CAST(ARRAY[{', '.join(values)}] AS TEXT[]))"
+
+
+@compiles(json_list_has_any, "mssql")
+def _list_has_mssql(e: json_list_has_any, c: SQLCompiler, **kw: Any) -> str:
+    col, *values = (c.process(x, **kw) for x in e.clauses.clauses)
+    # Type 1 is a JSON string.
+    held = f"j.[type] = 1 AND {_utf8_bytes('j.[value]')} IN ({', '.join(values)})"
+    return f"EXISTS (SELECT 1 FROM {_opened(col)} j WHERE {held})"  # noqa: S608
+
+
+@compiles(json_list_has_any)
+def _list_has_other(e: json_list_has_any, c: SQLCompiler, **kw: Any) -> str:
+    col, *values = (c.process(x, **kw) for x in e.clauses.clauses)
+    return f"EXISTS (SELECT 1 FROM json_each({col}) j WHERE j.type = 'text' AND j.value IN ({', '.join(values)}))"  # noqa: S608
+
+
+# Text compared as Python compares it --------------------------------------------------------------------------------
+
+
+def _utf8_bytes(text: str) -> str:
+    """SQL Server reads 'uk' and 'uk ' as equal in every collation, and orders text outside the basic plane by its
+    UTF-16 halves. The bytes of the text in UTF-8 differ when the text does and order by code point."""
+    return f"CAST(CAST({text} AS VARCHAR(MAX)) COLLATE Latin1_General_100_BIN2_UTF8 AS VARBINARY(MAX))"
+
+
+class exact_text(FunctionElement[str]):  # noqa: N801
+    """Text for an equality that a trailing space or a letter's case decides. Wrap both sides."""
+
+    type = sa.String()
+    inherit_cache = True
+
+
+class code_point_text(FunctionElement[str]):  # noqa: N801
+    """Text for an order by code point, whatever the database's collation. Wrap both sides."""
+
+    type = sa.String()
+    inherit_cache = True
+
+
+@compiles(code_point_text, "postgresql")
+def _code_point_pg(e: code_point_text, c: SQLCompiler, **kw: Any) -> str:
+    return f'({c.process(e.clauses, **kw)} COLLATE "C")'
+
+
+@compiles(exact_text, "mssql")
+@compiles(code_point_text, "mssql")
+def _bytes_mssql(e: exact_text | code_point_text, c: SQLCompiler, **kw: Any) -> str:
+    return _utf8_bytes(c.process(e.clauses, **kw))
+
+
+@compiles(exact_text)
+@compiles(code_point_text)
+def _text_other(e: exact_text | code_point_text, c: SQLCompiler, **kw: Any) -> str:
+    return c.process(e.clauses, **kw)
+
+
+class hit_filter(FunctionElement[Any]):  # noqa: N801
+    """A condition asked of each row its query has already found. PostgreSQL would otherwise turn a NOT EXISTS into a
+    join and plan the whole query around it, so a nearest-first read stops using its vector index."""
+
+    # A condition and not a value: see json_array_has.
+    type = sa.types.NullType()
+    inherit_cache = True
+
+
+@compiles(hit_filter, "postgresql")
+def _hit_filter_pg(e: hit_filter, c: SQLCompiler, **kw: Any) -> str:
+    return f"(({c.process(e.clauses, **kw)}) IS TRUE)"
+
+
+@compiles(hit_filter)
+def _hit_filter_other(e: hit_filter, c: SQLCompiler, **kw: Any) -> str:
+    return f"({c.process(e.clauses, **kw)})"
+
+
 # JSON read in a migration's set-based fill, as SQLAlchemy expressions: the same value Python's json reading gives,
 # per dialect. Keys and matches are bound parameters, rendered as literals only in offline SQL.
 
@@ -669,25 +839,46 @@ def vector_text(values: Sequence[float]) -> str:
     return "[" + ",".join(repr(float(v)) for v in values) + "]"
 
 
-def vector_distance_sql(dialect: str, column: str, param: str, width: int) -> str:
-    """The SQL for the cosine distance between `column` and the bound `:param` vector (vector_text), both `width`
-    wide: 0 for the same direction, 2 for the opposite. SQL Server's form is Azure SQL's VECTOR_DISTANCE."""
-    w = int(width)
-    match dialect:
-        case "postgresql":
-            return f"(({column})::vector({w}) <=> (:{param})::vector({w}))"
-        case "mssql":
-            return f"VECTOR_DISTANCE('cosine', CAST({column} AS VECTOR({w})), CAST(:{param} AS VECTOR({w})))"
-        case _:
-            raise ValueError(f"{dialect} has no vector distance")
+class vector_distance(FunctionElement[float]):  # noqa: N801
+    """The cosine distance between a vector column and a question's vector (`vector_text`), both `width` wide: 0 for
+    the same direction, 2 for the opposite. The width is in the statement's text, not bound: PostgreSQL's vector index
+    holds one width, and a plan made for any value of a parameter cannot use it."""
+
+    type = sa.Float()
+    inherit_cache = True
+
+    def __init__(self, column: sa.ColumnElement[Any], query: str, width: int) -> None:
+        super().__init__(column, sa.literal(query, sa.String()), sa.literal_column(str(int(width))))
+
+
+@compiles(vector_distance)
+def _distance_other(_e: vector_distance, c: SQLCompiler, **_kw: Any) -> str:
+    raise NotImplementedError(f"{c.dialect.name} has no vector distance")
+
+
+@compiles(vector_distance, "postgresql")
+def _distance_pg(e: vector_distance, c: SQLCompiler, **kw: Any) -> str:
+    col, query, width = (c.process(x, **kw) for x in e.clauses.clauses)
+    return f"(({col})::vector({width}) <=> ({query})::vector({width}))"
+
+
+@compiles(vector_distance, "mssql")
+def _distance_mssql(e: vector_distance, c: SQLCompiler, **kw: Any) -> str:
+    col, query, width = (c.process(x, **kw) for x in e.clauses.clauses)
+    return f"VECTOR_DISTANCE('cosine', CAST({col} AS VECTOR({width})), CAST({query} AS VECTOR({width})))"
 
 
 def vector_search_setup(dialect: str) -> list[str]:
     """Statements a transaction runs before a filtered nearest-neighbour search. On PostgreSQL the HNSW index scan goes
     on past its first `ef_search` candidates until the filters (tenant, knowledge base, model) let enough through
-    (pgvector 0.8's iterative scan), so a small tenant among large ones still gets its nearest pieces."""
+    (pgvector 0.8's iterative scan), so a small tenant among large ones still gets its nearest pieces. The search is
+    planned for its own question each time: a plan kept for any question reads the question's vector from its text
+    again for every row it compares."""
     if dialect == "postgresql":
-        return ["SET LOCAL hnsw.iterative_scan = relaxed_order"]
+        return [
+            "SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true),"
+            " set_config('plan_cache_mode', 'force_custom_plan', true)"
+        ]
     return []
 
 
@@ -718,7 +909,7 @@ __all__ = [
     "locked",
     "system_tx",
     "upsert",
-    "vector_distance_sql",
+    "vector_distance",
     "vector_index_ddl",
     "vector_search_setup",
     "vector_text",

@@ -3,7 +3,7 @@ below, which read every passage sharing one word of the question and counted its
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from itertools import product
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -15,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.files import KnowledgeFiles
 from ops_kb.retrieval import Scope, Search
-from ops_kb.store.fulltext import KeywordLane, last_copy_sql, scope_sql
+from ops_kb.store.fulltext import KeywordLane
 from ops_kb.store.knowledge import ANSWERS, ROLE
+from ops_kb.store.scope import Narrowing
 from ops_store import isolation
 
 from .conftest import kb_client
@@ -79,6 +80,104 @@ ENGLISH = [
 WORDS = [*ENGLISH, *(f"w{n}" for n in range(len(ENGLISH), 600))]
 ODD = "The o'neil branch-office form is at /etc/desk/rates.conf, example.com/it's or help@harborpine.example."
 COPIED = "An early repayment charge on a loan is waived at the branch for a customer in hardship."
+
+
+# The filters of that statement, as they were with it.
+CURRENTLY_VERIFIED = "({i}.verified AND ({i}.review_by IS NULL OR {i}.review_by >= CURRENT_DATE))"
+
+
+def last_copy_sql(kb_ids: list[str], how: Narrowing | None) -> str:
+    """The SQL each lane adds so that a text answers once per base: of the documents with one `content_digest` that a
+    base reads within its scope, only the last one processed answers (`knowledge.copy_order`). Decided at each search,
+    so a copy that stays answers as soon as the other is gone. It filters a lane's hits, ranked and aliased `h` with
+    their `kb_id`, `item_id`, `content_digest` and `settled_at`; its parameters are those of `scope_sql` for the same
+    search."""
+    within, _ = scope_sql(kb_ids, how, "2")
+    # A filter on the hits, kept one by `IS TRUE`: it is asked of every match the lane reads (all of the keyword
+    # lane's, the meaning lane's nearest candidates). Joined into the search instead, the meaning lane reads every
+    # vector and not its HNSW index.
+    return f"""(NOT EXISTS (
+        SELECT 1 FROM kb_items i2
+        JOIN kb_base_sources l2 ON l2.tenant_id = i2.tenant_id AND l2.source_id = i2.source_id AND l2.kb_id = h.kb_id
+        JOIN kb_sources s2 ON s2.tenant_id = i2.tenant_id AND s2.id = i2.source_id
+        JOIN kb_chunks c2 ON c2.tenant_id = i2.tenant_id AND c2.item_id = i2.id AND c2.withdrawn_at IS NULL
+        WHERE i2.tenant_id = :tenant AND i2.content_digest = h.content_digest AND {ANSWERS.format(i="i2")}
+          AND (COALESCE(i2.processed_at, i2.created_at), i2.id) > (h.settled_at, h.item_id)
+          AND {within})) IS TRUE"""  # noqa: S608
+
+
+def scope_sql(kb_ids: list[str], how: Narrowing | None, n: str = "") -> tuple[str, dict[str, str]]:
+    """The SQL each lane adds to keep a base's pieces within its own scope (`Search.scopes`) and to what the
+    request narrows to, with its parameters. It reads the aliases both lanes use: `l` the base's link to a source, `s`
+    the source, `i` the item and `c` the piece, each with the suffix `n`. Tags are the source's; metadata is the
+    piece's, compared as text."""
+    params: dict[str, str] = {}
+
+    def bind(value: str) -> str:
+        name = f"sc{len(params)}"
+        params[name] = value
+        return f":{name}"
+
+    def listed(values: Sequence[str]) -> str:
+        return ", ".join(bind(v) for v in values)
+
+    tags, meta = f"CAST(s{n}.tags AS jsonb)", f"CAST(c{n}.metadata AS jsonb)"
+    untagged = f"jsonb_array_length({tags}) = 0"
+
+    def held(match: str, asked: Sequence[tuple[str, str, str]]) -> str:
+        each = [_condition(f"({meta} ->> {bind(k)})", op, v, bind, listed) for k, op, v in asked]
+        return "(" + (" OR " if match == "any" else " AND ").join(each) + ")"
+
+    parts: list[str] = []
+    for kb_id in kb_ids:
+        sc = how.scopes.get(kb_id) if how is not None else None
+        rule = [f"l{n}.kb_id = {bind(kb_id)}"]
+        if sc is None or not sc.use_outdated:
+            rule.append(f"i{n}.outdated_at IS NULL")
+        if sc is not None and sc.narrows():
+            if sc.collections:
+                rule.append(f"s{n}.collection IN ({listed(sc.collections)})")
+            if sc.source_ids:
+                rule.append(f"i{n}.source_id IN ({listed(sc.source_ids)})")
+            if sc.tags_exclude:
+                rule.append(f"NOT jsonb_exists_any({tags}, CAST(ARRAY[{listed(sc.tags_exclude)}] AS text[]))")
+            if sc.tags_include:
+                given = f"jsonb_exists_any({tags}, CAST(ARRAY[{listed(sc.tags_include)}] AS text[]))"
+                rule.append(f"({given} OR {untagged})" if sc.include_untagged else given)
+            elif not sc.include_untagged:
+                rule.append(f"NOT {untagged}")
+            if sc.conditions:
+                rule.append(held(sc.match, sc.conditions))
+        parts.append("(" + " AND ".join(rule) + ")")
+    clause = "(" + " OR ".join(parts) + ")" if parts else "TRUE"
+    if how is not None and how.collection:
+        clause += f" AND s{n}.collection = {bind(how.collection)}"
+    if how is not None and how.source_ids:
+        clause += f" AND i{n}.source_id IN ({listed(how.source_ids)})"
+    if how is not None and how.item_ids:
+        clause += f" AND i{n}.id IN ({listed(how.item_ids)})"
+    if how is not None and how.tags:
+        clause += f" AND jsonb_exists_any({tags}, CAST(ARRAY[{listed(how.tags)}] AS text[]))"
+    if how is not None and how.conditions:
+        clause += f" AND {held(how.match, how.conditions)}"
+    if how is not None and how.verified_only:
+        clause += f" AND {CURRENTLY_VERIFIED.format(i=f'i{n}')}"
+    return clause, params
+
+
+def _condition(field: str, op: str, value: str, bind: Callable[[str], str], listed: Callable[[list[str]], str]) -> str:
+    """One metadata condition, exact and typed as text: a date compares as its ISO text."""
+    if op == "exists":
+        return f"{field} IS NOT NULL"
+    if op == "is_not":
+        return f"COALESCE({field}, '') <> {bind(value)}"
+    if op == "one_of":
+        values = [v.strip() for v in value.split(",") if v.strip()]
+        return f"{field} IN ({listed(values)})" if values else "FALSE"
+    if op in ("before", "after"):
+        # By code point, as `retrieval._holds` orders text: a database's own collation ignores case and accents.
+        return f'{field} COLLATE "C" {"<" if op == "before" else ">"} {bind(value)}'
+    return f"{field} = {bind(value)}"
 
 
 class Case(NamedTuple):

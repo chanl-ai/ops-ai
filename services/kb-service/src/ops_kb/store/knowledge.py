@@ -1252,7 +1252,7 @@ class TextCopy(Out):
 
 def copy_order(copy: TextCopy) -> tuple[datetime, str]:
     """Which copy of a text answers in a base: the greatest, so the last one processed. Search orders them the same way
-    (`fulltext.last_copy_sql`)."""
+    (`scope.last_copy`)."""
     return (copy.processed_at or copy.created_at, copy.id)
 
 

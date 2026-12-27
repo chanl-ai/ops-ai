@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.dialects import mssql, mysql, postgresql
+from sqlalchemy.dialects import mssql, mysql, postgresql, sqlite
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -32,7 +32,7 @@ from ops_store.dialect import (
     lock_key,
     locked,
     upsert,
-    vector_distance_sql,
+    vector_distance,
     vector_index_ddl,
     vector_search_setup,
     vector_text,
@@ -240,16 +240,17 @@ async def test_a_search_for_brackets_matches_the_brackets_only(engine: AsyncEngi
 def test_vector_search_has_one_body_per_database_and_none_where_it_cannot_run() -> None:
     """A width that is not a number would be written into the SQL; a database with no vector type must refuse rather
     than run a distance it cannot compute."""
-    assert vector_distance_sql("postgresql", "v.e", "q", 64) == "((v.e)::vector(64) <=> (:q)::vector(64))"
-    assert "VECTOR_DISTANCE('cosine'" in vector_distance_sql("mssql", "v.e", "q", 64)
+    near = sa.select(vector_distance(sa.column("e"), "[1.0]", 64))
+    assert "::vector(64) <=> (" in sql(near, PG) and "VECTOR_DISTANCE('cosine'" in sql(near, MS)
+    with pytest.raises(NotImplementedError):
+        near.compile(dialect=sqlite.dialect())
     with pytest.raises(ValueError):
-        vector_distance_sql("sqlite", "v.e", "q", 64)
-    with pytest.raises(ValueError):
-        vector_distance_sql("postgresql", "v.e", "q", "64); DROP TABLE x; --")  # type: ignore[arg-type]
+        vector_distance(sa.column("e"), "[1.0]", "64); DROP TABLE x; --")  # type: ignore[arg-type]
     assert vector_index_ddl("mssql", "t", "e", 64) is None
     assert vector_text([1, 0.5]) == "[1.0,0.5]"
 
 
 def test_a_filtered_vector_search_scans_on_past_the_first_candidates() -> None:
-    assert vector_search_setup("postgresql") == ["SET LOCAL hnsw.iterative_scan = relaxed_order"]
+    (setup,) = vector_search_setup("postgresql")
+    assert "'hnsw.iterative_scan', 'relaxed_order', true" in setup and "'force_custom_plan', true" in setup
     assert vector_search_setup("mssql") == []
