@@ -1,11 +1,13 @@
 """Large files read through a connection's tools, by failure mode: a file too large to carry whole left out although
-its size is taken; one over the limit asked for, or read before its size is seen; a large attachment left out, or
-opened beside another file; and a run that brings in everything a source lists, however much."""
+its size is taken; one over the limit asked for, or read before its size is seen; one that stops arriving half way
+kept in part, or in place of the copy held; a large attachment left out, or opened beside another file; and a run that
+brings in everything a source lists, however much."""
 
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -17,6 +19,7 @@ from ops_kb.tool_sources import Answer
 from ops_service_kit.http import JsonValue
 from ops_store import isolation
 
+from . import test_tool_sources
 from .pdfs import policy_pdf
 from .test_bases_and_sources import data
 from .test_tool_sources import GET, FakeTools, items, kb, source, sync
@@ -46,6 +49,8 @@ class LargeFileTools(FakeTools):
         self.large_attachments: dict[str, dict[str, Any]] = {}
         # The bytes of each file's body handed out, by item id.
         self.sent: dict[str, int] = {}
+        # Items whose next body stops arriving half way.
+        self.breaks: set[str] = set()
         # Files open now, and the most that were at once.
         self.open_now = self.open_most = 0
 
@@ -97,7 +102,13 @@ class LargeFileTools(FakeTools):
             self.open_now -= 1
 
     async def body(self, item_id: str, file: bytes) -> AsyncIterator[bytes]:
+        half = len(file) // 2 if item_id in self.breaks else None
         for at in range(0, len(file), MB):
+            if half is not None and at >= half:
+                from ops_sources import BrokeOff  # noqa: PLC0415
+
+                self.breaks.discard(item_id)
+                raise BrokeOff("The file stopped arriving before its last byte.")
             chunk = file[at : at + MB]
             self.sent[item_id] = self.sent.get(item_id, 0) + len(chunk)
             yield chunk
@@ -106,6 +117,18 @@ class LargeFileTools(FakeTools):
 @pytest.fixture
 def tools() -> LargeFileTools:
     return LargeFileTools()
+
+
+@pytest.fixture
+def stored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The folder the `kb` fixture keeps its files in."""
+
+    def folder(prefix: str) -> str:
+        del prefix
+        return str(tmp_path)
+
+    monkeypatch.setattr(test_tool_sources, "mkdtemp", folder)
+    return tmp_path
 
 
 @pytest.fixture
@@ -148,6 +171,40 @@ async def test_a_file_up_to_the_limit_is_indexed_and_one_over_it_is_named_with_n
     assert set(named) == {"Card archive", "Rate history"}, run
     assert all("60.0 MB" in said and "50 MB" in said for said in named.values()), named
     assert run["status"] == "partial", run
+
+
+async def test_a_file_that_stops_arriving_half_way_leaves_the_copy_held_until_the_next_sync_brings_it_in(
+    stored: Path, kb: httpx.AsyncClient, tools: LargeFileTools
+) -> None:
+    question = "where to unlock a frozen debit card"
+
+    def files() -> set[Path]:
+        return {p for p in stored.rglob("*") if p.is_file()}
+
+    first = pdf_of(26 * MB, "Unlock a frozen debit card at any branch counter.")
+    tools.add("manual", "Branch manual", 1, size=len(first), file=first)
+    src = await source(kb)
+    base = await base_on(kb, src["id"])
+    run = await sync(kb, src["id"])
+    assert run["status"] == "success" and "branch counter" in await answers(kb, base, question), run
+
+    before = files()
+    second = pdf_of(27 * MB, "Unlock a frozen debit card in the mobile app.")
+    tools.add("manual", "Branch manual", 2, size=len(second), file=second)
+    tools.breaks, tools.sent = {"manual"}, {}
+    broken = await sync(kb, src["id"])
+    assert 0 < tools.sent["manual"] < len(second), tools.sent
+    assert (broken["status"], [e["itemTitle"] for e in broken["errors"]]) == ("partial", ["Branch manual"]), broken
+    assert files() == before, "nothing of the half file is stored"
+    kept = (await items(kb, src["id"]))["Branch manual"]
+    assert (kept["version"], kept["status"]) == ("v1", "indexed"), kept
+    assert "branch counter" in await answers(kb, base, question)
+
+    again = await sync(kb, src["id"])
+    assert (again["status"], again["counts"]["upserted"]) == ("success", 1), again
+    assert (await items(kb, src["id"]))["Branch manual"]["version"] == "v2"
+    found = await answers(kb, base, question)
+    assert "mobile app" in found and "branch counter" not in found, found
 
 
 async def test_a_large_attachment_comes_in_under_its_page_with_one_file_open_at_a_time(
