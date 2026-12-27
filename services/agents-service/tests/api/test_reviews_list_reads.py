@@ -31,6 +31,7 @@ async def typed_waiting(s: Stack, case_id: str, n: int) -> None:
             await c.post(f"/v1/cases/{case_id}/events", json={"kind": "run", "ref": run}, headers=BUILDER)
         ).status_code == 201
         payload = {
+            "kind": "review",
             "node": "review",
             "iteration": 1,
             "step_id": f"{run}:review:1",
@@ -97,7 +98,13 @@ async def old_waiting(s: Stack, tag: str, n: int) -> None:
             "/v1/runs", json={"workflowId": workflow, "input": {"customerId": "C-1", "amount": 1}}, headers=BUILDER
         )
         run = str(r.json()["data"]["runId"])
-        payload = {"node": "review", "iteration": 1, "step_id": f"{run}:review:1", "title": "Refund over 100"}
+        payload = {
+            "kind": "review",
+            "node": "review",
+            "iteration": 1,
+            "step_id": f"{run}:review:1",
+            "title": "Refund over 100",
+        }
         waiting = {"node": "review", "iteration": 1, "interruptId": f"o{i}", "payload": payload}
         with tenant_scope(TENANT):
             await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)

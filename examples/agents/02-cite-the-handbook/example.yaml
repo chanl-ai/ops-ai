@@ -22,6 +22,4 @@ surfaces:
   python: built
   typescript: planned
 setupSeconds: 40
-gaps:
-- opsai chat send
-- agent.eval
+gaps: []

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import time
 from dataclasses import dataclass
@@ -19,7 +20,8 @@ from datetime import datetime
 from typing import Any, cast
 
 from ops_engine.compiler import shown
-from ops_engine.store import RunStore, WorkQueue
+from ops_engine.definition import FINISHED_BY_KIND, Finisher, finished_by, parse
+from ops_engine.store import DefinitionStore, RunRow, RunStore, WorkQueue
 from ops_engine.store.clock import now_iso
 from ops_policy.tokens import HmacSigner
 from ops_service_kit.http import Json
@@ -117,6 +119,34 @@ def read_token(key: str, token: str, *, now: float | None = None) -> ResumeClaim
     return claim
 
 
+async def finishers(
+    definitions: DefinitionStore, workflow_id: str, version: int | None, node: str, paused: Json
+) -> frozenset[Finisher]:
+    """Who may finish the step `node` a run waits at (ops_engine finished_by), by the version it pinned; a review step
+    needs no version read."""
+    if by := FINISHED_BY_KIND.get(str(paused.get("kind"))):
+        return by
+    pinned = await definitions.row(workflow_id, version)
+    return parse(pinned.definition).finished_by(node, paused) if pinned is not None else finished_by(paused, None)
+
+
+async def answers_by_link(definitions: DefinitionStore, run: RunRow) -> bool:
+    """Whether a link answers `run` now: it is waiting on a step its pinned version answers that way."""
+    if run.status != "waiting":
+        return False
+    waiting = run.waiting or {}
+    paused = cast(Json, waiting.get("payload") or {})
+    by = await finishers(definitions, run.workflow_id, run.version, str(waiting.get("node")), paused)
+    return Finisher.LINK in by
+
+
+async def answered_with(db: AsyncEngine, run_id: str, interrupt_id: str, resume: Json) -> bool:
+    """Whether the pause named by `interrupt_id` was resumed with exactly `resume`: the same answer sent again, by a
+    caller whose first reply got lost."""
+    rows = [cast(Json, w["payload"]) for w in await RunStore(EngineTransactions(db)).work(run_id)]
+    return any(r.get("interruptId") == interrupt_id and r.get("resume") == resume for r in rows if r)
+
+
 def resume_link(key: str, *, tenant: str, team: str, run_id: str, waiting: Json, seconds: float) -> dict[str, str]:
     """The URL and token an outside system posts its result to, valid a day past the step's own limit."""
     claim = ResumeClaim(
@@ -136,7 +166,7 @@ async def resumed(
 ) -> bool:
     """Resumes a step parked on outside work (`source`: event or callback): writes the resume row, clears the wait,
     queues the run and records how it resumed; False when something resumed this pause first, which is recorded as
-    ignored."""
+    ignored. A callback is recorded by the hash of its body, which tells two answers apart without keeping one."""
     runs = RunStore(EngineTransactions(db))
     _, created = await enqueue_resume(db, run_id, waiting, resume)
     log = EventLog(db)
@@ -148,9 +178,13 @@ async def resumed(
         return False
     await runs.unpark(run_id, str(waiting["node"]), int(cast(int, waiting["iteration"])))
     await runs.update(run_id, status="queued", waiting=None)
+    data: Json = {}
+    if "callback" in resume:
+        body = json.dumps(resume["callback"], sort_keys=True, separators=(",", ":"))
+        data = {"source": source, "bodyHash": hashlib.sha256(body.encode()).hexdigest()}
     await log.append(
         thread_id=run_id, team_id=team_id, run_id=run_id, type_=f"resumed_by_{source}",
-        node=str(waiting["node"]), data={},
+        node=str(waiting["node"]), data=data,
     )  # fmt: skip
     return True
 

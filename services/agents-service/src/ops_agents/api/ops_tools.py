@@ -23,6 +23,7 @@ from ops_access.platform_events import POLICY_CHANGED, TEAM_CREATED, Handler
 from ops_agent_kernel.ports import ToolOutcome
 from ops_agent_kernel.types import ToolGrant
 from ops_contracts.chat import ToolCall
+from ops_engine.compiler import LINK
 from ops_engine.node_types import start_form
 from ops_service_kit.errors import ApiError
 from ops_service_kit.http import Json, JsonList
@@ -508,6 +509,9 @@ async def _filled(rt: Runtime, me: Principal, card: Json) -> Json:
             view = _data(await reviews.get_review(rt=rt, me=me, thread_id=ref))
         elif kind == "run":
             view = _data(await engine_routes.get_engine_run(rt=rt, me=me, run_id=ref))
+            # A card is drawn into a conversation; the link that answers the step is read on the run's own page.
+            held = cast(Json, view.get("waiting") or {})
+            cast(Json, held.get("payload") or {}).pop(LINK, None)
         elif kind == "start":
             definition = await engine_routes.definition_view(rt, me, ref)
             can(caller_of(me), "workflows", "run", team=definition.get("teamId"), what=f"workflow {ref}")

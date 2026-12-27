@@ -11,6 +11,6 @@ uv run python examples/agents/02-cite-the-handbook/setup.py
 uv run pytest examples/agents/02-cite-the-handbook/test_example.py
 ```
 
-Python uses `ops.agents.chat`. CLI `opsai agents chat` is built. `opsai chat send` and evaluation are **Planned**.
+Python uses `ops.agents.chat`. From the command line, run `opsai agents chat` or `opsai chat say`, and `opsai agents eval` for its eval cases.
 
 The full lesson is in [../../../docs/guide/agents.md](../../../docs/guide/agents.md).
