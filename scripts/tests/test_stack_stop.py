@@ -2,8 +2,9 @@
 it stopped and forgets its pid, so the next start finds its port taken and nothing knows whose it is; the
 environment files of the one process, which hold every service's keys, left on disk after the stack is down; the one
 process left holding every port once its pid file is lost or names a dead pid; a dead pid file that answers for the mode
-of the stack that runs; a `down` that does not say what it stopped; and a process of another stack, on a port this one
-uses too, taken for this stack's own and stopped.
+of the stack that runs; a `down` that does not say what it stopped; a process of another stack, on a port this one
+uses too, taken for this stack's own and stopped; and a Next server that outlives its launcher and shows none of its
+environment, as on a Mac, left running on its app's port.
 
 Each test runs a copy of the script in an empty folder, so the checkout's own run folder is neither read nor written."""
 
@@ -11,7 +12,9 @@ from __future__ import annotations
 
 import contextlib
 import os
+import select
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -173,10 +176,13 @@ def test_mono_in_the_environment_does_not_hide_a_separate_process_from_its_stop(
 
 @contextlib.contextmanager
 def serving(
-    stack: Path, module: str, port: str, run_dir: Path | None = None, files_port: str = ""
+    stack: Path, module: str, port: str, run_dir: Path | None = None, files_port: str = "", *, orphaned: bool = False
 ) -> Generator[subprocess.Popen[bytes]]:
     """A real `python -m <module>` that listens on `port`, started as a stack starts it: with its run folder (this
-    stack's unless `run_dir` names another's) in its environment and, for the one process, in its command line."""
+    stack's unless `run_dir` names another's) in its environment and, for the one process, in its command line.
+
+    With `orphaned` it is the child of a launcher that is dead and reaped, whose pid is still its process group, and
+    its environment is empty; the launcher is what is yielded, so `ended` tells whether the child still runs."""
     owner = run_dir or stack / "run"
     folder = stack
     for part in module.split("."):
@@ -184,22 +190,34 @@ def serving(
         folder.mkdir(exist_ok=True)
         (folder / "__init__.py").touch()  # a package, so it is found before the installed one of that name
     (folder / "__main__.py").write_text(
-        "import os, socket, time\n"
-        "held = socket.create_server(('127.0.0.1', int(os.environ['SERVES'])))\n"
+        "import socket, time\n"
+        f"held = socket.create_server(('127.0.0.1', {int(port)}))\n"
         "print('listening', flush=True)\n"
         "time.sleep(120)\n"
     )
     words = [f"{owner}/mono", "--worker-when", f"{owner}/mono/worker.go"] if module == "ops_mono" else []
-    env = os.environ | {"SERVES": port, "OPS_RUN_DIR": str(owner), "OPS_FILES_URL": f"http://127.0.0.1:{files_port}"}
-    process = subprocess.Popen(
-        [sys.executable, "-m", module, *words], cwd=stack, env=env, stdout=subprocess.PIPE, start_new_session=True
-    )
+    env = os.environ | {"OPS_RUN_DIR": str(owner), "OPS_FILES_URL": f"http://127.0.0.1:{files_port}"}
+    command = [sys.executable, "-m", module, *words]
+    if orphaned:
+        env = {}
+        command = [sys.executable, "-c", "import subprocess, sys; subprocess.Popen(sys.argv[1:])", *command]
+    process = subprocess.Popen(command, cwd=stack, env=env, stdout=subprocess.PIPE, start_new_session=True)
     try:
+        if orphaned:
+            assert process.wait(timeout=30) == 0
         assert process.stdout and process.stdout.readline() == b"listening\n"
         yield process
     finally:
-        process.kill()
+        # The group, since an orphan is no child of this process. A Mac refuses the signal once all of it has ended.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)
         process.communicate()
+
+
+def ended(process: subprocess.Popen[bytes]) -> bool:
+    """Whether what `serving` started has ended within a second: its output, which it alone holds open, is closed."""
+    assert process.stdout
+    return bool(select.select([process.stdout], [], [], 1)[0])
 
 
 def record_dead_pid(stack: Path, service: str) -> None:
@@ -308,6 +326,25 @@ def test_a_process_with_no_pid_file_is_stopped_by_its_own_stack_alone(
         assert stopped == (owner == "this stack"), f"{command}: {module} of {owner}, stopped: {stopped}; said {said!r}"
 
 
+@pytest.mark.parametrize(
+    ("command", "app"), [("stop console", "console"), ("stop embed", "embed"), ("down", "console")]
+)
+@pytest.mark.parametrize("group", ["of the pid file", "of another launcher"])
+def test_a_next_server_that_shows_no_environment_is_stopped_by_the_group_in_its_pid_file_alone(
+    stack: Path, command: str, app: str, group: str
+) -> None:
+    """A Mac's ps prints no environment for a Next server, which renames itself: only its group tells whose it is."""
+    ports = free_ports()
+    with serving(stack, "next", ports[f"OPS_{app.upper()}_PORT"], orphaned=True) as launcher:
+        record_dead_pid(stack, app)
+        if group == "of the pid file":
+            (stack / "run" / f"{app}.pid").write_text(f"{launcher.pid}\n")
+        done = run(stack, *command.split(), OPS_STACK_MONO="0", **ports)
+        said = done.stdout + done.stderr
+        stopped = ended(launcher)
+        assert stopped == (group == "of the pid file"), f"{command}: group {group}, stopped: {stopped}; said {said!r}"
+
+
 def test_a_use_cases_worker_that_inherits_the_run_folder_outlives_the_stop_of_the_stacks(stack: Path) -> None:
     """make hands OPS_RUN_DIR to everything it runs, so a use case's own worker has it too; its files port differs."""
     ports, own = free_ports(), free_ports()
@@ -335,15 +372,17 @@ def test_up_leaves_a_fake_bank_it_did_not_start_alone_and_stops_its_own_leftover
 def test_down_says_in_one_line_which_mode_it_stopped_and_nothing_when_nothing_ran(stack: Path) -> None:
     ports = free_ports()
 
-    def down() -> list[str]:
-        """What `down` says besides its line for each process it stopped."""
+    def down() -> tuple[list[str], str]:
+        """What `down` says besides its line for each process it stopped, and its stderr, where bash may add notices."""
         done = run(stack, "down", **ports)
         assert done.returncode == 0, done.stderr
-        return [line for line in (done.stdout + done.stderr).splitlines() if ": stopped (pid " not in line]
+        return [line for line in done.stdout.splitlines() if ": stopped (pid " not in line], done.stderr
 
-    assert down() == []
+    said, errors = down()
+    assert said == [], errors
     for service, command, mode in (("mono", MONO, "MONO=1"), ("platform", PLATFORM, "MONO=0")):
         with started(stack, service, command):
-            said = down()
-        assert len(said) == 1 and mode in said[0], f"{service} ran; besides what it stopped, down said {said}"
-    assert down() == []
+            said, errors = down()
+        assert len(said) == 1 and mode in said[0], f"{service} ran; besides what it stopped, down said {said}; {errors}"
+    said, errors = down()
+    assert said == [], errors
