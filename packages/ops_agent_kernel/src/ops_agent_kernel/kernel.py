@@ -213,6 +213,8 @@ class _TurnState:
     # The search_knowledge calls sent to the gateway: only one of these failing says the knowledge service is down; a
     # search refused before it (a base the agent does not hold, a barred tool) is the agent's own doing.
     sent_searches: set[str] = field(default_factory=set[str])
+    # Those of them the knowledge service would not run as asked, which is no outage.
+    refused_searches: set[str] = field(default_factory=set[str])
     # Each searched base's answer settings by id, in search order, from the knowledge block and search_knowledge.
     kb_answers: dict[str, BaseAnswer] = field(default_factory=dict[str, BaseAnswer])
     # What the model is told beside the knowledge block when none of its passages answers.
@@ -1222,6 +1224,8 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
                 raise contract.LoopPause(outcome.needs_review, outcome.nested)
             rec.duration_ms = int((time.monotonic() - started) * 1000)
             rec.status, rec.not_ended = "ok" if outcome.ok else "error", outcome.not_ended
+            if outcome.refused_as_asked and rec.tool_call_id in state.sent_searches:
+                state.refused_searches.add(rec.tool_call_id)
             # A run that goes on has no result yet: the call neither ticks the plan nor passes the skill's step. The
             # run remembers its conversation and its step, so a later reply reads it again.
             state.ran(outcome)
@@ -1597,8 +1601,13 @@ CLOSING_PROMPT = (
 KNOWLEDGE_UNAVAILABLE = (
     "The knowledge service is not available right now, so I cannot answer from the knowledge bases. Try again shortly."
 )
-# The unavailable line said by a base's no-answer rule, so a question back to the person or a cited answer is kept.
+KNOWLEDGE_REFUSED = (
+    "I could not search the knowledge bases for this the way it was asked, so I cannot answer from them. Try asking it "
+    "another way."
+)
+# Both lines are said by a base's no-answer rule, so a question back to the person or a cited answer is kept.
 _UNAVAILABLE = BaseAnswer(shape="answer_with_citations", withhold_uncited=True, no_answer_message=KNOWLEDGE_UNAVAILABLE)
+_REFUSED = BaseAnswer(shape="answer_with_citations", withhold_uncited=True, no_answer_message=KNOWLEDGE_REFUSED)
 KNOWLEDGE_WITHDRAWN = (
     "The knowledge this conversation searches is no longer available to this agent, so I cannot answer from it. "
     "Start a new conversation, or ask the agent's owner to grant the knowledge base again."
@@ -1620,7 +1629,8 @@ def _base_withholds(state: _TurnState, block: int, asked: bool) -> str | None:
     Every knowledge search is knowledge asked for, whatever it returned. A turn whose only system calls were searches,
     none bringing a passage and one sent to the gateway failing, and whose knowledge block brought none either, says
     the unavailable line when no base withholds, by the same rule as a base's message, since an uncited answer there
-    could pass as coming from the base. A block that brought passages grounds the turn, so a failed search after it
+    could pass as coming from the base; when every search that failed was refused as asked, it says that line.
+    A block that brought passages grounds the turn, so a failed search after it
     leaves the answer to the bases' own rule."""
     if state.req.attached:
         return None
@@ -1634,13 +1644,10 @@ def _base_withholds(state: _TurnState, block: int, asked: bool) -> str | None:
     rule = next((a for a in state.kb_answers.values() if a.withholds and a.no_answer_message), None)
     if rule is not None:
         return rule.withheld(state.text)
-    failed = (
-        bool(systems)
-        and block == 0
-        and not any(r.tool_call_id in state.passage_calls for r in systems)
-        and any(r.tool_call_id in state.sent_searches and r.status == "error" for r in systems)
-    )
-    return _UNAVAILABLE.withheld(state.text) if failed else None
+    failed = {r.tool_call_id for r in systems if r.tool_call_id in state.sent_searches and r.status == "error"}
+    if not failed or block > 0 or any(r.tool_call_id in state.passage_calls for r in systems):
+        return None
+    return (_REFUSED if failed <= state.refused_searches else _UNAVAILABLE).withheld(state.text)
 
 
 async def _end_check(

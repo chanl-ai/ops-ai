@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Agents tell a refused search from an outage",
+  "description": "An agent now says when a knowledge search could not run as asked, and calls knowledge unavailable only when it is.",
+  "tag": "fix"
+}

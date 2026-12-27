@@ -42,7 +42,8 @@ def _team(request: httpx.Request) -> str:
 
 @dataclass
 class FakeKb:
-    down: bool = False
+    # What kb-service does in place of answering: a status and code to refuse with, or an error on the way.
+    fails: tuple[int, str] | httpx.TransportError | None = None
     asked: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
     # Each searched base's answer settings, as kb-service sends them beside the passages.
     answers: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
@@ -54,8 +55,11 @@ class FakeKb:
     skipped: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
 
     def handle(self, request: httpx.Request) -> httpx.Response:
-        if self.down:
-            return httpx.Response(503, json={"success": False, "error": {"code": "unavailable", "message": "down"}})
+        if isinstance(self.fails, httpx.TransportError):
+            raise self.fails
+        if self.fails is not None:
+            status, code = self.fails
+            return httpx.Response(status, json={"success": False, "error": {"code": code, "message": "No."}})
         team = _team(request)
         if request.url.path == "/v1/knowledge-bases/refs":
             return httpx.Response(200, json={"success": True, "data": BASES.get(team, [])})
@@ -89,7 +93,7 @@ async def test_a_search_names_its_bases_or_asks_for_the_whole_teams_explicitly()
     knowledge it was never given."""
     kb = FakeKb()
     refused = await kb.tool().run({"query": "How long to file a chargeback?"}, tenant=TENANT, team=OPS)
-    assert not refused.ok and "Name the knowledge bases" in refused.output["error"], refused.output
+    assert not refused.ok and "Name the knowledge bases" in refused.output["error"]["message"], refused.output
     assert kb.asked == []
 
 
@@ -140,9 +144,30 @@ async def test_the_calls_limit_filters_and_verified_only_reach_the_search() -> N
     assert {k: kb.asked[-1].get(k) for k in wanted} == wanted, kb.asked[-1]
 
 
-async def test_kb_services_outage_is_a_tool_error_not_no_results() -> None:
-    out = await FakeKb(down=True).tool().run({"query": "q"}, tenant=TENANT, team=OPS)
-    assert not out.ok and "cannot be reached" in str(out.output["error"]), out.output
+@pytest.mark.parametrize(
+    ("fails", "arguments", "status", "code"),
+    [
+        (httpx.ConnectError("refused"), {}, 503, "unavailable"),
+        (httpx.ReadTimeout("late"), {}, 503, "unavailable"),
+        ((500, "internal_error"), {}, 503, "unavailable"),
+        # tools-service's own sign-in to kb-service, which is nobody's ask.
+        ((401, "unauthenticated"), {}, 503, "unavailable"),
+        ((422, "validation_error"), {}, 422, "validation_error"),
+        ((403, "role_required"), {}, 403, "role_required"),
+        (None, {"limit": 21}, 422, "invalid_input"),
+        (None, {"collections": ["Nobody's base"]}, 404, "not_found"),
+    ],
+)
+async def test_a_failed_search_says_by_its_code_whether_knowledge_was_down_or_refused_it(
+    fails: tuple[int, str] | httpx.TransportError | None, arguments: dict[str, Any], status: int, code: str
+) -> None:
+    out = (
+        await FakeKb(fails=fails)
+        .tool()
+        .run({"allTeamKnowledgeBases": True, "query": "q", **arguments}, tenant=TENANT, team=OPS)
+    )
+    assert not out.ok
+    assert (out.output["error"]["status"], out.output["error"]["code"]) == (status, code), out.output
 
 
 async def test_a_search_tells_kb_service_how_long_it_will_wait() -> None:

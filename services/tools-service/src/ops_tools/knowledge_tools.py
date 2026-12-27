@@ -28,8 +28,19 @@ SEARCH_WAIT_MS = 5000
 # The fewest and the most passages a call may ask for, as kb-service's search takes them.
 LIMIT_MIN, LIMIT_MAX = 1, 20
 BAD_LIMIT = f"limit is a whole number from {LIMIT_MIN} to {LIMIT_MAX}."
-# kb-service's answer to a search it will not run as asked (a filter it does not know), which the caller can correct.
-REFUSED_AS_ASKED = (400, 422)
+# kb-service's answers to a search it will not run: as asked (a filter it does not know), or for this caller. Its own
+# code goes on to the caller. Any other failure is kb-service being down, a refused service sign-in included.
+KB_REFUSES = (400, 403, 404, 409, 422)
+
+
+def _failed(status: int, code: str, message: str, **beside: object) -> ToolOutcome:
+    """A search that did not run. The status says why, for an agent to tell its person: 503 knowledge is down, 403 and
+    404 a base the caller may not search or that is not there, and any other that the search cannot run as asked."""
+    return ToolOutcome(False, {"error": {"code": code, "status": status, "message": message}, **beside})
+
+
+def _refused(message: str) -> ToolOutcome:
+    return _failed(422, "invalid_input", message)
 
 
 @dataclass(frozen=True)
@@ -56,13 +67,13 @@ class KnowledgeSearch:
         """`grant` narrows the search to what the caller was given; None narrows nothing (a person, who may already
         search every base of the team in kb-service)."""
         if not team:
-            return ToolOutcome(False, {"error": "A knowledge base belongs to a team; this call acts in none."})
+            return _refused("A knowledge base belongs to a team; this call acts in none.")
         query = str(arguments.get("query") or "").strip()
         if not query:
-            return ToolOutcome(False, {"error": "Say what to search for."})
+            return _refused("Say what to search for.")
         limit = arguments.get("limit")
         if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or not within(limit)):
-            return ToolOutcome(False, {"error": BAD_LIMIT})
+            return _refused(BAD_LIMIT)
         # What narrows the search, sent as kb-service's search takes it; left out, the bases' own settings decide.
         narrowing: Json = {}
         if collection := str(arguments.get("collection") or "").strip():
@@ -78,7 +89,7 @@ class KnowledgeSearch:
             if not named and arguments.get(ALL_TEAM) is not True:
                 # Every caller names its bases (an agent's own, a workflow's step), or asks for the whole team's
                 # explicitly; leaving them out never widens a search to every base of the team.
-                return ToolOutcome(False, {"error": NAME_THEM})
+                return _refused(NAME_THEM)
             # Named by id or by name; the whole team's only when asked for explicitly.
             known = {str(b["id"]) for b in bases}
             called: dict[str, list[str]] = {}
@@ -87,12 +98,12 @@ class KnowledgeSearch:
             if shared := [n for n in named if n not in known and len(called.get(n.lower(), [])) > 1]:
                 both = ", ".join(called[shared[0].lower()])
                 why = f"Two knowledge bases are named {shared[0]}: name one by its id ({both})."
-                return ToolOutcome(False, {"error": why})
+                return _refused(why)
             by = {i: i for i in known} | {n: ids[0] for n, ids in called.items()}
             unknown = [n for n in named if n not in by and n.lower() not in by]
             missing = f"The team has no knowledge base {', '.join(unknown)}."
             if unknown and len(unknown) == len(named):
-                return ToolOutcome(False, {"error": missing})
+                return _failed(404, "not_found", missing)
             found_names = [n for n in named if n not in unknown]
             ids = list(dict.fromkeys(by.get(n) or by[n.lower()] for n in found_names)) or [str(b["id"]) for b in bases]
             refused: list[Json] = []
@@ -123,11 +134,10 @@ class KnowledgeSearch:
                 body["verifiedOnly"] = arguments["verifiedOnly"]
             found = cast(Json, await self.kb.post("/v1/knowledge-bases/search", body, tenant=tenant, team=team))
         except (ServiceCallError, ServiceUnreachable) as e:
-            if isinstance(e, ServiceCallError) and e.status in REFUSED_AS_ASKED and narrowing:
-                # A filter or collection kb-service refuses is the caller's to correct, not an outage.
-                return ToolOutcome(False, {"error": f"The knowledge search was refused as asked: {e}"})
+            if isinstance(e, ServiceCallError) and e.status in KB_REFUSES:
+                return _failed(e.status, e.code, f"The knowledge search was refused: {e}")
             # Said plainly, so the agent says knowledge is unavailable instead of answering as if nothing matched.
-            return ToolOutcome(False, {"error": f"The knowledge bases cannot be reached: {type(e).__name__}."})
+            return _failed(503, "unavailable", f"The knowledge bases cannot be reached: {type(e).__name__}.")
         names = {str(b["id"]): str(b["name"]) for b in bases}
         passages = [
             {

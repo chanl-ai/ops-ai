@@ -2,7 +2,8 @@
 from somewhere else and looking healthy, a knowledge-free agent unusable without a kb-service, every reply that
 found no passage drawn as the not-found note (a plain or tool answer included), a knowledge search that fails
 through the tool gateway (the turn says the knowledge service is unavailable and the trace shows the failed step),
-and a search the turn itself refuses (never said to be the knowledge service's failure)."""
+a search knowledge refused (never said to be an outage, its reason never shown, and one refused for access
+read as finding nothing), and a search the turn itself refuses (never said to be the knowledge service's failure)."""
 
 from __future__ import annotations
 
@@ -17,13 +18,14 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from ops_agent_kernel.kernel import KNOWLEDGE_UNAVAILABLE
+from ops_agent_kernel.kernel import KNOWLEDGE_REFUSED, KNOWLEDGE_UNAVAILABLE
 from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.api.agent_registry import registry, spec_from_seed
 from ops_agents.api.app import create_app
 from ops_agents.api.deps import Runtime
 from ops_agents.store.base import metadata
 from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
+from ops_contracts.knowledge_answer import NOTHING_ANSWERS
 from ops_engine.store import metadata as engine_metadata
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
 from ops_service_kit.contract import response_checker
@@ -119,6 +121,7 @@ class Tools:
 
     def __init__(self) -> None:
         self.calls: list[str] = []
+        self.answer: dict[str, Any] = {"ok": False, "output": {"error": SEARCH_DOWN}}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         route = (request.method, request.url.path)
@@ -126,8 +129,7 @@ class Tools:
             return httpx.Response(200, json={"success": True, "data": [SEARCH_KNOWLEDGE_TOOL]})
         if route == ("POST", "/v1/calls"):
             self.calls.append(json.loads(request.content)["tool"])
-            body = {"ok": False, "output": {"error": SEARCH_DOWN}}
-            return httpx.Response(200, json={"success": True, "data": body})
+            return httpx.Response(200, json={"success": True, "data": self.answer})
         return httpx.Response(404, json={"success": False, "error": {"code": "not_found", "message": "No route."}})
 
 
@@ -176,6 +178,43 @@ async def test_a_knowledge_search_that_fails_says_the_service_is_unavailable_and
     searched = [s for s in steps if s["tool"] == "search_knowledge"]
     assert [s["status"] for s in searched] == ["error"], steps
     assert searched[0]["output"], "the failed step shows no error"
+
+
+# A reason that names what the person may not know of.
+REASON = "This agent is not given the knowledge base Board minutes."
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "line"),
+    [
+        (503, "unavailable", KNOWLEDGE_UNAVAILABLE),
+        (418, "never_seen", KNOWLEDGE_UNAVAILABLE),
+        (422, "invalid_input", KNOWLEDGE_REFUSED),
+    ],
+)
+async def test_a_refused_search_is_not_said_to_be_an_outage_and_its_reason_is_kept_from_the_person(
+    desk: tuple[AsyncClient, Tools, Runtime], status: int, code: str, line: str
+) -> None:
+    client, tools, _ = desk
+    tools.answer = {"ok": False, "output": {"error": {"code": code, "status": status, "message": REASON}}}
+    reply, steps = await search_turn(client, "ag_fraud")
+    assert line in reply["content"], reply
+    if line == KNOWLEDGE_REFUSED:
+        assert REASON not in json.dumps([reply, steps]), (reply, steps)
+
+
+@pytest.mark.parametrize(("status", "code"), [(403, "forbidden"), (404, "not_found")])
+async def test_a_search_refused_for_access_reads_as_one_that_found_nothing(
+    desk: tuple[AsyncClient, Tools, Runtime], status: int, code: str
+) -> None:
+    client, tools, _ = desk
+    tools.answer = {"ok": True, "output": {"passages": [], "note": NOTHING_ANSWERS}}
+    empty, empty_steps = await search_turn(client, "ag_fraud")
+    tools.answer = {"ok": False, "output": {"error": {"code": code, "status": status, "message": REASON}}}
+    refused, refused_steps = await search_turn(client, "ag_fraud")
+    assert refused["content"] == empty["content"], (refused, empty)
+    assert refused.get("noAnswer") == empty.get("noAnswer")
+    assert [(s["status"], s["output"]) for s in refused_steps] == [(s["status"], s["output"]) for s in empty_steps]
 
 
 async def test_a_search_the_turn_itself_refuses_is_never_said_to_be_the_knowledge_services_failure(
