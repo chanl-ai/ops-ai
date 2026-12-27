@@ -5,7 +5,7 @@ import { FileSearch, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { ProposedRead } from '@/components/files/proposed-read';
-import { DocumentReadSection, hasCorrections, markOf, ReadsLine, ROW_INDENT, type ReadEdits } from '@/components/reviews/document-read';
+import { DocumentReadSection, emptyWords, hasCorrections, markOf, ReadsLine, ROW_INDENT, type ReadEdits } from '@/components/reviews/document-read';
 import { EmptyState } from '@/components/shared/empty-state';
 import { FieldRow } from '@/components/shared/field-row';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -170,7 +170,7 @@ export function FileFieldList({ latest, onExtract, canExtract, selected, onSelec
                   className="border-t-0 py-0"
                   label={row.label}
                   value={empty ? undefined : String(value)}
-                  emptyHint={scored?.rejected ? `Read but rejected: ${String(scored.extractedValue ?? '')}` : latest.reason?.code === 'incomplete_reply' ? 'Not read' : 'Not on the page'}
+                  emptyHint={emptyWords(scored, latest.reason?.code === 'incomplete_reply')}
                   adornment={
                     mark ? (
                       <Badge variant={mark.check ? 'outline' : 'secondary'} className={cn(mark.check && 'border-warning/50 text-warning-text')} data-testid={`side-mark-${row.path}`}>

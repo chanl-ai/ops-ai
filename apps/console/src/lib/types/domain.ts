@@ -676,7 +676,7 @@ export interface FieldRead {
   conflict?: boolean;
   /** Where the field sits in the record (`bill_to.name`, `lines[2].amount`); absent on a read stored before it. */
   path?: string;
-  /** How documents-service marked it: found, not_on_page, judged, disagreed, one_reader, rejected, corrected, confirmed. Open text, so a new status still reaches the screen. */
+  /** How documents-service marked it: found, not_on_page, page_unread, judged, disagreed, one_reader, rejected, corrected, confirmed. Open text, so a new status still reaches the screen. */
   status?: string | null;
   /** Why a person must check it, in the words documents-service gave. */
   reason?: string | null;

@@ -121,6 +121,12 @@ export function markOf(row: ReadRow): { label: string; check: boolean } | null {
   return null;
 }
 
+/** What stands where a field has no value. `unanswered` is a read no model reply answered; a page nobody could read may still hold the value. */
+export function emptyWords(scored: FieldRead | null | undefined, unanswered: boolean): string {
+  if (scored?.rejected) return `Read but rejected: ${shown(scored.extractedValue)}`;
+  return unanswered || scored?.status === 'page_unread' ? 'Not read' : STATUS_WORDS.not_on_page;
+}
+
 const sideText = (v: unknown) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
 /** What each reader read of a value the readers disagreed on, and what the judge chose. */
@@ -249,7 +255,7 @@ function RecordTable({
               <Input value={text} onChange={(e) => onEdit(f.key, e.target.value)} inputMode={isMoney(f) ? 'decimal' : undefined} aria-label={`${f.label} for ${title}`} className={cn('h-8 min-w-36', isMoney(f) && 'tabular-nums')} data-testid={`read-input-${index}-${f.key}`} />
             )
           ) : (
-            <span className="text-sm break-words">{fixed ? asText(f, corrected?.[row.key]) : asRead || <span className="text-muted-foreground">{scored?.rejected ? `Read but rejected: ${shown(scored.extractedValue)}` : read.reason ? 'Not read' : 'Not on the page'}</span>}</span>
+            <span className="text-sm break-words">{fixed ? asText(f, corrected?.[row.key]) : asRead || <span className="text-muted-foreground">{emptyWords(scored, !!read.reason)}</span>}</span>
           )}
           {fixed && (
             <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" data-testid={`read-corrected-${index}-${id}`}>
