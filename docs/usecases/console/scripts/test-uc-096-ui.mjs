@@ -101,7 +101,7 @@ await withUiStack(
         const sent = res ? JSON.parse(res.request().postData() ?? '{}') : {};
         // Adding puts the files in the base's own documents source and reads them; step 3 checks what became of each.
         const closed = await add.waitFor({ state: 'hidden', timeout: 30_000 }).then(() => true, () => false);
-        check('2 James adds two PDFs from the Sources tab and they are read', [201, 202].includes(res?.status()) && sent.fileIds?.length === 2 && closed, { status: res?.status(), fileIds: sent.fileIds?.length, closed });
+        check('2 James adds two PDFs from the Sources tab and they are read', [200, 202].includes(res?.status()) && sent.fileIds?.length === 2 && closed, { status: res?.status(), fileIds: sent.fileIds?.length, closed });
       });
 
       // 3. Watch ingestion on the base: the manual indexed, the scan with its reason (a warning where OCR looked at it, a
@@ -219,11 +219,11 @@ await withUiStack(
         const asked = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/query$/.test(r.url()), { timeout: 60_000 }));
         await page.keyboard.press('Enter');
         const res = await asked;
-        const passages = page.getByTestId('search-trace').getByRole('row').filter({ hasText: /Branch Operations Manual · v\d+ · page \d+/ });
+        const passages = page.getByRole('dialog').getByText(/Branch Operations Manual\s*· v\d+ · p\. \d+, \S/);
         const cited = await passages.first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
         const passage = cited ? (await passages.first().innerText()).replace(/\s+/g, ' ') : '';
-        // The first cell is the passage's section, then the document, its version and page.
-        const section = passage.split('Branch Operations Manual')[0].trim();
+        // A result names the document, its version and page, then the section.
+        const section = passage.split(/p\. \d+, /)[1]?.trim();
         check('5 the playground finds the cited passage by page and section', res?.status() === 200 && cited && !!section && unbuilt === 0, { status: res?.status(), passage: passage.slice(0, 200), unbuilt });
         await page.waitForTimeout(800);
         clipMs = Date.now() - clipStart;
@@ -237,8 +237,19 @@ await withUiStack(
         await page.goto(`${consoleUrl}/data/knowledge/${kbId}?tab=settings`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByTestId('kb-settings').waitFor({ timeout: 60_000 });
         const preset = [await page.locator('#set-limit').inputValue(), await page.locator('#set-keyword-floor').inputValue()];
+        // The group list, beside the settings and as a row under 1024px: the last group chosen is in view and marked.
+        const groups = page.getByTestId('settings-groups');
+        const chosen = [];
+        for (const width of [1440, 390]) {
+          await page.setViewportSize({ width, height: 900 });
+          await groups.getByRole('link', { name: 'Access' }).click();
+          await page.waitForTimeout(900);
+          chosen.push((await groups.locator('[aria-current=true]').innerText()) === 'Access' && (await page.locator('#settings-access').evaluate((el) => el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().top < innerHeight)) && (await groups.isVisible()));
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
         await page.locator('#set-size').fill('500');
         await page.locator('#set-limit').fill('3');
+        const marked = await groups.getByRole('link', { name: /Chunks.*unsaved/ }).count();
         await page.locator('#set-no-answer').fill('Ask a teller lead about that.');
         // Stale after and Offer as an MCP tool are not shown until freshness and an MCP search tool read them.
         const unread = await page.locator('#set-stale, #set-tool-name, [data-testid="kb-settings-mcp"]').count();
@@ -255,8 +266,8 @@ await withUiStack(
         const answer = (await (await asked)?.json())?.data?.answer;
         check(
           '6a Settings keep a change in each section and the search uses them',
-          JSON.stringify(preset) === JSON.stringify(['5', '0.65']) && res?.status() === 200 && JSON.stringify(kept) === JSON.stringify(['500', '3', 'Ask a teller lead about that.']) && unread === 0 && answer === 'Ask a teller lead about that.',
-          { preset, status: res?.status(), kept, unread, answer },
+          JSON.stringify(preset) === JSON.stringify(['5', '0.65']) && res?.status() === 200 && JSON.stringify(kept) === JSON.stringify(['500', '3', 'Ask a teller lead about that.']) && unread === 0 && chosen.every(Boolean) && marked === 1 && answer === 'Ask a teller lead about that.',
+          { preset, status: res?.status(), kept, unread, chosen, marked, answer },
         );
       });
 

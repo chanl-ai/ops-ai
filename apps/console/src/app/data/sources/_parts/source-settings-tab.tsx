@@ -17,6 +17,7 @@ import { DangerZone } from '@/components/shared/danger-zone';
 import { FieldRow } from '@/components/shared/field-row';
 import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
+import { SettingsNavLayout } from '@/components/shared/setting/settings-nav-layout';
 import { SettingsSection } from '@/components/shared/settings-section';
 import { NumberBox } from '@/components/shared/number-box';
 import { TagInput } from '@/components/shared/tag-input';
@@ -193,265 +194,281 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
       onSuccess: () => toast.success(decision === 'approve' ? 'AI steps approved' : 'Approval taken back', { description: decision === 'approve' ? 'The chunks are rebuilt with them in the background.' : 'Syncs run without them until they are approved again.' }),
       onError: (e) => toast.error('Couldn’t record the decision', { description: e.message }),
     });
+  // Chunks and the AI steps are stored together, so a change is told apart by the keys and steps each group draws.
+  const aiPart = ({ strategies, model, questionsPerSection }: IngestSettings) => [AI_STEPS.map((s) => strategies.includes(s.value)), model, questionsPerSection];
+  const splitPart = ({ strategies, size, overlap, childSize }: IngestSettings) => [strategies.filter((s) => !AI_STEPS.some((a) => a.value === s)).sort(), size, overlap, childSize];
+  const edited = (...keys: (keyof Draft)[]) => keys.some((k) => changed.includes(k));
+  const groups = [
+    { id: 'settings-source', title: 'Source', unsaved: edited('name', 'collection', 'sensitivity', 'tags'), invalid: !!nameError },
+    { id: 'settings-reading', title: 'Reading', unsaved: edited('parsing') },
+    { id: 'settings-cleaning', title: 'Cleaning', unsaved: edited('cleaning') },
+    { id: 'settings-splitting', title: 'Splitting', unsaved: !same(splitPart(d.ingest), splitPart(saved.ingest)), invalid: Object.values(sizeErrors).some(Boolean) },
+    { id: 'settings-questions', title: 'Questions and FAQs', unsaved: edited('aiCeiling') || !same(aiPart(d.ingest), aiPart(saved.ingest)), invalid: !!spendError },
+    { id: 'settings-rules', title: 'Rules and metadata', unsaved: edited('rules', 'metadataMapping', 'values'), invalid: Object.keys(valuesErrors).length > 0 },
+    { id: 'settings-schedule', title: 'Schedule', unsaved: edited('schedule') },
+    { id: 'settings-base-rules', title: 'Rules from its bases' },
+  ];
   // Named from the saved settings: the approval covers what is saved, not unsaved edits.
   const aiSteps = AI_STEPS.filter((s) => saved.ingest.strategies.includes(s.value)).map((s) => s.label);
   const aiStepNames = aiSteps.length ? new Intl.ListFormat('en', { type: 'conjunction' }).format(aiSteps).replace(/^./, (c) => c.toUpperCase()) : 'AI steps';
   const found = source.rebuild?.status === 'queued' || source.rebuild?.status === 'running' ? source.rebuild : null;
 
   return (
-    <div className="flex max-w-4xl flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4">
       {rebuild ? (
         <RebuildNotice key={rebuild.run.id} started={rebuild.run} reads={rebuild.reads} itemCount={source.itemCount} onDismiss={() => setRebuild(null)} />
       ) : (
         found && <RebuildNotice key={found.id} started={found} itemCount={source.itemCount} />
       )}
 
-      <form id="source-settings-form" className="flex flex-col gap-4" data-testid="source-settings" onSubmit={submit}>
-        <SettingsSection title="Source" description="Its name and where it belongs">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <FormField id="set-name" label="Name" error={nameError}>
-              <Input id="set-name" className="bg-background" value={d.name} onChange={(e) => set('name', e.target.value)} aria-invalid={!!nameError} />
-            </FormField>
-            <FormField id="set-collection" label="Collection" hint="The department boundary a knowledge base can be limited to.">
-              <Input id="set-collection" className="bg-background" value={d.collection} onChange={(e) => set('collection', e.target.value)} placeholder="e.g. Lending" />
-            </FormField>
-            <FormField id="set-sens" label="Sensitivity">
-              <Select value={d.sensitivity} onValueChange={(v) => set('sensitivity', v as Sensitivity)}>
-                <SelectTrigger id="set-sens" className="w-full bg-background">
+      <SettingsNavLayout groups={groups}>
+        <form id="source-settings-form" className="flex flex-col gap-4" data-testid="source-settings" onSubmit={submit}>
+          <SettingsSection id="settings-source" title="Source" description="Its name and where it belongs">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField id="set-name" label="Name" error={nameError}>
+                <Input id="set-name" className="bg-background" value={d.name} onChange={(e) => set('name', e.target.value)} aria-invalid={!!nameError} />
+              </FormField>
+              <FormField id="set-collection" label="Collection" hint="The department boundary a knowledge base can be limited to.">
+                <Input id="set-collection" className="bg-background" value={d.collection} onChange={(e) => set('collection', e.target.value)} placeholder="e.g. Lending" />
+              </FormField>
+              <FormField id="set-sens" label="Sensitivity">
+                <Select value={d.sensitivity} onValueChange={(v) => set('sensitivity', v as Sensitivity)}>
+                  <SelectTrigger id="set-sens" className="w-full bg-background">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="internal">Internal</SelectItem>
+                    <SelectItem value="confidential">Confidential</SelectItem>
+                    <SelectItem value="restricted">Restricted</SelectItem>
+                  </SelectContent>
+                </Select>
+              </FormField>
+              <FormField id="set-tags" label="Tags on every item" optional>
+                <TagInput id="set-tags" value={d.tags} onChange={(v) => set('tags', v)} placeholder="e.g. policy" />
+              </FormField>
+            </div>
+            <FieldRow label="Takes in" value={source.scopeSummary} />
+          </SettingsSection>
+
+          <SettingsSection id="settings-reading" title="Reading" description="How each file or page is read before it is cleaned">
+            <FormField id="set-ocr" label="OCR" hint="Auto reads scanned pages and the picture parts of mixed pages. Changing it reads every file again.">
+              <Select value={d.parsing.ocr} onValueChange={(v) => set('parsing', { ...d.parsing, ocr: v as OcrMode })}>
+                <SelectTrigger id="set-ocr" className="w-40 bg-background">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="internal">Internal</SelectItem>
-                  <SelectItem value="confidential">Confidential</SelectItem>
-                  <SelectItem value="restricted">Restricted</SelectItem>
-                </SelectContent>
-              </Select>
-            </FormField>
-            <FormField id="set-tags" label="Tags on every item" optional>
-              <TagInput id="set-tags" value={d.tags} onChange={(v) => set('tags', v)} placeholder="e.g. policy" />
-            </FormField>
-          </div>
-          <FieldRow label="Takes in" value={source.scopeSummary} />
-        </SettingsSection>
-
-        <SettingsSection title="Reading" description="How each file or page is read before it is cleaned">
-          <FormField id="set-ocr" label="OCR" hint="Auto reads scanned pages and the picture parts of mixed pages. Changing it reads every file again.">
-            <Select value={d.parsing.ocr} onValueChange={(v) => set('parsing', { ...d.parsing, ocr: v as OcrMode })}>
-              <SelectTrigger id="set-ocr" className="w-40 bg-background">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(Object.keys(OCR) as OcrMode[]).map((o) => (
-                  <SelectItem key={o} value={o}>
-                    {OCR[o]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </FormField>
-        </SettingsSection>
-
-        <SettingsSection title="Cleaning" description="What is removed between reading and splitting">
-          <div className="flex flex-col gap-4">
-            <SwitchRow id="set-furniture" label="Remove page furniture" hint="Menus, footers, cookie banners and other blocks the reading marked." checked={d.cleaning.furniture} onChange={(v) => setCleaning({ furniture: v })} />
-            <SwitchRow id="set-main" label="Main content only" hint="Keeps the page’s main article when it has one." checked={d.cleaning.mainContent} onChange={(v) => setCleaning({ mainContent: v })} />
-            {web && <SwitchRow id="set-repeats" label="Lines repeated across the site" hint="Drops a line found on more than half of this source’s pages." checked={d.cleaning.siteRepeats} onChange={(v) => setCleaning({ siteRepeats: v })} />}
-            <FormField id="set-dupes" label="Duplicates" hint="An item with the same cleaned text as another in a knowledge base this source feeds.">
-              <Select value={d.cleaning.duplicates} onValueChange={(v) => setCleaning({ duplicates: v as CleaningSettings['duplicates'] })}>
-                <SelectTrigger id="set-dupes" className="w-64 bg-background">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="flag">Flag both, search the newer</SelectItem>
-                  <SelectItem value="skip">Skip the new copy</SelectItem>
-                </SelectContent>
-              </Select>
-            </FormField>
-          </div>
-        </SettingsSection>
-
-        <SettingsSection title="Splitting" description={`How items become chunks. Preset: ${PRESET_LABEL[saved.ingest.preset] ?? saved.ingest.preset}.`}>
-          <div className="flex flex-col gap-4">
-            <FormField id="set-split" label="Split" hint={SPLITTERS.find((x) => x.value === splitter)?.hint}>
-              <Select value={splitter} onValueChange={(v) => setSplitter(v as IngestStrategy)}>
-                <SelectTrigger id="set-split" className="w-48 bg-background">
-                  <SelectValue placeholder="Choose" />
-                </SelectTrigger>
-                <SelectContent>
-                  {SPLITTERS.map((x) => (
-                    <SelectItem key={x.value} value={x.value}>
-                      {x.label}
+                  {(Object.keys(OCR) as OcrMode[]).map((o) => (
+                    <SelectItem key={o} value={o}>
+                      {OCR[o]}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </FormField>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <FormField id="set-size" label="Chunk size (tokens)" hint={`${MIN_SIZE} to ${count(MAX_SIZE)}.`} error={sizeErrors.size}>
-                <NumberBox id="set-size" className="w-32 bg-background tabular-nums" value={d.ingest.size} held={heldShare} aria-invalid={!!sizeErrors.size} onChange={(size) => setIngest({ size })} />
-              </FormField>
-              <FormField id="set-overlap" label="Overlap (tokens)" hint="Smaller than the chunk size." error={sizeErrors.overlap}>
-                <NumberBox id="set-overlap" className="w-32 bg-background tabular-nums" value={d.ingest.overlap} held={heldShare} aria-invalid={!!sizeErrors.overlap} onChange={(overlap) => setIngest({ overlap })} />
+          </SettingsSection>
+
+          <SettingsSection id="settings-cleaning" title="Cleaning" description="What is removed between reading and splitting">
+            <div className="flex flex-col gap-4">
+              <SwitchRow id="set-furniture" label="Remove page furniture" hint="Menus, footers, cookie banners and other blocks the reading marked." checked={d.cleaning.furniture} onChange={(v) => setCleaning({ furniture: v })} />
+              <SwitchRow id="set-main" label="Main content only" hint="Keeps the page’s main article when it has one." checked={d.cleaning.mainContent} onChange={(v) => setCleaning({ mainContent: v })} />
+              {web && <SwitchRow id="set-repeats" label="Lines repeated across the site" hint="Drops a line found on more than half of this source’s pages." checked={d.cleaning.siteRepeats} onChange={(v) => setCleaning({ siteRepeats: v })} />}
+              <FormField id="set-dupes" label="Duplicates" hint="An item with the same cleaned text as another in a knowledge base this source feeds.">
+                <Select value={d.cleaning.duplicates} onValueChange={(v) => setCleaning({ duplicates: v as CleaningSettings['duplicates'] })}>
+                  <SelectTrigger id="set-dupes" className="w-64 bg-background">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="flag">Flag both, search the newer</SelectItem>
+                    <SelectItem value="skip">Skip the new copy</SelectItem>
+                  </SelectContent>
+                </Select>
               </FormField>
             </div>
-            <SwitchRow id="set-headers" label="Context headers" hint="Each chunk starts with the document title and heading path." checked={has('context_headers')} onChange={(v) => toggle('context_headers', v)} />
-            <SwitchRow id="set-table-rows" label={TABLE_ROWS.label} hint={TABLE_ROWS.hint} checked={has('table_rows')} onChange={(v) => toggle('table_rows', v)} />
-            {splitter !== 'fixed' && (
-              <SwitchRow id="set-parent" label="Parent and child" hint="Small child chunks are searched; a match returns and cites the whole parent chunk." checked={has('parent_child')} onChange={(v) => toggle('parent_child', v)}>
-                {has('parent_child') && (
-                  <FormField id="set-child" label="Child size (tokens)" error={sizeErrors.childSize} className="mt-2">
-                    <NumberBox id="set-child" className="w-32 bg-background tabular-nums" value={d.ingest.childSize} held={heldShare} aria-invalid={!!sizeErrors.childSize} onChange={(childSize) => setIngest({ childSize })} />
-                  </FormField>
+          </SettingsSection>
+
+          <SettingsSection id="settings-splitting" title="Splitting" description={`How items become chunks. Preset: ${PRESET_LABEL[saved.ingest.preset] ?? saved.ingest.preset}.`}>
+            <div className="flex flex-col gap-4">
+              <FormField id="set-split" label="Split" hint={SPLITTERS.find((x) => x.value === splitter)?.hint}>
+                <Select value={splitter} onValueChange={(v) => setSplitter(v as IngestStrategy)}>
+                  <SelectTrigger id="set-split" className="w-48 bg-background">
+                    <SelectValue placeholder="Choose" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SPLITTERS.map((x) => (
+                      <SelectItem key={x.value} value={x.value}>
+                        {x.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </FormField>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField id="set-size" label="Chunk size (tokens)" hint={`${MIN_SIZE} to ${count(MAX_SIZE)}.`} error={sizeErrors.size}>
+                  <NumberBox id="set-size" className="w-32 bg-background tabular-nums" value={d.ingest.size} held={heldShare} aria-invalid={!!sizeErrors.size} onChange={(size) => setIngest({ size })} />
+                </FormField>
+                <FormField id="set-overlap" label="Overlap (tokens)" hint="Smaller than the chunk size." error={sizeErrors.overlap}>
+                  <NumberBox id="set-overlap" className="w-32 bg-background tabular-nums" value={d.ingest.overlap} held={heldShare} aria-invalid={!!sizeErrors.overlap} onChange={(overlap) => setIngest({ overlap })} />
+                </FormField>
+              </div>
+              <SwitchRow id="set-headers" label="Context headers" hint="Each chunk starts with the document title and heading path." checked={has('context_headers')} onChange={(v) => toggle('context_headers', v)} />
+              <SwitchRow id="set-table-rows" label={TABLE_ROWS.label} hint={TABLE_ROWS.hint} checked={has('table_rows')} onChange={(v) => toggle('table_rows', v)} />
+              {splitter !== 'fixed' && (
+                <SwitchRow id="set-parent" label="Parent and child" hint="Small child chunks are searched; a match returns and cites the whole parent chunk." checked={has('parent_child')} onChange={(v) => toggle('parent_child', v)}>
+                  {has('parent_child') && (
+                    <FormField id="set-child" label="Child size (tokens)" error={sizeErrors.childSize} className="mt-2">
+                      <NumberBox id="set-child" className="w-32 bg-background tabular-nums" value={d.ingest.childSize} held={heldShare} aria-invalid={!!sizeErrors.childSize} onChange={(childSize) => setIngest({ childSize })} />
+                    </FormField>
+                  )}
+                </SwitchRow>
+              )}
+            </div>
+          </SettingsSection>
+
+          <SettingsSection id="settings-questions" title="Questions and FAQs" description={`AI steps call ${d.ingest.model} at each sync, for changed chunks only.`}>
+            <div className="flex flex-col gap-4">
+              <SwitchRow id="set-faq" label="Likely questions" hint="A model writes questions each chunk answers. They are searched; the chunk is returned and cited. No review needed." checked={has('faq')} onChange={(v) => toggle('faq', v)}>
+                {has('faq') && (
+                  <div className="mt-2 flex items-center gap-2 text-sm">
+                    <Select value={String(d.ingest.questionsPerSection)} onValueChange={(v) => setIngest({ questionsPerSection: Number(v) })}>
+                      <SelectTrigger className="h-8 w-20 bg-background" aria-label="Questions per chunk">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <SelectItem key={n} value={String(n)}>
+                            {n}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <span className="text-muted-foreground">a chunk</span>
+                  </div>
                 )}
               </SwitchRow>
-            )}
-          </div>
-        </SettingsSection>
+              <SwitchRow id="set-faq-pairs" label="FAQ drafts" hint="A model drafts question-and-answer pairs. Each waits in Changes for a person to approve, and cites its chunk." checked={has('faq_pairs')} onChange={(v) => toggle('faq_pairs', v)} />
+              <SwitchRow id="set-card" label="Document cards" hint="A model writes one card per document: what it is, its author and date, a summary and the claims it makes, each tied to its chunk. It costs one model call per document, and one more each time a document changes. Turning it on or off changes no chunk." checked={has('card')} onChange={(v) => toggle('card', v)} />
 
-        <SettingsSection title="Questions and FAQs" description={`AI steps call ${d.ingest.model} at each sync, for changed chunks only.`}>
-          <div className="flex flex-col gap-4">
-            <SwitchRow id="set-faq" label="Likely questions" hint="A model writes questions each chunk answers. They are searched; the chunk is returned and cited. No review needed." checked={has('faq')} onChange={(v) => toggle('faq', v)}>
-              {has('faq') && (
-                <div className="mt-2 flex items-center gap-2 text-sm">
-                  <Select value={String(d.ingest.questionsPerSection)} onValueChange={(v) => setIngest({ questionsPerSection: Number(v) })}>
-                    <SelectTrigger className="h-8 w-20 bg-background" aria-label="Questions per chunk">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <SelectItem key={n} value={String(n)}>
-                          {n}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <span className="text-muted-foreground">a chunk</span>
+              {draftAi && (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <FormField id="set-ai-model" label="Model" hint={modelHint(models.data ?? [], d.ingest.model, 'Writes the questions, FAQ drafts and cards.')}>
+                    <ModelSelect id="set-ai-model" className="bg-background" value={d.ingest.model} onValueChange={(model) => setIngest({ model })} aliases={models.data ?? []} />
+                  </FormField>
+                  <FormField id="set-ai-limit" label="Spending limit per run" hint="In the price table’s currency. A sync or rebuild that reaches it goes on without AI steps." error={spendError}>
+                    <NumberBox id="set-ai-limit" className="w-32 bg-background tabular-nums" inputMode="decimal" value={d.aiCeiling} held={heldShare} aria-invalid={!!spendError} onChange={(aiCeiling) => set('aiCeiling', aiCeiling)} />
+                  </FormField>
                 </div>
               )}
-            </SwitchRow>
-            <SwitchRow id="set-faq-pairs" label="FAQ drafts" hint="A model drafts question-and-answer pairs. Each waits in Changes for a person to approve, and cites its chunk." checked={has('faq_pairs')} onChange={(v) => toggle('faq_pairs', v)} />
-            <SwitchRow id="set-card" label="Document cards" hint="A model writes one card per document: what it is, its author and date, a summary and the claims it makes, each tied to its chunk. It costs one model call per document, and one more each time a document changes. Turning it on or off changes no chunk." checked={has('card')} onChange={(v) => toggle('card', v)} />
 
-            {draftAi && (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <FormField id="set-ai-model" label="Model" hint={modelHint(models.data ?? [], d.ingest.model, 'Writes the questions, FAQ drafts and cards.')}>
-                  <ModelSelect id="set-ai-model" className="bg-background" value={d.ingest.model} onValueChange={(model) => setIngest({ model })} aliases={models.data ?? []} />
-                </FormField>
-                <FormField id="set-ai-limit" label="Spending limit per run" hint="In the price table’s currency. A sync or rebuild that reaches it goes on without AI steps." error={spendError}>
-                  <NumberBox id="set-ai-limit" className="w-32 bg-background tabular-nums" inputMode="decimal" value={d.aiCeiling} held={heldShare} aria-invalid={!!spendError} onChange={(aiCeiling) => set('aiCeiling', aiCeiling)} />
-                </FormField>
-              </div>
-            )}
-
-            {savedAi && (
-              <div className="rounded-md border bg-background p-3" data-testid="ai-estimate">
-                <div className="mb-2 text-sm font-medium">Cost estimate</div>
-                {estimate.isPending ? (
-                  <p className="text-sm text-muted-foreground">Estimating…</p>
-                ) : estimate.isError ? (
-                  <p className="text-sm text-destructive-text">Couldn’t estimate: {estimate.error.message}</p>
-                ) : (
-                  <>
-                    <FieldRow label="Sample" value={`${count(estimate.data.sampledItems)} of ${plural(estimate.data.totalItems, 'item')}`} />
-                    <FieldRow label="Whole source" value={`about ${plural(estimate.data.calls, 'model call')} · ${count(estimate.data.inputTokens)} tokens in · ${count(estimate.data.outputTokens.low)} to ${count(estimate.data.outputTokens.high)} tokens out`} />
-                    <FieldRow label="Model" value={estimate.data.model} />
-                    <p className="mt-2 text-xs text-muted-foreground">{estimate.data.basis}</p>
-                  </>
-                )}
-                {dirty && changed.includes('ingest') && <p className="mt-2 text-xs text-muted-foreground">The estimate is for the saved settings; save to see the new one.</p>}
-              </div>
-            )}
-
-            {approval.status === 'pending' ? (
-              <Alert data-testid="ai-approval">
-                <ShieldCheck className="size-4" />
-                <AlertTitle>Approve AI steps</AlertTitle>
-                <AlertDescription className="flex flex-col items-start gap-2">
-                  <p>{aiStepNames} call a model at each sync. The knowledge owner approves them once, with this estimate in view. Until then syncs run without them.</p>
-                  <LoadingButton type="button" size="sm" isLoading={decide.isPending} onClick={() => decideSteps('approve')} data-testid="approve-ai-steps">
-                    Approve AI steps
-                  </LoadingButton>
-                </AlertDescription>
-              </Alert>
-            ) : approval.status === 'approved' ? (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-                <span>
-                  Approved{approval.decidedBy ? ` by ${approval.decidedBy}` : ''}
-                  {approval.decidedAt ? ` · ${dateTime(approval.decidedAt)}` : ''}
-                </span>
-                <LoadingButton type="button" size="sm" variant="ghost" isLoading={decide.isPending} onClick={() => decideSteps('revoke')}>
-                  Take approval back
-                </LoadingButton>
-              </div>
-            ) : null}
-          </div>
-        </SettingsSection>
-
-        <SettingsSection title="Rules and metadata" description={web ? 'Which pages a sync takes in. Changing them updates the next sync.' : 'Any include rule admits an item; exclude rules win.'}>
-          {Object.keys(ruleInputs).length > 0 ? (
-            <SourceValuesForm idPrefix="set-web" inputs={ruleInputs} values={d.values} onChange={(v) => set('values', v)} errors={valuesErrors} />
-          ) : (
-            <div className="flex flex-col gap-2">
-              {d.rules.length === 0 && <p className="text-sm text-muted-foreground">No rules. Every item in scope is indexed.</p>}
-              {d.rules.map((r, i) => (
-                <div key={r.id} className="flex flex-wrap items-center gap-2">
-                  <Select value={r.kind} onValueChange={(v) => setRule(i, { kind: v as Rule['kind'] })}>
-                    <SelectTrigger className="h-8 w-28 bg-background" aria-label="Include or exclude">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="include">Include</SelectItem>
-                      <SelectItem value="exclude">Exclude</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Select value={r.field} onValueChange={(v) => setRule(i, { field: v as Rule['field'] })}>
-                    <SelectTrigger className="h-8 w-40 bg-background" aria-label="Field">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {RULE_FIELDS.map((f) => (
-                        <SelectItem key={f.value} value={f.value}>
-                          {f.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Input className="h-8 min-w-36 flex-1 bg-background font-mono text-xs" value={r.value} aria-label="Value" placeholder={RULE_PLACEHOLDER[r.field]} onChange={(e) => setRule(i, { value: e.target.value })} />
-                  <Button type="button" variant="ghost" size="icon" className="size-8" onClick={() => set('rules', d.rules.filter((_, j) => j !== i))} aria-label="Remove rule">
-                    <Trash2 className="size-3.5" />
-                  </Button>
+              {savedAi && (
+                <div className="rounded-md border bg-background p-3" data-testid="ai-estimate">
+                  <div className="mb-2 text-sm font-medium">Cost estimate</div>
+                  {estimate.isPending ? (
+                    <p className="text-sm text-muted-foreground">Estimating…</p>
+                  ) : estimate.isError ? (
+                    <p className="text-sm text-destructive-text">Couldn’t estimate: {estimate.error.message}</p>
+                  ) : (
+                    <>
+                      <FieldRow label="Sample" value={`${count(estimate.data.sampledItems)} of ${plural(estimate.data.totalItems, 'item')}`} />
+                      <FieldRow label="Whole source" value={`about ${plural(estimate.data.calls, 'model call')} · ${count(estimate.data.inputTokens)} tokens in · ${count(estimate.data.outputTokens.low)} to ${count(estimate.data.outputTokens.high)} tokens out`} />
+                      <FieldRow label="Model" value={estimate.data.model} />
+                      <p className="mt-2 text-xs text-muted-foreground">{estimate.data.basis}</p>
+                    </>
+                  )}
+                  {dirty && changed.includes('ingest') && <p className="mt-2 text-xs text-muted-foreground">The estimate is for the saved settings; save to see the new one.</p>}
                 </div>
-              ))}
-              <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => set('rules', [...d.rules, { id: `r${Date.now()}`, kind: 'exclude', field: 'path', value: '' }])}>
-                <Plus className="size-3.5" /> Add rule
-              </Button>
+              )}
+
+              {approval.status === 'pending' ? (
+                <Alert data-testid="ai-approval">
+                  <ShieldCheck className="size-4" />
+                  <AlertTitle>Approve AI steps</AlertTitle>
+                  <AlertDescription className="flex flex-col items-start gap-2">
+                    <p>{aiStepNames} call a model at each sync. The knowledge owner approves them once, with this estimate in view. Until then syncs run without them.</p>
+                    <LoadingButton type="button" size="sm" isLoading={decide.isPending} onClick={() => decideSteps('approve')} data-testid="approve-ai-steps">
+                      Approve AI steps
+                    </LoadingButton>
+                  </AlertDescription>
+                </Alert>
+              ) : approval.status === 'approved' ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+                  <span>
+                    Approved{approval.decidedBy ? ` by ${approval.decidedBy}` : ''}
+                    {approval.decidedAt ? ` · ${dateTime(approval.decidedAt)}` : ''}
+                  </span>
+                  <LoadingButton type="button" size="sm" variant="ghost" isLoading={decide.isPending} onClick={() => decideSteps('revoke')}>
+                    Take approval back
+                  </LoadingButton>
+                </div>
+              ) : null}
             </div>
-          )}
-          <div className="flex flex-col gap-2 pt-4">
-            <span className="text-sm font-medium">Metadata</span>
-            <MetadataMappingEditor value={d.metadataMapping} onChange={(v) => set('metadataMapping', v)} required={source.requiredMetadata} fields={source.type === 'tool' && !web} />
-          </div>
-        </SettingsSection>
+          </SettingsSection>
 
-        <SettingsSection title="Schedule" description="Unchanged items are checked with their own change signals and cost no model calls.">
-          <SchedulePicker id="set-schedule" value={d.schedule} onChange={(v) => set('schedule', v)} />
-          <p className="pt-2 text-xs text-muted-foreground">
-            {source.status === 'paused' ? 'Paused: scheduled syncs are skipped.' : source.nextSyncAt ? `Next sync ${relativeTime(source.nextSyncAt)} · ${dateTime(source.nextSyncAt)}` : 'Syncs only when someone presses Sync now.'}
-          </p>
-        </SettingsSection>
-
-        <SettingsSection title="Rules from its bases" description="Set in the Settings of each knowledge base that reads this source. When they differ, the strictest applies to every base.">
-          <div data-testid="source-sync-rules">
-            {source.readers.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No knowledge base reads this source yet, so the defaults apply.</p>
+          <SettingsSection id="settings-rules" title="Rules and metadata" description={web ? 'Which pages a sync takes in. Changing them updates the next sync.' : 'Any include rule admits an item; exclude rules win.'}>
+            {Object.keys(ruleInputs).length > 0 ? (
+              <SourceValuesForm idPrefix="set-web" inputs={ruleInputs} values={d.values} onChange={(v) => set('values', v)} errors={valuesErrors} />
             ) : (
-              rulesInForce(source.syncRules).map((r) => <FieldRow key={r.label} wrap label={r.label} value={r.value} note={<span className="text-xs text-muted-foreground">{r.by}</span>} />)
+              <div className="flex flex-col gap-2">
+                {d.rules.length === 0 && <p className="text-sm text-muted-foreground">No rules. Every item in scope is indexed.</p>}
+                {d.rules.map((r, i) => (
+                  <div key={r.id} className="flex flex-wrap items-center gap-2">
+                    <Select value={r.kind} onValueChange={(v) => setRule(i, { kind: v as Rule['kind'] })}>
+                      <SelectTrigger className="h-8 w-28 bg-background" aria-label="Include or exclude">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="include">Include</SelectItem>
+                        <SelectItem value="exclude">Exclude</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Select value={r.field} onValueChange={(v) => setRule(i, { field: v as Rule['field'] })}>
+                      <SelectTrigger className="h-8 w-40 bg-background" aria-label="Field">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {RULE_FIELDS.map((f) => (
+                          <SelectItem key={f.value} value={f.value}>
+                            {f.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Input className="h-8 min-w-36 flex-1 bg-background font-mono text-xs" value={r.value} aria-label="Value" placeholder={RULE_PLACEHOLDER[r.field]} onChange={(e) => setRule(i, { value: e.target.value })} />
+                    <Button type="button" variant="ghost" size="icon" className="size-8" onClick={() => set('rules', d.rules.filter((_, j) => j !== i))} aria-label="Remove rule">
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </div>
+                ))}
+                <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => set('rules', [...d.rules, { id: `r${Date.now()}`, kind: 'exclude', field: 'path', value: '' }])}>
+                  <Plus className="size-3.5" /> Add rule
+                </Button>
+              </div>
             )}
-          </div>
-        </SettingsSection>
-      </form>
+            <div className="flex flex-col gap-2 pt-4">
+              <span className="text-sm font-medium">Metadata</span>
+              <MetadataMappingEditor value={d.metadataMapping} onChange={(v) => set('metadataMapping', v)} required={source.requiredMetadata} fields={source.type === 'tool' && !web} />
+            </div>
+          </SettingsSection>
 
-      <DangerZone items={[{ title: 'Delete this source', description: `Removes ${plural(source.itemCount, 'item')}, the sync history and their chunks from every knowledge base that reads it.`, action: 'Delete source', onClick: onDelete, destructive: true }]} />
+          <SettingsSection id="settings-schedule" title="Schedule" description="Unchanged items are checked with their own change signals and cost no model calls.">
+            <SchedulePicker id="set-schedule" value={d.schedule} onChange={(v) => set('schedule', v)} />
+            <p className="pt-2 text-xs text-muted-foreground">
+              {source.status === 'paused' ? 'Paused: scheduled syncs are skipped.' : source.nextSyncAt ? `Next sync ${relativeTime(source.nextSyncAt)} · ${dateTime(source.nextSyncAt)}` : 'Syncs only when someone presses Sync now.'}
+            </p>
+          </SettingsSection>
+
+          <SettingsSection id="settings-base-rules" title="Rules from its bases" description="Set in the Settings of each knowledge base that reads this source. When they differ, the strictest applies to every base.">
+            <div data-testid="source-sync-rules">
+              {source.readers.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No knowledge base reads this source yet, so the defaults apply.</p>
+              ) : (
+                rulesInForce(source.syncRules).map((r) => <FieldRow key={r.label} wrap label={r.label} value={r.value} note={<span className="text-xs text-muted-foreground">{r.by}</span>} />)
+              )}
+            </div>
+          </SettingsSection>
+        </form>
+
+        <DangerZone items={[{ title: 'Delete this source', description: `Removes ${plural(source.itemCount, 'item')}, the sync history and their chunks from every knowledge base that reads it.`, action: 'Delete source', onClick: onDelete, destructive: true }]} />
+      </SettingsNavLayout>
 
       <PageSaveActions dirty={dirty} saving={update.isPending} invalid={invalid} form="source-settings-form" onDiscard={discard} testId="save-source-settings" />
     </div>

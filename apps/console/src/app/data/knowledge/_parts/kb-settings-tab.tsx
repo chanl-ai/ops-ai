@@ -15,6 +15,7 @@ import { EntityPicker } from '@/components/shared/entity-picker';
 import { FormField } from '@/components/shared/form-field';
 import { NumberSlider } from '@/components/shared/number-slider';
 import { PageSaveActions } from '@/components/shared/page-save-actions';
+import { SettingsNavLayout } from '@/components/shared/setting/settings-nav-layout';
 import { SettingsField, SettingsSection } from '@/components/shared/settings-section';
 import { NumberBox } from '@/components/shared/number-box';
 import { TagInput } from '@/components/shared/tag-input';
@@ -184,9 +185,23 @@ function clash(mine: KnowledgeBasePatch, theirs: KnowledgeBasePatch): boolean {
   });
 }
 
+/** The groups of the page, each with the form fields it draws, so the list can mark a change or a value to correct. */
+const FILTER_FIELDS = ['scopeCollections', 'scopeSourceIds', 'tagsInclude', 'tagsExclude', 'includeUntagged', 'filters'];
+const TRUST_FIELDS = ['staleAfterDays', 'leaveOutOutdated', 'keepUnansweredQuestions'];
+const GROUPS: { id: string; title: string; holds: (section: string, field: string) => boolean }[] = [
+  { id: 'settings-chunks', title: 'Chunks', holds: (s) => s === 'chunking' },
+  { id: 'settings-embedding', title: 'Embedding', holds: () => false },
+  { id: 'settings-search', title: 'Search', holds: (s, f) => s === 'search' && !FILTER_FIELDS.includes(f) },
+  { id: 'settings-filters', title: 'Filters', holds: (s, f) => s === 'search' && FILTER_FIELDS.includes(f) },
+  { id: 'settings-answer', title: 'Answer', holds: (s) => s === 'answer' },
+  { id: 'settings-sync', title: 'Sync', holds: (s, f) => s === 'sync' && !TRUST_FIELDS.includes(f) },
+  { id: 'settings-trust', title: 'Trust and upkeep', holds: (s, f) => s === 'sync' && TRUST_FIELDS.includes(f) },
+  { id: 'settings-access', title: 'Access', holds: (s) => s === 'access' },
+];
+
 /**
- * Settings: every setting of a knowledge base in six sections. Passages holds the defaults a new source copies;
- * Embedding is the installation's; Search, Answer and Sync apply to every search and sync of the base; Access names its
+ * Settings: every setting of a knowledge base, in groups listed beside them. Chunks holds the defaults a new source
+ * copies; Embedding is the installation's; Search, Filters, Answer and Sync apply to every search and sync of the base; Access names its
  * owner and whether it is offered as an MCP tool. A member sees it read-only (the page's BuilderFieldset). Saving sends
  * only the settings that changed, and is refused when someone else changed one of them since this form was filled.
  */
@@ -213,6 +228,13 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
   const sourceName = (id: string) => sources.find((s) => s.id === id)?.name ?? id;
   const collections = Array.from(new Set([...kb.collections, ...kb.attached.map((a) => a.source.collection).filter((c): c is string => !!c)]));
 
+  // The saved values compared field by field: a field put back to what it was is no longer a change.
+  const groups = GROUPS.map(({ id, title, holds }) => {
+    const fields = Object.entries(v).flatMap(([section, values]) => Object.keys(values).filter((f) => holds(section, f)).map((f) => [section, f] as const));
+    const saves = (from: Values, [section, f]: readonly [string, string]) => (from as unknown as Record<string, Record<string, unknown>>)[section][f];
+    return { id, title, unsaved: formState.isDirty && fields.some((f) => !same(saves(v, f), saves(filled.current.values, f))), invalid: fields.some(([section, f]) => !!err(`${section}.${f}`)) };
+  });
+
   const save = handleSubmit(async (values) => {
     const mine = changesOf(filled.current.values, values);
     try {
@@ -234,8 +256,8 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
 
   return (
     <form className="flex flex-col gap-4" data-testid="kb-settings" onSubmit={(e) => void save(e)}>
-      <div className="grid items-start gap-4 xl:grid-cols-2">
-        <SettingsSection title="Chunks" description="Defaults for each new source of this base. A source keeps its own copy, changed on its Settings; changing these never re-splits a source.">
+      <SettingsNavLayout groups={groups}>
+        <SettingsSection id="settings-chunks" title="Chunks" description="Defaults for each new source of this base. A source keeps its own copy, changed on its Settings; changing these never re-splits a source.">
           <div className="flex flex-col gap-5">
             <FormField id="set-split" label="Split" hint={SPLITS.find((s) => s.value === v.chunking.split)?.hint}>
               <Controller control={control} name="chunking.split" render={({ field }) => (
@@ -260,7 +282,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
           </div>
         </SettingsSection>
 
-        <SettingsSection title="Embedding" description="One embedding model for the whole installation, so every base can be searched together.">
+        <SettingsSection id="settings-embedding" title="Embedding" description="One embedding model for the whole installation, so every base can be searched together.">
           {kb.embedding?.refusal && (
             <Alert className="mb-4" data-testid="kb-settings-embedding-refusal">
               <AlertTriangle className="size-4" />
@@ -287,7 +309,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
           </p>
         </SettingsSection>
 
-        <SettingsSection title="Search" description="Applied to every search of this base: by agents, the query route, MCP and Test.">
+        <SettingsSection id="settings-search" title="Search" description="Applied to every search of this base: by agents, the query route, MCP and Test.">
           <div className="flex flex-col gap-5">
             <FormField id="set-mode" label="Mode" hint={MODES.find((m) => m.value === v.search.searchMode)?.hint}>
               <Controller control={control} name="search.searchMode" render={({ field }) => (
@@ -312,6 +334,26 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
               <NumberInput control={control} name="search.chunkLimit" id="set-limit" label="Chunks returned" hint={`At most this many. 1 to ${LIMIT_MAX}.`} error={err('search.chunkLimit')?.message} />
               <NumberInput control={control} name="search.chunksPerDocument" id="set-per-document" label="Chunks from one document" hint={`At most this many of them. 1 to ${PER_DOCUMENT_MAX}.`} error={err('search.chunksPerDocument')?.message} />
             </div>
+            <SwitchField control={control} name="search.rerank" id="set-rerank" label="Rerank" description="A model scores the best chunks from 0 to 10 for how well they answer, and they come back in its order. Test scores 20; an agent’s search scores twice the chunks returned." />
+            {v.search.rerank && (
+              <NumberInput control={control} name="search.rerankThreshold" id="set-rank-floor" label="Lowest rerank score" hint={`0 to ${RANK_MAX}. A chunk scored lower is left out.`} error={err('search.rerankThreshold')?.message} />
+            )}
+            <SwitchField control={control} name="search.rewrite" id="set-rewrite" label="Rewrite the question" description="A model rewrites the question with your instruction before it is searched. Test shows the question as asked and as searched." />
+            {v.search.rewrite && (
+              <FormField id="set-instruction" label="Rewrite instruction" hint="For example: name the product the customer asks about, and use the bank’s terms for it." error={err('search.rewriteInstructions')?.message}>
+                <Controller control={control} name="search.rewriteInstructions" render={({ field }) => <Textarea id="set-instruction" rows={3} {...field} />} />
+              </FormField>
+            )}
+            {(v.search.rerank || v.search.rewrite || v.answer.shape !== 'chunks') && (
+              <FormField id="set-query-model" label="Model alias" hint="The models-service chat alias the rewrite, the rerank and the query route’s written answer call. Empty uses the installation’s default.">
+                <Controller control={control} name="search.queryModel" render={({ field }) => <Input id="set-query-model" className="w-60 bg-background font-mono text-sm" placeholder="Installation default" {...field} />} />
+              </FormField>
+            )}
+          </div>
+        </SettingsSection>
+
+        <SettingsSection id="settings-filters" title="Filters" description="Which documents a search of this base looks at. A filter narrows what is relevant; it is not access.">
+          <div className="flex flex-col gap-5">
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField id="set-collections" label="Collections searched" hint={collections.length ? `Empty searches every collection: ${collections.join(', ')}.` : 'Empty searches every collection.'}>
                 <Controller control={control} name="search.scopeCollections" render={({ field }) => (
@@ -344,25 +386,10 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
             <FormField id="set-conditions" label="Metadata conditions" hint={kb.metadataKeys.length ? 'Only documents whose metadata fits are searched. Dates compare as written: 2026-01-31.' : 'No metadata field is mapped on this base’s sources yet.'} error={err('search.filters')?.message}>
               <Controller control={control} name="search.filters" render={({ field }) => <ConditionEditor value={field.value} onChange={field.onChange} keys={kb.metadataKeys} error={err('search.filters')?.message} />} />
             </FormField>
-            <SwitchField control={control} name="search.rerank" id="set-rerank" label="Rerank" description="A model scores the best chunks from 0 to 10 for how well they answer, and they come back in its order. Test scores 20; an agent’s search scores twice the chunks returned." />
-            {v.search.rerank && (
-              <NumberInput control={control} name="search.rerankThreshold" id="set-rank-floor" label="Lowest rerank score" hint={`0 to ${RANK_MAX}. A chunk scored lower is left out.`} error={err('search.rerankThreshold')?.message} />
-            )}
-            <SwitchField control={control} name="search.rewrite" id="set-rewrite" label="Rewrite the question" description="A model rewrites the question with your instruction before it is searched. Test shows the question as asked and as searched." />
-            {v.search.rewrite && (
-              <FormField id="set-instruction" label="Rewrite instruction" hint="For example: name the product the customer asks about, and use the bank’s terms for it." error={err('search.rewriteInstructions')?.message}>
-                <Controller control={control} name="search.rewriteInstructions" render={({ field }) => <Textarea id="set-instruction" rows={3} {...field} />} />
-              </FormField>
-            )}
-            {(v.search.rerank || v.search.rewrite || v.answer.shape !== 'chunks') && (
-              <FormField id="set-query-model" label="Model alias" hint="The models-service chat alias the rewrite, the rerank and the query route’s written answer call. Empty uses the installation’s default.">
-                <Controller control={control} name="search.queryModel" render={({ field }) => <Input id="set-query-model" className="w-60 bg-background font-mono text-sm" placeholder="Installation default" {...field} />} />
-              </FormField>
-            )}
           </div>
         </SettingsSection>
 
-        <SettingsSection title="Answer" description="What a search of this base gives back. In a conversation the agent’s own model writes the words; the query route writes them with the query model.">
+        <SettingsSection id="settings-answer" title="Answer" description="What a search of this base gives back. In a conversation the agent’s own model writes the words; the query route writes them with the query model.">
           <div className="flex flex-col gap-5">
             <FormField id="set-shape" label="Gives back" hint={GIVES_BACK[v.answer.shape].hint}>
               <Controller control={control} name="answer.shape" render={({ field }) => (
@@ -388,7 +415,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
           </div>
         </SettingsSection>
 
-        <SettingsSection title="Sync" description="How this base takes changes from its sources. A source that several bases read follows the strictest of their rules; its Settings name whose. Schedules, website crawl and AI steps are per source on the Sources tab.">
+        <SettingsSection id="settings-sync" title="Sync" description="How this base takes changes from its sources. A source that several bases read follows the strictest of their rules; its Settings name whose. Schedules, website crawl and AI steps are per source on the Sources tab.">
           <div className="flex flex-col gap-5">
             <FormField id="set-changes" label={SYNC_RULES.changes.label} hint={v.sync.changes === 'review' ? 'A changed document waits in Changes; the version before it stays searchable until it is approved.' : 'Apply at once puts a changed document in search as soon as it is indexed.'}>
               <Controller control={control} name="sync.changes" render={({ field }) => (
@@ -416,7 +443,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
           </div>
         </SettingsSection>
 
-        <SettingsSection title="Trust and upkeep" description="Verified and outdated documents, and what is kept about questions.">
+        <SettingsSection id="settings-trust" title="Trust and upkeep" description="Verified and outdated documents, and what is kept about questions.">
           <div className="flex flex-col gap-5">
             <NumberInput control={control} name="sync.staleAfterDays" id="set-review-period" label="Review period (days)" hint={`Verified documents are due for review after ${v.sync.staleAfterDays} days.`} error={err('sync.staleAfterDays')?.message} />
             <SwitchField control={control} name="sync.leaveOutOutdated" id="set-leave-outdated" label="Leave out outdated documents" description={v.sync.leaveOutOutdated ? 'On: outdated documents are left out of search and answers. They stay in the Documents list.' : 'Off: outdated documents are still used in search and answers.'} />
@@ -428,7 +455,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
           </div>
         </SettingsSection>
 
-        <SettingsSection title="Access" description="Knowledge is shared by the team: everyone in it may search this base, and its builders and admins change it.">
+        <SettingsSection id="settings-access" title="Access" description="Knowledge is shared by the team: everyone in it may search this base, and its builders and admins change it.">
           <div className="flex flex-col gap-5">
             <FormField id="set-owner" label="Owner" hint="Answers for what this base serves; named on every citation’s source." error={err('access.owner')?.message}>
               <Controller control={control} name="access.owner" render={({ field }) => (
@@ -438,7 +465,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
             {/* Offer as an MCP tool and its tool name (access.mcp) are kept but not shown: no MCP search tool reads them yet. */}
           </div>
         </SettingsSection>
-      </div>
+      </SettingsNavLayout>
 
       <div className="flex flex-wrap items-center justify-end gap-2">
         <PageSaveActions dirty={formState.isDirty} saving={formState.isSubmitting} invalid={!formState.isValid} onSave={() => void save()} onDiscard={() => fill(saved)} testId="kb-settings-save" />
