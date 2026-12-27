@@ -529,7 +529,7 @@ The **Answer** section holds four settings:
 |---|---|
 | Gives back | **An answer with citations**, or **Chunks only** |
 | Withhold an answer with no cited chunk | An answer that cites nothing from this base is replaced by the no-answer message. Shown only when the base gives back an answer |
-| Decline a question about a subject no chunk names | A question naming a service, platform, portal, redesign, project, system or team that no cited chunk mentions gets the no-answer message. The check reads English words, so turn it off for a base in another language. Shown only when the base gives back an answer |
+| Decline a question about a subject no chunk names | A question naming a service, platform, portal, redesign, project, system or team that no cited chunk mentions gets the no-answer message. It covers the answer the base writes itself, not an agent's reply. The check reads English words, so turn it off for a base in another language. Shown only when the base gives back an answer |
 | When nothing is found | The no-answer message, said when no chunk passes the floors or an answer is withheld |
 
 The **Sync** section holds three settings:
