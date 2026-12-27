@@ -233,7 +233,7 @@ LEDGER_EXPECTED = {ACCOUNT_KEY: OLD_ID, "holder": HOLDER}
 
 async def a_taught_type(make: Make) -> Calls:
     """The ledger's type with a read a person corrected, a sample of what its file should read and a finished test
-    run: the type, its examples and the run fetched, a sample added and a run started by each reader."""
+    run: the type, its examples, its prompt and the run fetched, a sample added and a run started by each reader."""
     s, _ = saying(make, LEDGER_SAID)
 
     async def a_file(c: httpx.AsyncClient, name: str) -> str:
@@ -244,6 +244,7 @@ async def a_taught_type(make: Make) -> Calls:
         out = {
             f"GET {TYPE}": await c.get(LEDGER_URL, headers=OPS),
             f"GET {TYPE}/examples": await c.get(f"{LEDGER_URL}/examples", headers=OPS),
+            f"GET {TYPE}/versions/{{version}}/prompt": await c.get(f"{LEDGER_URL}/versions/1/prompt", headers=OPS),
             f"GET {TYPE}/test-runs/{{test_id}}": await c.get(f"{LEDGER_URL}/test-runs/{run}", headers=OPS),
             f"POST {TYPE}/samples": await c.post(f"{LEDGER_URL}/samples", json=sample, headers=OPS),
             f"POST {TYPE}/versions/{{version}}/test-runs": await c.post(
@@ -299,6 +300,7 @@ SWEPT: dict[str, str] = {
     f"POST {TYPE}/templates/suggest": "a drafted template",
     f"GET {TYPE}": "a taught type",
     f"GET {TYPE}/examples": "a taught type",
+    f"GET {TYPE}/versions/{{version}}/prompt": "a taught type",
     f"POST {TYPE}/samples": "a taught type",
     f"GET {TYPE}/test-runs/{{test_id}}": "a taught type",
     f"POST {TYPE}/versions/{{version}}/test-runs": "a taught type",

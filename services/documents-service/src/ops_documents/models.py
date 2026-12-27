@@ -418,6 +418,22 @@ class DocumentTypeVersion(Out):
     created_at: datetime
 
 
+class DocumentTypePrompt(Out):
+    """What a document type's version asks the model that reads a document first, with a marker where the document's
+    pages go. The second reader and the judge, asked only about fields in doubt, are not in it."""
+
+    type_id: str
+    version: int
+    system: str
+    user: str
+    # The JSON Schema the answer must match.
+    answer_schema: dict[str, JsonValue]
+    # How many corrections people made on earlier reads are in it.
+    examples: int
+    # Those left out because the caller may not read the file they were made on; a read is still given them.
+    hidden_examples: int
+
+
 class TemplateSuggestIn(In):
     """The team's finished reads of the type a suggestion is drawn from."""
 

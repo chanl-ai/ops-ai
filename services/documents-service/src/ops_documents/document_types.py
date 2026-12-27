@@ -32,6 +32,7 @@ from ops_documents.extraction import (
     Extractor,
     ResolvedVersion,
     fields_of,
+    first_ask,
     no_placeholder,
     request_of,
 )
@@ -72,6 +73,8 @@ MAX_TEST_SAMPLES = 20
 # What one extraction call is assumed to spend, for the estimate before a test: a few pages in, the fields out.
 TOKENS_IN_PER_CALL = 4000
 TOKENS_OUT_PER_CALL = 600
+# Stands for the document in a prompt shown with none.
+DOCUMENT_HERE = "[the text of the page, then every other page of the document the same way]"
 _ID = re.compile(r"[a-z][a-z0-9_]{2,63}")
 # A failed test run keeps one of these codes, never the exception's text: that text can quote the page or the model's
 # reply, which a person who lost the file may not read. The words come from the code, so every viewer reads the same.
@@ -749,6 +752,34 @@ class DocumentTypes:
         if await self.extractor.sees_masked(who):
             rows = [masking.seen("DocumentTypeExample", r, masking.NO_FIELDS) for r in rows]
         return rows, len(found) - len(kept)
+
+    async def prompt(self, who: Who, type_id: str, version: int) -> Json | None:
+        """What the first reader is asked for a document read with the version, with a marker where its pages go. A
+        correction it is given that was made on a read of a file `who` may not read is left out and counted, as in
+        `list_examples`; a person in a team that masks personal data reads each one hidden. The rows are read in one
+        transaction, closed before Files is asked."""
+        async with isolation.request_transaction():
+            try:
+                t = await self.resolve(who, type_id, version)
+            except DocumentTypeMissingError:
+                return None
+            fields = [FIELD(f) for f in t["fields"]]
+            given = await self.examples(who.tenant_id, who.team, type_id, [f["key"] for f in fields], fields)
+            files = await self.extractor.store.files_of(who.team, [str(e["extractionId"]) for e in given])
+        hidden = await self.files.unreadable(who, files.values())
+        kept = [e for e in given if files.get(str(e["extractionId"])) not in (None, *hidden)]
+        if await self.extractor.sees_masked(who):
+            kept = [masking.seen("DocumentTypeExample", e, masking.NO_FIELDS) for e in kept]
+        asked = first_ask(fields, {1: DOCUMENT_HERE}, many=t["many"], examples=kept, instructions=t["instructions"])
+        return {
+            "typeId": type_id,
+            "version": version,
+            "system": asked.system,
+            "user": asked.user,
+            "answerSchema": asked.schema,
+            "examples": len(kept),
+            "hiddenExamples": len(given) - len(kept),
+        }
 
     async def remove_example(self, who: Who, type_id: str, example_id: str) -> bool:
         self._may_write(who)

@@ -609,8 +609,8 @@ async def stored(make: Make) -> Stored:
     """Answers made through the service and fetched whole, as a service: a read of a saved type with a crossed-out
     value, two readers and a judge, a group, a list and a correction; a read of several records; a read that proposes
     its fields; reads of a type with a template, one from its zones and one of a page the template does not match; and
-    that type with its sample, its versions, the suggestion its template came from, a finished test run and the
-    examples a correction left."""
+    that type with its sample, its versions, the suggestion its template came from, a finished test run, the
+    examples a correction left and the prompt that carries them."""
     s = make(Reads(), Floor(0.5), Prices(), second_opinion=True)
     reads: list[str] = []
     async with s.client as c:
@@ -664,6 +664,7 @@ async def stored(make: Make) -> Stored:
             "DocumentTypeVersion": [await whole(f"{visit}/versions/{version['version']}")],
             "TestRun": [await whole(f"{visit}/test-runs/{run['id']}")],
             "DocumentTypeExample": await whole(f"{TYPES}/{ACCOUNT['id']}/examples"),
+            "DocumentTypePrompt": [await whole(f"{TYPES}/{ACCOUNT['id']}/versions/1/prompt")],
         }
 
 

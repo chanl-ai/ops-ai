@@ -21,7 +21,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
-from typing import Any, Protocol, TypedDict, cast
+from typing import Any, NamedTuple, Protocol, TypedDict, cast
 
 import httpx
 import regex
@@ -726,6 +726,26 @@ def review_below(request: Json) -> float | None:
     """The confidence below which a stored request's fields wait for a person; a value that is not one fails the read,
     as the scorer would."""
     return None if request.get("reviewBelow") is None else required(request, "reviewBelow", float)
+
+
+class Asked(NamedTuple):
+    """What the first reader of a document is asked: its system text, its question and the schema of its answer."""
+
+    system: str
+    user: str
+    schema: Json
+
+
+def first_ask(
+    fields: list[FieldDefinition], texts: dict[int, str], *, many: bool, examples: list[Json], instructions: str | None
+) -> Asked:
+    """The first reader's ask over a document's pages. The one place it is put together: a read sends it, and a
+    document type's prompt shows it."""
+    return Asked(
+        prompt.SYSTEM + markdown.READER_NOTE,
+        prompt.user_prompt(fields, texts, many=many, examples=examples, instructions=instructions),
+        prompt.schema_for(fields, many=many),
+    )
 
 
 def told(row: ExtractionRow) -> str | None:
@@ -1939,14 +1959,11 @@ class Extractor:
                     return await self._row(tenant, eid)
         # Only the fields the form left empty are asked, so a value typed into the form is never read again from text.
         asking = [f for f in fields if f["key"] not in filled]
-        schema = prompt.schema_for(asking, many=many)
-        user = prompt.user_prompt(
-            asking, pages.texts, many=many, examples=await self._examples(row, asking), instructions=told(row)
-        )
+        examples = await self._examples(row, asking)
+        # The first reader reads the Markdown alone; the pages go to the second reader and the judge.
+        system, user, schema = first_ask(asking, pages.texts, many=many, examples=examples, instructions=told(row))
         try:
-            # The first reader reads the Markdown alone; the pages go to the second reader and the judge.
             shown: list[page_images.PageImage] = []
-            system = prompt.SYSTEM + markdown.READER_NOTE
             answer = await self._asks(
                 row, system, user, schema, many=many, usage=usage, shown=shown, as_job=as_job, fields=asking
             )  # fmt: skip

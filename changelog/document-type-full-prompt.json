@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Read the full prompt of a document type",
+  "description": "The API answers the whole prompt a version of a document type sends to the model, with its instructions, fields and people's corrections.",
+  "tag": "new"
+}

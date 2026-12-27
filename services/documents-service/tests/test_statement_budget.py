@@ -150,7 +150,8 @@ def seed_team(service: Service, client: Caller, notice: list[str]) -> SeedTeam:
             data(await c.post(f"{BASE}/versions", json={"fields": TYPE["fields"], "note": tag}, headers=OPS), 201)
             read = {"fileId": notice[0], "documentTypeId": "invoice_notice"}
             eid = ids["extraction_id"] = data(await c.post("/v1/documents/extractions", json=read, headers=OPS))["id"]
-            fix = {"value": f"INV-{tag}"}
+            # A value its cited line shows, or the correction is kept as no example and the type has none to read.
+            fix = {"value": "2207"}
             data(await c.patch(f"/v1/documents/extractions/{eid}/fields/invoice", json=fix, headers=OPS))
             sample = {"fileId": notice[0], "expected": {"invoice": "INV-2207"}}
             data(await c.post(f"{BASE}/samples", json=sample, headers=OPS), 201)

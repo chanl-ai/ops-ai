@@ -59,6 +59,7 @@ from ops_documents.models import (
     DocumentTypeExamples,
     DocumentTypeIn,
     DocumentTypeList,
+    DocumentTypePrompt,
     DocumentTypeVersion,
     DocumentTypeVersionIn,
     Extraction,
@@ -835,6 +836,18 @@ def create_documents_app(
         async with isolation.request_transaction():
             shown = found(await document_types.get_version(who, type_id, version), "Document type version")
         return ok(seen("DocumentTypeVersion", shown, NO_FIELDS) if mask else shown)
+
+    @types.get(
+        "/{type_id}/versions/{version}/prompt",
+        response_model=Envelope[DocumentTypePrompt],
+        dependencies=[service_scope("view")],
+    )
+    async def get_prompt(type_id: str, version: int, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """The prompt the version sends for a document: the system text, the question with its fields, instructions
+        and people's corrections, and the answer's schema. A marker stands where the document goes, so it holds no
+        file's text. A correction made on a file the caller may not read is left out and counted in hiddenExamples; a
+        person in a team that masks personal data reads each correction hidden."""
+        return ok(found(await document_types.prompt(who, type_id, version), "Document type version"))
 
     @types.post(
         "/{type_id}/templates/suggest",

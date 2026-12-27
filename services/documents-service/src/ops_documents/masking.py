@@ -382,6 +382,8 @@ MARKS: Mapping[str, Mark] = {
     **_marks("Sample", _FIELD, "expected"),
     **_marks("DocumentTypeExample", _SHOW, "id field extractionId record correctedBy createdAt"),
     **_marks("DocumentTypeExample", _HIDE, "line value"),
+    # Its corrections are hidden before the prompt is written (`DocumentTypes.prompt`).
+    **_marks("DocumentTypePrompt", _SHOW, "typeId version system user answerSchema examples hiddenExamples"),
     **_marks("TemplateSuggestion", _SHOW, "valuesHidden"),
     **_marks("TemplateSuggestion.template", _SHOW, _TEMPLATE_SHOWN),
     **_marks("TemplateSuggestion.template", _HIDE, _TEMPLATE_HIDDEN),

@@ -255,6 +255,9 @@ for the team (documents.view), the printed line and the corrected value masked a
 policy masks personal data (masked when the policy cannot be read); the stored example the model is given stays real.
 `DELETE /v1/document-types/{id}/examples/{exampleId}` (documents.edit) removes one. A field keeps its newest 10
 examples (`EXAMPLES_KEPT_PER_FIELD`), and a purge of a deleted file removes the examples its reads taught.
+`GET /v1/document-types/{id}/versions/{version}/prompt` (documents.view) answers what the first reader is asked for a
+document read with a version, corrections included, with a marker where the document goes; the second reader's and the
+judge's questions are not in it.
 
 A field may be marked `keyField: true`: a review shows key fields first and requires them checked. The mark
 is a boolean, refused otherwise when the version is saved, and every read's `schema` carries it.
