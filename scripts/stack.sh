@@ -332,38 +332,43 @@ started_auth() { cat "$(authfile "$1")" 2>/dev/null || echo dev; }
 # Each reader below takes a command's whole output before it picks from it. Under pipefail a reader that stops early
 # (`| head -1`, `grep -q`) leaves the writer to die of SIGPIPE, the pipe answers 141, and set -e ends the script:
 # `start worker` stopped this way whenever two old workers were alive (scripts/tests/test_stack_pipes.py).
+# The first process that listens on any of the ports given; with ALL=1 every one of them, a line each.
 listener() {
-  local out
-  if ! command -v lsof >/dev/null; then
+  local out ports="$*"
+  if command -v lsof >/dev/null; then
+    out=$(lsof -nP -iTCP:"${ports// /,}" -sTCP:LISTEN -t 2>/dev/null) || [[ -n "$out" ]] || return
+  else
     # A Linux machine may have no lsof: every port would read as free, and a process with no pid file never be found.
-    [[ "$(ss -Hltnp "sport = :$1" 2>/dev/null)" =~ pid=([0-9]+) ]] && echo "${BASH_REMATCH[1]}"
-    return
+    out=$(ss -Hltnp "sport = :${ports// / or sport = :}" 2>/dev/null | sed -n 's/.*pid=\([0-9]*\).*/\1/p')
+    [[ -n "$out" ]] || return 1
   fi
-  out=$(lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null) || return
-  echo "${out%%$'\n'*}"
+  if [[ "${ALL:-0}" == 1 ]]; then echo "$out"; else echo "${out%%$'\n'*}"; fi
 }
 
-# The one process when its pid file was lost: what serves the port of one of its services and runs its module.
+# The one process when its pid file was lost, or names a process that died and left this one: what serves the port of
+# one of its services and runs its module.
 lost_mono() {
-  local svc port pid cmd
-  [[ ! -f "$RUN_DIR/mono.pid" ]] || return 0
-  for svc in "${MONO_SERVICES[@]}"; do
-    port=$(port_of "$svc")
-    [[ -n "$port" ]] && pid=$(listener "$port") && [[ -n "$pid" ]] || continue
+  local svc pid cmd ports=()
+  if alive mono; then return 0; fi
+  for svc in "${MONO_SERVICES[@]}"; do [[ "$svc" == worker ]] || ports+=("$(port_of "$svc")"); done
+  for pid in $(ALL=1 listener "${ports[@]}"); do
     cmd=$(ps -p "$pid" -o command= 2>/dev/null) || continue
     if [[ "$cmd " == *"$(module_of mono) "* ]]; then echo "$pid"; return 0; fi
   done
   return 0
 }
 
-# How the stack that runs was started: 1 the one process, 0 a process each. A pid file outlives a crash, so a restart
-# comes back the way it was; a lost one is made up for by what serves the ports. Only with nothing started does the
-# setting (MONO= or .env) answer, so a setting changed since never makes a stop or a restart look for the wrong process.
+# How the stack was started: 1 the one process, 0 a process each. What runs answers first, by its pid file or by the
+# ports it serves; then a pid file that outlived a crash, so a restart comes back the way it was. Only with nothing
+# started does the setting (MONO= or .env) answer, so a setting changed since never makes a stop or a restart look for
+# the wrong process.
 started_mode() {
   local svc
-  if [[ -f "$RUN_DIR/mono.pid" ]]; then echo 1; return; fi
+  if alive mono; then echo 1; return; fi
+  for svc in "${MONO_SERVICES[@]}"; do if RAW_UNITS=1 alive "$svc"; then echo 0; return; fi; done
+  if [[ -n "$(lost_mono)" || -f "$RUN_DIR/mono.pid" ]]; then echo 1; return; fi
   for svc in "${MONO_SERVICES[@]}"; do if [[ -f "$RUN_DIR/$svc.pid" ]]; then echo 0; return; fi; done
-  if [[ -n "$(lost_mono)" || "${MONO:-}" == 1 ]]; then echo 1; else echo 0; fi
+  if [[ "${MONO:-}" == 1 ]]; then echo 1; else echo 0; fi
 }
 
 # Env of a pid: Linux /proc, else ps eww (macOS). Used to tell this stack's leftovers from another stack's.
@@ -669,15 +674,15 @@ stop_moved() {
 }
 
 # A stack left running the other way holds the ports this one needs: the nine processes when this one runs the one
-# process, the one process when it does not.
+# process, the one process when it does not. A pid file left by a crash goes too, or it would answer for this stack.
 stop_other_mode() {
   local svc
   if [[ "$MONO" == 1 ]]; then
-    for svc in "${MONO_SERVICES[@]}"; do if RAW_UNITS=1 alive "$svc"; then RAW_UNITS=1 stop "$svc"; fi; done
-  elif alive mono; then
+    for svc in "${MONO_SERVICES[@]}"; do if [[ -f "$RUN_DIR/$svc.pid" ]]; then RAW_UNITS=1 stop "$svc"; fi; done
+  elif [[ -f "$RUN_DIR/mono.pid" ]]; then
     stop mono
   fi
-  # Its pid file was lost: in either mode it holds the ports, and what code it runs is unknown.
+  # With no pid of its own on record it holds the ports in either mode, and what code it runs is unknown.
   if [[ -n "$(lost_mono)" ]]; then stop mono; fi
   return 0
 }
