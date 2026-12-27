@@ -34,8 +34,8 @@ If you skip the preview, a rule that is too wide or too narrow shows up only aft
 |---|---|---|
 | Start pages | Start pages or sitemap addresses, all on one site | Required |
 | Follow links | Follows links from the pages it reads, as well as the sitemaps | Off |
-| Depth | How many links deep to follow, from 1 to 5 | 2 |
-| Most pages | A cap on the pages taken in, up to 5000 | 500 |
+| Depth | How many links deep to follow, from 1 to 5 | 3 |
+| Most pages | A cap on the pages taken in, up to 5000 | 1000 |
 | Include, exclude | Path patterns, where exclude wins | Everything, nothing |
 | Rate | Requests per second to the site, from 0.2 to 5. The site's robots.txt Crawl-delay can make it slower | 1 |
 | Schedule | When the source syncs | Daily at 02:00 |

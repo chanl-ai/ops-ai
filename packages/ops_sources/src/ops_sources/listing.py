@@ -2,13 +2,14 @@
 # Copyright 2026 chanl-ai
 """Changes since a place, with every page read.
 
-A run lists the changed items page by page from the saved place, saving it after each page, and compares each item's
+A run lists the changed items page by page from the saved place, which moves past a page only once what the page named
+is taken in, and compares each item's
 marker with what is held, so only items whose marker moved are fetched. A full listing (the first, after a week, or
 every run of a source that lists whole) sees every item, so the reading service can remove what was not listed. A
 rate limit ends the run partial with what it listed so far fetched, and the next resumes from the saved page; a saved
 page the system no longer honours restarts the listing once; a refused sign-in pauses the source until its connection
 is healthy again. An item whose fetch failed on FETCH_TRIES runs in a row is left, still listed and so never removed,
-until its marker moves."""
+until its marker moves; a reader may ask that a complete listing try it once more (`try_left`)."""
 
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ from ops_service_kit.errors import Conflict
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import json_object
 
-from .contract import FETCH_TRIES, RECONNECT, SourceError, SourceTools, listing_of
+from .contract import FETCH_TRIES, RECONNECT, TOO_LARGE, SourceError, SourceTools, listing_of
 from .state import Place, Reader, SourceState
 
 # Pages one run reads before it stops partial and saves its place, so a listing that never ends cannot hold a run.
@@ -139,15 +140,19 @@ async def read_changes(
     clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     max_pages: int = MAX_PAGES,
     full_every: timedelta = FULL_EVERY,
+    try_left: bool = False,
 ) -> Listing:
-    """List what changed since `place`, page by page, saving the place after each page through `state`. `trigger`
-    "full" ignores a saved page. Counts `listed`, `unchanged` and `skipped` into `counts`."""
+    """List what changed since `place`, page by page, saving the place through `state` as pages are done with. `trigger`
+    "full" ignores a saved page. With `try_left` a complete listing also names,
+    once, each item left after FETCH_TRIES. Counts `listed`, `unchanged` and `skipped` into `counts`."""
     if place.paused == "needs_reconnect":
         await refuse_while_disconnected(reader, tenant, team, connection_id)
         place.paused = None
     started = clock()
     last_full = place.last_full_at
-    cursor = place.cursor if trigger != "full" else None
+    if trigger == "full":
+        place.cursor = place.seen_so_far = None
+    cursor = place.cursor
     due = bool(place.watermark and last_full and started - datetime.fromisoformat(last_full) > full_every)
     if due and cursor and place.seen_so_far is None and not (full or tools.lists_whole):
         # The saved page is of a listing of changes, or of one cut with no record of what it had named: the complete
@@ -190,6 +195,7 @@ async def read_changes(
             found.status = "partial"
             found.stopped = f"Listed {max_pages} pages; the next run continues the listing from here."
             found.resumes = True
+            place.cursor = cursor
             if whole and full:
                 place.seen_so_far = sorted(carried | seen)
             break
@@ -211,6 +217,7 @@ async def read_changes(
                 found.stopped = "Stopped at the system's rate limit; the next run continues from here."
                 found.resumes = found.rate_limited = True
                 found.retry_after_s = page.retry_after_s
+                place.cursor = cursor if pages > 1 else place.cursor
                 if whole and full:
                     place.seen_so_far = sorted(carried | seen)
             elif page.code in RECONNECT:
@@ -250,15 +257,20 @@ async def read_changes(
                 counts["skipped"] += 1
                 continue
             if r.get("skipped"):
-                # Listed but not to be taken in (refused by robots.txt, excluded by a rule): not seen, so an indexed
-                # copy leaves search.
-                seen.discard(item_id)
+                if r.get("skipped_code") in TOO_LARGE:
+                    # Still at the source, so the copy held from when it was smaller stays.
+                    place.failed_fetches.pop(item_id, None)
+                else:
+                    # Listed but not to be taken in (refused by robots.txt, excluded by a rule): not seen, so an
+                    # indexed copy leaves search.
+                    seen.discard(item_id)
                 counts["skipped"] += 1
                 found.skipped.append(r)
                 log.append(f"{r.get('title') or item_id}: {r['skipped']}")
                 continue
             tries = failed.get("tries")
-            if failed.get("marker") == marker and isinstance(tries, int) and tries >= FETCH_TRIES:
+            left = failed.get("marker") == marker and isinstance(tries, int) and tries >= FETCH_TRIES
+            if left and not (try_left and full and whole):
                 # Its fetch failed on every try for this version: left, but still seen, so a full listing keeps it.
                 counts["skipped"] += 1
                 continue
@@ -275,10 +287,13 @@ async def read_changes(
             await state.save(place)
             break
         cursor = out.get("next_cursor")
-        # Saved after every page, so a run stopped by a limit or a restart resumes from here. What earlier runs named
-        # is saved only with the page they stopped at: a run that dies past it must not leave them beside a later page.
-        place.cursor = cursor
-        place.seen_so_far = None
+        # Moved past a page only when it left nothing to do, so a run that dies or fails later lists again from the
+        # first page whose items it has not taken in. What earlier runs named is saved only with the page they stopped
+        # at: a run that dies past it must not leave them beside a later page. Saved after every page, since a reader
+        # may renew its lease with it.
+        if not cursor or not (changed or found.removed_at_source or found.skipped):
+            place.cursor = cursor
+            place.seen_so_far = None
         await state.save(place)
         if not cursor:
             found.watermark = str(out.get("watermark") or (_less_overlap(newest) if newest else since or ""))

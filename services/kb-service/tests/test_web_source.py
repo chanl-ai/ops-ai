@@ -3,13 +3,14 @@ failure mode: a page robots.txt refuses (or a rule excludes) staying in search, 
 fetched again, a page that left the site kept until a weekly listing, a whole-site fetch run four at a time, and a
 preview that stores something or never reaches the plugin. The website plugin's own crawl runs on a fake site for
 its limits: a listing that stops at the source's page limit without saying what it left out, a blank include rule
-that leaves every page out, and a site read only two links deep or only to its first 500 pages when no limit is
-set."""
+that leaves every page out, a site read only two links deep or only to its first 500 pages when no limit is set, and
+limits Add source cannot name."""
 
 from __future__ import annotations
 
 import asyncio
 import contextvars
+import importlib
 import sys
 import time
 from collections.abc import AsyncIterator
@@ -777,6 +778,17 @@ def crawler() -> Plugin:
     return Plugin.beside(str(BUILT_IN / "ops_plugin_web" / "__init__.py"))
 
 
+def crawl_limits() -> dict[str, tuple[float, float]]:
+    """Each limit a website source sets: what an empty one is crawled with, and the most it takes."""
+    crawler()
+    crawl = importlib.import_module("ops_plugin_web.crawl")
+    return {
+        "depth": (crawl.DEPTH, crawl.MAX_DEPTH),
+        "max_pages": (crawl.MAX_PAGES, crawl.MAX_PAGES_CAP),
+        "rate": (crawl.RATE, crawl.MAX_RATE),
+    }
+
+
 class CrawledSite(WebPlugin):
     """The website plugin's own listing and fetch, run by the plugin SDK's runner as tools-service runs them, on a
     site that serves `pages`, a sitemap of the addresses in `sitemap`, and no robots.txt."""
@@ -874,3 +886,15 @@ def test_a_site_with_no_limits_set_is_read_three_links_deep_and_past_500_pages(s
     taken = {r["id"] for r in rows if "skipped" not in r}
     assert set(site.sitemap) <= taken, [r for r in rows if "skipped" in r]
     assert f"{SITE}/three" in taken, sorted(taken - set(site.sitemap))
+
+
+async def test_add_source_starts_a_website_at_the_limits_it_is_crawled_with(
+    kb_on_site: httpx.AsyncClient, site: CrawledSite
+) -> None:
+    """The kinds named no default and no maximum, so a limit left empty hid the depth and pages it is crawled with."""
+    limits = crawl_limits()
+    [web_kind] = [k for k in data(await kb_on_site.get("/v1/knowledge/source-kinds")) if k.get("site")]
+    shown = {name: web_kind["inputs"][name] for name in limits}
+    assert {n: f.get("default") for n, f in shown.items()} == {n: default for n, (default, _) in limits.items()}
+    unsaid = [n for n, (_, most) in limits.items() if f"at most {most:,g}" not in shown[n].get("description", "")]
+    assert not unsaid, f"inputs whose description does not say their maximum: {unsaid}"

@@ -7,9 +7,12 @@ from __future__ import annotations
 import asyncio
 import time
 from datetime import UTC, datetime
+from itertools import pairwise
+
+import pytest
 
 from ops_service_kit.http import Json, JsonValue
-from ops_sources import Answer, Fetcher, Held, Listing, Place, SourceTools, access_list, read_changes
+from ops_sources import Answer, Fetcher, Held, Listing, Pacer, Place, SourceTools, access_list, read_changes
 
 PAGES: dict[str | None, JsonValue] = {
     None: {
@@ -74,7 +77,8 @@ async def test_every_page_is_read_with_its_place_saved_and_only_moved_files_fetc
         connection_id="con_ap", full=False, trigger="schedule", act="files-check:watch_1", counts=counts,
         clock=lambda: datetime(2026, 11, 22, tzinfo=UTC),
     )  # fmt: skip
-    assert watch.saved == ["2", None], watch.saved
+    # The first page named a file that is not fetched yet, so a run that dies now lists that page again.
+    assert watch.saved == [None, None], watch.saved
     assert [r["id"] for r in listing.changed] == ["inv-001.pdf", "inv-003.pdf"]
     assert counts == {"listed": 3, "unchanged": 1, "skipped": 0, "failed": 0}
 
@@ -222,7 +226,7 @@ async def test_a_file_that_fails_every_fetch_is_tried_three_runs_then_left_until
     folder.call = call  # type: ignore[method-assign]
     tools = SourceTools(list="list_files", get="get_file")
     watch, place = Watch({}), Place()
-    said: list[tuple[list[str], list[str], bool]] = []
+    said: list[tuple[list[str], list[str], list[str], bool]] = []
     for _ in range(4):
         counts = {"listed": 0, "unchanged": 0, "skipped": 0, "failed": 0}
         listing = await read_changes(
@@ -232,15 +236,16 @@ async def test_a_file_that_fails_every_fetch_is_tried_three_runs_then_left_until
         )  # fmt: skip
         fetcher = Fetcher(folder, watch, tools, listing, tenant="local", team="team_ap", act="files-check:watch_1")
         done = await fetcher.fetch_changed(place, counts, [], [], on_listed=_none, on_fetched=_none)
-        said.append((done.failed_first, done.retrying, "inv-001.pdf" in listing.seen))
+        said.append((done.failed_first, done.retrying, done.unsettled, "inv-001.pdf" in listing.seen))
         listing.settle(place, "partial" if done.retrying else "success")
-    # One failure said per version; tried on three runs, then left (still listed, so never removed) and the run settles.
+    # One failure said per version; tried on three runs, each naming it unsettled, then left (still listed, so never
+    # removed) and the run settles.
     assert got == ["inv-001.pdf"] * 3
     assert said == [
-        (["inv-001.pdf"], ["inv-001.pdf"], True),
-        ([], ["inv-001.pdf"], True),
-        ([], [], True),
-        ([], [], True),
+        (["inv-001.pdf"], ["inv-001.pdf"], ["inv-001.pdf"], True),
+        ([], ["inv-001.pdf"], ["inv-001.pdf"], True),
+        ([], [], ["inv-001.pdf"], True),
+        ([], [], [], True),
     ]
     assert place.last_full_at == "2026-11-22T00:00:00+00:00"
     # A new version at the source is fetched again.
@@ -255,3 +260,20 @@ async def test_a_file_that_fails_every_fetch_is_tried_three_runs_then_left_until
         place, counts, [], [], on_listed=_none, on_fetched=_none
     )
     assert (got[-1], done.failed_first) == ("inv-001.pdf", ["inv-001.pdf"])
+
+
+async def test_a_fetch_that_woke_late_still_leaves_the_next_one_a_whole_pace(monkeypatch: pytest.MonkeyPatch) -> None:
+    now, late = 100.0, 2.5
+
+    async def sleep(seconds: float) -> None:
+        nonlocal now
+        now += seconds + late
+
+    monkeypatch.setattr("ops_sources.fetching.time.monotonic", lambda: now)
+    monkeypatch.setattr("ops_sources.fetching.asyncio.sleep", sleep)
+    pacer, began = Pacer(1.0), list[float]()
+    for _ in range(4):
+        await pacer.turn()
+        began.append(now)
+    apart = [b - a for a, b in pairwise(began)]
+    assert min(apart) >= 1.0, f"each fetch reaches the site at least a second after the one before: {apart}"

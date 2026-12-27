@@ -386,7 +386,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1306 | kb-service | Add data in four ways without leaving the page | api, ui | `knowledge/add-data-in-four-ways.md` |
 | uc-1400 | kb-service | See how far a sync is, what failed and try it again | api, ui | `knowledge/sync-progress-and-failures.md` |
 | uc-1304 | kb-service | An app that starts with the stack syncs, changes and loses a page | api | `knowledge/an-app-on-the-stack-syncs-changes-and-loses-a-page.md` |
-| uc-1312 | kb-service | Bring in Confluence and keep it current | api, ui | `knowledge/bring-in-confluence-and-keep-it-current.md` |
+| uc-1312 | kb-service | Bring in Confluence and keep it current | api, sdk, ui | `knowledge/bring-in-confluence-and-keep-it-current.md` |
 | uc-1313 | kb-service | Bring in Zendesk and keep it current | api, ui | `knowledge/bring-in-zendesk-and-keep-it-current.md` |
 | uc-kb-1 | kb-service | A sync survives a stopped server | api, ui | `kb-service/a-sync-survives-a-stopped-worker.md` |
 | uc-kb-2 | kb-service | Verify, flag and outdate a document | api, cli, ui | `kb-service/keep-a-document-trusted.md` |

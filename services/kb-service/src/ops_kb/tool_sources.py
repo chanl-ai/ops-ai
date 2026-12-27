@@ -3,7 +3,7 @@
 A "tool" source names a plugin's knowledge source: its list tool and its get tool, called through tools-service's
 gateway like any agent's call. kb-service holds no token and loads no plugin code: tools-service signs each call with
 the team's sign-in and sends it through the egress policy, and every page and fetch is in the call log. A sync lists
-the changed items page by page from the last watermark, saving the cursor after each page, fetches only those whose
+the changed items page by page from the last watermark, saving the first page not taken in yet, fetches only those whose
 marker moved, and decides unchanged or next version by the content's digest. A full listing (the first, then weekly
 or as often as the plugin declares) removes items the system no longer lists. At an app's rate limit a job's run
 waits as long as the app names and carries on from the saved page, three times at most; a refused sign-in pauses the
@@ -33,6 +33,7 @@ from ops_sources import (
     FULL_EVERY,
     MAX_PAGES,
     PASSING,
+    TOO_LARGE,
     Answer,
     Declared,
     Fetcher,
@@ -169,6 +170,8 @@ class SourceConfig(TypedDict, total=False):
     tombstones: JsonValue
     # Items whose fetch failed, by id: the version each failed on and the runs in a row that tried it.
     failedFetches: JsonValue
+    # The rules the source's items were last judged by, one line each (`_judged_by`); left out when it had none.
+    rulesRead: list[str] | None
     repeats: JsonValue
     # When the table rows default was settled on the source, made under it or moved to it, or moved off it
     # (service.TABLE_ROWS_MOVED, TABLE_ROWS_REVERTED); a sync saves the config whole from the row it reads under its
@@ -179,6 +182,7 @@ class SourceConfig(TypedDict, total=False):
 
 # Read with the source row's `config`; a key holding another type fails the read (`StoredShapeError`).
 SOURCE_CONFIG = documents.stored(SourceConfig)
+MB = 1024 * 1024
 
 
 def waiting_in(cfg: dict[str, JsonValue]) -> list[str]:
@@ -325,7 +329,7 @@ def _place(cfg: SourceConfig) -> Place:
 
 # The config keys that hold a run's place, which only a run writes; the removed addresses beside them are shared with
 # the people who remove one or let one back in.
-PLACE_KEYS = ("cursor", "watermark", "changesCursor", "lastFullAt", "seenSoFar", "paused", "failedFetches")
+PLACE_KEYS = ("cursor", "watermark", "changesCursor", "lastFullAt", "seenSoFar", "paused", "failedFetches", "rulesRead")
 
 
 def _keep(cfg: SourceConfig, place: Place) -> None:
@@ -348,6 +352,17 @@ def _keep(cfg: SourceConfig, place: Place) -> None:
             cfg[key] = value  # pyright: ignore[reportGeneralTypeIssues] - each key's value is its own declared type
 
 
+def _judged_by(rules: list[Rule], cfg: SourceConfig, place: Place) -> None:
+    """Has the run list the source whole when its rules are not the ones it was last judged by: an item an older rule
+    kept out is held nowhere, and a listing of changes does not name it. No complete listing counts as done until one
+    under these rules is, however many runs it takes."""
+    now = sorted(f"{r.kind} {r.field} {r.value.strip()}" for r in rules)
+    if now == (cfg.get("rulesRead") or []):
+        return
+    cfg["rulesRead"] = now
+    place.cursor = place.seen_so_far = place.last_full_at = None
+
+
 def _excluded_by(
     rules: list[Rule],
     cfg: SourceConfig,
@@ -361,21 +376,41 @@ def _excluded_by(
     updated: str | None,
 ) -> str | None:
     """The rule that keeps an app's item out, or None. A website's path rule reads the address's path, any other app's
-    the folder and name. An item whose system gives no date is not judged by a date rule."""
+    the folder and name. An item whose system gives no date is judged by the other rules."""
     name = _filename({"id": ref, "title": title, "mime": mime})
     path = urlsplit(url).path if cfg.get("site") and url else "/".join(p for p in (folder, name) if p)
     try:
         modified = datetime.fromisoformat(updated or "")
     except ValueError:
         modified = None
-        # An include rule that cannot be judged might have let the item in, so then no include rule is judged.
-        unknown = any(r.kind == "include" and r.field == "modified_after" for r in rules)
-        rules = [r for r in rules if r.field != "modified_after" and not (unknown and r.kind == "include")]
+        rules = [r for r in rules if r.field != "modified_after"]
     facts = ItemFacts(
         path=path, title=title, mime=mime, modified=modified or datetime.min.replace(tzinfo=UTC), size=size
     )
     decision = evaluate_rules(rules, facts)
     return None if decision.included else decision.excluded_by
+
+
+def _too_large(rules: list[Rule], cfg: SourceConfig, skipped: list[Json]) -> list[RunError]:
+    """One error for each item the listing refused for its size and no rule leaves out, saying the size when the source
+    gave it. The refusal's own words carry the limit."""
+    out: list[RunError] = []
+    for r in skipped:
+        if r.get("skipped_code") not in TOO_LARGE:
+            continue
+        size, title = r.get("size"), str(r.get("title") or r["id"])
+        known = int(size) if isinstance(size, int | float) else 0
+        excluded = _excluded_by(
+            rules, cfg, ref=str(r["id"]), title=title, url=_as_given(r.get("url")),
+            folder=_as_given(r.get("folder")), mime=str(r.get("mime") or ""), size=known,
+            updated=str(r.get("updated_at") or ""),
+        )  # fmt: skip
+        if excluded is not None:
+            continue
+        why = f"{r['skipped']}: the file is {known / MB:.1f} MB" if known else str(r["skipped"])
+        message = f"{why}. Make it smaller or split it."
+        out.append({"itemTitle": title, "phase": "get", "errorClass": "TOO_LARGE", "message": message})
+    return out
 
 
 async def _exclude(
@@ -482,6 +517,7 @@ async def sync_tool_source(
     counts = {"listed": 0, "unchanged": 0, "upserted": 0, "deleted": 0, "failed": 0, "skipped": 0, "excluded": 0}
     stages.timed(counts)
     rules = service.settings_of(s).rules
+    _judged_by(rules, cfg, place)
     tries = TRIES_KEPT.get() or Tries()
     listing = await read_changes(
         reader,
@@ -499,6 +535,7 @@ async def sync_tool_source(
         clock=clock,
         max_pages=MAX_PAGES,
         full_every=await _complete_every(reader, cfg, tenant, team),
+        try_left=True,
     )
     started, full, seen, log = listing.started, listing.full, listing.seen, listing.log
     errors = cast(list[RunError], listing.errors)
@@ -587,9 +624,10 @@ async def sync_tool_source(
                 if await attached(kid_id, marker, str(child.get("title") or kid_id), str(item["id"])):
                     break
 
-        # Attachments this run fetched, and whether the fetch of one failed.
+        # Attachments this run fetched, whether the next sync tries one again, and whether one that failed on every
+        # try failed once more.
         tried: set[str] = set()
-        again = False
+        again = left = False
         # Items fetched whole by this run: each named its attachments, so one it no longer names is let go.
         parents: set[str] = set()
 
@@ -597,7 +635,7 @@ async def sync_tool_source(
             """Fetches one attachment and keeps it under its parent; true when the run was asked to stop. One whose
             fetch fails is named in the run's errors and kept in the place with its parent, so the next sync tries it
             again though its page did not change."""
-            nonlocal again, slowed, wait
+            nonlocal again, left, slowed, wait
             tried.add(kid_id)
             kid = await fetcher.fetch(kid_id)
             if kid.stopped:
@@ -630,6 +668,9 @@ async def sync_tool_source(
                 if kid.retry_after_s is not None:
                     wait = max(wait or 0.0, kid.retry_after_s)
             elif kid.code not in PASSING:
+                if count >= FETCH_TRIES:
+                    left = True
+                    return False
                 count += 1
             place.failed_fetches[kid_id] = {
                 "marker": marker,
@@ -673,7 +714,7 @@ async def sync_tool_source(
                 continue
             seen.add(kid_id)
             count = kept.get("tries")
-            if isinstance(count, int) and count >= FETCH_TRIES:
+            if isinstance(count, int) and count >= FETCH_TRIES and not (full and listing.whole and not listing.resumes):
                 continue
             if await attached(kid_id, str(kept.get("marker") or ""), str(kept.get("title") or kid_id), parent):
                 break
@@ -736,6 +777,14 @@ async def sync_tool_source(
                     f"{known[p].title}: no longer listed by the system, {'kept and flagged' if keep else 'removed'}"
                 )
         listing.settle(place, "cancelled" if stopped_by else status)
+        too_large = _too_large(rules, cfg, listing.skipped)
+        errors += too_large
+        counts["failed"] += len(too_large)
+        counts["skipped"] -= len(too_large)
+        if status == "success" and (too_large or done.left or left):
+            # The run says what it left out; its place has moved on, so the next sync does not list it all again.
+            status = "partial"
+            stopped = stopped or "Some items could not be taken in; each is named with why."
     if trigger == "retry":
         await _retry_failed(service, who, s, counts, errors, lease=lease, run_id=run_id, seen=seen, tries=tries)
     # Before the rules remove anything and the place is saved, which writes the source's config whole.

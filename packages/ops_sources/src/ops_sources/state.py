@@ -19,7 +19,8 @@ from .contract import Answer
 
 @dataclass
 class Place:
-    """Where a source's reading got to, saved after every page so a stopped run resumes from it."""
+    """Where a source's reading got to, saved after every page, so a stopped run resumes from the
+    first page whose items it had not taken in."""
 
     # The next page of a listing in progress; None when the last listing finished.
     cursor: JsonValue = None

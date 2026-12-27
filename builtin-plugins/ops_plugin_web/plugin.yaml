@@ -57,10 +57,22 @@ knowledge_sources:
     inputs:
       start: { type: array, description: "Start pages or sitemap addresses, one site" }
       follow_links: { type: boolean, required: false }
-      depth: { type: integer, required: false, default: 3 }
-      max_pages: { type: integer, required: false, default: 1000 }
+      depth:
+        type: integer
+        required: false
+        default: 3
+        description: "How many links deep to follow from the start pages, at most 5"
+      max_pages:
+        type: integer
+        required: false
+        default: 1000
+        description: "The most pages the source takes in, at most 5,000"
       include: { type: array, required: false }
       exclude: { type: array, required: false }
-      rate: { type: number, required: false }
+      rate:
+        type: number
+        required: false
+        default: 1
+        description: "Pages read each second, at most 5; the site's robots.txt can make it slower"
       render: { type: boolean, required: false }
     schedule: { kind: daily, time: "02:00" }

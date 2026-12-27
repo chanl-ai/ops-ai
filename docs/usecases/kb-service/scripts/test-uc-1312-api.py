@@ -261,6 +261,46 @@ def main() -> None:
             partial["status"] == "partial" and got == in_store - {HOLIDAYS} and named == [(HOLIDAYS, "get")],
             {"run": [partial["status"], partial["counts"], partial.get("errors")], "indexed": sorted(got)},
         )
+
+        change(control, "reset")
+        _, _, before = asked(control)
+        next_run = sync_now(k, stores["id"])
+        since, _, _ = asked(control, before)
+        by_title = {i["title"]: i for i in items(k, stores["id"]).values()}
+        check(
+            "7c the next plain sync fetches the page that failed and no other, and ends as success",
+            next_run["status"] == "success"
+            and pages_read(since) == {sample.by_title(HOLIDAYS).id}
+            and {t for t, i in by_title.items() if i["status"] == "indexed"} == in_store,
+            {"run": [next_run["status"], next_run["counts"], next_run.get("errors")], "read": sorted(pages_read(since)),
+             "items": {t: i["status"] for t, i in by_title.items()}},
+        )  # fmt: skip
+
+        def with_rules(rules: list[dict[str, str]]) -> tuple[dict[str, Any], set[str], set[str]]:
+            """The rules saved and a plain sync run: the run, the pages held, and the pages read from the site."""
+            data(k.patch(f"/v1/sources/{stores['id']}", json={"rules": rules}))
+            _, _, before = asked(control)
+            run = sync_now(k, stores["id"])
+            return run, set(items(k, stores["id"])), pages_read(asked(control, before)[0])
+
+        out, without, _ = with_rules([{"id": "r1", "kind": "exclude", "field": "title", "value": HOLIDAYS}])
+        back, again, read = with_rules([])
+        check(
+            "8 an exclude rule takes its page out at the next plain sync, and taking the rule off brings back that page "
+            "and reads no other",
+            out["status"] == back["status"] == "success"
+            and without == in_store - {HOLIDAYS}
+            and again == in_store
+            and read == {sample.by_title(HOLIDAYS).id},
+            {"with the rule": sorted(without), "after": sorted(again), "read": sorted(read),
+             "runs": [out["counts"], back["counts"], back.get("log")]},
+        )  # fmt: skip
+        settled, same, read = with_rules([])
+        check(
+            "8b saving the same rules again and syncing reads no page and removes none",
+            settled["status"] == "success" and same == in_store and read == set(),
+            {"run": settled["counts"], "read": sorted(read)},
+        )
     finish()
 
 

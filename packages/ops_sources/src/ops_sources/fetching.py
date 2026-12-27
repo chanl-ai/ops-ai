@@ -46,6 +46,8 @@ class Pacer:
             now = time.monotonic()
             if self.next > now:
                 await asyncio.sleep(self.next - now)
+                # A sleep can end late: the next turn is counted from when this one began, not from when it was due.
+                now = time.monotonic()
             self.next = max(now, self.next) + self.pace
 
 
@@ -66,6 +68,9 @@ class Fetched:
     # Every id this run fetched and did not settle (any failure, a first answer of gone): each is kept in the place and
     # fetched again, and the run must not end as a success.
     unsettled: list[str] = field(default_factory=list[str])
+    # Ids a complete listing tried once more after FETCH_TRIES and that failed again: named as failed, and no reason to
+    # hold the place where it is.
+    left: list[str] = field(default_factory=list[str])
 
 
 class Fetcher:
@@ -183,7 +188,12 @@ class Fetcher:
         before = json_object(place.failed_fetches.get(item_id))
         same = before.get("marker") == marker
         tried = before.get("tries") if same else 0
-        tries = FETCH_TRIES if final else (tried if isinstance(tried, int) else 0) + (1 if counted else 0)
+        before_now = tried if isinstance(tried, int) else 0
+        left = counted and before_now >= FETCH_TRIES
+        tries = FETCH_TRIES if final or left else before_now + (1 if counted else 0)
+        if left:
+            done.left.append(item_id)
+            return
         done.unsettled.append(item_id)
         place.failed_fetches[item_id] = {
             "marker": marker,

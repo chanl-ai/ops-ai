@@ -106,7 +106,10 @@ class FakeTools:
             start = int(args.get("cursor") or 0)
             page = rows[start : start + 2]
             out: dict[str, Any] = {
-                "items": [{"id": k, "title": v["title"], "updated_at": v["updated_at"]} for k, v in page]
+                "items": [
+                    {"id": k, "title": v["title"], "updated_at": v["updated_at"], **v.get("listed", {})}
+                    for k, v in page
+                ]
             }
             if start + 2 < len(rows):
                 out["next_cursor"] = str(start + 2)
@@ -363,6 +366,45 @@ async def test_a_listing_longer_than_a_run_fetches_what_it_found_and_finishes_ov
     assert "Article 7" not in set(await items(kb, src["id"])), "a whole listing read over runs removes what left it"
 
 
+@pytest.mark.usefixtures("no_sync_wait")
+async def test_a_listing_whose_second_run_stops_in_the_middle_of_it_removes_nothing(
+    kb: httpx.AsyncClient, tools: FakeTools, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run that read one page more and then died left the names of the run before it beside its own later page, so
+    the run that finished the listing took that page's articles as gone."""
+    for n in range(4, 9):
+        tools.articles[f"ka{n}"] = {
+            "title": f"Article {n}",
+            "updated_at": f"2026-10-0{n}T09:00:00Z",
+            "body": f"<p>{n}</p>",
+        }
+    src = await source(kb)
+
+    async def synced() -> dict[str, Any]:
+        return await run_end(kb, data(await kb.post(f"/v1/sources/{src['id']}/sync"), 202))
+
+    assert (await synced())["status"] == "success"
+    held = set(await items(kb, src["id"]))
+    monkeypatch.setattr("ops_kb.tool_sources.FULL_EVERY", timedelta(0))
+    monkeypatch.setattr("ops_kb.tool_sources.MAX_PAGES", 1)
+    assert (await synced())["status"] == "partial"
+    monkeypatch.setattr("ops_kb.tool_sources.MAX_PAGES", 200)
+    real = tools.call
+
+    async def call(tenant_id: str, team_id: str, tool: str, args: dict[str, Any], *, act: str) -> Answer:
+        if tool == LIST and args.get("cursor") == "4":
+            raise RuntimeError("tools-service went away")
+        return await real(tenant_id, team_id, tool, args, act=act)
+
+    tools.call = call  # type: ignore[method-assign]
+    lost = await first_try_failed(kb, src["id"])
+    data(await kb.post(f"/v1/sync-runs/{lost['id']}/cancel"))
+    tools.call = real  # type: ignore[method-assign]
+    finished = await synced()
+    assert (finished["status"], finished["counts"]["deleted"]) == ("success", 0), finished
+    assert set(await items(kb, src["id"])) == held
+
+
 async def test_a_source_names_its_kind_as_its_plugin_titles_it(kb: httpx.AsyncClient) -> None:
     """The console kept its own list of source kinds, so an app's source showed a label nobody declared."""
     src = await source(kb)
@@ -403,14 +445,15 @@ async def test_a_source_that_declares_no_get_tool_calls_no_tool_named_none(
     data(await kb.post(f"/v1/sync-runs/{run['id']}/cancel"))
 
 
+@pytest.mark.parametrize("code", ["TOOL_FAILED", "NOT_FOUND"])
 async def test_an_article_whose_fetch_failed_once_is_fetched_again_on_the_next_sync(
-    kb: httpx.AsyncClient, tools: FakeTools
+    kb: httpx.AsyncClient, tools: FakeTools, code: str
 ) -> None:
     src = await source(kb)
     first = await sync(kb, src["id"])
     assert {d["change"] for d in first["documents"]["rows"]} == {"added"} and first["documents"]["total"] == 4, first
     tools.articles["ka2"] |= {"updated_at": "2026-10-09T09:00:00Z", "body": "<p>Block it in the app at once.</p>"}
-    tools.fail[f"{GET}:ka2"] = "TOOL_FAILED"
+    tools.fail[f"{GET}:ka2"] = code
     failed = await sync(kb, src["id"])
     # The watermark stays where it was, so the next sync lists the change again and fetches it.
     assert failed["status"] == "partial", failed
@@ -577,3 +620,79 @@ async def test_a_page_whose_fetch_could_not_reach_the_app_is_fetched_by_the_next
     second = await sync(kb, src["id"])
     assert second["status"] == "success" and "ka2" in tools.got(), (second, tools.got())
     assert "Report a lost card" in await items(kb, src["id"])
+
+
+@pytest.mark.parametrize(
+    ("item", "title", "held"),
+    [("ka2", "Report a lost card", ("v1", "v2")), ("ka1b", "pin-faq.txt", (None, "v1"))],
+    ids=["page", "attachment"],
+)
+async def test_a_complete_listing_tries_what_failed_three_times_once_more(
+    kb: httpx.AsyncClient, tools: FakeTools, item: str, title: str, held: tuple[str | None, str]
+) -> None:
+    """A page or attachment whose fetch failed on three syncs was never asked for again until it was next edited, so
+    one that the app could answer again stayed at its old text."""
+    src = await source(kb)
+    assert (await sync(kb, src["id"]))["status"] == "success"
+    if item == "ka2":
+        tools.articles["ka2"] |= {"updated_at": "2026-10-09T09:00:00Z", "body": "<p>Block it in the app at once.</p>"}
+    else:
+        tools.attachments[item] = {"title": title, "updated_at": "2026-10-09T09:00:00Z", "body": "Question 1."}
+        tools.articles["ka1"] |= {"updated_at": "2026-10-09T09:00:00Z", "children": ["ka1a", item]}
+
+    async def tried(*, fails: bool, full: bool) -> tuple[str, list[Any], int, str | None]:
+        """A sync's status, the items its errors name, how often it fetched the item and the version held of it."""
+        tools.fail = {f"{GET}:{item}": "TOOL_FAILED"} if fails else {}
+        tools.calls.clear()
+        run = await sync(kb, src["id"], full=full)
+        kept = (await items(kb, src["id"])).get(title) or {}
+        return run["status"], [e.get("itemTitle") for e in run["errors"]], tools.got().count(item), kept.get("version")
+
+    before, after = held
+    failing = ("partial", [title], 1, before)
+    assert [await tried(fails=True, full=False) for _ in range(3)] == [failing] * 3
+    assert await tried(fails=True, full=False) == ("success", [], 0, before), "a sync of changes leaves it"
+    assert await tried(fails=True, full=True) == failing, "the complete listing tries it once and names it"
+    assert await tried(fails=False, full=False) == ("success", [], 0, before), "the listing it failed on has settled"
+    assert await tried(fails=False, full=True) == ("success", [], 1, after), "the next one takes it in"
+    assert await tried(fails=False, full=True) == ("success", [], 0, after), "nothing is left to try"
+
+
+async def test_a_file_over_the_size_limit_is_named_and_leaves_the_copy_held(
+    kb: httpx.AsyncClient, tools: FakeTools
+) -> None:
+    """A file the app lists as too large was only a line of the log: the sync ended as a success, nothing gave its
+    size, and the copy held from when it was smaller was removed."""
+    src = await source(kb)
+    assert (await sync(kb, src["id"]))["status"] == "success"
+    too_large = {"skipped": "Larger than 25 MB", "skipped_code": "TOO_LARGE"}
+    tools.articles["ka2"] |= {"updated_at": "2026-10-08T09:00:00Z", "listed": {**too_large, "size": 31_981_568}}
+    tools.articles["ka4"] = {
+        "title": "Branch plans", "updated_at": "2026-10-09T09:00:00Z", "body": "", "listed": too_large,
+    }  # fmt: skip
+    tools.articles["ka5"] = {"title": "Card limits", "updated_at": "2026-10-10T09:00:00Z", "body": "<p>Two a day.</p>"}
+    run = await sync(kb, src["id"], full=True)
+    named = [(e["itemTitle"], e["errorClass"], e["message"]) for e in run["errors"]]
+    assert named == [
+        ("Report a lost card", "TOO_LARGE", "Larger than 25 MB: the file is 30.5 MB. Make it smaller or split it."),
+        ("Branch plans", "TOO_LARGE", "Larger than 25 MB. Make it smaller or split it."),
+    ], run
+    assert (run["status"], run["counts"]["failed"], run["counts"]["deleted"]) == ("partial", 2, 0), run
+    held = {"Reset a card PIN", "pin-steps.txt", "Report a lost card", "Travel notices", "Card limits"}
+    assert set(await items(kb, src["id"])) == held
+    after = await sync(kb, src["id"])
+    assert (after["status"], after["counts"]["listed"]) == ("success", 0), "the listing that named them has settled"
+
+
+async def test_what_a_listing_named_before_it_failed_is_taken_in_by_the_next_sync(
+    kb: httpx.AsyncClient, tools: FakeTools
+) -> None:
+    """A listing refused on its second page had already moved its place there, so the next sync ended as a success
+    without the first page's articles."""
+    tools.fail[f"{LIST}:2"] = "TOOL_FAILED"
+    src = await source(kb)
+    first = await sync(kb, src["id"])
+    assert first["status"] == "failed", first
+    second = await sync(kb, src["id"])
+    held = {"Reset a card PIN", "pin-steps.txt", "Report a lost card", "Travel notices"}
+    assert (second["status"], set(await items(kb, src["id"]))) == ("success", held), listed_from(tools)
