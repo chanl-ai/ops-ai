@@ -2233,11 +2233,13 @@ class KnowledgeService:
 
     async def settle_run(self, who: Who, s: SourceRow, status: str, *, activate: bool) -> None:
         """Records a run's outcome on the source; the second failure in a row, or a failure a day into a failing
-        streak, raises the failing event once, with the source and its last error."""
+        streak, raises the failing event once, with the source and its last error. `activate`: it holds documents."""
         before = s.failing_since
         in_row = await self.store.mark_synced(who.tenant_id, str(s.id), status, activate=activate)
-        if status != "failed":
+        # A run that failed part way may have brought documents in before it did.
+        if status != "failed" or activate:
             await self.embed_now(who.tenant_id)
+        if status != "failed":
             return
         long_failing = isinstance(before, datetime) and datetime.now(UTC) - before >= FAILING_AFTER
         if not (await self.sync_rules(who.tenant_id, str(s.id)))["notifyOnFailure"]:

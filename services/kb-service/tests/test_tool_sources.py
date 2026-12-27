@@ -22,6 +22,7 @@ from ops_kb.agents import StaticAgents
 from ops_kb.app import _tools_service, create_kb_app  # pyright: ignore[reportPrivateUsage]
 from ops_kb.files import KnowledgeFiles
 from ops_kb.store import KnowledgeStore
+from ops_kb.store.vectors import PgVectorStore
 from ops_kb.tool_sources import Answer
 from ops_service_kit.http import JsonValue
 from ops_service_kit.settings import Settings
@@ -30,6 +31,7 @@ from ops_store import isolation
 from .conftest import Serving, first_try_failed, run_end, sync_run
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
+from .vectors_fake import ConceptEmbedder
 
 LIST, GET = "salesforce_list_articles", "salesforce_get_article"
 
@@ -64,6 +66,8 @@ class FakeTools:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         # "same": every page names itself as the next; "endless": every page names a new one.
         self.pages = ""
+        # The one page that names itself as the next, by the cursor it is asked from.
+        self.again: str | None = None
         self.get_tool: str | None = GET
         # The days between two complete listings the plugin declares for the source; None declares none.
         self.complete_list_days: int | None = None
@@ -115,6 +119,8 @@ class FakeTools:
                 out["next_cursor"] = str(start + 2)
             elif page:
                 out["watermark"] = page[-1][1]["updated_at"]
+            if self.again is not None and args.get("cursor") == self.again:
+                out["next_cursor"] = self.again
             return Answer(True, out)
         item_id = str(args["id"])
         a = self.articles.get(item_id) or self.attachments[item_id]
@@ -696,6 +702,86 @@ async def test_what_a_listing_named_before_it_failed_is_taken_in_by_the_next_syn
     second = await sync(kb, src["id"])
     held = {"Reset a card PIN", "pin-steps.txt", "Report a lost card", "Travel notices"}
     assert (second["status"], set(await items(kb, src["id"]))) == ("success", held), listed_from(tools)
+
+
+@pytest.mark.parametrize(
+    ("fault", "status", "taken", "says"),
+    [
+        ("TOOL_FAILED", "failed", ["ka0", "ka1"], "page 2"),
+        ("names itself again", "partial", ["ka0", "ka1"], "page 2"),
+        ("AUTH_EXPIRED", "failed", [], "refused its sign-in"),
+    ],
+)
+async def test_a_listing_that_stops_on_a_later_page_takes_in_the_pages_before_it_and_removes_nothing(
+    kb: httpx.AsyncClient, tools: FakeTools, *, fault: str, status: str, taken: list[str], says: str
+) -> None:
+    """A complete listing that failed on its second page took in nothing of its first, on every sync until the app
+    answered to the end, and its run did not say how far it got. A refused sign-in still fetches nothing more."""
+    for n in (4, 5):
+        tools.articles[f"ka{n}"] = {
+            "title": f"Notice {n}", "updated_at": f"2026-10-0{n}T09:00:00Z", "body": f"<p>Notice {n}.</p>",
+        }  # fmt: skip
+    src = await source(kb)
+    base = {"name": "Card help", "owner": "james@harborpine.example", "sourceIds": [src["id"]]}
+    kb_id = data(await kb.post("/v1/knowledge-bases", json=base), 201)["id"]
+    question = {"kbIds": [kb_id], "question": "unlock a frozen debit card at any branch counter"}
+    assert (await sync(kb, src["id"]))["status"] == "success"
+    before = set(await items(kb, src["id"]))
+
+    # Page one is now ka0 and ka1, page two ka2 and ka3, and page three ka5 alone.
+    tools.articles["ka0"] = {"title": "Card limits", "updated_at": "2026-09-30T09:00:00Z", "body": "<p>Two a day.</p>"}
+    changed = "<p>Unlock a frozen debit card at any branch counter.</p>"
+    tools.articles["ka1"] |= {"updated_at": "2026-10-01T10:00:00Z", "body": changed}
+    del tools.articles["ka4"]
+    if fault == "names itself again":
+        tools.again = "2"
+    else:
+        tools.fail[f"{LIST}:2"] = fault
+    tools.calls.clear()
+    stopped = await sync(kb, src["id"], full=True)
+    assert listed_from(tools) == [None, "2"], tools.calls
+    assert (stopped["status"], sorted(tools.got())) == (status, taken), stopped
+    assert (stopped["counts"]["upserted"], stopped["counts"]["deleted"]) == (len(taken), 0), stopped
+    assert any(says in line for line in stopped["log"]), stopped["log"]
+    assert set(await items(kb, src["id"])) == before | ({"Card limits"} if taken else set())
+    found = data(await kb.post("/v1/knowledge-bases/search", json=question))["passages"]
+    assert [p["title"] for p in found] == (["Reset a card PIN"] if taken else []), found
+
+    tools.again = None
+    assert (await sync(kb, src["id"]))["status"] == "success"
+    whole = await sync(kb, src["id"], full=True)
+    assert (whole["status"], whole["counts"]["deleted"]) == ("success", 1), whole
+    assert set(await items(kb, src["id"])) == (before | {"Card limits"}) - {"Notice 4"}
+
+
+async def test_what_a_stopped_listing_brought_in_is_found_by_meaning_when_its_run_ends(
+    engine: AsyncEngine, tenant: str, tools: FakeTools, tmp_path: Path
+) -> None:
+    """A failed run left its new documents without vectors, so a search by meaning missed them until a later pass."""
+    with isolation.tenant_wide("test: whether the database has pgvector", tenant_id=tenant):
+        if not await PgVectorStore(engine).ready():
+            pytest.skip("This PostgreSQL has no pgvector; make db-move-image moves the local stack onto it.")
+    files = KnowledgeFiles(tmp_path)
+    app = create_kb_app(
+        engine,
+        auth=Auth.for_dev(Settings(), audience="kb", name="james", email="james@harborpine.example", tenant_id=tenant),
+        files=files,
+        agents=StaticAgents(),
+        tools=tools,  # type: ignore[arg-type]
+        readings=LocalReadings(files),
+        embedder=ConceptEmbedder(),
+    )
+    async with Serving(app, base_url="http://kb") as kb:
+        src = await source(kb)
+        body = {"name": "Card help", "owner": "james@harborpine.example", "sourceIds": [src["id"]]}
+        body |= {"retrieval": {"searchMode": "meaning", "rerank": False}}
+        base = data(await kb.post("/v1/knowledge-bases", json=body), 201)
+        tools.fail[f"{LIST}:2"] = "TOOL_FAILED"
+        stopped = await sync(kb, src["id"])
+        assert (stopped["status"], stopped["counts"]["upserted"] > 0) == ("failed", True), stopped
+        asked = {"kbIds": [base["id"]], "question": "reset a card PIN"}
+        found = data(await kb.post("/v1/knowledge-bases/search", json=asked))
+        assert found["lanes"]["ran"] == ["meaning"], found["lanes"]
 
 
 @pytest.mark.parametrize("too_large", ["ka2", "ka1a"], ids=["an article", "an attachment"])
