@@ -17,6 +17,7 @@ from ops_ingest.parsers.docx import DOCX_MIME, parse_docx
 from ops_ingest.parsers.email import EMAIL_MIME, parse_email
 from ops_ingest.parsers.html import parse_html
 from ops_ingest.parsers.ocr import OcrUnavailableError, WordOcr
+from ops_ingest.parsers.pandoc import ODT_MIME, PANDOC_FORMATS, RTF_MIME, PandocMissingError, parse_with_pandoc
 from ops_ingest.parsers.pptx import PPTX_MIME, parse_pptx
 from ops_ingest.parsers.spreadsheet import XLSX_MIME, parse_csv, parse_xlsx
 from ops_ingest.parsers.text import parse_text
@@ -34,6 +35,8 @@ _BY_EXTENSION = {
     ".docx": DOCX_MIME,
     ".xlsx": XLSX_MIME,
     ".pptx": PPTX_MIME,
+    ".odt": ODT_MIME,
+    ".rtf": RTF_MIME,
     ".csv": "text/csv",
     ".eml": EMAIL_MIME,
     ".html": "text/html",
@@ -70,7 +73,7 @@ _MACRO_TWINS = {
 _OLE_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _ENCRYPTED_PACKAGE = "EncryptedPackage".encode("utf-16-le")
 _OFFICE_ZIPS = ("application/vnd.openxmlformats-officedocument.", *_MACRO_TWINS)
-_READABLE = "PDF, Word, Excel, PowerPoint, CSV, HTML, Markdown, plain text or an image"
+_READABLE = "PDF, Word, OpenDocument text, RTF, Excel, PowerPoint, CSV, HTML, Markdown, plain text or an image"
 
 
 class UnsupportedFormatError(ValueError):
@@ -184,6 +187,11 @@ def parse(
             return parse_html(data, filename=filename, clean=clean, parsing=parsing, fields=fields, mark=mark)
         case "text/plain" | "text/markdown":
             return parse_text(data, filename=filename, mime_type=mime, parsing=parsing, fields=fields)
+        case _ if mime in PANDOC_FORMATS:
+            try:
+                return parse_with_pandoc(data, filename=filename, mime_type=mime, parsing=parsing, fields=fields)
+            except PandocMissingError as exc:
+                raise UnsupportedFormatError(f"{filename} cannot be read here: {exc}") from exc
         case _:
             raise UnsupportedFormatError(
                 f"{filename} is a type of file that cannot be read ({mime}). Upload a {_READABLE} file."

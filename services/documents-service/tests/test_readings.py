@@ -2,13 +2,15 @@
 after the reader changed; another team given the reading of a file it cannot see; a scan read inside the request, or
 never reported when it ends; a long read starting over after a restart; one team's bulk upload holding up another's;
 OCR missing with nothing saying so; a reading kept after the last file holding its bytes is deleted; a file with no
-reader failing without a reason; and the layout routes drifting from the reading they are drawn from."""
+reader failing without a reason; an OpenDocument or rich text file refused where no converter runs, or
+its headings and tables lost; and the layout routes drifting from the reading they are drawn from."""
 
 from __future__ import annotations
 
 import io
 import logging
 import shutil
+import subprocess
 from pathlib import Path
 from typing import Any, cast
 
@@ -259,6 +261,45 @@ async def test_a_file_with_no_reader_fails_with_its_reason(make: Make) -> None:
         body = (await ask(c, fid)).json()["data"]
     assert body["status"] == "failed" and body["error"]["code"] == "unsupported_format", body
     assert "bundle" not in body["error"]["message"], body
+
+
+def pandoc_file(folder: Path, ext: str, html: str) -> bytes:
+    if shutil.which("pandoc") is None:
+        pytest.fail("this test needs pandoc")
+    page, file = folder / "page.html", folder / f"policy.{ext}"
+    page.write_text(html)
+    subprocess.run(["pandoc", str(page), "-s", "-o", str(file)], check=True)
+    return file.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("ext", "mime"), [("odt", "application/vnd.oasis.opendocument.text"), ("rtf", "application/rtf")]
+)
+async def test_an_opendocument_or_rich_text_file_is_read_with_no_converter(
+    make: Make, tmp_path: Path, ext: str, mime: str
+) -> None:
+    """The heading's words are ones the HTML reader takes for a banner when they name an element, so a heading read as
+    page furniture fails here too."""
+    data = pandoc_file(
+        tmp_path,
+        ext,
+        "<h1>Cookie policy</h1><p>Cookies are kept for 30 days.</p>"
+        "<table><tr><th>Kind</th><th>Days</th></tr><tr><td>Session</td><td>1</td></tr></table>",
+    )
+    s = make(Models(), Floor())
+    async with s.client as c:
+        body = (await ask(c, await s.stored(data, name=f"policy.{ext}", mime=mime))).json()["data"]
+        cut = await s.stored(data[: len(data) // 2], name=f"cut.{ext}", mime=mime)
+        short = (await ask(c, cut)).json()["data"]
+    assert body["status"] == "done", body
+    blocks = [b for p in body["pages"] for b in p["blocks"]]
+    heading = next(b for b in blocks if b["kind"] == "heading")
+    assert (heading["text"], heading["furniture"]) == ("Cookie policy", False), heading
+    assert any(b["text"] == "Cookies are kept for 30 days." for b in blocks), blocks
+    table = next(b for b in blocks if b["kind"] == "table")
+    assert [cell["text"] for cell in table["cells"]] == ["Kind", "Days", "Session", "1"], table
+    if ext == "odt":
+        assert (short["status"], short["error"]["code"]) == ("failed", "unreadable_file"), short
 
 
 async def test_reading_events_go_to_kb_and_agents_and_extraction_events_to_agents(engine: AsyncEngine) -> None:

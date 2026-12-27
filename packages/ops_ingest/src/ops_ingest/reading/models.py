@@ -34,6 +34,8 @@ CHANGED_IN: dict[str, frozenset[str]] = {
             "application/vnd.ms-powerpoint.presentation.macroenabled.12",
         }
     ),
+    # An OpenDocument or rich text file attached to an email is read, not named as unread.
+    "reading-14": frozenset({"message/rfc822"}),
 }
 
 

@@ -54,8 +54,6 @@ class Attachment:
     read: ParsedDocument | None = None
     #: Why it was not read, in words for a person.
     reason: str | None = None
-    #: Its bytes when no reader here reads its kind of file, for a caller that has another reader.
-    data: bytes | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -167,8 +165,7 @@ def _attachment(part: EmailMessage, parsing: ParsingSettings, limits: _Limits) -
     except LegacyFormatError:
         return Attachment(name, reason=OLDER_FORMAT)
     except UnsupportedFormatError:
-        payload = part.get_payload(decode=True)
-        return Attachment(name, reason=NO_READER, data=payload if isinstance(payload, bytes) else None)
+        return Attachment(name, reason=NO_READER)
     except TooLargeError:
         return Attachment(name, reason="it is too large")
     except OcrUnavailableError:
