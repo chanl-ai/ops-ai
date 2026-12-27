@@ -360,7 +360,9 @@ def walk(
             rows.append(_row(url, updated=state.started, skipped=why))
         else:
             state.taken += 1
-            rows.append(_row(url, updated=lastmod or state.started, marker=lastmod))
+            # No date is given as none, so a date rule does not take the page for one changed today. Its marker
+            # moves with each listing, so the page is asked for every time.
+            rows.append(_row(url, updated=lastmod or "", marker=lastmod or state.started))
         return True
 
     for address, why in state.refused:

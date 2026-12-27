@@ -878,6 +878,26 @@ async def test_a_crawl_that_stops_at_its_limit_says_how_many_pages_are_left(
     assert [line for line in run["log"] if "Stopped at 5 pages" in line and "3 more" in line], run["log"]
 
 
+async def test_a_page_whose_site_gives_no_date_is_judged_by_the_other_rules(
+    kb_on_site: httpx.AsyncClient, site: CrawledSite
+) -> None:
+    """Such a page is not one changed today: a Modified after rule neither lets it in nor keeps it out. It is still
+    asked for at every sync, so a change to it is found."""
+    site.sitemap = list(site.pages)
+    src, _ = await site_source(kb_on_site, {"start": [SITEMAP], "rate": 5})
+    rules = [
+        {"id": "r1", "kind": "include", "field": "title", "value": "Fees"},
+        {"id": "r2", "kind": "include", "field": "modified_after", "value": "2026-01-01"},
+    ]
+    data(await kb_on_site.patch(f"/v1/sources/{src['id']}", json={"rules": rules}))
+    run = await sync_run(kb_on_site, src["id"])
+    assert (run["counts"]["upserted"], run["counts"]["excluded"]) == (1, 1), run
+    site.pages[f"{SITE}/lending/fees"] = html("Fees", "An early repayment charge of up to 30 days interest may apply.")
+    asked = await kb_on_site.post(f"/v1/sources/{src['id']}/sync")
+    run = await run_end(kb_on_site, asked.json()["data"])
+    assert run["counts"]["upserted"] == 1, run
+
+
 async def test_a_blank_include_pattern_leaves_no_page_out(kb_on_site: httpx.AsyncClient, site: CrawledSite) -> None:
     """An include rule left empty in the form matched only the home page, so a site was saved and synced with every
     other page left out."""

@@ -355,8 +355,9 @@ class KnowledgeSource(Strict):
     """A kind of knowledge source the plugin offers (the knowledge-source contract, docs/guide/plugins.md). kb-service
     owns the sync, the snapshots, versions, deletes and schedule; the plugin owns only how to talk to its system:
 
-    - `list` (list_items): items with id, title, updated_at, and optionally url, folder, marker (a version tag such as
-      an ETag, md5 or revision) and metadata, paged by `next_cursor`, with a `watermark` on the last page;
+    - `list` (list_items): items with id, title, updated_at (empty when the system gives no date; then with a
+      marker), and optionally url, folder, marker (a version tag such as an ETag, md5 or revision) and metadata,
+      paged by `next_cursor`, with a `watermark` on the last page;
     - `get` (get_item): one item's content, mime, metadata and `allowed` (who can see it at the source), or
       `{"unchanged": true}` when the `tag` it is sent matches the item's version tag;
     - `changes` (list_changes, optional): items added or changed since a cursor and the next cursor, so a sync lists
