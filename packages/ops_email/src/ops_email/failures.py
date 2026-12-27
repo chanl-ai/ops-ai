@@ -35,14 +35,35 @@ def _smtp_answer(e: OSError) -> tuple[int, str] | None:
     return code, (words.decode(errors="replace") if isinstance(words, bytes) else words)[:_REASON_CHARS]
 
 
+def _refused_before_sending(cause: OSError) -> Json | None:
+    """What a mail server that answered, before it was given the message, said no to; None when it did not answer."""
+    answer = _smtp_answer(cause)
+    if answer is not None and answer[0] >= 400:
+        code, words = answer
+        if code < 500:
+            message = f"The mail server asked to try again later ({code} {words}); the message was not sent."
+            return _said("RATE_LIMITED", message, "upstream")
+        if isinstance(cause, smtplib.SMTPAuthenticationError):
+            return _said("AUTH_FAILED", "The mail server refused the sign-in; the message was not sent.", "upstream")
+        return _said("INVALID_INPUT", f"The mail server refused to take the message: {code} {words}", "upstream")
+    # No STARTTLS, or no sign-in method both sides have: the settings ask for what the server does not offer, which
+    # smtplib says with these two classes themselves, not with their subclasses for a connection that dropped.
+    if isinstance(cause, smtplib.SMTPNotSupportedError) or type(cause) is smtplib.SMTPException:
+        return _said("INVALID_INPUT", f"The mail server cannot take the message: {cause}", "upstream")
+    return None
+
+
 def _not_sent(cause: BaseException | None) -> Json:
-    if isinstance(cause, smtplib.SMTPAuthenticationError):
-        return _said("AUTH_FAILED", "The mail server refused the sign-in; the message was not sent.", "upstream")
+    if isinstance(cause, OSError) and (refused := _refused_before_sending(cause)) is not None:
+        return refused
     if isinstance(cause, httpx.HTTPStatusError):
         status = cause.response.status_code
         if status != 429 and status < 500:
             message = f"The mail service refused the sign-in ({status}); the message was not sent."
             return _said("AUTH_FAILED", message, "upstream", status)
+    if isinstance(cause, ValueError | KeyError | TypeError):
+        message = "The mail service's sign-in answered with no token; the message was not sent."
+        return _said("CONNECT_FAILED", message, "upstream")
     code = "TLS_FAILED" if isinstance(cause, ssl.SSLError) else "CONNECT_FAILED"
     return _said(code, "The mail server could not be reached; the message was not sent.", "ours")
 

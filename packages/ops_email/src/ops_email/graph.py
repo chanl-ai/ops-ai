@@ -185,7 +185,8 @@ class GraphSender:
         }
         try:
             header = await self.token.header()
-        except httpx.HTTPError as e:
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+            # Also a token answer that is no token: a page, or a body without one.
             raise MailNotSentError(str(e)) from e
         r = await self.http.post(
             f"/v1.0/users/{quote(self.sender)}/sendMail",
