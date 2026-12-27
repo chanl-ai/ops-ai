@@ -34,7 +34,7 @@ from ops_contracts.knowledge_answer import cited_numbers, states_no_answer, with
 from ops_documents_client import DocumentsRefused
 from ops_identity import Principal, ServiceUnreachable
 from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, validate_settings
-from ops_ingest.models import AI_STEPS, SPLIT_AI_STEPS, IngestApproval, IngestSettings, IngestStrategy
+from ops_ingest.models import AI_STEPS, SPLIT_AI_STEPS, FaqPair, IngestApproval, IngestSettings, IngestStrategy
 from ops_ingest.parsers import MAX_FILE_BYTES
 from ops_ingest.rules import ItemFacts, evaluate_rules
 from ops_ingest.split import LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, document_digest
@@ -2750,24 +2750,22 @@ class KnowledgeService:
         """The item's FAQ drafts that still stand (a superseded one was replaced by a newer draft of its section)."""
         return [d for d in await self.store.drafts(who.tenant_id, item_id) if d.status != "superseded"]
 
-    async def _settle_drafts(
-        self, who: Who, s: SourceRow, item_id: str, rows: list[PieceWrite], result: SplitResult
-    ) -> None:
-        """After a split: new drafts wait for review; a section whose text changed supersedes its pending drafts and
-        marks its approved ones source_changed for a second look; every approved pair whose quote is still in a live
-        piece is searchable again as a unit of that piece."""
-        if not result.section_digests and not result.pairs:
+    async def _settle_drafts(self, who: Who, s: SourceRow, item_id: str, rows: list[PieceWrite], faq: SplitFaq) -> None:
+        """After a split: its new pairs wait for review; a section whose text changed supersedes its pending drafts
+        and marks its approved ones source_changed for a second look; every approved pair whose quote is still in a
+        live piece is searchable again as a unit of that piece."""
+        if not faq["sections"] and not faq["pairs"]:
             return
         now = datetime.now(UTC)
-        live = set(result.section_digests)
+        live = set(faq["sections"])
         for d in await self._drafts(who, item_id):
             detail = detail_of(d)
-            if detail.get("sectionDigest") in live:
+            if detail.get("sectionDigest") in live or d.status == "rejected":
                 continue
-            if d.status == "pending":
-                await self.store.update_change(who.tenant_id, d.id, {"status": "superseded"})
-            elif d.status == "approved":
-                await self.store.update_change(who.tenant_id, d.id, {"status": "source_changed"})
+            if d.status == "pending" and await self.store.update_change(who.tenant_id, d.id, {"status": "superseded"}):
+                continue
+            # Whatever it read above: an approval made since is due the second look too.
+            await self.store.update_change(who.tenant_id, d.id, {"status": "source_changed"})
         rows_by_index = {r["position"]: r for r in rows}
         drafts: list[DraftWrite] = [
             {
@@ -2792,7 +2790,7 @@ class KnowledgeService:
                     "sectionPath": [*p.section_path],
                 },
             }
-            for p in result.pairs
+            for p in faq["pairs"]
         ]
         await self.store.add_drafts(who.tenant_id, drafts)
         await self._faq_units(who, item_id)
@@ -2980,7 +2978,7 @@ class KnowledgeService:
             return settled_row(existing, {}, unchanged=True)
         if existing.answering_file_id not in (existing.file_id, found.file_id):
             await self._let_go_unused(who, s, [existing.answering_file_id])
-        await self._settle_drafts(who, s, existing.id, chunks, result)
+        await self._settle_drafts(who, s, existing.id, chunks, _faq_of(result))
         if not error:
             await self._write_card(
                 who, s, existing.id, version=existing.version, digest=values["content_digest"], title=title,
@@ -3071,7 +3069,7 @@ class KnowledgeService:
         except (DocumentsRefused, ValidationError) as e:
             if isinstance(e, ValidationError):
                 # documents-service sent a reading this build does not know, such as during an upgrade.
-                logger.warning("kb_reading_unusable", file=found.file_id, error=str(e.errors(include_input=False)[:3]))
+                _log_unusable(found.file_id, e)
                 failed = (
                     "parse",
                     f"The file's reading could not be used. {READ_AGAIN_BY} If it fails again, ask an admin.",
@@ -3434,7 +3432,8 @@ class KnowledgeService:
             before = await self.store.chunks(who.tenant_id, item_id)
             change = _change(who, s, item, existing.version, before, chunks, now)
         if reviewed and change is not None and existing is not None and not error:
-            return await self._hold(who, s, existing, item, version_row, chunks, change, late=late)
+            built = HeldVersion(item=item, version=version_row, chunks=chunks, faq=_faq_of(result))
+            return await self._hold(who, s, existing, built, change, late=late)
         # An item waiting on its reading is written only while it still waits: of two workers settling one reading,
         # the second writes nothing.
         waiting = "reading" if existing is not None and existing.status == "reading" else None
@@ -3451,7 +3450,7 @@ class KnowledgeService:
         if existing is not None and existing.answering_file_id not in (existing.file_id, file_id):
             # The version that answered while this one was read is replaced now.
             await self._let_go_unused(who, s, [existing.answering_file_id])
-        await self._settle_drafts(who, s, item_id, chunks, result)
+        await self._settle_drafts(who, s, item_id, chunks, _faq_of(result))
         if not error:
             await self._write_card(
                 who, s, item_id, version=version, digest=item["content_digest"], title=title, chunks=chunks
@@ -3523,25 +3522,15 @@ class KnowledgeService:
         """Whether a change to this content (`digest`) already waits for a decision on the item, or was rejected."""
         return await self.store.sync_change_of(who.tenant_id, existing.id, digest, ("pending", "rejected"))
 
-    async def _hold(  # noqa: PLR0917 - one call site, every argument a different part of the version
-        self,
-        who: Who,
-        s: SourceRow,
-        existing: ItemRow,
-        item: ItemWrite,
-        version_row: VersionWrite,
-        chunks: list[PieceWrite],
-        change: ChangeWrite,
-        *,
-        late: bool,
+    async def _hold(
+        self, who: Who, s: SourceRow, existing: ItemRow, built: HeldVersion, change: ChangeWrite, *, late: bool
     ) -> Settled:
         """A changed version a base feeding this source reviews: kept in Changes as a pending change with the version
         built, while search keeps serving the current one. Approving it indexes the version as built. The caller asks
         `_offered` first, so the same content is not held twice. A version approved since `existing` was read leaves
         nothing held: the change would start from a version that no longer answers, and could not be approved."""
-        digest = str(item.get("content_digest"))
-        held_version = HeldVersion(item=item, version=version_row, chunks=chunks)
-        detail: dict[str, JsonValue] = {"digest": digest, "held": _json_safe(held_version)}
+        digest = str(built["item"].get("content_digest"))
+        detail: dict[str, JsonValue] = {"digest": digest, "held": _json_safe(built)}
         # Written with the drafts' insert: one change row, waiting for a decision.
         draft: DraftWrite = {
             "id": change["id"],
@@ -3632,17 +3621,28 @@ class KnowledgeService:
         s = next(iter(await self.store.sources(who.tenant_id, [change.source_id])), None)
         if s is None:
             return True  # deleted since, with the version just approved
+        faq = held.get("faq")
+        if faq and faq["sections"]:
+            await self._settle_drafts(who, s, now.id, held["chunks"], faq)
+        else:
+            await self._faq_units(who, now.id)
         try:
             await self._let_go_unused(who, s, [now.answering_file_id])
             await self._keep_rendition(who, s, now, now.id, await self._rendition_of(who, s, held["item"]["file_id"]))
+        except ValidationError as e:
+            # The approval stands. The next sync reads the file again, or says why it cannot be read.
+            _log_unusable(held["item"]["file_id"], e)
+            await self.store.update_item(who.tenant_id, now.id, {"indexed_with": READ_AGAIN})
         except ServiceUnavailable:
             # The approval stands. The earlier drawing stays held until the document is next split again.
             logger.warning("kb_approval_picture_failed", source=s.id, item=now.id)
-        await self.save_addresses(who, str(s.id))
+        with contextlib.suppress(NotFound):  # deleted since, with the version just approved
+            await self.save_addresses(who, str(s.id))
         return True
 
     async def _rendition_of(self, who: Who, s: SourceRow, file_id: str) -> str | None:
-        """The PDF an approved version's file was drawn into, from its stored reading; None with no reading now."""
+        """The PDF an approved version's file was drawn into, from its stored reading; None with no reading now.
+        Raises ValidationError for a reading this build cannot use."""
         if self.readings is None:
             return None
         try:
@@ -4378,6 +4378,9 @@ class KnowledgeService:
             answer = ReadingAnswer.model_validate(await self._reading_shown(who, s, item.file_id))
         except (DocumentsRefused, ServiceUnreachable):
             return None
+        except ValidationError as e:
+            _log_unusable(item.file_id, e)
+            return None
         if answer.status != "done":
             return None
         fields = {k: str(v) for k, v in item.fields.items()} if item.fields else None
@@ -4440,9 +4443,13 @@ class KnowledgeService:
             raise Conflict(NO_READING_KEPT, code="no_reading")
         fields = {k: str(v) for k, v in i.fields.items()} if i.fields else None
         # A long document takes seconds to split, and other requests are answered meanwhile.
-        return await asyncio.to_thread(
-            compare_splits, raw, (before, repeats_of(s)), (after, repeats), title=i.title, fields=fields
-        )
+        try:
+            return await asyncio.to_thread(
+                compare_splits, raw, (before, repeats_of(s)), (after, repeats), title=i.title, fields=fields
+            )
+        except ValidationError as e:
+            _log_unusable(i.answering_file_id, e)
+            raise Conflict(NO_READING_KEPT, code="no_reading") from e
 
     async def set_paused(self, who: Who, source_id: str, *, paused: bool) -> SourceView:
         s = await self._changeable_source(who, source_id)
@@ -5542,6 +5549,11 @@ def pieces(  # noqa: PLR0917 - each argument a different part of the piece rows
             )
         )
     return rows
+
+
+def _log_unusable(file_id: str, e: ValidationError) -> None:
+    """A stored reading this build cannot use, such as during an upgrade."""
+    logger.warning("kb_reading_unusable", file=file_id, error=str(e.errors(include_input=False)[:3]))
 
 
 def compare_splits(
@@ -6962,38 +6974,28 @@ class ItemDetailView(ItemView):
     detail: ItemDetail
 
 
+class SplitFaq(TypedDict):
+    """The FAQ pairs a split drafted, and the digest of each of its sections; both empty when no FAQ step ran."""
+
+    pairs: list[FaqPair]
+    sections: list[str]
+
+
 class HeldVersion(TypedDict):
     """A version a sync built and held for review: the rows approving it writes."""
 
     item: ItemWrite
     version: VersionWrite
     chunks: list[PieceWrite]
+    # Absent from a version held before its pairs were kept with it.
+    faq: NotRequired[SplitFaq]
 
 
 HELD_VERSION = TypeAdapter(HeldVersion)
 
 
-def _json_safe(value: object) -> JsonValue:
-    """A held version as JSON: datetimes kept as {"$at": iso} so they come back as datetimes."""
-    if isinstance(value, datetime):
-        return {"$at": value.isoformat()}
-    if isinstance(value, dict):
-        return {str(k): _json_safe(v) for k, v in cast(dict[object, object], value).items()}
-    if isinstance(value, list | tuple):
-        return [_json_safe(v) for v in cast(list[object], value)]
-    if value is None or isinstance(value, str | int | float | bool):
-        return value
-    raise TypeError(f"a held version holds no {type(value).__name__}")
-
-
-def _from_json_safe(value: JsonValue) -> object:
-    if isinstance(value, dict):
-        if set(value) == {"$at"}:
-            return datetime.fromisoformat(str(value["$at"]))
-        return {k: _from_json_safe(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_from_json_safe(v) for v in value]
-    return value
+def _faq_of(result: SplitResult) -> SplitFaq:
+    return SplitFaq(pairs=result.pairs, sections=result.section_digests)
 
 
 # The status a decision leaves a change in.
@@ -7027,6 +7029,31 @@ def _not_all_decided(decision: str, decided: list[str], refused: dict[str, ApiEr
     return Conflict(
         f"{len(decided)} {done}, {len(refused)} not. {first.message}", code="some_not_decided", details=details
     )
+
+
+def _json_safe(value: object) -> JsonValue:
+    """A held version as JSON: datetimes kept as {"$at": iso} so they come back as datetimes."""
+    if isinstance(value, datetime):
+        return {"$at": value.isoformat()}
+    if isinstance(value, FaqPair):
+        return value.model_dump()
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in cast(dict[object, object], value).items()}
+    if isinstance(value, list | tuple):
+        return [_json_safe(v) for v in cast(list[object], value)]
+    if value is None or isinstance(value, str | int | float | bool):
+        return value
+    raise TypeError(f"a held version holds no {type(value).__name__}")
+
+
+def _from_json_safe(value: JsonValue) -> object:
+    if isinstance(value, dict):
+        if set(value) == {"$at"}:
+            return datetime.fromisoformat(str(value["$at"]))
+        return {k: _from_json_safe(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_from_json_safe(v) for v in value]
+    return value
 
 
 def _keys(model: type[BaseModel]) -> set[str]:

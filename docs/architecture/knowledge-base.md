@@ -125,7 +125,9 @@ create sends override it, and any later patch wins. The base does not record whi
 When a source feeds several bases, its syncs follow the strictest of their sync settings: review over apply, keep over
 remove, the fewest days to stale, and the failing alert sent when any base asks. A held version waits in Changes as a
 pending change from the source's sync; search serves the current version until it is approved
-(`POST /v1/knowledge-changes/decide`), and the same content found again, waiting or rejected, is not held twice. A
+(`POST /v1/knowledge-changes/decide`), and the same content found again, waiting or rejected, is not held twice.
+Approving it settles the document's FAQ pairs as a sync does; when the document changed or was deleted meanwhile, nothing
+is indexed and the answer is 409 `document_changed`. A
 removed item that is kept stays searchable and carries a warning saying its source removed it.
 
 A pushed item (`POST /v1/sources/{id}/items`) may carry the `url` it lives at, such as a web page's address; the item
