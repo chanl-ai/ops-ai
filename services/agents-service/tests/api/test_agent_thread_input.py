@@ -288,14 +288,21 @@ async def test_a_waiting_change_no_person_asked_for_is_a_reviewers(
     waiting = pending(await graph.aget_state(config(tid)))
     step = cast(Json, waiting[0]["payload"])
     assert step["ask_first"] and step["requested_by"] == VIEWER_EMAIL, step
-    assert await graph_store(rt).start_run("run_waiting", tid, "input", now_iso(), {})
-    await EventLog(graph_store(rt).engine).append(
+    store = graph_store(rt)
+    assert await store.start_run("run_waiting", tid, "input", now_iso(), {})
+    frame: Json = {"event": "interrupt", "data": waiting[0]}
+    await store.finish_run("run_waiting", "interrupted", [frame], now_iso())
+    await EventLog(store.engine).append(
         thread_id=tid, team_id=str(row["team_id"]), run_id="run_waiting", type_="waiting", data=waiting[0]
     )
     reads = [f"/v1/threads/{tid}/state", f"/v1/threads/{tid}/runs/run_waiting/events?follow=false"]
     reads.append("/v1/events?follow=false")
-    for read in reads:
-        viewers, reviewers = [(await c.get(read, headers=who)).text for who in (VIEWER, REVIEWER)]
+    seen = {read: [(await c.get(read, headers=who)).text for who in (VIEWER, REVIEWER)] for read in reads}
+    # A run id sent again is answered with the frames kept of that run.
+    again = {"input": {"message": ASK}, "runId": "run_waiting"}
+    stream = f"/v1/threads/{tid}/runs/stream"
+    seen["a repeated run"] = [(await c.post(stream, json=again, headers=who)).text for who in (VIEWER, REVIEWER)]
+    for read, (viewers, reviewers) in seen.items():
         assert "request_document" in viewers and HIDDEN not in viewers and HIDDEN in reviewers, read
     decision = f"/reviews/{tid}/decision"
     refused = await c.post(decision, json={"decision": "approved"}, headers=VIEWER)
