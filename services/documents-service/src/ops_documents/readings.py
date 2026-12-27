@@ -70,6 +70,7 @@ from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
 from ops_service_kit.settings import Settings
 from ops_store import background, isolation
+from ops_store.background import NoSupervisor
 from ops_store.jobs import DONE, FAILED, Job, LeaseLost
 
 log = get_logger("ops_documents.readings")
@@ -890,7 +891,20 @@ class Readings:
                 return
             row = self._queued.pop(i)
             self._running[_identity(row)] = row.team
-            await background.start(self._background(row), key=READING_PROCESS)
+            try:
+                await background.start(self._background(row), key=READING_PROCESS)
+            except NoSupervisor:
+                # The process stops, or has not started: nothing here runs what is queued. Each row's reading is
+                # stored as it was, and an ask after its next wait takes it up again.
+                self._dropped(row)
+                return
+
+    def _dropped(self, row: ReadingRow) -> None:
+        """`row` and everything still queued will not run in this process, so none of it counts as pending."""
+        self._running.pop(_identity(row), None)
+        self._redraws.difference_update(_identity(r) for r in (row, *self._queued))
+        self._pending.done(1 + len(self._queued))
+        self._queued.clear()
 
     async def _background(self, row: ReadingRow) -> None:
         """One reading on the supervisor: a failure is raised to it (logged, shown on /health/background) after the
@@ -905,9 +919,7 @@ class Readings:
                 else:
                     await self._retry(row)
         except asyncio.CancelledError:
-            self._running.pop(_identity(row), None)
-            self._pending.done(1 + len(self._queued))
-            self._queued.clear()
+            self._dropped(row)
             raise
         except Exception:
             await self._finished(row)
