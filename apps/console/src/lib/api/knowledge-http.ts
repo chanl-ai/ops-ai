@@ -51,7 +51,7 @@ export function createKnowledgeHttp(get: Get, send: Send, qs: (p: ListParams) =>
       items: (id, p) => get(`/sources/${id}/items?${qs(p)}`),
       runs: (id, p) => get(`/sources/${id}/runs?${qs(p)}`),
       run: (runId) => get(`/sync-runs/${runId}`),
-      preview: (config) => send('POST', '/sources/preview', { config }),
+      preview: (config, reader) => send('POST', '/sources/preview', { config, reader }),
       scopes: (input) => send('POST', '/sources/scopes', input),
       previewHeld: (i) => send('POST', '/sources/preview-held', i),
       samples: (sourceId) => get(`/ingest/samples${sourceId ? `?sourceId=${sourceId}` : ''}`),
