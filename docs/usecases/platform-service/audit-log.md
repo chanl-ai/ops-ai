@@ -44,6 +44,7 @@ password `northfield-demo`), the public app and the internal one. No model is ca
 | 4 | James, a builder, opens the audit log | The entries are listed as for Priya and Export is offered; the service answers 200 (a builder holds `audit.view`) |
 | 5 | Maya, an approver, opens the audit log | "Only a team admin reads the audit log" with no Export button; the service answers 403 |
 | 6 | James asks to publish two agents, Maya approves one and rejects the other with a reason (through the API); Priya opens Publishes and approvals | One row each for asked, approved, published and rejected, naming the person, the agent and its version, the rejection with its reason |
+| 7 | Maya sends a third request back with a reason; James asks again and withdraws it (through the API); Priya opens both rows | The row sent back shows its reason under Reason; the withdrawn one has no Reason |
 
 ## Acceptance layers
 
