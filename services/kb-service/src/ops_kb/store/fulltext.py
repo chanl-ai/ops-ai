@@ -4,6 +4,7 @@ full-text index on the units yet (kb_0016), so there the lane is not ready and e
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from math import comb
 from typing import Protocol, TypedDict
 
 import sqlalchemy as sa
@@ -91,6 +92,28 @@ _REACHES = f"shared >= LEAST(:min_shared, total) AND {_SHARE} >= :floor"
 def share(shared: int, total: int) -> float:
     """The keyword score: the share of the question's terms a unit holds, of at most TERM_CAP terms, from 0 to 1."""
     return min(1.0, float(shared) / float(min(total, TERM_CAP)))
+
+
+# Combinations of terms one search names at most in `holding`; a longer question names fewer terms at a time.
+MOST_COMBINATIONS = 500
+
+
+def fewest_shared(total: int, floor: float) -> int | None:
+    """The fewest of `total` terms a unit must hold for `_REACHES`; None when holding them all does not reach it."""
+    least = range(min(MIN_SHARED_TERMS, total), total + 1)
+    return next((n for n in least if n and share(n, total) >= floor), None)
+
+
+def holding(terms: Sequence[str], least: int) -> str:
+    """The text query of the units holding at least `least` of `terms`, each quoted for a tsquery. When that takes
+    more than MOST_COMBINATIONS, one that also matches units holding fewer, never one that misses a unit: whoever holds
+    `least` of the terms holds one fewer of them with any single term left out."""
+    while least > 1 and comb(len(terms), least) > MOST_COMBINATIONS:
+        terms, least = terms[:-1], least - 1
+    if least == 1:
+        return "(" + " | ".join(terms) + ")"
+    starts = range(len(terms) - least + 1)
+    return "(" + " | ".join(f"{terms[n]} & {holding(terms[n + 1 :], least - 1)}" for n in starts) + ")"
 
 
 # A verification that has not expired: a verified document past its review date no longer counts.
@@ -214,9 +237,14 @@ _COLUMNS = """\
                ts_rank_cd(u.tsv, CAST(array_to_string(
                    array(SELECT quote_literal(t) FROM unnest(q.terms) t), ' | ') AS tsquery)) AS rank
 """
-# Every index unit of a live piece of a document that answers (`knowledge.ANSWERS`) in a source the knowledge base
-# reads, scored against the question's lexemes. A piece is returned by its best unit (its own text, a child, a
-# question).
+# The question's terms, quoted for a text query.
+_TERMS = """
+    SELECT DISTINCT quote_literal(term) FROM unnest(tsvector_to_array(to_tsvector('english', :question))) term
+    ORDER BY 1
+"""
+# Every index unit that holds enough of the question's terms (`:holding`), of a live piece of a document that answers
+# (`knowledge.ANSWERS`) in a source the knowledge base reads, scored against the question's lexemes. A piece is returned
+# by its best unit (its own text, a child, a question).
 _HITS = """
     WITH q AS (
         SELECT array(SELECT DISTINCT unnest(tsvector_to_array(to_tsvector('english', :question)))) AS terms
@@ -229,9 +257,7 @@ _HITS = """
         JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
         JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id
         WHERE u.tenant_id = :tenant AND l.kb_id IN :kb_ids AND {scope}
-          AND cardinality(q.terms) > 0
-          AND u.tsv @@ CAST(array_to_string(
-              array(SELECT quote_literal(t) FROM unnest(q.terms) t), ' | ') AS tsquery)
+          AND u.tsv @@ CAST(:holding AS tsquery)
     )
     SELECT * FROM (
         SELECT * FROM hits
@@ -349,7 +375,13 @@ class KeywordLane(Store):
             "term_cap": TERM_CAP,
         }
         async with self.tx() as c:
-            rows = (await c.execute(search, params)).mappings().all()
+            terms = (await c.execute(sa.text(_TERMS), {"question": question})).scalars().all()
+            # Counting a unit's terms is the slow part, so the units that cannot reach the floor are left out by the
+            # text query, before any is counted.
+            least = 1 if every else fewest_shared(len(terms), threshold)
+            if not terms or least is None:
+                return []
+            rows = (await c.execute(search, {**params, "holding": holding(terms, least)})).mappings().all()
         return [
             KeywordHit(
                 **piece_of(r),
