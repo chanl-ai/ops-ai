@@ -111,14 +111,6 @@
       "card": "Quarantined use cases whose api script crashes or errors pass or are deleted with a reason"
     },
     {
-      "id": "uc-084:ui",
-      "owner": "release-mgr",
-      "expires": "2027-01-14",
-      "reason": "ui: the chat plan card stays In progress beside the Done summary and has no link to the workflow run; red until both are fixed",
-      "issue": 769,
-      "added": "2026-12-16"
-    },
-    {
       "id": "uc-567:api",
       "owner": "ops-release",
       "expires": "2027-01-08",
