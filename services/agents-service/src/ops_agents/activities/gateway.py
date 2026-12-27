@@ -504,8 +504,8 @@ def unsearched(output: object) -> ToolOutcome | None:
     """A knowledge search that was refused, as its turn is told of it; None for an outage or a failure with no status
     known here. The reply's own record of a call is read by whoever reads the chat, so the reason stays in the
     gateway's call log, and a base the agent may not search reads as one that holds nothing. That answer is not
-    kept for the chat, which may be given the base before it asks again; the warning is the only sign of a grant or
-    a service right set up wrongly."""
+    kept for the chat, so the same question is searched again once access is back; the warning is the only sign of a
+    grant or a service right set up wrongly."""
     error = _object((_object(output) or {}).get("error")) or {}
     status = error.get("status")
     if status in SEARCH_NOT_ALLOWED:

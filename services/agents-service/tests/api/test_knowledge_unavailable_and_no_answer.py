@@ -228,8 +228,8 @@ async def test_a_search_refused_for_access_reads_as_one_that_found_nothing(
 async def test_a_search_refused_for_access_is_sent_again_when_the_chat_asks_again(
     desk: tuple[AsyncClient, Tools, Runtime], caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Once the agent is given the base, the same question in the same chat finds what it holds. The refusal is
-    logged with its status, since the reply does not show it, and without the reason, which may name a base."""
+    """Once access is back, the same question in the same chat is searched again. The refusal is logged as a warning
+    with its status, since the reply does not show it, and without the reason, which may name a base."""
     client, tools, _ = desk
     thread = await new_chat(client, "ag_fraud")
     tools.answer = {"ok": False, "output": {"error": {"code": "forbidden", "status": 403, "message": REASON}}}
