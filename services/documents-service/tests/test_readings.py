@@ -3,7 +3,8 @@ after the reader changed; another team given the reading of a file it cannot see
 never reported when it ends; a long read starting over after a restart; one team's bulk upload holding up another's;
 OCR missing with nothing saying so; a reading kept after the last file holding its bytes is deleted; a file with no
 reader failing without a reason; an OpenDocument or rich text file refused where no converter runs, or
-its headings and tables lost; and the layout routes drifting from the reading they are drawn from."""
+its headings and tables lost; every page of a long PDF lost because measuring it outlasts one page's limit; and
+the layout routes drifting from the reading they are drawn from."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ import io
 import logging
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import Any, cast
 
@@ -31,6 +33,7 @@ from ops_files_client.testing import FakeFilesService
 from ops_identity import dev_service_signer
 from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_ingest.reading import READER_VERSION, ReadingError, open_file, read, version_of
+from ops_ingest.reading.pdf import PdfFile
 from ops_store import isolation
 
 from .conftest import OPS, Make, tenant_outbox
@@ -191,6 +194,35 @@ async def test_a_long_read_carries_on_from_its_next_page_after_a_restart(
         done = (await c.get(f"/v1/documents/readings/{fid}", headers=OPS)).json()["data"]
     assert pages_read == [4, 5, 6, 7, 8], pages_read
     assert done["status"] == "done" and [p["number"] for p in done["pages"]] == list(range(1, 9)), done
+
+
+@pytest.mark.parametrize(("page_s", "status"), [(1.0, "done"), (0.0, "failed")])
+async def test_a_pdf_slow_to_measure_is_read_whole_or_fails_once_with_the_reason(
+    make: Make, monkeypatch: pytest.MonkeyPatch, page_s: float, status: str
+) -> None:
+    real = PdfFile._measure  # pyright: ignore[reportPrivateUsage]
+
+    def slow(self: PdfFile) -> Any:
+        if self._sizes is None:  # pyright: ignore[reportPrivateUsage]
+            time.sleep(1.2)
+        return real(self)
+
+    monkeypatch.setattr(PdfFile, "_measure", slow)
+    monkeypatch.setattr(readings_module, "MEASURE_PAGE_S", page_s, raising=False)
+    s = make(Models(), Floor())
+    readings = s.extractor.readings
+    assert readings is not None
+    readings.page_timeout_s = 0.6
+    async with s.client as c:
+        fid = await s.stored(pages_pdf(8), name="policy.pdf", mime="application/pdf")
+        await ask(c, fid)
+        await readings.drain()
+        got = (await c.get(f"/v1/documents/readings/{fid}", headers=OPS)).json()["data"]
+    assert got["status"] == status, got
+    if status == "failed":
+        assert got["error"]["code"] == "too_slow", got
+    else:
+        assert [p["source"] for p in got["pages"]] == ["text"] * 8, got
 
 
 class _Entered:

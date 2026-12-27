@@ -60,6 +60,9 @@ from ops_ingest.reading.models import (
 )
 
 MAX_PAGES = 2_000
+# pdfplumber keeps every letter of a page it has read, about 3 MB a page. Pages up to this one are kept from the
+# measuring to their own reading; later ones are let go and taken apart again, so memory does not grow with the file.
+KEPT_PAGES = 50
 OCR_RESOLUTION = 200
 #: The most pixels a page is drawn at for OCR: 4,000 x 4,000, a letter page at about 450 DPI. A larger page is drawn
 #: at a lower resolution, so a poster-sized page cannot exhaust memory.
@@ -593,7 +596,7 @@ def _letters_once(page: Any) -> Any:
             for spot in cluster_objects(line, itemgetter("x0"), 1):
                 kept.add(id(min(spot, key=itemgetter("doctop", "x0"))))
 
-    def once(drawn: dict[str, Any]) -> bool:
+    def once(drawn: Any) -> bool:
         return drawn["object_type"] != "char" or id(drawn) in kept
 
     return page.filter(once)
@@ -689,6 +692,14 @@ class PdfFile:
     def close(self) -> None:
         self._pdf.close()
 
+    def _let_go(self, page: Any, number: int) -> None:
+        if number > KEPT_PAGES:
+            page.close()
+
+    def measure(self) -> None:
+        if self._settings.ocr != "always":
+            self._measure()
+
     def _measure(self) -> _Sizes:
         """The body text size (the size most characters are set in) and each heading size's level, over every page's
         text outside tables."""
@@ -698,9 +709,10 @@ class PdfFile:
             layers: dict[int, _Layer] = {}
             printed: Counter[tuple[str, str, int]] = Counter()
             for number, page in enumerate(self._pdf.pages, start=1):
-                if not page.chars:
+                read = _layer(page, number) if page.chars else None
+                self._let_go(page, number)
+                if read is None:
                     continue
-                read = _layer(page, number)
                 layers[number] = _Layer(read.segments, read.tables, [])
                 printed.update({key for key, _ in _margin_lines(read.segments, float(page.height))})
                 segments.extend(read.segments)
@@ -778,6 +790,7 @@ class PdfFile:
         if read.unread_code == NO_WORDS and fields:
             read.warnings.append("The page has no text, but its form fields were read.")
         read.duration_ms = round((time.perf_counter() - started) * 1000)
+        self._let_go(page_obj, number)
         return read
 
     def _render(self, page: Any) -> Image.Image:

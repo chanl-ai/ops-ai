@@ -660,6 +660,7 @@ READING_WORDS: dict[str, str] = {
     ),
     "unreadable_file": "The file could not be opened as a PDF or image.",
     "locked_file": "The file is locked with a password. Send a copy saved without a password.",
+    "too_slow": "The file took too long to read. Split it into smaller files.",
 }
 
 

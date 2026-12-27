@@ -51,6 +51,11 @@ from ops_ingest.reading.pdf import MAX_PAGES, MAX_RENDER_PIXELS, MIXED_IMAGE_SHA
 class FileReader(Protocol):
     facts: FileFacts
 
+    def measure(self) -> None:
+        """What a page's reading needs to know of the whole file, worked out once. `page` does it when it was not
+        asked for; a caller that limits the time of a page asks first, since it grows with the page count."""
+        ...
+
     def needs_ocr(self, number: int) -> bool: ...
 
     def page(self, number: int) -> Page: ...

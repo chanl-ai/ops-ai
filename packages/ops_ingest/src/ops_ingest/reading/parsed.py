@@ -89,6 +89,9 @@ class ParsedFile:
             warnings=list(doc.warnings),
         )
 
+    def measure(self) -> None:
+        """Nothing: each page is read from itself."""
+
     def needs_ocr(self, number: int) -> bool:
         del number
         return False

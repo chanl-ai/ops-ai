@@ -297,6 +297,7 @@ ReadingErrorCode = Literal[
     "ocr_unavailable",
     "unreadable_file",
     "locked_file",
+    "too_slow",
 ]
 
 

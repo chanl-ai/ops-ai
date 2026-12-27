@@ -628,6 +628,7 @@ READING_FAILED = {
     "locked_file": "The file is locked with a password, so it could not be read. Upload a copy without a password.",
     "too_large": "The file is larger than the reader takes. Split it or send a smaller copy.",
     "too_many_pages": "The file has more pages than the reader takes. Split it into smaller files.",
+    "too_slow": "The file took too long to read. Split it into smaller files.",
     "file_unavailable": f"The file could not be fetched from storage to read it. {READ_AGAIN_BY}",
     "too_many_tries": f"Reading the file stopped after several tries. {READ_AGAIN_BY}",
     "converter_busy": f"The document converter was busy, so the file was not read. {READ_AGAIN_BY}",

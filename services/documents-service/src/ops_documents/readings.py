@@ -88,6 +88,9 @@ READING_PROCESS = PROCESS
 WORKER_LOST = "worker_lost"
 # A page that takes longer is listed as unread with the reason, and the read goes on with the next page.
 PAGE_TIMEOUT_S = 60.0
+# A PDF is measured whole before its first page is read. It may take a page's limit and this much for each page it
+# has (a dense page takes about 0.2 s); past that the reading fails with the reason.
+MEASURE_PAGE_S = 1.0
 # A reading that failed for an unexpected reason this many times is given up, with the reason.
 MAX_TRIES = 3
 TOO_MANY_TRIES = f"stopped after {MAX_TRIES} tries"
@@ -943,7 +946,7 @@ class Readings:
         try:
             if drawn_key(row.key):
                 file, data = await self._as_drawing(who, row, file, data, held=held)
-            reader = await asyncio.to_thread(self._open, stack, data, file, settings)
+            reader = await self._measured(stack, data, file, settings)
             facts, mime = reader.facts, reader.facts.mime_type
             drawn = await self._drawn(who, row, file, data, reader, held=held) if drawn_key(row.key) else None
             seen, total = (data, mime), facts.page_count
@@ -975,7 +978,7 @@ class Readings:
                     # The page's thread may still be running on the open file, so the rest is read from a fresh one.
                     stack.close()
                     stack = ExitStack()
-                    reader = await asyncio.to_thread(self._open, stack, data, file, settings)
+                    reader = await self._measured(stack, data, file, settings)
                 wait: str | None = None
                 if self.pictures is not None and wanted and wants_picture(page, seen[1]):
                     # The key says the policy was on when the reading was asked for; it may have been turned off since.
@@ -1187,6 +1190,16 @@ class Readings:
             row, status="failed", at=self.clock(), error_code=code, error=reading_words(code), held=held
         )
         log.warning("reading_failed", team=row.team, digest=row.digest[:12], code=code, error=_scrubbed(error, name))
+
+    async def _measured(self, stack: ExitStack, data: bytes, file: FileInfo, settings: ReadingSettings) -> FileReader:
+        """The file open and measured, so a page's limit covers that page only."""
+        reader = await asyncio.to_thread(self._open, stack, data, file, settings)
+        limit = self.page_timeout_s + MEASURE_PAGE_S * reader.facts.page_count
+        try:
+            await asyncio.wait_for(asyncio.to_thread(reader.measure), limit)
+        except TimeoutError as e:
+            raise ReadingError("too_slow", f"measuring the file took over {round(limit)} seconds") from e
+        return reader
 
     @staticmethod
     def _open(stack: ExitStack, data: bytes, file: FileInfo, settings: ReadingSettings) -> FileReader:
