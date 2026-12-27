@@ -106,6 +106,7 @@ from ..schemas import (  # pyright: ignore[reportPrivateImportUsage]
     PublishDecisionFields,
     PublishReview,
 )
+from ..sse import event_stream
 from ..unattended_sign_in import unattended_sign_in_warnings
 from .tool_catalog import known_tools
 
@@ -2295,4 +2296,4 @@ async def engine_run_events(
     No request transaction: the masking policy comes from platform-service, and each frame's read opens its own."""
     run = await visible_run(rt, run_id, me)
     mask = await ai_steps_gate.people_see_masked(rt, run.team_id or None)
-    return EventSourceResponse(event_frames(rt, run_id, after, follow=follow, mask=mask), sep="\n", ping=15)
+    return event_stream(event_frames(rt, run_id, after, follow=follow, mask=mask))

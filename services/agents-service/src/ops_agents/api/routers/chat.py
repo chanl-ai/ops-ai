@@ -122,6 +122,7 @@ from ..ops_tools import ensure_ops_assistant
 from ..review_text import tool_titles
 from ..runs import config, execute, graph_store, pending, require_graphs, resolve
 from ..skills import skill_turn
+from ..sse import event_stream
 from .agents import changeable
 
 log = get_logger("ops_agents.chat")
@@ -763,7 +764,7 @@ async def _compacted(rt: Runtime, thread_id: str, meta: Json, history: list[Json
 async def send(rt: Rt, me: Me, thread_id: str, body: SendInput) -> EventSourceResponse:
     """Off the request transaction: a long history is summarised by a model and attachments are read before the
     stream starts, and the stream holds nothing while the model answers."""
-    return EventSourceResponse(await chat_turn(rt, me, thread_id, body), sep="\n", ping=15)
+    return event_stream(await chat_turn(rt, me, thread_id, body))
 
 
 async def chat_turn(

@@ -60,6 +60,7 @@ from ..chat_threads import chat_row, update_meta
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..runs import graph_store
+from ..sse import event_stream
 from ..widget_sessions import (
     SESSION_TTL_S,
     RateLimit,
@@ -646,7 +647,7 @@ async def send(rt: Rt, caller: Caller, deployment_id: str, thread_id: str, body:
         raise ValidationFailed("A widget sends new messages only.")
     # A page holds no role, so its choice of bases is left to the agent's publicKeyMay, checked above.
     turn = await chat_routes.chat_turn(rt, session.principal(), thread_id, body, caller="public_key")
-    return EventSourceResponse(turn, sep="\n", ping=15)
+    return event_stream(turn)
 
 
 @widget_router.patch("/threads/{thread_id}/messages/{message_id}")
