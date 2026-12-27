@@ -406,7 +406,7 @@ export function KbSettingsTab({ kb }: { kb: KnowledgeBaseDetail }) {
             {v.answer.shape !== 'chunks' && (
               <>
                 <SwitchField control={control} name="answer.withholdUncited" id="set-withhold" label="Withhold an answer with no cited chunk" description="An answer that cites nothing from this base is replaced by the message below." />
-                <SwitchField control={control} name="answer.declineOtherSubjects" id="set-other-subjects" label="Decline a question about a subject no chunk names" description="A question naming a product or team that no cited chunk mentions gets the message below. The check reads English words, so turn it off for a base in another language." />
+                <SwitchField control={control} name="answer.declineOtherSubjects" id="set-other-subjects" label="Decline a question about a subject no chunk names" description="A question naming a product or team that no cited chunk mentions gets the message below. It covers the answer the base writes itself, not an agent’s reply. The check reads English words, so turn it off for a base in another language." />
               </>
             )}
             <FormField id="set-no-answer" label="When nothing is found" hint="Said when no chunk passes the floors, or an answer is withheld." error={err('answer.noAnswerMessage')?.message}>
