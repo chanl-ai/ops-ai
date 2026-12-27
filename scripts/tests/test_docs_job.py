@@ -4,6 +4,7 @@ never ran them; and a change of the nav or a changelog fragment planned no docs 
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -32,21 +33,31 @@ def test_the_docs_job_runs_make_docs_verify_which_runs_the_docs_app_checks_with_
     assert "pnpm -C apps/docs test" in recipe, recipe
 
 
+@pytest.mark.parametrize("printed", ["recipe", "commands"])
 @pytest.mark.parametrize("kept", ["phony", "prerequisite"])
-def test_the_guide_check_fails_for_a_target_renamed_in_its_rule_alone(tmp_path: Path, kept: str) -> None:
+def test_the_guide_check_fails_for_a_target_renamed_in_its_rule_alone(tmp_path: Path, kept: str, printed: str) -> None:
     """make prints every name in its database, one that .PHONY or another rule still holds after the rename included, so
-    the guides kept naming a target that did nothing."""
+    the guides kept naming a target that did nothing. A rule with a recipe is marked "recipe to execute" by GNU Make 4
+    and "commands to execute" by 3.81, the make of macOS; a check that knows one finds no target on the other."""
     (tmp_path / "scripts").mkdir()
     shutil.copy(ROOT / "scripts/check-guides.mjs", tmp_path / "scripts/check-guides.mjs")
     (tmp_path / "CLAUDE.md").write_text("Run `make ship`, `make all`, `make quiet` or `make twice`.\n")
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    make = tmp_path / "bin/make"
+    make.parent.mkdir()
+    # The installed make, its mark rewritten to the wording under test.
+    make.write_text(
+        f"""#!/bin/sh\n"{shutil.which("make")}" "$@" | sed 's/^#  [a-z]* to execute/#  {printed} to execute/'\n"""
+    )
+    make.chmod(0o755)
+    env = {**os.environ, "PATH": f"{make.parent}:{os.environ['PATH']}"}
 
     def misses(rule: str) -> tuple[int, str]:
         phony = "ship all quiet twice" if kept == "phony" else "quiet"
         others = f"all: {'ship' if kept == 'prerequisite' else 'quiet'}\nquiet: ;\ntwice::\n\t@echo twice\n"
         (tmp_path / "Makefile").write_text(f".PHONY: {phony}\n{rule}:\n\t@echo ship\n{others}")
         done = subprocess.run(
-            ["node", "scripts/check-guides.mjs"], cwd=tmp_path, capture_output=True, text=True, check=False
+            ["node", "scripts/check-guides.mjs"], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
         )
         return done.returncode, done.stderr.strip()
 
