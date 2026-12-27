@@ -238,15 +238,17 @@ await withUiStack(
           await page.waitForTimeout(3_000);
           return route.abort('connectionreset');
         });
-        await page.route(READS, async (route) => {
-          if (route.request().method() !== 'GET') return route.continue();
-          const answer = await route.fetch();
-          const body = await answer.json();
-          if (early && body.data?.messages) body.data.messages = [];
-          stored = body.data?.messages ?? [];
-          reads.push([answer.status(), stored.length]);
-          return route.fulfill({ response: answer, json: body });
-        });
+        // Read as the page reads: a request the script made itself would not come from a page, and is refused.
+        let made;
+        const seeAnswer = async (r) => {
+          const [method, path] = [r.request().method(), new URL(r.url()).pathname];
+          if (method === 'POST' && /\/threads$/.test(path)) made = await r.json().catch(() => undefined);
+          if (method !== 'GET' || !READS.test(path)) return;
+          stored = (await r.json().catch(() => ({}))).data?.messages ?? [];
+          reads.push([r.status(), stored.length]);
+        };
+        page.on('response', seeAnswer);
+        await page.route(READS, (route) => (route.request().method() === 'GET' && early && made ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(made) }) : route.continue()));
         await current.getByRole('textbox', { name: 'Message' }).fill(ARRIVED);
         await current.getByRole('button', { name: 'Send', exact: true }).click();
         const retry = current.getByRole('button', { name: 'Retry', exact: true });
@@ -263,6 +265,7 @@ await withUiStack(
         const says = await current.getByTestId('send-failed').innerText().catch(() => '');
         await page.unroute(SENDS);
         await page.unroute(READS);
+        page.off('response', seeAnswer);
         check('9 Retry on a message that did arrive sends nothing: the website chat shows the question once and its one reply once that is written, without a reload', offered && posts === 1 && answered && questions === 1 && answers === 1 && kept.join() === '1,1' && waiting === 0, { offered, posts, answered, questions, answers, stored: kept, waiting, reads, says });
       });
 

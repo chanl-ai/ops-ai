@@ -300,6 +300,12 @@ export async function sentMessageSteps({ browser, consoleUrl, call, thread, erro
     await w.close();
     check('39 after two minutes without a word the page offers Retry, which joins the reply still being written: one message sent, the question and the reply once', runs && gaveUp && joined && runsOn && done && shown && questions === 1 && w.count.posts === 1 && (await asked(tid)) === 1, { runs, gaveUp, joined, runsOn, done, shown, questions, posts: w.count.posts, stored: await asked(tid) });
   };
+  // The stack's first page and first reply can take longer than a step waits, so they are not a step's.
+  const warm = await thread('ag_fraud');
+  const first = await open(warm);
+  await first.say(HELP);
+  await over(warm, 120_000);
+  await first.close();
   // Each step waits mostly for a held reply, so four go on side by side.
   await Promise.all([
     thinkHarderDropped().then(lateStop),
