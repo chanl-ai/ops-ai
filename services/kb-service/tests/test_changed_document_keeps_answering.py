@@ -1037,6 +1037,35 @@ async def test_a_change_already_held_or_rejected_is_not_split_again_by_later_syn
     assert said == [(0, 1, 0)] * 2, said
 
 
+async def test_the_answering_version_is_read_again_after_a_reader_change_while_its_next_one_waits(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """A sync reads the newest file, which waits for a decision, so the version that answers would keep an older
+    reader's text. It is read again once in the background, as the same version, and the change still waits."""
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    mine = kb_items.c.tenant_id == tenant
+    async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
+        _, src, held, _ = await _held_rate_change(client, fake, files, tenant)
+        with isolation.tenant_wide("test: read by an older reader", tenant_id=tenant):
+            async with isolation.isolated_tx(engine) as conn:
+                today = (await conn.execute(sa.select(kb_items.c.read_with).where(mine))).scalar_one()
+                await conn.execute(sa.update(kb_items).where(mine).values(read_with="reading-1:auto:eng"))
+        for _ in range(2):
+            await sync_run(client, src["id"])
+            for run in data(await client.get(f"/v1/sources/{src['id']}/runs"))["data"]:
+                await finished(client, run["id"])
+        runs = data(await client.get(f"/v1/sources/{src['id']}/runs"))["data"]
+        with isolation.tenant_wide("test: read by today's reader", tenant_id=tenant):
+            async with isolation.isolated_tx(engine) as conn:
+                now = (await conn.execute(sa.select(kb_items.c.read_with, kb_items.c.version).where(mine))).one()
+        waiting = data(await client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
+        rebuilt = [r["counts"]["rebuilt"] for r in runs if "rebuilt" in r["counts"]]
+    assert (now.read_with, now.version, rebuilt) == (today, 1, [1]), (now, runs)
+    assert [c["id"] for c in waiting] == [held["id"]], waiting
+
+
 async def test_a_file_indexed_as_an_earlier_change_is_approved_becomes_the_version_after_it(
     engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
