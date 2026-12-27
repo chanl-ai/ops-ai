@@ -1,6 +1,6 @@
 # A developer uploads a Python function as a code tool from the SDK
 
-Status: draft. Id: `uc-960`. Service: `tools-service`. Layers: sdk, ui.
+Status: current. Id: `uc-960`. Service: `tools-service`. Layers: sdk, ui.
 
 Short title: Upload a Python function as a code tool
 
@@ -58,10 +58,11 @@ only, which is all the sandbox has.
 
 | Layer | Script | State |
 |---|---|---|
-| sdk | `tools-service/scripts/test-uc-960-sdk.py` | Passes locally (steps 1 to 7) |
-| ui | `tools-service/scripts/test-uc-960-ui.mjs` | Steps 8 and 9, at 1440, then no sideways scroll at 390 |
+| sdk | `tools-service/scripts/test-uc-960-sdk.py` | Passing 2026-12-27, steps 1 to 7 |
+| ui | `tools-service/scripts/test-uc-960-ui.mjs` | Passing 2026-12-27, steps 8 and 9 at 1440, then no sideways scroll at 390 |
 
 ## Non-vacuous check
 
 Step 5 fails when the tools service skips the runner's imports check (the module is saved and the script records
-`uploaded`); step 3 fails when the upload names the function itself as the entry point instead of the adapter.
+`uploaded`); step 3 fails when the upload names the function itself as the entry point instead of the adapter. Steps 7
+and 8 fail when a Real run is answered from the mock response.
