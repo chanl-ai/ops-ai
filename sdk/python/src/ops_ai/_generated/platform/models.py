@@ -93,6 +93,12 @@ class AuditEntryOut(TypedDict, closed=True):
         "login",
         "edited",
         "checked",
+        "requested",
+        "approved",
+        "rejected",
+        "returned",
+        "withdrawn",
+        "published",
     ]
     requestId: str
     summary: str

@@ -794,7 +794,7 @@ def agent_view(row: Mapping[str, JsonValue], spec: Json, tasks: int) -> AgentVie
 
 
 # Kept on a workflow request for its decision to publish, and left out of the Review the console reads.
-STORED_ONLY = frozenset({"definition", "graph", "follows", DELETED_RECORD})
+STORED_ONLY = frozenset({"definition", "graph", "follows", "workflowName", DELETED_RECORD})
 
 
 def deleted_record(req: PublishRequestRow) -> Json | None:

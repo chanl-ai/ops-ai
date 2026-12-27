@@ -31,7 +31,7 @@ type PlatformInvite = Omit<InvitePreview, 'invitedBy' | 'sso' | 'mfaRequired' | 
 // People read reviewer for the stored approver (roles-and-permissions, open question 1). `chat_user` is the membership a
 // first SSO sign-in gives a person new to the workspace.
 const ROLE_LABEL: Record<string, string> = { admin: 'Admin', builder: 'Builder', approver: 'Reviewer', viewer: 'Viewer', chat_user: 'Chat user' };
-const TARGETS = new Set<string>(['member', 'api_key', 'session', 'team']);
+const TARGETS = new Set<string>(['member', 'api_key', 'session', 'team', 'agent', 'workflow', 'skill', 'guardrail', 'widget', 'case_type', 'task_type', 'deployment', 'tool_module', 'tool_access', 'egress_host']);
 
 /** The page's Action and Target filters, as the service's `kind` and `targetKind`; the list and the export share them. */
 function withFilters(q: URLSearchParams, p: ListParams<AuditFilters>) {

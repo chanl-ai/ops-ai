@@ -668,10 +668,11 @@ async def delete_agent(rt: Rt, me: Cl, _: Tx, agent_id: str) -> Response:
     """Deletes the agent. 409 `in_use` while a workflow of the team runs it or an unretired chat embed answers from
     it, naming each in `details.usedBy` (kind `workflow` or `embed`), so the person changes, removes or retires those
     first."""
-    await changeable(rt, me, agent_id, "delete")
+    row = await changeable(rt, me, agent_id, "delete")
     workflows, embeds = await agent_users(rt, agent_id), await agent_embeds(rt, agent_id)
     if workflows or embeds:
         raise Conflict(_in_use_message(workflows, embeds), code="in_use", details={"usedBy": [*workflows, *embeds]})
+    await registry(rt).withdraw_for_delete("agent", agent_id, team=row.team_id, name=row.slug, by=me.actor)
     await registry(rt).delete(agent_id)
     await TemplateCopies(rt.db).removed_record("agent", agent_id)
     # Out of the catalogue once both writes stand, so a failed delete leaves the agent serving as before.
@@ -917,7 +918,7 @@ async def request_publish(rt: Rt, me: Me, agent_id: str, body: PublishRequestInp
         agent_id,
         body.version,
         note=body.note,
-        by=me.email,
+        by=me.actor,
         body=review_body,
         approved=approved,
         replaces_older=True,
