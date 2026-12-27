@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import pytest
+from test_stack_stop import free_ports
 
 ROOT = Path(__file__).resolve().parents[2]
 # The models-service key each service's own command gives it; None where its command gives none.
@@ -38,6 +39,7 @@ def test_each_services_environment_file_holds_its_own_models_key_and_no_other_se
     run = tmp_path / "run"
     env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "OPS_STACK_MONO": "1"}
     env |= {"OPS_RUN_DIR": str(run), "OPS_LOG_DIR": str(tmp_path / "logs")}
+    env |= free_ports()
     wrote = subprocess.run(
         ["bash", "scripts/stack.sh", "mono-env"], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
     )
@@ -55,6 +57,7 @@ def _scope(tmp_path: Path, service: str, mono: str) -> subprocess.CompletedProce
     (tmp_path / "scripts/stack.sh").write_text((ROOT / "scripts/stack.sh").read_text())
     env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "OPS_STACK_MONO": mono}
     env |= {"OPS_RUN_DIR": str(tmp_path / "run"), "OPS_LOG_DIR": str(tmp_path / "logs")}
+    env |= free_ports()
     return subprocess.run(
         ["bash", "scripts/stack.sh", "restart-scope", service],
         cwd=tmp_path,
@@ -94,13 +97,34 @@ def _said(tmp_path: Path, *args: str, **env: str) -> str:
     (tmp_path / "scripts/stack.sh").write_text((ROOT / "scripts/stack.sh").read_text())
     base = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}
     base |= {"OPS_RUN_DIR": str(tmp_path / "run"), "OPS_LOG_DIR": str(tmp_path / "logs")}
-    # Port 1, where nothing listens: a stack this machine runs must not answer for the one under test.
-    base |= {f"OPS_{name.upper()}_PORT": "1" for name in KEYS}
+    base |= free_ports()  # a stack this machine runs must not answer for the one under test
     done = subprocess.run(
         ["bash", "scripts/stack.sh", *args], cwd=tmp_path, env=base | env, capture_output=True, text=True, check=False
     )
     assert done.returncode == 0, f"stack.sh {' '.join(args)}: {done.stderr}"
     return done.stdout
+
+
+def _make(tmp_path: Path, run: Path, target: str, recipe: str, mono: str) -> subprocess.CompletedProcess[str]:
+    """`target` with `recipe`, added to a copy of the make files, so that make 3.81 (macOS), which has no --eval, runs
+    it too. In the copy the mode `up` gives its recipe is the target's: a test may not name `up`."""
+    shutil.copytree(ROOT / "make", tmp_path / "make", dirs_exist_ok=True)
+    (tmp_path / "scripts").mkdir(exist_ok=True)
+    shutil.copy(ROOT / "scripts/stack.sh", tmp_path / "scripts/stack.sh")
+    (tmp_path / "Makefile").write_text(f"{(ROOT / 'Makefile').read_text()}\n{target}:\n\t@{recipe}\n")
+    text = (ROOT / "make/dev.mk").read_text()
+    text = re.sub(r"^up:(?= *(export +)?OPS_STACK_MONO\b)", "as-up:", text, flags=re.M)
+    (tmp_path / "make/dev.mk").write_text(text)
+    passed = {name: os.environ[name] for name in ("PATH", "HOME", "PYTEST_CURRENT_TEST")}
+    ports = [f"{name}={port}" for name, port in free_ports().items()]
+    return subprocess.run(
+        ["make", "-s", target, f"OPS_RUN_DIR={run}", f"OPS_LOG_DIR={tmp_path}/logs", *ports],
+        cwd=tmp_path,
+        env=passed | ({"MONO": mono} if mono else {}),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
 
 def test_a_restart_migrates_and_notes_every_folder_its_start_migrates(tmp_path: Path) -> None:
@@ -156,10 +180,6 @@ def test_a_make_target_other_than_up_acts_on_the_running_mode_and_keeps_it_when_
 ) -> None:
     """`make restart SVC=platform` with MONO=1 set, over separate processes, stopped nothing and ended 0. The target
     here stops and then asks the mode, as a restart stops and then starts, over a copy of the make files."""
-    shutil.copytree(ROOT / "make", tmp_path / "make")
-    shutil.copy(ROOT / "Makefile", tmp_path / "Makefile")
-    (tmp_path / "scripts").mkdir()
-    shutil.copy(ROOT / "scripts/stack.sh", tmp_path / "scripts/stack.sh")
     process = subprocess.Popen(
         ["bash", "-c", 'exec -a "python -m ops_platform" sleep 60'], cwd=tmp_path, start_new_session=True
     )
@@ -169,16 +189,7 @@ def test_a_make_target_other_than_up_acts_on_the_running_mode_and_keeps_it_when_
         run.mkdir()
         (run / "platform.pid").write_text(f"{process.pid}\n")
         (run / "platform.rev").write_text(f"{tmp_path} abc123\n")
-        passed = {name: os.environ[name] for name in ("PATH", "HOME", "PYTEST_CURRENT_TEST")}
-        target = "stop-then-mode: ; @$(STACK) stop platform && $(STACK) mode"
-        done = subprocess.run(
-            ["make", "-s", f"--eval={target}", "stop-then-mode", f"OPS_RUN_DIR={run}", f"OPS_LOG_DIR={tmp_path}/logs"],
-            cwd=tmp_path,
-            env=passed | {"MONO": "1"},
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        done = _make(tmp_path, run, "stop-then-mode", "$(STACK) stop platform && $(STACK) mode", mono="1")
         with contextlib.suppress(subprocess.TimeoutExpired):
             process.wait(timeout=1)
         said = done.stdout + done.stderr
@@ -190,13 +201,7 @@ def test_a_make_target_other_than_up_acts_on_the_running_mode_and_keeps_it_when_
 
 
 def test_make_up_takes_the_mode_from_mono_and_without_it_keeps_the_running_one(tmp_path: Path) -> None:
-    """Read from make's own print of its variables, asked for another target: a test may not name `up`."""
-    shutil.copytree(ROOT / "make", tmp_path / "make")
-    shutil.copy(ROOT / "Makefile", tmp_path / "Makefile")
-    (tmp_path / "scripts").mkdir()
-    shutil.copy(ROOT / "scripts/stack.sh", tmp_path / "scripts/stack.sh")
-    passed = {name: os.environ[name] for name in ("PATH", "HOME", "PYTEST_CURRENT_TEST")}
-    ports = [f"OPS_{name.upper()}_PORT=1" for name in KEYS]
+    """What the recipe of `up` reads in its environment, through a target that has its value in the copy (_make)."""
     # The service whose pid file the run folder holds, MONO, and the mode `up` hands its recipe.
     cases = [("platform", "1", "1"), ("mono", "0", "0"), ("platform", "", "0"), ("mono", "", "1")]
     given: list[tuple[str, str, str]] = []
@@ -204,18 +209,9 @@ def test_make_up_takes_the_mode_from_mono_and_without_it_keeps_the_running_one(t
         run = tmp_path / f"{started}-{mono}"
         run.mkdir()
         (run / f"{started}.pid").write_text("4242\n")
-        printed = subprocess.run(
-            ["make", "-pn", "--eval=show: ;", "show", f"OPS_RUN_DIR={run}", f"OPS_LOG_DIR={tmp_path}/logs", *ports],
-            cwd=tmp_path,
-            env=passed | ({"MONO": mono} if mono else {}),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert printed.returncode == 0, printed.stderr
-        # The target's own value, else the one every target gets.
-        values = dict(re.findall(r"^(up: )?OPS_STACK_MONO :?= *(.*)$", printed.stdout, flags=re.M))
-        given.append((started, mono, values.get("up: ", values.get("", ""))))
+        done = _make(tmp_path, run, "as-up", 'echo "mode=$$OPS_STACK_MONO"', mono)
+        assert done.returncode == 0, done.stderr
+        given.append((started, mono, done.stdout.strip().removeprefix("mode=")))
     assert given == cases
 
 
@@ -258,6 +254,7 @@ def test_tools_service_is_started_with_the_fake_banks_certificate_on_a_new_stack
     run = tmp_path / "run"
     env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "OPS_STACK_MONO": mono}
     env |= {"OPS_RUN_DIR": str(run), "OPS_LOG_DIR": str(tmp_path / "logs")}
+    env |= free_ports()
     done = subprocess.run(
         ["bash", "scripts/stack.sh", "up"], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
     )
@@ -284,6 +281,7 @@ def test_health_says_the_worker_is_held_and_fails_until_it_has_its_go_ahead(tmp_
         (run / "mono.rev").write_text(f"{tmp_path} abc123\n")
         env = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"], "OPS_STACK_MONO": "1"}
         env |= {"OPS_RUN_DIR": str(run), "OPS_LOG_DIR": str(tmp_path / "logs")}
+        env |= free_ports()
 
         def health() -> tuple[int, str]:
             said = subprocess.run(

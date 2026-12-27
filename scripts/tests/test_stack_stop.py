@@ -2,7 +2,8 @@
 it stopped and forgets its pid, so the next start finds its port taken and nothing knows whose it is; the
 environment files of the one process, which hold every service's keys, left on disk after the stack is down; the one
 process left holding every port once its pid file is lost or names a dead pid; a dead pid file that answers for the mode
-of the stack that runs; and a `down` that does not say what it stopped.
+of the stack that runs; a `down` that does not say what it stopped; and a process of another stack, on a port this one
+uses too, taken for this stack's own and stopped.
 
 Each test runs a copy of the script in an empty folder, so the checkout's own run folder is neither read nor written."""
 
@@ -171,18 +172,27 @@ def test_mono_in_the_environment_does_not_hide_a_separate_process_from_its_stop(
 
 
 @contextlib.contextmanager
-def serving(stack: Path, module: str, port: str) -> Generator[subprocess.Popen[bytes]]:
-    """A real `python -m <module>` that listens on `port`."""
-    (stack / module).mkdir()
-    (stack / module / "__init__.py").touch()  # a package, so it is found before the installed ops_mono
-    (stack / module / "__main__.py").write_text(
-        "import socket, sys, time\n"
-        "held = socket.create_server(('127.0.0.1', int(sys.argv[1])))\n"
+def serving(
+    stack: Path, module: str, port: str, run_dir: Path | None = None, files_port: str = ""
+) -> Generator[subprocess.Popen[bytes]]:
+    """A real `python -m <module>` that listens on `port`, started as a stack starts it: with its run folder (this
+    stack's unless `run_dir` names another's) in its environment and, for the one process, in its command line."""
+    owner = run_dir or stack / "run"
+    folder = stack
+    for part in module.split("."):
+        folder /= part
+        folder.mkdir(exist_ok=True)
+        (folder / "__init__.py").touch()  # a package, so it is found before the installed one of that name
+    (folder / "__main__.py").write_text(
+        "import os, socket, time\n"
+        "held = socket.create_server(('127.0.0.1', int(os.environ['SERVES'])))\n"
         "print('listening', flush=True)\n"
         "time.sleep(120)\n"
     )
+    words = [f"{owner}/mono", "--worker-when", f"{owner}/mono/worker.go"] if module == "ops_mono" else []
+    env = os.environ | {"SERVES": port, "OPS_RUN_DIR": str(owner), "OPS_FILES_URL": f"http://127.0.0.1:{files_port}"}
     process = subprocess.Popen(
-        [sys.executable, "-m", module, port], cwd=stack, stdout=subprocess.PIPE, start_new_session=True
+        [sys.executable, "-m", module, *words], cwd=stack, env=env, stdout=subprocess.PIPE, start_new_session=True
     )
     try:
         assert process.stdout and process.stdout.readline() == b"listening\n"
@@ -263,6 +273,49 @@ def test_the_process_on_a_port_is_found_with_lsof_or_without_it(stack: Path, too
         path = str(tools) if tool == "ss" else f"{tools}:{os.environ['PATH']}"
         done = run(stack, "mode", PATH=path, **ports)
         assert (done.returncode, done.stdout.strip()) == (0, "1"), f"{tool} did not find it: {done.stderr}"
+
+
+# What each command stops by its port or its command line, with no pid file: the module, and the port it holds.
+@pytest.mark.parametrize(
+    ("command", "module", "port"),
+    [
+        ("down", "ops_mono", "KB"),
+        ("stop kb", "ops_mono", "KB"),
+        ("stop-stale", "ops_mono", "KB"),
+        ("stop-stale", "ops_kb", "KB"),
+        ("stop console", "next", "CONSOLE"),
+        ("stop embed", "next", "EMBED"),
+        ("down", "next", "CONSOLE"),
+        ("stop worker", "ops_agents.api.worker", ""),
+        ("down", "ops_agents.api.worker", ""),
+    ],
+)
+@pytest.mark.parametrize("owner", ["this stack", "another checkout", "an offset of this checkout"])
+def test_a_process_with_no_pid_file_is_stopped_by_its_own_stack_alone(
+    stack: Path, command: str, module: str, port: str, owner: str
+) -> None:
+    ports = free_ports()
+    # An offset's run folder lies inside the default stack's, so the one is the start of the other.
+    folders = {"this stack": "run", "another checkout": "other/run", "an offset of this checkout": "run/offset-400"}
+    held = ports[f"OPS_{port}_PORT"] if port else "0"
+    mono = "1" if module == "ops_mono" else "0"
+    with serving(stack, module, held, stack / folders[owner], ports["OPS_FILES_PORT"]) as process:
+        done = run(stack, *command.split(), OPS_STACK_MONO=mono, **ports)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=1)
+        said = done.stdout + done.stderr
+        stopped = process.poll() is not None
+        assert stopped == (owner == "this stack"), f"{command}: {module} of {owner}, stopped: {stopped}; said {said!r}"
+
+
+def test_a_use_cases_worker_that_inherits_the_run_folder_outlives_the_stop_of_the_stacks(stack: Path) -> None:
+    """make hands OPS_RUN_DIR to everything it runs, so a use case's own worker has it too; its files port differs."""
+    ports, own = free_ports(), free_ports()
+    with serving(stack, "ops_agents.api.worker", "0", files_port=own["OPS_FILES_PORT"]) as worker:
+        done = run(stack, "stop", "worker", OPS_STACK_MONO="0", **ports)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            worker.wait(timeout=1)
+        assert worker.poll() is None, f"a use case's worker was stopped: {done.stdout + done.stderr!r}"
 
 
 @pytest.mark.parametrize("infra", ["external", ""])
