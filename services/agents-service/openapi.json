@@ -15591,6 +15591,17 @@
       "FormFields": {
         "additionalProperties": false,
         "properties": {
+          "filesScanned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filesscanned"
+          },
           "schema": {
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"

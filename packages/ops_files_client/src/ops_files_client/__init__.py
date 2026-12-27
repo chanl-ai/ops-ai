@@ -254,6 +254,14 @@ class FilesClient:
         rows = cast(JsonList, page.get("data") if isinstance(page, dict) else page)
         return [FileInfo.model_validate(r) for r in rows or []]
 
+    async def scanning(self, tenant: str, team: str) -> bool:
+        """Whether files-service has uploads scanned, as its upload limits say."""
+        try:
+            limits: JsonValue = await self._files.request("GET", "/v1/files/limits", tenant=tenant, team=team)
+        except ServiceCallError as e:
+            raise _refused(e) from e
+        return bool(isinstance(limits, dict) and limits.get("scanning"))
+
     async def stream(self, tenant: str, team: str, file_id: str) -> AsyncIterator[bytes]:
         """A clean file's bytes as they arrive; raises `FileNotReady` before the first byte when it is not clean."""
         http = self._files.http

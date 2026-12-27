@@ -47,6 +47,7 @@ from ops_service_kit.errors import (
 )
 from ops_service_kit.http import Envelope, In, Json, JsonValue, ListResult, Out
 from ops_service_kit.listing import ListQuery
+from ops_service_kit.logging import get_logger
 from ops_service_kit.names import Name, slugify
 from ops_store import isolation
 
@@ -61,6 +62,7 @@ from ..envelope import ok
 from ..run_starts import filled
 from ..widget_sessions import RateLimit
 
+log = get_logger("ops_agents.api.routers.forms")
 router = APIRouter()
 Rt: TypeAlias = Annotated[Runtime, Depends(runtime)]  # noqa: UP040 - FastAPI reads Annotated aliases
 Me: TypeAlias = Annotated[Principal, Depends(principal)]  # noqa: UP040
@@ -120,6 +122,8 @@ class FormView(Out):
 class FormFields(Out):
     schema_: dict[str, JsonValue] = Field(alias="schema")
     takes_files: bool | None = None
+    # On a public form that takes files: whether files-service has them scanned. Left out when it did not answer.
+    files_scanned: bool | None = None
 
 
 class PublicForm(Out):
@@ -165,6 +169,7 @@ class FormFieldsJSON(TypedDict, total=False):
 
     schema: JsonValue
     takesFiles: JsonValue
+    filesScanned: bool
 
 
 class PublicFormJSON(TypedDict):
@@ -367,7 +372,23 @@ async def public_form(rt: Rt, slug: str, t: Annotated[str, Query()] = "") -> JSO
     async with isolation.request_transaction():  # the link and the live version are one read
         row = await _link_row(rt, slug, form_id, secret)
         stored = await live_version(_store(rt), row.workflow_id, None, team=row.team_id)
-    return ok(_public(row, _inputs(stored)))
+    shown = _public(row, _inputs(stored))
+    scanned = await _files_scanned(rt, row.team_id) if shown["form"].get("takesFiles") else None
+    if scanned is not None:
+        shown["form"]["filesScanned"] = scanned
+    return ok(shown)
+
+
+async def _files_scanned(rt: Runtime, team: str) -> bool | None:
+    """Whether files-service has a form's files scanned; None when it cannot say, so the form still opens."""
+    files = cast(FilesClient | None, rt.start_files)
+    if files is None:
+        return None
+    try:
+        return await files.scanning(current_tenant(), team)
+    except (FilesRefused, ServiceUnavailable) as e:
+        log.warning("form_scan_mode_unknown", error=type(e).__name__)
+        return None
 
 
 async def _record(rt: Runtime, row: FormLinkRow, outcome: str, sender: str, detail: Json) -> None:

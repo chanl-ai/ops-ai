@@ -10142,6 +10142,8 @@ export interface components {
         };
         /** FormFields */
         FormFields: {
+            /** Filesscanned */
+            filesScanned?: boolean | null;
             /** Schema */
             schema: {
                 [key: string]: components["schemas"]["JsonValue"];

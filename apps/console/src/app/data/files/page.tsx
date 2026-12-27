@@ -28,7 +28,7 @@ import { countLabel, SavedViewTabs } from '@/components/shared/saved-view-tabs';
 import { idColumn } from '@/components/shared/id-column';
 import { selectColumn } from '@/components/shared/select-column';
 import { Button } from '@/components/ui/button';
-import { useFile, useFiles, useFilesOnService, useSetLegalHold, useSetRetention, useStorageSettings } from '@/hooks/file-queries';
+import { useFile, useFiles, useFilesOnService, useSetLegalHold, useSetRetention, useStorageSettings, useUploadLimits } from '@/hooks/file-queries';
 import { useCan } from '@/hooks/me-queries';
 import { facetFilterFn, useListParams } from '@/hooks/use-list-params';
 import { useSticky } from '@/hooks/use-sticky';
@@ -131,6 +131,7 @@ export default function FilesPage() {
     ...(uploaded?.from ? { uploadedAfter: [dayStart(uploaded.from)] } : {}),
     ...(uploaded?.to ?? uploaded?.from ? { uploadedBefore: [dayStart((uploaded?.to ?? uploaded?.from)!, 1)] } : {}),
   };
+  const limits = useUploadLimits();
   const query = useFiles({ ...list.params, filters: { ...list.params.filters, ...range }, view });
   // On files-service the settings are for Security admins only and the page needs none of them (no retention facet).
   const onService = useFilesOnService();
@@ -238,7 +239,7 @@ export default function FilesPage() {
               // files-service scopes to the caller's team (the switcher is the team filter) and has no retention facet.
               ...(onService ? [] : [{ column: 'team', title: 'Team', options: optionsOf<string>('team', (k) => k) }]),
               { column: 'sensitivity', title: 'Sensitivity', options: optionsOf<FileSensitivity>('sensitivity', (k) => SENSITIVITY_LABEL[k] ?? k) },
-              { column: 'scan', title: 'Scan', options: optionsOf<ScanStatus>('scan', (k) => (k === 'clean' ? 'Clean or not scanned' : (SCAN_LABEL[k] ?? k))) },
+              { column: 'scan', title: 'Scan', options: optionsOf<ScanStatus>('scan', (k) => (k === 'clean' && limits.data?.scanning === false ? 'Clean or not scanned' : (SCAN_LABEL[k] ?? k))) },
               ...(onService ? [] : [{ column: 'retention', title: 'Retention', options: optionsOf<string>('retention', className) }]),
             ]}
             onColumnFiltersChange={list.onColumnFiltersChange}

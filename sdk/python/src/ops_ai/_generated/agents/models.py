@@ -4835,6 +4835,7 @@ class FieldReview(TypedDict, closed=True):
 
 
 class FormFields(TypedDict, closed=True):
+    filesScanned: NotRequired[bool | None]
     schema: dict[str, JsonValue]
     takesFiles: NotRequired[bool | None]
 
