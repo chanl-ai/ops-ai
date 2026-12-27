@@ -29,7 +29,7 @@ import httpx
 import yaml
 from pydantic import JsonValue
 
-from ops_access import ANY_TEAM, Access, EffectiveAnswer, require_provisioner
+from ops_access import ANY_TEAM, Access, EffectiveAnswer, require_person, require_provisioner
 from ops_identity import Principal
 from ops_service_kit import narrow
 from ops_service_kit.errors import (
@@ -3400,9 +3400,9 @@ class ModuleService:
         approval is needed and a bound field takes the value typed. A workflow's context needs that
         workflow's approval and, for a write that asks for one, an approval token, which a test run never makes up
         (ADR-0005)."""
-        if who.principal is not None and who.principal.kind == "api_key":
+        if who.principal is not None:
             # A key's tools.run is for the gateway's call path over MCP; the test console is a person's page.
-            raise Forbidden("An API key runs tools over MCP, not the test console.", code="role_required")
+            require_person(who.principal, "An API key runs tools over MCP, not the test console.")
         _can(who, "tools", "run", what="tools")
         # Trying a tool is its owners' authoring page: a team holding only a workflow's grant calls it through the
         # gateway's /v1/calls, never through the owner context here.
