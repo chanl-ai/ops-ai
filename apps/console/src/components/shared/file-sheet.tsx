@@ -104,7 +104,7 @@ export function FileSheet({
   // files-service names the owning team by id; the person's own teams carry the name (the mock already sends a name).
   const teams = useTeamsNamed([file?.team]);
   const Icon = f ? fileIcon(f.name) : null;
-  const blocked = f && (f.scan.status === 'infected' || f.scan.status === 'failed' ? (f.scan.status === 'infected' ? 'Quarantined: not downloadable' : 'Not scanned, so not downloadable') : f.scan.status === 'pending' ? 'Still being scanned' : undefined);
+  const blocked = f && (f.scan.status === 'infected' || f.scan.status === 'failed' ? (f.scan.status === 'infected' ? 'Quarantined: not downloadable' : 'Scan failed, so not downloadable') : f.scan.status === 'pending' ? 'Still being scanned' : undefined);
 
   return (
     <DetailSheet
@@ -127,7 +127,7 @@ export function FileSheet({
       tags={
         f && (
           <>
-            <ScanText status={f.scan.status} detail={f.scan.detail ?? undefined} />
+            <ScanText status={f.scan.status} engine={f.scan.engine} detail={f.scan.detail ?? undefined} />
             <SensitivityBadge value={f.sensitivity} suggested={f.sensitivitySuggested} />
             {f.legalHold && (
               <Badge variant="outline" className="border-warning/30 bg-warning/10 font-normal text-warning-text">

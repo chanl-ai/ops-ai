@@ -28,7 +28,7 @@ import { countLabel, SavedViewTabs } from '@/components/shared/saved-view-tabs';
 import { idColumn } from '@/components/shared/id-column';
 import { selectColumn } from '@/components/shared/select-column';
 import { Button } from '@/components/ui/button';
-import { useFile, useFiles, useFilesOnService, useSetLegalHold, useSetRetention, useStorageSettings } from '@/hooks/file-queries';
+import { useFile, useFiles, useFilesOnService, useSetLegalHold, useSetRetention, useStorageSettings, useUploadLimits } from '@/hooks/file-queries';
 import { useCan } from '@/hooks/me-queries';
 import { facetFilterFn, useListParams } from '@/hooks/use-list-params';
 import { useSticky } from '@/hooks/use-sticky';
@@ -78,7 +78,7 @@ function columns(showTeam: boolean, onHold: ((f: FileRecord) => void) | undefine
     ...(showTeam ? [{ accessorKey: 'team', header: ({ column }) => <DataTableColumnHeader column={column} title="Team" />, meta: { kind: 'status' }, cell: ({ row }) => <span className="text-sm whitespace-nowrap">{row.original.team}</span>, filterFn: facetFilterFn } as ColumnDef<Row>] : []),
     { accessorKey: 'size', header: ({ column }) => <DataTableColumnHeader column={column} title="Size" />, meta: { kind: 'number' }, cell: ({ row }) => <span className="text-xs whitespace-nowrap tabular-nums">{bytes(row.original.size)}</span> },
     { accessorKey: 'sensitivity', header: ({ column }) => <DataTableColumnHeader column={column} title="Sensitivity" />, meta: { kind: 'status' }, cell: ({ row }) => <SensitivityBadge value={row.original.sensitivity} suggested={row.original.sensitivitySuggested} />, filterFn: facetFilterFn },
-    { id: 'scan', accessorFn: (f) => f.scan.status, header: ({ column }) => <DataTableColumnHeader column={column} title="Scan" />, meta: { kind: 'status' }, cell: ({ row }) => <ScanText status={row.original.scan.status} detail={row.original.scan.detail ?? undefined} />, filterFn: facetFilterFn },
+    { id: 'scan', accessorFn: (f) => f.scan.status, header: ({ column }) => <DataTableColumnHeader column={column} title="Scan" />, meta: { kind: 'status' }, cell: ({ row }) => <ScanText status={row.original.scan.status} engine={row.original.scan.engine} detail={row.original.scan.detail ?? undefined} />, filterFn: facetFilterFn },
     { id: 'retention', accessorFn: (f) => f.retention.classId, header: ({ column }) => <DataTableColumnHeader column={column} title="Retention" />, meta: { kind: 'status' }, cell: ({ row }) => <RetentionCell file={row.original} />, filterFn: facetFilterFn },
     {
       id: 'references',
@@ -131,6 +131,7 @@ export default function FilesPage() {
     ...(uploaded?.from ? { uploadedAfter: [dayStart(uploaded.from)] } : {}),
     ...(uploaded?.to ?? uploaded?.from ? { uploadedBefore: [dayStart((uploaded?.to ?? uploaded?.from)!, 1)] } : {}),
   };
+  const limits = useUploadLimits();
   const query = useFiles({ ...list.params, filters: { ...list.params.filters, ...range }, view });
   // On files-service the settings are for Security admins only and the page needs none of them (no retention facet).
   const onService = useFilesOnService();
@@ -238,7 +239,7 @@ export default function FilesPage() {
               // files-service scopes to the caller's team (the switcher is the team filter) and has no retention facet.
               ...(onService ? [] : [{ column: 'team', title: 'Team', options: optionsOf<string>('team', (k) => k) }]),
               { column: 'sensitivity', title: 'Sensitivity', options: optionsOf<FileSensitivity>('sensitivity', (k) => SENSITIVITY_LABEL[k] ?? k) },
-              { column: 'scan', title: 'Scan', options: optionsOf<ScanStatus>('scan', (k) => SCAN_LABEL[k] ?? k) },
+              { column: 'scan', title: 'Scan', options: optionsOf<ScanStatus>('scan', (k) => (k === 'clean' && limits.data?.scanning === false ? 'Clean or not scanned' : (SCAN_LABEL[k] ?? k))) },
               ...(onService ? [] : [{ column: 'retention', title: 'Retention', options: optionsOf<string>('retention', className) }]),
             ]}
             onColumnFiltersChange={list.onColumnFiltersChange}
@@ -345,7 +346,7 @@ export default function FilesPage() {
         open={uploadOpen}
         onOpenChange={setUploadOpen}
         title="Upload files"
-        description="Each file is scanned before anyone can open it, then appears in the list."
+        description="Each file appears in the list once it is uploaded."
         pick={false}
         noun="file"
         isPending={false}

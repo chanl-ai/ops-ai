@@ -1,4 +1,4 @@
-import { CheckCircle2, File, FileArchive, FileImage, FileSpreadsheet, FileText, Loader2, Lock, Scale, ShieldAlert, ShieldX } from 'lucide-react';
+import { CheckCircle2, File, FileArchive, FileImage, FileSpreadsheet, FileText, Loader2, Lock, Scale, ShieldAlert, ShieldOff, ShieldX } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
@@ -14,10 +14,17 @@ export const CREDENTIAL_KIND_LABEL: Record<StorageCredentialKind, string> = { aw
 export const BACKEND_LABEL: Record<StorageBackendName, string> = { local: 'Local disk', s3: 'Amazon S3 or S3-compatible', azure_blob: 'Azure Blob Storage' };
 export const SENSITIVITY_LABEL: Record<FileSensitivity, string> = { public: 'Public', internal: 'Internal', confidential: 'Confidential', restricted: 'Restricted' };
 export const SCAN_LABEL: Record<ScanStatus, string> = { pending: 'Scanning', clean: 'Clean', infected: 'Infected', failed: 'Scan failed' };
-/** The Scan row of a file's details: the engine, when it ran and what it found, or "Not scanned" when scanning is off. */
+const NOT_SCANNED = 'Not scanned';
+type ScanState = { status: ScanStatus; engine?: string | null };
+/** files-service records engine "off" and the mock "Scanning off" for a file taken in while scanning was off. */
+const engineOff = (engine?: string | null) => /^(scanning )?off$/i.test(engine ?? '');
+/** True when a file is usable though no scanner read it: status `clean` from an engine that was off. */
+export const notScanned = (scan: ScanState) => scan.status === 'clean' && engineOff(scan.engine);
+/** A scan's result as every screen names it. */
+const scanLabel = (scan: ScanState) => (notScanned(scan) ? NOT_SCANNED : SCAN_LABEL[scan.status]);
+/** The Scan row of a file's details: the engine, when it ran and what it found, or the result alone when the engine was off. */
 export function scanSummary(scan: FileScan, relative: (iso: string) => string): string {
-  // files-service records engine "off" and the mock "Scanning off" for a file that no scanner read.
-  if (/^(scanning )?off$/i.test(scan.engine ?? '')) return 'Not scanned';
+  if (engineOff(scan.engine)) return scanLabel(scan);
   return `${scan.engine ?? '—'}${scan.at ? ` · ${relative(scan.at)}` : ''}${scan.detail ? ` · ${scan.detail}` : ''}`;
 }
 /** What the deployment's scanning mode means for an upload; the mode is files-service's `off`, `inline` or `hook`. */
@@ -45,11 +52,12 @@ const SCAN_TONE: Record<ScanStatus, { icon: LucideIcon; cls: string }> = {
   failed: { icon: ShieldAlert, cls: 'text-warning-text' },
 };
 
-export function ScanText({ status, detail }: { status: ScanStatus; detail?: string }) {
-  const t = SCAN_TONE[status];
+/** A scan's result in one word. With the file's `engine`, a file no scanner read says "Not scanned", not "Clean". */
+export function ScanText({ status, detail, engine }: { status: ScanStatus; detail?: string; engine?: string | null }) {
+  const t = notScanned({ status, engine }) ? { icon: ShieldOff, cls: 'text-muted-foreground' } : SCAN_TONE[status];
   return (
     <span className={cn('inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap', t.cls)} title={detail}>
-      <t.icon className={cn('size-3.5', status === 'pending' && 'animate-spin')} /> {SCAN_LABEL[status]}
+      <t.icon className={cn('size-3.5', status === 'pending' && 'animate-spin')} /> {scanLabel({ status, engine })}
     </span>
   );
 }
