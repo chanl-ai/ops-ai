@@ -11,6 +11,9 @@ from pathlib import Path
 # Why a path of the folder was not sent.
 OUTSIDE_FOLDER = "outside_folder"
 
+# What an operating system or a package manager leaves in a folder, in lower case. None is a document.
+SYSTEM_NAMES = frozenset({"thumbs.db", "desktop.ini", "__macosx", "node_modules"})
+
 
 @dataclass(frozen=True)
 class Found:
@@ -32,7 +35,7 @@ def files_in(folder: Path) -> tuple[list[Found], list[Skipped]]:
     """Every file under `folder`, in name order, and what was left out with the reason. A link is never followed: one
     whose target is outside the folder is skipped and named, and one whose target is inside is left out without a
     word, because the file or folder it points at is sent once under its own path. Hidden files and folders (a name
-    starting with a dot) are left out."""
+    starting with a dot), system files and an open document's lock file (`~$fees.docx`) are left out."""
     root = folder.resolve()
     found: list[Found] = []
     skipped: list[Skipped] = []
@@ -42,7 +45,7 @@ def files_in(folder: Path) -> tuple[list[Found], list[Skipped]]:
         for name in [*folders, *sorted(files)]:
             path = at / name
             inside = path.relative_to(root)
-            if any(part.startswith(".") for part in inside.parts):
+            if _no_document(name):
                 continue
             if path.is_symlink():
                 if not _within(path, root):
@@ -51,9 +54,13 @@ def files_in(folder: Path) -> tuple[list[Found], list[Skipped]]:
             if path.is_file():
                 found.append(Found(path, inside.as_posix()))
         # A hidden folder is not walked, and neither is a link to a folder (os.walk lists it and does not enter it).
-        folders[:] = [name for name in folders if not name.startswith(".")]
+        folders[:] = [name for name in folders if not _no_document(name)]
     found.sort(key=lambda f: Path(f.inside).parts)
     return found, skipped
+
+
+def _no_document(name: str) -> bool:
+    return name.startswith((".", "~$")) or name.lower() in SYSTEM_NAMES
 
 
 def _within(link: Path, root: Path) -> bool:

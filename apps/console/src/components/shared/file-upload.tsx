@@ -33,8 +33,17 @@ export function uploadsBlocker(items: UploadItem[]): string | undefined {
   return undefined;
 }
 
-/** Hidden files a folder carries (.DS_Store, Thumbs.db) are left out rather than listed as refused. */
-const hidden = (f: File) => f.name.startsWith('.') || f.name === 'Thumbs.db' || f.name === 'desktop.ini';
+const SYSTEM_NAMES = new Set(['thumbs.db', 'desktop.ini', '__macosx', 'node_modules']);
+
+/**
+ * Hidden and system files a folder carries, and an open document's lock file (`~$fees.docx`), are left out rather than
+ * listed as refused, at any depth. The chosen folder's own name is not judged. `opsai kb add-file` leaves out the same
+ * names (sdk/python/src/ops_ai/folder.py).
+ */
+const hidden = (f: File) => {
+  const parts = (f.webkitRelativePath || f.name).split('/');
+  return (parts.length > 1 ? parts.slice(1) : parts).some((n) => n.startsWith('.') || n.startsWith('~$') || SYSTEM_NAMES.has(n.toLowerCase()));
+};
 
 type Entry = { isFile: boolean; isDirectory: boolean; fullPath?: string; file?: (ok: (f: File) => void, err: (e: unknown) => void) => void; createReader?: () => { readEntries: (ok: (es: Entry[]) => void, err: (e: unknown) => void) => void } };
 

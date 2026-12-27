@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "A folder add keeps going past a refused file",
+  "description": "Adding a folder names each refused file and adds the rest, shows progress, and leaves out system files such as Thumbs.db and node_modules.",
+  "tag": "fix"
+}

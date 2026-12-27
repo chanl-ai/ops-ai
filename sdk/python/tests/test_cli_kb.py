@@ -568,3 +568,74 @@ def test_two_folders_of_one_name_keep_their_files_apart(monkeypatch: pytest.Monk
     assert both.kept() == {"p/docs/fees.md": fees["p"], "q/docs/fees.md": fees["q"]}, (
         "two folders of one name, each file's name with the bytes stored under it"
     )
+
+
+def _refusal(status: int, code: str, message: str) -> httpx.Response:
+    return httpx.Response(status, json={"success": False, "error": {"code": code, "message": message}})
+
+
+def test_a_folder_add_sends_the_rest_and_names_each_file_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Files refuses one file, the base refuses another as not scanned yet, and a third has a path longer than a
+    # document's name may be. What an operating system or a package manager leaves in a folder is no document.
+    depot = tmp_path / "depot"
+    deep = depot / ("a" * 200) / ("b" * 200)
+    deep.mkdir(parents=True)
+    (deep / "gates.md").write_text("Gate 3 is shut on Sundays.")
+    for name in ("fees.md", "hours.md", "logo.bin", "waiting.md", "Thumbs.db", "~$fees.docx"):
+        (depot / name).write_text(f"The text of {name}.")
+    (depot / "node_modules" / "left-pad").mkdir(parents=True)
+    (depot / "node_modules" / "left-pad" / "README.md").write_text("Pads a string.")
+    service = _serve(monkeypatch)
+    plain = service.answer
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        if r.url.path.endswith("/uploads") and json.loads(r.content)["name"] == "logo.bin":
+            return _refusal(422, "unsupported_type", "Files takes no file of this type.")
+        if r.url.path.endswith("/documents"):
+            for file_id in json.loads(r.content)["fileIds"]:
+                if service.tickets[file_id]["name"] == "waiting.md":
+                    return _refusal(409, "file_not_ready", f"{file_id} is not scanned clean yet.")
+        return plain(r)
+
+    _use(monkeypatch, _client([], answer))
+    code = _run("add-file", "kb_1", str(depot), "--json")
+
+    out, err = capsys.readouterr()
+    assert sorted(service.kept()) == ["depot/fees.md", "depot/hours.md"], f"the documents added; stderr: {err}"
+    assert sorted(t["name"] for t in service.tickets.values()) == ["fees.md", "hours.md", "waiting.md"], "uploaded"
+    for name in ("depot/logo.bin", "depot/waiting.md", "gates.md"):
+        assert [line for line in err.splitlines() if name in line], f"nothing says {name} was not added: {err!r}"
+    assert code == 3, "an add that left a file out is not a clean one"
+    assert json.loads(out) == service.reply
+
+
+def test_an_add_past_fifty_files_answers_every_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The route takes 50 files at a time, so 51 are two adds and two syncs. The first sync fails, the last does not.
+    rota = tmp_path / "rota"
+    rota.mkdir()
+    for week in range(51):
+        (rota / f"week-{week:02}.md").write_text(f"Week {week}: the Leeds clinic opens at 08:00.")
+    service = _serve(monkeypatch)
+    plain = service.answer
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        done = plain(r)
+        if not r.url.path.endswith("/documents"):
+            return done
+        nth = len(service.added)
+        run = {"id": f"run_{nth}", "sourceId": "src_1", "status": "failed" if nth == 1 else "success"}
+        return _ok({**service.reply, "run": run})
+
+    _use(monkeypatch, _client([], answer))
+    code = _run("add-file", "kb_1", str(rota), "--json")
+
+    out, err = capsys.readouterr()
+    reply = json.loads(out)
+    assert [r["id"] for r in reply.get("runs", [])] == ["run_1", "run_2"], reply.get("runs")
+    assert len(reply["files"]) == 51
+    assert code == 4, "the first run failed"
+    assert "51 of 51" in err, f"no line says how far the upload is: {err!r}"

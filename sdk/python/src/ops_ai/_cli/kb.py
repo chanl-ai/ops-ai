@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import re
 import sys
 import time
 from pathlib import Path
@@ -13,12 +14,15 @@ from typing import Any
 
 from ops_ai import OpsAI
 from ops_ai._transport import every_page
-from ops_ai.errors import EXIT_CODES
+from ops_ai.errors import EXIT_CODES, BadRequest, Conflict, NotFound
 from ops_ai.folder import OUTSIDE_FOLDER, Skipped, files_in
 
 from .common import client, emit, marked, parser, refuse, short, table, values, verb_options
 
 PURPOSE = "knowledge_source"
+# What the add route takes: files in one call, and characters in the name a document is kept under.
+FILES_AT_ONCE = 50
+NAME_LIMIT = 400
 # The views of the changes list, as the Changes page's tabs name them; the first is what waits on review.
 CHANGE_VIEWS = ("open", "mine", "resolved", "all")
 # How a search's filters combine, and the operator of a filter given as KEY=VALUE.
@@ -311,10 +315,12 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.verb == "add-file":
         if not ns.paths and not ns.file_id:
             return refuse(ValueError("name files on disk, or --file-id for a file already in Files"))
-        added = add_files(ops, ns.kb, [Path(p) for p in ns.paths], ns, ns.file_id)
+        added, refused = add_files(ops, ns.kb, [Path(p) for p in ns.paths], ns, ns.file_id)
         if ns.wait:
             added["run"] = _ended(kb, added["run"])
-        return _synced(ns, added, [added.get("run")])
+            if "runs" in added:
+                added["runs"] = [_ended(kb, run) for run in added["runs"]]
+        return _synced(ns, added, added.get("runs") or [added.get("run")]) or (EXIT_CODES["refused"] if refused else 0)
     if ns.verb == "add-text":
         text = Path(ns.text[1:]).read_text() if ns.text.startswith("@") else ns.text
         return emit(ns, ops.knowledge.add_page(ns.kb, marked(ns, ns.title), text))
@@ -563,33 +569,67 @@ def _retrieval(ns: argparse.Namespace) -> dict[str, Any]:
 
 def add_files(
     ops: OpsAI, kb: str, paths: list[Path], ns: argparse.Namespace | None = None, file_ids: list[str] | None = None
-) -> Any:
+) -> tuple[Any, int]:
     """The knowledge base's Add files: each file uploaded to Files for knowledge, or named by its id when it is already
     there, then added to the base's documents source, which syncs them. A folder stands for every file in it, each
-    kept under its path from the folder; hidden files are left out."""
-    ids = list(file_ids or [])
-    names: dict[str, str] = {}
+    kept under its path from the folder; hidden and system files are left out.
+
+    Answers the service's reply and how many files were refused. A refused file is named on stderr and the rest are
+    added; when none is left, the first refusal is raised."""
+    refused: list[Exception] = []
+
+    def refuse_file(name: str, why: Exception) -> None:
+        refused.append(why)
+        sys.stderr.write(f"{name} was not added: {why}\n")
+
     found, skipped = _named(paths)
     for left_out in skipped:
         # On the error stream, so what is printed for --json stays the service's reply.
         sys.stderr.write(f"{left_out.inside} was not sent: {SKIPPED_WORDS[left_out.code]} ({left_out.code})\n")
-    for path, kept in found:
-        mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        name = marked(ns, path.name) if ns is not None else path.name
-        made = ops.upload(name, path.read_bytes(), mime=mime, purpose=PURPOSE)
-        ids.append(str(made.get("id") or made.get("fileId")))
-        if kept != path.name:
-            names[ids[-1]] = marked(ns, kept) if ns is not None else kept
-    # The route takes 50 files at a time.
+    ids = list(file_ids or [])
+    names: dict[str, str] = {}
+    said: dict[str, str] = {}
+    for nth, (path, kept) in enumerate(found, 1):
+        name, keep = (marked(ns, path.name), marked(ns, kept)) if ns is not None else (path.name, kept)
+        if len(keep) > NAME_LIMIT:
+            refuse_file(kept, ValueError(f"its path is {len(keep)} characters; a document's name holds {NAME_LIMIT}"))
+        else:
+            mime = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+            try:
+                made = ops.upload(name, path.read_bytes(), mime=mime, purpose=PURPOSE)
+            except (BadRequest, Conflict) as e:
+                refuse_file(kept, e)
+            else:
+                ids.append(str(made.get("id") or made.get("fileId")))
+                said[ids[-1]] = kept
+                if kept != path.name:
+                    names[ids[-1]] = keep
+        if len(found) > 1 and (nth % 25 == 0 or nth == len(found)):
+            sys.stderr.write(f"{nth} of {len(found)} files read\n")
     answers: list[Any] = []
-    for start in range(0, max(len(ids), 1), 50):
-        batch = ids[start : start + 50]
-        held = {i: names[i] for i in batch if i in names}
-        body: dict[str, Any] = {"fileIds": batch, **({"names": held} if held else {})}
-        answers.append(ops.raw.kb.knowledge_bases_add_documents(kb, body))
+    for start in range(0, len(ids), FILES_AT_ONCE):
+        batch = ids[start : start + FILES_AT_ONCE]
+        while batch:
+            held = {i: names[i] for i in batch if i in names}
+            body: dict[str, Any] = {"fileIds": batch, **({"names": held} if held else {})}
+            try:
+                answers.append(ops.raw.kb.knowledge_bases_add_documents(kb, body))
+                break
+            except (BadRequest, Conflict, NotFound) as e:
+                # The route refuses the whole call for one file and names it. A refusal that names none is about the
+                # base or the person, so it stops the add.
+                about = next((i for i in batch if re.search(rf"\b{re.escape(i)}\b", str(e))), None)
+                if about is None:
+                    raise
+                refuse_file(said.get(about, about), e)
+                batch = [i for i in batch if i != about]
+    if not answers:
+        raise refused[0] if refused else ValueError("there is no file to add in what was named")
     if len(answers) == 1:
-        return answers[0]
-    return {**answers[-1], "files": [f for a in answers for f in a["files"]]}
+        return answers[0], len(refused)
+    # A sync still waiting takes the files of the next call too, so two answers may carry one run.
+    runs = {a["run"]["id"]: a["run"] for a in answers if a.get("run")}
+    return {**answers[-1], "files": [f for a in answers for f in a["files"]], "runs": list(runs.values())}, len(refused)
 
 
 def _named(paths: list[Path]) -> tuple[list[tuple[Path, str]], list[Skipped]]:
