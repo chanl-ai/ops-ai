@@ -1,7 +1,8 @@
 """How scripts/stack.sh stops what it started, by failure mode: a process that outlives its stop while the script says
 it stopped and forgets its pid, so the next start finds its port taken and nothing knows whose it is; the
 environment files of the one process, which hold every service's keys, left on disk after the stack is down; the one
-process left holding every port once its pid file is lost; and a `down` that does not say what it stopped.
+process left holding every port once its pid file is lost or names a dead pid; a dead pid file that answers for the mode
+of the stack that runs; and a `down` that does not say what it stopped.
 
 Each test runs a copy of the script in an empty folder, so the checkout's own run folder is neither read nor written."""
 
@@ -9,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -37,6 +39,7 @@ def stack(tmp_path: Path) -> Path:
 def run(stack: Path, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
     base = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}
     base |= {"OPS_RUN_DIR": str(stack / "run"), "OPS_LOG_DIR": str(stack / "logs")}
+    base |= free_ports()  # the script finds a lost process by its port, so it must never look at this machine's stack
     return subprocess.run(
         ["bash", "scripts/stack.sh", *args],
         cwd=stack,
@@ -167,39 +170,99 @@ def test_mono_in_the_environment_does_not_hide_a_separate_process_from_its_stop(
         assert process.poll() is not None, f"platform still runs after its stop: {done.stdout + done.stderr!r}"
 
 
-@pytest.mark.parametrize("mono", ["0", "1"])
-def test_up_stops_the_one_process_that_lost_its_pid_file_and_no_other_program(stack: Path, mono: str) -> None:
-    ports = free_ports()
-    for module in ("ops_mono", "other_program"):
-        (stack / module).mkdir()
-        (stack / module / "__init__.py").touch()  # a package, so it is found before the installed ops_mono
-        (stack / module / "__main__.py").write_text(
-            "import socket, sys, time\n"
-            "held = socket.create_server(('127.0.0.1', int(sys.argv[1])))\n"
-            "print('listening', flush=True)\n"
-            "time.sleep(120)\n"
-        )
-    processes = [
-        subprocess.Popen(
-            [sys.executable, "-m", module, ports[port]], cwd=stack, stdout=subprocess.PIPE, start_new_session=True
-        )
-        for module, port in (("ops_mono", "OPS_KB_PORT"), ("other_program", "OPS_FILES_PORT"))
-    ]
-    lost, other = processes
+@contextlib.contextmanager
+def serving(stack: Path, module: str, port: str) -> Generator[subprocess.Popen[bytes]]:
+    """A real `python -m <module>` that listens on `port`."""
+    (stack / module).mkdir()
+    (stack / module / "__init__.py").touch()  # a package, so it is found before the installed ops_mono
+    (stack / module / "__main__.py").write_text(
+        "import socket, sys, time\n"
+        "held = socket.create_server(('127.0.0.1', int(sys.argv[1])))\n"
+        "print('listening', flush=True)\n"
+        "time.sleep(120)\n"
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-m", module, port], cwd=stack, stdout=subprocess.PIPE, start_new_session=True
+    )
     try:
-        for process in processes:
-            assert process.stdout and process.stdout.readline() == b"listening\n"
+        assert process.stdout and process.stdout.readline() == b"listening\n"
+        yield process
+    finally:
+        process.kill()
+        process.communicate()
+
+
+def record_dead_pid(stack: Path, service: str) -> None:
+    ended = subprocess.Popen(["true"])
+    ended.wait()
+    (stack / "run").mkdir(exist_ok=True)
+    (stack / "run" / f"{service}.pid").write_text(f"{ended.pid}\n")
+    (stack / "run" / f"{service}.rev").write_text(f"{stack} abc123\n")
+
+
+@pytest.mark.parametrize("pidfile", ["missing", "naming a dead pid"])
+@pytest.mark.parametrize("mono", ["0", "1"])
+def test_up_stops_the_one_process_that_lost_its_pid_file_and_no_other_program(
+    stack: Path, mono: str, pidfile: str
+) -> None:
+    ports = free_ports()
+    if pidfile != "missing":
+        record_dead_pid(stack, "mono")
+    with (
+        serving(stack, "ops_mono", ports["OPS_KB_PORT"]) as lost,
+        serving(stack, "other_program", ports["OPS_FILES_PORT"]) as other,
+    ):
         done = run(stack, "stop-stale", OPS_STACK_MONO=mono, **ports)
         with contextlib.suppress(subprocess.TimeoutExpired):
             lost.wait(timeout=1)
         said = done.stdout + done.stderr
         assert done.returncode == 0, said
-        assert lost.poll() is not None, f"the one process still holds kb's port with no pid file: {said!r}"
+        assert lost.poll() is not None, f"the one process still holds kb's port, its pid file {pidfile}: {said!r}"
         assert other.poll() is None, f"a program that is not the stack's was stopped: {said!r}"
-    finally:
-        for process in processes:
-            process.kill()
-            process.communicate()
+
+
+# A dead pid file beside a separate process that runs, then each mode's alone once `up` has cleaned up for the other.
+@pytest.mark.parametrize(
+    ("dead", "live", "up", "mode"),
+    [("mono", "platform", "", "0"), ("mono", "", "0", "0"), ("platform", "", "1", "1")],
+)
+def test_a_dead_pid_file_does_not_answer_for_the_mode(stack: Path, dead: str, live: str, up: str, mode: str) -> None:
+    mono = up or "1"  # what MONO says; beside a running process it says the other mode
+    record_dead_pid(stack, dead)
+    if up:
+        cleaned = run(stack, "stop-stale", OPS_STACK_MONO=up)
+        assert cleaned.returncode == 0, cleaned.stderr
+    with started(stack, live, PLATFORM) if live else contextlib.nullcontext() as process:
+        said = run(stack, "mode", MONO=mono).stdout.strip()
+        if process:
+            run(stack, "stop", live, MONO=mono)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=1)
+        ended = process is None or process.poll() is not None
+        assert (said, ended) == (mode, True), f"mode {said} (not {mode}) from a dead {dead}.pid; stopped: {ended}"
+
+
+@pytest.mark.parametrize("tool", ["lsof", "ss"])
+def test_the_process_on_a_port_is_found_with_lsof_or_without_it(stack: Path, tool: str) -> None:
+    if tool == "ss" and not shutil.which("ss"):
+        pytest.skip("no ss on this machine")
+    ports = free_ports()
+    tools = stack / "bin"
+    tools.mkdir()
+    if tool == "ss":  # every program of this machine but lsof
+        for folder in map(Path, os.environ["PATH"].split(":")):
+            for program in folder.iterdir() if folder.is_dir() else ():
+                if program.name != "lsof" and not (tools / program.name).is_symlink():
+                    (tools / program.name).symlink_to(program.absolute())
+    # With lsof the process holds a port that is not the one process's, so only the stand-in's answer finds it.
+    port = ports["OPS_KB_PORT" if tool == "ss" else "OPS_CONSOLE_PORT"]
+    with serving(stack, "ops_mono", port) as process:
+        if tool == "lsof":
+            (tools / "lsof").write_text(f"#!/bin/sh\necho {process.pid}\n")
+            (tools / "lsof").chmod(0o755)
+        path = str(tools) if tool == "ss" else f"{tools}:{os.environ['PATH']}"
+        done = run(stack, "mode", PATH=path, **ports)
+        assert (done.returncode, done.stdout.strip()) == (0, "1"), f"{tool} did not find it: {done.stderr}"
 
 
 def test_down_says_in_one_line_which_mode_it_stopped_and_nothing_when_nothing_ran(stack: Path) -> None:

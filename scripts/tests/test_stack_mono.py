@@ -94,6 +94,8 @@ def _said(tmp_path: Path, *args: str, **env: str) -> str:
     (tmp_path / "scripts/stack.sh").write_text((ROOT / "scripts/stack.sh").read_text())
     base = {"PATH": os.environ["PATH"], "HOME": os.environ["HOME"]}
     base |= {"OPS_RUN_DIR": str(tmp_path / "run"), "OPS_LOG_DIR": str(tmp_path / "logs")}
+    # Port 1, where nothing listens: a stack this machine runs must not answer for the one under test.
+    base |= {f"OPS_{name.upper()}_PORT": "1" for name in KEYS}
     done = subprocess.run(
         ["bash", "scripts/stack.sh", *args], cwd=tmp_path, env=base | env, capture_output=True, text=True, check=False
     )
@@ -185,6 +187,36 @@ def test_a_make_target_other_than_up_acts_on_the_running_mode_and_keeps_it_when_
     finally:
         process.kill()
         process.wait()
+
+
+def test_make_up_takes_the_mode_from_mono_and_without_it_keeps_the_running_one(tmp_path: Path) -> None:
+    """Read from make's own print of its variables, asked for another target: a test may not name `up`."""
+    shutil.copytree(ROOT / "make", tmp_path / "make")
+    shutil.copy(ROOT / "Makefile", tmp_path / "Makefile")
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(ROOT / "scripts/stack.sh", tmp_path / "scripts/stack.sh")
+    passed = {name: os.environ[name] for name in ("PATH", "HOME", "PYTEST_CURRENT_TEST")}
+    ports = [f"OPS_{name.upper()}_PORT=1" for name in KEYS]
+    # The service whose pid file the run folder holds, MONO, and the mode `up` hands its recipe.
+    cases = [("platform", "1", "1"), ("mono", "0", "0"), ("platform", "", "0"), ("mono", "", "1")]
+    given: list[tuple[str, str, str]] = []
+    for started, mono, _ in cases:
+        run = tmp_path / f"{started}-{mono}"
+        run.mkdir()
+        (run / f"{started}.pid").write_text("4242\n")
+        printed = subprocess.run(
+            ["make", "-pn", "--eval=show: ;", "show", f"OPS_RUN_DIR={run}", f"OPS_LOG_DIR={tmp_path}/logs", *ports],
+            cwd=tmp_path,
+            env=passed | ({"MONO": mono} if mono else {}),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert printed.returncode == 0, printed.stderr
+        # The target's own value, else the one every target gets.
+        values = dict(re.findall(r"^(up: )?OPS_STACK_MONO :?= *(.*)$", printed.stdout, flags=re.M))
+        given.append((started, mono, values.get("up: ", values.get("", ""))))
+    assert given == cases
 
 
 def test_stopping_one_service_says_first_which_others_stop_with_it(tmp_path: Path) -> None:
