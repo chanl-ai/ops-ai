@@ -481,6 +481,8 @@ class Settings(BaseSettings):
     # How long Sync now, Refresh, Retry failed and Add documents wait for their sync before answering it `queued`.
     # Below the SDK and CLI request timeout (30 s).
     kb_sync_wait_s: float = Field(default=25.0, ge=0)
+    # How many MB one sync of a source brings in, by the sizes the system lists; the next sync brings in the rest.
+    kb_sync_run_mb: int = Field(default=2048, ge=1)
     # The time the query route waits for a chat model to write an answer from the passages; past it the passages come
     # back with the reason. Longer than the search wait because writing takes seconds; only the console's query route
     # (the Playground) waits this long, never the search route that tools-service and agents-service call.

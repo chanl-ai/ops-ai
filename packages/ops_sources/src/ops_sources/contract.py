@@ -16,6 +16,8 @@ module names them for every reader and turns each answer into the shape the loop
 
 from __future__ import annotations
 
+import math
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import TypedDict, cast
 
@@ -35,6 +37,28 @@ AT_ONCE = 4
 FETCH_TRIES = 3
 # An item refused for its size, by a listing (`skipped_code`) or at its fetch.
 TOO_LARGE = {"TOO_LARGE", "RESPONSE_TOO_LARGE", "PAYLOAD_TOO_LARGE"}
+MB = 1024 * 1024
+# The largest file a fetch carries inside its answer, which the gateway holds whole (tools-service, MAX_RESPONSE_BYTES);
+# one the system lists as larger is streamed.
+WHOLE_BYTES = 25 * MB
+
+
+def broke_off(e: BrokeOff) -> Answer:
+    """The failed fetch of a file that stopped arriving: tried again, as any failure that says something of the file."""
+    return Answer(False, code="BROKE_OFF", message=str(e))
+
+
+def larger_than(most: int) -> str:
+    """Why a file over the reading service's limit is left out."""
+    return f"Larger than {most // MB} MB"
+
+
+def too_large_said(why: str, size: int) -> str:
+    """The failure of a file left out for its size, with the size when it is known."""
+    named = f"{why}: the file is {math.ceil(size / MB * 10) / 10} MB" if size else why
+    return f"{named}. Make it smaller or split it."
+
+
 # A fetch that failed for one of these says nothing about the item: it is not counted as a try.
 PASSING = {"RATE_LIMITED", "UPSTREAM_UNREACHABLE"}
 
@@ -51,6 +75,13 @@ class Answer:
     stopped: bool = False
     # At a rate limit, the seconds the system asked to wait, when it named them.
     retry_after_s: float | None = None
+    # A streamed file's bytes, as many as the output's `size`, read once and only while the call is open
+    # (`ToolReader.opened`).
+    body: AsyncIterator[bytes] | None = None
+
+
+class BrokeOff(Exception):
+    """A streamed file stopped before its last byte: nothing of it may be kept."""
 
 
 class ToolNames(TypedDict, total=False):

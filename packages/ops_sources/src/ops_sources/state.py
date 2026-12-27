@@ -9,6 +9,7 @@ keeps these in the knowledge source's config and its items; Files keeps them on 
 
 from __future__ import annotations
 
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -82,3 +83,11 @@ class Reader(Protocol):
     async def call(
         self, tenant_id: str, team_id: str, tool: str | None, args: dict[str, JsonValue], *, act: str
     ) -> Answer: ...
+
+
+class StreamReader(Reader, Protocol):
+    """A reader that also hands on a file as it arrives, for a service that takes one too large to hold."""
+
+    def opened(
+        self, tenant_id: str, team_id: str, tool: str | None, args: dict[str, JsonValue], *, act: str
+    ) -> AbstractAsyncContextManager[Answer]: ...

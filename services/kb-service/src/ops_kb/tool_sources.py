@@ -14,8 +14,7 @@ knowledge items) and what a fetched item becomes."""
 from __future__ import annotations
 
 import base64
-import math
-from collections.abc import Callable, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -24,6 +23,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
+from ops_ingest.parsers import MAX_FILE_BYTES
 from ops_ingest.rules import ItemFacts, Rule, evaluate_rules
 from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import Json, JsonList, JsonValue
@@ -36,6 +36,7 @@ from ops_sources import (
     PASSING,
     TOO_LARGE,
     Answer,
+    BrokeOff,
     Declared,
     Fetcher,
     FoundPlace,
@@ -44,9 +45,12 @@ from ops_sources import (
     SourceTools,
     ToolReader,
     access_list,
+    broke_off,
+    larger_than,
     read_changes,
     refusal_of,
     source_values,
+    too_large_said,
 )
 from ops_store import documents
 
@@ -183,7 +187,6 @@ class SourceConfig(TypedDict, total=False):
 
 # Read with the source row's `config`; a key holding another type fails the read (`StoredShapeError`).
 SOURCE_CONFIG = documents.stored(SourceConfig)
-MB = 1024 * 1024
 
 
 def waiting_in(cfg: dict[str, JsonValue]) -> list[str]:
@@ -196,6 +199,7 @@ class _PreviewRow(BaseModel):
     id: JsonValue = None
     outcome: str | None = None
     will_fetch: JsonValue = None
+    size: JsonValue = None
 
 
 class _PreviewOut(BaseModel):
@@ -206,12 +210,19 @@ class _PreviewOut(BaseModel):
 
 
 def preview_of(output: JsonValue) -> SourcePreview:
-    """What a plugin's preview tool answered, as the page the console shows."""
+    """What a plugin's preview tool answered, as the page the console shows. A row whose `size` is over the limit is
+    shown as refused, as the sync will refuse it."""
     out = _PreviewOut.model_validate(output or {})
-    pages = [PreviewPage(id=str(p.id), outcome=p.outcome or "", will_fetch=bool(p.will_fetch)) for p in out.pages]
+    pages: list[PreviewPage] = []
+    refused = 0
+    for p in out.pages:
+        over = isinstance(p.size, int) and p.size > MAX_FILE_BYTES and bool(p.will_fetch)
+        refused += over
+        outcome = larger_than(MAX_FILE_BYTES) if over else p.outcome or ""
+        pages.append(PreviewPage(id=str(p.id), outcome=outcome, will_fetch=bool(p.will_fetch) and not over))
     return SourcePreview(
         found=out.found or len(pages),
-        will_fetch=out.will_fetch or sum(p.will_fetch for p in pages),
+        will_fetch=out.will_fetch - refused if out.will_fetch else sum(p.will_fetch for p in pages),
         pages=pages,
         capped=bool(out.capped),
     )
@@ -411,8 +422,7 @@ def _too_large(rules: list[Rule], cfg: SourceConfig, skipped: list[Json]) -> lis
         )  # fmt: skip
         if excluded is not None:
             continue
-        why = f"{r['skipped']}: the file is {math.ceil(known / MB * 10) / 10} MB" if known else str(r["skipped"])
-        message = f"{why}. Make it smaller or split it."
+        message = too_large_said(str(r["skipped"]), known)
         out.append({"itemTitle": title, "phase": "get", "errorClass": "TOO_LARGE", "message": message})
     return out
 
@@ -540,6 +550,7 @@ async def sync_tool_source(
         max_pages=MAX_PAGES,
         full_every=await _complete_every(reader, cfg, tenant, team),
         try_left=True,
+        most=MAX_FILE_BYTES,
     )
     started, full, seen, log = listing.started, listing.full, listing.seen, listing.log
     errors = cast(list[RunError], listing.errors)
@@ -571,7 +582,10 @@ async def sync_tool_source(
 
         # What an earlier run fetched and did not settle is fetched again, wherever this listing started.
         listing.retry_kept(place)
-        fetcher = Fetcher(reader, state, tools, listing, tenant=tenant, team=team, act=act, stop=cancelled)
+        fetcher = Fetcher(
+            reader, state, tools, listing, tenant=tenant, team=team, act=act, stop=cancelled, streams=reader,
+            most=MAX_FILE_BYTES, run_most=service.sync_run_bytes,
+        )  # fmt: skip
         taken = 0
 
         async def stops() -> bool:
@@ -601,7 +615,7 @@ async def sync_tool_source(
                 reread=reread,
             )
 
-        async def fetched(r: Json, item: Json) -> None:
+        async def fetched(r: Json, item: Json, body: AsyncIterator[bytes] | None = None) -> None:
             if await stops():
                 return
             kept = await _put(
@@ -619,11 +633,19 @@ async def sync_tool_source(
                 log=log,
                 tries=tries,
                 reread=reread,
+                body=body,
             )
             parents.add(str(item["id"]))
             if not kept:
                 # Its attachments go with it.
                 return
+            if body is not None:
+                # Its own download is still open: one large file at a time.
+                waiting.append(item)
+                return
+            await take_attachments(item)
+
+        async def take_attachments(item: Json) -> None:
             children = item.get("children")
             for child in (an_object(c, "child item") for c in (a_list(children, "children") if children else [])):
                 kid_id = str(child["id"])
@@ -636,44 +658,64 @@ async def sync_tool_source(
                 if marker and ex is not None and ex.marker == marker and ex.status == "indexed":
                     counts["unchanged"] += 1
                     continue
-                if await attached(kid_id, marker, str(child.get("title") or kid_id), str(item["id"])):
+                title = str(child.get("title") or kid_id)
+                if await attached(kid_id, marker, title, str(item["id"]), child.get("size")):
                     break
 
         # Attachments this run fetched, whether the next sync tries one again, and whether one that failed on every
         # try failed once more.
         tried: set[str] = set()
         again = left = False
+        # Said when the run stopped at an attachment because it had brought in as much as one may.
+        over_run = ""
+        # Items whose file arrived as it was read, their attachments still to be fetched.
+        waiting: list[Json] = []
         # Items fetched whole by this run: each named its attachments, so one it no longer names is let go.
         parents: set[str] = set()
 
-        async def attached(kid_id: str, marker: str, title: str, parent: str) -> bool:
+        async def attached(kid_id: str, marker: str, title: str, parent: str, size: JsonValue) -> bool:
             """Fetches one attachment and keeps it under its parent; true when the run was asked to stop. One whose
             fetch fails is named in the run's errors and kept in the place with its parent, so the next sync tries it
             again though its page did not change."""
-            nonlocal again, left, slowed, wait
+            nonlocal again, left, slowed, wait, over_run
             tried.add(kid_id)
-            kid = await fetcher.fetch(kid_id)
-            if kid.stopped:
-                return True
-            if kid.ok:
-                place.failed_fetches.pop(kid_id, None)
-                await _put(
-                    service,
-                    who,
-                    s,
-                    known,
-                    an_object(kid.output, "fetched item"),
-                    marker=marker,
-                    updated=listing.updated.get(kid_id, marker),
-                    parent=parent,
-                    counts=counts,
-                    errors=errors,
-                    run_id=run_id,
-                    log=log,
-                    tries=tries,
-                    reread=reread,
-                )
+            asked: Json = {"marker": marker, "at": started.isoformat(), "parent": parent, "title": title, "size": size}
+            if isinstance(size, int) and size > fetcher.most:
+                kid = fetcher.too_large(size)
+            elif not fetcher.takes(size):
+                # Kept with no try used, for the next sync to fetch.
+                over_run = fetcher.full()
+                place.failed_fetches[kid_id] = {**asked, "tries": 0, "reason": over_run}
+                again = True
                 return False
+            else:
+                async with fetcher.opened(kid_id, size) as kid_now:
+                    kid = kid_now
+                    if kid.stopped:
+                        return True
+                    if kid.ok:
+                        try:
+                            await _put(
+                                service,
+                                who,
+                                s,
+                                known,
+                                an_object(kid.output, "fetched item"),
+                                marker=marker,
+                                updated=listing.updated.get(kid_id, marker),
+                                parent=parent,
+                                counts=counts,
+                                errors=errors,
+                                run_id=run_id,
+                                log=log,
+                                tries=tries,
+                                reread=reread,
+                                body=kid.body,
+                            )
+                            place.failed_fetches.pop(kid_id, None)
+                            return False
+                        except BrokeOff as e:
+                            kid = broke_off(e)
             counts["failed"] += 1
             errors.append({"itemTitle": title, "phase": "get", "errorClass": kid.code, "message": kid.message})
             before = json_object(place.failed_fetches.get(kid_id))
@@ -691,14 +733,7 @@ async def sync_tool_source(
                 # A file too large stays too large: it is left at once, and tried again at the next complete listing.
                 given_up = kid.code in TOO_LARGE
                 count = FETCH_TRIES if given_up else count + 1
-            place.failed_fetches[kid_id] = {
-                "marker": marker,
-                "tries": count,
-                "at": started.isoformat(),
-                "reason": (kid.message or kid.code)[:300],
-                "parent": parent,
-                "title": title,
-            }
+            place.failed_fetches[kid_id] = {**asked, "tries": count, "reason": (kid.message or kid.code)[:300]}
             if given_up:
                 left = True
             else:
@@ -706,19 +741,29 @@ async def sync_tool_source(
             return False
 
         done = await fetcher.fetch_changed(
-            place, counts, listing.errors, log, on_listed=listed, on_fetched=fetched, final=TOO_LARGE
+            place,
+            counts,
+            listing.errors,
+            log,
+            on_listed=listed,
+            on_fetched=fetched,
+            on_streamed=fetched,
+            final=TOO_LARGE,
         )
         for r in [r for r in listing.changed if str(r["id"]) in state.approved_over]:
             item_id = str(r["id"])
             known.update({i.path: i for i in await service.store.items(tenant, item_id=known[item_id].id)})
             # Sent the tag of the version that answers now, so the app sends the text it holds.
-            got = await fetcher.fetch(item_id)
-            if got.ok:
-                item = an_object(got.output, "fetched item")
-                if item.get("unchanged") is not True:
-                    counts["unchanged"] -= 1
-                    await fetched(r, item)
-            elif not got.stopped:
+            async with fetcher.opened(item_id, r.get("size")) as now:
+                got = now
+                try:
+                    item = an_object(got.output, "fetched item") if got.ok else {}
+                    if got.ok and item.get("unchanged") is not True:
+                        await fetched(r, item, got.body)
+                        counts["unchanged"] -= 1
+                except BrokeOff as e:
+                    got = broke_off(e)
+            if not got.ok and not got.stopped:
                 # Kept with no try used, for the next sync to fetch.
                 place.failed_fetches[item_id] = {
                     "marker": str(r["marker"]),
@@ -728,6 +773,8 @@ async def sync_tool_source(
                     "row": {k: v for k, v in r.items() if k not in ("content", "marker")},
                 }
                 done.unsettled.append(item_id)
+        for item in waiting:
+            await take_attachments(item)
         # An attachment whose fetch failed on an earlier run and whose page this run did not fetch is tried here.
         for kid_id, kept in [(k, json_object(v)) for k, v in place.failed_fetches.items()]:
             parent = kept.get("parent")
@@ -740,7 +787,9 @@ async def sync_tool_source(
             count = kept.get("tries")
             if isinstance(count, int) and count >= FETCH_TRIES and not complete:
                 continue
-            if await attached(kid_id, str(kept.get("marker") or ""), str(kept.get("title") or kid_id), parent):
+            if await attached(
+                kid_id, str(kept.get("marker") or ""), str(kept.get("title") or kid_id), parent, kept.get("size")
+            ):
                 break
         if done.rate_limited:
             slowed = True
@@ -752,7 +801,12 @@ async def sync_tool_source(
             # Nothing a run did not settle lets it end as a success: the watermark stays, and each such item is kept in
             # the place and fetched again by the next sync.
             status = "partial"
-            stopped = stopped or "Some items could not be fetched; the next sync tries them again."
+            stopped = (
+                stopped
+                or done.stopped
+                or over_run
+                or "Some items could not be fetched; the next sync tries them again."
+            )
         if not await lease.holds():
             return await lost()
         stopped_by = await service.cancelled_by(tenant, run_id)
@@ -891,14 +945,18 @@ async def _put(
     log: list[str],
     tries: Tries,
     reread: bool,
+    body: AsyncIterator[bytes] | None = None,
 ) -> bool:
     """One fetched item, kept as a knowledge snapshot in files-service before it is read, so a rebuild never fetches
     it again and a citation opens the copy used. Unchanged when files-service's digest of its bytes is the stored one
     (its marker updated); else read through the shared reading step and indexed as a new document or the next version
     of the one stored under the system's id. The snapshot an older version used is let go. False when a rule of the
     source leaves the item out: nothing of it is stored, and a version held before is removed. Only with `reread` (a
-    full sync or a retry) is a file whose reading failed read again when its bytes are the ones that failed."""
-    data = _content(item)
+    full sync or a retry) is a file whose reading failed read again when its bytes are the ones that failed. `body` is a
+    streamed item's file, passed on to files-service as it arrives; BrokeOff when it ends early, with nothing of the
+    item kept."""
+    data = _content(item) if body is None else body
+    size = len(data) if isinstance(data, bytes) else int(cast(int, item["size"]))
     item_id = str(item["id"])
     ex = known.get(item_id)
     tenant, team, source_id = who.tenant_id, source_team(s), str(s.id)
@@ -912,7 +970,7 @@ async def _put(
         url=_as_given(item.get("url")),
         folder=str(item["folder"]) if item.get("folder") else None,
         mime=mime,
-        size=len(data),
+        size=size,
         updated=updated,
     )
     if why is not None:
@@ -923,8 +981,9 @@ async def _put(
         return False
     try:
         stored = await service.files.put(
-            tenant, team, data, name=name, mime=mime, actor=f"kb-sync:{source_id}", purpose="knowledge_snapshot"
-        )
+            tenant, team, data, name=name, mime=mime, actor=f"kb-sync:{source_id}", purpose="knowledge_snapshot",
+            size=size,
+        )  # fmt: skip
         await service.files.use(tenant, team, stored.file_id, source_id=source_id, source_name=str(s.name))
     except (ValueError, FileNotScanned) as e:
         counts["failed"] += 1

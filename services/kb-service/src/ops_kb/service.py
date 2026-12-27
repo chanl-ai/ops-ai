@@ -945,6 +945,7 @@ class KnowledgeService:
         self.worker: JobRunner | None = None
         self._queued_job = asyncio.Event()
         self.sync_wait_s = Settings().kb_sync_wait_s
+        self.sync_run_bytes = Settings().kb_sync_run_mb * 1024 * 1024
 
     # ── Serialising ──────────────────────────────────────────────────────
 

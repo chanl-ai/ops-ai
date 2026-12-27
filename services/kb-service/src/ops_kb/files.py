@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+from collections.abc import AsyncIterable
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -58,10 +59,20 @@ class FileRejected(FileNotScanned):
 
 class FileIntake(Protocol):
     async def put(
-        self, tenant: str, team: str, data: bytes, *, name: str, mime: str, actor: str, purpose: Purpose = ...
+        self,
+        tenant: str,
+        team: str,
+        data: bytes | AsyncIterable[bytes],
+        *,
+        name: str,
+        mime: str,
+        actor: str,
+        purpose: Purpose = ...,
+        size: int | None = None,
     ) -> Stored:
         """Stores bytes under `purpose` (`knowledge_source` by default; `knowledge_snapshot` for content a source
-        fetched); ValueError when files refuses them (too large for the purpose, empty, a type it does not take)."""
+        fetched), read as they arrive when `data` is not bytes, `size` of them; ValueError when files refuses them (too
+        large for the purpose, empty, a type it does not take)."""
         ...
 
     async def read(self, tenant: str, team: str, file_id: str) -> tuple[str, str, bytes]:
@@ -102,17 +113,18 @@ class FilesServiceIntake:
         self,
         tenant: str,
         team: str,
-        data: bytes,
+        data: bytes | AsyncIterable[bytes],
         *,
         name: str,
         mime: str,
         actor: str,
         purpose: Purpose = "knowledge_source",
+        size: int | None = None,
     ) -> Stored:
         # files-service's purpose limits decide the size and type; kb-service sets none of its own.
         try:
             stored = await self._client.write(
-                tenant, team, data, name=name, mime=mime, purpose=purpose, uploaded_by=actor
+                tenant, team, data, name=name, mime=mime, purpose=purpose, uploaded_by=actor, size=size
             )
         except FileNotReady as e:
             raise ValueError(str(e)) from e
@@ -229,15 +241,20 @@ class KnowledgeFiles:
         self,
         tenant: str,
         team: str,
-        data: bytes,
+        data: bytes | AsyncIterable[bytes],
         *,
         name: str,
         mime: str,
         actor: str,
         purpose: Purpose = "knowledge_source",
+        size: int | None = None,
     ) -> Stored:
         # One store per deployment under kb_files_dir: the tenant is not part of a file's key here, nor the purpose.
         del purpose
+        if not isinstance(data, bytes):
+            data = b"".join([chunk async for chunk in data])
+            if len(data) != size:
+                raise ValueError(f"The file holds {len(data)} bytes, not the {size} it was said to.")
         digest = hashlib.sha256(data).hexdigest()
         for path in self._records.glob("*.json"):
             rec = self._load(path)

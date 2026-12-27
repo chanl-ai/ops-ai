@@ -21,7 +21,16 @@ from ops_service_kit.errors import Conflict
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import json_object
 
-from .contract import FETCH_TRIES, RECONNECT, TOO_LARGE, SourceError, SourceTools, listing_of
+from .contract import (
+    FETCH_TRIES,
+    RECONNECT,
+    TOO_LARGE,
+    WHOLE_BYTES,
+    SourceError,
+    SourceTools,
+    larger_than,
+    listing_of,
+)
 from .state import Place, Reader, SourceState
 
 # Pages one run reads before it stops partial and saves its place, so a listing that never ends cannot hold a run.
@@ -149,10 +158,12 @@ async def read_changes(
     max_pages: int = MAX_PAGES,
     full_every: timedelta = FULL_EVERY,
     try_left: bool = False,
+    most: int = WHOLE_BYTES,
 ) -> Listing:
     """List what changed since `place`, page by page, saving the place through `state` as pages are done with. `trigger`
-    "full" ignores a saved page. With `try_left` a complete listing also names,
-    once, each item left after FETCH_TRIES. Counts `listed`, `unchanged` and `skipped` into `counts`."""
+    "full" ignores a saved page. With `try_left` a complete listing also names, once, each item left after FETCH_TRIES.
+    An item listed as larger than `most` bytes is skipped as too large. Counts `listed`, `unchanged` and `skipped` into
+    `counts`."""
     if place.paused == "needs_reconnect":
         await refuse_while_disconnected(reader, tenant, team, connection_id)
         place.paused = None
@@ -266,6 +277,9 @@ async def read_changes(
                 seen.discard(item_id)
                 counts["skipped"] += 1
                 continue
+            size = r.get("size")
+            if not r.get("skipped") and isinstance(size, int) and size > most:
+                r |= {"skipped": larger_than(most), "skipped_code": "TOO_LARGE"}
             if r.get("skipped"):
                 if r.get("skipped_code") in TOO_LARGE:
                     # Still at the source, so the copy held from when it was smaller stays.
