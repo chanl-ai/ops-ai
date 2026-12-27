@@ -1,11 +1,12 @@
 // uc-267 admins see roles, a person's effective access and why an action is refused, ui layer:
 // docs/usecases/console/access-roles-and-checks.md. Platform sign-in as Wanjiru Kamau, whom the dev seed makes
 // an admin of the Platform team and Admin in every team (a workspace admin), so her access is more than her team
-// role says.
+// role says. Steps 7 and 8 switch team while the new team's answer fails: a list and a picker say so and show no row
+// of the team she left.
 import { join } from 'node:path';
 import { mkdirSync, readFileSync } from 'node:fs';
 
-import { AGENTS_PORT, PLATFORM_PORT, ROOT, check, chromium, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, chromium, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const SHOTS = evidenceDir('267', 'screens');
 
@@ -333,11 +334,91 @@ await withUiStack(
         check('6 A draft workflow the person may not publish shows Publish locked, with the same reason', disabled && /cannot publish/.test(said) && /Builder/.test(said) && /Ask /.test(said), { disabled, said });
       });
 
+      // The team switcher of the page she is on; the team she is in already is left as it is.
+      const toTeam = async (name) => {
+        const switcher = page.getByRole('button', { name: /^Team: (?!loading).*\. Switch team$/ }).first();
+        await switcher.waitFor({ timeout: 60_000 });
+        if ((await switcher.getAttribute('aria-label')) === `Team: ${name}. Switch team`) return;
+        await switcher.click();
+        await page.getByRole('menuitem', { name: new RegExp(`^${name}`) }).first().click();
+        await page.getByRole('button', { name: `Team: ${name}. Switch team` }).first().waitFor({ timeout: 30_000 });
+      };
+      // Holds `team`'s reads of `path`, then answers each as a service whose own store is down: `asked` settles once one
+      // is waiting, `fail` lets them go, `stop` answers them for real again.
+      const failing = async (path, team) => {
+        let arrived;
+        let release;
+        const asked = new Promise((r) => (arrived = r));
+        const gate = new Promise((r) => (release = r));
+        const at = (u) => u.pathname === path;
+        await page.route(at, async (route) => {
+          if (route.request().method() !== 'GET' || route.request().headers()['x-team-id'] !== team) return route.continue();
+          arrived();
+          await gate;
+          await route.fulfill({ response: await route.fetch(), status: 503, json: { error: { code: 'store_unavailable', message: 'The list is not available right now.' } } });
+        });
+        return { asked, fail: () => release(), stop: () => page.unroute(at) };
+      };
+      const shown = (locator, ms = 15_000) => locator.first().waitFor({ timeout: ms }).then(() => true, () => false);
+
+      await step('7 A list that cannot load after a team switch says so and shows no row of the team she left; Try again shows the new team', async () => {
+        await page.goto(`${consoleUrl}/govern/access`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await toTeam('Operations');
+        const maya = page.getByRole('row', { name: /Maya Okafor/ });
+        await maya.waitFor({ timeout: 60_000 });
+        const members = await failing('/v1/settings/members', 'team_platform');
+        await toTeam('Platform');
+        await Promise.race([members.asked, page.waitForTimeout(30_000).then(() => Promise.reject(new Error('the new team’s members were never asked for')))]);
+        await page.waitForTimeout(500);
+        const waiting = await maya.count();
+        members.fail();
+        const unavailable = page.getByText('Couldn’t load members', { exact: true });
+        const lastResults = page.getByText('Showing the last results that loaded.');
+        await shown(unavailable.or(lastResults));
+        const failed = { rows: await maya.count(), oldResults: await lastResults.count() };
+        const said = await shown(unavailable, 5_000);
+        await shoot('members-unavailable-after-switch');
+        await members.stop();
+        const again = page.getByRole('button', { name: 'Try again', exact: true }).first();
+        if (await shown(again, 5_000)) await again.click();
+        const own = await shown(page.getByRole('row', { name: /Wanjiru Kamau/ }));
+        const after = await maya.count();
+        check('7 A list that cannot load after a team switch says so and shows no row of the team she left; Try again shows the new team', waiting === 0 && said && failed.rows === 0 && failed.oldResults === 0 && own && after === 0, { rowsWhileLoading: waiting, said, failed, own, rowsAfter: after });
+      });
+
+      await step('8 A picker whose choices cannot load after a team switch says so and offers no choice of the team she left', async () => {
+        const session = await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'p.shah@harborpine.example', password: 'northfield-demo' }) })).json();
+        const SECRET = 'OPERATIONS_MAIL_PASSWORD';
+        const made = await fetch(`http://127.0.0.1:${TOOLS_PORT}/v1/secrets`, { method: 'POST', headers: { Authorization: `Bearer ${session.data.token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' }, body: JSON.stringify({ name: SECRET, value: 'not-a-password' }) });
+        if (!made.ok) throw new Error(`setup: the secret was refused (${made.status} ${(await made.text()).slice(0, 200)})`);
+        // Connect a mailbox stays open across the switch, with what was typed; its password is one of the team's secrets.
+        await page.goto(`${consoleUrl}/build/channels/email/connect`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await toTeam('Operations');
+        await page.getByTestId('connect-mailbox-submit').click();
+        const picker = page.getByTestId('connect-page-secret');
+        await picker.click();
+        const old = page.getByRole('option', { name: SECRET });
+        await old.waitFor({ timeout: 30_000 });
+        await page.keyboard.press('Escape');
+        const secrets = await failing('/v1/secrets', 'team_platform');
+        await toTeam('Platform');
+        await picker.click();
+        await Promise.race([secrets.asked, page.waitForTimeout(30_000).then(() => Promise.reject(new Error('the new team’s secrets were never asked for')))]);
+        await page.waitForTimeout(500);
+        const waiting = { choices: await old.count(), searching: await page.getByText('Searching…').count() };
+        secrets.fail();
+        const said = await shown(page.getByTestId('connect-page-secret-error').getByText('Couldn’t search. Try again.'));
+        const choices = await old.count();
+        await page.screenshot({ path: join(SHOTS, 'secrets-unavailable-after-switch-1280.png') });
+        await secrets.stop();
+        check('8 A picker whose choices cannot load after a team switch says so and offers no choice of the team she left', waiting.choices === 0 && waiting.searching === 1 && said && choices === 0, { waiting, said, choices });
+      });
+
       check('no page errors', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
     }
   },
-  { platform: true },
+  { platform: true, tools: {} },
 );
 finish();
