@@ -650,12 +650,12 @@ async def update_channel(rt: Rt, me: Me, channel_id: str, body: ChannelPatch) ->
                 changes |= {"agentVersion": target} | ({"latest": True} if latest else {})
         if changes:
             # The policy applies every change at once or holds them all in one review.
-            applied = await deployment_reviews.change(rt, row, changes, by=me.email)
+            applied = await deployment_reviews.change(rt, row, changes, by=me.actor)
             if applied:
                 values = {**values, **applied}
             else:
                 waits = await deployment_reviews.pending(rt, channel_id)
-        await store.update(channel_id, by=me.email, **values)
+        await store.update(channel_id, by=me.actor, **values)
         if waits is not None:
             return ok({"reviewId": waits}, 202)
     elif channel_id.startswith("mbx_"):

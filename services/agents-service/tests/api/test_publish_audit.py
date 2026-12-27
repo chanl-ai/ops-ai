@@ -33,6 +33,9 @@ from tests.engine.test_lifecycle_rights import BUILDER, TENANT, person
 SRC = Path(__file__).resolve().parents[2] / "src" / "ops_agents"
 JAMES, MAYA = "james@harborpine.example", "maya@harborpine.example"
 REVIEWER = person("maya", "team_ops", "approver")
+# Two people whose sign-in gives no email: an entry names each by their id.
+NO_EMAIL_BUILDER = person("usr_nia", "team_ops", "builder", email="")
+NO_EMAIL_REVIEWER = person("usr_omar", "team_ops", "approver", email="")
 CHAT = "Changed web chat Intranet chat"
 
 
@@ -182,28 +185,35 @@ async def test_a_web_chat_change_leaves_one_entry_applied_at_once_or_after_a_rev
         aid, did = await _deployment(c)
         _data(await c.post(f"/v1/agents/{aid}/publish-requests", json={"version": 2}, headers=BUILDER))
 
-        async def change(c: AsyncClient = c, did: str = did, **body: Any) -> Response:
-            return await c.patch(f"/v1/channels/{did}", json=body, headers=BUILDER)
+        async def change(
+            c: AsyncClient = c, did: str = did, who: dict[str, str] = NO_EMAIL_BUILDER, **body: Any
+        ) -> Response:
+            return await c.patch(f"/v1/channels/{did}", json=body, headers=who)
 
         async def written(c: AsyncClient = c) -> list[dict[str, Any]]:
             return [e for e in await entries(c, "publish.published") if e["targetKind"] == "deployment"]
 
-        for version in (2, 2, "latest"):
-            assert (await change(serves={"kind": "agent", "id": aid, "version": version})).status_code == 200
+        for version, who in ((2, BUILDER), (2, BUILDER), ("latest", NO_EMAIL_BUILDER)):
+            changed = await change(who=who, serves={"kind": "agent", "id": aid, "version": version})
+            assert changed.status_code == 200, changed.text
         waits = await change(origins=["https://staff.example"])
         assert waits.status_code == 202, waits.text
         assert len(await written()) == 2, "a change that waits is not made yet"
         rid = waits.json()["data"]["reviewId"]
-        decided = await c.post(f"/v1/publish-requests/{rid}/decision", json={"decision": "approved"}, headers=REVIEWER)
+        decided = await c.post(
+            f"/v1/publish-requests/{rid}/decision", json={"decision": "approved"}, headers=NO_EMAIL_REVIEWER
+        )
         assert decided.status_code == 200, decided.text
 
         keys = ("fromVersion", "toVersion", "reviewId", "summary")
         seen = [(e["actor"], *(e["detail"].get(k) for k in keys)) for e in await written()]
         assert seen == [
             (JAMES, 1, 2, None, f"{CHAT}: serves v2 instead of v1"),
-            (JAMES, 2, "latest", None, f"{CHAT}: serves the latest version instead of v2"),
-            (MAYA, "latest", "latest", rid, f"{CHAT}: allowed on other websites"),
+            ("usr_nia", 2, "latest", None, f"{CHAT}: serves the latest version instead of v2"),
+            ("usr_omar", "latest", "latest", rid, f"{CHAT}: allowed on other websites"),
         ], "never the websites themselves"
+        steps = [(e["action"], e["actor"]) for e in await entries(c) if e["detail"]["reviewId"] == rid]
+        assert steps[:2] == [("publish.requested", "usr_nia"), ("publish.approved", "usr_omar")], steps
         held = {(e["teamId"], e["targetId"], e["detail"]["name"], *sorted(e["detail"])) for e in await written()}
         fields = ("fromVersion", "name", "reviewId", "summary", "toVersion")
         assert held == {("team_ops", did, "Intranet chat", *fields)}, held
