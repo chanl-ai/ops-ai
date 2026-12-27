@@ -17,7 +17,12 @@ from tests.conftest import Make, Service
 
 def unticked_knowledge(svc: Service) -> None:
     """A builder whose role an admin took knowledge.view off on the Roles page: knowledge search refuses them."""
-    kept = [g for g in BUILTIN_GRIDS["builder"] if (g[0], g[1]) != ("knowledge", "view")]
+    unticked(svc, "knowledge", "view")
+
+
+def unticked(svc: Service, area: str, action: str) -> None:
+    """A builder whose role an admin took one cell off on the Roles page."""
+    kept = [g for g in BUILTIN_GRIDS["builder"] if (g[0], g[1]) != (area, action)]
 
     async def as_person(request: Request, x_team_id: Annotated[str | None, Header()] = None) -> Principal:
         p = Principal(

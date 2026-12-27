@@ -83,6 +83,10 @@ queries = 3
 ["GET /v1/document-types/{type_id}/versions/{version}/prompt"]
 queries = 5
 
+# The type, the try, its files and each file's newest read in one transaction, closed before files-service is asked.
+["GET /v1/document-types/{type_id}/tries/{try_id}"]
+queries = 4
+
 # Listed: the type, its version and its reads in one transaction, closed before each offered group's layout is read,
 # which reads files-service when the layout is not stored; a stored one is a second transaction of its own.
 ["GET /v1/document-types/{type_id}/template-offers"]

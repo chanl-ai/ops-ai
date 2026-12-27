@@ -434,6 +434,70 @@ class DocumentTypePrompt(Out):
     hidden_examples: int
 
 
+class DocumentTypeTryIn(In):
+    """A version to try, given as a new version is, and the files to read with it."""
+
+    version: DocumentTypeVersionIn
+    file_ids: list[str] = Field(min_length=1, max_length=5)
+
+
+class TryEstimate(Out):
+    """What a try spends, priced as a test of the type is (`basis`): one call a file, up to `maxCalls` with re-asks."""
+
+    calls: int
+    max_calls: int
+    alias: str
+    estimated_cost: str | None
+    max_cost: str | None = None
+    basis: Literal["type", "tenant", "default"] = "default"
+
+
+class TriedField(Out):
+    """A field's value as tried, and the one the file's newest read of the type holds. A file with no such read has
+    `stored` and `changed` null."""
+
+    value: JsonValue
+    stored: JsonValue
+    changed: bool | None
+
+
+class TriedRecord(Out):
+    fields: dict[str, TriedField]
+
+
+class TryError(Out):
+    code: str
+    message: str | None
+
+
+class TriedFile(Out):
+    file_id: str
+    status: Literal["queued", "done", "failed", "unreadable"]
+    error: TryError | None
+    # The newest read the values stand beside; null when the file has none.
+    extraction_id: str | None
+    # One record, or as many as a type reading several found; empty until the file is read.
+    records: list[TriedRecord]
+
+
+class DocumentTypeTry(Out):
+    """A try of a version that is not saved."""
+
+    id: str
+    type_id: str
+    status: Literal["running", "done"]
+    files: list[TriedFile]
+    # Files asked for that the caller may not read, or that were deleted since.
+    hidden_files: int
+    # True for a person whose team hides personal data from them: every file's records are left out.
+    values_hidden: bool
+    asked_by: str
+    asked_at: datetime
+    finished_at: datetime | None
+    # Only on the answer that starts the try.
+    estimate: TryEstimate | None = None
+
+
 class TemplateSuggestIn(In):
     """The team's finished reads of the type a suggestion is drawn from."""
 

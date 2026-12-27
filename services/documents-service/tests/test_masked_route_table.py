@@ -610,7 +610,8 @@ async def stored(make: Make) -> Stored:
     value, two readers and a judge, a group, a list and a correction; a read of several records; a read that proposes
     its fields; reads of a type with a template, one from its zones and one of a page the template does not match; and
     that type with its sample, its versions, the suggestion its template came from, a finished test run, the
-    examples a correction left and the prompt that carries them."""
+    examples a correction left and the prompt that carries them; and a try of a version, as it starts and once it read
+    a file beside its stored read and failed on one no reader opens."""
     s = make(Reads(), Floor(0.5), Prices(), second_opinion=True)
     reads: list[str] = []
     async with s.client as c:
@@ -657,6 +658,13 @@ async def stored(make: Make) -> Stored:
         data(await c.post(f"{visit}/samples", json=sample, headers=OPS), 201)
         run: Json = data(await c.post(f"{visit}/versions/{version['version']}/test-runs", headers=OPS), 202)
         await s.types.drain()
+        broken = await s.stored(b"%PDF-1.4 not a pdf", name="broken.pdf", mime="application/pdf")
+        tries = f"{TYPES}/{ACCOUNT['id']}/tries"
+        trial = {"version": {"fields": ACCOUNT["fields"]}, "fileIds": [account["fileId"], broken]}
+        started: Json = data(await c.post(tries, json=trial, headers=step), 202)
+        await s.extractor.drain()
+        tried: Json = await whole(f"{tries}/{started['id']}")
+        assert [(f["status"], len(f["records"])) for f in tried["files"]] == [("done", 1), ("unreadable", 0)], tried
         return {
             "Extraction": [await whole(f"{EXTRACTIONS}/{eid}") for eid in reads],
             "TemplateSuggestion": [suggestion, checked],
@@ -665,6 +673,7 @@ async def stored(make: Make) -> Stored:
             "TestRun": [await whole(f"{visit}/test-runs/{run['id']}")],
             "DocumentTypeExample": await whole(f"{TYPES}/{ACCOUNT['id']}/examples"),
             "DocumentTypePrompt": [await whole(f"{TYPES}/{ACCOUNT['id']}/versions/1/prompt")],
+            "DocumentTypeTry": [started, tried],
         }
 
 

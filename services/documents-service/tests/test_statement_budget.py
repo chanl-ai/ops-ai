@@ -17,6 +17,7 @@ from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_documents.store import engine_for
+from ops_documents.tries import MAX_TRY_FILES
 from ops_service_kit.request_timing import current
 from ops_service_kit.testing import Seeded, SeedTeam, StatementBudget, budget_check
 
@@ -126,10 +127,15 @@ def _png() -> bytes:
     return out.getvalue()
 
 
+async def _left_queued() -> int:
+    return 0
+
+
 @pytest.fixture
-def seed_team(service: Service, client: Caller, notice: list[str]) -> SeedTeam:
+def seed_team(service: Service, client: Caller, notice: list[str], monkeypatch: pytest.MonkeyPatch) -> SeedTeam:
     """`n` more of each list: document types, versions of one type, extractions of one file (each corrected, so the
-    type keeps examples), and samples; plus one test run, one page image and one copy of a plugin template."""
+    type keeps examples), and samples; plus one test run, one try of as many files as one takes, the first with stored
+    reads, one page image and one copy of a plugin template."""
     c = client.client
     ids: dict[str, str] = {}
 
@@ -157,7 +163,18 @@ def seed_team(service: Service, client: Caller, notice: list[str]) -> SeedTeam:
             data(await c.post(f"{BASE}/samples", json=sample, headers=OPS), 201)
         test = data(await c.post(f"{BASE}/versions/1/test-runs", headers=OPS), 202)
         await service.types.drain()
-        ids.update(type_id="invoice_notice", version="1", test_id=test["id"])
+        more = [NOTICE + f"Copy {n} {i}\n".encode() for i in range(1, MAX_TRY_FILES)]
+        files = [notice[0], *[await service.stored(body, name="copy.txt") for body in more]]
+        trial = {"version": {"fields": TYPE["fields"]}, "fileIds": files}
+        jobs = service.extractor.jobs
+        with monkeypatch.context() as m:
+            # Claimed once the answer is out: a task started inside the request counts the request's transactions as
+            # its own, and the claims that follow it are still open when its first file is asked for.
+            m.setattr(jobs, "pump", _left_queued)
+            tried = data(await c.post(f"{BASE}/tries", json=trial, headers=OPS), 202)
+        await jobs.pump()
+        await jobs.drain()
+        ids.update(type_id="invoice_notice", version="1", test_id=test["id"], try_id=tried["id"])
         return Seeded(headers=OPS, ids=ids)
 
     return seed

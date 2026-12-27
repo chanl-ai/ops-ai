@@ -341,6 +341,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.split_segments TO ops_documents_runt
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.split_corrections TO ops_documents_runtime;
 REVOKE DELETE ON dbo.documents_template_copies FROM ops_documents_runtime;
 GRANT SELECT, INSERT, UPDATE ON dbo.documents_template_copies TO ops_documents_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.document_type_tries TO ops_documents_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.document_type_try_files TO ops_documents_runtime;
 REVOKE SELECT, INSERT, UPDATE, DELETE ON dbo.documents_heartbeats FROM ops_documents_runtime;
 GRANT SELECT ON dbo.alembic_version_documents TO ops_documents_runtime;
 GO

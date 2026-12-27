@@ -813,6 +813,32 @@ def request_of(body: Json, *, saved: bool = False) -> Json:
     return request
 
 
+def version_body(t: ResolvedVersion, asked: Json | None = None) -> Json:
+    """The body of a read with a document type's version: its fields and options, and what the call that names it
+    (`asked`) sets for itself."""
+    asked = asked or {}
+    below, tier = asked.get("reviewBelow"), _called_tier(asked) or t.get("readingTier")
+    return {
+        "fields": [*t["fields"]],
+        "many": t["many"],
+        "ocr": asked.get("ocr"),
+        "reviewBelow": below if below is not None else t["reviewBelow"],
+        # The name travels with the read, so a workflow's Extract step records it on the file.
+        "documentType": {
+            "id": t["id"],
+            "version": t["version"],
+            **({"name": t["name"]} if t.get("name") else {}),
+        },
+        **({"classification": asked["classification"]} if asked.get("classification") else {}),
+        **({"templates": [*t["templates"]]} if t.get("templates") else {}),
+        **({"checks": [*t["checks"]]} if t.get("checks") else {}),
+        **({"pageImages": True} if t.get("pageImages") else {}),
+        **({"instructions": t["instructions"]} if t.get("instructions") else {}),
+        **({"readingTier": tier} if tier else {}),
+        **({"pages": asked["pages"]} if asked.get("pages") is not None else {}),
+    }
+
+
 def page_list(value: JsonValue) -> list[int]:
     """Page numbers to read, sorted: a list of distinct whole numbers from 1."""
     if not isinstance(value, list) or not value:
@@ -1099,7 +1125,7 @@ class Extractor:
             raise InvalidRequestError(OWN_FIELDS_HIDDEN)
         # Checked first, so a refused call pays for no classification and writes no row.
         if _called_tier(body) == ACCURATE:
-            await self._accurate_allowed(who)
+            await self.accurate_allowed(who)
         if body.get("detect") and not body.get("documentTypeId") and not body.get("fields"):
             if idempotency_key is not None:
                 held = await self.store.held(_key_hash(who, idempotency_key))
@@ -1128,27 +1154,7 @@ class Extractor:
             version = body.get("version")
             if version is not None and (isinstance(version, bool) or not isinstance(version, int)):
                 raise InvalidRequestError("version is a whole number")
-            t = await self.types.resolve(who, str(body["documentTypeId"]), version)
-            below = body.get("reviewBelow")
-            body = {
-                "fields": [*t["fields"]],
-                "many": t["many"],
-                "ocr": body.get("ocr"),
-                "reviewBelow": below if below is not None else t["reviewBelow"],
-                # The name travels with the read, so a workflow's Extract step records it on the file.
-                "documentType": {
-                    "id": t["id"],
-                    "version": t["version"],
-                    **({"name": t["name"]} if t.get("name") else {}),
-                },
-                **({"classification": body["classification"]} if body.get("classification") else {}),
-                **({"templates": [*t["templates"]]} if t.get("templates") else {}),
-                **({"checks": [*t["checks"]]} if t.get("checks") else {}),
-                **({"pageImages": True} if t.get("pageImages") else {}),
-                **({"instructions": t["instructions"]} if t.get("instructions") else {}),
-                **({"readingTier": called or t.get("readingTier")} if called or t.get("readingTier") else {}),
-                **({"pages": body["pages"]} if body.get("pages") is not None else {}),
-            }
+            body = version_body(await self.types.resolve(who, str(body["documentTypeId"]), version), body)
         elif called:
             body = {**body, "readingTier": called}
         request = request_of(body, saved=saved)
@@ -1242,7 +1248,7 @@ class Extractor:
             return {"asked": asked, "used": ACCURATE}
         return {"asked": asked, "used": FAST, **({"reason": IMAGES_OFF} if asked == ACCURATE else {})}
 
-    async def _accurate_allowed(self, who: Who) -> None:
+    async def accurate_allowed(self, who: Who) -> None:
         """Refuses a call naming accurate: 400 where the team's pageImages policy is off, 503 where platform-service
         could not say, since the caller's request is not what is wrong then."""
         policy = self.page_image_policy
@@ -1807,12 +1813,13 @@ class Extractor:
             if row is not None and row.status in ("queued", "running"):
                 # Every write of the read is fenced on the job: a worker that lost it saves nothing (LeaseLost).
                 with holding(Held(self.jobs.jobs, job)):
-                    await self._read(row)
+                    await self.read(row)
                 row = await self.store.get(job.key)
             ended = row is not None and row.status not in ("failed", "queued", "running")
             await self.jobs.jobs.finish(job, DONE if ended else FAILED, None if ended else "the extraction failed")
 
-    async def _read(self, row: ExtractionRow) -> None:
+    async def read(self, row: ExtractionRow) -> None:
+        """The row's file read and the row settled through the store, whatever happens; a busy model is raised."""
         try:
             who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
             file = await self.files.readable(who, row.file_id)

@@ -277,6 +277,26 @@ def _test_view(t: TestRow) -> Json:
     return out
 
 
+def _resolved(name: str, found: VersionRow) -> ResolvedVersion:
+    """A version as an extraction reads with it."""
+    return {
+        "id": found.type_id,
+        "name": name,
+        "version": found.version,
+        "fields": dated(found.fields, found.date_order),
+        "many": found.many,
+        "reviewBelow": found.review_below,
+        # The templates extraction tries; one flagged for a rebuild reads a field the version lacks.
+        "templates": [t for t in found.templates or [] if not t.get(templates.NEEDS_REBUILD)],
+        "allTemplates": found.templates or [],
+        "checks": found.checks or [],
+        "pageImages": bool(found.page_images),
+        "readingTier": tier_of(found.page_images),
+        "instructions": found.instructions,
+        "offerAt": found.offer_at or DEFAULT_OFFER_AT,
+    }
+
+
 def example_view(e: ExampleRow) -> Json:
     """An example as a read is given it and a person sees it: its record's position, or none for a read of one."""
     return {
@@ -408,11 +428,8 @@ class DocumentTypes:
         what the one before held, or turning them off, needs only documents.edit."""
         may_show_pages(who, asked=bool(version["page_images"]) and not held)
 
-    async def add_version(self, who: Who, type_id: str, body: Json) -> Json | None:
-        self._may_write(who)
-        if await self._own(who, type_id) is None:
-            return None
-        latest = await self.resolve(who, type_id, None)
+    def _next(self, who: Who, body: Json, latest: ResolvedVersion) -> VersionOptions:
+        """The version `body` asks for, checked: what it leaves out carries forward from the latest one."""
         body = from_schema(body)
         keys = {str(an_object(f, "a field")["key"]) for f in entries(body.get("fields"))}
         carried_forward = body.get("templates") is None
@@ -434,6 +451,32 @@ class DocumentTypes:
             body = {**body, "offerAt": latest["offerAt"]}
         version = self._checked(body, carried_forward=carried_forward)
         self._may_show_pages(who, version, held=bool(latest["pageImages"]))
+        return version
+
+    async def draft(self, who: Who, type_id: str, body: Json) -> ResolvedVersion | None:
+        """The version `add_version` would save from `body`, as a read uses it, with nothing saved."""
+        try:
+            latest = await self.resolve(who, type_id, None)
+        except DocumentTypeMissingError:
+            return None
+        row = VersionRow.model_validate(
+            {
+                **self._next(who, body, latest),
+                "tenant_id": who.tenant_id,
+                "type_id": type_id,
+                "team": who.team,
+                "version": latest["version"] + 1,
+                "created_by": who.actor,
+                "created_at": self.clock(),
+            }
+        )
+        return _resolved(latest["name"], row)
+
+    async def add_version(self, who: Who, type_id: str, body: Json) -> Json | None:
+        self._may_write(who)
+        if await self._own(who, type_id) is None:
+            return None
+        version = self._next(who, body, await self.resolve(who, type_id, None))
         n = await self.store.add_version(type_id, {**version, "created_by": who.actor, "created_at": self.clock()})
         found = await self.store.version(type_id, n)
         assert found is not None
@@ -527,22 +570,7 @@ class DocumentTypes:
             found = await self.store.version(type_id, n)
         if found is None:
             raise DocumentTypeMissingError(f"{type_id} v{n}")
-        return {
-            "id": type_id,
-            "name": row.name,
-            "version": n,
-            "fields": dated(found.fields, found.date_order),
-            "many": found.many,
-            "reviewBelow": found.review_below,
-            # The templates extraction tries; one flagged for a rebuild reads a field the version lacks.
-            "templates": [t for t in found.templates or [] if not t.get(templates.NEEDS_REBUILD)],
-            "allTemplates": found.templates or [],
-            "checks": found.checks or [],
-            "pageImages": bool(found.page_images),
-            "readingTier": tier_of(found.page_images),
-            "instructions": found.instructions,
-            "offerAt": found.offer_at or DEFAULT_OFFER_AT,
-        }
+        return _resolved(row.name, found)
 
     # ── template suggestions ──
 
@@ -797,28 +825,33 @@ class DocumentTypes:
             if await self._own(who, type_id) is None or await self.store.version(type_id, version) is None:
                 return None
             samples = min(len(await self.store.samples(type_id)), MAX_TEST_SAMPLES)
-            # A reasoning model's output dwarfs a fixed guess (2,300 tokens a call against 600 on the baseline), so a
-            # type read before is priced at what reading it measured, then the tenant's reads, then the guess.
-            tokens, basis = (float(TOKENS_IN_PER_CALL), float(TOKENS_OUT_PER_CALL)), "default"
-            extractions = self.extractor.store
-            if (measured := await extractions.tokens_per_call(type_id)) is not None:
-                tokens, basis = measured, "type"
-            elif (measured := await extractions.tokens_per_call(None)) is not None:
-                tokens, basis = measured, "tenant"
+            tokens, basis = await self._measured(type_id)
+        return {**await self._cost(who, samples, tokens, basis), "samples": samples, "capped": MAX_TEST_SAMPLES}
+
+    async def spend(self, who: Who, type_id: str, files: int) -> Json:
+        """What reading `files` files with a version of the type spends, by the estimate a test is given."""
+        async with isolation.request_transaction():
+            tokens, basis = await self._measured(type_id)
+        return await self._cost(who, files, tokens, basis)
+
+    async def _measured(self, type_id: str) -> tuple[tuple[float, float], str]:
+        """The input and output tokens of one call, and where they come from. A reasoning model's output dwarfs a
+        fixed guess (2,300 tokens a call against 600 on the baseline), so a type read before is priced at what reading
+        it measured, then the tenant's reads, then the guess."""
+        store = self.extractor.store
+        if (measured := await store.tokens_per_call(type_id)) is not None:
+            return measured, "type"
+        if (measured := await store.tokens_per_call(None)) is not None:
+            return measured, "tenant"
+        return (float(TOKENS_IN_PER_CALL), float(TOKENS_OUT_PER_CALL)), "default"
+
+    async def _cost(self, who: Who, files: int, tokens: tuple[float, float], basis: str) -> Json:
         price = await self.prices.price(ALIAS, tenant=who.tenant_id) if self.prices is not None else None
-        out: Json = {
-            "samples": samples,
-            "calls": samples,
-            "maxCalls": samples * 2,
-            "alias": ALIAS,
-            "capped": MAX_TEST_SAMPLES,
-            "estimatedCost": None,
-            "basis": basis,
-        }
+        out: Json = {"calls": files, "maxCalls": files * 2, "alias": ALIAS, "estimatedCost": None, "basis": basis}
         if price is not None:
             per_call = (price[0] * Decimal(str(tokens[0])) + price[1] * Decimal(str(tokens[1]))) / Decimal(1_000_000)
-            out["estimatedCost"] = str((per_call * samples).quantize(Decimal("0.0001")))
-            out["maxCost"] = str((per_call * samples * 2).quantize(Decimal("0.0001")))
+            out["estimatedCost"] = str((per_call * files).quantize(Decimal("0.0001")))
+            out["maxCost"] = str((per_call * files * 2).quantize(Decimal("0.0001")))
         return out
 
     async def start_test(self, who: Who, type_id: str, version: int) -> Json | None:

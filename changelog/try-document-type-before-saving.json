@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Try a document type before you save it",
+  "description": "The API reads up to five files with a changed document type and shows each value beside the stored one. The files keep their values.",
+  "tag": "new"
+}

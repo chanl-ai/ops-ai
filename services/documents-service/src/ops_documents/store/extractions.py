@@ -346,6 +346,32 @@ class ExtractionsStore(Store):
                 found |= {r.id: r for r in await rows(c, q, ExtractionRow)}
         return found
 
+    async def newest_reads(self, team: str, type_id: str, file_ids: Sequence[str]) -> dict[str, ExtractionRow]:
+        """{file id: the team's newest finished read of the whole file as the type}, for the files that have one. The
+        read of a split's document is left out: it holds the values of some pages only."""
+        e = extractions.c
+        place = sa.func.row_number().over(partition_by=e.file_id, order_by=(e.finished_at.desc(), e.id.desc()))
+        ranked = (
+            sa.select(e.id, place.label("place"))
+            .where(
+                e.tenant_id == isolation.tenant(),
+                e.team == team,
+                e.type_id == type_id,
+                e.file_id.in_(list(file_ids)),
+                e.status == "done",
+                e.segment_id.is_(None),
+                team_visible(extractions),
+            )
+            .subquery()
+        )
+        q = sa.select(*ROW).where(
+            e.tenant_id == isolation.tenant(),
+            e.id.in_(sa.select(ranked.c.id).where(ranked.c.place == 1)),
+            team_visible(extractions),
+        )
+        async with self.tx() as c:
+            return {r.file_id: r for r in await rows(c, q, ExtractionRow)}
+
     async def _one(self, *where: Any) -> ExtractionRow | None:
         async with self.tx() as c:
             return await one(c, sa.select(*ROW).where(*where, team_visible(extractions)), ExtractionRow)
