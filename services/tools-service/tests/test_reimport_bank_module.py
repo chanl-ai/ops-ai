@@ -305,7 +305,7 @@ async def test_the_scripts_main_sets_a_clean_stack_up_through_ensure_bank_module
 
 
 async def test_ensure_bank_module_keeps_each_secret_in_the_team_it_is_given(gw: Api) -> None:
-    """mailbox_demo gives no team and main gives the builder's: with none the secrets are the caller's own team's, with
+    """A caller may give no team; main gives the builder's: with none the secrets are the caller's own team's, with
     one they are that team's and the caller's own are left alone; each step says what it did."""
     script = load_script("reimport_bank_module", SCRIPTS / "reimport_bank_module.py")
     said: list[str] = []

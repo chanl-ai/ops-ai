@@ -8,23 +8,21 @@ team's mailbox through to the second reply in the sender's inbox.
 Signs in as the sample team's people (scripts/sample-team/sample-team.json, their password in the admin env file that
 `make sample-team` wrote). Every email has its own Message-ID and subject, so the walk can run again and never reads a
 message an earlier run sent. Turns run on the aliases `make sample-team` points at the fake model, whose committed rules
-(services/models-service/seed/demo-fake-openai) answer each step. One PASS or FAIL line per step; the exit status is
-the number of FAIL lines.
+(services/models-service/seed/demo-fake-openai) answer each step. The notice's own steps are
+scripts/court_order_walk.py's. One PASS or FAIL line per step; the exit status is the number of FAIL lines.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
-import smtplib
 import sys
-import uuid
-from email.message import EmailMessage
-from email.utils import make_msgid
 from pathlib import Path
 from typing import Any
 
+import court_order_walk
 import httpx
 from sample_team import (
     MANIFEST,
@@ -33,16 +31,12 @@ from sample_team import (
     Session,
     admin_env,
     data,
-    decide,
     items,
     named,
     service_urls,
     sign_in,
-    until,
 )
 
-NOTICE = ROOT / "services" / "agents-service" / "tests" / "fixtures" / "mailbox" / "levy_notice.pdf"
-THANKS = "We received your notice and are working on it."
 WAIT_S = float(os.environ.get("DEMO_WAIT_SECONDS", "180"))
 # The turns the fake model's committed rules answer for the sample team's agents.
 SKILLED = "What evidence does a duplicate charge dispute need?"
@@ -184,100 +178,37 @@ class Walk:
         )
 
     def email(self, a: argparse.Namespace) -> None:
-        lead, approver = self.people["lead"], self.people["approver"]
-        api = lead("agents")
-        mailbox = self.spec["mailbox"]["address"]
-        intake_id = next(w for w in self.spec["workflows"] if w["key"] == "levy_mail")["id"]
-        intake_id = next((x for x in self._workflow_ids() if x == intake_id or x.endswith(f"_{intake_id}")), intake_id)
-        suffix = uuid.uuid4().hex[:8]
-        sender, subject = f"clerk+{suffix}@court.example", f"Notice of garnishment {suffix}"
-        msg = EmailMessage()
-        msg["From"], msg["To"], msg["Subject"] = sender, mailbox, subject
-        msg["Message-ID"] = make_msgid(idstring=suffix, domain="court.example")
-        msg.set_content("Please find the notice of garnishment attached. Confirm to the registry within five days.")
-        msg.add_attachment(NOTICE.read_bytes(), maintype="application", subtype="pdf", filename=f"notice-{suffix}.pdf")
-        host, _, port = a.send_smtp.rpartition(":")
-        with smtplib.SMTP(host, int(port), timeout=20) as smtp:
-            smtp.send_message(msg)
-
-        def run(run_id: str) -> dict[str, Any]:
-            return dict(data(api.get(f"/v1/runs/{run_id}")))
-
-        def out_of(r: dict[str, Any], node: str) -> Any:
-            return next((s.get("output") for s in r.get("steps", []) if s.get("nodeId") == node), None)
-
-        def intake_run() -> dict[str, Any] | None:
-            rows = data(api.get("/v1/runs", params={"workflowId": intake_id}))["data"]
-            return next((run(r["id"]) for r in rows[:20] if suffix in json.dumps(run(r["id"]).get("input"))), None)
-
-        intake = until(intake_run, WAIT_S)
-        if not step(intake is not None, "email started the intake", f"{intake_id} {(intake or {}).get('id')}"):
-            return
-        assert intake is not None
-        started = until(lambda: (out_of(run(intake["id"]), "each") or {}).get("runs"), WAIT_S)
-        doc_id = str(started[0]["runId"]) if started else ""
-        if not doc_id:
-            step(False, "sender thanked with no approval", "the intake started no document run")
-            return
-        ack = until(lambda: out_of(run(doc_id), "ack"), WAIT_S) or {}
-        step(ack.get("status") == "sent", "sender thanked with no approval", ack)
-        read = until(lambda: out_of(run(doc_id), "read"), WAIT_S) or {}
-        records = read.get("records") or []
-        step(bool(records), f"notice read: {[r['values'].get('name') for r in records]}", doc_id)
-        people = until(lambda: (out_of(run(doc_id), "each") or {}).get("runs"), WAIT_S) or []
-
-        def at(run_id: str, nodes: set[str]) -> dict[str, Any] | None:
-            got = run(run_id)
-            node = (got.get("waiting") or {}).get("node")
-            return got if node in nodes or got["status"] in ("succeeded", "failed", "cancelled") else None
-
-        cases, holds, waits, approved = [], [], [], []
-        for p in people:
-            rid = str(p["runId"])
-            got = until(lambda rid=rid: at(rid, {"review", "ask_none", "ask_exempt"}), WAIT_S) or {}
-            cases.append(((out_of(got, "case") or out_of(got, "case_none")) or {}).get("caseId"))
-            if (got.get("waiting") or {}).get("node") == "review":
-                calc = out_of(got, "calc") or {}
-                try:
-                    decide(approver, rid, {"decision": "hold", "reason": "The hold matches the notice"})
-                except Refused as e:
-                    holds.append(f"{p['label']}: {e}")
-                    continue
-                got = until(lambda rid=rid: at(rid, {"ask_held"}), WAIT_S) or {}
-                hold = out_of(got, "hold") or {}
-                holds.append(f"{p['label']}: {calc.get('holdAmount')} -> {hold.get('id')}")
-            node = (got.get("waiting") or {}).get("node")
-            waits.append(node in ("ask_held", "ask_none", "ask_exempt"))
-            if waits[-1]:
-                decide(approver, rid, {"decision": "approved", "reason": "The reply is right"})
-                done = until(lambda rid=rid: at(rid, set()), WAIT_S) or {}
-                approved.append(done.get("status") == "succeeded")
-        step(len(people) == len(records) > 0 and all(cases), "case per debtor", cases)
-        step(
-            any("HLD-" in h for h in holds) and not any("Refused" in h for h in holds),
-            "hold worked out by code and placed",
-            holds,
-        )
-        step(
-            bool(waits) and all(waits) and all(approved) and len(approved) == len(waits),
-            "reply waits for approval, then approved",
-            {"waited": waits, "approved": approved},
-        )
-        found = until(lambda: self._inbox(a, sender, 1 + len(people)), WAIT_S) or []
-        step(
-            sum(THANKS in s for s in found) == 1 and len(found) == 1 + len(people),
-            "second reply in the sender's inbox",
-            found,
-        )
-
-    def _inbox(self, a: argparse.Namespace, sender: str, want: int) -> list[str] | None:
-        r = httpx.get(f"{a.mailpit}/api/v1/search", params={"query": f'to:"{sender}"'}, timeout=30)
-        got = [str(m.get("Snippet", "")) for m in r.json().get("messages", [])]
-        return got if len(got) >= want else None
-
-    def _workflow_ids(self) -> list[str]:
+        """The court order notice emailed to the team's mailbox, through to the answers in its sender's inbox."""
         rows = items(data(self.people["lead"]("agents").get("/v1/workflows/definitions", params={"pageSize": 100})))
-        return [str(w.get("workflowId")) for w in rows]
+        listed = [str(w.get("workflowId")) for w in rows]
+
+        def workflow(key: str) -> str:
+            named_id = next(w["id"] for w in self.spec["workflows"] if w["key"] == key)
+            return next((x for x in listed if x == named_id or x.endswith(f"_{named_id}")), named_id)
+
+        key = os.environ.get("FAKE_BANK_KEY") or "dev-bank-key"
+        bank = httpx.Client(
+            base_url=court_order_walk.DEV_BANK,
+            headers={"X-Api-Key": key},
+            transport=court_order_walk.dev_bank(),
+            timeout=60,
+        )
+        with contextlib.suppress(httpx.HTTPError):
+            court_order_walk.release_holds(bank)
+        failed = court_order_walk.walk(
+            court_order_walk.Install(
+                mode="mail",
+                lead=self.people["lead"],
+                approver=self.people["approver"],
+                intake_workflow=workflow("levy_mail"),
+                document_workflow=workflow("levy_reply_document"),
+                bank=bank,
+                mailbox=self.spec["mailbox"]["address"],
+                sending=court_order_walk.MailBox("clerk@court.example", a.send_smtp, mailpit=a.mailpit),
+                wait_s=WAIT_S,
+            )
+        )
+        FAILED.extend(["court order"] * failed)
 
 
 def main() -> int:
