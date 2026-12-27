@@ -54,7 +54,8 @@ def merged(repo: Path, ours: tuple[list[str], list[str]], theirs: tuple[list[str
 
 def said(repo: Path, base: str | None, **env: str) -> str:
     run = [sys.executable, str(SCRIPT), "--root", str(repo), *(["--base", base] if base else [])]
-    plain = {k: v for k, v in os.environ.items() if k not in ("BASE_SHA", "GITHUB_ACTIONS")}
+    # On a CI runner GITHUB_EVENT_NAME alone moves the base the script finds.
+    plain = {k: v for k, v in os.environ.items() if k != "BASE_SHA" and not k.startswith("GITHUB_")}
     done = subprocess.run(run, capture_output=True, text=True, check=False, env={**plain, **env})
     assert done.returncode == 0, done.stderr
     return done.stdout
