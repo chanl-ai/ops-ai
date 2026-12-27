@@ -953,7 +953,8 @@ class Readings:
             if drawn is not None:
                 pdf, pages_drawn = drawn
                 seen, total = (pdf, "application/pdf"), len(pages_drawn)
-                facts = facts.model_copy(update={"page_count": total, "paged": True})
+                missed = sum(b.unplaced for p in pages_drawn for b in p.blocks)
+                facts = facts.model_copy(update={"page_count": total, "paged": True, "unplaced_blocks": missed})
             await self.store.opened(
                 row, pages_total=total, facts=facts.model_dump(mode="json", by_alias=True), held=held
             )

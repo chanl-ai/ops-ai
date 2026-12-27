@@ -1,8 +1,9 @@
 """Word files and decks drawn as pages, by failure mode: a deck's picture slide stays empty although its drawn page
-shows the diagram; a Word paragraph lands on the wrong drawn page, so highlighting it shows the wrong page; the file is
-drawn again on every reading; turning the converter on keeps serving the text-only reading; and a converter that is
-off or fails fails the reading instead of leaving it as text. The converter is faked at its HTTP edge with a real PDF
-of the same pages; the worker itself is run for real by the use case."""
+shows the diagram; a Word paragraph lands on the wrong drawn page, so highlighting it shows the wrong page; one drawn
+on no page is said to be on the page of the one before it; the file is drawn again on every reading; turning the
+converter on keeps serving the text-only reading; and a converter that is off or fails fails the reading instead of
+leaving it as text. The converter is faked at its HTTP edge with a real PDF of the same pages; the worker itself is
+run for real by the use case."""
 
 from __future__ import annotations
 
@@ -55,9 +56,9 @@ def deck() -> bytes:
     return out.getvalue()
 
 
-def note() -> bytes:
+def note(*texts: str) -> bytes:
     doc = Document()
-    for text in NOTE_PAGES:
+    for text in texts or NOTE_PAGES:
         doc.add_paragraph(text)
     out = io.BytesIO()
     doc.save(out)
@@ -148,6 +149,22 @@ async def test_a_word_table_lands_on_the_page_it_is_drawn_on(make: Make) -> None
         (False, True, False),
         (False, False, True),
     ], on
+
+
+async def test_a_word_paragraph_drawn_on_no_page_keeps_its_place_and_says_so(make: Make) -> None:
+    """A paragraph whose words are on no drawn page was given the page of the one before it, so its citation named a
+    page it is not on. It stays where it is read, marked as unplaced and with no box, and the reading counts it."""
+    hidden = "Tracked comment: legal still has to approve this wording."
+    s = make(converter=Converter())
+    fid = await s.stored(note(NOTE_PAGES[0], hidden, NOTE_PAGES[1]), name="commented.docx", mime=DOCX)
+    whole = await s.stored(note(), name="decision.docx", mime=DOCX)
+    async with s.client as c:
+        got = await read_all(s, c, fid)
+        all_placed = await read_all(s, c, whole)
+    page = [0.0, 0.0, 1.0, 1.0]
+    on = [[(b["text"], b.get("unplaced"), b["box"]) for b in p["blocks"]] for p in got["pages"]]
+    assert on == [[(NOTE_PAGES[0], False, page), (hidden, True, None)], [(NOTE_PAGES[1], False, page)]], on
+    assert [r["facts"].get("unplacedBlocks") for r in (got, all_placed)] == [1, 0], (got["facts"], all_placed["facts"])
 
 
 async def test_an_old_binary_word_file_is_read_from_its_drawing_instead_of_refused(make: Make) -> None:

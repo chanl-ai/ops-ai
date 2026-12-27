@@ -140,12 +140,13 @@ def to_parsed_document(
     has_main = main_content and any(b.main for p in reading.pages for b in p.blocks)
     dropped = 0
     for page in reading.pages:
-        at = page.number if paged else None
+        on_page = page.number if paged else None
         if page.source in ("model", "ocr", "mixed"):
             # Words a model described or OCR read from a picture are their own evidence: cited at their page, never
             # folded into the author's text of the page before it.
-            builder.break_at(at)
+            builder.break_at(on_page)
         for block in page.blocks:
+            at = None if block.unplaced else on_page
             if cleaned_out(
                 kind=block.kind,
                 in_furniture=block.furniture,
