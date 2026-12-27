@@ -97,3 +97,5 @@ upgrade, the script does all of this for you. Restoring the backup drops anythin
 
 - On a table with more than about a million rows, an index that the upgrade adds holds writes while it builds. The
   upgrade names such indexes, so you can build them first with `CREATE INDEX CONCURRENTLY` and the upgrade then uses them.
+- The upgrade that adds `kb_unit_words`, the table of searched words, builds two indexes on `kb_units` that you cannot
+  build first. With more than about a million rows there, run it while no documents are being added.
