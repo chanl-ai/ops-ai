@@ -280,7 +280,7 @@ create() {
     copies=$(copy_paths "$main"); n=$(printf '%s' "$copies" | grep -c . || true)
     if [ "$n" -ge "$LANE_CAP" ]; then
       echo "lane: $n working copies of this repo (limit $LANE_CAP, decided 2026-12-08):"; printf '%s\n' "$copies" | sed 's/^/  /'
-      echo "lane: free one: finish its pull request and run scripts/pm/worktree-cleanup.sh --sweep --apply in the planning checkout (removes only merged or idle, clean, pushed copies), or git worktree remove a copy of yours"
+      echo "lane: a lane keeps one tree for all its branches, so in a lane that has one run make lane LANE=<that lane> BRANCH=<next branch>; to free a tree, end a lane that is done: make lane-close BRANCH=<the branch its tree is on>"
       exit 2
     fi
     # --no-track: the branch's upstream is its own name on origin once pushed, never develop.
@@ -484,7 +484,7 @@ EOF
   addcopy "$tmp/wtcap/scratchpad/throwaway2"
   check "throwaways under .cl/tmp and a scratchpad do not count: with five real copies a sixth lane still starts" 'env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" console fix/console-cap >/dev/null 2>&1" && [ -d "$tmp/wtcap/console" ]'
   addcopy "$tmp/wtcap/fill9"
-  check "the default limit refuses a seventh copy, lists the copies and says how to free one" 'out=$(env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" models fix/models-cap 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q "fill9" && echo "$out" | grep -q "worktree-cleanup" && [ ! -e "$tmp/wtcap/models" ]'
+  check "the default limit refuses a seventh copy, lists the copies and says how to free one" 'out=$(env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" models fix/models-cap 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q "fill9" && echo "$out" | grep -q "make lane-close" && [ ! -e "$tmp/wtcap/models" ]'
   for d in "$tmp"/wtcap/fill* "$tmp/wtcap/console" "$tmp/wtcap/.cl/tmp/throwaway" "$tmp/wtcap/scratchpad/throwaway2"; do git -C "$tmp/main" worktree remove --force "$d" 2>/dev/null || true; done
   # Copies with no marker (made before 2026-12-08) never count: eight of them, over the limit, and a new lane still starts.
   # A commit made inside an old copy leaves it old: with all eight committed in, a new lane still starts. Only marked copies
@@ -496,7 +496,7 @@ EOF
   for i in 1 2 3 4 5 6 7 8; do git -C "$tmp/wtold/old$i" -c user.name=t -c user.email=t@t commit -q --allow-empty -m edit; done
   check "an old copy with a fresh commit in it still does not count" 'lanerun "models fix/models-old2" && [ -d "$tmp/wtold/models" ]'
   for i in 1 2 3 4; do addcopy "$tmp/wtold/new$i"; done
-  check "the limit still counts marked copies: six of them refuse the next lane" 'out=$(env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtold\" bash \"$self\" console fix/console-old 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q "worktree-cleanup" && [ ! -e "$tmp/wtold/console" ]'
+  check "the limit still counts marked copies: six of them refuse the next lane" 'out=$(env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtold\" bash \"$self\" console fix/console-old 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q "make lane-close" && [ ! -e "$tmp/wtold/console" ]'
   for d in "$tmp"/wtold/*; do git -C "$tmp/main" worktree remove --force "$d"; done
   check "an unlisted lane name is refused and the known lanes are named" 'out=$(cd "$tmp/main" && LANE_PLATFORM="$tmp/plat" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" nosuch fix/x-y 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "console, models" && [ ! -e "$tmp/wt/nosuch" ]'
   check "a missing lanes list refuses" '! (cd "$tmp/main" && LANE_PLATFORM="$tmp/none" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/x-z >/dev/null 2>&1)'

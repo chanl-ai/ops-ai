@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# `make lane-close BRANCH=<b>`: the builder's last step once its pull request merged. It removes the tree that holds
+# `make lane-close BRANCH=<b>`: the end of a lane, once its last pull request merged and no more work comes to it (until
+# then the tree stays and takes the next branch with `make lane`). It removes the tree that holds
 # BRANCH, deletes the local branch when git calls it merged, and drops the tree's rows from <git common dir>/lanes.tsv.
 # Whether a tree may go is answered in one place, the planning checkout's scripts/pm/worktree-cleanup.sh (found through
 # LANE_PLATFORM or `git config ops.planning`, as the lane list is): the kept-trees list, uncommitted or untracked files,
