@@ -14,7 +14,7 @@ answer names the document, version, page and section it came from.
 | Owns | Knowledge bases, sources, items and their versions, passages and their index units, vectors, sync runs, the changes queue |
 | Port | 8740 |
 | Code | `services/kb-service` (`ops_kb`), on the `ops_ingest` library for reading and splitting |
-| Database | Own migration chain (`alembic_version_kb`, `services/kb-service/migrations`). Tables: `kb_bases`, `kb_base_sources`, `kb_sources`, `kb_items`, `kb_item_versions`, `kb_chunks`, `kb_units`, `kb_unit_vectors` and `kb_unit_claims` (PostgreSQL with pgvector), `kb_changes`, `kb_runs`, `kb_retired_bases`, `kb_outbox` |
+| Database | Own migration chain (`alembic_version_kb`, `services/kb-service/migrations`). Tables: `kb_bases`, `kb_base_sources`, `kb_sources`, `kb_items`, `kb_item_versions`, `kb_chunks`, `kb_units`, `kb_unit_words`, `kb_unit_vectors` and `kb_unit_claims` (PostgreSQL with pgvector), `kb_changes`, `kb_runs`, `kb_retired_bases`, `kb_outbox` |
 | Isolation | Every transaction runs as `ops_kb_tenant` under the generated tenant and team policy (`services/kb-service/src/ops_kb/store/knowledge.py:57`); tests `services/kb-service/tests/test_kb_isolation.py` and `services/kb-service/tests/test_team_isolation.py` |
 | Secrets it holds | Its own model key (`OPS_MODELS_KEY`) for embeddings and AI steps, and its service signing key. It holds no app credential: a connected app's pages are read through tools-service |
 | Calls out to | files-service (store and read source files and snapshots), documents-service (each file's reading), models-service (embeddings, likely questions, FAQ drafts, rerank and rewrite), tools-service (a connected app's knowledge source; only when the install has plugins) |
