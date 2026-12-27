@@ -4835,6 +4835,7 @@ class FieldReview(TypedDict, closed=True):
 
 
 class FormFields(TypedDict, closed=True):
+    filesScanned: NotRequired[bool | None]
     schema: dict[str, JsonValue]
     takesFiles: NotRequired[bool | None]
 
@@ -6918,6 +6919,7 @@ class ThreadReview(TypedDict, closed=True):
     dueAt: NotRequired[str | None]
     error: NotRequired[dict[str, JsonValue] | None]
     evidence: list[Evidence]
+    finishedBy: NotRequired[str | None]
     id: str
     kind: Literal["approval", "connect_account", "question"]
     option: NotRequired[str | None]

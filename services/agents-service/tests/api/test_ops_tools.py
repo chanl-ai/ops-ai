@@ -329,7 +329,8 @@ async def test_a_viewer_asking_the_agent_about_a_task_reads_its_personal_data_ma
     c, rt = stack
     run = await started_run(c, BUILDER, "pii_task")
     waiting = {"node": "review", "iteration": 1, "interruptId": "i1",
-               "payload": {"node": "review", "iteration": 1, "title": "Check SSN 123-45-6789 on file"}}  # fmt: skip
+               "payload": {"kind": "review", "node": "review", "iteration": 1,
+                           "title": "Check SSN 123-45-6789 on file"}}  # fmt: skip
     with tenant_scope(TENANT):
         await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)
     ops = OpsReads(rt)

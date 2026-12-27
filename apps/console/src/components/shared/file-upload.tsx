@@ -1,9 +1,9 @@
 'use client';
 
 import * as React from 'react';
-import { AlertCircle, CheckCircle2, Copy, FolderUp, Loader2, Paperclip, RotateCcw, ShieldX, Upload, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Copy, FolderUp, Loader2, Paperclip, RotateCcw, ShieldOff, ShieldX, Upload, X } from 'lucide-react';
 
-import { fileIcon } from '@/components/files/file-meta';
+import { fileIcon, notScanned } from '@/components/files/file-meta';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { type UploadItem, useFileUpload } from '@/hooks/file-queries';
@@ -77,10 +77,16 @@ function StatusLine({ item }: { item: UploadItem }) {
         <Loader2 className="size-3 animate-spin" /> Scanning for malware…
       </span>
     );
+  if (item.phase === 'ready' && !item.deduplicated && item.scan && notScanned(item.scan))
+    return (
+      <span className="inline-flex items-center gap-1 text-muted-foreground">
+        <ShieldOff className="size-3" /> Uploaded · not scanned
+      </span>
+    );
   if (item.phase === 'ready')
     return (
       <span className="inline-flex items-center gap-1 text-success-text">
-        <CheckCircle2 className="size-3" /> {item.deduplicated ? 'Already stored in your team · reused' : 'Uploaded · scan clean'}
+        <CheckCircle2 className="size-3" /> {item.deduplicated ? 'Already stored in your team · reused' : item.scan ? 'Uploaded · scan clean' : 'Uploaded'}
       </span>
     );
   if (item.phase === 'blocked')

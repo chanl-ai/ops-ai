@@ -12,6 +12,8 @@ import { join } from 'node:path';
 
 import { AGENTS_PORT, FILES_PORT, PLATFORM_PORT, ROOT, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
+import { scanMode } from '../../lib/scan_mode.mjs';
+
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const files = `http://127.0.0.1:${FILES_PORT}`;
 const PASSWORD = 'northfield-demo';
@@ -59,6 +61,7 @@ await withUiStack(
     await stack.startWorker({ OPS_FILES_URL: files });
     mkdirSync(SHOTS, { recursive: true });
     const james = as(await tokenFor(JAMES));
+    const { uploaded } = await scanMode(james);
     for (const definition of copies()) {
       const res = await fetch(`${agents}/v1/workflows/definitions`, { method: 'POST', headers: james, body: JSON.stringify({ definition }) });
       if (res.status >= 300) throw new Error(`setup: saving ${definition.id} answered ${res.status} ${(await res.text()).slice(0, 300)}`);
@@ -109,7 +112,7 @@ await withUiStack(
         await composer.locator('#run-body').fill('Please find the notice attached.');
         await composer.locator('input[type="file"]').first().setInputFiles(PDF);
         await composer.getByText('levy_notice.pdf').first().waitFor({ timeout: 60_000 });
-        await composer.getByText(/Uploaded · scan clean|Already stored in your team · reused/).first().waitFor({ timeout: 60_000 });
+        await composer.getByText(new RegExp(`${uploaded}|Already stored in your team · reused`)).first().waitFor({ timeout: 60_000 });
         await page.waitForTimeout(1000);
         const shown = await composer.getByTestId('run-files-attachments').getByText('levy_notice.pdf', { exact: true }).count();
         check('2e the attached notice shows once, with its status and a remove button', shown === 1 && (await composer.getByRole('button', { name: 'Remove levy_notice.pdf' }).count()) === 1, { shown });
@@ -178,7 +181,7 @@ await withUiStack(
         await dialog.getByRole('combobox').first().click();
         await page.getByRole('option', { name: 'Chat attachment' }).click();
         await dialog.locator('input[type="file"]').first().setInputFiles(PDF);
-        const outcome = dialog.getByText(/Already stored in your team · reused|Uploaded · scan clean|not found|refused|failed/i).first();
+        const outcome = dialog.getByText(new RegExp(`Already stored in your team · reused|${uploaded}|not found|refused|failed`, 'i')).first();
         // What the dialog says about the file once it settles: reused, uploaded, or the error it ended in.
         const text = await outcome.waitFor({ timeout: 60_000 }).then(() => outcome.innerText(), async () => (await dialog.innerText()).replace(/\s+/g, ' ').slice(-300));
         await shot('upload-again');

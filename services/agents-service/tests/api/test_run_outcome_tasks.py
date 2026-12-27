@@ -18,7 +18,13 @@ from tests.engine.test_lifecycle_rights import BUILDER, TENANT
 async def test_a_task_on_a_run_older_than_the_newest_200_is_listed_and_counted(stack: Stack) -> None:  # noqa: F811
     c, rt = stack
     oldest = await started_run(c, BUILDER, "old_task")
-    payload = {"node": "review", "iteration": 1, "step_id": f"{oldest}:review:1", "title": "Refund for Zebedee"}
+    payload = {
+        "kind": "review",
+        "node": "review",
+        "iteration": 1,
+        "step_id": f"{oldest}:review:1",
+        "title": "Refund for Zebedee",
+    }
     waiting = {"node": "review", "iteration": 1, "interruptId": "s1", "payload": payload}
     with tenant_scope(TENANT):
         store = RunStore(EngineTransactions(rt.db))

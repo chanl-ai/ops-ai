@@ -200,7 +200,7 @@ export function createFilesMock(deps: FilesDeps): { api: FilesApi; links: FileLi
     return c?.days == null ? null : ymd(new Date(new Date(f.uploadedAt).getTime() + c.days * DAY).toISOString());
   };
   const blockedText = (f: Stored) =>
-    f.scan.status === 'infected' ? `Quarantined: ${f.scan.detail ?? 'malware found'}. The content is not available.` : f.scan.status === 'failed' ? 'Not scanned, so not available. Upload a readable copy.' : undefined;
+    f.scan.status === 'infected' ? `Quarantined: ${f.scan.detail ?? 'malware found'}. The content is not available.` : f.scan.status === 'failed' ? 'Scan failed, so not available. Upload a readable copy.' : undefined;
 
   const location = (f: Stored) => {
     const t = prod();

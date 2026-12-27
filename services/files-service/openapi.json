@@ -4779,7 +4779,7 @@
     },
     "/v1/files/limits": {
       "get": {
-        "description": "The purpose limits uploads are checked against; readable by everyone who can upload.",
+        "description": "The purpose limits uploads are checked against; readable by everyone who can upload, and by a service\nholding files:view.",
         "operationId": "files_upload_limits",
         "parameters": [
           {

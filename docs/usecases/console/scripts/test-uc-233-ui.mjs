@@ -5,6 +5,8 @@ import { join } from 'node:path';
 
 import { AGENTS_PORT, PLATFORM_PORT, ROOT, check, chromium, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
+import { scanMode } from '../../lib/scan_mode.mjs';
+
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
 const SHOTS = evidenceDir('233', 'screens');
@@ -22,6 +24,7 @@ async function step(name, body) {
 await withUiStack(
   async (consoleUrl) => {
     const J = { Authorization: `Bearer ${await tokenFor(JAMES)}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' };
+    const { uploaded } = await scanMode(J);
     // A Request trigger taking files and one field of each kind the form draws.
     const WID = 'uc233_files_intake';
     const inputSchema = {
@@ -101,7 +104,7 @@ await withUiStack(
         await dialog.locator('input[type="file"]').first().setInputFiles(PDF);
         await dialog.getByText('TEST012.pdf').first().waitFor({ timeout: 60_000 });
         // The upload is held by the Form tab, which the JSON tab unmounts: opening JSON before it finishes loses the file.
-        await dialog.getByText(/Uploaded · scan clean|Already stored in your team/).first().waitFor({ timeout: 120_000 });
+        await dialog.getByText(new RegExp(`${uploaded}|Already stored in your team`)).first().waitFor({ timeout: 120_000 });
         // The JSON tab shows the same input once the upload has its id.
         let input = {};
         for (let i = 0; i < 60; i++) {
