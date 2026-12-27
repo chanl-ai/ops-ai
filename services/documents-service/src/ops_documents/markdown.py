@@ -72,7 +72,8 @@ READER_NOTE = (
     " The document is given as annotated Markdown: <!-- region: ... --> comments name where a block sits on the page; "
     "~~text~~ is crossed out and no longer current; [handwritten: x] is handwriting; [x] is a ticked box and [ ] an "
     "empty one; [signed] and [not signed] tell whether a signature line is signed; [?] is a mark too faint to call. "
-    "Quote a mark together with its label."
+    "Quote a mark together with its label. When a field's mark is [?], answer null for its value and still give the "
+    "quote and page."
 )
 
 PAGED = {"application/pdf", "image/png", "image/jpeg", "image/tiff", "image/webp"}

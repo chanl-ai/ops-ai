@@ -281,12 +281,14 @@ def score(
         }
     if missing:
         # Nothing found carries no confidence: a required field goes to a person, an optional one has nothing to check.
+        # A box or signature too faint to call is something found, so it goes to a person either way.
+        faint = isinstance(quote, str) and _UNSURE in quote
         return {
             "value": None,
             "extractedValue": None,
             "confidence": None,
-            "needsReview": bool(field.get("required")) or bool(field.get("alwaysReview")),
-            "citation": None,
+            "needsReview": faint or bool(field.get("required")) or bool(field.get("alwaysReview")),
+            "citation": {"fileId": file_id, "page": page, "quote": quote} if faint else None,
         }
     value, valid = normalise(field, raw)
     said = str(quote) if quote is not None else None
