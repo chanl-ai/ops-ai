@@ -392,7 +392,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-workflows-2 | agents-service | A builder reads why a test run failed: its kind, code, the failed step, a sentence for an end user and the End it stopped at | api, sdk, cli | passing |
 | uc-workflows-3 | agents-service | A workflow started from chat outlasts the wait: the call shows a run still going, and the card follows the run to its end | api, ui | current |
 | uc-platform-1 | platform-service | A team's running work is counted for that team only, and the delete check names it and stops the deletion | api | passing |
-| uc-751 | agents-service | Evals keep saved cases and runs for the team | api, sdk, ui | draft |
+| uc-751 | agents-service | Evals keep saved cases and runs for the team | api, sdk, cli, ui | current |
 | uc-752 | agents-service | An agent answers from a knowledge source with a citation, in mock and real mode | api, sdk, ui | works |
 | uc-753 | tools-service | An agent reads with a tool, asks for approval, and the write runs only after approval, in mock and real mode | api, sdk, cli | works |
 | uc-754 | tools-service | Approval fails closed: when the approval rules cannot be read, a write that needs approval is refused and never runs | api | works |
