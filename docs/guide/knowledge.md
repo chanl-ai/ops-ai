@@ -52,10 +52,10 @@ opsai kb search <kb-id> "What does a missed visit cost?" --keyword-floor 0.7 --m
 | `--match all` or `--match any` | With several filters, a chunk must pass all of them (the default) or any one |
 | `--keyword-floor <0 to 1>` | Raises the keyword floor for this question |
 | `--meaning-floor <0 to 1>` | Raises the meaning floor for this question |
+| `--limit <1 to 20>` | Returns at most this many chunks |
 
-These options only narrow. They apply on top of the base's own scope and filters, and a floor under the base's own
-changes nothing. A filter written without `=` is refused before anything is searched. The command has no option for
-the number of chunks: the base's **Search** setting decides it.
+These options only narrow. They apply on top of the base's own scope and filters, and a floor under the base's own or a
+limit over it changes nothing. A filter written without `=` is refused before anything is searched.
 
 ## Keep answers current
 
