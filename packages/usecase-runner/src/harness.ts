@@ -75,6 +75,10 @@ function writeRunTsconfig(app = 'apps/console', file = CONSOLE_TSCONFIG): void {
   mkdirSync(join(appDir, 'node_modules/.cache'), { recursive: true });
   writeFileSync(join(appDir, file), `${JSON.stringify(config, null, 2)}\n`);
 }
+/** Next 16.4 exits on a security-upgrade nudge when it sees a coding agent's variables. */
+function forgetAgent(env: NodeJS.ProcessEnv): void {
+  for (const name of ['AI_AGENT', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT']) delete env[name];
+}
 const DB = process.env.OPS_USECASE_DB ?? 'ops_usecase';
 // The running script's own folder for the services' logs: use-case-NNN-layer.ext names its case, any other script its file name.
 const SCRIPT = (process.argv[1] ?? '').split('/').pop()?.replace(/\.\w+$/, '') ?? '';
@@ -774,8 +778,9 @@ export interface StackOptions {
   sampleTeam?: boolean;
   /** Console variables baked into its build, such as `{ NEXT_PUBLIC_OPS_CACHE: 'off' }`. */
   consoleSwitches?: Record<string, string>;
-  /** Also start the embed app (apps/embed) on its own port, its `/v1` and loader routed to the run's agents service. */
-  embed?: boolean;
+  /** Also start the embed app (apps/embed) on its own port, its `/v1` and loader routed to the run's agents service.
+   * `built` serves the production build, as an install does, which compresses its answers where the dev server may not. */
+  embed?: boolean | 'built';
   /**
    * With `platform`: also start the local fake identity provider (`python -m ops_signin.fake_idp`) on the IdP port and
    * set platform-service up for sign-in providers (its public and the console's URLs, the OIDC client secret
@@ -1413,8 +1418,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
     const dev = process.env.OPS_USECASE_CONSOLE === 'dev';
     let consoleArgv = ['pnpm', 'exec', 'next', 'dev', '-p', String(CONSOLE_PORT)];
     const consoleEnv: NodeJS.ProcessEnv = { ...env, ...publicEnv };
-    // Next 16.4 exits on a security-upgrade nudge when it sees a coding agent's variables.
-    for (const name of ['AI_AGENT', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT']) delete consoleEnv[name];
+    forgetAgent(consoleEnv);
     if (dev) {
       writeRunTsconfig();
     } else {
@@ -1443,19 +1447,27 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
       embedTsconfig = readFileSync(join(ROOT, 'apps/embed/tsconfig.json'), 'utf8');
       writeRunTsconfig('apps/embed', EMBED_TSCONFIG);
       const embedUrl = `http://localhost:${EMBED_PORT}`;
+      const embedEnv: NodeJS.ProcessEnv = {
+        ...env,
+        OPS_EMBED_AGENTS_URL: `http://127.0.0.1:${AGENTS_PORT}`,
+        OPS_EMBED_DIST_DIR: EMBED_DIST_DIR,
+        OPS_EMBED_TSCONFIG: EMBED_TSCONFIG,
+        // The console may frame the embed page (frame-ancestors), for its Preview.
+        OPS_CONSOLE_URL: consoleUrl,
+      };
+      forgetAgent(embedEnv);
+      const built = options.embed === 'built';
+      if (built) {
+        Object.assign(embedEnv, { NODE_ENV: 'production' });
+        // Built for each run: the address its `/v1` goes to is fixed in the build, and is the run's own.
+        await runToEnd('embed-build', ['pnpm', 'exec', 'next', 'build'], join(ROOT, 'apps/embed'), embedEnv);
+      }
       embedProc = await serve(
         'embed',
         EMBED_PORT,
-        ['pnpm', 'exec', 'next', 'dev', '-p', String(EMBED_PORT)],
+        ['pnpm', 'exec', 'next', built ? 'start' : 'dev', '-p', String(EMBED_PORT)],
         join(ROOT, 'apps/embed'),
-        {
-          ...env,
-          OPS_EMBED_AGENTS_URL: `http://127.0.0.1:${AGENTS_PORT}`,
-          OPS_EMBED_DIST_DIR: EMBED_DIST_DIR,
-          OPS_EMBED_TSCONFIG: EMBED_TSCONFIG,
-          // The console may frame the embed page (frame-ancestors), for its Preview.
-          OPS_CONSOLE_URL: consoleUrl,
-        },
+        embedEnv,
         // The loader route is the embed host's rewrite to agents-service, so it answers once both are up.
         `${embedUrl}/embed/v1.js`,
         180_000,
