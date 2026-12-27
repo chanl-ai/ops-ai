@@ -132,7 +132,8 @@ if [ "$full" = true ]; then echo "console=true"; echo "docs=true"; else
   # masked-values test, which fails there when a token has no word.
   echo "console=$(flag '^(apps/|sdk/|packages/usecase-runner/|packages/ops_pii/)')"
   # The docs job also runs the docs app's checks (check:links), which read the nav and the changelog fragments, and the
-  # guide check, which looks up every make target a guide names: make/checks.mk is the one make file no full plan covers.
+  # guide check, which looks up every make target a guide names: of the make files under make/, only checks.mk plans no
+  # full suite. A service's own Makefile plans that service alone, without this check.
   echo "docs=$(flag '(\.md$|^docs/|^apps/docs/|^changelog/|^make/checks\.mk$)')"
 fi
 # The script tests read ci.yml (test_ci_plan.py), so a workflow change runs them too; they also hold the parity and

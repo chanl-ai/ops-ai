@@ -267,7 +267,7 @@ jobs:
     # tables that a chain hosts, deploy/images/chains): on a pull request, so the change that
     # drifts the golden is the one that goes red, and in the merge queue and on a develop push. Not behind `full` or
     # `heavy`: a pull request that also edits a Makefile plans the full suite and still runs this. `repo pool-deploy`
-    # runs the same test on a full plan.
+    # runs the same test again on a full plan and on a migration's narrow one.
     needs: plan
     if: needs.plan.outputs.store == 'true'
     runs-on: ubuntu-24.04
@@ -436,7 +436,8 @@ jobs:
     # sdk-verify and changelog-verify; with the service, console and docs jobs, everything `make verify` runs. One job
     # per entry of the plan's repo_jobs (a suite, the check list, the script tests, the SDK checks) side by side: in one
     # job they took 31 minutes. A full plan's entries do not run on a pull request: the merge queue and develop pushes
-    # run them (heavy). A narrow plan's entries (sdk, and a migration's pool-store and pool-deploy) run on both.
+    # run them (heavy). A narrow plan's entries (sdk, a migration's pool-deploy, and pool-store for a models-service
+    # migration) run on both.
     needs: plan
     if: needs.plan.outputs.repo_jobs != '[]' && (needs.plan.outputs.full != 'true' || needs.plan.outputs.heavy == 'true')
     strategy:
