@@ -138,10 +138,13 @@ async def test_a_sample_keeps_its_file_and_names_only_the_types_fields(make: Mak
         )
         kept = s.files.files[fid]["referenceCount"]
         gone = await c.delete(f"/v1/document-types/invoice_notice/samples/{ok['id']}", headers=OPS)
+        released = s.files.files[fid]["referenceCount"]
+        again = {"fileId": fid, "expected": {"amount": 1}}
+        data(await c.post("/v1/document-types/invoice_notice/samples", json=again, headers=OPS), 201)
+        deleted = await c.delete("/v1/document-types/invoice_notice", headers=OPS)
     assert wrong.status_code == 400 and ok["fileId"] == fid, wrong.text
-    assert kept == 1 and gone.status_code == 204 and s.files.files[fid]["referenceCount"] == 0, (
-        "Files keeps a sampled file"
-    )
+    assert kept == 1 and gone.status_code == 204 and released == 0, "Files keeps a sampled file"
+    assert deleted.status_code == 204 and s.files.files[fid]["referenceCount"] == 0, "a deleted type frees its files"
 
 
 async def test_a_member_who_cannot_edit_documents_reads_types_but_changes_none(make: Make) -> None:

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Deleting a document type frees its sample files",
+  "description": "Files used as samples of a deleted document type can be deleted. They stayed locked before.",
+  "tag": "fix"
+}

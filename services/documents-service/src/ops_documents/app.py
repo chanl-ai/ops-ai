@@ -787,8 +787,9 @@ def create_documents_app(
         again once its copy is deleted."""
         # Gate: the type read in one transaction, closed before agents-service is asked; settle: the delete in another.
         async with isolation.request_transaction():
-            if await document_types.get(who, type_id) is None:
-                raise NotFound(f"Document type {type_id}")
+            found = await document_types.get(who, type_id)
+        if found is None:
+            raise NotFound(f"Document type {type_id}")
         if type_uses is not None and (users := await type_uses.of(who, type_id)):
             names = ", ".join(u["name"] for u in users)
             raise Conflict(
@@ -797,6 +798,7 @@ def create_documents_app(
                 code="in_use",
                 details={"usedBy": users},
             )
+        await document_types.release_samples(who, found)
         async with isolation.request_transaction():
             if not await document_types.delete(who, type_id):
                 raise NotFound(f"Document type {type_id}")

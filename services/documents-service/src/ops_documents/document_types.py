@@ -436,6 +436,15 @@ class DocumentTypes:
         assert found is not None
         return _version_view(found)
 
+    async def release_samples(self, who: Who, found: Json) -> None:
+        """Lets go of every file the samples of a type (`get`) keep, before the type is deleted: the delete drops the
+        samples' rows, and nothing could name the files to release afterwards. A call files-service refuses leaves the
+        type as it is, and a second delete releases the rest."""
+        self._may_write(who)
+        for sample in entries(found["samples"]):
+            row = an_object(sample, "a sample")
+            await self.files.release(who, str(row["fileId"]), ref_id=str(row["id"]))
+
     async def delete(self, who: Who, type_id: str) -> bool:
         """Deletes the team's type. Whoever keeps the team's document types (documents.edit) removes one too, so a
         member who may add a type may take it away again."""
