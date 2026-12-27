@@ -129,7 +129,8 @@ async def test_search_and_retrieval_return_the_same_pieces_in_the_same_order(
         seen["coverage"] = list(await vectors.coverage(tenant, both, model=model, width=width))
         seen["pendingCount"] = await vectors.pending_count(tenant, model=model, width=width)
         seen["pendingOtherModel"] = [
-            sorted(p) for p in await vectors.pending(tenant, model="other-embed", width=width, limit=3)
+            sorted(p)
+            for p in await vectors.take(tenant, model="other-embed", width=width, limit=3, owner="pins", seconds=0)
         ]
     if not seen["both:paraphrase"]["passages"]:
         pytest.fail("the meaning lane found nothing, so the pin would not cover vectors.py")

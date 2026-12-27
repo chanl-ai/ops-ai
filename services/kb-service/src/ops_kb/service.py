@@ -587,6 +587,8 @@ REVIEW_DUE_EVENT = "knowledge.document.review_due"
 REVIEW_DUE_JOB = "review_due"
 FAILING_AFTER_RUNS = 2
 FAILING_AFTER = timedelta(days=1)
+# Seconds a sync waits, as it settles, for chunks another process is embedding; the embedding beat has the rest.
+EMBED_WAIT_S = 30.0
 
 
 # An item's status as the console names it: an item waiting for its file's reading is processing there.
@@ -2259,13 +2261,14 @@ class KnowledgeService:
             await self.store.record_event(who.tenant_id, str(s.id), name=FAILING_EVENT, payload=payload)
 
     async def embed_now(self, tenant: str) -> int:
-        """Embeds the tenant's units that have no vector yet, as a sync settles; a model that cannot answer leaves them
-        to the embedding beat, and the sync is not failed for it."""
+        """Embeds the tenant's units that have no vector yet, as a sync settles, and waits a while for those another
+        process is embedding; a model that cannot answer leaves them to the embedding beat, and the sync is not failed
+        for it."""
         if self.embedder is None or self.vectors is None:
             return 0
         try:
             with stages.stage("embedding"):
-                return await embed_pending(self.vectors, self.embedder, tenant)
+                return await embed_pending(self.vectors, self.embedder, tenant, wait_s=EMBED_WAIT_S)
         except EmbedFailed as e:
             logger.warning("kb_embed_deferred", tenant=tenant, code=e.code)
             return 0

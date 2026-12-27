@@ -10,12 +10,20 @@ from typing import TypedDict
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_store.dialect import upsert, vector_distance_sql, vector_search_setup, vector_text
+from ops_store.dialect import (
+    db_after,
+    db_now,
+    lock_key,
+    upsert,
+    vector_distance_sql,
+    vector_search_setup,
+    vector_text,
+)
 from ops_store.store import Store
 from ops_store.team_scope import team_visible
 
 from .fulltext import Narrowing, PieceHit, last_copy_sql, piece_of, scope_sql
-from .knowledge import ANSWERS, ROLE, kb_chunks, kb_unit_vectors, kb_units
+from .knowledge import ANSWERS, ROLE, kb_chunks, kb_unit_claims, kb_unit_vectors, kb_units
 
 # Units read per piece asked for, as the keyword lane reads them: a piece's text, children and questions can all be
 # near, and each piece is returned once.
@@ -93,6 +101,12 @@ class MeaningHit(VectorHit):
     lane_score: float
 
 
+def _claimed() -> sa.ColumnElement[bool]:
+    """Whether a claim that has not run out holds the unit."""
+    t = kb_unit_claims
+    return sa.and_(t.c.tenant_id == kb_units.c.tenant_id, t.c.unit_id == kb_units.c.id, t.c.until > db_now())
+
+
 class PgVectorStore(Store):
     role = ROLE
 
@@ -112,30 +126,59 @@ class PgVectorStore(Store):
                 self._ready = found is not None
         return self._ready
 
-    async def pending(self, tenant: str, *, model: str, width: int, limit: int) -> list[PendingUnit]:
-        """Units of live pieces with no vector of `model` at `width`, oldest piece first."""
+    async def take(
+        self, tenant: str, *, model: str, width: int, limit: int, owner: str, seconds: float
+    ) -> list[PendingUnit]:
+        """Units of live pieces with no vector of `model` at `width`, oldest piece first, claimed for `owner` for
+        `seconds` by the database's clock. Units another owner's running claim holds are left out."""
         u, c, v = kb_units, kb_chunks, kb_unit_vectors
         current = sa.and_(v.c.tenant_id == u.c.tenant_id, v.c.unit_id == u.c.id, v.c.model == model, v.c.width == width)
         q = (
-            sa.select(u.c.id, u.c.chunk_id, u.c.item_id, u.c.heading, u.c.text)
+            sa.select(u.c.id, u.c.team_id, u.c.chunk_id, u.c.item_id, u.c.heading, u.c.text)
             .join(c, (c.c.tenant_id == u.c.tenant_id) & (c.c.id == u.c.chunk_id))
             .where(
                 u.c.tenant_id == tenant,
                 c.c.withdrawn_at.is_(None),
                 ~sa.exists().where(current),
+                ~sa.exists().where(_claimed()),
                 team_visible(u),
                 team_visible(c),
             )
             .order_by(u.c.chunk_id, u.c.position)
             .limit(limit)
         )
+        t = kb_unit_claims
         async with self.tx() as conn:
-            return [
-                PendingUnit(
-                    id=r["id"], chunk_id=r["chunk_id"], item_id=r["item_id"], heading=r["heading"], text=r["text"]
-                )
-                for r in (await conn.execute(q)).mappings()
+            # One pass of the tenant claims at a time, so none waits on another's rows or reads them half written.
+            await lock_key(conn, f"kb_unit_claims:{tenant}")
+            found = (await conn.execute(q)).mappings().all()
+            if not found:
+                return []
+            until = await conn.scalar(sa.select(db_after(seconds)))
+            ids = [r["id"] for r in found]
+            await conn.execute(sa.delete(t).where(t.c.tenant_id == tenant, t.c.unit_id.in_(ids), team_visible(t)))
+            claims = [
+                {"tenant_id": tenant, "team_id": r["team_id"], "unit_id": r["id"], "owner": owner, "until": until}
+                for r in found
             ]
+            await conn.execute(sa.insert(t), claims)
+        return [
+            PendingUnit(id=r["id"], chunk_id=r["chunk_id"], item_id=r["item_id"], heading=r["heading"], text=r["text"])
+            for r in found
+        ]
+
+    async def give_back(self, tenant: str, *, owner: str) -> None:
+        """Frees the units `owner` claimed and did not embed."""
+        t = kb_unit_claims
+        async with self.tx() as conn:
+            await conn.execute(sa.delete(t).where(t.c.tenant_id == tenant, t.c.owner == owner, team_visible(t)))
+
+    async def being_embedded(self, tenant: str) -> bool:
+        """Whether a running claim holds a unit of the tenant."""
+        t = kb_unit_claims
+        q = sa.select(t.c.unit_id).where(t.c.tenant_id == tenant, t.c.until > db_now(), team_visible(t)).limit(1)
+        async with self.tx() as conn:
+            return await conn.scalar(q) is not None
 
     async def pending_count(self, tenant: str, *, model: str, width: int) -> int:
         """How many units of live pieces have no vector of `model` at `width`."""
@@ -156,7 +199,7 @@ class PgVectorStore(Store):
             return int(await conn.scalar(q) or 0)
 
     async def put(self, tenant: str, rows: list[UnitVector], *, model: str, width: int) -> None:
-        """Each unit's vector, replacing one of another model or width."""
+        """Each unit's vector, replacing one of another model or width, and the end of the claim on it."""
         if not rows:
             return
         v = kb_unit_vectors
@@ -171,9 +214,8 @@ class PgVectorStore(Store):
                     )
                 )
             }
-            # An upsert: two runs embedding the same pending units at once would both delete, then both insert, and
-            # the second insert hit the primary key. The last writer's vector stands. Both runs still pay to embed the
-            # same units; a claim on pending units, so one run takes them, is a separate change.
+            # An upsert: a pass that outlived its claim may store a unit another pass has stored since, and an insert
+            # would hit the primary key. The last writer's vector stands.
             for r in rows:
                 if str(r["unit_id"]) not in teams:
                     continue
@@ -189,6 +231,8 @@ class PgVectorStore(Store):
                     "embedded_at": now,
                 }
                 await conn.execute(upsert(conn, v, row, keys=("tenant_id", "unit_id")))
+            t = kb_unit_claims
+            await conn.execute(sa.delete(t).where(t.c.tenant_id == tenant, t.c.unit_id.in_(ids), team_visible(t)))
 
     async def stored_model(self, tenant: str, *, width: int) -> str:
         """The model of one of the tenant's vectors at `width`, "" with none: what a process that has not heard from
