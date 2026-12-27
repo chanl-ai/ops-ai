@@ -468,7 +468,11 @@ class Authenticator:
             # `after`: a sign-in from before this refusal leaves the run waiting (engine_resume.wake_parked).
             "connectedEvent": {"name": CONNECTED, "key": connected_key(connection_id, SHARED), "after": now_iso()},
         }  # fmt: skip
-        return AuthFailed(e.code, message, side=e.side, status=e.status, details=details)
+        stopped = AuthFailed(e.code, message, side=e.side, status=e.status, details=details)
+        # Test connection judges this copy too (ends_sign_in), so it keeps what the system answered.
+        stopped.provider_error, stopped.provider_description = e.provider_error, e.provider_description
+        stopped.answered_object = e.answered_object
+        return stopped
 
     @staticmethod
     def _backed(conn: Account) -> bool:

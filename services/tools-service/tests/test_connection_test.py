@@ -39,13 +39,14 @@ class System:
     def __init__(self) -> None:
         self.seen: list[str] = []
         self.answers: dict[str, int] = {"at-team": 200, "at-james": 200}
+        self.refusal: tuple[int, str] = (400, "invalid_grant")
 
     def client(self) -> httpx.AsyncClient:
         async def answer(request: httpx.Request) -> httpx.Response:
             token = request.headers.get("authorization", "").removeprefix("Bearer ")
             if request.url.path == "/token":
                 # The system refuses every refresh, as it does once the account's grant is revoked.
-                return httpx.Response(400, json={"error": "invalid_grant"})
+                return httpx.Response(self.refusal[0], json={"error": self.refusal[1]})
             self.seen.append(token)
             if request.url.path != "/me":
                 return httpx.Response(404)
@@ -184,3 +185,18 @@ async def test_an_app_not_signed_in_yet_says_to_sign_in_not_to_type_a_test_addre
     error = r.json()["error"]
     assert r.status_code == 400 and error["code"] == "not_signed_in" and "Sign" in error["message"], r.text
     assert system.seen == []
+
+
+@pytest.mark.parametrize("status", [200, 403])
+async def test_a_renewal_refused_by_name_leaves_the_account_needing_a_reconnect(
+    client: httpx.AsyncClient, engine: AsyncEngine, tenant: str, system: System, status: int
+) -> None:
+    conn = await connection(client, engine, tenant, SETTINGS)
+    spent = {"access_token": "at-old", "refresh_token": "rt-old", "expires_in": 1}
+    await tokens(engine).store_answer(tenant, conn, spent, SHARED)
+    system.refusal = (status, "bad_refresh_token")
+    tested = await press_test(client, tenant, conn, PRIYA, account="team")
+    assert tested.status_code == 200, tested.text
+    assert tested.json()["data"]["health"]["status"] == "failed", tested.text
+    found = await ConnectionStore(engine).get(tenant, conn)
+    assert found is not None and found.status == "needs_reconnect", found
