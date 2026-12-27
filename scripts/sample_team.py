@@ -19,9 +19,9 @@ people and knowledge; the work its people ask about lives in the apps the team t
 seed's password on a local stack, so `make chat AS=<their email>` acts as them.
 
 Each record is looked up by name or key before it is made, so a second run finds everything and makes nothing. Every
-line says MADE, FOUND, SKIP or FAIL, and the exit status is the number of FAIL lines. `--name` installs a second team
-in the same workspace, with its workflow and document type ids prefixed, since each of those ids belongs to the first
-team that makes it.
+line says MADE, FOUND, FIXED, SKIP or FAIL, and the exit status is the number of FAIL lines. `--name` installs a second
+team in the same workspace, with its workflow and document type ids prefixed, since each of those ids belongs to the
+first team that makes it.
 """
 
 from __future__ import annotations
@@ -75,6 +75,8 @@ LOCAL_PORTS = {"platform": 8710, "agents": 8700, "tools": 8720, "kb": 8740, "fil
 WAIT_S = 120.0
 
 FAILED: list[str] = []
+# What this run made or repaired; empty after a run that found everything.
+CHANGED: list[str] = []
 
 
 # `--expect-found`: a run after an install makes nothing, so a MADE line there is a failure.
@@ -82,8 +84,10 @@ EXPECT_FOUND: list[bool] = []
 
 
 def say(state: str, what: str, detail: str = "") -> None:
-    if state == "MADE" and EXPECT_FOUND:
-        state, detail = "FAIL", f"made on a run that expected to find everything; {detail}"
+    if state in ("MADE", "FIXED"):
+        CHANGED.append(what)
+    if state in ("MADE", "FIXED") and EXPECT_FOUND:
+        state, detail = "FAIL", f"{state.lower()} on a run that expected to find everything; {detail}"
     if state == "FAIL":
         FAILED.append(what)
     print(f"{state:<6} {what}{f': {detail}' if detail else ''}", flush=True)
@@ -248,7 +252,7 @@ def ensure_team(admin: Session, spec: dict[str, Any]) -> str:
 def ensure_people(admin: Session, team: str, people: list[dict[str, Any]], password: str) -> dict[str, Session]:
     """Each person by invitation, as a bank adds one: the admin invites, the person accepts with a name and password."""
     on_team = Session(admin.urls, admin.token, admin.email, team)
-    members = {m["email"].lower(): m for m in items(data(on_team("platform").get("/v1/settings/members")))}
+    members = {m["email"].lower(): m for m in every_row(on_team("platform"), "/v1/settings/members")}
     sessions: dict[str, Session] = {}
     for person in people:
         email = person["email"].lower()
@@ -322,7 +326,6 @@ def ensure_members(admin: Session, team: str, members: list[tuple[str, str]], pa
 
 
 ADMIN: list[Session] = []
-ADMIN: list[Session] = []
 
 
 def approving_team(r: httpx.Response) -> str | None:
@@ -339,7 +342,7 @@ def join_team(admin: Session, person: Session, team_id: str, role: str) -> None:
     """`person` joins `team_id` with `role` by invitation, accepted with their own session; their token is renewed so
     it carries the team."""
     there = sign_in(admin.urls, admin.email, admin.password, team_id)
-    members = {m["email"].lower(): m for m in items(data(there("platform").get("/v1/settings/members")))}
+    members = {m["email"].lower(): m for m in every_row(there("platform"), "/v1/settings/members")}
     if (members.get(person.email) or {}).get("status") != "active":
         invited = data(
             there("platform").post("/v1/settings/members/invite", json={"emails": [person.email], "role": role})
@@ -352,7 +355,7 @@ def join_team(admin: Session, person: Session, team_id: str, role: str) -> None:
             timeout=30,
         )
         data(accepted)
-        say("MADE", f"person {person.email} in {team_id}", f"{role}, to approve that team's tool writes")
+        say("MADE", f"person {person.email} in {team_id}", role)
     person.token = sign_in(person.urls, person.email, person.password, person.team).token
 
 
@@ -503,38 +506,32 @@ BANK_HOST = os.environ.get("OPS_DEMO_BANK_HOST", "api.bank.test")
 BANK_MODULE = "northfield-core-banking"
 
 
-def ensure_bank_module(builder: Session, admin: Session) -> None:
+def ensure_bank_module(
+    builder: Session, admin: Session, *, host: str = BANK_HOST, reviewer: Session | None = None
+) -> None:
     """The team's own copy of the bank system: its OpenAPI document imported as a module the team owns, published
     through the workspace's Security team as any module is. A team uses only modules it owns (team = workspace: sharing
     is installing a copy), so the agents and workflows that read customers and accounts need it before they are made.
-    Reads come from GET; place_hold needs one approver of the team with a step-up; the levy webhook runs at once."""
+    Reads come from GET; place_hold needs one approver of the team with a step-up; the levy webhook runs at once.
+    `reviewer` decides Security's review, else the admin does. A draft an interrupted run left is finished, never made
+    a second time."""
     api = builder("tools")
     listed = items(data(api.get("/v1/tool-modules", params={"search": BANK_MODULE, "pageSize": 50})))
     # The list is this team's: a published module of the same name another team holds is not here.
-    found = next((m for m in listed if m["name"] == BANK_MODULE and m.get("status") == "published"), None)
-    if found is not None:
+    found = next((m for m in listed if m["name"] == BANK_MODULE), None)
+    if found is not None and found.get("status") == "published":
         say("FOUND", "bank module", str(found["id"]))
         return
-    source = {"kind": "openapi", "specUrl": f"https://{BANK_HOST}/openapi.json"}
+    source = {"kind": "openapi", "specUrl": f"https://{host}/openapi.json"}
     try:
         doc = data(api.post("/v1/tool-modules/discover", json=source))
         # The discovery is stored; its operations are picked by name from its pages.
-        listed: list[dict[str, Any]] = []
-        page = 1
-        while True:
-            got = data(
-                api.get(f"/v1/tool-modules/discoveries/{doc['id']}/operations", params={"page": page, "pageSize": 50})
-            )
-            listed += got["data"]
-            if not got["pagination"]["hasNext"]:
-                break
-            page += 1
+        offered = every_row(api, f"/v1/tool-modules/discoveries/{doc['id']}/operations")
         operations = [
             {"name": o["name"], "access": "read" if (o.get("method") or "GET").upper() == "GET" else "write"}
-            for o in listed
+            for o in offered
         ]
-        draft = next((m for m in listed if m["name"] == BANK_MODULE), None)
-        made = draft or data(
+        made = found or data(
             api.post(
                 "/v1/tool-modules",
                 json={
@@ -549,7 +546,8 @@ def ensure_bank_module(builder: Session, admin: Session) -> None:
             )
         )
         module = data(api.get(f"/v1/tool-modules/{made['id']}"))
-        for op in module["operations"]:
+        # A module in review was set up before the review was asked for, and refuses every change until it is decided.
+        for op in module["operations"] if module["status"] != "in_review" else []:
             if op["name"] == "place_hold":
                 policy = {"approvers": 1, "approverTeam": builder.team, "requiresApproval": True, "stepUp": True}
                 if any(op.get(k) != v for k, v in policy.items()):
@@ -561,12 +559,11 @@ def ensure_bank_module(builder: Session, admin: Session) -> None:
                         json={"requiresApproval": False},
                     )
                 )
-        data(api.post(f"/v1/tool-modules/{made['id']}/reviews", json={"note": "The team's copy of the bank system."}))
-        waiting = next(
-            v for v in data(api.get(f"/v1/tool-modules/{made['id']}"))["versions"] if v["status"] == "in_review"
-        )
-        security_team = str(data(admin("platform").get("/v1/me"))["securityTeamId"])
-        security = sign_in(admin.urls, admin.email, admin.password, security_team)
+        waiting = module_review(api, str(made["id"]), "The team's copy of the bank system.")
+        security = reviewer
+        if security is None:
+            security_team = str(data(admin("platform").get("/v1/me"))["securityTeamId"])
+            security = sign_in(admin.urls, admin.email, admin.password, security_team)
         decided = security("agents").post(
             f"/v1/publish-requests/{waiting['reviewId']}/decision",
             json={"decision": "approved", "reason": "The bank's own document, copied for the team."},
@@ -574,6 +571,21 @@ def ensure_bank_module(builder: Session, admin: Session) -> None:
         say("MADE" if decided.status_code < 300 else "FAIL", "bank module", f"{made['id']} {decided.status_code}")
     except Refused as e:
         say("FAIL", "bank module", str(e))
+
+
+def module_review(api: httpx.Client, module_id: str, note: str) -> dict[str, Any]:
+    """The module's version waiting for Security's review: the one an interrupted run asked for, else one asked now."""
+
+    def waiting() -> dict[str, Any] | None:
+        versions = data(api.get(f"/v1/tool-modules/{module_id}"))["versions"]
+        return next((v for v in versions if v["status"] == "in_review"), None)
+
+    found = waiting()
+    if found is None:
+        data(api.post(f"/v1/tool-modules/{module_id}/reviews", json={"note": note}))
+        found = waiting()
+    assert found is not None, f"tool module {module_id} has no version in review after one was asked for"
+    return found
 
 
 def ensure_agents(
@@ -715,23 +727,36 @@ def hostport(value: str) -> tuple[str, int]:
     return host, int(port)
 
 
+def security_admin(admin: Session) -> Session:
+    """The admin acting in the workspace's Security team, whose admins write every team's secrets."""
+    security_team = str(data(admin("platform").get("/v1/settings/workspace-teams"))["securityTeam"])
+    return sign_in(admin.urls, admin.email, admin.password, security_team)
+
+
+def has_secret(security: Session, team_id: str, name: str) -> bool:
+    theirs = items(data(security("tools").get(f"/v1/secrets?teamId={team_id}&search={name}")))
+    return any(x["name"] == name for x in theirs)
+
+
 def ensure_team_secret(admin: Session, team_id: str, name: str, value: str) -> None:
     """A Secrets-page secret in `team_id`, as a Security admin creates one (POST /v1/secrets with teamId). A name
     already there is left; its value never comes back, so it is not compared."""
-    security_team = str(data(admin("platform").get("/v1/settings/workspace-teams"))["securityTeam"])
-    security = sign_in(admin.urls, admin.email, admin.password, security_team)
+    security = security_admin(admin)
     # The list answers one page, so the secret is searched for by name, never looked for on the first page.
-    theirs = items(data(security("tools").get(f"/v1/secrets?teamId={team_id}&search={name}")))
-    if any(x["name"] == name for x in theirs):
+    if has_secret(security, team_id, name):
         say("FOUND", f"secret {name}")
         return
     data(security("tools").post("/v1/secrets", json={"name": name, "value": value, "teamId": team_id}))
     say("MADE", f"secret {name}", f"for team {team_id}")
 
 
-def ensure_mailbox(admin: Session, lead: Session, env: dict[str, str], spec: dict[str, Any]) -> str | None:
+def ensure_mailbox(
+    admin: Session, lead: Session, env: dict[str, str], spec: dict[str, Any], *, password_required: bool = False
+) -> str | None:
     """The team's legal orders mailbox on Channels > Email, as an admin connects one: its password a Secrets-page
-    secret only the team may use (set by a Security admin), then Test connection."""
+    secret only the team may use (set by a Security admin), then Test connection. A mailbox on other servers than the
+    ones named is moved to them, and a secret the server refuses is replaced by the password given, if one is.
+    `password_required` refuses to invent a password: only the dev mail fakes take any."""
     # The manifest's hosts are the dev mail fakes; OPS_DEMO_* in the env file names another install's servers.
     address = env.get("OPS_DEMO_MAILBOX") or spec.get("address")
     if not address:
@@ -740,39 +765,55 @@ def ensure_mailbox(admin: Session, lead: Session, env: dict[str, str], spec: dic
     imap_host, imap_port = hostport(env.get("OPS_DEMO_IMAP") or spec["imap"])
     smtp_host, smtp_port = hostport(env.get("OPS_DEMO_REPLY_SMTP") or spec["replySmtp"])
     tls = env["OPS_DEMO_MAIL_TLS"] != "0" if "OPS_DEMO_MAIL_TLS" in env else bool(spec.get("tls"))
-    secret = spec["secret"]
+    secret, team_id = spec["secret"], str(lead.team)
+    password = env.get("OPS_DEMO_MAILBOX_PASSWORD")
+    if password_required and not password and not has_secret(security_admin(admin), team_id, secret):
+        say("FAIL", f"mailbox {address}", f"no secret {secret} yet: set OPS_DEMO_MAILBOX_PASSWORD to the password")
+        return None
     # The secret is the lead's team's own; a Security admin writes and reads it by naming that team.
-    ensure_team_secret(admin, str(lead.team), secret, env.get("OPS_DEMO_MAILBOX_PASSWORD") or uuid.uuid4().hex)
+    ensure_team_secret(admin, team_id, secret, password or uuid.uuid4().hex)
+    connection = {
+        "imapHost": imap_host,
+        "imapPort": imap_port,
+        "imapTls": tls,
+        "passwordSecret": secret,
+        "sender": "smtp",
+        "fromAddress": address,
+        "smtpHost": smtp_host,
+        "smtpPort": smtp_port,
+        "smtpStarttls": tls,
+        "senderSecret": secret,
+    }
     boxes = items(data(lead("agents").get("/v1/channels/mailboxes")))
-    box = next((b for b in boxes if b["address"] == address), None)
-    if box:
-        say("FOUND", f"mailbox {address}", str(box["id"]))
-    else:
-        box = data(
-            lead("agents").post(
-                "/v1/channels/mailboxes",
-                json={
-                    "name": spec["name"],
-                    "address": address,
-                    "provider": "imap",
-                    "imapHost": imap_host,
-                    "imapPort": imap_port,
-                    "imapTls": tls,
-                    "passwordSecret": secret,
-                    "sender": "smtp",
-                    "fromAddress": address,
-                    "smtpHost": smtp_host,
-                    "smtpPort": smtp_port,
-                    "smtpStarttls": tls,
-                    "senderSecret": secret,
-                },
-            )
-        )
+    box = next((b for b in boxes if b["address"].lower() == address.lower()), None)
+    if box is None:
+        body = {"name": spec["name"], "address": address, "provider": "imap", **connection}
+        box = data(lead("agents").post("/v1/channels/mailboxes", json=body))
         say("MADE", f"mailbox {address}", str(box["id"]))
-    tested = data(lead("agents").post(f"/v1/channels/mailboxes/{box['id']}/test"))
-    steps = ", ".join(f"{x['title']}: {x['state']}" for x in tested.get("steps") or [])
-    say("FOUND" if tested.get("ok") else "FAIL", f"mailbox {address} test", steps)
-    return address
+    elif moved := {k: v for k, v in connection.items() if box.get(k) != v}:
+        data(lead("agents").patch(f"/v1/channels/mailboxes/{box['id']}", json=moved))
+        say("FIXED", f"mailbox {address}", f"{box['id']}: {', '.join(moved)}")
+    else:
+        say("FOUND", f"mailbox {address}", str(box["id"]))
+    if box.get("paused"):
+        data(lead("agents").patch(f"/v1/channels/{box['id']}", json={"paused": False}))
+        say("FIXED", f"mailbox {address}", "resumed")
+
+    def tested() -> tuple[bool, str]:
+        result = data(lead("agents").post(f"/v1/channels/mailboxes/{box['id']}/test"))
+        steps = ", ".join(f"{x['title']}: {x['state']}" for x in result.get("steps") or [])
+        return bool(result.get("ok")), f"{steps}{f' ({why})' if (why := result.get('error')) else ''}"
+
+    works, steps = tested()
+    if not works and password:
+        # The value never comes back, so a refused secret is the only sign that the server's password changed.
+        body = {"value": password}
+        data(security_admin(admin)("tools").post(f"/v1/secrets/{secret}/rotate?teamId={team_id}", json=body))
+        works, steps = tested()
+        if works:
+            say("FIXED", f"secret {secret}", "the mailbox refused the stored password; it takes the one given")
+    say("FOUND" if works else "FAIL", f"mailbox {address} test", steps)
+    return address if works else None
 
 
 # ── Workflows ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -842,7 +883,8 @@ def definition_of(wf: dict[str, Any], names: dict[str, str], mailbox: str | None
 
 def levy_story(wf: dict[str, Any]) -> bool:
     """Whether a team.json workflow belongs to the levy story: a copy of a seeded levy workflow, or a file marked
-    `story: levy`, which deploy/fly/staging/mailbox_demo.py levy makes under the team's own ids."""
+    `story: levy`, which deploy/fly/staging/mailbox_demo.py makes under the same ids for a team
+    of the same name."""
     return "seed" in wf or wf.get("story") == "levy"
 
 
@@ -854,8 +896,7 @@ def ids_by_key(spec: dict[str, Any]) -> dict[str, str]:
 
 
 def team_workflows(spec: dict[str, Any], *, no_levy: bool) -> list[dict[str, Any]]:
-    """The workflows the seed makes: with `--no-levy` the levy walk makes the levy story's, so the seed leaves them out
-    and the team has one copy of each."""
+    """The workflows the seed makes: with `--no-levy` the levy story's are left to the court order demo's setup."""
     return [wf for wf in spec["workflows"] if not (no_levy and levy_story(wf))]
 
 
@@ -907,10 +948,7 @@ def ensure_code_modules(builder: Session, security: Session, modules: list[dict[
         }
         module = found or data(api.post("/v1/tool-modules", json=body))
         say("MADE" if found is None else "FOUND", f"code module {spec['displayName']}", str(module["id"]))
-        data(api.post(f"/v1/tool-modules/{module['id']}/reviews", json={"note": "The demo team's levy rules."}))
-        waiting = next(
-            v for v in data(api.get(f"/v1/tool-modules/{module['id']}"))["versions"] if v["status"] == "in_review"
-        )
+        waiting = module_review(api, str(module["id"]), "The demo team's levy rules.")
         decided = security("agents").post(
             f"/v1/publish-requests/{waiting['reviewId']}/decision",
             json={"decision": "approved", "reason": "Checked the function, its one bound read and its secret."},
@@ -1278,6 +1316,16 @@ def named(spec: dict[str, Any], team: str) -> None:
             agent[kind] = [renamed[n] for n in agent.get(kind, [])]
 
 
+def team_spec(team: str) -> dict[str, Any]:
+    """The manifest for a team called `team`. Its names and ids come from that name, so a team made again after its
+    database was emptied has the ones it had."""
+    spec = json.loads(MANIFEST.read_text())
+    spec["team"]["name"] = team
+    named(spec, team)
+    prefixed(spec, prefix_of(team))
+    return spec
+
+
 def prefix_of(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") + "_"
 
@@ -1440,7 +1488,7 @@ def main() -> int:
         "--no-levy",
         action="store_true",
         help="leave out the levy story's workflows and code module: their read runs on the documents model, a real one "
-        "on staging, where deploy/fly/staging/mailbox_demo.py makes them instead",
+        "on staging; make court-order-demo makes them there",
     )
     return install(ap.parse_args())
 
