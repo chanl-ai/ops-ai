@@ -259,18 +259,17 @@ class FilesClient:
         return [FileInfo.model_validate(r) for r in rows or []]
 
     async def scanning(self, tenant: str, team: str) -> bool:
-        """Whether files-service has uploads scanned, as its upload limits say. Asked once, within `SCANNING_WAIT_S`
-        whatever the endpoint's own limits are; ServiceUnreachable past that, or for an answer that cannot be read."""
+        """Whether files-service has uploads scanned, as its upload limits say. `SCANNING_WAIT_S` is the whole wait,
+        whatever the endpoint's own limits are, a second try after a refused connection included. ServiceUnreachable
+        past that, or for an answer that cannot be read."""
         try:
             async with asyncio.timeout(SCANNING_WAIT_S):
-                limits: JsonValue = await self._files.request(
-                    "GET", "/v1/files/limits", tenant=tenant, team=team, retries=0
-                )
+                limits: JsonValue = await self._files.request("GET", "/v1/files/limits", tenant=tenant, team=team)
         except ServiceCallError as e:
             raise _refused(e) from e
         # An error in plain text, not the envelope's object, is an AttributeError in ServiceClient.
         except (TimeoutError, httpx.DecodingError, AttributeError) as e:
-            raise ServiceUnreachable(f"files gave no answer about scanning: {type(e).__name__}") from e
+            raise ServiceUnreachable(f"files gave no answer about scanning: {e!r}") from e
         return bool(isinstance(limits, dict) and limits.get("scanning"))
 
     async def stream(self, tenant: str, team: str, file_id: str) -> AsyncIterator[bytes]:

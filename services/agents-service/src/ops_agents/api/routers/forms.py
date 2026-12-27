@@ -386,7 +386,7 @@ async def _files_scanned(rt: Runtime, team: str) -> bool:
     try:
         return await files.scanning(current_tenant(), team)
     except (FilesRefused, ServiceUnavailable) as e:
-        log.warning("form_scan_mode_unknown", error=type(e).__name__)
+        log.warning("form_scan_mode_unknown", error=type(e).__name__, reason=str(e))
         return False
 
 
