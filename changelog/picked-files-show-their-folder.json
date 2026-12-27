@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Files picked with a folder show where they came from",
+  "description": "The upload list names each file's folder, so two files of the same name can be told apart before they are added.",
+  "tag": "improved"
+}
