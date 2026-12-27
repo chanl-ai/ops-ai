@@ -60,15 +60,23 @@ class AuthFailed(Exception):
 # Answers that say the system cannot answer just now, not that it refuses the sign-in: by status, and by the OAuth
 # error codes for the same (RFC 6749 4.1.2.1).
 _LATER_STATUS = frozenset({408, 429})
+# The statuses that refuse a sign-in with no error named (RFC 6749 5.2). Any other page or body says nothing of it.
+_BARE_REFUSALS = frozenset({400, 401})
 _LATER_ERRORS = frozenset({"server_error", "temporarily_unavailable"})
 
 
 def ends_sign_in(e: AuthFailed) -> bool:
-    """Whether the system refused the sign-in itself. One that is unreachable, overloaded or failing has refused
+    """Whether the system refused the sign-in itself: an OAuth error it names, a bare 400 or 401, or a signing
+    certificate that expired. Any other answer (unreachable, overloaded, failing, a page, an empty body) refuses
     nothing: the next renewal may work, and nobody is asked to sign in again."""
     if e.side != "upstream" or e.provider_error in _LATER_ERRORS:
         return False
-    return e.status is None or (e.status < 500 and e.status not in _LATER_STATUS)
+    if e.status is None:
+        # Refused here before any request: the expired certificate.
+        return True
+    if e.status >= 500 or e.status in _LATER_STATUS:
+        return False
+    return e.provider_error is not None or e.status in _BARE_REFUSALS
 
 
 @dataclass(frozen=True)
