@@ -128,7 +128,7 @@ await withUiStack(
       await dialog.locator('input[type="file"]').first().setInputFiles({ name: 'uc-138-dialog.txt', mimeType: 'text/plain', buffer: Buffer.from(`uc-138 dialog ${Date.now()}`) });
       await dialog.getByText(/Uploaded · /).first().waitFor({ timeout: 60_000 });
       const uploadText = await dialog.innerText();
-      check('the upload dialog says "Uploaded · not scanned" for a file no scanner read, and promises no scan', uploadText.includes('Uploaded · not scanned') && !/scan clean|scanned before anyone/i.test(uploadText), { uploadText });
+      check('the upload dialog says "Uploaded · not scanned" for a file no scanner read, and promises no scan', uploadText.includes('Uploaded · not scanned') && !/scan clean|scanned (for malware )?before anyone/i.test(uploadText), { uploadText });
       check('no page errors', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();
