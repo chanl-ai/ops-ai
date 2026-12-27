@@ -78,6 +78,19 @@ async def test_a_publish_named_by_email_shows_the_person_and_the_record_in_publi
     ]
 
 
+async def test_a_row_gives_the_reason_its_entry_holds_and_null_without_one(platform: Platform) -> None:
+    admin, h = await as_admin(platform)
+    reasons = {"publish.returned": "The daily limit is missing", "publish.withdrawn": None}
+    for action, reason in reasons.items():
+        event = _event(f"aud_{uuid4().hex}")
+        event["payload"] |= {"action": action, "detail": {"summary": "x"} | ({"reason": reason} if reason else {})}
+        service = _token(admin.tenant_id, h["X-Team-Id"], ["audit:create"])
+        sent = await platform.internal.post("/v1/audit-events", json=event, headers=service)
+        assert sent.status_code == 200, sent.text
+    rows = (await audit(platform, h, view="publishes"))["data"]
+    assert {r["action"]: r["reason"] for r in rows} == reasons, rows
+
+
 async def test_a_token_without_the_scope_or_a_team_writes_nothing(platform: Platform) -> None:
     admin, h = await as_admin(platform)
     team = h["X-Team-Id"]

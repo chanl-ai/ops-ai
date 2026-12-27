@@ -30,6 +30,7 @@ from ops_store.team_scope import any_team, team_visible
 
 from .agent_registry import digest_of, refuse_stale
 from .base import metadata
+from .publish_log import move_live
 from .tenancy import OWNER, current_tenant
 from .versioned import VersionedRegistry, change_list, changed_fields
 
@@ -399,15 +400,18 @@ class SkillRegistry(VersionedRegistry[SkillRow, SkillVersionRow]):
                     )
                 )
             ).scalar_one()
-            await c.execute(
-                registry_skills.update()
-                .where(registry_skills.c.id == skill_id)
-                .values(
-                    published_version=version,
-                    published_loading=str(dict(content).get("loading") or "on_match"),
-                    updated_at=at,
-                    updated_by=by,
-                )
+            await move_live(
+                c,
+                registry_skills,
+                registry_skills.c.id == skill_id,
+                kind="skill",
+                version=version,
+                by=by,
+                review_id=review_id,
+                name=str(dict(content).get("name") or skill_id),
+                published_loading=str(dict(content).get("loading") or "on_match"),
+                updated_at=at,
+                updated_by=by,
             )
 
     async def deprecate(self, skill_id: str, reason: str, *, by: str) -> None:

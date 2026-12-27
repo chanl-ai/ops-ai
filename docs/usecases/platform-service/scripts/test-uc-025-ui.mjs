@@ -34,18 +34,22 @@ async function signIn(browser, consoleUrl, email, errors) {
   return page;
 }
 
-/** James asks to publish two agents; Maya approves one and rejects the other. Sent through the API: uc-218 and uc-265
+/** James asks to publish three agents; Maya approves one, rejects one and sends the third back, which James asks for again
+ * and takes back. Sent through the API: uc-218 and uc-265
  * drive the decision in the console, and this use case reads what the log says of it. */
-async function twoDecisions() {
+async function decisions() {
   await publishReviewOn({ agents: 'always' });
   const send = async (who, path, body) => (await (await fetch(`http://127.0.0.1:${AGENTS_PORT}${path}`, { method: 'POST', headers: await as(who), body: JSON.stringify(body) })).json()).data;
   const asked = [];
-  for (const name of [`Card disputes ${TAG}`, `Fee waivers ${TAG}`]) {
+  for (const name of [`Card disputes ${TAG}`, `Fee waivers ${TAG}`, `Loan letters ${TAG}`]) {
     const agent = await send(JAMES, '/v1/agents', { name, role: 'Answers' });
-    asked.push({ name, request: (await send(JAMES, `/v1/agents/${agent.id}/publish-requests`, { version: 1 })).id });
+    asked.push({ name, id: agent.id, request: (await send(JAMES, `/v1/agents/${agent.id}/publish-requests`, { version: 1 })).id });
   }
   await send(MAYA, `/v1/publish-requests/${asked[0].request}/decision`, { decision: 'approved' });
   await send(MAYA, `/v1/publish-requests/${asked[1].request}/decision`, { decision: 'rejected', reason: WHY });
+  await send(MAYA, `/v1/publish-requests/${asked[2].request}/decision`, { decision: 'returned', reason: WHY });
+  const again = await send(JAMES, `/v1/agents/${asked[2].id}/publish-requests`, { version: 1 });
+  await send(JAMES, `/v1/publish-requests/${again.id}/withdraw`, {});
   return asked.map((a) => a.name);
 }
 
@@ -56,7 +60,7 @@ await withUiStack(
     try {
       // The worker carries what agents-service records to the audit log.
       await stack.startWorker();
-      const [approved, rejected] = await twoDecisions();
+      const [approved, rejected, returned] = await decisions();
       // The invite and the join are set up through the API under a session of its own (uc-023 drives them through the
       // console). Priya's console session opens after them: a token issued before the team changed is stale, and renewing
       // it while the page loads is not what this use case checks.
@@ -129,6 +133,27 @@ await withUiStack(
         const read = [];
         for (const [text] of said) read.push((await row(text).allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')));
         check('6 Publishes and approvals says who asked, who decided and why', read.every((r, i) => r.length === 1 && r[0].includes(said[i][1]) && r[0].includes('Agent')), read);
+      });
+
+      // 7. The opened row of a request sent back gives its reason in a block of its own; one taken back has none to give.
+      await step('7 an opened row shows the reason, and no Reason block when there is none', async () => {
+        const opened = async (text) => {
+          await priya.getByRole('row', { name: new RegExp(literal(text)) }).first().click({ timeout: 60_000 });
+          const sheet = priya.getByTestId('audit-sheet').filter({ hasText: text });
+          await sheet.getByText('Request id').waitFor({ timeout: 30_000 });
+          const heading = sheet.getByRole('heading', { name: 'Reason', exact: true });
+          const seen = { blocks: await heading.count(), text: (await sheet.innerText()).replace(/\s+/g, ' ') };
+          await priya.keyboard.press('Escape');
+          await sheet.waitFor({ state: 'hidden', timeout: 30_000 });
+          return seen;
+        };
+        const back = await opened(`Sent back the request to publish agent ${returned} v1`);
+        const taken = await opened(`Withdrew the request to publish agent ${returned} v1`);
+        check(
+          '7 an opened row shows the reason, and no Reason block when there is none',
+          back.blocks === 1 && back.text.includes(`Reason ${WHY}`) && taken.blocks === 0 && !/no reason given/i.test(taken.text),
+          { back, taken },
+        );
       });
 
       // 4. James, a builder, reads the log as Priya does: a builder holds audit.view, so the service answers 200 and

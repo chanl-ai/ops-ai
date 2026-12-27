@@ -20,6 +20,7 @@ interface PlatformAuditRow {
   actorEmail: string | null;
   kind: AuditEntry['action'];
   summary: string;
+  reason: string | null;
   targetKind: string;
   targetId: string;
   targetName: string | null;
@@ -50,6 +51,7 @@ const entry = (r: PlatformAuditRow): AuditEntry => ({
   teamId: r.teamId ?? '',
   team: r.team ?? '',
   summary: r.summary,
+  reason: r.reason ?? undefined,
   diff: [],
   requestId: r.requestId,
 });

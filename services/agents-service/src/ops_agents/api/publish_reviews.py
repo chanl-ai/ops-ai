@@ -340,7 +340,7 @@ async def decide(
 
 
 async def _record(rt: Runtime, req: PublishRequestRow, decision: str, approver: Principal, reason: str | None) -> None:
-    if not await registry(rt).decide_request(req.id, cast(Step, decision), approver.email, reason):
+    if not await registry(rt).decide_request(req.id, cast(Step, decision), approver.actor, reason):
         raise Conflict(f"{req.id} was decided by someone else first.", code="already_decided")
 
 
@@ -358,7 +358,7 @@ async def _approve(rt: Runtime, req: PublishRequestRow, approver: Principal, rea
     async with isolation.request_transaction():
         # The request's row is locked before the record's, the order a delete takes (`withdraw_for_delete`).
         await _record(rt, req, "approved", approver, reason)
-        await _publish(rt, req, approver.email)
+        await _publish(rt, req, approver.actor)
         # Read after the publish has locked the agent's row: a pause either shows here or waits for this commit.
         paused = built is not None and (await registry(rt).row(str(req.subject_id))).paused
     if built is not None and not paused:
@@ -384,7 +384,7 @@ async def _require_publishable(rt: Runtime, req: PublishRequestRow) -> None:
 async def _publish(rt: Runtime, req: PublishRequestRow, by: str) -> None:
     subject, version = req.subject_id, int(req.version)
     if req.kind == deployment_reviews.KIND:
-        await deployment_reviews.apply(rt, req)
+        await deployment_reviews.apply(rt, req, by)
         return
     if req.kind == "guardrail":
         await publish_guardrail(rt, req, by)
