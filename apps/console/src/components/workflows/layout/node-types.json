@@ -1776,7 +1776,7 @@
           "widget": "number"
         },
         "query": {
-          "help": "Empty searches the step's input. Write a query to search with it instead; use {$.input.name} for a run value.",
+          "help": "Empty searches the step's input. Write a query to search with it instead; it can hold values from the run.",
           "label": "Search with",
           "widget": "mapping"
         }

@@ -1382,7 +1382,7 @@ BASIC_TYPES: tuple[NodeType, ...] = (
                     "Search with",
                     "mapping",
                     "Empty searches the step's input. Write a query to search with it instead; "
-                    "use {$.input.name} for a run value.",
+                    "it can hold values from the run.",
                 ),
             ),
             ("kbIds", _f("Knowledge bases", "source", "Empty searches none", source="knowledge")),
