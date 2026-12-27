@@ -68,14 +68,20 @@ export function KnowledgeChangesQueue({ kb }: { kb?: KnowledgeBaseDetail }) {
       const ids = changes.map((c) => c.id);
       const drafts = changes.every((c) => c.origin === 'generated_faq');
       const noun = drafts ? 'FAQ draft' : 'change';
+      const did = decision === 'approve' ? 'Approved' : 'Rejected';
       try {
-        const decided = await decide.mutateAsync({ ids, decision, reason });
-        // A document that moved on since the change was made is not indexed from it: the service answers `superseded`.
-        if (decided.some((c) => c.status === 'superseded')) toast.warning(ids.length > 1 ? 'Some changes were not applied' : 'Change not applied', { description: 'The document has changed again since, so nothing was approved for it.' });
-        else toast.success(`${decision === 'approve' ? 'Approved' : 'Rejected'} ${plural(ids.length, noun)}`, { description: decision === 'approve' && drafts ? 'Approved pairs are searchable now and cite their chunk.' : undefined });
+        await decide.mutateAsync({ ids, decision, reason });
+        toast.success(`${did} ${plural(ids.length, noun)}`, { description: decision === 'approve' && drafts ? 'Approved pairs are searchable now and cite their chunk.' : undefined });
         setClearSelection((n) => n + 1);
         return true;
       } catch (e) {
+        // Each change is decided by itself: the refusal names the ones decided and why each other one was not.
+        const left = e instanceof ApiError && e.code === 'some_not_decided' ? (e.details as { decided: string[]; refused: { message: string }[] }) : null;
+        if (left || (e instanceof ApiError && e.code === 'document_changed')) {
+          toast.warning(left ? `${did} ${left.decided.length} of ${plural(ids.length, noun)}` : 'Change not applied', { description: left ? [...new Set(left.refused.map((r) => r.message))].join(' ') : (e as Error).message });
+          setClearSelection((n) => n + 1);
+          return true;
+        }
         if (e instanceof ApiError && e.status === 400) setReasonError(e.message);
         toast.error(`Couldn’t ${decision} ${plural(ids.length, noun)}`, { description: (e as Error).message });
         return false;

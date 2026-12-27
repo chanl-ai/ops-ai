@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "The Changes list says what was not approved",
+  "description": "Approving several changes at once now says how many were approved and why the others were not.",
+  "tag": "fix"
+}
