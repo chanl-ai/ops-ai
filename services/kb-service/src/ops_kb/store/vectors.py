@@ -23,7 +23,7 @@ from ops_store.store import Store
 from ops_store.team_scope import team_visible
 
 from .knowledge import ROLE, kb_chunks, kb_unit_claims, kb_unit_vectors, kb_units
-from .scope import UNITS, Narrowing, PieceHit, last_copy, passages, piece_of
+from .scope import FOUND, UNITS, Narrowing, PieceHit, last_copy, one_team, passages, piece_of
 
 # Units read per piece asked for, as the keyword lane reads them: a piece's text, children and questions can all be
 # near, and each piece is returned once.
@@ -47,7 +47,7 @@ def _search(
     copies: bool,
 ) -> sa.Select[*tuple[Any, ...]]:
     v, u = kb_unit_vectors.alias("v"), UNITS
-    units = v.join(u, sa.and_(u.c.tenant_id == v.c.tenant_id, u.c.id == v.c.unit_id))
+    units = v.join(u, sa.and_(u.c.tenant_id == v.c.tenant_id, u.c.id == v.c.unit_id, one_team(u, v)))
     distance = vector_distance(v.c.embedding, vector_text(query), width)
     h = (
         passages(tenant, kb_ids, how, units)
@@ -67,6 +67,67 @@ def _search(
     if not copies:
         found = found.where(last_copy(h, tenant, kb_ids, how))
     return found.order_by(h.c.distance, h.c.chunk_id).limit(limit * OVERFETCH)
+
+
+def _embeds() -> sa.ColumnElement[bool]:
+    """A document whose pieces are embedded, read or not by a search: a retired one keeps its vectors for a restore."""
+    return FOUND.item.c.status.in_(("indexed", "reading", "failed"))
+
+
+def _coverage(tenant: str, kb_ids: list[str], *, model: str, width: int) -> sa.Select[int, int]:
+    """(units, units with a current vector) of the bases' live pieces."""
+    link, _, i, c = FOUND
+    u, v = UNITS, kb_unit_vectors.alias("v")
+    current = (v.c.tenant_id == u.c.tenant_id, v.c.unit_id == u.c.id, v.c.model == model, v.c.width == width)
+    return (
+        sa.select(
+            sa.func.count(sa.distinct(u.c.id)).label("total"), sa.func.count(sa.distinct(v.c.unit_id)).label("embedded")
+        )
+        .select_from(
+            u.join(c, sa.and_(c.c.tenant_id == u.c.tenant_id, c.c.id == u.c.chunk_id, c.c.withdrawn_at.is_(None)))
+            .join(i, sa.and_(i.c.tenant_id == c.c.tenant_id, i.c.id == c.c.item_id, _embeds()))
+            .join(link, sa.and_(link.c.tenant_id == i.c.tenant_id, link.c.source_id == i.c.source_id))
+            .outerjoin(v, sa.and_(*current, one_team(u, v), team_visible(v)))
+        )
+        .where(
+            u.c.tenant_id == tenant,
+            link.c.kb_id.in_(kb_ids),
+            one_team(u, c, i, link),
+            *(team_visible(t) for t in (u, c, i, link)),
+        )
+    )
+
+
+def _any_embedded(tenant: str, kb_ids: list[str], *, model: str, width: int) -> sa.Select[bool]:
+    """Whether `_coverage` would count a unit with a current vector. The first few pieces answer for a base that has
+    them. When those have none, every vector of the model is read once against the bases' documents: looking up each
+    piece of a large base takes far longer."""
+    link, _, i, c = FOUND
+    v = kb_unit_vectors.alias("v")
+    linked = i.join(link, sa.and_(link.c.tenant_id == i.c.tenant_id, link.c.source_id == i.c.source_id))
+    in_bases = (
+        i.c.tenant_id == tenant,
+        link.c.kb_id.in_(kb_ids),
+        _embeds(),
+        one_team(i, link),
+        *(team_visible(t) for t in (i, link)),
+    )
+    live = (c.c.withdrawn_at.is_(None), team_visible(c))
+    pieces = linked.join(c, sa.and_(c.c.tenant_id == i.c.tenant_id, c.c.item_id == i.c.id, one_team(i, c), *live))
+    first = sa.select(c.c.id, c.c.team_id).select_from(pieces).where(*in_bases).limit(FIRST_PIECES).subquery("first")
+    read = sa.select(i.c.id, i.c.team_id).select_from(linked).where(*in_bases).cte("documents")
+    # Read once, before the vectors: planned into the query, it is looked up again for each vector.
+    read = read.prefix_with("MATERIALIZED", dialect="postgresql")
+    current = (v.c.tenant_id == tenant, v.c.model == model, v.c.width == width, team_visible(v))
+    of_first = sa.select(sa.literal(1)).select_from(
+        first.join(v, sa.and_(v.c.chunk_id == first.c.id, v.c.team_id == first.c.team_id, *current))
+    )
+    of_any = sa.select(sa.literal(1)).select_from(
+        read.join(v, sa.and_(v.c.item_id == read.c.id, v.c.team_id == read.c.team_id, *current)).join(
+            c, sa.and_(c.c.tenant_id == v.c.tenant_id, c.c.id == v.c.chunk_id, one_team(v, c), *live)
+        )
+    )
+    return sa.select(sa.case((sa.or_(of_first.exists(), of_any.exists()), sa.true()), else_=sa.false()))
 
 
 class PendingUnit(TypedDict):
@@ -245,55 +306,14 @@ class PgVectorStore(Store):
     async def coverage(self, tenant: str, kb_ids: list[str], *, model: str, width: int) -> tuple[int, int]:
         """(units with a current vector, units of live pieces) in the bases. It measures embedding, so it does not apply
         the answering rule: a retired document keeps its pieces and vectors for a restore and is counted."""
-        q = sa.text(
-            """
-            SELECT count(DISTINCT u.id) AS total,
-                   count(DISTINCT CASE WHEN v.model = :model AND v.width = :width THEN v.unit_id END) AS embedded
-            FROM kb_units u
-            JOIN kb_chunks c ON c.tenant_id = u.tenant_id AND c.id = u.chunk_id AND c.withdrawn_at IS NULL
-            JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id
-                 AND i.status IN ('indexed', 'reading', 'failed')
-            JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
-            LEFT JOIN kb_unit_vectors v ON v.tenant_id = u.tenant_id AND v.unit_id = u.id
-            WHERE u.tenant_id = :tenant AND l.kb_id IN :kb_ids
-            """
-        ).bindparams(sa.bindparam("kb_ids", expanding=True))
-        params = {"tenant": tenant, "kb_ids": kb_ids, "model": model, "width": width}
         async with self.tx() as conn:
-            row = (await conn.execute(q, params)).mappings().one()
-        return int(row["embedded"] or 0), int(row["total"] or 0)
+            row = (await conn.execute(_coverage(tenant, kb_ids, model=model, width=width))).one()
+        return row.embedded, row.total
 
     async def any_embedded(self, tenant: str, kb_ids: list[str], *, model: str, width: int) -> bool:
-        """Whether `coverage` would count a unit with a current vector. A search asks this before each question, so
-        the first few pieces answer for a base that has them. When those have none, every vector of the model is read
-        once against the bases' documents: looking up each piece of a large base takes far longer."""
-        read = """
-                FROM kb_items i
-                JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
-                {pieces}
-                WHERE i.tenant_id = :tenant AND l.kb_id IN :kb_ids AND i.status IN ('indexed', 'reading', 'failed')
-        """
-        pieces = "JOIN kb_chunks c ON c.tenant_id = i.tenant_id AND c.item_id = i.id AND c.withdrawn_at IS NULL"
-        q = sa.text(
-            f"""
-            WITH read AS MATERIALIZED (SELECT i.id {read.format(pieces="")})
-            SELECT EXISTS (
-                SELECT 1
-                FROM (SELECT c.id {read.format(pieces=pieces)} LIMIT :first) c
-                JOIN kb_unit_vectors v ON v.tenant_id = :tenant AND v.chunk_id = c.id
-                WHERE v.model = :model AND v.width = :width
-            ) OR EXISTS (
-                SELECT 1
-                FROM read
-                JOIN kb_unit_vectors v ON v.tenant_id = :tenant AND v.item_id = read.id
-                JOIN kb_chunks c ON c.tenant_id = v.tenant_id AND c.id = v.chunk_id AND c.withdrawn_at IS NULL
-                WHERE v.model = :model AND v.width = :width
-            )
-            """  # noqa: S608
-        ).bindparams(sa.bindparam("kb_ids", expanding=True))
-        params = {"tenant": tenant, "kb_ids": kb_ids, "model": model, "width": width, "first": FIRST_PIECES}
+        """Whether `coverage` would count a unit with a current vector; a search asks before each question."""
         async with self.tx() as conn:
-            return bool(await conn.scalar(q, params))
+            return bool(await conn.scalar(_any_embedded(tenant, kb_ids, model=model, width=width)))
 
     async def nearest(
         self,

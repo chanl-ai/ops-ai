@@ -106,12 +106,12 @@ class Rows(NamedTuple):
             c.c.tenant_id == i.c.tenant_id,
             c.c.item_id == i.c.id,
             c.c.withdrawn_at.is_(None),
-            _one_team(*self),
+            one_team(*self),
             *(team_visible(t) for t in self),
         )
 
 
-def _one_team(first: NamedFromClause[Any], *others: NamedFromClause[Any]) -> Condition:
+def one_team(first: NamedFromClause[Any], *others: NamedFromClause[Any]) -> Condition:
     """Joined rows of one team. `team_visible` alone lets a tenant-wide read join two teams' rows."""
     return sa.and_(*(t.c.team_id == first.c.team_id for t in others))
 
@@ -254,7 +254,7 @@ def passages(
                 cv.c.tenant_id == i.c.tenant_id,
                 cv.c.item_id == i.c.id,
                 cv.c.status == "current",
-                _one_team(i, cv),
+                one_team(i, cv),
                 team_visible(cv),
             ),
         )
@@ -288,7 +288,7 @@ def passages(
             u.c.tenant_id == tenant,
             link.c.kb_id.in_(kb_ids),
             in_scope(kb_ids, how),
-            _one_team(u, *FOUND),
+            one_team(u, *FOUND),
             *(team_visible(t) for t in (u, *FOUND)),
         )
     )
