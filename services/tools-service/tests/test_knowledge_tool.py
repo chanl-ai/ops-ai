@@ -18,7 +18,7 @@ import pytest
 
 from ops_identity import ServiceClient, dev_service_signer
 from ops_service_kit.http import Json
-from ops_tools.knowledge_tools import KnowledgeSearch
+from ops_tools.knowledge_tools import KnowledgeGrant, KnowledgeSearch
 from ops_tools.registry import ToolRegistry
 
 TENANT, OPS, RETAIL, DESK = "t_bank", "team_ops", "team_retail", "team_desk"
@@ -132,6 +132,25 @@ async def test_two_bases_with_one_name_are_refused_with_both_ids(monkeypatch: py
     out = await kb.tool().run({"query": "q", "collections": ["Fees"]}, tenant=TENANT, team=OPS)
     assert not out.ok and "kb_a" in str(out.output) and "kb_b" in str(out.output), out.output
     assert kb.asked == []
+
+
+async def test_a_base_outside_the_grant_is_answered_as_one_that_does_not_exist(monkeypatch: pytest.MonkeyPatch) -> None:
+    team = [("kb_other_fees", "fees"), ("kb_fees", "Fees"), ("kb_limits", "Limits")]
+    monkeypatch.setitem(BASES, OPS, [{"id": i, "name": n} for i, n in team])
+    grant = KnowledgeGrant(("kb_fees",))
+
+    async def answer(*names: str) -> tuple[bool, str, list[str]]:
+        """What the caller is told, with its own word for the base taken out, and the bases searched."""
+        kb = FakeKb()
+        asked = cast(Json, {"query": "q", "collections": [*names]})
+        out = await kb.tool().run(asked, tenant=TENANT, team=OPS, grant=grant)
+        return out.ok, json.dumps(out.output).replace(names[-1], "<base>"), [i for a in kb.asked for i in a["kbIds"]]
+
+    for before in ((), ("Fees",)):
+        nobodys = await answer(*before, "Nobody's base")
+        assert nobodys[2] == ["kb_fees"] * len(before), nobodys
+        for name in ("kb_limits", "Limits", "kb_other_fees"):
+            assert await answer(*before, name) == nobodys, name
 
 
 async def test_the_calls_limit_filters_and_verified_only_reach_the_search() -> None:

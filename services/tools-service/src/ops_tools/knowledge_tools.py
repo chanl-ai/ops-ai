@@ -52,6 +52,16 @@ class KnowledgeGrant:
     all_team: bool = False
 
 
+def _given(bases: list[Json], grant: KnowledgeGrant) -> list[Json]:
+    """The bases of the grant, in its order: that order picks the no-answer message of bases that differ."""
+    by_id = {str(b["id"]): b for b in bases}
+    by_name: dict[str, Json] = {}
+    for b in bases:
+        by_name.setdefault(str(b["name"]).lower(), b)
+    held = [b for g in grant.bases if (b := by_id.get(g) or by_name.get(g.lower())) is not None]
+    return list({str(b["id"]): b for b in held}.values())
+
+
 def within(limit: int) -> bool:
     return LIMIT_MIN <= limit <= LIMIT_MAX
 
@@ -90,6 +100,12 @@ class KnowledgeSearch:
                 # Every caller names its bases (an agent's own, a workflow's step), or asks for the whole team's
                 # explicitly; leaving them out never widens a search to every base of the team.
                 return _refused(NAME_THEM)
+            narrowed = grant is not None and not grant.all_team
+            if grant is not None and narrowed:
+                # Before any name is looked up, so a base outside the grant is answered as one that does not exist.
+                bases = _given(bases, grant)
+                if not bases:
+                    return _failed(403, "forbidden", NO_GRANT)
             # Named by id or by name; the whole team's only when asked for explicitly.
             known = {str(b["id"]) for b in bases}
             called: dict[str, list[str]] = {}
@@ -101,29 +117,13 @@ class KnowledgeSearch:
                 return _refused(why)
             by = {i: i for i in known} | {n: ids[0] for n, ids in called.items()}
             unknown = [n for n in named if n not in by and n.lower() not in by]
-            missing = f"The team has no knowledge base {', '.join(unknown)}."
+            missing = f"There is no knowledge base {', '.join(unknown)} to search."
             if unknown and len(unknown) == len(named):
                 return _failed(404, "not_found", missing)
             found_names = [n for n in named if n not in unknown]
             ids = list(dict.fromkeys(by.get(n) or by[n.lower()] for n in found_names)) or [str(b["id"]) for b in bases]
-            refused: list[Json] = []
-            if grant is not None and not grant.all_team:
-                given = {by.get(g) or by.get(g.lower()) for g in grant.bases}
-                if not grant.bases:
-                    return ToolOutcome(False, {"error": NO_GRANT})
-                if named:
-                    titles = {str(b["id"]): str(b["name"]) for b in bases}
-                    refused = [
-                        {"kbId": i, "reason": f"This agent is not given the knowledge base {titles[i]}."}
-                        for i in ids
-                        if i not in given
-                    ]
-                order = [by.get(g) or by.get(g.lower()) for g in grant.bases]
-                # In the order the agent lists them: that order picks the no-answer message of bases that differ.
-                ids = sorted((i for i in ids if i in given), key=order.index)
-                if not ids:
-                    why = " ".join(str(r["reason"]) for r in refused) or NO_GRANT
-                    return ToolOutcome(False, {"error": why, **({"refused": refused} if refused else {})})
+            if narrowed:
+                ids = [str(b["id"]) for b in bases if str(b["id"]) in ids]
             if not ids:
                 return ToolOutcome(True, {"passages": [], "note": "The team has no knowledge bases yet."})
             # No count unless the call gives one: the bases' own retrieval settings decide how many passages return.
@@ -167,4 +167,4 @@ class KnowledgeSearch:
         weak = search_note(found.get("noAnswer") is True, skipped, listed=bool(passages))
         said = [*([missing] if unknown else []), *([weak] if weak else [])]
         note = {"note": " ".join(said)} if said else {}
-        return ToolOutcome(True, {**out, **note, **({"refused": refused} if refused else {})})
+        return ToolOutcome(True, {**out, **note})

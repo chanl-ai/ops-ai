@@ -33,8 +33,8 @@ from .test_mcp_links import RunAgents, _rest, _rest_principal, _session
 from .test_mcp_platform_tools import TEAM, People, Stack, _stack
 
 GIVEN, OTHER = "kb_policies", "kb_hr"
-TEAM_BASES = [{"id": GIVEN, "name": "Card policies"}, {"id": OTHER, "name": "Salary bands"}]
-NOT_GIVEN = "not given the knowledge base Salary bands"
+OTHER_NAME = "Salary bands"
+TEAM_BASES = [{"id": GIVEN, "name": "Card policies"}, {"id": OTHER, "name": OTHER_NAME}]
 
 
 @pytest.fixture
@@ -87,11 +87,11 @@ async def test_a_service_call_that_names_no_grant_searches_nothing(gateway: Any,
     assert "Name the knowledge bases this call may search" in refused.text, refused.text
 
 
-async def test_a_base_outside_the_grant_is_refused_by_name_whatever_the_arguments_say(gateway: Any, kb: FakeKb) -> None:
+async def test_a_base_outside_the_grant_is_not_found_whatever_the_arguments_say(gateway: Any, kb: FakeKb) -> None:
     named = await gateway("s1", {"collections": [OTHER]}, [GIVEN])
     everything = await gateway("s2", {"allTeamKnowledgeBases": True}, [GIVEN])
     own = await gateway("s3", {"collections": [GIVEN]}, [GIVEN])
-    assert NOT_GIVEN in named.text, named.text
+    assert named.json()["data"]["output"]["error"]["status"] == 404 and OTHER_NAME not in named.text, named.text
     assert OTHER not in searched(kb), (everything.text, kb.asked)
     assert own.status_code == 200 and own.json()["data"]["ok"] is True, own.text
     assert GIVEN in searched(kb), kb.asked
@@ -123,7 +123,7 @@ async def test_a_person_who_may_only_chat_is_answered_from_the_bases_the_agent_w
     other = await gateway("p2", {"collections": [OTHER]}, [GIVEN], lena)
     assert own.status_code == 200, own.text
     assert [p["text"] for p in own.json()["data"]["output"]["passages"]] == ["File within 120 days."], own.text
-    assert NOT_GIVEN in other.text and "passages" not in other.text, other.text
+    assert OTHER_NAME not in other.text and "passages" not in other.text, other.text
     assert searched(kb) == {GIVEN}, kb.asked
 
 
@@ -161,7 +161,7 @@ async def test_an_mcp_link_reads_only_the_bases_it_was_made_with(stack: Stack, k
         other = await c.call_tool("search_knowledge", {"query": "salary bands", "collections": [OTHER]})
         everything = await c.call_tool("search_knowledge", {"query": "salary bands", "allTeamKnowledgeBases": True})
         await c.call_tool("search_knowledge", {"query": "salary bands", "collections": [GIVEN]})
-    assert NOT_GIVEN in str(other), other
+    assert "not_found" in str(other) and OTHER_NAME not in str(other), other
     assert searched(kb) == {GIVEN}, (everything, kb.asked)
 
 
@@ -213,6 +213,6 @@ async def test_a_code_run_s_own_search_reads_only_what_the_run_was_given(
             given = token("run-given", KnowledgeGrant((GIVEN,)))
             other = await search(given, OTHER)
             own = await search(given, GIVEN)
-    assert NOT_GIVEN in other.text, other.text
+    assert "not_found" in other.text and OTHER_NAME not in other.text, other.text
     assert own.status_code == 200 and own.json()["data"]["ok"] is True, own.text
     assert searched(kb) == {GIVEN}, kb.asked
