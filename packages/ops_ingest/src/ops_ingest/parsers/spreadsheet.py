@@ -205,9 +205,12 @@ def spreadsheet_rows(data: bytes, *, filename: str) -> tuple[list[str], list[dic
     """A CSV or the first sheet of an Excel workbook as its header row and one dict per row after it, keyed by the
     header (a batch starts one run per row). Values are the ones the cells store, never their formatted text: the batch
     coerces each by its workflow input's type. Blank rows are left out; the dialect of a CSV is sniffed as `parse_csv`
-    does, so a quoted comma stays inside its value."""
+    does, so a quoted comma stays inside its value. Raises UnreadableFileError for a workbook that cannot be opened."""
     if filename.lower().endswith((".xlsx", ".xlsm")):
-        sheets = workbook_sheets(data)
+        try:
+            sheets = workbook_sheets(data)
+        except (zipfile.BadZipFile, KeyError) as exc:
+            raise UnreadableFileError(filename, "an Excel") from exc
         rows = sheets[0][1] if sheets else []
     else:
         rows = _csv_rows(data)
