@@ -1,8 +1,9 @@
-"""What a sync takes in by its source's title rules, by failure mode: a rule judged on the file's name alone, a file
-left out that comes back, and one judged by a title it no longer has."""
+"""What a sync run says of its work, by failure mode: a title rule judged on the file's name alone, a pushed item's run
+recorded as a manual sync, and a late reading's model spend put on a run that has not started or lost as a run ends."""
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -10,15 +11,20 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_identity.fastapi import DEV_TEAM
 from ops_kb.files import KnowledgeFiles
+from ops_kb.store import KnowledgeStore
 
-from .conftest import kb_client, sync_run
-from .pdfs import policy_pdf
-from .readings_fake import LocalReadings
+from .conftest import kb_client, run_end, sync_run
+from .pdfs import RATES, policy_pdf
+from .readings_fake import LocalReadings, NoWords
 from .test_bases_and_sources import data
 from .test_failed_document_shown_everywhere import reading_event
-from .test_likely_questions import SECTIONS
+from .test_item_text import DIAGRAM, PDF_READER, review_pdf
+from .test_likely_questions import SECTIONS, Ai
+from .test_readings import documents
 from .test_sync import file_source, upload
+from .test_written_sources import ITEM, written_source
 
 
 def title_rule(kind: str, value: str) -> dict[str, Any]:
@@ -108,3 +114,111 @@ async def test_a_new_version_still_being_read_is_not_judged_by_the_title_of_the_
         await reading_event(client, tenant, "reading.finished", fid)
         after = await titles(client, src["id"])
     assert (during, after) == (["Payments handbook"], ["Wire rules"]), (during, after)
+
+
+async def test_a_pushed_items_run_says_it_was_pushed(client: httpx.AsyncClient) -> None:
+    _, src = await written_source(client)
+    data(await client.post(f"/v1/sources/{src['id']}/items", json=ITEM))
+    [run] = data(await client.get(f"/v1/sources/{src['id']}/runs"))["data"]
+    assert run["counts"]["upserted"] == 1, run
+    assert run["trigger"] == "pushed", run
+
+
+@pytest.mark.usefixtures("no_sync_wait")
+async def test_a_sync_that_joins_a_waiting_pushed_run_gives_it_its_own_trigger(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    store = KnowledgeStore(engine)
+    async with kb_client(engine, tenant) as client:
+        _, src = await written_source(client)
+        # Another run holds the source, so the push and then the sync wait.
+        assert await store.claim(tenant, src["id"], owner="lease_other", seconds=60)
+        try:
+            pushed = data(await client.post(f"/v1/sources/{src['id']}/items", json=ITEM), 202)["run"]
+            joined = data(await client.post(f"/v1/sources/{src['id']}/sync"), 202)
+        finally:
+            await store.release(tenant, src["id"], owner="lease_other")
+        await run_end(client, joined)
+    assert joined["id"] == pushed["id"], (pushed, joined)
+    assert (pushed["trigger"], joined["trigger"]) == ("pushed", "manual"), (pushed, joined)
+
+
+@pytest.mark.usefixtures("no_sync_wait")
+async def test_a_late_readings_spend_is_not_put_on_a_run_still_queued(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """A document read within its sync keeps no run of its own. More of it is described later, while the next sync
+    waits for the source: the model calls belong to the run that read the document."""
+    ai, intake = Ai(), KnowledgeFiles(tmp_path)
+    readings = LocalReadings(intake, engine=NoWords())
+    store = KnowledgeStore(engine)
+    async with kb_client(engine, tenant, files=intake, readings=readings, ai_clients=ai) as client:
+        src = await file_source(client)
+        data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": ["structure", "faq"]}}))
+        data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+        await upload(client, src["id"], "review.pdf", review_pdf())
+        read = await run_end(client, data(await client.post(f"/v1/sources/{src['id']}/sync"), 202))
+        [item] = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
+        assert item["status"] == "indexed", item
+        ai.asked.clear()
+        # Another run holds the source, so the next sync stays queued.
+        assert await store.claim(tenant, src["id"], owner="lease_other", seconds=60)
+        try:
+            queued = data(await client.post(f"/v1/sources/{src['id']}/sync"), 202)
+            readings.described, readings.kept = {2: DIAGRAM}, {}
+            said = {"fileId": item["fileId"], "readerVersion": PDF_READER, "redescribed": True,
+                    "settingsKey": f"auto:eng:p-{src['sensitivity']}"}  # fmt: skip
+            event = {"name": "reading.finished", "key": "described-1", "teamId": DEV_TEAM, "payload": said}
+            sent = await client.post("/v1/events", json=event, headers=documents(tenant))
+            assert sent.json()["data"]["items"] == 1 and ai.asked, (sent.text, ai.asked)
+            did, waits = [data(await client.get(f"/v1/sync-runs/{r['id']}")) for r in (read, queued)]
+        finally:
+            await store.release(tenant, src["id"], owner="lease_other")
+        await run_end(client, queued)
+    assert waits["status"] == "queued", waits
+    late = did["counts"].get("modelCalls", 0) - read["counts"].get("modelCalls", 0)
+    assert (late, waits["counts"].get("modelCalls", 0)) == (len(ai.asked), 0), (did["counts"], waits["counts"])
+
+
+class _HeldFile(LocalReadings):
+    """Answers for the file `held` only once `release` is set; `asked` says its sync has got to it."""
+
+    def __init__(self, intake: KnowledgeFiles) -> None:
+        super().__init__(intake)
+        self.held = ""
+        self.asked, self.release = asyncio.Event(), asyncio.Event()
+
+    async def reading(
+        self, tenant: str, team: str, file_id: str, *, ocr: str, pictures: str | None = None
+    ) -> dict[str, Any]:
+        if file_id == self.held:
+            self.asked.set()
+            await self.release.wait()
+        return await super().reading(tenant, team, file_id, ocr=ocr, pictures=pictures)
+
+
+@pytest.mark.usefixtures("no_sync_wait")
+async def test_spend_added_to_a_sync_still_running_is_kept_when_it_ends(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    """The first file's reading ends, and its questions are written, while the sync that left it reading is still on
+    the second file."""
+    ai, intake = Ai(), KnowledgeFiles(tmp_path)
+    readings = _HeldFile(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings, ai_clients=ai) as client:
+        src = await file_source(client)
+        data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": ["structure", "faq"]}}))
+        data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
+        first = (await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", SECTIONS)))["fileId"]
+        readings.held = (await upload(client, src["id"], "rates.pdf", RATES))["fileId"]
+        readings.pending[first] = 1
+        run = data(await client.post(f"/v1/sources/{src['id']}/sync"), 202)
+        await asyncio.wait_for(readings.asked.wait(), 30)
+        try:
+            assert await reading_event(client, tenant, "reading.finished", first) == 1
+            late = len(ai.asked)
+        finally:
+            readings.release.set()
+        ended = await run_end(client, run)
+    assert late and ended["status"] == "success", (late, ended)
+    assert ended["counts"].get("modelCalls", 0) == len(ai.asked), (late, ai.asked, ended["counts"])

@@ -154,6 +154,7 @@ from .store.document_list import doc_type, document_page
 from .store.knowledge import (
     HELD,
     NEWEST_NOT_INDEXED,
+    PUSHED,
     SHOWN_STATUS,
     SKIPPED_COPY,
     WAITING,
@@ -2127,7 +2128,7 @@ class KnowledgeService:
     async def _write_queued(self, who: Who, s: SourceRow, name: str, before: ItemRow | None) -> WrittenItemView:
         """The stored write's sync, queued behind whatever holds the source. It reads every changed file, so writes
         waiting together share one run."""
-        run_id = await self.queue_run(who, s, "sync", trigger="manual")
+        run_id = await self.queue_run(who, s, "sync", trigger=_written_by(s))
         run = _run((await self.store.runs(who.tenant_id, run_id=run_id))[0])
         run["status"] = "queued"
         item = None
@@ -3317,10 +3318,8 @@ class KnowledgeService:
                 done = await self._read_file(
                     who, source, item, name=item.path, found=found, rebuild=False, origin=origin, settle=True
                 )
-            # An item left reading before items kept their run adds its spend to the source's newest run instead.
-            counted = item.reading_run or next(
-                (r.id for r in await self.store.runs(who.tenant_id, source_id=source.id, limit=1)), None
-            )
+            # An item its run did not leave reading keeps no run: it was read by the one under way when it was indexed.
+            counted = item.reading_run or await self.store.run_under_way(who.tenant_id, source.id, item.processed_at)
             if counted:
                 await self.store.add_to_run(who.tenant_id, source.id, counted, run.spend())
             if done.status == EXCLUDED:
@@ -5106,7 +5105,7 @@ class KnowledgeService:
             # The same run as a sync, reading only this item: the source's other items are as they were.
             row = await self._source_row(who, source_id)
             try:
-                run = await self._held_sync(who, row, full=False, retry=False, only=name)
+                run = await self._held_sync(who, row, full=False, retry=False, trigger=_written_by(row), only=name)
             except Conflict as e:
                 if e.code != "sync_running":
                     raise
@@ -5790,6 +5789,11 @@ def written_bytes(i: ItemInput, title: str) -> tuple[bytes, str]:
     if title and mime == "text/markdown" and body.split("\n", 1)[0].strip() != f"# {title}":
         body = f"# {title}\n\n{body}"
     return f"{body}\n".encode(), mime
+
+
+def _written_by(s: SourceRow) -> str:
+    """The trigger of the run that indexes a written item: a caller pushed it, or a person typed it."""
+    return PUSHED if s.type == "push" else "manual"
 
 
 def title_sent(s: SourceRow, name: str) -> str | None:

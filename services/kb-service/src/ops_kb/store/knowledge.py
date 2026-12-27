@@ -553,7 +553,7 @@ kb_runs = sa.Table(
     sa.Column("team_id", sa.String(64), nullable=False),
     sa.Column("id", sa.String(64), primary_key=True),
     sa.Column("source_id", sa.String(64), nullable=False),
-    sa.Column("trigger", sa.String(16), nullable=False),  # manual | full | retry
+    sa.Column("trigger", sa.String(16), nullable=False),  # manual | schedule | full | retry | settings | pushed
     sa.Column("started_at", sa.DateTime(timezone=True), nullable=False, info=LISTED),
     sa.Column("duration_sec", sa.Float(), nullable=False),
     sa.Column("status", sa.String(16), nullable=False, info=LISTED),
@@ -2797,6 +2797,10 @@ class KnowledgeStore(Store):
             # The job's run was written when it was queued: its end goes on that row, after what earlier tries logged.
             r = kb_runs
             here = (r.c.tenant_id == tenant, r.c.id == row["id"], team_visible(r))
+            await _hold_source(c, tenant, source_id)
+            if late := await _late_spend(c, tenant, str(row["id"])):
+                counts = dict(row["counts"])
+                row = {**row, "counts": {**counts, **{k: counts.get(k, 0) + n for k, n in late.items()}}}
             earlier = (await c.execute(sa.select(r.c.log).where(*here))).scalar_one()
             values = {k: v for k, v in row.items() if k not in ("tenant_id", "id", "source_id", "started_by")}
             values["log"] = [*(earlier or []), *row["log"]]
@@ -2834,8 +2838,11 @@ class KnowledgeStore(Store):
                             **(found.job_options or {}),
                             **{k: v for k, v in options.items() if v},
                         }
-                        # The ask that reads most stays: a full sync reads the failed documents too.
+                        # The ask that reads most stays: a full sync reads the failed documents too. A sync joined to
+                        # a pushed item's run reads every file, so it is no longer only that push.
                         trigger = next((t for t in ("full", "retry") if t in (run["trigger"], found.trigger)), None)
+                        if trigger is None and found.trigger == PUSHED:
+                            trigger = run["trigger"]
                         joined = await c.execute(
                             sa.update(r)
                             .where(r.c.tenant_id == tenant, r.c.id == found.id, WAITS)
@@ -3290,6 +3297,17 @@ class KnowledgeStore(Store):
         async with self.tx() as c:
             return await rows(c, q.order_by(kb_runs.c.started_at.desc()), RunRow)
 
+    async def run_under_way(self, tenant: str, source_id: str, at: datetime | None) -> str | None:
+        """The source's newest run that had started by `at` (now, with none): the one that indexed a document then. A
+        run still queued has read nothing."""
+        r = kb_runs.c
+        q = _shown_runs(tenant).where(r.source_id == source_id, r.status != "queued")
+        if at is not None:
+            q = q.where(r.started_at <= at)
+        async with self.tx() as c:
+            found = await rows(c, q.order_by(r.started_at.desc()).limit(1), RunRow)
+        return found[0].id if found else None
+
     async def leave_out(self, tenant: str, item_id: str, why: str) -> bool:
         """Removes a document a rule leaves out once its reading ended, counted and named in the log of the run that
         left it reading. False, with nothing changed, while that run has not written its counts: it is looked at again
@@ -3568,6 +3586,10 @@ def _released(tenant: str, source_id: str, owner: str) -> sa.Update:
         .where(s.c.tenant_id == tenant, s.c.id == source_id, s.c.lease_owner == owner, team_visible(s))
         .values(lease_until=None, lease_owner=None)
     )
+
+
+# The trigger of a run that reads one item a caller pushed.
+PUSHED = "pushed"
 
 
 def run_status(counts: Mapping[str, int], *, trigger: str) -> RunStatus:
