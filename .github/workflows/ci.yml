@@ -693,7 +693,8 @@ jobs:
     # (nightly-usecases.yml). Over ci_usecases.MAX_PICK, it runs that many and names the ones left to the nightly. A full
     # run of develop picks from the last green full run, keeps what was red since, and takes the newest merges first.
     needs: plan
-    # A pull request and a queue group run only the use cases they free from the skip list or edit, and those whose row in
+    # A pull request and a queue group run only the use cases they free from the skip list or edit, those that read a
+    # shared helper they edit (none for a helper more than MAX_HELPER_PICK use cases read), and those whose row in
     # docs/usecases/README.md is new, starts to run or gains a layer (usecases_own, ci_usecases.py pick --own), and none
     # when there are none; a page is one of them though it is no code change.
     if: needs.plan.outputs.usecases == 'true'
