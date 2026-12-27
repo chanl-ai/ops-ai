@@ -50,7 +50,7 @@ await withUiStack(
         const r = await detail(id);
         if ((r?.waiting ?? {}).node !== node) break;
         // Placing a hold asks each approver to re-authenticate first (its approval policy's step-up).
-        const stepUp = (await (await fetch(`${agents}/v1/auth/step-up`, { method: 'POST', headers: who, body: JSON.stringify({ password: PASSWORD }) })).json()).data?.token;
+        const stepUp = (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/step-up`, { method: 'POST', headers: who, body: JSON.stringify({ password: PASSWORD }) })).json()).data?.token;
         const res = await fetch(`${agents}/reviews/${id}/decision`, { method: 'POST', headers: who, body: JSON.stringify({ decision: 'approved', reason: 'uc-248', stepUpToken: stepUp }) });
         codes.push(res.status === 200 ? 200 : `${res.status} ${(await res.text()).slice(0, 300)}`);
         await sleep(1500);
