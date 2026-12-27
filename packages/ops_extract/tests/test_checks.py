@@ -146,5 +146,13 @@ def test_a_field_without_cleanup_rules_or_a_value_they_do_not_fit_is_left_as_sai
     plain = clean_score({"key": "n", "type": "text"}, "QUINN CAPTION,", "QUINN CAPTION,")
     time_of_day = clean_score({"key": "t", "type": "text", "clean": ["stripLabel"]}, "10:30 am", "At 10:30 am")
     short = clean_score({"key": "s", "type": "text", "clean": ["lastFour"]}, "330", "SSN XXX-XX-3301")
+    # Its own label comes off any field; another word before a colon is part of the value.
+    named = clean_score(
+        {"key": "account_holder", "type": "text"}, "Account holder: Ada Bell", "Account holder: Ada Bell"
+    )
+    labelled = clean_score({"key": "n", "label": "Name", "type": "text"}, "NAME : Ada Bell", "NAME : Ada Bell")
+    title = clean_score({"key": "title", "type": "text"}, "Savings: a guide", "Savings: a guide")
+    assert [r["value"] for r in (named, labelled, title)] == ["Ada Bell", "Ada Bell", "Savings: a guide"]
+    assert named["cleaned"] == ["stripLabel"] and named["extractedValue"] == "Account holder: Ada Bell", named
     assert (plain["value"], time_of_day["value"], short["value"]) == ("QUINN CAPTION,", "10:30 am", "330")
     assert "cleaned" not in plain and "cleaned" not in time_of_day, (plain, time_of_day)

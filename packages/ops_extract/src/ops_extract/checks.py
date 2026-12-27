@@ -201,12 +201,22 @@ def quote_confidence(quote: str | None, words: dict[str, float] | None) -> float
     return sum(found) / len(found) if found else OCR_FACTOR
 
 
+def _without_own_label(field: FieldDefinition, text: str) -> str:
+    """A value without the field's own label and colon in front ("Name: Ada Bell" for the field Name). Another word
+    before a colon stays, since a title may hold one; `stripLabel` takes off any label."""
+    head, colon, rest = text.partition(":")
+    own = {fold(str(field.get("label") or "")), fold(str(field["key"]).replace("_", " "))} - {""}
+    return rest.strip() if colon and rest.strip() and fold(head) in own else text
+
+
 def cleaned(field: FieldDefinition, raw: JsonValue) -> tuple[JsonValue, list[str]]:
-    """The model's value after the field's cleanup rules, in the order the field lists them, and the rules that changed
-    it. Anything but text is left as it is; so is a last four when the value has fewer than four digits."""
+    """The model's value without the field's own label, then after the field's cleanup rules, in the order the field
+    lists them, and the rules that changed it. Anything but text is left as it is; so is a last four when the value has
+    fewer than four digits."""
     if not isinstance(raw, str):
         return raw, []
-    text, changed = raw, list[str]()
+    text = _without_own_label(field, raw)
+    changed = [STRIP_LABEL] if text != raw else list[str]()
     for rule in entries(field.get("clean")):
         before = text
         if rule == TRIM_PUNCTUATION:
@@ -216,7 +226,7 @@ def cleaned(field: FieldDefinition, raw: JsonValue) -> tuple[JsonValue, list[str
         elif rule == LAST_FOUR:
             digits = re.sub(r"\D", "", text)
             text = digits[-4:] if len(digits) >= 4 else text
-        if text != before:
+        if text != before and rule not in changed:
             changed.append(str(rule))
     return text, changed
 
