@@ -7,7 +7,6 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
-import pytest
 from ops_ai import OpsAI
 
 BASE = "https://ops.test"
@@ -40,11 +39,6 @@ def test_an_upload_is_named_by_the_key_both_sdks_give_it() -> None:
     assert [r.headers.get("idempotency-key") for r in seen if r.url.path.endswith("/uploads")] == [ROTA_KEY]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=TypeError,
-    reason="the bases list and the sources list declare no templateId, type or status query parameter",
-)
 def test_knowledge_list_sends_the_filters_it_is_given() -> None:
     seen: list[httpx.Request] = []
 
@@ -54,7 +48,7 @@ def test_knowledge_list_sends_the_filters_it_is_given() -> None:
 
     ops = client(handler)
     list(ops.knowledge.list(template_id="tpl_lease_desk"))
-    ops.raw.kb.sources_list(type="file", status="paused")  # pyright: ignore[reportCallIssue]
+    ops.raw.kb.sources_list(type="file", status="paused")
 
     asked = [(r.url.path, {k: v for k, v in r.url.params.items() if k not in ("page", "pageSize")}) for r in seen]
     assert asked == [

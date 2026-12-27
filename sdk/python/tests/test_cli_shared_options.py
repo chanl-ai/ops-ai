@@ -45,6 +45,7 @@ VERBS: dict[str, tuple[str, list[str]]] = {
     "people": ("people", ["me"]),
     "models": ("people", ["aliases"]),
     "batches": ("batches", ["get", "batch_1"]),
+    "jobs": ("jobs", ["list"]),
     "memories": ("memories", ["list"]),
     "audit": ("audit", ["export"]),
     "risk": ("risk", ["lines", "list"]),
