@@ -14,10 +14,20 @@ API = "docs/usecases/area/scripts/test-uc-1-api.py"
 UI = "docs/usecases/area/scripts/test-uc-1-ui.mjs"
 
 
+WHO = ["-c", "user.name=t", "-c", "user.email=t@example.test"]
+
+
 def git(repo: Path, *args: str) -> str:
-    who = ["-c", "user.name=t", "-c", "user.email=t@example.test"]
-    done = subprocess.run(["git", "-C", str(repo), *who, *args], capture_output=True, text=True, check=True)
+    done = subprocess.run(["git", "-C", str(repo), *WHO, *args], capture_output=True, text=True, check=True)
     return done.stdout.strip()
+
+
+def start_merge(repo: Path, other: str) -> None:
+    """Leaves HEAD in a merge with `other` that is not committed yet; a conflict is what the caller resolves. git
+    refuses to start one without a name, which a CI runner has not set."""
+    merge = ["git", "-C", str(repo), *WHO, "merge", "-q", "--no-commit", "--no-ff", other]
+    subprocess.run(merge, capture_output=True, check=False)
+    assert (repo / ".git" / "MERGE_HEAD").exists(), "the merge did not start"
 
 
 def commit(repo: Path, api: list[str], ui: list[str]) -> None:
@@ -38,8 +48,7 @@ def merged(repo: Path, ours: tuple[list[str], list[str]], theirs: tuple[list[str
     commit(repo, *theirs)
     git(repo, "checkout", "-q", "main")
     commit(repo, *ours)
-    merge = ["git", "-C", str(repo), "merge", "-q", "--no-commit", "--no-ff", "side"]
-    subprocess.run(merge, capture_output=True, check=False)  # a conflict is what the caller resolves
+    start_merge(repo, "side")
     return base
 
 
@@ -88,7 +97,7 @@ def test_a_renumbered_check_is_not_reported(tmp_path: Path) -> None:
 
 
 def test_a_base_git_cannot_read_is_said_and_does_not_fail(tmp_path: Path) -> None:
-    merged(tmp_path, (["1 opens"], []), (["1 opens"], []))
+    merged(tmp_path, (["1 opens", "2 saves"], []), (["1 opens"], []))
 
     out = said(tmp_path, "0" * 40, GITHUB_ACTIONS="true")
 
@@ -102,15 +111,13 @@ def test_a_check_each_side_removed_in_a_crossed_history_is_not_reported(tmp_path
     ours, theirs = git(tmp_path, "rev-parse", "main"), git(tmp_path, "rev-parse", "side")
     for branch, other in (("main", theirs), ("side", ours)):  # each side takes the other, keeping both checks
         git(tmp_path, "checkout", "-q", branch)
-        subprocess.run(
-            ["git", "-C", str(tmp_path), "merge", "-q", "--no-commit", other], capture_output=True, check=False
-        )
+        start_merge(tmp_path, other)
         commit(tmp_path, ["1 opens", "3 from main", "4 from side"], [])
     base = git(tmp_path, "rev-parse", "main")
     commit(tmp_path, ["1 opens", "3 from main"], [])  # side removes one
     git(tmp_path, "checkout", "-q", "main")
     commit(tmp_path, ["1 opens", "4 from side"], [])  # main removes the other
-    subprocess.run(["git", "-C", str(tmp_path), "merge", "-q", "--no-commit", "side"], capture_output=True, check=False)
+    start_merge(tmp_path, "side")
     commit(tmp_path, ["1 opens"], [])
 
     assert " drops " not in said(tmp_path, base)
