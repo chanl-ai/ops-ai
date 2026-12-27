@@ -46,10 +46,12 @@ Run: `OPS_PLUGINS_REPO=<path> make usecase-test UC=uc-675 LAYER=api`.
 | 11 | Turn on likely questions and FAQ drafts, read the estimate, approve | The estimate counts calls with no model called; the rebuild that follows records model calls |
 | 12 | Read the Changes queue | FAQ drafts wait, each with the passage it quotes as `before` |
 | 13 | Approve a draft and search its question | The passage returned is matched by the pair (`faq`), on the page it came from, holding the quote |
+| 13a | Approve the same draft again, then reject it | The second approval changes nothing; the rejection is a 409 that names the draft (`details.refused`) |
 | 14 | With the docs site running (`npx next dev -p <port>` in `apps/docs`, `OPS_DOCS_SITE_URL=http://127.0.0.1:<port>`), crawl it from `/docs` by links, two deep, at most 25 pages, and ask about it | At least five pages indexed; the answer cites one of them |
 | 15 | Python SDK: list source kinds | Files first, with its defaults (a manual schedule) |
 | 16 | Python SDK: save a weekly schedule and the FAQ drafts step, read the estimate | The schedule and a next sync time come back; the estimate has calls and its basis |
 | 17 | Python SDK: approve the AI steps, edit a draft, approve the drafts in one call | The edit keeps the draft pending; the decision approves them all |
+| 17a | Python SDK: reject the drafts just approved | A `Conflict` whose `details` name every one as refused; they stay approved |
 | 18 | Python SDK: search the base | Keyword and meaning ran; a passage matched by the approved pair |
 | 19 | Python SDK: list the source's tombstones | An empty list |
 | 20 | TypeScript SDK (built from `sdk/typescript`): source kinds, a search, the decided drafts | The same answers through the other SDK |

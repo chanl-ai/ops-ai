@@ -416,7 +416,7 @@ async def test_an_approval_while_files_cannot_be_reached_is_recorded_once_as_app
 ) -> None:
     """Approving a held change to a document shown with a page picture while files-service, which holds that picture
     for the source, cannot be reached: the approval succeeds, the change reads approved, the new text answers, and
-    approving it again is refused as already decided."""
+    approving it again is answered as approved."""
     fake = _FilesWithOutage()
     files = fake.client()
     intake = FilesServiceIntake(files)
@@ -433,7 +433,7 @@ async def test_an_approval_while_files_cannot_be_reached_is_recorded_once_as_app
         if searches:
             assert _rates(await _rate_answers(client, kb["id"])) == ["5.19"], first.text
         seen = (first.status_code, status, again.status_code)
-    assert seen == (200, "approved", 409), (
+    assert seen == (200, "approved", 200), (
         f"the approval, the change's status, approving again: {seen}; {first.text}; {again.text}"
     )
 
@@ -687,11 +687,12 @@ async def test_text_approved_earlier_and_since_replaced_is_offered_for_review_wh
 
 
 @pytest.mark.parametrize("other", ["approve", "reject"])
-async def test_two_decisions_on_one_change_at_once_record_one_and_refuse_the_other(
+async def test_two_decisions_on_one_change_at_once_record_one_and_refuse_a_different_one(
     engine: AsyncEngine, tenant: str, other: str, monkeypatch: pytest.MonkeyPatch, searches: bool
 ) -> None:
-    """Two decisions on one held change that overlap: one succeeds and the other is refused as already decided. Two
-    approvals make one new version; an approval and a rejection leave the change's status matching what answers.
+    """Two decisions on one held change that overlap. Two approvals both succeed and index one new version once; of an
+    approval and a rejection one succeeds, the other is refused as already decided, and the change's status matches
+    what answers.
 
     The overlap is made in the store: the first approval is held inside its transaction, its writes not yet committed,
     until the second decision reaches its own write (or, should the second wait on the first, for a few seconds)."""
@@ -699,12 +700,14 @@ async def test_two_decisions_on_one_change_at_once_record_one_and_refuse_the_oth
     files = fake.client()
     intake = FilesServiceIntake(files)
     written, reached = asyncio.Event(), asyncio.Event()
+    indexed: list[int | None] = []
     plain_index, plain_change = KnowledgeStore.index_version, KnowledgeStore.update_change
 
     async def index_version(self: KnowledgeStore, *a: Any, **k: Any) -> Any:
         if written.is_set():
             reached.set()
-        return await plain_index(self, *a, **k)
+        indexed.append(await plain_index(self, *a, **k))
+        return indexed[-1]
 
     async def update_change(self: KnowledgeStore, tenant_id: str, change_id: str, values: Any) -> Any:
         deciding = values.get("status") in ("approved", "rejected")
@@ -740,10 +743,10 @@ async def test_two_decisions_on_one_change_at_once_record_one_and_refuse_the_oth
         if searches:
             rates = ["5.19" if version == "v2" else "4.89"]
             assert _rates(await _rate_answers(client, kb["id"])) == rates, (status, version)
-        seen = (answered, status, version)
-    approved, rejected = ([200, 409], "approved", "v2"), ([200, 409], "rejected", "v1")
-    allowed = (approved,) if other == "approve" else (approved, rejected)
-    assert seen in allowed, f"the two answers, the change's status, the document's version: {seen}"
+        seen = (answered, status, version, len(indexed))
+    approved, rejected = ([200, 409], "approved", "v2", 1), ([200, 409], "rejected", "v1", 0)
+    allowed = (([200, 200], "approved", "v2", 1),) if other == "approve" else (approved, rejected)
+    assert seen in allowed, f"the two answers, the change's status, the document's version, times indexed: {seen}"
 
 
 class _MidRead(LocalReadings):
@@ -1100,8 +1103,8 @@ async def test_a_file_indexed_as_an_earlier_change_is_approved_becomes_the_versi
 async def test_an_approval_that_meets_a_version_written_since_it_looked_is_recorded_as_superseded(
     engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The document takes its next version between an approval's look at it and the approval's write: the change is
-    recorded as superseded and the version written first stands."""
+    """The document takes its next version between an approval's look at it and the approval's write: the approval is
+    refused because the document changed, the change is recorded as superseded and the version written first stands."""
     fake = FakeFilesService()
     files = fake.client()
     intake = FilesServiceIntake(files)
@@ -1120,10 +1123,14 @@ async def test_an_approval_that_meets_a_version_written_since_it_looked_is_recor
     async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
         _, src, held, _ = await _held_rate_change(client, fake, files, tenant)
         monkeypatch.setattr(KnowledgeStore, "index_version", index_version)
-        asked = await _approve(client, held["id"])
+        answer = await client.post("/v1/knowledge-changes/decide", json={"ids": [held["id"]], "decision": "approve"})
         monkeypatch.undo()
         item = await only_item(client, src["id"])
-    assert (asked, item["version"], item["title"]) == (["superseded"], "v2", "Written first"), (asked, item)
+        status = data(await client.get(f"/v1/knowledge-changes/{held['id']}"))["status"]
+    refused = (answer.status_code, answer.json().get("error", {}).get("code"))
+    assert refused == (409, "document_changed"), answer.text
+    seen = (status, item["version"], item["title"])
+    assert seen == ("superseded", "v2", "Written first"), (status, item)
 
 
 @pytest.mark.parametrize("deleted", ["the source", "the document"])
@@ -1152,8 +1159,8 @@ async def test_the_change_that_waits_on_a_deleted_document_is_closed_and_stays_r
 async def test_a_change_decided_as_its_source_is_deleted_ends_in_the_state_written_first(
     engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch, first: str
 ) -> None:
-    """The source is deleted between an approval's checks and its write: the change is closed, and the approval answers
-    it superseded. An approval written first stays approved after the delete."""
+    """The source is deleted between an approval's checks and its write: the change is closed as superseded, and the
+    approval is refused because the document changed. An approval written first stays approved after the delete."""
     fake = FakeFilesService()
     files = fake.client()
     intake = FilesServiceIntake(files)
@@ -1172,9 +1179,10 @@ async def test_a_change_decided_as_its_source_is_deleted_ends_in_the_state_writt
         monkeypatch.setattr(KnowledgeService, "_apply_held", apply_held)
         body = {"ids": [held["id"]], "decision": "approve"}
         decided = await client.post("/v1/knowledge-changes/decide", json=body)
-        answer = [c["status"] for c in data(decided)]
+        answer = decided.json()["error"]["code"] if decided.is_error else [c["status"] for c in data(decided)]
         if first == "the approval":
             gone.append(await delete())
         status = data(await client.get(f"/v1/knowledge-changes/{held['id']}"))["status"]
-    want = "superseded" if first == "the delete" else "approved"
-    assert (gone, answer, status) == ([204], [want], want), (gone, answer, status)
+    want = (409, "document_changed", "superseded") if first == "the delete" else (200, ["approved"], "approved")
+    seen = (decided.status_code, answer, status)
+    assert (gone, seen) == ([204], want), (gone, seen)

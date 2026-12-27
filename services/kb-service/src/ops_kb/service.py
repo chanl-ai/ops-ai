@@ -2168,7 +2168,9 @@ class KnowledgeService:
     async def _drop_address(self, who: Who, rejected: ChangeRow) -> None:
         """Lets go of the web address that waited for a change now rejected; one sent since with another file stays."""
         item = HELD_VERSION.validate_python(_from_json_safe(detail_of(rejected)["held"]))["item"]
-        s = await self._source_row(who, str(rejected.source_id))
+        s = next(iter(await self.store.sources(who.tenant_id, [str(rejected.source_id)])), None)
+        if s is None:
+            return  # deleted since, with its addresses
         name = item["path"]
         url = json_object(dict(s.config or {}).get("addresses") or {}).get(name)
         if url and newest_files(s).get(name) == item["file_id"]:
@@ -2826,8 +2828,9 @@ class KnowledgeService:
     async def decide_drafts(
         self, who: Who, ids: list[str], *, decision: str, edit: dict[str, str] | None = None, reason: str | None = None
     ) -> list[ChangeView]:
-        """Approve, reject or edit FAQ drafts, each by the knowledge owner of its source. An approved pair is
-        searchable at once (embedded with the rest of the tenant's units); an edit keeps it waiting for review."""
+        """Approve, reject or edit FAQ drafts and held versions, each by itself and by the knowledge owner of its
+        source. An approved pair is searchable at once (embedded with the rest of the tenant's units); an edit keeps it
+        waiting for review. When some are refused the others stay decided, and the 409 names both."""
         found = {
             c.id: c
             for c in await self.store.changes(who.tenant_id, ids=ids)
@@ -2835,57 +2838,55 @@ class KnowledgeService:
         }
         if missing := [i for i in ids if i not in found]:
             raise NotFound(f"No FAQ draft or held change {missing[0]}.")
-        items: set[str] = set()
-        for change_id in ids:
-            d = found[change_id]
-            await self._changeable_source(who, str(d.source_id))
-            if d.status not in DECIDABLE:
-                raise Conflict(f"That draft is {d.status}; there is nothing to decide.", code="draft_decided")
-            values: ChangeChanges = {"decided_by": who.email, "decided_at": datetime.now(UTC)}
-            if decision != "edit":
-                values["decision_reason"] = reason.strip() or None if reason else None
-            if d.origin == "sync":
-                # A version a sync held for review: approving indexes it; it cannot be edited.
-                if decision == "edit":
-                    raise Conflict("A synced version is approved or rejected, not edited.", code="draft_decided")
-                if decision == "approve":
-                    try:
-                        if await self._apply_held(who, d, values):
-                            continue
-                    except Conflict:
-                        # Another decision was first, unless a newer change or a delete closed it meanwhile.
-                        if not await self._closed(who, change_id):
-                            raise
-                    if await self._closed(who, change_id):
-                        continue
-                    values["status"] = "superseded"
-                else:
-                    values["status"] = "rejected"
-                await self._decide(who, change_id, values)
-                if decision != "approve":
-                    await self._drop_address(who, d)
-                continue
-            if decision == "edit":
-                detail: dict[str, JsonValue] = {**detail_of(d), **(edit or {})}
-                values = {"detail": detail, "after": f"Q: {detail['question']}\nA: {detail['answer']}"}
-            else:
-                values["status"] = "approved" if decision == "approve" else "rejected"
-            await self._decide(who, change_id, values)
-            items.add(str(d.item_id))
-        for item_id in items:
-            await self._faq_units(who, item_id)
-        await self.embed_now(who.tenant_id)
+        written: list[ChangeRow] = []
+        refused: dict[str, ApiError] = {}
+        try:
+            for change_id, change in ((i, found[i]) for i in dict.fromkeys(ids)):
+                try:
+                    if await self._decide_one(who, change, decision=decision, edit=edit, reason=reason):
+                        written.append(change)
+                except ApiError as e:
+                    refused[change_id] = e
+        finally:
+            # What was decided is saved, so its pairs are searchable whatever became of the others.
+            for item_id in sorted({str(d.item_id) for d in written if d.origin == "faq"}):
+                await self._faq_units(who, item_id)
+            if written:
+                await self.embed_now(who.tenant_id)
+        if refused:
+            raise _not_all_decided(decision, [i for i in dict.fromkeys(ids) if i not in refused], refused)
         decided = {c["id"]: c for c in await self._changes_out(who, await self.store.changes(who.tenant_id, ids=ids))}
         return [decided[i] for i in ids]
 
-    async def _closed(self, who: Who, change_id: str) -> bool:
-        """Whether the change was closed with nobody deciding it: a newer one replaced it, or its document is gone."""
-        return any(c.status == "superseded" for c in await self.store.changes(who.tenant_id, ids=[change_id]))
-
-    async def _decide(self, who: Who, change_id: str, values: ChangeChanges) -> None:
-        """Records a decision or an edit; refused when another one reached the change first."""
-        if not await self.store.update_change(who.tenant_id, change_id, values):
-            raise Conflict("That draft was just decided; there is nothing to decide.", code="draft_decided")
+    async def _decide_one(
+        self, who: Who, d: ChangeRow, *, decision: str, edit: dict[str, str] | None, reason: str | None
+    ) -> bool:
+        """Records one decision or edit; False when the change was already decided the same way, so a call sent again
+        writes nothing. A change decided the other way, or whose document changed since, is refused."""
+        await self._changeable_source(who, str(d.source_id))
+        if d.status not in DECIDABLE:
+            return _decided_before(d.status, decision)
+        values: ChangeChanges = {"decided_by": who.email, "decided_at": datetime.now(UTC)}
+        if decision == "edit":
+            if d.origin == "sync":
+                raise Conflict("A synced version is approved or rejected, not edited.", code="draft_decided")
+            detail: dict[str, JsonValue] = {**detail_of(d), **(edit or {})}
+            values = {"detail": detail, "after": f"Q: {detail['question']}\nA: {detail['answer']}"}
+        else:
+            values["decision_reason"] = reason.strip() or None if reason else None
+            values["status"] = "approved" if decision == "approve" else "rejected"
+        if d.origin == "sync" and decision == "approve":
+            if await self._apply_held(who, d, values):
+                return True
+            # Another decision was first, or the document moved on and nothing was indexed: the change is closed.
+            values["status"] = "superseded"
+            await self.store.update_change(who.tenant_id, d.id, values)
+        elif await self.store.update_change(who.tenant_id, d.id, values):
+            if d.origin == "sync":
+                await self._drop_address(who, d)
+            return True
+        [now] = await self.store.changes(who.tenant_id, ids=[d.id])
+        return _decided_before(now.status, decision)
 
     async def _known_questions(self, tenant: str, item_id: str) -> dict[str, list[str]]:
         """The questions the item's live pieces have, by piece_digest of their text: a piece split again with the same
@@ -3600,7 +3601,7 @@ class KnowledgeService:
     async def _apply_held(self, who: Who, change: ChangeRow, decided: ChangeChanges) -> bool:
         """Indexes the version a held change carries, as a sync would have when it found it, and records the approval
         (`decided`) in the same transaction; False when the document moved on since (its version is no longer the one
-        the change started from), and nothing is written."""
+        the change started from) or another decision was first, and nothing is written."""
         held = HELD_VERSION.validate_python(_from_json_safe(detail_of(change)["held"]))
         while True:
             now = next(iter(await self.store.items(who.tenant_id, item_id=change.item_id)), None)
@@ -3616,7 +3617,8 @@ class KnowledgeService:
             try:
                 async with isolation.request_transaction():
                     # First: a second decision waits on this row and then finds it decided, before anything is indexed.
-                    await self._decide(who, change.id, {**decided, "status": "approved"})
+                    if not await self.store.update_change(who.tenant_id, change.id, decided):
+                        return False
                     await self.store.index_version(
                         who.tenant_id, held["item"], held["version"], held["chunks"], new=False, change=None,
                         only_if=now.status, only_file=now.file_id,
@@ -6992,6 +6994,39 @@ def _from_json_safe(value: JsonValue) -> object:
     if isinstance(value, list):
         return [_from_json_safe(v) for v in value]
     return value
+
+
+# The status a decision leaves a change in.
+DECIDED_AS = {"approve": "approved", "reject": "rejected"}
+
+
+def _decided_before(status: str, decision: str) -> bool:
+    """False for a change closed as `decision` asks, which leaves nothing to write; any other closed one is refused."""
+    if status == DECIDED_AS.get(decision):
+        return False
+    if status == "superseded":
+        raise Conflict(
+            "The document changed or was deleted since, so nothing was decided. Look at it again.",
+            code="document_changed",
+        )
+    raise Conflict(f"That draft is {status}; there is nothing to decide.", code="draft_decided")
+
+
+def _not_all_decided(decision: str, decided: list[str], refused: dict[str, ApiError]) -> ApiError:
+    """The error for changes not all decided, naming in `details` the ones that are and why the others are not. One
+    change asked about alone is refused with its own error."""
+    first = next(iter(refused.values()))
+    details = {
+        "decided": decided,
+        "refused": [{"id": i, "code": e.code, "message": e.message} for i, e in refused.items()],
+    }
+    if not decided and len(refused) == 1:
+        first.details = {**(first.details or {}), **details}
+        return first
+    done = DECIDED_AS.get(decision, decision)
+    return Conflict(
+        f"{len(decided)} {done}, {len(refused)} not. {first.message}", code="some_not_decided", details=details
+    )
 
 
 def _keys(model: type[BaseModel]) -> set[str]:

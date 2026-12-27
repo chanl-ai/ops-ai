@@ -314,6 +314,17 @@ def main() -> None:
                 and holiday["faq"]["quote"] in top["text"],
                 found[:2],
             )
+            body = {"ids": [holiday["id"]], "decision": "approve"}
+            again = data(k.post("/v1/knowledge-changes/decide", json=body))
+            answer = k.post("/v1/knowledge-changes/decide", json={**body, "decision": "reject"})
+            details = (answer.json().get("error") or {}).get("details") or {}
+            check(
+                "13a approving the pair again changes nothing, and rejecting it is refused by name",
+                [c["status"] for c in again] == ["approved"]
+                and answer.status_code == 409
+                and [r["id"] for r in details.get("refused", [])] == body["ids"],
+                answer.text[:300],
+            )
 
         # Story 6, when the repo's docs site runs (OPS_DOCS_SITE_URL): a real site with no sitemap, crawled by links.
         if docs is not None:
