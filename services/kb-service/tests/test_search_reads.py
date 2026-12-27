@@ -1,5 +1,5 @@
 """What a search reads to answer, by failure mode: the question's words counted in passages that hold too few of them to
-be returned."""
+be returned, or counted more than once in one that is."""
 
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ def counts_of_words(plan: list[Node]) -> list[int]:
     return [n["Actual Loops"] for n in plan if n["Node Type"] == "Function Scan" and "@@" in n.get("Filter", "")]
 
 
-async def test_a_keyword_search_counts_words_only_in_the_chunks_it_can_return(
+async def test_a_keyword_search_counts_the_words_of_the_chunks_it_can_return_once(
     client: httpx.AsyncClient, engine: AsyncEngine, tenant: str
 ) -> None:
     kb = await base(client, "Payments", {"searchMode": "keyword", "rerank": False, "threshold": 0.5})
@@ -83,3 +83,10 @@ async def test_a_keyword_search_counts_words_only_in_the_chunks_it_can_return(
     matched = sum(round(n["Actual Rows"] * n["Actual Loops"]) for n in plan if n.get("Relation Name") == "kb_units")
     most = max(counts_of_words(plan), default=0)
     assert max(matched, most) <= len(reach), f"{matched} chunks matched, {most} counted, {len(reach)} can be returned"
+
+    # Each chunk is counted in one place, for its order, its floor and its score alike: a count made with ts_delete
+    # shows no node of its own, only the text of a filter that makes it again.
+    counted = sum(counts_of_words(plan))
+    again = [f for n in plan for k in ("Filter", "Join Filter") if "ts_delete(" in (f := n.get(k, ""))]
+    assert counted <= len(reach), f"{counted} counts for the {len(reach)} chunks that can be returned"
+    assert not again, f"counted again to filter: {again}"

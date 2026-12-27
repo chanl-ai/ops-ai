@@ -221,7 +221,8 @@ def _condition(field: str, op: str, value: str, bind: Callable[[str], str], list
 
 # What a hit carries: the piece, its document and the file of the version that answers. `q.terms` are already stems, as
 # the units' words are, so each is cast to a query as it stands: to_tsquery would stem it again ("early" is `earli`,
-# then `ear`) or split it at a hyphen, and match no unit.
+# then `ear`) or split it at a hyphen, and match no unit. `shared` is the unit's distinct words less those left once the
+# terms are taken out: one pass over the unit, whatever the question's length.
 _COLUMNS = """\
         SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page,
                c.page_end, c.position, c.text,
@@ -231,12 +232,12 @@ _COLUMNS = """\
                (i.verified AND (i.review_by IS NULL OR i.review_by >= CURRENT_DATE)) AS boosted,
                (i.review_by IS NOT NULL AND i.review_by < CURRENT_DATE) AS review_overdue,
                i.content_digest, COALESCE(i.processed_at, i.created_at) AS settled_at,
-               (SELECT count(*) FROM unnest(q.terms) t WHERE u.tsv @@ CAST(quote_literal(t) AS tsquery))
-                   AS shared,
-               cardinality(q.terms) AS total,
-               ts_rank_cd(u.tsv, CAST(array_to_string(
-                   array(SELECT quote_literal(t) FROM unnest(q.terms) t), ' | ') AS tsquery)) AS rank
+               length(u.tsv) - length(ts_delete(u.tsv, q.terms)) AS shared,
+               cardinality(q.terms) AS total, u.tsv
 """
+# A hit's rank among those that share as many terms, worked out only for those that reach the floor.
+_RANK = """ts_rank_cd(tsv, CAST(array_to_string(
+            array(SELECT quote_literal(t) FROM q, unnest(q.terms) t), ' | ') AS tsquery)) AS rank"""
 # The question's terms, quoted for a text query.
 _TERMS = """
     SELECT DISTINCT quote_literal(term) FROM unnest(tsvector_to_array(to_tsvector('english', :question))) term
@@ -244,7 +245,8 @@ _TERMS = """
 """
 # Every index unit that holds enough of the question's terms (`:holding`), of a live piece of a document that answers
 # (`knowledge.ANSWERS`) in a source the knowledge base reads, scored against the question's lexemes. A piece is returned
-# by its best unit (its own text, a child, a question).
+# by its best unit (its own text, a child, a question). `OFFSET 0` keeps the count in this step: moved into the filter,
+# the score and the order around it, PostgreSQL would run it again for each.
 _HITS = """
     WITH q AS (
         SELECT array(SELECT DISTINCT unnest(tsvector_to_array(to_tsvector('english', :question)))) AS terms
@@ -258,15 +260,17 @@ _HITS = """
         JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id
         WHERE u.tenant_id = :tenant AND l.kb_id IN :kb_ids AND {scope}
           AND u.tsv @@ CAST(:holding AS tsquery)
+        OFFSET 0
     )
     SELECT * FROM (
-        SELECT * FROM hits
+        SELECT hits.*, {rank}
+        FROM hits
 {filter}        ORDER BY shared DESC, rank DESC, chunk_id, unit_kind
     ) h
     WHERE {last_copy}
     ORDER BY shared DESC, rank DESC, chunk_id, unit_kind
     LIMIT :limit
-    """.replace("{columns}", _COLUMNS)
+    """.replace("{columns}", _COLUMNS).replace("{rank}", _RANK)
 # The same search without its filters: also what is under the floor or repeats a document that answers in its place.
 _EVERY = _HITS.replace("{filter}", "").replace("WHERE {last_copy}", "WHERE TRUE")
 _SEARCH = _HITS.replace("{filter}", f"        WHERE {_REACHES}\n")
