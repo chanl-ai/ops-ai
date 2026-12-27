@@ -9,7 +9,7 @@ import { valueErrors } from '@/components/sources/source-values';
 import { SourceValuesForm } from '@/components/sources/source-values-form';
 import { useSourcePreview } from '@/hooks/knowledge-queries';
 import { count, plural } from '@/lib/format';
-import type { SourceKindOption, SourceKindPreview } from '@/lib/types/knowledge';
+import type { PreviewReader, SourceKindOption, SourceKindPreview } from '@/lib/types/knowledge';
 import { cn } from '@/lib/utils';
 
 const PREVIEW_DEBOUNCE_MS = 600;
@@ -27,12 +27,13 @@ function useDebounced<T>(value: T, ms: number) {
 /**
  * The live preview of an app source's scope: asked for once the values are valid and have stopped changing for a
  * moment. `enabled` false (another step, or a kind with no preview) asks nothing.
+ * `reader` is who will read the files, when it is not knowledge: a file over its size limit is shown as refused.
  */
-export function useSourceScopePreview(kind: SourceKindOption | null, values: Record<string, unknown>, enabled: boolean) {
+export function useSourceScopePreview(kind: SourceKindOption | null, values: Record<string, unknown>, enabled: boolean, reader?: PreviewReader) {
   const inputs = kind?.type === 'tool' ? (kind.inputs ?? {}) : {};
   const settled = useDebounced(values, PREVIEW_DEBOUNCE_MS);
   const asking = !!kind?.previews && enabled && Object.keys(valueErrors(inputs, values)).length === 0 && Object.keys(valueErrors(inputs, settled)).length === 0;
-  return useSourcePreview({ plugin: kind?.plugin, source: kind?.source, values: settled }, asking);
+  return useSourcePreview({ plugin: kind?.plugin, source: kind?.source, values: settled }, asking, reader);
 }
 
 /**

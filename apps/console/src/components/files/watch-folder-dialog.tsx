@@ -79,7 +79,7 @@ export function WatchFolderDialog({ open, onOpenChange, watch }: { open: boolean
   const shownErrors = Object.fromEntries(Object.entries(errors).filter(([n]) => attempted || !(values[n] === undefined || values[n] === '' || (Array.isArray(values[n]) && !(values[n] as unknown[]).length))));
   const valid = Object.keys(errors).length === 0;
   const nameError = name.trim().length < 2 || name.trim().length > 80 ? 'Name it in 2 to 80 characters.' : undefined;
-  const preview = useSourceScopePreview(kind, values, step >= 2);
+  const preview = useSourceScopePreview(kind, values, step >= 2, 'watchedFolder');
 
   // Opened afresh each time: a watch opens on its folders with its own values, a new one on step 1.
   React.useEffect(() => {

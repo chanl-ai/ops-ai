@@ -7301,6 +7301,15 @@
             },
             "title": "Config",
             "type": "object"
+          },
+          "reader": {
+            "default": "knowledge",
+            "enum": [
+              "knowledge",
+              "watchedFolder"
+            ],
+            "title": "Reader",
+            "type": "string"
           }
         },
         "required": [

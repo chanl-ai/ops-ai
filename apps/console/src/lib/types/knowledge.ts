@@ -605,6 +605,8 @@ export type SourceKindOption = Narrow<
 
 /** What a website or app source with these settings would take in, before anything is stored. */
 export type SourceKindPreview = Reply<'sources_preview'>;
+/** Who will read what is previewed; each has its own limit on a file's size. */
+export type PreviewReader = NonNullable<Body<'sources_preview'>['reader']>;
 
 /** What the AI steps of a source would cost, from a split of up to 20 of its items with no model called. */
 export type AiEstimate = Reply<'sources_estimate_ai_steps'>;

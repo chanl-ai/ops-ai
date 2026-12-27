@@ -31,6 +31,7 @@ from .modules.directory import Sees
 from .modules.policy import OwnRequests, WriteApprovals
 from .modules.review_events import SYSTEM_TOOLS
 from .opa import OpaClient
+from .plugins.carrier import Carrier
 from .registry import Resolved, ToolRegistry
 from .secrets import scrub
 from .send_check import NEEDS_REVIEW, SendCheck
@@ -313,6 +314,14 @@ def caller_window(caller: Principal, acting_for: ActingForPerson | None, rate_ke
     return "caller:" + hashlib.sha256(f"{who}\x00{rate_key}".encode()).hexdigest()
 
 
+class RunWith(TypedDict, total=False):
+    """What only some calls hand the executor: a tool page's Real run, or a source sync's fetch."""
+
+    trial: Trial | None
+    secret_values: dict[str, str] | None
+    carrier: Carrier
+
+
 class GatewayCalls:
     def __init__(
         self,
@@ -439,6 +448,7 @@ class GatewayCalls:
         link_id: str | None = None,
         plan_only: bool = False,
         decide_only: bool = False,
+        carrier: Carrier | None = None,
     ) -> Outcome:
         """One call for `caller`, the verified principal of whichever route took it. `generation` is a run's lease
         generation (writes are fenced on it); `channel` and `client_name` say where the call came from, for the log.
@@ -449,9 +459,12 @@ class GatewayCalls:
         `plan_only` is the one dry-run seam: a write that passes the team, input and limit checks comes back as
         `Allowed.planned`, what it would send, before any approval, claim, rate spend, sign-in or executor runs, and
         no row is logged; a read is not affected and runs. `decide_only` runs every check up to the claim and answers
-        `Allowed.decided` when the call would run: nothing is logged, claimed, spent or sent (POST /v1/calls/decide)."""
+        `Allowed.decided` when the call would run: nothing is logged, claimed, spent or sent (POST /v1/calls/decide).
+        `carrier` takes the file a source's fetch leaves unread (POST /v1/calls/stream)."""
         call_id = new_id("gwc")
-        shown = {"trial": trial, "secret_values": secret_values} if trial is not None else {}
+        shown: RunWith = {"trial": trial, "secret_values": secret_values} if trial is not None else {}
+        if carrier is not None:
+            shown["carrier"] = carrier
         started = time.monotonic()
 
         def elapsed() -> int:

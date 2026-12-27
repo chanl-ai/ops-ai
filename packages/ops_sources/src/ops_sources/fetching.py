@@ -13,22 +13,39 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Collection
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import cast
 
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import an_object, json_object
 
-from .contract import FETCH_TRIES, PASSING, Answer, SourceError, SourceTools
+from .contract import (
+    FETCH_TRIES,
+    MB,
+    PASSING,
+    WHOLE_BYTES,
+    Answer,
+    BrokeOff,
+    SourceError,
+    SourceTools,
+    broke_off,
+    larger_than,
+    too_large_said,
+)
 from .listing import Listing
-from .state import Place, Reader, SourceState
+from .state import Place, Reader, SourceState, StreamReader
 
 # Runs in a row an item must answer gone (404 or 410) before it is removed: one miss may be the site's hiccup.
 GONE_TWICE = 2
 
 # What the reading service does with one item: the listed row (its marker set) and the item as fetched or listed.
 OnItem = Callable[[Json, Json], Awaitable[None]]
+# The same for an item whose file arrives as it is read: its bytes, to be read before this returns.
+OnStream = Callable[[Json, Json, AsyncIterator[bytes]], Awaitable[None]]
+
+STOPPED = Answer(False, message="The run was cancelled.", stopped=True)
 
 
 class Pacer:
@@ -71,10 +88,16 @@ class Fetched:
     # Ids whose version is given up on: too large to carry, or tried once more by a complete listing after FETCH_TRIES
     # and failed again. Each is named as failed, and is no reason to hold the place where it is.
     left: list[str] = field(default_factory=list[str])
+    # Why the run fetched no more: it brought in as much as one run may. Empty when it fetched everything.
+    stopped: str = ""
 
 
 class Fetcher:
-    """A run's fetches of one source: at most `tools.fetch_at_once` at a time, one turn of the pace each."""
+    """A run's fetches of one source: at most `tools.fetch_at_once` at a time, one turn of the pace each.
+
+    With `streams`, a file listed as larger than a fetch carries whole is taken as it arrives, each one alone and only
+    when its turn to be stored comes; one that turns out larger than `most` is refused before its bytes are read. A run
+    brings in at most `run_most` bytes, as listed, and leaves the rest to the next."""
 
     def __init__(
         self,
@@ -87,25 +110,76 @@ class Fetcher:
         team: str,
         act: str,
         stop: Callable[[], Awaitable[bool]] | None = None,
+        streams: StreamReader | None = None,
+        most: int = WHOLE_BYTES,
+        run_most: int | None = None,
     ) -> None:
         self.stop = stop
+        self.streams, self.most, self.run_most = streams, most, run_most
+        self.brought = 0
         self.reader, self.state, self.tools, self.listing = reader, state, tools, listing
         self.tenant, self.team, self.act = tenant, team, act
         self.lock = asyncio.Semaphore(tools.fetch_at_once)
         self.paced = Pacer(listing.pace)
 
-    async def fetch(self, item_id: str) -> Answer:
-        """One item, sent the version tag held for it so the system can answer `unchanged` without sending it."""
+    async def _turn(self, item_id: str) -> dict[str, JsonValue] | None:
+        """What the fetch of one item is asked with, once its turn has come: the version tag held for it, so the system
+        can answer `unchanged` without sending it. None when the run was asked to stop."""
+        if self.stop is not None and await self.stop():
+            return None
         held = self.state.held(item_id)
         tag: dict[str, JsonValue] = {"tag": held.tag} if self.tools.get_takes_tag and held and held.tag else {}
+        await self.paced.turn()
+        if self.tools.get is None:
+            raise KeyError("getTool")
+        return {**self.listing.given, "id": item_id, **tag}
+
+    async def fetch(self, item_id: str) -> Answer:
+        """One item, carried whole."""
         async with self.lock:
-            if self.stop is not None and await self.stop():
-                return Answer(False, message="The run was cancelled.", stopped=True)
-            await self.paced.turn()
-            if self.tools.get is None:
-                raise KeyError("getTool")
-            args: dict[str, JsonValue] = {**self.listing.given, "id": item_id, **tag}
+            args = await self._turn(item_id)
+            if args is None:
+                return STOPPED
             return await self.reader.call(self.tenant, self.team, self.tools.get, args, act=self.act)
+
+    def streamed(self, size: JsonValue) -> bool:
+        """Whether an item listed at `size` is taken as it arrives."""
+        return self.streams is not None and isinstance(size, int) and size > WHOLE_BYTES
+
+    @asynccontextmanager
+    async def opened(self, item_id: str, size: JsonValue) -> AsyncGenerator[Answer]:
+        """One item listed at `size`: its bytes are the answer's `body`, read while this is open, when it is streamed,
+        else it is carried whole. One the system now says is larger than `most` is refused with its body unread."""
+        if self.streams is None or not self.streamed(size):
+            yield await self.fetch(item_id)
+            return
+        # Not counted among the fetches at once: a run opens one at a time, and may fetch its attachments meanwhile.
+        args = await self._turn(item_id)
+        if args is None:
+            yield STOPPED
+            return
+        async with self.streams.opened(self.tenant, self.team, self.tools.get, args, act=self.act) as got:
+            now = json_object(got.output).get("size") if got.body is not None else None
+            if not isinstance(now, int) or now <= self.most:
+                yield got
+                return
+        yield self.too_large(now)
+
+    def too_large(self, size: int) -> Answer:
+        """The refusal of an item of `size` bytes, more than this run's service takes."""
+        return Answer(False, code="TOO_LARGE", message=too_large_said(larger_than(self.most), size))
+
+    def full(self) -> str:
+        """What a run says when it has brought in as much as one may."""
+        return f"This sync brought in {self.brought // MB:,} MB, as much as one may; the next continues."
+
+    def takes(self, size: JsonValue) -> bool:
+        """Whether an item listed at `size` still fits in this run, counting it when it does. The first always does."""
+        more = size if isinstance(size, int) else 0
+        if self.run_most is not None and self.brought and self.brought + more > self.run_most:
+            return False
+        self.brought += more
+        return True
 
     async def fetch_changed(
         self,
@@ -116,29 +190,20 @@ class Fetcher:
         *,
         on_listed: OnItem,
         on_fetched: OnItem,
+        on_streamed: OnStream | None = None,
         final: Collection[str] = (),
     ) -> Fetched:
         """Every changed item of the listing: those it carried whole go to `on_listed` first, then the rest are
-        fetched at once and each new version goes to `on_fetched`, in listing order. The first fetch that raises
-        fails the run. A failure whose code is in `final` (too large to carry) is left at once, not tried again.
-        Counts `unchanged` and `failed` into `counts`."""
+        fetched at once and each new version goes to `on_fetched`, in listing order. A streamed one is fetched when
+        its turn comes, and `on_streamed` reads it to the end; one that breaks off is a failed fetch. The first fetch
+        that raises fails the run. A failure whose code is in `final` (too large to carry) is left at once, not tried
+        again. Counts `unchanged` and `failed` into `counts`."""
         done = Fetched()
-        listed_whole = [r for r in self.listing.changed if "content" in r]
-        changed = [r for r in self.listing.changed if "content" not in r]
-        for r in listed_whole:
-            await on_listed(r, r)
-            place.failed_fetches.pop(str(r["id"]), None)
-        try:
-            async with asyncio.TaskGroup() as group:
-                fetches = [group.create_task(self.fetch(str(r["id"]))) for r in changed]
-        except ExceptionGroup as failed:
-            # The run fails on the first fetch that raised, as one fetch at a time would.
-            raise failed.exceptions[0] from None
-        answers = [f.result() for f in fetches]
-        for r, got in zip(changed, answers, strict=True):
+
+        async def settle(r: Json, got: Answer) -> None:
             item_id = str(r["id"])
             if got.stopped:
-                continue
+                return
             if not got.ok and got.code == "NOT_FOUND" and (held := self.state.held(item_id)) is not None:
                 # Gone at the source: removed on the second run in a row that finds it gone, then tombstoned.
                 place.failed_fetches.pop(item_id, None)
@@ -153,7 +218,7 @@ class Fetcher:
                 else:
                     log.append(f"{held.title}: answered gone once; removed if it answers so again")
                     self._failed(place, done, r, got, final=False, counted=False)
-                continue
+                return
             if not got.ok:
                 counts["failed"] += 1
                 errors.append(
@@ -170,15 +235,56 @@ class Fetcher:
                         done.retry_after_s = max(done.retry_after_s or 0.0, got.retry_after_s)
                 # A failure that may pass (a rate limit, an app out of reach) uses no try.
                 self._failed(place, done, r, got, final=got.code in final, counted=got.code not in PASSING)
-                continue
+                return
             place.failed_fetches.pop(item_id, None)
             item = an_object(got.output, "fetched item")
             if item.get("unchanged") is True:
                 if self.state.held(item_id) is not None:
                     await self.state.mark(item_id, str(r["marker"]))
                 counts["unchanged"] += 1
+                return
+            if got.body is None:
+                await on_fetched(r, item)
+            elif on_streamed is not None:
+                await on_streamed(r, item, got.body)
+
+        listed_whole = [r for r in self.listing.changed if "content" in r]
+        changed: list[Json] = []
+        for r in self.listing.changed:
+            if "content" in r:
                 continue
-            await on_fetched(r, item)
+            if self.takes(r.get("size")):
+                changed.append(r)
+                continue
+            # Kept in the place with no try used, for the next run to fetch.
+            done.stopped = self.full()
+            self._failed(place, done, r, Answer(False, message=done.stopped), final=False, counted=False)
+        for r in listed_whole:
+            await on_listed(r, r)
+            place.failed_fetches.pop(str(r["id"]), None)
+        try:
+            async with asyncio.TaskGroup() as group:
+                fetches = {
+                    str(r["id"]): group.create_task(self.fetch(str(r["id"])))
+                    for r in changed
+                    if not self.streamed(r.get("size"))
+                }
+        except ExceptionGroup as failed:
+            # The run fails on the first fetch that raised, as one fetch at a time would.
+            raise failed.exceptions[0] from None
+        for r in changed:
+            item_id = str(r["id"])
+            if item_id in fetches:
+                await settle(r, fetches[item_id].result())
+                continue
+            before = place.failed_fetches.get(item_id)
+            async with self.opened(item_id, r.get("size")) as got:
+                try:
+                    await settle(r, got)
+                except BrokeOff as e:
+                    if before is not None:
+                        place.failed_fetches[item_id] = before
+                    await settle(r, broke_off(e))
         return done
 
     def _failed(self, place: Place, done: Fetched, r: Json, got: Answer, *, final: bool, counted: bool = True) -> None:

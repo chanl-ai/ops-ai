@@ -11,6 +11,7 @@ import type {
   KbFilters,
   KnowledgeBaseInput,
   KnowledgeBasePatch,
+  PreviewReader,
   QueryInput,
   RunFilters,
   SourceFilters,
@@ -127,8 +128,8 @@ export const useSourceKinds = (enabled = true) => useTeamQuery({ queryKey: kk.so
 /** What a plugin source's picker offers for `input` (a search, or what a picked parent holds). */
 export const useSourceScopes = (input: ScopesInput, enabled: boolean) =>
   useTeamQuery({ queryKey: ['knowledge', 'source-scopes', input], queryFn: () => api.knowledge.sources.scopes(input), enabled, retry: false, staleTime: 60_000 });
-export const useSourcePreview = (config: Record<string, unknown>, enabled: boolean) =>
-  useTeamQuery({ queryKey: ['knowledge', 'source-preview', config], queryFn: () => api.knowledge.sources.preview(config), enabled, retry: false, staleTime: 60_000 });
+export const useSourcePreview = (config: Record<string, unknown>, enabled: boolean, reader?: PreviewReader) =>
+  useTeamQuery({ queryKey: ['knowledge', 'source-preview', config, reader], queryFn: () => api.knowledge.sources.preview(config, reader), enabled, retry: false, staleTime: 60_000 });
 /** The caller's team's agents citing knowledge base `kbId`, from agents-service's knowledge usage. */
 /** `enabled` false for someone who may not read agents (a member), so the page asks nothing it would be refused. */
 export const useAgentsCiting = (kbId: string, enabled = true) =>

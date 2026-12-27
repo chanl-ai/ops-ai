@@ -415,6 +415,7 @@ and `cursor` with `required: false`, because its first page has neither.
 |---|---|
 | `ctx.settings.<name>` | The team's settings, with defaults and locked values applied |
 | `ctx.http.get/post/patch/request` | The only way out. It adds the connection's sign-in, and refuses a host the manifest's `egress` does not list or the workspace's allow-list does not hold (`EgressDenied`) |
+| `ctx.http.download(url)` | A file, for `knowledge.carried`. A knowledge sync takes it as it arrives; on any other call it is `get`. A redirect is answered, not followed: follow it with another `download` |
 
 Raise `BadInput` for an input the tool refuses, `NeedsReconnect` when the system rejects the sign-in, and
 `RateLimited` when it asks to slow down. A list tool's `next_cursor` is sealed by tools-service before it leaves, so a
@@ -508,6 +509,13 @@ item as an entry with a version per change (the SharePoint app sets it).
 A Python tool may set its own `If-None-Match`, `If-Modified-Since`, `Accept` and `Accept-Language` on a request
 (`ctx.http.get(url, headers=...)`); any other header is refused. `Response.content` holds the body's bytes for an
 answer that is not text, and a function raises `NotFound` (NOT_FOUND) for an item gone at its source. The answer to one request is read as it streams in and refused past 25 MB with `RESPONSE_TOO_LARGE` (`TooLarge` in the SDK); redirects are not followed for a tool, which follows them itself (the website plugin follows up to five on its own site).
+
+A source with large files fetches each with `ctx.http.download(url)` and returns
+`**knowledge.carried(response, size=size)` among the item's fields, `size` being the bytes the system lists for the
+file. A file carried whole comes back as `encoding` and `content`; one a sync takes as it arrives comes back as
+`encoding: "stream"` and `size`, and its bytes follow without being held in memory. When they do not match `size` the
+sync keeps the earlier copy and names the file. List `size` on each item and child too, so a sync can refuse a file
+over its limit before it is downloaded. A plugin that returns `content` keeps working, up to 25 MB.
 
 SharePoint and OneDrive (`plugins/sharepoint`) and Confluence Cloud and Data Center (`plugins/confluence`) are on the
 same contract, pinned in `deploy/plugins.json`. SharePoint lists picked sites' document libraries (or picked libraries)

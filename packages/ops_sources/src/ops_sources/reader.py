@@ -6,13 +6,17 @@ with the team's sign-in and sends it through the egress policy, and every page a
 
 from __future__ import annotations
 
-from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
-from ops_service_kit.http import JsonValue
+import json
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager
+
+from ops_identity import Arriving, ServiceCallError, ServiceClient, ServiceUnreachable
+from ops_service_kit.http import ITEM_STREAM, Json, JsonValue
 from ops_service_kit.ids import new_id
 from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import json_object
 
-from .contract import Answer
+from .contract import Answer, BrokeOff, broke_off
 
 log = get_logger(__name__)
 
@@ -80,27 +84,92 @@ class ToolReader:
     async def call(
         self, tenant_id: str, team_id: str, tool: str | None, args: dict[str, JsonValue], *, act: str
     ) -> Answer:
-        body = {
+        try:
+            data = await self.tools.post("/v1/calls", json=self._asked(tool, args, act), tenant=tenant_id, team=team_id)
+        except (ServiceCallError, ServiceUnreachable) as e:
+            return _refused(e)
+        return _answer(data)
+
+    @asynccontextmanager
+    async def opened(
+        self, tenant_id: str, team_id: str, tool: str | None, args: dict[str, JsonValue], *, act: str
+    ) -> AsyncGenerator[Answer]:
+        """One fetch whose file is read as it arrives, for as long as this is open: the answer's `body` holds the bytes
+        its output's `size` names. An answer with no body carries the item as `call` does, or the failure."""
+        call = self.tools.streamed(
+            "/v1/calls/stream",
+            self._asked(tool, args, act),
+            media_type=ITEM_STREAM,
+            tenant=tenant_id,
+            team=team_id,
+        )
+        async with AsyncExitStack() as closing:
+            try:
+                got = await closing.enter_async_context(call)
+            except (ServiceCallError, ServiceUnreachable) as e:
+                answer = _refused(e)
+            else:
+                if isinstance(got, Arriving):
+                    body = _parts(got)
+                    try:
+                        answer = _answer(json.loads(await anext(body)), body)
+                    except BrokeOff as e:
+                        answer = broke_off(e)
+                else:
+                    answer = _answer(got)
+            yield answer
+
+    def _asked(self, tool: str | None, args: dict[str, JsonValue], act: str) -> Json:
+        return {
             "tool": tool,
             "input": args,
             "key": new_id(self.key_prefix),
             # A read acts on the source as it is: a live run (tools-service takes test or live).
             "runContext": {"act": act, "environment": "live"},
         }
-        try:
-            data = await self.tools.post("/v1/calls", json=body, tenant=tenant_id, team=team_id)
-        except ServiceCallError as e:
-            return Answer(False, code=str(e.code or "refused"), message=e.message)
-        except ServiceUnreachable as e:
-            return Answer(False, code="UPSTREAM_UNREACHABLE", message=str(e))
-        answer = json_object(data)
-        if not answer.get("ok"):
-            error = json_object(json_object(answer.get("output")).get("error"))
-            wait = error.get("retryAfterS")
-            return Answer(
-                False,
-                code=str(error.get("code") or "TOOL_FAILED"),
-                message=str(error.get("message") or ""),
-                retry_after_s=float(wait) if isinstance(wait, int | float) and not isinstance(wait, bool) else None,
-            )
-        return Answer(True, answer.get("output"))
+
+
+def _refused(e: ServiceCallError | ServiceUnreachable) -> Answer:
+    if isinstance(e, ServiceUnreachable):
+        return Answer(False, code="UPSTREAM_UNREACHABLE", message=str(e))
+    return Answer(False, code=str(e.code or "refused"), message=e.message)
+
+
+def _answer(data: JsonValue, body: AsyncIterator[bytes] | None = None) -> Answer:
+    """What a call answered, with the file that follows it as `body`. An item that says its file is streamed when none
+    follows is a failed fetch, never an empty file."""
+    answer = json_object(data)
+    if answer.get("ok"):
+        if body is None and json_object(answer.get("output")).get("encoding") == "stream":
+            return broke_off(BrokeOff("The app's answer named a file and its bytes did not follow."))
+        return Answer(True, answer.get("output"), body=body)
+    error = json_object(json_object(answer.get("output")).get("error"))
+    wait = error.get("retryAfterS")
+    return Answer(
+        False,
+        code=str(error.get("code") or "TOOL_FAILED"),
+        message=str(error.get("message") or ""),
+        retry_after_s=float(wait) if isinstance(wait, int | float) and not isinstance(wait, bool) else None,
+    )
+
+
+async def _parts(answer: Arriving) -> AsyncGenerator[bytes]:
+    """An ITEM_STREAM answer: its line of JSON first, then the file's bytes. BrokeOff when it ends before its last byte,
+    which its Content-Length names."""
+    line, rest, begun = b"", b"", False
+    try:
+        async for chunk in answer:
+            if begun:
+                yield chunk
+                continue
+            line += chunk
+            if b"\n" in line:
+                line, _, rest = line.partition(b"\n")
+                begun = True
+                yield line
+                if rest:
+                    yield rest
+    except ServiceUnreachable as e:
+        raise BrokeOff("The file stopped arriving before its last byte.") from e
+    if not begun:
+        raise BrokeOff("The answer ended before the file began.")

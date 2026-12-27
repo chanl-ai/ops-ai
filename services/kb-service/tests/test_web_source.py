@@ -60,6 +60,8 @@ class WebPlugin:
             f"{SITE}/lending/fees": html("Fees", "An early repayment charge of up to 58 days interest may apply."),
         }
         self.refused: dict[str, str] = {}
+        # A file the preview also names, at this size.
+        self.file_size: int | None = None
         # A page saved again with nothing changed in it: the listing gives it this later time.
         self.saved_again: dict[str, str] = {}
         self.inline: set[str] = set()
@@ -98,9 +100,13 @@ class WebPlugin:
     async def call(self, tenant_id: str, team_id: str, tool: str, args: dict[str, Any], *, act: str) -> Answer:
         self.calls.append((tool, dict(args)))
         if tool == PREVIEW:
-            return Answer(True, {"found": 2, "will_fetch": 1, "capped": False, "pages": [
+            files: list[dict[str, Any]] = [] if self.file_size is None else [
+                {"id": f"{SITE}/plan.pdf", "outcome": "Will fetch", "will_fetch": True, "size": self.file_size}
+            ]  # fmt: skip
+            return Answer(True, {"found": 2 + len(files), "will_fetch": 1 + len(files), "capped": False, "pages": [
                 {"id": f"{SITE}/a", "outcome": "Will fetch", "will_fetch": True},
-                {"id": f"{SITE}/admin/", "outcome": "Refused by robots.txt", "will_fetch": False}]})  # fmt: skip
+                {"id": f"{SITE}/admin/", "outcome": "Refused by robots.txt", "will_fetch": False},
+                *files]})  # fmt: skip
         if tool == LIST:
             rows: list[dict[str, Any]] = []
             for url, body in self.pages.items():
@@ -208,6 +214,17 @@ async def test_the_preview_asks_the_plugin_and_stores_nothing(kb: httpx.AsyncCli
     out = data(await kb.post("/v1/sources/preview", json=body))
     assert (out["found"], out["willFetch"], out["pages"][1]["outcome"]) == (2, 1, "Refused by robots.txt"), out
     assert data(await kb.get("/v1/sources"))["data"] == []
+    # A file is judged by the limit of whoever will read it: a watched folder takes 25 MB, knowledge 50 MB.
+    said: dict[tuple[str, int], tuple[int, str]] = {}
+    for reader, mb in (("watchedFolder", 30), ("knowledge", 30), ("knowledge", 60)):
+        web.file_size = mb * 1024 * 1024
+        out = data(await kb.post("/v1/sources/preview", json={**body, "reader": reader}))
+        said[reader, mb] = (out["willFetch"], out["pages"][2]["outcome"])
+    assert said == {
+        ("watchedFolder", 30): (1, "Larger than 25 MB"),
+        ("knowledge", 30): (2, "Will fetch"),
+        ("knowledge", 60): (1, "Larger than 50 MB"),
+    }
     bad = await kb.post("/v1/sources/preview", json={"config": {"plugin": "opsai.web", "source": "site", "values": {}}})
     assert bad.status_code == 400 and bad.json()["error"]["code"] == "invalid_source_values", bad.text
 

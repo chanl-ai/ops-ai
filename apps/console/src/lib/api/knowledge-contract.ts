@@ -27,6 +27,7 @@ import type {
   SourceFilters,
   SourceInput,
   SourceKindOption,
+  PreviewReader,
   SourceKindPreview,
   SourcePatch,
   ScopeOption,
@@ -95,8 +96,8 @@ export interface KnowledgeApi {
     items(id: string, params: ListParams<ItemFilters>): Promise<ListResult<Item>>;
     runs(id: string, params: ListParams<RunFilters>): Promise<ListResult<SyncRun>>;
     run(runId: string): Promise<SyncRun>;
-    /** What a website or app source with this `config` ({plugin, source, values}) would take in, without creating it. */
-    preview(config: Record<string, unknown>): Promise<SourceKindPreview>;
+    /** What a website or app source with this `config` ({plugin, source, values}) would take in, without creating it, judged by the file size limit of who will read it. */
+    preview(config: Record<string, unknown>, reader?: PreviewReader): Promise<SourceKindPreview>;
     /** Add source's pickers: what a plugin source can be pointed at, searched by name or held by a picked parent. */
     scopes(input: ScopesInput): Promise<{ scopes: ScopeOption[]; nextCursor?: string }>;
     /** Required metadata of the chosen knowledge bases, and how many previewed items each would hold for it. */

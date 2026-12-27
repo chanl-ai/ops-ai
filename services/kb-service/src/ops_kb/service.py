@@ -35,6 +35,7 @@ from ops_documents_client import DocumentsRefused
 from ops_identity import Principal, ServiceUnreachable
 from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, validate_settings
 from ops_ingest.models import AI_STEPS, SPLIT_AI_STEPS, IngestApproval, IngestSettings, IngestStrategy
+from ops_ingest.parsers import MAX_FILE_BYTES
 from ops_ingest.rules import ItemFacts, evaluate_rules
 from ops_ingest.split import LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, document_digest
 from ops_ingest.strategies.clean import clean_document
@@ -51,7 +52,7 @@ from ops_service_kit.logging import get_logger
 from ops_service_kit.names import slugify
 from ops_service_kit.narrow import a_list, as_json, json_list, json_object
 from ops_service_kit.settings import CardLimits, Settings
-from ops_sources import find_places, refuse_while_disconnected
+from ops_sources import WHOLE_BYTES, find_places, refuse_while_disconnected
 from ops_store import documents, isolation
 from ops_store.job_runner import JobRunner
 from ops_store.jobs import LeaseLost
@@ -948,6 +949,7 @@ class KnowledgeService:
         self.worker: JobRunner | None = None
         self._queued_job = asyncio.Event()
         self.sync_wait_s = Settings().kb_sync_wait_s
+        self.sync_run_bytes = Settings().kb_sync_run_mb * 1024 * 1024
 
     # ── Serialising ──────────────────────────────────────────────────────
 
@@ -1740,7 +1742,7 @@ class KnowledgeService:
             raise ServiceUnavailable(
                 f"The preview could not run: {answer.message or answer.code}", code="preview_failed"
             )
-        return preview_of(answer.output)
+        return preview_of(answer.output, MAX_FILE_BYTES if i.reader == "knowledge" else WHOLE_BYTES)
 
     async def source_scopes(self, who: Who, i: ScopesIn) -> ScopesPage:
         """A plugin source's pickers: its scopes tool asked, as the team's connection, for what matches `query` (or
