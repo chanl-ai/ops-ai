@@ -6750,6 +6750,17 @@
             "title": "Kind",
             "type": "string"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
           "requestId": {
             "title": "Requestid",
             "type": "string"
@@ -6810,6 +6821,7 @@
           "action",
           "kind",
           "summary",
+          "reason",
           "targetKind",
           "targetId",
           "targetName",

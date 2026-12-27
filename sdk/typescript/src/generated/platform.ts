@@ -5033,6 +5033,8 @@ export interface components {
             id: string;
             /** Kind */
             kind: string;
+            /** Reason */
+            reason: string | null;
             /** Requestid */
             requestId: string;
             /** Summary */
