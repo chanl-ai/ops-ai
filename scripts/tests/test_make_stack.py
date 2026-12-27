@@ -701,6 +701,7 @@ def test_a_killed_document_server_replaced_by_a_beating_one_does_not_fail_health
     assert killed.returncode == 0 and "the new one is running" in killed.stdout, killed.stdout
     for name, loops in {
         "no server beats": row(ran=1),
+        "one server that hung, stopped after 50 seconds": row(ran=int(time.time()) - 52),
         "the new server's last pass failed": row(error="OSError"),
         "late, not stopped": row(state="late"),
         "another loop, stopped": row(key="memory_cleanup"),
