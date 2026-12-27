@@ -510,6 +510,30 @@ class TierPage(TypedDict, closed=True):
     reader: Literal["model", "text", "ocr"]
 
 
+class TriedField(TypedDict, closed=True):
+    changed: bool | None
+    stored: JsonValue
+    value: JsonValue
+
+
+class TriedRecord(TypedDict, closed=True):
+    fields: dict[str, TriedField]
+
+
+class TryError(TypedDict, closed=True):
+    code: str
+    message: str | None
+
+
+class TryEstimate(TypedDict, closed=True):
+    alias: str
+    basis: NotRequired[Literal["type", "tenant", "default"]]
+    calls: int
+    estimatedCost: str | None
+    maxCalls: int
+    maxCost: NotRequired[str | None]
+
+
 class TypedValue(TypedDict, closed=True):
     field: str
     record: NotRequired[int | None]
@@ -801,6 +825,14 @@ class SplitDifferences(TypedDict, closed=True):
     splitId: str
 
 
+class TriedFile(TypedDict, closed=True):
+    error: TryError | None
+    extractionId: str | None
+    fileId: str
+    records: list[TriedRecord]
+    status: Literal["queued", "done", "failed", "unreadable"]
+
+
 class UpdateReview(TypedDict, closed=True):
     appliesNow: bool
     changes: list[str]
@@ -848,6 +880,19 @@ class DocumentTypeIn(TypedDict, closed=True):
     templates: NotRequired[list[dict[str, Any]]]
 
 
+class DocumentTypeTry(TypedDict, closed=True):
+    askedAt: str
+    askedBy: str
+    estimate: NotRequired[TryEstimate | None]
+    files: list[TriedFile]
+    finishedAt: str | None
+    hiddenFiles: int
+    id: str
+    status: Literal["running", "done"]
+    typeId: str
+    valuesHidden: bool
+
+
 class DocumentTypeVersionIn(TypedDict, closed=True):
     checks: NotRequired[list[dict[str, Any]] | None]
     dateOrder: NotRequired[Literal["MDY", "DMY"]]
@@ -861,6 +906,11 @@ class DocumentTypeVersionIn(TypedDict, closed=True):
     readingTier: NotRequired[Literal["fast", "accurate"] | None]
     reviewBelow: NotRequired[float | None]
     templates: NotRequired[list[dict[str, Any]] | None]
+
+
+class EnvelopeDocumentTypeTry(TypedDict, closed=True):
+    data: DocumentTypeTry
+    success: Literal[True]
 
 
 class EnvelopeDocumentType(TypedDict, closed=True):
@@ -974,6 +1024,11 @@ class ListResultSplit(TypedDict, closed=True):
     data: list[Split]
     facets: dict[str, dict[str, int]]
     pagination: Pagination
+
+
+class DocumentTypeTryIn(TypedDict, closed=True):
+    fileIds: list[str]
+    version: DocumentTypeVersionIn
 
 
 class EnvelopeExtraction(TypedDict, closed=True):

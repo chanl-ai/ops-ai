@@ -73,6 +73,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "document_types_get_try": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/document-types/{type_id}/tries/{try_id}",
+        "pathParams": ["type_id", "try_id"],
+        "query": [],
+        "stream": False,
+    },
     "document_types_get_version": {
         "body": None,
         "headers": [],
@@ -124,6 +133,15 @@ OPERATIONS: dict[str, Operation] = {
         "method": "POST",
         "path": "/v1/document-types/{type_id}/versions/{version}/test-runs",
         "pathParams": ["type_id", "version"],
+        "query": [],
+        "stream": False,
+    },
+    "document_types_start_try": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/document-types/{type_id}/tries",
+        "pathParams": ["type_id"],
         "query": [],
         "stream": False,
     },
@@ -551,6 +569,16 @@ class Operations:
             SERVICE, OPERATIONS["document_types_get_test"], {"type_id": type_id, "test_id": test_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
+    def document_types_start_try(self, type_id: str, body: DocumentTypeTryIn) -> DocumentTypeTry:
+        "Start Try"
+        return self._t.call(SERVICE, OPERATIONS["document_types_start_try"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def document_types_get_try(self, type_id: str, try_id: str) -> DocumentTypeTry:
+        "Get Try"
+        return self._t.call(
+            SERVICE, OPERATIONS["document_types_get_try"], {"type_id": type_id, "try_id": try_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
     def document_types_add_version(self, type_id: str, body: DocumentTypeVersionIn) -> DocumentTypeVersion:
         "Add Version"
         return self._t.call(SERVICE, OPERATIONS["document_types_add_version"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
@@ -952,6 +980,16 @@ class AsyncOperations:
         "Get Test"
         return await self._t.call(
             SERVICE, OPERATIONS["document_types_get_test"], {"type_id": type_id, "test_id": test_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def document_types_start_try(self, type_id: str, body: DocumentTypeTryIn) -> DocumentTypeTry:
+        "Start Try"
+        return await self._t.call(SERVICE, OPERATIONS["document_types_start_try"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def document_types_get_try(self, type_id: str, try_id: str) -> DocumentTypeTry:
+        "Get Try"
+        return await self._t.call(
+            SERVICE, OPERATIONS["document_types_get_try"], {"type_id": type_id, "try_id": try_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
     async def document_types_add_version(self, type_id: str, body: DocumentTypeVersionIn) -> DocumentTypeVersion:
