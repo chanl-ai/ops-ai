@@ -13,6 +13,7 @@
 #    once with pip and once with uv.
 # 3. The wheelhouse is built here, uploaded to the hosted repository with twine, the proxy is turned off, and a fresh
 #    container installs from the hosted repository alone.
+# Each install then reads an agent file in YAML, which needs the one compiled package.
 # The generated admin password is read from the container and never printed. Everything it starts is removed at the end.
 set -euo pipefail
 
@@ -87,12 +88,15 @@ try: u.urlopen(\"https://pypi.org\", timeout=4); print(\"REACHED THE INTERNET\")
 except OSError: print(\"client: no route to the internet\")"'
 client
 
+# Nothing listens on port 9, so a file that was read ends in a connection error and never in one that names PyYAML.
+YAML='printf "apiVersion: ops.ai/v2\nname: Proof\nrole: Answers.\n" > /tmp/agent.yaml; said=$(OPS_BASE_URL=http://127.0.0.1:9 OPS_TOKEN=x opsai agents apply /tmp/agent.yaml 2>&1 || true); echo "$said" | head -3; ! echo "$said" | grep -qi yaml'
+
 say "install through the group with pip (no uv)"
-CMD='cp -r /src /work && cd /work && export PATH=$PATH:/root/.local/bin && scripts/install_cli.sh && opsai --help | head -1 && ops --version'
+CMD='cp -r /src /work && cd /work && export PATH=$PATH:/root/.local/bin && scripts/install_cli.sh && opsai --help | head -1 && ops --version && '"$YAML"
 client -e PIP_INDEX_URL="$GROUP"
 
 say "install through the group with uv"
-CMD='pip install -q uv && cp -r /src /work && cd /work && export PATH=$PATH:/root/.local/bin && scripts/install_cli.sh && opsai --help | head -1'
+CMD='pip install -q uv && cp -r /src /work && cd /work && export PATH=$PATH:/root/.local/bin && scripts/install_cli.sh && opsai --help | head -1 && '"$YAML"
 client -e PIP_INDEX_URL="$GROUP"
 
 say "wheelhouse: build here, upload with twine"
@@ -104,6 +108,6 @@ say "proxy turned off; install from the hosted repository alone"
 api -X PUT "$BASE/repositories/pypi/proxy/pypi-proxy" -d '{"name":"pypi-proxy","online":false,'"$STORAGE"'},
   "proxy":{"remoteUrl":"https://pypi.org/","contentMaxAge":1440,"metadataMaxAge":1440},
   "negativeCache":{"enabled":true,"timeToLive":1440},"httpClient":{"blocked":false,"autoBlock":true}}' >/dev/null
-CMD='cp -r /src /work && cd /work && export PATH=$PATH:/root/.local/bin && FROM_INDEX=1 scripts/install_cli.sh && opsai --help | head -1'
+CMD='cp -r /src /work && cd /work && export PATH=$PATH:/root/.local/bin && FROM_INDEX=1 scripts/install_cli.sh && opsai --help | head -1 && '"$YAML"
 client -e PIP_INDEX_URL="$HOSTED_INDEX"
 say "passed"

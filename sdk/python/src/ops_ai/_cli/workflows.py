@@ -198,7 +198,7 @@ def _dispatch(ns: argparse.Namespace) -> int:
         return emit(ns, changes, text=_diff_text(changes))
     if ns.verb == "publish":
         review = wf.publish(ns.id, note=ns.note, working_copy=ns.working_copy)
-        stage = "waiting for review" if review.get("id") and not review.get("liveVersion") else "live"
+        stage = "live" if review.get("status") == "approved" else "waiting for review"
         return emit(ns, review, text=f"{ns.id} {stage}")
     if ns.verb == "pause":
         return emit(ns, wf.pause(ns.id))

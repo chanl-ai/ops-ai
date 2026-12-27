@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Installs the `opsai` command (sdk/python, package ops-ai) into an isolated tool environment. It needs only httpx and
-# typing-extensions and never resolves the workspace's dev dependencies, which a company mirror may not serve.
+# Installs the `opsai` command (sdk/python, package ops-ai) into an isolated tool environment. It needs only httpx,
+# pyyaml and typing-extensions and never resolves the workspace's dev dependencies, which a company mirror may not serve.
 #
 #   scripts/install_cli.sh              from the package index (uv tool install, or pip --user when uv is missing)
 #   WHEELS=dist/wheelhouse scripts/install_cli.sh    offline, from the files make wheelhouse wrote
