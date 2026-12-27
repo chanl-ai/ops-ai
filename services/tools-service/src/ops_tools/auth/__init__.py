@@ -35,7 +35,7 @@ from ..store.modules import Module, ModuleRef
 from .assertion import SigningError, read_certificate
 from .kinds import Kind, kind_of, origin
 from .sigv4 import Signer, signer_for
-from .tokens import AuthFailed, ClientProof, Tokens, ends_sign_in, scope_list
+from .tokens import GRANT_ERRORS, AuthFailed, ClientProof, Tokens, ends_sign_in, scope_list
 
 # Why a call is refused CONNECTION_NOT_LINKED: never connected, a scope missing, an operation that needs a person
 # while the team backs the rest, a call with nobody behind it, or the system refused the person's own key or sign-in.
@@ -402,8 +402,9 @@ class Authenticator:
     async def keep_alive(self, tenant_id: str, connection_id: str, person: str, rotation: int, *, actor: str) -> bool:
         """Refreshes one held sign-in now, whether or not its access token is still fresh, so a system that ends a
         sign-in left unused (Salesforce, after 30 days) keeps it. True when it was refreshed. A refresh the system
-        refuses (ends_sign_in) marks the sign-in as a call's refusal would: the team's account
-        needs reconnecting, or the person's own sign-in is refused. Any other failure leaves it for the next pass."""
+        refuses (ends_sign_in) marks the sign-in as a call's refusal would: the team's account needs reconnecting, or,
+        on an error about the grant (GRANT_ERRORS), the person's own sign-in is refused. Any other failure leaves it
+        for the next pass."""
         conn = await self.connections.get(tenant_id, connection_id)
         if conn is None or conn.status == "revoked" or not kind_of(str(conn.auth_kind)).holds_token:
             return False
@@ -421,7 +422,8 @@ class Authenticator:
                 tenant_id, connection_id, settings, proof, grant="none", stale_rotation=rotation, person=person
             )
         except AuthFailed as e:
-            if not ends_sign_in(e, own=person != SHARED):
+            own = person != SHARED
+            if not ends_sign_in(e, own=own) or (own and e.provider_error not in GRANT_ERRORS):
                 raise
             if person == SHARED:
                 await self._team_account_stopped(conn, e, actor)

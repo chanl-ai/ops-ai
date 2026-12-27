@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qsl
 
 import httpx
+import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -99,6 +100,32 @@ async def test_an_ended_grant_marks_the_account_for_a_reconnect(engine: AsyncEng
     assert account_state(account, await store.token(tenant, conn), datetime.now(UTC)) == "refused"
     james = await store.token(tenant, conn, "usr_james")
     assert james is not None and james.refused_at is not None, james
+
+
+NOT_ABOUT_THE_GRANT = {
+    "unauthorized_client": lambda: httpx.Response(400, json={"error": "unauthorized_client"}),
+    "invalid_request": lambda: httpx.Response(400, json={"error": "invalid_request"}),
+    "a bare 400": lambda: httpx.Response(400, json={}),
+    "a page with 401": lambda: httpx.Response(401, text="<html>sign in to the proxy</html>"),
+}
+
+
+@pytest.mark.parametrize("answer", list(NOT_ABOUT_THE_GRANT))
+async def test_the_pass_ends_a_persons_own_sign_in_only_on_an_error_about_the_grant(
+    engine: AsyncEngine, tenant: str, answer: str
+) -> None:
+    system = System()
+    system.handle = lambda request: NOT_ABOUT_THE_GRANT[answer]()
+    store, tokens, keepalive = rig(engine, system)
+    await _teams(engine, tenant, TEAM)
+    conn = await connection(store, tenant, "person")
+    await _held(engine, tokens, tenant, conn, "rt-james", idle=IDLE, person="usr_james")
+    assert await keepalive.once() == 0
+    james = await store.token(tenant, conn, "usr_james")
+    assert james is not None and james.refused_at is None, james
+    # The pass reads every tenant's sign-ins: leave none due for the next test.
+    async with engine.begin() as c:
+        await c.execute(connection_tokens.delete().where(connection_tokens.c.tenant_id == tenant))
 
 
 async def test_a_passing_fault_leaves_the_account_and_the_pass_goes_on(engine: AsyncEngine, tenant: str) -> None:

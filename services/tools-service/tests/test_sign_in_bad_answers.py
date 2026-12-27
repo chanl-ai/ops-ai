@@ -1,5 +1,5 @@
-"""Only a refusal ends a sign-in, by answer: a page or an empty body with 200, and a blocked or missing page, keep it.
-An OAuth error sent with 200 ends it."""
+"""Only a refusal ends a sign-in, by answer: a page or an empty body with 200, a blocked or missing page, and a 400 or
+401 page keep it. An OAuth error sent with 200 ends it."""
 
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ NOT_REFUSALS = {
     "an empty answer": lambda: httpx.Response(200, json={}),
     "a blocked page": lambda: httpx.Response(403, text="<html>blocked</html>"),
     "a missing page": lambda: httpx.Response(404, text="<html>not found</html>"),
+    "a page with 400": lambda: httpx.Response(400, text="<html>bad request</html>"),
+    "a page with 401": lambda: httpx.Response(401, text="<html>sign in to the proxy</html>"),
 }
 
 
