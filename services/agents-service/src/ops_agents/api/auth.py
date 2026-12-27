@@ -174,14 +174,14 @@ def step_up_ref(token: str | None) -> str | None:
 
 
 def require_step_up(rt: Runtime, subject: str, token: str | None) -> None:
-    """Refuses unless `token` is a step-up for `subject` from the last five minutes: one this service minted (dev
-    sign-in), or one platform-service issued after a password re-check (EdDSA, under its session key)."""
+    """Refuses unless `token` is a step-up for `subject` from the last five minutes: one platform-service issued after a
+    password re-check (EdDSA, under its session key), or, with development sign-in only, one this service minted."""
     if not (token or "").strip():
         raise StepUpRequired(
             "Re-authenticate to approve this: its approval policy asks each approver for a step-up first."
         )
     try:
-        if header_of(token or "").get("alg") == "EdDSA":
+        if rt.settings.auth_mode != "dev" or header_of(token or "").get("alg") == "EdDSA":
             verify_platform_step_up(rt, subject, token or "")
         else:
             verify_step_up(token or "", subject, step_up_signer(rt))
