@@ -65,8 +65,9 @@ queries = 4
 queries = 21
 caller = "service"
 
+# The test's one app declares no knowledge source, and an app without one is passed over before any statement.
 ["GET /v1/knowledge-sources"]
-queries = 4
+queries = 0
 
 ["GET /v1/knowledge-sources/off"]
 queries = 1
