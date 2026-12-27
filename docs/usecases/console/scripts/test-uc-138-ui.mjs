@@ -49,6 +49,7 @@ await withUiStack(
     const browser = await chromium.launch();
     const errors = [];
     const seen = {};
+    const scanShown = {};
     try {
       for (const [who, email] of PEOPLE) {
         const H = await as(email);
@@ -68,6 +69,13 @@ await withUiStack(
         const del = page.getByTestId('file-delete');
         await del.waitFor({ timeout: 120_000 });
         const fileDeleteOff = await del.isDisabled();
+        // The stack runs with scanning off, so no scanner read this file.
+        const sheetHeader = await page.getByTestId('file-sheet').locator('[data-slot="sheet-header"]').innerText();
+        await page.goto(`${consoleUrl}/files`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByPlaceholder('Search names, uploaders or digests…').fill('uc-138.txt');
+        const row = page.getByRole('row').filter({ has: page.getByTestId(`file-open-${file.id}`) });
+        await row.waitFor({ timeout: 120_000 });
+        scanShown[who] = { sheetHeader, listRow: await row.innerText() };
         seen[who] = {
           base: { canEdit: flags.base.canEdit, readOnly: baseReadOnly },
           source: { canEdit: flags.source.canEdit, readOnly: sourceReadOnly },
@@ -77,6 +85,8 @@ await withUiStack(
       const matches = (s) => s.base.readOnly === !s.base.canEdit && s.source.readOnly === !s.source.canEdit && s.file.deleteOff === !s.file.canDelete;
       check('each page follows the record’s own flags for each person', matches(seen.Priya) && matches(seen.Ravi), seen);
       check('the admin may change the base and the viewer may not, so the pages are tested both ways', seen.Priya.base.canEdit === true && seen.Ravi.base.canEdit === false, seen);
+      const saysNotScanned = (text) => /\bNot scanned\b/.test(text) && !/\bClean\b/.test(text);
+      check('a file no scanner read says "Not scanned", never "Clean", in its sheet header and its Files row', PEOPLE.every(([who]) => saysNotScanned(scanShown[who].sheetHeader) && saysNotScanned(scanShown[who].listRow)), scanShown);
       check('no page errors', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();

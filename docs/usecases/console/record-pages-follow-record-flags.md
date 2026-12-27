@@ -22,6 +22,7 @@ uploads one file as Priya.
 |---|---|---|
 | 1 | Priya and then Ravi open the base, the source's settings and the file | Each page is read-only exactly when the record's canEdit is false, and the file's Delete is off exactly when canDelete is false |
 | 2 | Compare the two | Priya may change the base and Ravi may not |
+| 3 | With file scanning off, each opens the file's sheet, then finds the file in the Files list | The sheet's header and the file's row both say "Not scanned", and neither says "Clean" |
 
 ## Acceptance layers
 
