@@ -253,6 +253,10 @@ split = docs.documents_read_segment(split["id"], split["segments"][0]["id"])
 The layout is the one for the seven-page example packet in the guide. A layout that leaves a page out, repeats one or
 names a type your team does not have is refused with 422 and `partition_invalid`.
 
+Call `documents_file_splits(file_id=…)` to list a file's splits, newest first; `current` is false on a split of an
+earlier version of the file. Call `documents_split_differences` with the split's id to list the values its documents
+do not agree on, each with its document and page.
+
 Starting a split needs `documents.run`, showing one needs `documents.view`, and moving pages or reading a document
 needs `documents.edit`, each in the file's team. [Split a document packet](../guide/use-cases/split-a-document-packet.md)
 has the fields of a row, the `split.finished` event and the limits.
