@@ -69,10 +69,6 @@ The api and ui layers start the fake Salesforce's sign-in server in Docker, so t
 
 | Layer | Script | Result |
 |---|---|---|
-| api | `tools-service/scripts/test-uc-581-api.py` | steps 1 to 11, run on GitHub |
-| ui | `tools-service/scripts/test-uc-581-ui.mjs` | steps 12 to 17, run on GitHub. Steps 16 and 17 open the agent's Tools tab (`/build/agents/<id>/tools`): Add tools and the held tools are on that tab, and the bare agent address opens Instructions |
+| api | `tools-service/scripts/test-uc-581-api.py` | passing (2026-12-27, on GitHub), 14 checks |
+| ui | `tools-service/scripts/test-uc-581-ui.mjs` | passing (2026-12-27, on GitHub), 8 checks. Steps 16 and 17 open the agent's Tools tab (`/build/agents/<id>/tools`): Add tools and the held tools are on that tab, and the bare agent address opens Instructions |
 | cli | `tools-service/scripts/test-uc-581-cli.py` | passing (2026-12-27), 5 checks. Steps 19 and 20 fail when the plugin check lets a query input through without a list or a format |
-
-## Setup state
-
-The agent read goes through `required()`. On 2026-11-12 its setup fails: `App plugin:opsai.salesforce was not found` when Salesforce is turned on.

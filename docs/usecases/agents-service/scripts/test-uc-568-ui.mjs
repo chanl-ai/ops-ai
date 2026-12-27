@@ -425,8 +425,8 @@ try {
         await step('40 the batch page shows progress, retries failed rows and downloads the table', async () => {
           if (!batchUrl) throw new Error('no batch page: Start from a file did not start a batch');
           // The page counts by itself as runs end. A reload would first draw the console's saved copy, an older count.
-          const settled = await page
-            .getByTestId('batch-headline')
+          const headline = page.getByTestId('batch-headline');
+          const settled = await headline
             .filter({ hasText: /10 of 12 finished, 2 failed/ })
             .innerText({ timeout: 180_000 })
             .catch(() => null);
@@ -445,6 +445,7 @@ try {
           narrow.batch = await sideways(page);
           await page.screenshot({ path: join(SHOTS, 'batch-375.png'), fullPage: true });
           await page.setViewportSize({ width: 1280, height: 900 });
+          if (!settled) throw new Error(`the headline still reads "${await headline.innerText({ timeout: 5_000 }).catch(() => 'nothing')}"`);
           await page.getByTestId('batch-retry-failed').click();
           const confirm = page.getByRole('alertdialog').getByRole('button', { name: /Retry/ });
           if (await seen(confirm, 2_000)) await confirm.click();
