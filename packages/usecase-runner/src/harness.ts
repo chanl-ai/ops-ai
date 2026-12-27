@@ -826,9 +826,9 @@ export interface Stack {
    * with none waits in the queue. Every worker still running stops with the stack.
    */
   startWorker(env?: Record<string, string>): Promise<EngineWorker>;
-  /** Kills the agents service, so whatever it was doing is cut where it stands, and starts a new process on the same
-   * address and database. */
-  restartAgents(): Promise<void>;
+  /** Kills the agents service as a crash does (SIGKILL), leaves it down for `downMs`, and starts it again on the same
+   * database and port; resolves once it answers. For a use case that proves what a restart mid-way leaves behind. */
+  crashAgents(downMs: number): Promise<void>;
 }
 
 export interface EngineWorker {
@@ -1086,7 +1086,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
   // On staging nothing is started: the console is the deployed one, and the script signs in as a role account (uiTarget).
   if (process.env[BASE_URL_VAR]) {
     pythonLib(['guard', process.argv[1] ?? '']);
-    return body(process.env[BASE_URL_VAR].replace(/\/+$/, ''), { startWorker: async () => ({ stop: async () => undefined }), restartAgents: async () => undefined } as unknown as Stack);
+    return body(process.env[BASE_URL_VAR].replace(/\/+$/, ''), { startWorker: async () => ({ stop: async () => undefined }), crashAgents: async () => undefined } as unknown as Stack);
   }
   const { options, signedInAs } = resolveStack(given);
   let forgetSignIn: (() => void) | undefined;
@@ -1173,8 +1173,9 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
   let opa: { url: string; stop: () => void } | undefined;
   const workers: ChildProcess[] = [];
   const stack: Stack = {
-    restartAgents: async () => {
+    crashAgents: async (downMs) => {
       signalGroup(agents.pid!, 'SIGKILL');
+      await new Promise((r) => setTimeout(r, downMs));
       agents = await startAgents();
     },
     startWorker: async (extra = {}) => {

@@ -339,6 +339,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-984 | kb-service | Staff ask a knowledge base about real documents and get the fact, the page and a plain reason | api | `kb-service/staff-ask-a-knowledge-base-about.md` |
 | uc-958 | platform-service | A signed-in role reads its own profile | api | `platform-service/a-signed-in-role-reads-its.md` |
 | uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, sdk, ui | `agents-service/a-test-chat-streams-typed-events.md` |
+| uc-1330 | agents-service | A chat reply survives rare connection faults | ui | `agents-service/a-chat-reply-survives-rare-connection-faults.md` |
 | uc-960 | tools-service | Upload a Python function as a code tool | sdk, ui | `tools-service/a-developer-uploads-a-python-function.md` |
 | uc-961 | agents-service | A chat answer from a code tool draws and reloads | api | `agents-service/a-chat-answer-from-a-code.md` |
 | uc-962 | agents-service | A builder describes an agent and gets a draft | api, sdk, cli, ui | `agents-service/a-builder-describes-an-agent-and.md` |

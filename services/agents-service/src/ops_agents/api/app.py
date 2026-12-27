@@ -65,7 +65,7 @@ from .chat_attachments import ChatAttachmentReader
 from .child_runs import ChildRuns
 from .deps import Runtime
 from .envelope import install_error_handlers
-from .fencing import ToolsFence
+from .fencing import DeadRuns, ToolsFence
 from .file_names import FilesServiceNames
 from .file_text import ReadingText
 from .memory import MemoryReads
@@ -446,6 +446,7 @@ async def open_runtime(
                 owner=owner or instance_owner(settings.port),
                 ttl=settings.lease_ttl_seconds,
                 on_takeover=ToolsFence(gateway_client, rt.graph_store) if gateway_client else None,
+                on_dead_run=DeadRuns(rt.graph_store),
             )
             rt.agent_graph = lambda agent_id: agent_wrapper.build(deps, saver, agent_id=agent_id)
             rt.graph_deps = deps

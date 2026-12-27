@@ -718,6 +718,7 @@ async def _start_run(
     assert rt.leases is not None
     await chat_turns.refuse_at_capacity(rt, str(row["team_id"]))
     try:
+        # Taking over a lease nobody released records the reply that died holding it as crashed (Leases.on_dead_run).
         generation = await rt.leases.acquire(thread_id, run_id)
     except LeaseHeldError as e:
         raise Conflict("A reply is already being written in this conversation.", code="run_active") from e

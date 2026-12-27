@@ -7739,6 +7739,18 @@
             "default": null,
             "title": "Runid"
           },
+          "running": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Running"
+          },
           "settings": {
             "anyOf": [
               {
@@ -7787,6 +7799,18 @@
             ],
             "default": null,
             "title": "Stopped"
+          },
+          "stopping": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Stopping"
           },
           "toolCalls": {
             "anyOf": [
@@ -7916,7 +7940,9 @@
           "skillRun",
           "turn",
           "runId",
-          "canRetry"
+          "canRetry",
+          "running",
+          "stopping"
         ],
         "title": "ChatMessage",
         "type": "object"

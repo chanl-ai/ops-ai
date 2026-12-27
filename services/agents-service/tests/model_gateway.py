@@ -162,10 +162,16 @@ async def models_gateway(engine: AsyncEngine, script: Script = scripted) -> Asyn
 
 @asynccontextmanager
 async def through_gateway(
-    engine: AsyncEngine, graph_models: Any, script: Script = scripted, *, checked: bool = False, **wiring: Any
+    engine: AsyncEngine,
+    graph_models: Any,
+    script: Script = scripted,
+    *,
+    checked: bool = False,
+    overrides: dict[str, Any] | None = None,
+    **wiring: Any,
 ) -> AsyncGenerator[Gateway]:
     """The agents app whose model calls go through models-service (`models_gateway`). `checked` holds every reply to
-    its documented schema, as `tests.conftest.started` does."""
+    its documented schema, as `tests.conftest.started` does; `overrides` are settings of the app's own."""
     async with models_gateway(engine, script) as m:
         settings = Settings(
             database_url=str(engine.url.render_as_string(hide_password=False)),
@@ -174,6 +180,7 @@ async def through_gateway(
             models_key=SecretStr(m.secret),
             model_alias=ALIAS,
             agents_builder_alias=ALIAS,
+            **(overrides or {}),
         )
         app = create_app(
             settings,
@@ -194,14 +201,20 @@ async def through_gateway(
 
 
 @asynccontextmanager
-async def platform_through_gateway(database_url: str, script: Script = scripted) -> AsyncGenerator[AsyncClient]:
+async def platform_through_gateway(
+    database_url: str, script: Script = scripted, **overrides: Any
+) -> AsyncGenerator[AsyncClient]:
     """`test_write_approval_policy.dev_platform` (platform-signed people, the scripted model, team names) with its
-    model calls through the gateway on the PostgreSQL test database, for the tests about a conversation's budget."""
+    model calls through the gateway on the PostgreSQL test database, for the tests about a conversation's budget.
+    `overrides` are settings of the agents app."""
     settings = Settings(database_url=database_url, seed_dir=SEED)
     auth = Auth(
         Identity(audience="agents", jwks=jwks, introspect=introspect, key_cache_s=0),
         ServiceAuth(audience="agents", verifiers=service_verifiers(settings, "agents")),
     )
-    async with empty_engine(database_url) as engine, through_gateway(engine, FakeGraphModels(), script, auth=auth) as g:
+    async with (
+        empty_engine(database_url) as engine,
+        through_gateway(engine, FakeGraphModels(), script, overrides=overrides, auth=auth) as g,
+    ):
         g.runtime.team_names = _Names()
         yield g.client
