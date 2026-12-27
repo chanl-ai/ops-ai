@@ -17,7 +17,7 @@ WORKERS=(worker)
 # it (the committed demo rules, so no turn reaches a real provider) and the fake bank the levy cases look customers up
 # in. Ahead of the services: tools-service trusts the fake bank's certificate, which the bank writes on its first start.
 FAKES=(fakeai models fakebank)
-# `make up` starts all of it, so after a reboot it is enough for `make demo-mailbox` and `make seed-walk`.
+# `make up` starts all of it, so after a reboot it is enough for `make court-order-demo`.
 # OPS_INFRA=external: the fake bank is the compose sidecar aliased as api.bank.test, not a process in this container.
 if [[ "${OPS_INFRA:-}" == external ]]; then
   UP_SERVICES=(fakeai models "${SERVICES[@]}" worker)

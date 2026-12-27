@@ -6,7 +6,7 @@ One email carries court order documents of different kinds. The court order mail
 attachment in its own run of `levy_read_one`, in parallel: the kind is detected (Extract with Detect), a doubtful read waits for a person, each kind
 is worked out with a Calculate step, a case opens, and the outside system is told by webhook through the tools
 gateway. The sender gets a reply once acknowledged. Nothing is faked but the bank and the model; the fake model's
-answers for these files replay the shared stack's real run of 2026-10-19 (`docs/console/mailbox-demo.md`).
+answers for these files replay a real model's run. Sending the email by hand: `docs/console/mailbox-demo.md`.
 
 ## Preconditions
 
