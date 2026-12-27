@@ -424,6 +424,8 @@ module_of() {
 # Pid listening on this service's port that is this stack's leftover (same module), or empty.
 ours_listener() {
   local svc=$1 pid cmd mod
+  # A sidecar runs the bank there, which this script neither starts nor stops.
+  if [[ "$svc" == fakebank && "${OPS_INFRA:-}" == external ]]; then return 1; fi
   pid=$(listener "$(port_of "$svc")") || return 1
   [[ -n "$pid" ]] || return 1
   mod=$(module_of "$svc")
@@ -665,7 +667,7 @@ stop_moved() {
   # The recorded address can match while fakebank still listens on an earlier one (the route flipped after make up
   # wrote the file; health then reports STALE). Restart whenever this address does not answer on the bank port.
   if [[ -n "$was" && "$was" != "$now" ]] || [[ -n "$pinned" && "$pinned" != "$now" ]] \
-    || { ! nc -z -w 3 "$now" "$FAKE_BANK_PORT" 2>/dev/null && { alive fakebank || listener "$FAKE_BANK_PORT" >/dev/null; }; }; then
+    || { ! nc -z -w 3 "$now" "$FAKE_BANK_PORT" 2>/dev/null && { alive fakebank || ours_listener fakebank >/dev/null; }; }; then
     echo "this machine's private address is $now (was ${was:-unknown}); restarting the dev fakes that bind it"
     stop fakebank
     stop tools
