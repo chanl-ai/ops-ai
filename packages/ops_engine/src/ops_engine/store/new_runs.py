@@ -33,6 +33,8 @@ class NewRun(TypedDict):
     input: Json
     created_by: str
     started_via: NotRequired[str | None]
+    chat_id: NotRequired[str | None]
+    chat_step: NotRequired[str | None]
     after_seconds: NotRequired[float]
     priority: NotRequired[int]
 

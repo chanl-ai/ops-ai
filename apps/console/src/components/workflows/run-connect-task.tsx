@@ -5,6 +5,7 @@ import { QueryError } from '@/components/shared/query-states';
 import { Section } from '@/components/shared/surface';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useReview } from '@/hooks/queries';
+import { runTaskId } from '@/lib/chat-run';
 import type { EngineRun } from '@/lib/types/engine';
 
 /** The event a step parks on while it waits for a person to connect their own account of an app. */
@@ -14,8 +15,7 @@ const CONNECTED = 'app_account.connected';
 export function connectTaskId(run: Pick<EngineRun, 'id' | 'waiting'>): string | null {
   const payload = run.waiting?.payload;
   if (!payload || payload.kind !== 'external' || payload.event !== CONNECTED) return null;
-  // The task's id is the step's when the park names it, else the run's, as Human Tasks lists it.
-  return typeof payload.step_id === 'string' && payload.step_id ? payload.step_id : run.id;
+  return runTaskId(run);
 }
 
 /**

@@ -54,6 +54,20 @@
    ]
   },
   {
+   "row": "page: Console service addresses",
+   "globs": [
+    "apps/console/src/lib/api/index.ts",
+    "apps/console/src/lib/api/address.ts",
+    "packages/usecase-runner/src/console-build.ts"
+   ],
+   "usecases": [
+    "uc-088",
+    "uc-152",
+    "uc-757",
+    "uc-136"
+   ]
+  },
+  {
    "row": "page: Sign in",
    "globs": [
     "apps/console/src/app/(auth)/login/**",

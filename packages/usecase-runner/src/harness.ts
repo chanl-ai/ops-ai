@@ -344,6 +344,9 @@ export async function consoleSignIn(browser: import('playwright').Browser, conso
 export async function replyDone(res: import('playwright').Response | null | undefined, maxMs = 60_000): Promise<void> {
   const page = res?.request().frame()?.page();
   await page?.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'hidden', timeout: maxMs }).catch(() => undefined);
+  // The page stops waiting on a reply that sends it nothing for its limit, while the service goes on with it.
+  const gaveUp = page?.getByText(/^No reply after/).first();
+  if (await gaveUp?.isVisible()) throw new Error(`the page gave up on the reply: ${await gaveUp?.innerText()}`);
 }
 
 /**
@@ -800,6 +803,9 @@ export interface Stack {
    * with none waits in the queue. Every worker still running stops with the stack.
    */
   startWorker(env?: Record<string, string>): Promise<EngineWorker>;
+  /** Kills the agents service, so whatever it was doing is cut where it stands, and starts a new process on the same
+   * address and database. */
+  restartAgents(): Promise<void>;
 }
 
 export interface EngineWorker {
@@ -1050,7 +1056,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
   // On staging nothing is started: the console is the deployed one, and the script signs in as a role account (uiTarget).
   if (process.env[BASE_URL_VAR]) {
     pythonLib(['guard', process.argv[1] ?? '']);
-    return body(process.env[BASE_URL_VAR].replace(/\/+$/, ''), { startWorker: async () => ({ stop: async () => undefined }) } as unknown as Stack);
+    return body(process.env[BASE_URL_VAR].replace(/\/+$/, ''), { startWorker: async () => ({ stop: async () => undefined }), restartAgents: async () => undefined } as unknown as Stack);
   }
   const { options, signedInAs } = resolveStack(given);
   let forgetSignIn: (() => void) | undefined;
@@ -1085,7 +1091,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
     modelsRoute.OPS_AGENTS_SEED_FILE = 'seed/chat_agents.json';
   }
   let agentsEnv: NodeJS.ProcessEnv = {};
-  const agents = await serve(
+  const startAgents = () => serve(
     'agents',
     AGENTS_PORT,
     [
@@ -1119,6 +1125,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
     `http://127.0.0.1:${AGENTS_PORT}/health`,
     90_000,
   );
+  let agents = await startAgents();
   let consoleProc: ChildProcess | undefined;
   let embedProc: ChildProcess | undefined;
   let embedTsconfig: string | undefined;
@@ -1136,6 +1143,10 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
   let opa: { url: string; stop: () => void } | undefined;
   const workers: ChildProcess[] = [];
   const stack: Stack = {
+    restartAgents: async () => {
+      signalGroup(agents.pid!, 'SIGKILL');
+      agents = await startAgents();
+    },
     startWorker: async (extra = {}) => {
       mkdirSync(LOG_DIR, { recursive: true });
       const logPath = join(LOG_DIR, `worker-${AGENTS_PORT}-${workers.length + 1}.log`);
@@ -1397,7 +1408,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
       // A console switch the use case turns on (NEXT_PUBLIC_*); part of the build's key, so it gets its own build.
       ...options.consoleSwitches,
     };
-    // Production build by default: built once per source hash and stack shape, then a copy per run (console-build.ts).
+    // Production build by default: built once per source hash and console switches, then a copy per run (console-build.ts).
     // OPS_USECASE_CONSOLE=dev keeps `next dev`, for a run that needs hot reload or a page the build omits.
     const dev = process.env.OPS_USECASE_CONSOLE === 'dev';
     let consoleArgv = ['pnpm', 'exec', 'next', 'dev', '-p', String(CONSOLE_PORT)];

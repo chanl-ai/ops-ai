@@ -35,7 +35,8 @@ export interface EngineApi {
   startRun(input: EngineRunInput): Promise<EngineRunStarted>;
   /** Starts a run from the start form its trigger declares, through the entry the real source uses; 422 for a trigger with none. */
   startWorkflow(input: StartWorkflowInput): Promise<EngineRunStarted>;
-  run(runId: string): Promise<EngineRunDetail>;
+  /** `inChat`: as the card in the chat that started the run shows it, so masked when that chat's agent masks. */
+  run(runId: string, opts?: { inChat?: boolean }): Promise<EngineRunDetail>;
   /** Cancels a run that has not ended; 409 once it succeeded or failed. */
   cancelRun(runId: string): Promise<EngineRun>;
   /** Queues a Stuck run again from its last recorded step; 409 `run_not_stuck` once it moved on. */
