@@ -46,6 +46,11 @@ class OutboundMessage:
     attachments: tuple[OutboundAttachment, ...] = ()
 
 
+class MailNotSentError(OSError):
+    """The message never left: no connection, TLS or sign-in failed before it was handed over. The cause is the
+    failure itself."""
+
+
 class MailSender(Protocol):
     async def send(self, message: OutboundMessage) -> str:
         """Sends the message and returns the provider's reference for it; raises when the provider refused it."""
@@ -91,13 +96,16 @@ class SmtpSender:
 
     def _send(self, m: EmailMessage, password: str | None, address: str | None) -> None:
         with smtplib.SMTP(timeout=self.timeout) as s:
-            s.connect(address or self.host, self.port)
-            # starttls verifies the certificate against `_host`, which connect set to the address dialled.
-            s._host = self.host  # pyright: ignore[reportAttributeAccessIssue]
-            if self.starttls:
-                s.starttls(context=ssl.create_default_context())
-            if self.username:
-                s.login(self.username, password or "")
+            try:
+                s.connect(address or self.host, self.port)
+                # starttls verifies the certificate against `_host`, which connect set to the address dialled.
+                s._host = self.host  # pyright: ignore[reportAttributeAccessIssue]
+                if self.starttls:
+                    s.starttls(context=ssl.create_default_context())
+                if self.username:
+                    s.login(self.username, password or "")
+            except OSError as e:
+                raise MailNotSentError(str(e)) from e
             s.send_message(m)
 
     async def send(self, message: OutboundMessage) -> str:
