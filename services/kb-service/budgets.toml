@@ -45,7 +45,7 @@ queries = 1
 
 # The base's reads in one transaction; agents-service is asked who uses the base with none open.
 ["GET /v1/knowledge-bases/{kb_id}"]
-queries = 8
+queries = 7
 
 ["GET /v1/knowledge-bases/{kb_id}/documents"]
 # The base, its links and sources, then the page in SQL: a count, the page, and one per facet (seven); then which
@@ -80,7 +80,7 @@ not_budgeted = "requires the plugin query parameter, which the budget's call by 
 ["GET /v1/sources/{source_id}"]
 # Two of these ask which copy of each of the source's texts answers, for the count of copies left out: who reads what,
 # then the documents from their own table alone, so no row estimate can pair every document with every link.
-queries = 10
+queries = 9
 
 # Two transactions, one per store read (the source, its items); the sampled files are read from storage with none open.
 ["GET /v1/sources/{source_id}/ai-estimate"]

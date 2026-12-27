@@ -67,6 +67,7 @@ async def test_keep_and_flag_keeps_a_removed_item_searchable_and_marked(
 async def test_a_new_source_splits_with_the_base_defaults(client: httpx.AsyncClient) -> None:
     kb_id = await base(client, "Rate tables", sourceDefaults={"strategies": ["fixed"], "size": 200, "overlap": 20})
     src = data(await client.post("/v1/sources", json={"type": "push", "name": "Rate sheets", "kbIds": [kb_id]}), 201)
-    assert (src["ingest"]["strategies"], src["ingest"]["size"], src["ingest"]["overlap"]) == (["fixed"], 200, 20)
+    split = src["ingest"]
+    assert (split["strategies"], split["size"], split["overlap"]) == (["fixed", "card"], 200, 20), split
     alone = data(await client.post("/v1/sources", json={"type": "push", "name": "Loose notes"}), 201)
-    assert alone["ingest"]["strategies"] != ["fixed"], alone["ingest"]
+    assert "fixed" not in alone["ingest"]["strategies"], alone["ingest"]

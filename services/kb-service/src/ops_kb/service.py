@@ -1228,10 +1228,10 @@ class KnowledgeService:
             by_kb, by_source = await self._joined(who.tenant_id)
             attached = await self.store.sources(who.tenant_id, by_kb.get(kb_id, []))
             running = await self.store.running_sources(who.tenant_id)
-            counts = await self._counts(who.tenant_id)
+            counts = {s.id: self._count_of(s) for s in attached}
             jobs = await self._jobs(who.tenant_id, by_kb.get(kb_id, []))
             cov = await self.embedding_coverage(who, kb_id)
-            feeding = await self._feeding(who.tenant_id)
+            feeding = await self._feeding(who.tenant_id, by_kb)
         using = await self.agents.usage(who.tenant_id, who.team_id, [kb_id])
         named = await self._owner_names(who, [b.owner])
         return {
@@ -1447,9 +1447,12 @@ class KnowledgeService:
         split = narrow.an_object(settings_of(b, table_rows=self.table_rows)["sourceDefaults"], "sourceDefaults")
         return {k: v for k, v in split.items() if default.get(k) != v}
 
-    async def _feeding(self, tenant: str) -> dict[str, list[tuple[BaseRow, Sync]]]:
-        """Each source's bases, each with its own sync rules."""
-        by_kb, _ = await self._joined(tenant)
+    async def _feeding(
+        self, tenant: str, by_kb: dict[str, list[str]] | None = None
+    ) -> dict[str, list[tuple[BaseRow, Sync]]]:
+        """Each source's bases, each with its own sync rules. `by_kb` is `_joined`'s, from a caller that has read it."""
+        if by_kb is None:
+            by_kb, _ = await self._joined(tenant)
         found: dict[str, list[tuple[BaseRow, Sync]]] = {}
         for b in await self.store.bases(tenant):
             for source_id in by_kb.get(b.id, []):
@@ -1458,8 +1461,8 @@ class KnowledgeService:
 
     async def _shown(self, who: Who, s: SourceRow) -> SourceView:
         """One source as a write answers with it."""
-        _, by_source = await self._joined(who.tenant_id)
-        feeding = (await self._feeding(who.tenant_id)).get(s.id, [])
+        by_kb, by_source = await self._joined(who.tenant_id)
+        feeding = (await self._feeding(who.tenant_id, by_kb)).get(s.id, [])
         return self._source(s, by_source.get(s.id, []), feeding)
 
     async def sync_rules(self, tenant: str, source_id: str) -> Sync:
@@ -1527,7 +1530,7 @@ class KnowledgeService:
         counts = {str(x.id): self._count_of(x) for x in found}
         recent = [_run(r) for r in (await self.store.runs(who.tenant_id, source_id=source_id))[:5]]
         items = await self.store.items(who.tenant_id, source_ids=[source_id])
-        feeding = (await self._feeding(who.tenant_id)).get(source_id, [])
+        feeding = (await self._feeding(who.tenant_id, by_kb)).get(source_id, [])
         copies = await self._copies(who, items, source_id=source_id)
         return {
             **self._source(s, by_source.get(source_id, []), feeding),
