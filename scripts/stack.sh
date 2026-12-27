@@ -3,7 +3,7 @@
 # console with chat on the agents service.
 # Each runs in the background with its log in $OPS_LOG_DIR/<svc>.log and its pid in $OPS_RUN_DIR/<svc>.pid. Ports and
 # directories come from make/env.mk; run through make, under your secrets manager.
-# Usage: scripts/stack.sh up|down|restart|restart-scope <svc>|health|start <svc>|stop <svc>|logs <svc>|stop-stale|check-fresh|head-fresh|note-migrations|stop-for-reset|mono-env
+# Usage: scripts/stack.sh up|down|restart|restart-scope <svc>|health|start <svc>|stop <svc>|logs <svc>|stop-stale|check-fresh|head-fresh|note-migrations|stop-for-reset|mono-env|mode|migration-dirs <svc>|stop-scope <svc>
 set -euo pipefail
 # Job control puts each background service in its own process group, so `down` stops its children (uv, node) too.
 set -m
@@ -88,10 +88,7 @@ RUN_ABS=$(cd "$RUN_DIR" && pwd)
 # The runner is never one of them: it executes code a team wrote and holds no key and no database login, and inside
 # the one process its sandbox would share memory with every other service's. It stays a process of its own.
 MONO_SERVICES=(models platform agents tools files documents kb worker)
-MONO=${OPS_STACK_MONO:-$([[ -f "$RUN_DIR/mono.pid" ]] && echo 1 || echo 0)}
-# The one process starts at its first service, models, and its tools-service trusts the certificate that is there then:
-# the fake bank goes first, and `up` waits for it as it does before tools-service of its own.
-if [[ "$MONO" == 1 && "${OPS_INFRA:-}" != external ]]; then UP_SERVICES=(fakeai fakebank models "${SERVICES[@]}" worker); fi
+# Which of the two this run works on is decided below, once the functions it needs are there (started_mode).
 MONO_DIR=$RUN_ABS/mono
 # The worker inside the one process starts once this file exists (`start worker`), as its own process starts last.
 MONO_GO=$MONO_DIR/worker.go
@@ -275,9 +272,12 @@ mono_env() {
   set +f
 }
 
-restart_scope() {
-  if [[ "$(unit_of "$1")" == mono ]]; then echo "$1: runs in the one process (MONO=1) with ${MONO_SERVICES[*]}; restarting it restarts all of them"; fi
+# One line when stopping or restarting a service does the same to others: under MONO=1 its process is everyone's.
+scope_line() {
+  if [[ "$(unit_of "$1")" == mono ]]; then echo "$1: runs in the one process (MONO=1) with ${MONO_SERVICES[*]}; $2 all of them"; fi
 }
+restart_scope() { scope_line "$1" "restarting it restarts"; }
+stop_scope() { scope_line "$1" "stopping it stops"; }
 known() { [[ " ${SERVICES[*]} ${WORKERS[*]} ${FAKES[*]} $([[ "$MONO" == 1 ]] && echo mono) " == *" ${1:-} "* ]] || { echo "unknown service '${1:-}'; one of: ${SERVICES[*]} ${WORKERS[*]} ${FAKES[*]}" >&2; exit 2; }; }
 pidfile() { echo "$RUN_DIR/$(unit_of "$1").pid"; }
 # Running, and the process this script started: a pid file outlives its process when that dies without `stop` (a
@@ -332,7 +332,39 @@ started_auth() { cat "$(authfile "$1")" 2>/dev/null || echo dev; }
 # Each reader below takes a command's whole output before it picks from it. Under pipefail a reader that stops early
 # (`| head -1`, `grep -q`) leaves the writer to die of SIGPIPE, the pipe answers 141, and set -e ends the script:
 # `start worker` stopped this way whenever two old workers were alive (scripts/tests/test_stack_pipes.py).
-listener() { local out; out=$(lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null) || return; echo "${out%%$'\n'*}"; }
+listener() {
+  local out
+  if ! command -v lsof >/dev/null; then
+    # A Linux machine may have no lsof: every port would read as free, and a process with no pid file never be found.
+    [[ "$(ss -Hltnp "sport = :$1" 2>/dev/null)" =~ pid=([0-9]+) ]] && echo "${BASH_REMATCH[1]}"
+    return
+  fi
+  out=$(lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null) || return
+  echo "${out%%$'\n'*}"
+}
+
+# The one process when its pid file was lost: what serves the port of one of its services and runs its module.
+lost_mono() {
+  local svc port pid cmd
+  [[ ! -f "$RUN_DIR/mono.pid" ]] || return 0
+  for svc in "${MONO_SERVICES[@]}"; do
+    port=$(port_of "$svc")
+    [[ -n "$port" ]] && pid=$(listener "$port") && [[ -n "$pid" ]] || continue
+    cmd=$(ps -p "$pid" -o command= 2>/dev/null) || continue
+    if [[ "$cmd " == *"$(module_of mono) "* ]]; then echo "$pid"; return 0; fi
+  done
+  return 0
+}
+
+# How the stack that runs was started: 1 the one process, 0 a process each. A pid file outlives a crash, so a restart
+# comes back the way it was; a lost one is made up for by what serves the ports. Only with nothing started does the
+# setting (MONO= or .env) answer, so a setting changed since never makes a stop or a restart look for the wrong process.
+started_mode() {
+  local svc
+  if [[ -f "$RUN_DIR/mono.pid" ]]; then echo 1; return; fi
+  for svc in "${MONO_SERVICES[@]}"; do if [[ -f "$RUN_DIR/$svc.pid" ]]; then echo 0; return; fi; done
+  if [[ -n "$(lost_mono)" || "${MONO:-}" == 1 ]]; then echo 1; else echo 0; fi
+}
 
 # Env of a pid: Linux /proc, else ps eww (macOS). Used to tell this stack's leftovers from another stack's.
 pid_env() {
@@ -403,21 +435,26 @@ ours_listener() {
 # The service folder whose migrations a service needs before it starts; the worker runs agents-service's code.
 migrations_of() { case "$1" in platform | agents | tools | kb | files | documents | models) echo "services/$1-service" ;; worker) echo services/agents-service ;; esac; }
 
+# The service folders a start of $1 migrates, one per line: the one process runs seven services' chains, not only the
+# named one's. make restart notes what these ran (scripts/schema_sync.py), so the two lists are this one.
+migration_dirs() {
+  local each
+  if [[ "$(unit_of "$1")" != mono ]]; then migrations_of "$1"; return; fi
+  for each in "${MONO_SERVICES[@]}"; do [[ "$each" == worker ]] || migrations_of "$each"; done
+}
+
 # New code started on an older schema fails at its first query (a 500 on sign-in once 0024 was committed but never
 # applied), so each start applies the service's own migrations first and starts nothing when they fail.
 migrate() {
-  local dir out each
-  if [[ "$1" == mono ]]; then
-    for each in "${MONO_SERVICES[@]}"; do [[ "$each" == worker ]] || migrate "$each" || return 1; done
-    return 0
-  fi
-  dir=$(migrations_of "$1")
-  [[ -n "$dir" && -f "$dir/alembic.ini" ]] || return 0
-  if ! out=$(uv run --directory "$dir" alembic upgrade head 2>&1); then
-    echo "$1: migrations failed, not starting it:" >&2
-    echo "$out" | tail -5 >&2
-    return 1
-  fi
+  local dir out
+  for dir in $(migration_dirs "$1"); do
+    [[ -f "$dir/alembic.ini" ]] || continue
+    if ! out=$(uv run --directory "$dir" alembic upgrade head 2>&1); then
+      echo "$1: migrations of $dir failed, not starting it:" >&2
+      echo "$out" | tail -5 >&2
+      return 1
+    fi
+  done
 }
 
 start() {
@@ -491,10 +528,15 @@ running() { kill -0 "$1" 2>/dev/null && [[ "$(ps -o stat= -p "$1" 2>/dev/null)" 
 STILL_RUNNING=()
 
 stop() {
-  local svc pid tries
+  local svc pid= tries
   svc=$(unit_of "$1")
   if alive "$svc"; then
     pid=$(cat "$(pidfile "$svc")")
+  elif [[ "$svc" == mono ]]; then
+    pid=$(lost_mono)
+    [[ -z "$pid" ]] || echo "mono: pid $pid still serves this stack's ports with no record of what it runs; stopping it"
+  fi
+  if [[ -n "$pid" ]]; then
     kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
     # The one process ends when its slowest service has (tools-service takes about 11 s), and holds every port until
     # then: a start that follows at once would find them taken and start nothing.
@@ -635,6 +677,8 @@ stop_other_mode() {
   elif alive mono; then
     stop mono
   fi
+  # Its pid file was lost: in either mode it holds the ports, and what code it runs is unknown.
+  if [[ -n "$(lost_mono)" ]]; then stop mono; fi
   return 0
 }
 
@@ -926,6 +970,16 @@ head_fresh() {
   return 0
 }
 
+# Which of the two `down` is about to stop; nothing when neither runs.
+down_says() {
+  local svc
+  if alive mono || [[ -n "$(lost_mono)" ]]; then echo "down: stopping the one process (MONO=1) and what runs beside it"; return; fi
+  for svc in "${MONO_SERVICES[@]}"; do
+    if RAW_UNITS=1 alive "$svc"; then echo "down: stopping a process for each service (MONO=0)"; return; fi
+  done
+  return 0
+}
+
 # The name a service's log lines carry (service.name), which picks its lines out of the one process's log.
 log_name() { case "$1" in worker) echo agents-worker ;; *) echo "$1-service" ;; esac; }
 
@@ -949,6 +1003,11 @@ logs() {
   if [[ "${OPS_LOGS_FOLLOW:-1}" == 1 ]]; then tail -n 50 -f "$file"; else tail -n "${OPS_LOGS_LINES:-50}" "$file"; fi
 }
 
+MONO=${OPS_STACK_MONO:-$(started_mode)}
+# The one process starts at its first service, models, and its tools-service trusts the certificate that is there then:
+# the fake bank goes first, and `up` waits for it as it does before tools-service of its own.
+if [[ "$MONO" == 1 && "${OPS_INFRA:-}" != external ]]; then UP_SERVICES=(fakeai fakebank models "${SERVICES[@]}" worker); fi
+
 case "${1:-}" in
   up)
     # --no-worker leaves the worker to the caller: make up seeds the mailboxes' secrets and egress hosts first.
@@ -964,6 +1023,7 @@ case "${1:-}" in
     wait_ready
     ;;
   down)
+    down_says
     for svc in "${SERVICES[@]}" "${WORKERS[@]}" "${FAKES[@]}"; do stop "$svc"; done
     # Whichever way the stack was started: the one process, and a service left running as a process of its own.
     MONO=1
@@ -971,8 +1031,11 @@ case "${1:-}" in
     for svc in "${MONO_SERVICES[@]}"; do RAW_UNITS=1 stop "$svc"; done
     rm -f "$MONO_GO"
     ;;
-  # One line when restarting the named service restarts more than it: under MONO=1 its process is everyone's.
   restart-scope) known "${2:-}"; restart_scope "$2" ;;
+  stop-scope) known "${2:-}"; stop_scope "$2" ;;
+  # 1 when this run works on the one process, else 0; make holds a restart to it while the pid files are gone.
+  mode) echo "$MONO" ;;
+  migration-dirs) known "${2:-}"; migration_dirs "$2" ;;
   restart)
     if [[ -n "${2:-}" ]]; then known "$2"; restart_scope "$2"; stop "$2"; start "$2"; else for svc in "${SERVICES[@]}"; do stop "$svc"; done; for svc in "${SERVICES[@]}"; do start "$svc"; done; fi
     wait_ready

@@ -43,11 +43,13 @@ converter-down: ## Stop the converter container of this stack, its relay and its
 
 # MONO=1 runs seven Python services and the worker as one process (services/mono), each on its own port with its
 # own settings, in less memory: for a small install or a development machine. The runner executes team-written code
-# and stays a process of its own. A stack already running keeps the mode it was started in, so restart, health, logs
-# and down need no MONO=; MONO=0 goes back to a process each.
-STARTED_MONO := $(shell [ -f $(OPS_RUN_DIR)/mono.pid ] && echo 1)
-MONO ?= $(STARTED_MONO)
-export OPS_STACK_MONO := $(if $(filter 1,$(MONO)),1,0)
+# and stays a process of its own. Only `make up` reads MONO: every other target works on the stack as it was started
+# (scripts/stack.sh, started_mode), and `make up` without it keeps that mode; MONO=0 goes back to a process each.
+# One answer for the whole run, the makes it calls included, asked before anything stops: the pid files go with a stop.
+ifeq ($(origin OPS_STACK_MONO),undefined)
+  export OPS_STACK_MONO := $(shell MONO='$(filter 1,$(MONO))' OPS_RUN_DIR='$(OPS_RUN_DIR)' OPS_LOG_DIR='$(OPS_LOG_DIR)' $(foreach p,MODELS PLATFORM AGENTS TOOLS FILES DOCUMENTS KB,OPS_$(p)_PORT='$(OPS_$(p)_PORT)') $(STACK) mode 2>/dev/null)
+endif
+up: export OPS_STACK_MONO := $(if $(strip $(MONO)),$(if $(filter 1,$(MONO)),1,0),$(OPS_STACK_MONO))
 
 up: stack-guard db-owner-guard offset-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; MONO=1 runs the Python services and the worker as one process; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
 	@# A mistyped database name stops here, with a running stack left as it is. A shared stack makes its own below.
@@ -133,12 +135,13 @@ MIGRATE_NOTING = failed=0; for d in $(2); do $(MAKE) $(1) -C $$d migrate || { fa
 
 restart: ## Restart the services `make up` started (SVC=agents|worker|tools|kb|files|platform|console for one; under MONO=1 a Python service restarts the one process), migrating each first
 	@# Each service's chain is applied between stop and start, as make up does, so a restart of newer code never
-	@# meets a table without its new columns. The console, the embed app, the API docs page, the runner and the fakes
-	@# have no database; the worker uses agents-service's.
+	@# meets a table without its new columns. The chains are the ones the start would run (migration-dirs: seven under
+	@# MONO=1, none for the console, the runner and the fakes), so each is noted here and none runs unrecorded.
 	@$(call files_only_refuse,box-dev)
 	@if [ -n "$(SVC)" ]; then \
 		$(STACK) restart-scope $(SVC) && $(STACK) stop $(SVC) && \
-		{ case "$(SVC)" in console|worker|embed|apidocs|runner|fakeai|fakebank) ;; *) $(BEGIN_REVISIONS) && { $(call MIGRATE_NOTING,-s,$(SVC_DIR_$(SVC))); };; esac; } && \
+		dirs=$$($(STACK) migration-dirs $(SVC)) && \
+		{ [ -z "$$dirs" ] || { $(BEGIN_REVISIONS) && { $(call MIGRATE_NOTING,-s,$$dirs); }; }; } && \
 		$(STACK) start $(SVC); \
 	else \
 		$(STACK) down && $(BEGIN_REVISIONS) && \
