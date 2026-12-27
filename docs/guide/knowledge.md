@@ -467,13 +467,15 @@ nothing. AI steps are approved in the console ([Add AI steps to a source](#add-a
 
 ## Settings
 
-A base's **Settings** tab has these sections:
+A base's **Settings** tab lists its sections beside the settings; choose one to go to it. A dot marks a section with
+unsaved changes, and an alert marks one with a value to correct. The sections are:
 
 | Section | What it controls |
 |---|---|
 | **Chunks** | Defaults for each new source of the base: how it is split into chunks. A source keeps its own copy |
 | **Embedding** | The one embedding model for the whole installation, so every base can be searched together |
-| **Search** | How every search of the base works: the mix of keywords and meaning, the **Keyword floor** and **Meaning floor**, the scores that count as an answer, how many chunks come back and how many from one document, filters, **Rerank** and rewriting the question |
+| **Search** | How every search of the base works: the mix of keywords and meaning, the **Keyword floor** and **Meaning floor**, the scores that count as an answer, how many chunks come back and how many from one document, **Rerank** and rewriting the question |
+| **Filters** | Which documents a search of the base looks at: collections, sources, tags and metadata conditions. A filter is not access |
 | **Answer** | What a search gives back |
 | **Sync** | How the base takes changes from its sources |
 | **Trust and upkeep** | The review period of verified documents, whether outdated documents are left out, and whether unanswered questions are kept |

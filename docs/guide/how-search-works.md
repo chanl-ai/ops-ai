@@ -4,7 +4,7 @@ Status: current.
 
 If a question returns the wrong chunk, or nothing at all, it helps to know which part of the search decided that. A knowledge base searches by keywords and by meaning, joins the two lists, and can then ask a model to put the result in order. This page explains each step, the setting that changes it, and what the search cannot do.
 
-The settings named here are on the base's **Settings** tab under **Search**. The starting values are those of a base made with **Answers with sources**.
+The settings named here are on the base's **Settings** tab under **Search**, and the filters under **Filters**. The starting values are those of a base made with **Answers with sources**.
 
 ## Find why a question missed
 
