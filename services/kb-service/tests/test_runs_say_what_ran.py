@@ -1,5 +1,6 @@
 """What a sync run says of its work, by failure mode: a title rule judged on the file's name alone, a pushed item's run
-recorded as a manual sync, and a late reading's model spend put on a run that has not started or lost as a run ends."""
+recorded as a manual sync, a late reading's model spend put on a run that has not started or lost as a run ends, and a
+document that was indexed reported as an error because its page picture could not be held."""
 
 from __future__ import annotations
 
@@ -12,12 +13,14 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity.fastapi import DEV_TEAM
-from ops_kb.files import KnowledgeFiles
+from ops_kb.files import FilesServiceIntake, KnowledgeFiles
 from ops_kb.store import KnowledgeStore
 
 from .conftest import kb_client, run_end, sync_run
+from .files_fake import FakeFilesService
 from .pdfs import RATES, policy_pdf
 from .readings_fake import LocalReadings, NoWords
+from .test_add_existing_files import Drawn, add, stored
 from .test_bases_and_sources import data
 from .test_failed_document_shown_everywhere import reading_event
 from .test_item_text import DIAGRAM, PDF_READER, review_pdf
@@ -222,3 +225,44 @@ async def test_spend_added_to_a_sync_still_running_is_kept_when_it_ends(
         ended = await run_end(client, run)
     assert late and ended["status"] == "success", (late, ended)
     assert ended["counts"].get("modelCalls", 0) == len(ai.asked), (late, ai.asked, ended["counts"])
+
+
+class _NoHolds(FakeFilesService):
+    """A files-service that stops answering when asked to hold one of `drawings`, after serving everything else."""
+
+    down = False
+    drawings: dict[str, str]
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        holds = [f"/v1/files/{d}/references" for d in self.drawings.values()]
+        if self.down and request.method == "POST" and request.url.path in holds:
+            raise httpx.ConnectError("files-service did not answer", request=request)
+        return super().handle(request)
+
+
+@pytest.mark.usefixtures("no_sync_wait")
+async def test_a_document_indexed_without_its_page_picture_is_no_error_and_gets_the_picture_later(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    fake = _NoHolds()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    readings = Drawn(intake, fake, files)
+    fake.drawings, fake.down = readings.drawings, True
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        src = await file_source(client)
+        fid = await stored(fake, files, tenant, "rates.pdf", RATES)
+        data(await add(client, src["id"], fid))
+        run: dict[str, Any] = data(await client.post(f"/v1/sources/{src['id']}/sync"), 202)
+        # Until the run ends, or its first try has failed and it waits for the next.
+        for _ in range(500):
+            run = data(await client.get(f"/v1/sync-runs/{run['id']}"))
+            if run["status"] not in ("queued", "running") or run.get("nextTryAt"):
+                break
+            await asyncio.sleep(0.02)
+        [item] = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
+        fake.down = False
+        await run_end(client, data(await client.post(f"/v1/sources/{src['id']}/sync"), 202))
+    assert item["status"] == "indexed", item
+    assert (run["status"], run["counts"].get("upserted"), run["errors"]) == ("success", 1, []), run
+    assert fake.references.get(readings.drawings[fid]) == {("source", src["id"])}, fake.references

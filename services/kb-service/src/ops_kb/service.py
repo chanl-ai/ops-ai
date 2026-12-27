@@ -3183,7 +3183,8 @@ class KnowledgeService:
         self, who: Who, s: SourceRow, existing: ItemRow | None, item_id: str, rendition_id: str | None
     ) -> None:
         """Holds a Files reference on the PDF the item's file was drawn into, as the source, and lets go of the one
-        it showed before; a PDF Files no longer has, or has not cleared, is not named."""
+        it showed before; a PDF Files no longer has, or has not cleared, is not named, and one Files cannot be asked
+        about is tried again later."""
         before = existing.rendition_id if existing is not None else None
         if rendition_id == before:
             return
@@ -3194,6 +3195,11 @@ class KnowledgeService:
                 )  # fmt: skip
             except (FileMissing, FileNotScanned):
                 rendition_id = None
+            except ServiceUnavailable:
+                # The document is indexed all the same. Split again by the next sync or rebuild, it takes the PDF then.
+                logger.warning("kb_picture_deferred", source=s.id, item=item_id)
+                await self.store.update_item(who.tenant_id, item_id, {"indexed_with": READ_AGAIN})
+                return
         await self.store.update_item(who.tenant_id, item_id, {"rendition_id": rendition_id})
         if before is not None:
             await self._let_go_unused(who, s, [before])
@@ -3665,9 +3671,6 @@ class KnowledgeService:
             # The approval stands. The next sync reads the file again, or says why it cannot be read.
             _log_unusable(held["item"]["file_id"], e)
             await self.store.update_item(who.tenant_id, now.id, {"indexed_with": READ_AGAIN})
-        except ServiceUnavailable:
-            # The approval stands. The earlier drawing stays held until the document is next split again.
-            logger.warning("kb_approval_picture_failed", source=s.id, item=now.id)
         with contextlib.suppress(NotFound):  # deleted since, with the version just approved
             await self.save_addresses(who, str(s.id))
         return True
