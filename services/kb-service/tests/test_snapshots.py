@@ -3,7 +3,7 @@ cannot open the copy it came from, and an old copy kept for ever once a newer on
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterable, AsyncIterator
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import Any
@@ -38,14 +38,15 @@ class Snapshots(KnowledgeFiles):
         self,
         tenant: str,
         team: str,
-        data: bytes,
+        data: bytes | AsyncIterable[bytes],
         *,
         name: str,
         mime: str,
         actor: str,
         purpose: Purpose = "knowledge_source",
+        size: int | None = None,
     ) -> Stored:
-        stored = await super().put(tenant, team, data, name=name, mime=mime, actor=actor, purpose=purpose)
+        stored = await super().put(tenant, team, data, name=name, mime=mime, actor=actor, purpose=purpose, size=size)
         self.purposes[stored.file_id] = purpose
         return stored
 
