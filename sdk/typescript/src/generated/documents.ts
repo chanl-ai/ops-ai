@@ -283,6 +283,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/document-types/{type_id}/versions/{version}/prompt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Prompt
+         * @description The prompt the version sends for a document: the system text, the question with its fields, instructions
+         *     and people's corrections, and the answer's schema. A marker stands where the document goes, so it holds no
+         *     file's text. A correction made on a file the caller may not read is left out and counted in hiddenExamples; a
+         *     person in a team that masks personal data reads each correction hidden.
+         */
+        get: operations["document_types_get_prompt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/document-types/{type_id}/versions/{version}/test-estimate": {
         parameters: {
             query?: never;
@@ -1232,6 +1255,29 @@ export interface components {
             };
             pagination: components["schemas"]["Pagination"];
         };
+        /**
+         * DocumentTypePrompt
+         * @description What a document type's version asks the model that reads a document first, with a marker where the document's
+         *     pages go. The second reader and the judge, asked only about fields in doubt, are not in it.
+         */
+        DocumentTypePrompt: {
+            /** Answerschema */
+            answerSchema: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Examples */
+            examples: number;
+            /** Hiddenexamples */
+            hiddenExamples: number;
+            /** System */
+            system: string;
+            /** Typeid */
+            typeId: string;
+            /** User */
+            user: string;
+            /** Version */
+            version: number;
+        };
         /** DocumentTypeRef */
         DocumentTypeRef: {
             /** Id */
@@ -1365,6 +1411,15 @@ export interface components {
         /** Envelope[DocumentTypeList] */
         Envelope_DocumentTypeList_: {
             data: components["schemas"]["DocumentTypeList"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[DocumentTypePrompt] */
+        Envelope_DocumentTypePrompt_: {
+            data: components["schemas"]["DocumentTypePrompt"];
             /**
              * Success
              * @constant
@@ -4315,6 +4370,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_DocumentTypeVersion_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    document_types_get_prompt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_DocumentTypePrompt_"];
                 };
             };
             /** @description Invalid request */

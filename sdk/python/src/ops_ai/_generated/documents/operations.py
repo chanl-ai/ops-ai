@@ -55,6 +55,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "document_types_get_prompt": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/document-types/{type_id}/versions/{version}/prompt",
+        "pathParams": ["type_id", "version"],
+        "query": [],
+        "stream": False,
+    },
     "document_types_get_test": {
         "body": None,
         "headers": [],
@@ -552,6 +561,12 @@ class Operations:
             SERVICE, OPERATIONS["document_types_get_version"], {"type_id": type_id, "version": version}, {}, {}, None
         )  # type: ignore[no-any-return]
 
+    def document_types_get_prompt(self, type_id: str, version: int) -> DocumentTypePrompt:
+        "Get Prompt"
+        return self._t.call(
+            SERVICE, OPERATIONS["document_types_get_prompt"], {"type_id": type_id, "version": version}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
     def document_types_test_estimate(self, type_id: str, version: int) -> TestEstimate:
         "Test Estimate"
         return self._t.call(
@@ -947,6 +962,12 @@ class AsyncOperations:
         "Get Version"
         return await self._t.call(
             SERVICE, OPERATIONS["document_types_get_version"], {"type_id": type_id, "version": version}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def document_types_get_prompt(self, type_id: str, version: int) -> DocumentTypePrompt:
+        "Get Prompt"
+        return await self._t.call(
+            SERVICE, OPERATIONS["document_types_get_prompt"], {"type_id": type_id, "version": version}, {}, {}, None
         )  # type: ignore[no-any-return]
 
     async def document_types_test_estimate(self, type_id: str, version: int) -> TestEstimate:

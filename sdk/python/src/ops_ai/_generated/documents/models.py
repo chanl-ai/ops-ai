@@ -562,6 +562,16 @@ class DocumentTypeList(TypedDict, closed=True):
     pagination: Pagination
 
 
+class DocumentTypePrompt(TypedDict, closed=True):
+    answerSchema: dict[str, JsonValue]
+    examples: int
+    hiddenExamples: int
+    system: str
+    typeId: str
+    user: str
+    version: int
+
+
 class DocumentTypeVersion(TypedDict, closed=True):
     checks: list[dict[str, JsonValue]]
     createdAt: str
@@ -581,6 +591,11 @@ class DocumentTypeVersion(TypedDict, closed=True):
 
 class EnvelopeDocumentTypeList(TypedDict, closed=True):
     data: DocumentTypeList
+    success: Literal[True]
+
+
+class EnvelopeDocumentTypePrompt(TypedDict, closed=True):
+    data: DocumentTypePrompt
     success: Literal[True]
 
 

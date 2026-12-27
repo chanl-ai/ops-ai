@@ -53,6 +53,18 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
+  "document_types_get_prompt": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/document-types/{type_id}/versions/{version}/prompt",
+    "pathParams": [
+      "type_id",
+      "version"
+    ],
+    "query": [],
+    "stream": false
+  },
   "document_types_get_test": {
     "body": null,
     "headers": [],
