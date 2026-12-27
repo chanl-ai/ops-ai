@@ -787,6 +787,16 @@ class FilesStore(Store):
         row = (await c.execute(q)).first()
         return (str(row[0]), str(row[1])) if row is not None else None
 
+    async def release_upload_key(self, key_hash: str, file_id: str) -> None:
+        """Frees a key whose file is gone. Only while it still names that file: another request may have claimed it."""
+        t = file_idempotency
+        async with self.tx() as c:
+            await c.execute(
+                sa.delete(t).where(
+                    t.c.tenant_id == isolation.tenant(), t.c.key_hash == key_hash, t.c.file_id == file_id
+                )
+            )
+
     async def repoint_idempotency(self, from_file: str, to_file: str) -> None:
         """A deduplicated upload's keys now name the file it was folded into, so a retry finds that file."""
         tenant = isolation.tenant()

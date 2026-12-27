@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "A deleted file can be uploaded again",
+  "description": "Uploading a file again after deleting it stores it, from the SDKs and from opsai kb add-file, instead of answering a conflict.",
+  "tag": "fix"
+}
