@@ -93,6 +93,8 @@ it comes last. The numbers left out are the rare faults of a connection, which `
 | Open | A turn held at a tool call is stopped and starts no further call | Covered by `services/agents-service/tests/engine/test_turn_stop.py`: no public route holds a scripted call open |
 | Open | The question of step 44 is answered with Send answer on its card | No step: both widths type the answer in the message box |
 | Open | A step asks for a sign-in and holds a call for approval in the same reply | No step: the step names the approval only, and is Done once it is given |
+| Open | A step asks for a sign-in and a question to the person in the same reply | No step: the step is kept as waiting for the answer, so a later read can finish it though nobody signed in |
+| Open | A call fails beside one that works, and the reply then answers | No step: the next step is Done, even when the call that failed was made for it |
 | Open | After a step asked for a sign-in, the same reply reads another app | No step: that read finishes the step, though nobody signed in |
 | Open | Two plans of one chat have a step of the same title | No step: an earlier step that waits for a sign-in is matched by its title, so it reads Done once the later one is |
 
