@@ -852,12 +852,16 @@ PLAN_REVIEW = "plan_review"
 SENT = "ran"  # a review's payload key: the writes its agent step sent before the pause, with what each system answered
 
 
+LINK = "resume"  # a parked step's payload key: the URL and token that answer it
+
+
 def shown[T](payload: T) -> T:
     """A wait's payload as anything outside the run reads it (its events, its view, a decision's row): without the
-    writes sent before the review, which only the step's rerun reads, from the run's own wait."""
+    writes sent before the review, which only the step's rerun reads, from the run's own wait, and without the link,
+    which the run's detail adds back for whoever may answer it."""
     if not isinstance(payload, dict):
         return payload
-    return cast(T, {k: v for k, v in cast(Json, payload).items() if k != SENT})
+    return cast(T, {k: v for k, v in cast(Json, payload).items() if k not in (SENT, LINK)})
 
 
 async def _plan_review(call: NodeCall, result: AgentResult, pause: int = 0) -> Any:

@@ -3,8 +3,9 @@ its result, and the run carries on.
 
 No person calls it: the bearer token is the step's own resume token (api/engine_resume.py), bound to the run, step,
 pass, interrupt and team, so it resumes that one pause and nothing else. 401 for a token this service did not sign or
-one that expired, 404 for a run its team does not see, 409 `already_resumed` once the pause has been resumed (by this
-callback, its event or its time limit).
+one that expired, 404 for a run its team does not see, 409 `already_resumed` once the pause has been resumed (by
+another answer, its event or its time limit), 409 `not_answered_by_link` for a step other than Wait for or Ask, which
+goes on waiting.
 """
 
 from __future__ import annotations
@@ -15,14 +16,14 @@ from fastapi import APIRouter, Depends, Header
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
-from ops_engine.store import RunStore
+from ops_engine.store import DefinitionStore, RunStore
 from ops_service_kit.errors import Conflict, NotFound, Unauthorized
-from ops_service_kit.http import Envelope, Out
+from ops_service_kit.http import Envelope, Json, Out
 from ops_store import isolation
 
 from ...store.engine import EngineTransactions
 from ..deps import Runtime, runtime
-from ..engine_resume import BadResumeToken, ResumeClaim, read_token, resumed
+from ..engine_resume import BadResumeToken, ResumeClaim, answered_with, answers_by_link, read_token, resumed
 from ..envelope import ok
 
 router = APIRouter(prefix="/v1/runs")
@@ -72,10 +73,12 @@ async def resume_caller(
 async def resume_step(
     rt: Rt, run_id: str, step: str, body: ResumeBody, claim: Annotated[ResumeClaim, Depends(resume_caller)]
 ) -> JSONResponse:
-    """Resumes the step parked on outside work with the posted result, which the step goes on with. No request
+    """Resumes the step parked on outside work with the posted result, which the step goes on with. The same result
+    posted again gets the first reply, so a caller whose reply got lost sends it again. No request
     transaction: resuming queues the run for the worker, and folding that commit into the request's would change when
     the worker sees it."""
-    run = await RunStore(EngineTransactions(rt.db)).row(run_id)
+    tx = EngineTransactions(rt.db)
+    run = await RunStore(tx).row(run_id)
     if run is None:
         raise NotFound("The run")
     waiting = run.waiting or {}
@@ -85,8 +88,10 @@ async def resume_step(
         and str(waiting.get("node")) == claim.node
         and int(cast(int, waiting.get("iteration") or 0)) == claim.iteration
     )
-    if not current or not await resumed(
-        rt.db, run.id, run.team_id, waiting, {"callback": body.model_dump()}, source="callback"
-    ):
+    answer: Json = {"callback": body.model_dump()}
+    if current and not await answers_by_link(DefinitionStore(tx), run):
+        raise Conflict("Only a Wait for or Ask step is answered through a link.", code="not_answered_by_link")
+    went_on = current and await resumed(rt.db, run.id, run.team_id, waiting, answer, source="callback")
+    if not went_on and not await answered_with(rt.db, run_id, claim.interrupt_id, answer):
         raise Conflict("This step was already resumed.", code="already_resumed")
     return ok({"runId": run_id, "status": "queued"}, status=202)

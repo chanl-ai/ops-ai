@@ -40,11 +40,11 @@ dev people of team_ops and no model: no step of the workflow calls one.
 |---|---|---|
 | 1 | The builder calls `workflows.apply` and `workflows.publish` with a workflow of one Ask step | The publish is approved |
 | 2 | The builder calls `workflows.run` live; the approver calls `tasks.list` | One task of kind `question`, titled by the step's prompt, with the id `<run>:ask:1` |
-| 3 | The approver calls `tasks.decide(task, "approved", reason=answer)` | The task is approved |
+| 3 | The approver calls `tasks.decide(task, "approved", reason=answer)`, sends it again, then sends other words | The task is approved; the same answer returns the same task, and other words are refused as already decided |
 | 4 | The builder calls `runs.get` | The Ask step left by `replied` with the answer, and the run ended as `answered` |
 | 5 | `opsai workflows apply <file>` and `opsai workflows publish <id>` | The publish is approved |
 | 6 | `opsai workflows run <id> --live --input <json>`, then `opsai tasks list --view open` | The question, titled by the prompt |
-| 7 | `opsai tasks decide <task> approved --reason <answer>` | The task is approved |
+| 7 | `opsai tasks decide <task> approved --reason <answer>`, twice, then with other words | The task is approved; the same answer returns the same task, and other words are refused |
 | 8 | `opsai runs show <run> --json` | The Ask step left by `replied` with the answer, and the run ended as `answered` |
 
 ## Acceptance layers
