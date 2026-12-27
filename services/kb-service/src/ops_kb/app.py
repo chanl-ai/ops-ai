@@ -131,8 +131,10 @@ from .search import HybridRetriever
 from .service import BaseInput, ItemInput, KnowledgeService, RunView, SourceInput, SourcePatchInput, Who
 from .store import AsyncEngine, KnowledgeStore, reachable
 from .store.knowledge import heartbeats, outbox_relay
+from .store.unit_words import UnitWordStore
 from .store.vectors import PgVectorStore
 from .tool_sources import ToolReader
+from .word_fill import keep_filling
 
 
 class Health(Out):
@@ -372,6 +374,9 @@ def create_kb_app(
                 if service.worker is not None:
                     await background.start(service.worker.poll(), key="knowledge_job")
                     await background.start(service.claim_queued(), key="knowledge_job")
+                if schedule:
+                    # Cancelled at stop: a batch that has not committed is split again by the next pass.
+                    await background.start(keep_filling(service.store, UnitWordStore(engine), stop), key="kb_words")
                 try:
                     yield
                 finally:

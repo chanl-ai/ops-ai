@@ -168,6 +168,7 @@ WIDENINGS: dict[str, set[str]] = {
     "REVIEW_DUE": {"services/kb-service/src/ops_kb/schedule.py"},
     "EXPIRED_QUESTIONS": {"services/kb-service/src/ops_kb/schedule.py"},
     "FIND_PENDING": {"services/kb-service/src/ops_kb/embedding.py"},
+    "FIND_UNSPLIT": {"services/kb-service/src/ops_kb/word_fill.py"},
     "RELAY": {"packages/ops_store/src/ops_store/outbox.py"},
     # The install's model keys and their spend, read by a completion that authenticates by a model key before its
     # tenant is known; a call that names none is written there too.

@@ -74,7 +74,8 @@
       "tests/test_unusable_reading.py",
       "tests/test_runs_say_what_ran.py",
       "tests/test_scope_rules.py",
-      "tests/test_search_access_rules.py"
+      "tests/test_search_access_rules.py",
+      "tests/test_unit_words.py"
     ],
     "platform-service": [
       "tests/test_store_both_databases.py",

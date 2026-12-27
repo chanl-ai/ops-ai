@@ -266,6 +266,15 @@ PROCESSES: list[Process] = [
         "Every team's pieces are embedded, each in its own team; a model that is down is tried again next pass.",
     ),
     Process(
+        "kb_words",
+        "kb",
+        "Knowledge word index",
+        "Splits knowledge pieces stored before the word index into the words a search finds them by.",
+        30.0,
+        "Every team's pieces are split, and a piece's words are stored as its own team's; once all are, a pass "
+        "finds nothing to do.",
+    ),
+    Process(
         "knowledge_job",
         "kb",
         "Knowledge sync",

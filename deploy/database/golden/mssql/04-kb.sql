@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- kb-service, stamped at 20261227_0300_unit_claims
+-- kb-service, stamped at 20261227_1900_unit_words
 -- not on SQL Server yet: table kb_unit_vectors (PostgreSQL only)
 -- not on SQL Server yet: table kb_unit_claims (PostgreSQL only)
 -- not on SQL Server yet: kb_units.tsv (TSVECTOR)
@@ -395,11 +395,28 @@ CREATE TABLE kb_units (
 	position INTEGER NOT NULL, 
 	heading VARCHAR(800) NOT NULL, 
 	text VARCHAR(max) NOT NULL, 
+	word_language VARCHAR(32) NULL, 
 	CONSTRAINT kb_units_pkey PRIMARY KEY (tenant_id, id), 
-	CONSTRAINT fk_kb_unit_chunk FOREIGN KEY(tenant_id, chunk_id) REFERENCES kb_chunks (tenant_id, id) ON DELETE CASCADE
+	CONSTRAINT fk_kb_unit_chunk FOREIGN KEY(tenant_id, chunk_id) REFERENCES kb_chunks (tenant_id, id) ON DELETE CASCADE, 
+	CONSTRAINT uq_kb_units_team UNIQUE (tenant_id, team_id, id)
 );
 GO
 CREATE INDEX ix_kb_units_chunk ON kb_units (tenant_id, chunk_id);
+GO
+CREATE INDEX ix_kb_units_unsplit ON kb_units (tenant_id, id) WHERE word_language IS NULL;
+GO
+CREATE TABLE kb_unit_words (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	unit_id VARCHAR(64) NOT NULL, 
+	word VARCHAR(200) NOT NULL, 
+	in_heading INTEGER NOT NULL, 
+	in_text INTEGER NOT NULL, 
+	CONSTRAINT kb_unit_words_pkey PRIMARY KEY (tenant_id, unit_id, word), 
+	CONSTRAINT fk_kb_word_unit FOREIGN KEY(tenant_id, team_id, unit_id) REFERENCES kb_units (tenant_id, team_id, id) ON DELETE CASCADE
+);
+GO
+CREATE INDEX ix_kb_unit_words_word ON kb_unit_words (tenant_id, team_id, word) INCLUDE (unit_id, in_heading, in_text);
 GO
 IF SCHEMA_ID(N'ops_security') IS NULL EXEC (N'CREATE SCHEMA ops_security AUTHORIZATION dbo');
 GO
@@ -521,10 +538,16 @@ CREATE SECURITY POLICY ops_security.kb_units_isolation
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_units AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.kb_unit_words_isolation
+    ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_unit_words,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unit_words AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unit_words AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE TABLE alembic_version_kb (
     version_num VARCHAR(32) NOT NULL, 
     CONSTRAINT alembic_version_kb_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_kb (version_num) VALUES ('20261227_0300_unit_claims');
+INSERT INTO alembic_version_kb (version_num) VALUES ('20261227_1900_unit_words');
 GO

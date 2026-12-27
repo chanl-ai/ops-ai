@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import Auth
-from ops_kb import embedding, schedule
+from ops_kb import embedding, schedule, word_fill
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
@@ -86,6 +86,13 @@ async def test_an_embedding_pass_that_raises_shows_on_health(
 ) -> None:
     async with serving(engine, tenant, tmp_path, "kb_embed", monkeypatch) as client:
         await loop_reports_failure(client, "kb_embed", lambda: monkeypatch.setattr(embedding, "embed_all", broken))
+
+
+async def test_a_word_fill_pass_that_raises_shows_on_health(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with serving(engine, tenant, tmp_path, "kb_words", monkeypatch) as client:
+        await loop_reports_failure(client, "kb_words", lambda: monkeypatch.setattr(word_fill, "fill_all", broken))
 
 
 async def test_a_job_worker_that_cannot_claim_shows_on_health(

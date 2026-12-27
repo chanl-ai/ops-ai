@@ -9,6 +9,7 @@ team of the base, source or document they belong to.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from collections import Counter
 from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
@@ -47,6 +48,7 @@ from ops_store.search import contains
 from ops_store.store import Store
 from ops_store.team_scope import any_team, team_visible
 
+from ..words import ENGLISH, LONGEST, words
 from .passage_details import SourceAsSaved, mapped, passage_details
 
 __all__ = [
@@ -464,12 +466,55 @@ kb_units = sa.Table(
             persisted=True,
         ),
     ),
+    # The language its words were split in (kb_unit_words); null until they are. A unit of common words alone has a
+    # language and no rows there.
+    sa.Column("word_language", sa.String(32)),
     sa.ForeignKeyConstraint(
         ["tenant_id", "chunk_id"], ["kb_chunks.tenant_id", "kb_chunks.id"], ondelete="CASCADE", name="fk_kb_unit_chunk"
     ),
+    # What a word row points at, so none can name another team than its unit's.
+    sa.UniqueConstraint("tenant_id", "team_id", "id", name="uq_kb_units_team"),
     sa.Index("ix_kb_units_chunk", "tenant_id", "chunk_id"),
+    sa.Index(
+        "ix_kb_units_unsplit",
+        "tenant_id",
+        "id",
+        postgresql_where=sa.text("word_language IS NULL"),
+        mssql_where=sa.text("word_language IS NULL"),
+    ),
     # Its GIN index on tsv is the migration's (kb_0016): PostgreSQL's form only, as search runs there.
     info={**TENANT_SCOPED, **TEAM_OWNED, **dialect_indexes("ix_kb_units_tsv")},
+)
+
+
+# The words each index unit is found by, as `words.words` splits them, with the times each occurs in the heading and in
+# the text: a heading's weigh more. The one foreign key carries the team, so a unit's words are its own team's and go
+# with it; SQL Server allows no second cascading path to the unit.
+kb_unit_words = sa.Table(
+    "kb_unit_words",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), nullable=False),
+    sa.Column("unit_id", sa.String(64), primary_key=True),
+    sa.Column("word", sa.String(LONGEST), primary_key=True),
+    sa.Column("in_heading", sa.Integer, nullable=False),
+    sa.Column("in_text", sa.Integer, nullable=False),
+    sa.ForeignKeyConstraint(
+        ["tenant_id", "team_id", "unit_id"],
+        ["kb_units.tenant_id", "kb_units.team_id", "kb_units.id"],
+        ondelete="CASCADE",
+        name="fk_kb_word_unit",
+    ),
+    # A search looks a question's words up here and reads nothing else of the table.
+    sa.Index(
+        "ix_kb_unit_words_word",
+        "tenant_id",
+        "team_id",
+        "word",
+        postgresql_include=["unit_id", "in_heading", "in_text"],
+        mssql_include=["unit_id", "in_heading", "in_text"],
+    ),
+    info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 
 
@@ -732,6 +777,63 @@ def _with_team(chunks: list[PieceWrite], team: str) -> tuple[list[PieceStored], 
         )
         units += [UnitStored(**u, team_id=team) for u in ch["units"]]
     return rows, units
+
+
+# Word rows sent in one trip: SQL Server's driver holds each trip whole in memory, at each column's full width.
+WORDS_PER_TRIP = 5_000
+
+
+class UnitToSplit(NamedTuple):
+    """A stored unit whose words are to be written."""
+
+    tenant_id: str
+    team_id: str
+    id: str
+    heading: str
+    text: str
+
+
+class WordWrite(TypedDict):
+    """One word of a unit, as kb_unit_words holds it."""
+
+    tenant_id: str
+    team_id: str
+    unit_id: str
+    word: str
+    in_heading: int
+    in_text: int
+
+
+def _words_of(units: Sequence[UnitToSplit]) -> list[WordWrite]:
+    found: list[WordWrite] = []
+    for u in units:
+        heading, text = words(u.heading), words(u.text)
+        found += [
+            WordWrite(
+                tenant_id=u.tenant_id,
+                team_id=u.team_id,
+                unit_id=u.id,
+                word=word,
+                in_heading=heading[word],
+                in_text=text[word],
+            )
+            for word in sorted(heading.keys() | text.keys())
+        ]
+    return found
+
+
+async def write_words(c: AsyncConnection, units: Sequence[UnitToSplit]) -> None:
+    """The words of units that have none. Split in a thread: a long document's take a second or more."""
+    for some in batched(await asyncio.to_thread(_words_of, units), WORDS_PER_TRIP):
+        await c.execute(in_one_trip(sa.insert(kb_unit_words)), list(some))
+
+
+async def add_units(c: AsyncConnection, units: Sequence[UnitStored]) -> None:
+    """Writes index units with their words. Every insert of a unit goes through here, so none is stored without."""
+    if not units:
+        return
+    await c.execute(sa.insert(kb_units), [{**u, "word_language": ENGLISH} for u in units])
+    await write_words(c, [UnitToSplit(u["tenant_id"], u["team_id"], u["id"], u["heading"], u["text"]) for u in units])
 
 
 # What a kept piece takes from the new split: where it sits and the version it now belongs to.
@@ -2210,8 +2312,7 @@ class KnowledgeStore(Store):
             await c.execute(sa.insert(kb_item_versions).values(**version, team_id=team))
             if stored:
                 await c.execute(sa.insert(kb_chunks), stored)
-            if units:
-                await c.execute(sa.insert(kb_units), units)
+            await add_units(c, units)
             if change is not None:
                 await c.execute(sa.insert(kb_changes).values(**change, team_id=team))
             if late and not new:
@@ -2570,8 +2671,7 @@ class KnowledgeStore(Store):
             stored, units = await _keep_unchanged(c, tenant, item_id, stored, units)
             if stored:
                 await c.execute(sa.insert(kb_chunks), stored)
-            if units:
-                await c.execute(sa.insert(kb_units), units)
+            await add_units(c, units)
             if late:
                 await _count_late(c, tenant, item_id, str(values.get("status")))
 
@@ -3504,7 +3604,7 @@ class KnowledgeStore(Store):
                 )
             )
             if units and (team := await self._item_team(conn, tenant, item_id)) is not None:
-                await conn.execute(sa.insert(u), [{**x, "tenant_id": tenant, "team_id": team} for x in units])
+                await add_units(conn, [UnitStored(**x, tenant_id=tenant, team_id=team) for x in units])
 
     async def changes(self, tenant: str, *, ids: list[str] | None = None) -> list[ChangeRow]:
         q = sa.select(*CHANGE).where(kb_changes.c.tenant_id == tenant, team_visible(kb_changes))
