@@ -30,7 +30,7 @@ F = select(t).with_for_update(skip_locked=True)
 G = select(sa.func.pg_try_advisory_xact_lock(1))
 H = sa.Column("body", JSONB)
 I = op.create_index("ix_once", "calls", ["key"], unique=True, postgresql_where=sa.text("effect"))
-J = sa.Index("ix_open", t.c.due, postgresql_where=OPEN, mssql_where=OPEN)
+J = sa.Index("ix_open", t.c.due, postgresql_where=OPEN, mssql_where=OPEN, postgresql_include=X, mssql_include=X)
 K = sa.Index("ix_gin", t.c.tsv, postgresql_using="gin", mssql_where=OPEN)
 L = select(t).where(t.c.at < sa.func.now() + sa.func.make_interval(0, 0, 0, 0, 0, 0, 5))
 M = postgresql.insert(t).values(id=1)
@@ -65,7 +65,7 @@ def test_each_postgres_only_construct_in_code_is_found() -> None:
         12: {"advisory lock"},
         13: {"JSONB type"},
         14: {"postgresql_where option"},
-        # 15: a partial index with its SQL Server twin is portable; a twin for another option is not.
+        # 15: a partial or covering index with its SQL Server twin is portable; a twin for another option is not.
         16: {"postgresql_using option"},
         17: {"database clock"},
         18: {"dialect insert"},

@@ -10,7 +10,8 @@
         with SQLAlchemy Core
         (on_conflict_*, a dialect's own insert, an aggregate's `.filter(...)`); a row lock (with_for_update, which
         renders nothing on SQL Server); the host-dependent clock functions (func.now, make_interval, date_trunc); and
-        postgresql_* index options, except a postgresql_where given with its mssql_where twin.
+        postgresql_* index options, except a postgresql_where or postgresql_include given with
+        its mssql_ twin.
   meta  table metadata SQL Server refuses: a key column (primary key, unique, indexed or a foreign key) of unbounded
         text, and a table, column, index or constraint name over 60 characters.
   slice a list cut to its page in Python (`rows[start : start + size]`) in a service's code outside its store: every
@@ -73,8 +74,8 @@ SQL_SHAPE = re.compile(r"\b(SELECT|INSERT|UPDATE|DELETE|WHERE|FROM|RETURNING|CON
 # The same constructs built with SQLAlchemy Core.
 ADVISORY_NAME = re.compile(r"^pg_(try_)?advisory_")
 # A Postgres-only option that is portable when the same call gives SQL Server its own form: a partial index and a
-# filtered index with the same simple predicate hold the same rows.
-TWINS = {"postgresql_where": "mssql_where"}
+# filtered index with the same simple predicate hold the same rows, and both carry included columns the same way.
+TWINS = {"postgresql_where": "mssql_where", "postgresql_include": "mssql_include"}
 # Core's returning() is portable (OUTPUT on SQL Server); RETURNING written in SQL text is not.
 CALLS = {
     "on_conflict_do_nothing": "ON CONFLICT",
