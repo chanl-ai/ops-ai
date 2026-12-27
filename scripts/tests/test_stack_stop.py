@@ -265,6 +265,20 @@ def test_the_process_on_a_port_is_found_with_lsof_or_without_it(stack: Path, too
         assert (done.returncode, done.stdout.strip()) == (0, "1"), f"{tool} did not find it: {done.stderr}"
 
 
+@pytest.mark.parametrize("infra", ["external", ""])
+def test_up_leaves_a_fake_bank_it_did_not_start_alone_and_stops_its_own_leftover(stack: Path, infra: str) -> None:
+    """With OPS_INFRA=external the fake bank is a sidecar: every `make up` took it for a leftover and stopped it."""
+    ports = free_ports()
+    with serving(stack, "fake_bank", ports["OPS_FAKE_BANK_PORT"]) as bank:
+        done = run(stack, "stop-stale", OPS_INFRA=infra, **ports)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            bank.wait(timeout=1)
+        said = done.stdout + done.stderr
+        assert done.returncode == 0, said
+        left_alone = (bank.poll() is None, "fakebank" not in said)
+        assert left_alone == ((True, True) if infra else (False, False)), f"OPS_INFRA={infra!r}: {said!r}"
+
+
 def test_down_says_in_one_line_which_mode_it_stopped_and_nothing_when_nothing_ran(stack: Path) -> None:
     ports = free_ports()
 
