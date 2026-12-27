@@ -446,6 +446,22 @@ opsai kb add-source "Shift rotas" --kb <kb-id> --collection rotas --ocr off
 | `--split <step>,<step>` | The steps documents are split by, such as `structure,context_headers,table_rows`. The list replaces the one the source has, so name every step to keep. The reply's `ingest.preset` names the preset those steps match | The stored readings are split again. No file is read |
 | `--settings @file.json` | Settings with many parts, written as the source update of the API takes them: `rules`, `metadataMapping`, `schedule`, `ingest`, `aiCeiling`. A named option wins over the same setting in the file. A file that names the source itself, such as its `name` or `type`, is refused | A change to `metadataMapping` splits the stored readings again. Rules apply at the next sync |
 
+#### Try settings on one document first
+
+`opsai kb preview-split` splits one of the source's documents with other cleaning and split settings and prints what
+would change. Nothing is saved.
+
+```bash
+opsai kb preview-split <source-id> --item <document-id> --furniture on --split fixed
+```
+
+It prints how many chunks the document has now and how many it would have, the first ones, and each part cleaning would
+remove with the reason. It takes `--furniture`, `--main-content`, `--site-repeats`, `--split`, and `--settings` with
+`cleaning` or `ingest` in the file. A step that asks a model, such as likely questions, is left out and named. The
+document must have been read already. You need the right to change the source.
+
+#### What happens after a change
+
 Reading again and splitting again run in the background. The command with no option is refused, because it would save
 nothing. AI steps are approved in the console ([Add AI steps to a source](#add-ai-steps-to-a-source)).
 

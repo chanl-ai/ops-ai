@@ -19,6 +19,7 @@ Not released yet. Upgrade from 1.0.0 or later.
 - `opsai kb set` sets every search setting of a base: `--mode`, `--meaning-weight`, `--keyword-floor`, `--meaning-floor` and `--passages`, beside rerank, the query model and rewrite.
 - `opsai kb set` also sets how many chunks of one document come back (`--chunks-per-document`), when a chunk counts as an answer (`--answer-keyword-floor`, `--answer-meaning-floor`) and the lowest rerank score (`--rank-floor`).
 - `opsai kb set-source` changes a source's settings from the command line, and `opsai kb add-source` takes the same options: collection, owner, sensitivity, tags, OCR, the cleaning switches, the split steps, and `--settings @file.json` for rules and metadata mapping.
+- `opsai kb preview-split` shows what other cleaning and split settings would make of one document before you save them. In the SDKs it is `ops.raw.kb.sources_preview_split`.
 - `opsai kb push --url` stores the address of the page an item came from, and an answer that cites the item links to it. `ops.knowledge.push` takes `url` in both SDKs.
 - `opsai kb search` narrows one question: `--collection`, `--filter key=value` (repeat it, with `--match any` for either), `--keyword-floor`, `--meaning-floor` and `--limit`. With none of them it sends the question alone, as before.
 - Both SDKs filter knowledge lists: bases by template and health, sources by type and status, and a source's syncs and documents by status.
