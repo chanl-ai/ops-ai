@@ -60,9 +60,9 @@ plugin_bindings = sa.Table(
 # Why a binding is found across a tenant's teams: a sign-in names the connection, not the team, so the binding naming it
 # is found, then used for its own team only.
 BINDING_BY_CONNECTION = "the sign-in on a plugin's connection finds the one binding that names it"
-# Why every team's binding of one plugin is read: the installed version is stamped on each one that has none.
 # Why an account is found across a tenant's teams.
-ACCOUNT_OWNER = "whose an account is: named by a refusal, and asked before a link to it reads as none"
+ACCOUNT_OWNER = "another team's account: its name for a refusal, and that it exists before a link reads as none"
+# Why every team's binding of one plugin is read: the installed version is stamped on each one that has none.
 STAMP_VERSIONS = "stamping a plugin's installed version on each team's binding that has none"
 
 
@@ -101,25 +101,19 @@ def _columns() -> list[sa.ColumnElement[object]]:
     return [*t.c, sa.case((held, 1), else_=0).label("seen")]
 
 
-async def account_owner(c: AsyncConnection, tenant_id: str, connection_id: str) -> tuple[str, str] | None:
-    """The team and name of an account, whichever team holds it, on `c` inside a tenant-wide block: nothing else of
-    the row is read."""
-    accounts = metadata.tables["connections"]
-    q = sa.select(accounts.c.team_id, accounts.c.name).where(
-        accounts.c.tenant_id == tenant_id, any_team(accounts, ACCOUNT_OWNER), accounts.c.id == connection_id
-    )
-    found = (await c.execute(q)).first()
-    return (str(found.team_id), str(found.name)) if found else None
-
-
-async def owner_of_account(
+async def name_of_account(
     tx: Callable[[], AbstractAsyncContextManager[AsyncConnection]], tenant_id: str, connection_id: str
-) -> tuple[str, str] | None:
-    """`account_owner` in a transaction of its own: what a refusal names to a team that cannot use the account, and
-    how a link whose account is gone is told from one to another team's."""
+) -> str | None:
+    """The name of an account, whichever team holds it, and nothing else of the row: what a refusal names to a team
+    that cannot use it, and how a link whose account is gone is told from one to another team's."""
+    accounts = metadata.tables["connections"]
     with isolation.tenant_wide(ACCOUNT_OWNER, tenant_id=tenant_id):
+        q = sa.select(accounts.c.name).where(
+            accounts.c.tenant_id == tenant_id, any_team(accounts, ACCOUNT_OWNER), accounts.c.id == connection_id
+        )
         async with tx() as c:
-            return await account_owner(c, tenant_id, connection_id)
+            found = (await c.execute(q)).first()
+    return str(found.name) if found else None
 
 
 class PluginBindings(Store):
@@ -165,7 +159,7 @@ class PluginBindings(Store):
         out: list[PluginBinding] = []
         for b in found:
             values = {name: getattr(b, name) for name in PluginBinding.model_fields}
-            if b.connection_id and not b.seen and not await owner_of_account(self.tx, tenant_id, b.connection_id):
+            if b.connection_id and not b.seen and await name_of_account(self.tx, tenant_id, b.connection_id) is None:
                 values["connection_id"] = None
             out.append(PluginBinding.model_validate(values, by_name=True))
         return out

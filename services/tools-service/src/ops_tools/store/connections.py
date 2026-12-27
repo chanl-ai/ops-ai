@@ -40,7 +40,7 @@ from ops_store.team_scope import any_team, team_visible
 
 from .app_cards import forget_cards
 from .modules import metadata, module_operations, service_outbox, team_modules, tool_modules
-from .plugin_bindings import owner_of_account, plugin_bindings
+from .plugin_bindings import name_of_account, plugin_bindings
 from .team_defaults import team_defaults
 from .tenancy import ROLE
 
@@ -1072,9 +1072,9 @@ class ConnectionStore(Store):
         )  # fmt: skip
         return {**fields, "credential_id": made}
 
-    async def owner_of(self, tenant_id: str, connection_id: str) -> tuple[str, str] | None:
-        """The team and name of an account, whichever team holds it (plugin_bindings.account_owner)."""
-        return await owner_of_account(self.tx, tenant_id, connection_id)
+    async def name_anywhere(self, tenant_id: str, connection_id: str) -> str | None:
+        """The name of an account, whichever team holds it (plugin_bindings.name_of_account)."""
+        return await name_of_account(self.tx, tenant_id, connection_id)
 
     async def _used_by(self, c: AsyncConnection, tenant_id: str, ids: list[str]) -> dict[str, list[AccountUse]]:
         """The modules pointing at each connection, joined here so a list never looks them up one by one."""

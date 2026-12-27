@@ -252,10 +252,10 @@ class Authenticator:
         tenant_id = str(module["tenant_id"])
         if not connection_id or await self.connections.get(tenant_id, str(connection_id)) is not None:
             return None
-        if (held := await self.connections.owner_of(tenant_id, str(connection_id))) is None:
+        if (name := await self.connections.name_anywhere(tenant_id, str(connection_id))) is None:
             return None
         return (
-            f"{module.get('display_name')} signs in with {held[1]}, an account of another team, which your team cannot "
+            f"{module.get('display_name')} signs in with {name}, an account of another team, which your team cannot "
             "use. Your team needs its own account, added under Connected apps, and a tool of its own on it."
         )
 
