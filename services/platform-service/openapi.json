@@ -830,7 +830,7 @@
                 "type": "null"
               }
             ],
-            "description": "The reason the person gave; null when the entry holds none",
+            "description": "The reason recorded; null when the entry holds none",
             "title": "Reason"
           },
           "requestId": {

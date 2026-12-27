@@ -2826,7 +2826,7 @@ export interface components {
             kind: "invited" | "joined" | "role_changed" | "deleted" | "created" | "revoked" | "login" | "edited" | "checked" | "requested" | "approved" | "rejected" | "returned" | "withdrawn" | "published";
             /**
              * Reason
-             * @description The reason the person gave; null when the entry holds none
+             * @description The reason recorded; null when the entry holds none
              */
             reason?: string | null;
             /** Requestid */
