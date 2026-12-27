@@ -5,9 +5,10 @@
 The first non-empty row is the header row. A workbook's cells read as a person sees them, by each cell's number format:
 0.05 formatted as a percent is "5.0%", a currency format keeps its sign, thousands separators and decimals, a formula
 gives its computed value, a whole number stored as a float is written without `.0`, and dates are ISO strings. Hidden
-sheets are left out: they hold workings nobody meant to publish. `workbook_sheets` is the one reader of a workbook: as
-shown for knowledge and for the Markdown an extraction reads, and as stored (its default) for `spreadsheet_rows`, whose
-caller is a workflow batch that coerces each value by its input's type.
+sheets are left out: they hold workings nobody meant to publish. `picture_sheets` gives the pictures of a sheet with no
+cells, for a caller that can show them to a model. `workbook_sheets` is the one reader of a workbook's cells: as shown
+for knowledge and for the Markdown an extraction reads, and as stored (its default) for `spreadsheet_rows`, whose caller
+is a workflow batch that coerces each value by its input's type.
 """
 
 from __future__ import annotations
@@ -18,9 +19,10 @@ import io
 import re
 import zipfile
 from fractions import Fraction
-from typing import Any
+from typing import Any, NamedTuple
 
 from openpyxl import load_workbook
+from openpyxl.packaging import relationship as _relationship
 from openpyxl.xml.constants import ARC_CORE
 
 from ops_ingest.models import ParsedDocument, ParsingSettings, SourceMetadata
@@ -29,6 +31,7 @@ from ops_ingest.parsers.text import decode
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MAX_ROWS_PER_SHEET = 50_000
+relationship: Any = _relationship  # its functions carry no types
 
 
 _QUOTED = re.compile(r'"[^"]*"|\\.|\[[^\]]*\]|_.|\*.')
@@ -135,6 +138,43 @@ def workbook_sheets(data: bytes, *, as_shown: bool = False) -> list[tuple[str, l
         return _sheets(workbook, as_shown=as_shown, hidden=not as_shown)
     finally:
         workbook.close()
+
+
+class SheetPicture(NamedTuple):
+    """A picture on a sheet that has no cells, and the page of the workbook's reading it is."""
+
+    page: int
+    sheet: str
+    data: bytes
+
+
+def picture_sheets(data: bytes) -> list[SheetPicture]:
+    """The pictures of the visible sheets that hold nothing else, in sheet order, each a page after the one the cells
+    are read into. A picture is taken as the workbook keeps it: printed, a wide one is cut over several pages. A
+    chart is not one: its numbers are cells of another sheet."""
+    found: list[tuple[str, bytes]] = []
+    with zipfile.ZipFile(io.BytesIO(data)) as package:
+        names = set(package.namelist())
+        if not any(n.startswith("xl/media/") for n in names):
+            return []
+
+        def related(path: str, kind: str) -> list[str]:
+            rels = str(relationship.get_rels_path(path))
+            links: list[Any] = list(relationship.get_dependents(package, rels)) if rels in names else []
+            return [str(r.target) for r in links if r.Type.endswith(f"/{kind}") and r.target in names]
+
+        workbook: Any = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        try:
+            cells = False
+            for sheet in (s for s in workbook.worksheets if s.sheet_state == "visible"):
+                if any(_stored(c.value) for row in sheet.iter_rows() for c in row):
+                    cells = True
+                    continue
+                for drawing in related(sheet._worksheet_path, "drawing"):
+                    found += [(sheet.title, package.read(p)) for p in related(drawing, "image")]
+        finally:
+            workbook.close()
+    return [SheetPicture(n, name, picture) for n, (name, picture) in enumerate(found, start=2 if cells else 1)]
 
 
 def _add_sheet(builder: DocumentBuilder, name: str, rows: list[list[str]], keep: bool) -> None:

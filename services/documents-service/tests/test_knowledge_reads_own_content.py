@@ -1,8 +1,8 @@
 """What a knowledge base needs from a file's reading, by failure mode: a file an extraction read first answers with
 page Markdown the knowledge side's page model refuses, so the file is never indexed; with the converter on, a web page
-is read from its drawing and loses the marks cleaning acts on (page furniture, main content); and a workbook read from
-its drawing loses the names of its sheets. Each goes through the reading routes as a knowledge read asks them; the
-converter and the models are faked at their edges."""
+is read from its drawing and loses the marks cleaning acts on (page furniture, main content); a workbook read from
+its drawing loses the names of its sheets; and a sheet that holds only a picture is left out without a word. Each goes
+through the reading routes as a knowledge read asks them; the converter and the models are faked at their edges."""
 
 from __future__ import annotations
 
@@ -10,13 +10,16 @@ import io
 from typing import Any
 
 import openpyxl
+from openpyxl.drawing.image import Image as SheetImage
+from PIL import Image
 from pydantic import ValidationError
 
-from ops_ingest.reading import Page
+from ops_documents.picture_reading import PictureReading
+from ops_ingest.reading import Page, Reading, to_parsed_document
 
 from .conftest import OPS, Make
 from .test_pages_first import drawn
-from .test_picture_reading import read_all
+from .test_picture_reading import DIAGRAM, Policy, Seeing, read_all
 from .test_structured_extraction import leaf
 from .test_vision_reader import PDF, XLSX, Allow, Models, need, scan_pdf
 
@@ -109,3 +112,42 @@ async def test_a_workbook_read_with_the_converter_on_keeps_the_names_of_its_shee
     assert reading["status"] == "done", reading
     sheets = [b.get("sheet") for b in blocks(reading) if b.get("kind") == "table"]
     assert sheets == ["Freight fees", "Card limits"], sheets
+
+
+def with_picture_sheet() -> bytes:
+    """A sheet of rates, a visible sheet with a picture and no cells, and a hidden one like it."""
+    wb = openpyxl.load_workbook(io.BytesIO(workbook()))
+    for name in ("Flow plan", "Old plan"):
+        png = io.BytesIO()
+        Image.new("RGB", (90, 50), "white").save(png, "PNG")
+        sheet = wb.create_sheet(name)
+        sheet.add_image(SheetImage(png), "B2")
+    wb["Old plan"].sheet_state = "hidden"
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+async def test_a_sheet_that_holds_only_a_picture_is_described_under_its_own_name(make: Make) -> None:
+    model = Seeing()
+    s = make(pictures=PictureReading(model, Policy()))
+    fid = await s.stored(with_picture_sheet(), name="fees.xlsx", mime=XLSX)
+    async with s.client as c:
+        reading = await read_all(s, c, fid)
+    assert reading["status"] == "done" and len(model.calls) == 1, (reading, len(model.calls))
+    assert [p["source"] for p in reading["pages"]] == ["text", "model"], reading["pages"]
+    assert [(b["kind"], b["text"], b["readBy"]) for b in reading["pages"][1]["blocks"]] == [
+        ("heading", "Flow plan", "text"),
+        ("paragraph", DIAGRAM, "model"),
+    ]
+
+
+async def test_a_sheet_whose_picture_no_model_sees_is_named_with_the_reason(make: Make) -> None:
+    s = make(pictures=PictureReading(Seeing(), Policy(on=False)))
+    fid = await s.stored(with_picture_sheet(), name="fees.xlsx", mime=XLSX)
+    async with s.client as c:
+        body = await read_all(s, c, fid)
+    reading = Reading.model_validate({k: body[k] for k in ("readerVersion", "settings", "facts", "pages")})
+    doc = to_parsed_document(reading)
+    said = "Flow plan: Not described: this team does not send page pictures to a model."
+    assert doc.warnings == [said], (doc.warnings, body["pages"])

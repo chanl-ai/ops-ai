@@ -14,6 +14,7 @@ from typing import Literal
 from ops_ingest.models import ParsedDocument, ParsingSettings, SourceMetadata, Table
 from ops_ingest.parsers import parse
 from ops_ingest.parsers.builder import DocumentBuilder
+from ops_ingest.parsers.spreadsheet import XLSX_MIME, picture_sheets
 from ops_ingest.reading.models import (
     NO_WORDS,
     Block,
@@ -29,6 +30,9 @@ BlockRule = Literal["furniture", "outside_main"]
 
 #: The section a filled form's fields are listed under, so typed values are searchable.
 FORM_FIELDS_HEADING = "Form fields"
+
+#: Why a sheet with pictures and no cells has no text, until a model describes it.
+PICTURE_SHEET = "This sheet holds only a picture"
 
 
 def _table_block(table: Table, page: int, index: int) -> Block:
@@ -75,6 +79,20 @@ class ParsedFile:
             for i, block in enumerate(blocks):
                 block.order = i
             self._pages.append(Page(number=number, source="text", text=page_text(blocks), blocks=blocks))
+        if doc.source.mime_type == XLSX_MIME and (pictures := picture_sheets(data)):
+            if not self._pages[0].blocks:
+                self._pages.clear()
+            self._pages += [
+                Page(
+                    number=p.page,
+                    source="none",
+                    blocks=[Block(id=f"p{p.page}.b0", kind="heading", text=p.sheet, level=1)],
+                    unread_reason=PICTURE_SHEET,
+                    unread_code="other",
+                )
+                for p in pictures
+            ]
+            count = len(self._pages)
         self.facts = FileFacts(
             filename=filename,
             mime_type=doc.source.mime_type,
@@ -101,6 +119,12 @@ class ParsedFile:
 
     def close(self) -> None:
         return None
+
+
+def unread_sheet(sheet: str | None, reason: str | None) -> str:
+    """What is said of a sheet no text was read from: its name and why."""
+    said = f"{(reason or 'It could not be read').rstrip('.')}."
+    return f"{sheet}: {said}" if sheet else said
 
 
 def table_rows(cells: list[Cell]) -> list[list[str]]:
@@ -172,7 +196,10 @@ def to_parsed_document(
                             sheet=block.sheet,
                             keep_as_table=keep_tables,
                         )
-        if page.source == "none":
+        if page.source == "none" and not paged:
+            # A sheet that holds only a picture: a workbook has no page number to name, so its sheet is named.
+            builder.warnings.append(unread_sheet(page.blocks[0].text if page.blocks else None, page.unread_reason))
+        elif page.source == "none":
             builder.pages_without_text.append(page.number)
             if page.unread_code == NO_WORDS:
                 builder.pages_without_words.append(page.number)
