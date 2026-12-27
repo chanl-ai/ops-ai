@@ -88,6 +88,7 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   joined: 'Joined',
   role_changed: 'Role changed',
   checked: 'Checked access',
+  read: 'Read',
 };
 
 export const TARGET_LABEL: Record<AuditTargetType, string> = {

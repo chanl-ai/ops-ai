@@ -135,7 +135,7 @@ export interface ToolCallStats {
 
 // ── Audit ──────────────────────────────────────────────────────────────────
 
-export type AuditAction = 'created' | 'edited' | 'published' | 'approved' | 'rejected' | 'restored' | 'deleted' | 'granted' | 'revoked' | 'connected' | 'login' | 'uploaded' | 'downloaded' | 'legal_hold' | 'invited' | 'joined' | 'role_changed' | 'checked';
+export type AuditAction = 'created' | 'edited' | 'published' | 'approved' | 'rejected' | 'restored' | 'deleted' | 'granted' | 'revoked' | 'connected' | 'login' | 'uploaded' | 'downloaded' | 'legal_hold' | 'invited' | 'joined' | 'role_changed' | 'checked' | 'read';
 export type AuditTargetType =
   | 'workflow'
   | 'agent'

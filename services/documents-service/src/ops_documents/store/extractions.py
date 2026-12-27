@@ -35,6 +35,7 @@ from ops_service_kit.http import Json, JsonValue, Out
 from ops_service_kit.listing import ListParams
 from ops_service_kit.narrow import a_list, an_object
 from ops_store import isolation
+from ops_store.audit import record as record_audit
 from ops_store.listing import ListPage, list_page
 from ops_store.outbox import add, outbox_table
 from ops_store.rows import one, rows
@@ -132,6 +133,20 @@ extraction_corrections = sa.Table(
     sa.Column("team", sa.String(64), nullable=False),
     info={**TENANT_SCOPED, **team_owned("team")},
 )
+
+
+# The audit log's words for what was done to a document's fields. An entry names the person, the file and the fields;
+# a value read from the file or typed by a person is never in it.
+READ_ACTION = "document.read"
+CORRECTED_ACTION = "document.corrected"
+CONFIRMED_ACTION = "document.confirmed"
+# Fields named on the entry's one line; its detail names every one.
+NAMED_IN_SUMMARY = 5
+
+
+def _field_names(paths: Sequence[str]) -> str:
+    more = len(paths) - NAMED_IN_SUMMARY
+    return ", ".join(paths[:NAMED_IN_SUMMARY]) + (f" and {more} more" if more > 0 else "")
 
 
 class RevisionChangedError(Exception):
@@ -454,6 +469,19 @@ class ExtractionsStore(Store):
                     c, service_outbox, tenant_id=tenant, team_id=row.team, name=FINISHED_EVENT,
                     key=extraction_id, payload=payload, actor=row.asked_by,
                 )  # fmt: skip
+                await record_audit(
+                    c, service_outbox, tenant_id=tenant, team_id=row.team, actor=row.asked_by, action=READ_ACTION,
+                    target_kind="file", target_id=row.file_id,
+                    summary=(
+                        f"Read the fields of file {row.file_id}"
+                        if status == "done"
+                        else f"Could not read the fields of file {row.file_id}"
+                    ),
+                    detail={
+                        "extractionId": extraction_id, "documentType": row.type_id, "status": status,
+                        "outcome": outcome, "errorCode": error_code,
+                    },
+                )  # fmt: skip
                 doc_type = an_object(json.loads(row.request), "a stored request").get("documentType")
                 # A result with a reason is a read no model reply answered: every value is null, and extraction.read
                 # saves its fields on the file, so a read of nulls must not become the file's data.
@@ -596,6 +624,30 @@ class ExtractionsStore(Store):
                         }
                     )
                 )
+
+            await self._audit_changes(c, changes)
+
+    async def _audit_changes(self, c: AsyncConnection, changes: list[NewCorrection]) -> None:
+        """One entry for the fields a person changed and one for those they confirmed, on the change's connection."""
+        first = changes[0]
+        x = extractions.c
+        q = sa.select(x.team, x.file_id).where(
+            x.tenant_id == first["tenant_id"], x.id == first["extraction_id"], team_visible(extractions)
+        )
+        row = (await c.execute(q)).one()
+        confirmed = [v["field"] for v in changes if v["action"] == "confirm"]
+        changed = [v["field"] for v in changes if v["action"] != "confirm"]
+        for action, verb, paths in (
+            (CORRECTED_ACTION, "Corrected", changed),
+            (CONFIRMED_ACTION, "Confirmed", confirmed),
+        ):
+            if paths:
+                await record_audit(
+                    c, service_outbox, tenant_id=first["tenant_id"], team_id=row.team, actor=first["corrected_by"],
+                    action=action, target_kind="file", target_id=row.file_id,
+                    summary=f"{verb} {_field_names(paths)} of file {row.file_id}",
+                    detail={"extractionId": first["extraction_id"], "record": first["record"], "fields": [*paths]},
+                )  # fmt: skip
 
     async def corrections(self, extraction_id: str) -> list[CorrectionRow]:
         k = extraction_corrections.c

@@ -197,7 +197,7 @@ PROCESSES: list[Process] = [
         "documents_relay",
         "documents",
         "Document hand-off",
-        "Tells other services what a document read found.",
+        "Tells other services what a document read found and who changed it, the latter for the audit log.",
         2.0,
         "It delivers every team's document events, each as its own team.",
     ),

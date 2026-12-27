@@ -791,7 +791,9 @@ class Settings(BaseSettings):
             # events:emit: it reports a person's correction as a service event, which saves it on the file.
             # tools:view: it reads the document type templates of the plugins on for the caller's team.
             # workflows:view: before a document type is deleted it asks agents-service which workflows read it.
+            # audit:create: its relay writes who read, corrected or confirmed a document to the account's audit log.
             "documents": [
+                "audit:create",
                 "files:view",
                 "files:create",
                 "files:edit",

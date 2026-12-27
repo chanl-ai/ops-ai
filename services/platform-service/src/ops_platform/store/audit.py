@@ -80,6 +80,10 @@ KIND = {
     "risk_project.risk_level_set": "edited",
     # A question asked of AI Risk, counted for the per-person limit; the entry names the base asked, not the question.
     "risk.ask": "checked",
+    # documents-service's entries, delivered by its relay with their own summary.
+    "document.read": "read",
+    "document.corrected": "edited",
+    "document.confirmed": "approved",
 }
 
 # Every route that changes a workspace or a team, and the audit action it writes in the same transaction. The
@@ -120,7 +124,7 @@ SIGN_INS = frozenset(a for a, k in KIND.items() if k == "login")
 
 # The audit page's views, as the platform actions each holds; platform-service records no publishes. A view in
 # EVERYTHING_BUT holds every action except the ones named.
-EVERYTHING_BUT: dict[str, frozenset[str]] = {"changes": SIGN_INS}
+EVERYTHING_BUT: dict[str, frozenset[str]] = {"changes": SIGN_INS | {"document.read"}}
 VIEWS: dict[str, frozenset[str]] = {
     "sign_ins": SIGN_INS,
     "access": frozenset(a for a in KIND if a.startswith(("member.", "key.", "role."))),
