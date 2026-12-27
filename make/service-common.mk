@@ -11,6 +11,7 @@ help: ## List this Makefile's targets
 	@awk "$$HELP_AWK" $(SERVICE_COMMON)
 
 stop: ## Stop the background process `make up` started
+	@$(STACK) stop-scope $(STACK_SVC)
 	@$(STACK) stop $(STACK_SVC)
 
 logs: ## Follow the background process's log (FOLLOW=0 to print and exit)

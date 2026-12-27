@@ -21,8 +21,10 @@ from alembic.script import ScriptDirectory
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from ops_service_kit.settings import StartRefused
 
-class SchemaBehindError(RuntimeError):
+
+class SchemaBehindError(StartRefused, RuntimeError):
     """The database's recorded revision is missing or older than this build's chain."""
 
 

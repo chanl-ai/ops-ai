@@ -30,7 +30,7 @@ def function(name: str) -> str:
 
 FUNCTIONS = [
     f
-    for f in ("pidfile", "stampfile", "module_of", "cmd_needle", "real_dir", "pid_cwd", "alive")
+    for f in ("unit_of", "pidfile", "stampfile", "module_of", "cmd_needle", "real_dir", "pid_cwd", "alive")
     if re.search(rf"^{f}\(\)", STACK, flags=re.M)
 ]
 
@@ -114,15 +114,26 @@ def running(procs: list[subprocess.Popen[bytes]], run: Path, svc: str, env: dict
 def stopped_by_up(run: Path, env: dict[str, str]) -> list[str]:
     """What `stop-stale`, the first thing `make up` does, stops when every service runs this checkout's code."""
     stubs = (
+        "MONO_SERVICES=(agents files)\nport_of() { echo 0; }\nlistener() { return 1; }\n"
         "stop_moved() { :; }\nstack_cmd_pids() { :; }\nstale_why() { :; }\nours_listener() { return 1; }\n"
         'alive() { [[ -f "$RUN_DIR/$1.pid" ]]; }\nstop() { echo "stopped $1"; }\n'
     )
     found = [
         function(f)
-        for f in ("pidfile", "pid_env", "migrations_of", "setting_of", "settings_why", "stop_stale")
+        for f in (
+            "unit_of",
+            "pidfile",
+            "pid_env",
+            "migrations_of",
+            "setting_of",
+            "settings_why",
+            "stop_other_mode",
+            "lost_mono",
+            "stop_stale",
+        )
         if re.search(rf"^{f}\(\)", STACK, flags=re.M)
     ]
-    script = f"set -euo pipefail\nRUN_DIR={run}\nCHECKED=(agents files console)\n" + stubs + "".join(found)
+    script = f"set -euo pipefail\nRUN_DIR={run}\nMONO=0\nCHECKED=(agents files console)\n" + stubs + "".join(found)
     done = subprocess.run(
         ["bash", "-c", script + "stop_stale\n"],
         env={**os.environ, **env},
