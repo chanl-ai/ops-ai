@@ -11,7 +11,7 @@ is one union of mailboxes, embeds and the local copy of platform's API keys, pag
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated, Literal, NotRequired, TypeAlias, TypedDict, cast
+from typing import Annotated, Any, Literal, NotRequired, TypeAlias, TypedDict, cast
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
@@ -627,7 +627,7 @@ async def update_channel(rt: Rt, me: Me, channel_id: str, body: ChannelPatch) ->
         require_builder(me, area="deployments", team_id=str(row["team_id"]), action="edit", what=WHAT)
         if row.get("retired_at"):
             raise Conflict("This embed is retired, so it cannot be changed.", code="widget_retired")
-        values: Json = {"updated_at": now}
+        values: dict[str, Any] = {"updated_at": now}
         if body.name is not None:
             values["name"] = body.name.strip()
         if body.paused is not None:
@@ -655,7 +655,7 @@ async def update_channel(rt: Rt, me: Me, channel_id: str, body: ChannelPatch) ->
                 values |= applied
             else:
                 waits = await deployment_reviews.pending(rt, channel_id)
-        await store.update(channel_id, **values)
+        await store.update(channel_id, by=me.email, **values)
         if waits is not None:
             return ok({"reviewId": waits}, 202)
     elif channel_id.startswith("mbx_"):

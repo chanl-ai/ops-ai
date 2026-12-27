@@ -384,7 +384,7 @@ async def _require_publishable(rt: Runtime, req: PublishRequestRow) -> None:
 async def _publish(rt: Runtime, req: PublishRequestRow, by: str) -> None:
     subject, version = req.subject_id, int(req.version)
     if req.kind == deployment_reviews.KIND:
-        await deployment_reviews.apply(rt, req)
+        await deployment_reviews.apply(rt, req, by)
         return
     if req.kind == "guardrail":
         await publish_guardrail(rt, req, by)

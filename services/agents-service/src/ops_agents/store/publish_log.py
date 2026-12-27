@@ -57,6 +57,8 @@ NAMED = {
     "tool_module": "moduleName",
     "egress_host": "host",
 }
+# The version of a web chat that follows its agent's newest published one.
+LATEST = "latest"
 # A target id the audit log holds; a longer one (a host) is named by its request.
 MAX_TARGET = 64
 
@@ -126,6 +128,43 @@ async def record_live(
         target_id=record_id,
         summary=f"Published {target.replace('_', ' ')} {name} v{now}" + (f", which replaced v{was}" if was else ""),
         detail={"name": name, "fromVersion": was, "toVersion": now, "reviewId": review_id},
+    )
+
+
+async def record_live_chat(
+    c: AsyncConnection, held: Mapping[str, Any], changes: Mapping[str, Any], *, by: str, review_id: str | None
+) -> None:
+    """A web chat serving another version, or allowed on other websites, on the connection that made it so; none when
+    `changes` leaves both as they were. `held` is its row as it was, locked. The websites are not named: the review
+    holds them."""
+
+    def words(version: int | None) -> str:
+        return "the latest version" if version is None else f"v{version}"
+
+    was = held["agent_version"]
+    now = changes.get("agent_version", was)
+    said = [f"serves {words(now)} instead of {words(was)}"] if now != was else []
+    if "origins" in changes and changes["origins"] != held["origins"]:
+        said.append("allowed on other websites")
+    if not said:
+        return
+    detail: dict[str, JsonValue] = {
+        "name": held["name"],
+        "fromVersion": was or LATEST,
+        "toVersion": now or LATEST,
+        "reviewId": review_id,
+    }
+    await record_audit(
+        c,
+        agents_outbox,
+        tenant_id=current_tenant(),
+        team_id=held["team_id"],
+        actor=by,
+        action=PUBLISHED,
+        target_kind="deployment",
+        target_id=held["id"],
+        summary=f"Changed web chat {held['name']}: {'; '.join(said)}",
+        detail=detail,
     )
 
 

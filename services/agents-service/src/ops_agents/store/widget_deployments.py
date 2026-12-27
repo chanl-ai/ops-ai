@@ -9,10 +9,12 @@ from typing import Any, ClassVar
 import sqlalchemy as sa
 
 from ops_store import Guarantee
+from ops_store.dialect import locked
 from ops_store.schema import TEAM_OWNED, TENANT_SCOPED
 from ops_store.team_scope import team_visible
 
 from .base import metadata
+from .publish_log import record_live_chat
 from .tenancy import RuntimeStore, current_tenant
 
 widget_deployments = sa.Table(
@@ -64,14 +66,17 @@ class WidgetDeployments(RuntimeStore):
         async with self.tx() as c:
             return [dict(r) for r in (await c.execute(q.order_by(widget_deployments.c.created_at.desc()))).mappings()]
 
-    async def update(self, deployment_id: str, **values: Any) -> None:
-        q = (
-            widget_deployments.update()
-            .where(widget_deployments.c.id == deployment_id, widget_deployments.c.tenant_id == current_tenant())
-            .values(**values)
-        )
+    async def update(self, deployment_id: str, *, by: str, review_id: str | None = None, **values: Any) -> None:
+        """Changes the web chat; another served version or other websites leave their audit entry with it, naming
+        `by` and the review that approved it. The row is locked first, so the entry names what it replaced."""
+        mine = sa.and_(widget_deployments.c.id == deployment_id, widget_deployments.c.tenant_id == current_tenant())
         async with self.tx() as c:
-            await c.execute(q)
+            q = locked(sa.select(widget_deployments).where(mine), widget_deployments)
+            held = (await c.execute(q)).mappings().one_or_none()
+            if held is None:
+                return
+            await c.execute(widget_deployments.update().where(mine).values(**values))
+            await record_live_chat(c, dict(held), values, by=by, review_id=review_id)
 
     async def retire(self, deployment_id: str, at: str) -> bool:
         """False when the embed was retired already."""

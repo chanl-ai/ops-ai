@@ -128,7 +128,7 @@ async def view(rt: Runtime, req: PublishRequestRow) -> ReviewView:
     )
 
 
-async def apply(rt: Runtime, req: PublishRequestRow) -> None:
+async def apply(rt: Runtime, req: PublishRequestRow, by: str) -> None:
     store = _store(rt)
     if await store.get(str(req.subject_id)) is None:
         raise NotFound(f"Deployment {req.subject_id}")
@@ -139,4 +139,4 @@ async def apply(rt: Runtime, req: PublishRequestRow) -> None:
     if "agentVersion" in changes:
         values["agent_version"] = _pin(changes)
     if values:
-        await store.update(str(req.subject_id), updated_at=now_iso(), **values)
+        await store.update(str(req.subject_id), by=by, review_id=req.id, updated_at=now_iso(), **values)
