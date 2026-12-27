@@ -6,7 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 
 import { DataTableWithViews } from '@/components/data-table-with-views';
-import { ORIGIN_OPTIONS, OriginChip, TrustChip } from '@/components/knowledge/changes/change-chips';
+import { ORIGIN_OPTIONS, OriginChip, statusWord, TrustChip } from '@/components/knowledge/changes/change-chips';
 import { type ChangeRow, changeColumns } from '@/components/knowledge/changes/change-columns';
 import { decidable } from '@/components/knowledge/changes/change-decisions';
 import { ChangeDetailBody } from '@/components/knowledge/changes/change-detail';
@@ -17,6 +17,7 @@ import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { ListEmpty, QueryError } from '@/components/shared/query-states';
 import { countLabel, SavedViewTabs } from '@/components/shared/saved-view-tabs';
 import { serverPagination } from '@/components/shared/server-pagination';
+import { Badge } from '@/components/ui/badge';
 import { useDecideChanges, useEditChange, useKnowledgeChange, useKnowledgeChanges } from '@/hooks/knowledge-change-queries';
 import { useOpenQuestions } from '@/hooks/knowledge-question-queries';
 import { useListParams } from '@/hooks/use-list-params';
@@ -202,7 +203,7 @@ export function KnowledgeChangesQueue({ kb }: { kb?: KnowledgeBaseDetail }) {
           active && (
             <>
               <OriginChip origin={active.origin} />
-              <TrustChip state={active.trust} />
+              {active.trust === 'draft' && active.status !== 'pending' ? <Badge variant="outline">{statusWord(active.status)}</Badge> : <TrustChip state={active.trust} />}
             </>
           )
         }
