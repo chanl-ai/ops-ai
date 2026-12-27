@@ -895,11 +895,11 @@ class DocumentTypeTry(TypedDict, closed=True):
 
 class DocumentTypeVersionIn(TypedDict, closed=True):
     checks: NotRequired[list[dict[str, Any]] | None]
-    dateOrder: NotRequired[Literal["MDY", "DMY"]]
+    dateOrder: NotRequired[Literal["MDY", "DMY"] | None]
     fields: NotRequired[list[dict[str, Any]] | None]
     fieldsFrom: NotRequired[FieldsFrom | None]
     instructions: NotRequired[str | None]
-    many: NotRequired[bool]
+    many: NotRequired[bool | None]
     note: NotRequired[str | None]
     offerAt: NotRequired[int | None]
     pageImages: NotRequired[bool | None]

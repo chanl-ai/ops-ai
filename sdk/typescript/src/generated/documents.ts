@@ -1440,12 +1440,8 @@ export interface components {
             checks?: {
                 [key: string]: unknown;
             }[] | null;
-            /**
-             * Dateorder
-             * @default MDY
-             * @enum {string}
-             */
-            dateOrder: "MDY" | "DMY";
+            /** Dateorder */
+            dateOrder?: ("MDY" | "DMY") | null;
             /**
              * Fields
              * @description Each field: key, label, type (text, number, money, rate, date, boolean, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.
@@ -1456,11 +1452,8 @@ export interface components {
             fieldsFrom?: components["schemas"]["FieldsFrom"] | null;
             /** Instructions */
             instructions?: string | null;
-            /**
-             * Many
-             * @default false
-             */
-            many: boolean;
+            /** Many */
+            many?: boolean | null;
             /** Note */
             note?: string | null;
             /** Offerat */

@@ -117,6 +117,7 @@ follow each route.
 - `GET /v1/workflows/node-types` and saved definitions: step `ops.ai.knowledge` (agents-service): `query` optional; `limit` has no default; above 20 it runs as 20. Nothing. Old form works: yes; a saved `limit` over 20 now returns at most 20 passages.
 - `POST /v1/sources/{source_id}/items` (kb-service): answers 202 with `outcome: queued` while a rebuild or sync holds the source; `item` may be null; new `run`. Wait for the run before searching; allow a null `item`. Old form works: no: `item` is nullable and a 202 is new.
 - `POST /v1/knowledge-bases/{kb_id}/pages` (kb-service): answers 202 with `put item`'s `queued` reply while a rebuild or sync holds the base's pages. Allow a 202 whose data is `outcome`, `item`, `run` instead of a document. Old form works: no: a 202 with another shape is new.
+- `POST /v1/document-types/{type_id}/versions`, `POST /v1/document-types/{type_id}/tries`: behaviour: `dateOrder` and `many` left out. Send `dateOrder` or `many` to change them; a caller that relied on the default sends `MDY` or `false`. Old form works: yes for a caller that sends both.
 
 ### agents-service
 

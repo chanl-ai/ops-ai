@@ -1205,13 +1205,19 @@
             "title": "Checks"
           },
           "dateOrder": {
-            "default": "MDY",
-            "enum": [
-              "MDY",
-              "DMY"
+            "anyOf": [
+              {
+                "enum": [
+                  "MDY",
+                  "DMY"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Dateorder",
-            "type": "string"
+            "title": "Dateorder"
           },
           "fields": {
             "anyOf": [
@@ -1253,9 +1259,15 @@
             "title": "Instructions"
           },
           "many": {
-            "default": false,
-            "title": "Many",
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Many"
           },
           "note": {
             "anyOf": [

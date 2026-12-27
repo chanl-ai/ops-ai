@@ -14,7 +14,7 @@ type Body<K extends keyof Documents> = NonNullable<NonNullable<Parameters<Docume
 export type ExpectedRecord = Record<string, string | number | null>;
 type Cell = string | number | null;
 
-export type DocumentFieldType = 'text' | 'number' | 'money' | 'rate' | 'date' | 'boolean' | 'enum';
+export type DocumentFieldType = 'text' | 'number' | 'money' | 'rate' | 'date' | 'boolean' | 'enum' | 'group' | 'list';
 
 /** documents-service types a version's fields as free-form objects; this is the shape the console reads and writes in them. */
 export interface DocumentField {
@@ -29,6 +29,10 @@ export interface DocumentField {
   /** Confidence between 0 and 1 under which this field goes to review. */
   reviewBelow?: number;
   alwaysReview?: boolean;
+  /** A review shows it first and requires it checked. */
+  keyField?: boolean;
+  /** The fields inside a `group`, or the columns of a `list`. */
+  fields?: DocumentField[];
 }
 
 export type DocumentTypeVersion = Omit<Reply<'document_types_get_version'>, 'fields'> & { fields: DocumentField[] };
