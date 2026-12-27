@@ -36,7 +36,7 @@ from ops_identity import Principal, ServiceUnreachable
 from ops_ingest import InvalidIngestError, ParsedDocument, SplitResult, split, validate_settings
 from ops_ingest.models import AI_STEPS, SPLIT_AI_STEPS, FaqPair, IngestApproval, IngestSettings, IngestStrategy
 from ops_ingest.parsers import MAX_FILE_BYTES
-from ops_ingest.rules import ItemFacts, evaluate_rules
+from ops_ingest.rules import ItemFacts
 from ops_ingest.split import LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, document_digest
 from ops_ingest.strategies.clean import clean_document
 from ops_ingest.strategies.faq import piece_digest
@@ -133,7 +133,7 @@ from .schemas import (
     Trial,
 )
 from .search import lanes_for
-from .settled import Settled, parse_error, settled_new, settled_row
+from .settled import EXCLUDED, Settled, parse_error, settled_new, settled_row
 from .source_settings import (
     FILE_SPLIT,
     WEB_SCHEDULE,
@@ -198,6 +198,7 @@ from .store.knowledge import (
 )
 from .store.passage_details import SourceAsSaved, passage_details
 from .store.vectors import PgVectorStore
+from .title_rules import has_title_rule, ruled_out
 from .tool_sources import (
     HOSTS,
     TRIES_KEPT,
@@ -2566,9 +2567,13 @@ class KnowledgeService:
             facts = ItemFacts(
                 path=name, title=name, mime=found.mime, modified=found.uploaded_at or started, size=found.size
             )
-            if not (decision := evaluate_rules(settings.rules, facts)).included:
+            # Its title is known before it is read when its caller sent one, or while its content is the one indexed.
+            known = title_sent(s, name)
+            if known is None and existing is not None and existing.digest == found.digest:
+                known = existing.title if existing.status not in NEWEST_NOT_INDEXED else None
+            if (why_out := ruled_out(settings.rules, facts, known)) is not None:
                 counts["excluded"] += 1
-                log.append(f"{name}: {decision.excluded_by}")
+                log.append(f"{name}: {why_out}")
                 if existing is not None:
                     excluded.append(existing.id)
                 continue
@@ -2605,6 +2610,12 @@ class KnowledgeService:
                     )
             rebuild = same
             item = await self._read_file(who, s, existing, name=name, found=found, rebuild=rebuild, run=run_id)
+            if item.status == EXCLUDED:
+                counts["excluded"] += 1
+                log.append(f"{name}: {item.error}")
+                if existing is not None:
+                    excluded.append(existing.id)
+                continue
             if item.status not in ("failed", "reading"):
                 # Indexed: the earlier version no longer answers. A read still going or failed keeps it until a sync
                 # finds this version unchanged.
@@ -3095,6 +3106,11 @@ class KnowledgeService:
         fields = origin.extra.get("fields") or kept_fields
         with stages.stage("cleaning"):
             doc, lines = cleaned_reading(answer, self.settings_of(s).cleaning, repeats_of(s), fields=fields)
+        # Another file than the one indexed is judged now that its own title is read.
+        if existing is None or existing.status in NEWEST_NOT_INDEXED or existing.digest != found.digest:
+            why = await self._left_out(who, s, name, found, item_title(s, name, doc, origin.title))
+            if why is not None:
+                return Settled(existing.id if existing else "", name, EXCLUDED, found.digest, error=why)
         # A version is split again only from its own file. Anything else is the next version, so a first success
         # after a failed read is version 1.
         if existing is not None and (rebuild or existing.status in NEWEST_NOT_INDEXED):
@@ -3125,6 +3141,19 @@ class KnowledgeService:
         if not settled.set_aside:
             await self._keep_rendition(who, s, existing, settled.id, answer.renditionId)
         return settled
+
+    async def _left_out(self, who: Who, s: SourceRow, name: str, found: Stored, title: str) -> str | None:
+        """Why the source's rules leave out a file now that its title is read; None when they take it in, and always for
+        an app's or a website's item, judged by its own title before it is fetched."""
+        rules = self.settings_of(s).rules
+        if s.type == "tool" or not has_title_rule(rules):
+            return None
+        if found.uploaded_at is None:
+            # A reading that ended late comes with no date, and a rule may ask for one.
+            with contextlib.suppress(FileMissing, FileNotScanned):
+                found = await self.files.describe(who.tenant_id, source_team(s), found.file_id)
+        at = found.uploaded_at or datetime.now(UTC)
+        return ruled_out(rules, ItemFacts(path=name, title=name, mime=found.mime, modified=at, size=found.size), title)
 
     async def _approved_since(self, who: Who, read: ItemRow, digest: str) -> ItemRow | None:
         """The item at the version made since it was `read`, when that version is not of the file being indexed
@@ -3294,6 +3323,10 @@ class KnowledgeService:
             )
             if counted:
                 await self.store.add_to_run(who.tenant_id, source.id, counted, run.spend())
+            if done.status == EXCLUDED:
+                if await self.store.leave_out(who.tenant_id, item.id, f"{item.path}: {done.error}"):
+                    settled += 1
+                continue
             if done.status != "reading" and not (item.status == "indexed" and done.unchanged):
                 settled += 1
                 if done.status == "indexed":

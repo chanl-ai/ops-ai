@@ -3290,6 +3290,28 @@ class KnowledgeStore(Store):
         async with self.tx() as c:
             return await rows(c, q.order_by(kb_runs.c.started_at.desc()), RunRow)
 
+    async def leave_out(self, tenant: str, item_id: str, why: str) -> bool:
+        """Removes a document a rule leaves out once its reading ended, counted and named in the log of the run that
+        left it reading. False, with nothing changed, while that run has not written its counts: it is looked at again
+        after."""
+        i, r = kb_items, kb_runs
+        async with isolation.request_transaction(), self.tx() as c:
+            q = sa.select(i.c.source_id, i.c.reading_run).where(i.c.tenant_id == tenant, i.c.id == item_id)
+            item = (await c.execute(q.where(team_visible(i)))).one_or_none()
+            if item is None:
+                return False
+            if item.reading_run is not None:
+                await _hold_source(c, tenant, item.source_id)
+                run = sa.select(r.c.status, r.c.log).where(r.c.tenant_id == tenant, r.c.id == item.reading_run)
+                found = (await c.execute(run.where(team_visible(r)))).one_or_none()
+                if found is None or found.status in ("queued", "running"):
+                    return False
+                await _count_late(c, tenant, item_id, "excluded")
+                logged = sa.update(r).where(r.c.tenant_id == tenant, r.c.id == item.reading_run, team_visible(r))
+                await c.execute(logged.values(log=[*(found.log or []), why]))
+            await self.remove_items(tenant, [item_id])
+            return True
+
     async def run_page(self, tenant: str, source_id: str, params: ListParams) -> tuple[ListPage, list[RunRow]]:
         """One page of a source's runs, newest first, searched by who started it and how, counted by status in SQL."""
         r = kb_runs.c
@@ -3566,7 +3588,8 @@ def _recounted(
     moved = dict(counts)
     for outcome, n in ended.items():
         took = min(n, moved.get("reading", 0))
-        key = "failed" if outcome == "failed" else "rebuilt" if trigger == "settings" else "upserted"
+        indexed = "rebuilt" if trigger == "settings" else "upserted"
+        key = outcome if outcome in ("failed", "excluded") else indexed
         moved["reading"] = moved.get("reading", 0) - took
         moved[key] = moved.get(key, 0) + took
     follows = status == run_status(counts, trigger=trigger)
