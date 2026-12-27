@@ -430,7 +430,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | draft |
 | uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | passing |
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | passing |
-| uc-984 | kb-service | Staff ask a knowledge base about real documents and get the fact, the page and a plain reason | api | draft |
+| uc-984 | kb-service | Staff ask a knowledge base about real documents and get the fact, the page and a plain reason | api | current |
 | uc-958 | platform-service | A signed-in role reads its own profile | api | passing | safe |
 | uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, ui | draft |
 | uc-960 | tools-service | A developer uploads a Python function as a code tool from the SDK | sdk, ui | draft |
@@ -459,7 +459,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-agents-6 | agents-service | A case record keeps its case number and account id readable and masks a person's own numbers | api | passing |
 | uc-agents-7 | agents-service | A Salesforce write waiting for approval is masked for a viewer and real for its approver | api | draft |
 | uc-993 | kb-service | Open one document in the sheet and on its page and read it the same | ui | draft |
-| uc-994 | kb-service | A document says what it is and what it claims | api | draft |
+| uc-994 | kb-service | A document says what it is and what it claims | api | current |
 | uc-995 | tools-service | A team is never offered another team's tool | api | passing |
 | uc-996 | tools-service | A tool asks first at once | api | draft |
 | uc-997 | documents-service | Split a loan packet and move a page | api | draft |
@@ -481,7 +481,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1306 | kb-service | Add data in four ways without leaving the page | api, ui | draft |
 | uc-1400 | kb-service | See how far a sync is, what failed and try it again | api, ui | draft |
 | uc-1304 | kb-service | An app that starts with the stack syncs, changes and loses a page | api | draft |
-| uc-1312 | kb-service | Bring in Confluence and keep it current | api, sdk, ui | draft |
+| uc-1312 | kb-service | Bring in Confluence and keep it current | api, sdk, ui | current |
 | uc-1313 | kb-service | Bring in Zendesk and keep it current | api, ui | draft |
 | uc-kb-1 | kb-service | A knowledge sync survives a stopped server | api, ui | draft | |
 | uc-kb-2 | kb-service | Keep a document's trust current | api, cli, ui | draft | |
