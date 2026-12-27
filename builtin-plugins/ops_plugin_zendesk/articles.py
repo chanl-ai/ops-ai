@@ -19,7 +19,6 @@ attachments and read through the same get tool; a picture placed inside the arti
 
 from __future__ import annotations
 
-import base64
 import json
 import mimetypes
 import re
@@ -27,12 +26,10 @@ from datetime import UTC, datetime
 from typing import Any, cast
 from urllib.parse import urlsplit
 
-from ops_plugin_sdk import BadInput, Context, NotFound, PluginError, Response, TooLarge, tool
+from ops_plugin_sdk import BadInput, Context, NotFound, PluginError, Response, knowledge, tool
 
 API = "/api/v2/help_center"
 LIMIT = 100
-# tools-service refuses an answer larger than this.
-MAX_BYTES = 25 * 1024 * 1024
 # A listing pass may take minutes; the changes pass after it starts this long before the pass began.
 OVERLAP_S = 60
 ITEM_ID = re.compile(r"^([0-9]{1,20}):([A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)$")
@@ -246,6 +243,7 @@ def _attachments(ctx: Context, article: str) -> list[dict[str, Any]]:
                 "title": str(a.get("file_name") or a["id"]),
                 "updated_at": updated,
                 "marker": f"{updated}:{a.get('size', '')}",
+                "size": a.get("size"),
             }
         )
     return out
@@ -260,12 +258,10 @@ def _get_attachment(ctx: Context, article: str, attachment: str, tag: str | None
     marker = f"{meta.get('updated_at') or ''}:{meta.get('size', '')}"
     if tag and tag == marker:
         return {"unchanged": True}
-    if int(meta.get("size") or 0) > MAX_BYTES:
-        raise TooLarge(f"{meta.get('file_name')} is larger than 25 MB.")
     link = str(meta.get("content_url") or "")
     if not link:
         raise NotFound(f"{what} has no download.")
-    r = ctx.http.get(_onward(ctx, link, "/hc/article_attachments/"))
+    r = ctx.http.download(_onward(ctx, link, "/hc/article_attachments/"))
     if r.status_code in (404, 410):
         raise NotFound(f"The download answered {r.status_code}.")
     if r.status_code >= 400:
@@ -279,10 +275,7 @@ def _get_attachment(ctx: Context, article: str, attachment: str, tag: str | None
         "metadata": {"article": article},
         "marker": marker,
     }
-    if _is_text(mime):
-        out |= {"encoding": "text", "content": r.content.decode("utf-8-sig", errors="replace")}
-    else:
-        out |= {"encoding": "base64", "content": base64.b64encode(r.content).decode()}
+    out |= knowledge.carried(r, size=meta.get("size"), text=_is_text(mime))
     return out
 
 

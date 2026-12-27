@@ -15,7 +15,6 @@ that this module follows, because tools do not follow redirects."""
 
 from __future__ import annotations
 
-import base64
 import json
 import mimetypes
 import re
@@ -23,12 +22,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from urllib.parse import quote, urljoin
 
-from ops_plugin_sdk import BadInput, Context, NotFound, PluginError, Response, TooLarge, tool
+from ops_plugin_sdk import BadInput, Context, NotFound, PluginError, Response, knowledge, tool
 from ops_plugin_sdk.formats import cql_string
 
 LIMIT = 50
-# tools-service refuses an answer larger than this.
-MAX_BYTES = 25 * 1024 * 1024
 MAX_REDIRECTS = 3
 REDIRECTS = (301, 302, 303, 307, 308)
 # More than any two time zones can differ (UTC-12 to UTC+14 is 26 hours).
@@ -224,6 +221,7 @@ def _attachments(ctx: Context, page_id: str) -> list[dict[str, Any]]:
                     "title": a.get("title") or str(a["id"]),
                     "updated_at": version.get("when") or _stamp(datetime.now(UTC)),
                     "marker": str(version.get("number", "")),
+                    "size": (a.get("extensions") or {}).get("fileSize"),
                 }
             )
         more = (data.get("_links") or {}).get("next")
@@ -233,7 +231,7 @@ def _attachments(ctx: Context, page_id: str) -> list[dict[str, Any]]:
 
 def _fetch(ctx: Context, url: str) -> Response:
     for _ in range(MAX_REDIRECTS + 1):
-        r = ctx.http.get(url)
+        r = ctx.http.download(url)
         if r.status_code not in REDIRECTS:
             break
         where = r.headers.get("location") or r.headers.get("Location")
@@ -269,8 +267,6 @@ def _get_attachment(ctx: Context, raw: str, tag: str | None) -> dict[str, Any]:
     if tag and tag == version:
         return {"unchanged": True}
     extensions = meta.get("extensions") or {}
-    if int(extensions.get("fileSize") or 0) > MAX_BYTES:
-        raise TooLarge(f"{meta.get('title')} is larger than 25 MB.")
     link = (meta.get("_links") or {}).get("download")
     if not link:
         raise NotFound(f"Attachment {raw} has no download.")
@@ -286,10 +282,7 @@ def _get_attachment(ctx: Context, raw: str, tag: str | None) -> dict[str, Any]:
     }
     if web := (meta.get("_links") or {}).get("webui"):
         out["url"] = _base(ctx) + web
-    if _is_text(mime):
-        out |= {"encoding": "text", "content": body.content.decode("utf-8-sig", errors="replace")}
-    else:
-        out |= {"encoding": "base64", "content": base64.b64encode(body.content).decode()}
+    out |= knowledge.carried(body, size=extensions.get("fileSize"), text=_is_text(mime))
     return out
 
 

@@ -222,7 +222,8 @@ class PluginExecutor:
                 if keep is not None and r.status_code == 200:
                     await keep.hold(r)
                     return Response(r.status_code, "", dict(r.headers), unread=True)
-                content = await capped_body(r, MAX_RESPONSE_BYTES)
+                # A HEAD names the length of a file it does not send.
+                content = b"" if method == "HEAD" else await capped_body(r, MAX_RESPONSE_BYTES)
             finally:
                 if keep is None or keep.held is not r:
                     await r.aclose()
