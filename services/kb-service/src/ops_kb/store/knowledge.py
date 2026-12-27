@@ -1707,6 +1707,13 @@ class KnowledgeStore(Store):
         q = sa.select(table.c.team_id).where(table.c.tenant_id == tenant, table.c.id == row_id, team_visible(table))
         return str((await c.execute(q)).scalar_one())
 
+    @staticmethod
+    async def _item_team(c: AsyncConnection, tenant: str, item_id: str) -> str | None:
+        """The document's team, or None once it is deleted."""
+        i = kb_items.c
+        q = sa.select(i.team_id).where(i.tenant_id == tenant, i.id == item_id, team_visible(kb_items))
+        return (await c.execute(q)).scalar_one_or_none()
+
     async def bases(self, tenant: str) -> list[BaseRow]:
         async with self.tx() as c:
             q = sa.select(*BASE_COLUMNS).where(kb_bases.c.tenant_id == tenant, team_visible(kb_bases))
@@ -3350,10 +3357,13 @@ class KnowledgeStore(Store):
             return await rows(conn, q, ChangeRow)
 
     async def add_drafts(self, tenant: str, rows: list[DraftWrite]) -> None:
+        """Adds a document's new drafts; none for one deleted since they were made."""
         if not rows:
             return
         async with self.tx() as conn:
-            team = await self._team_of(conn, kb_items, tenant, str(rows[0]["item_id"]))
+            team = await self._item_team(conn, tenant, str(rows[0]["item_id"]))
+            if team is None:
+                return
             await conn.execute(sa.insert(kb_changes), [{**r, "tenant_id": tenant, "team_id": team} for r in rows])
 
     async def hold_change(self, tenant: str, draft: DraftWrite) -> bool:
@@ -3405,11 +3415,14 @@ class KnowledgeStore(Store):
     async def update_change(self, tenant: str, change_id: str, values: ChangeChanges) -> bool:
         """Whether a row was written. A person's decision or edit (`decided_by` or `detail`), and a sync's mark that
         a newer change replaces this one (`superseded`), are written only while the change can still be decided: of
-        two made at once the second writes nothing, so a sync never writes over a decision."""
+        two made at once the second writes nothing, so a sync never writes over a decision. A sync's mark that an
+        approved pair is due a second look (`source_changed`) is written only on an approved one."""
         c = kb_changes
         q = sa.update(c).where(c.c.tenant_id == tenant, c.c.id == change_id, team_visible(c))
         if "decided_by" in values or "detail" in values or values.get("status") == "superseded":
             q = q.where(c.c.status.in_(DECIDABLE))
+        elif values.get("status") == "source_changed":
+            q = q.where(c.c.status == "approved")
         async with self.tx() as conn:
             return (await conn.execute(q.values(**values))).rowcount > 0
 
@@ -3429,8 +3442,7 @@ class KnowledgeStore(Store):
                     team_visible(u),
                 )
             )
-            if units:
-                team = await self._team_of(conn, kb_items, tenant, item_id)
+            if units and (team := await self._item_team(conn, tenant, item_id)) is not None:
                 await conn.execute(sa.insert(u), [{**x, "tenant_id": tenant, "team_id": team} for x in units])
 
     async def changes(self, tenant: str, *, ids: list[str] | None = None) -> list[ChangeRow]:

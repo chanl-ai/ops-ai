@@ -20177,7 +20177,7 @@
     },
     "/v1/knowledge-changes/decide": {
       "post": {
-        "description": "Approves or rejects FAQ drafts, one or many; an approved pair is searchable at once and cites its passage.",
+        "description": "Approves or rejects FAQ drafts and held versions, one or many; an approved pair is searchable at once and\ncites its passage. Each change is decided by itself: when some are refused the others stay decided, and the 409\nnames both in `details` (`decided`: ids; `refused`: id, code and message). A change already decided the same way\ncounts as decided; one whose document changed since is refused with `document_changed`.",
         "operationId": "changes_decide",
         "parameters": [
           {

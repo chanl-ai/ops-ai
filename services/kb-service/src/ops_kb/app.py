@@ -985,7 +985,10 @@ def create_kb_app(
 
     @changes.post("/decide", name="decide", response_model=Envelope[list[KnowledgeChange]])
     async def decide_changes(body: DecideIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """Approves or rejects FAQ drafts, one or many; an approved pair is searchable at once and cites its passage."""
+        """Approves or rejects FAQ drafts and held versions, one or many; an approved pair is searchable at once and
+        cites its passage. Each change is decided by itself: when some are refused the others stay decided, and the 409
+        names both in `details` (`decided`: ids; `refused`: id, code and message). A change already decided the same way
+        counts as decided; one whose document changed since is refused with `document_changed`."""
         return ok(await service.decide_drafts(who, body.ids, decision=body.decision, reason=body.reason))
 
     @changes.patch("/{change_id}", name="edit", response_model=Envelope[KnowledgeChange])

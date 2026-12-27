@@ -692,7 +692,10 @@ export interface paths {
         put?: never;
         /**
          * Decide
-         * @description Approves or rejects FAQ drafts, one or many; an approved pair is searchable at once and cites its passage.
+         * @description Approves or rejects FAQ drafts and held versions, one or many; an approved pair is searchable at once and
+         *     cites its passage. Each change is decided by itself: when some are refused the others stay decided, and the 409
+         *     names both in `details` (`decided`: ids; `refused`: id, code and message). A change already decided the same way
+         *     counts as decided; one whose document changed since is refused with `document_changed`.
          */
         post: operations["changes_decide"];
         delete?: never;

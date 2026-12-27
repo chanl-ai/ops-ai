@@ -24,6 +24,7 @@ from usecase_harness import ROOT, check, data, fake_openai, finish, in_team, kb,
 
 sys.path.insert(0, str(ROOT / "sdk" / "python" / "src"))
 from ops_ai import OpsAI
+from ops_ai.errors import Conflict
 
 OWNER = "maya@harborpine.example"
 RULES = {
@@ -132,6 +133,16 @@ def main() -> None:
                 "17 the SDK approves the AI steps, edits a draft and approves the drafts in one call",
                 bool(drafts) and edited.get("status") == "pending" and {d["status"] for d in decided} == {"approved"},
                 {"drafts": len(drafts), "decided": [d["status"] for d in decided]},
+            )
+            ids, refused = [d["id"] for d in drafts], dict[str, Any]()
+            try:
+                kb_api.changes_decide({"ids": ids, "decision": "reject"})
+            except Conflict as e:
+                refused = e.details or {}
+            check(
+                "17a the SDK reads which changes an answer refused, and which it decided",
+                refused.get("decided") == [] and [r["id"] for r in refused.get("refused", [])] == ids,
+                refused,
             )
             found = kb_api.knowledge_bases_query(
                 base["id"], {"question": "quokka how long is a payment holiday"}
