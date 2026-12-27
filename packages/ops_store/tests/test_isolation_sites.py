@@ -220,6 +220,7 @@ ENTRIES: dict[str, set[str]] = {
         # A queued reading is read in the team that asked for it.
         "services/documents-service/src/ops_documents/readings.py",
         "services/documents-service/src/ops_documents/splits.py",
+        "services/documents-service/src/ops_documents/tries.py",
         # A reading event settles the items of the one team its service token names.
         "services/kb-service/src/ops_kb/app.py",
         # A knowledge job runs in the tenant and team its own job row names.
