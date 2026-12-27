@@ -393,6 +393,20 @@ async def test_a_sync_asked_for_as_the_waiting_one_starts_gets_a_run_of_its_own(
         assert len(await jobs(engine, tenant)) == 2
 
 
+async def test_a_waiting_full_sync_stays_full_when_failed_documents_are_asked_for_again(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
+) -> None:
+    """Retry failed joins the waiting run, and a full sync reads the failed documents too."""
+    monkeypatch.setenv("OPS_KB_SYNC_WAIT_S", "0")
+    async with no_worker(engine, tenant, _files(tmp_path)) as c:
+        src = (await file_source(c))["id"]
+        made = {"name": "Lending", "owner": "james@harborpine.example", "sourceIds": [src]}
+        kb = data(await c.post("/v1/knowledge-bases", json=made), 201)["id"]
+        full = data(await c.post(f"/v1/sources/{src}/sync", json={"full": True}), 202)["id"]
+        data(await c.post(f"/v1/knowledge-bases/{kb}/retry-failed"), 202)
+        assert [(r["id"], r["trigger"]) for r in await runs_of(c, src)] == [(full, "full")]
+
+
 async def test_a_sync_still_going_when_the_wait_is_up_answers_202_with_the_run_to_read(
     engine: AsyncEngine, tenant: str, tmp_path: Path, monkeypatch: Any
 ) -> None:

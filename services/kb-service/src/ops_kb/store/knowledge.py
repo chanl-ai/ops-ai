@@ -2812,11 +2812,12 @@ class KnowledgeStore(Store):
                             **(found.job_options or {}),
                             **{k: v for k, v in options.items() if v},
                         }
-                        trigger = run["trigger"] if run["trigger"] in ("full", "retry") else found.trigger
+                        # The ask that reads most stays: a full sync reads the failed documents too.
+                        trigger = next((t for t in ("full", "retry") if t in (run["trigger"], found.trigger)), None)
                         joined = await c.execute(
                             sa.update(r)
                             .where(r.c.tenant_id == tenant, r.c.id == found.id, WAITS)
-                            .values(job_options=added, trigger=trigger)
+                            .values(job_options=added, trigger=trigger or found.trigger)
                         )
                         if joined.rowcount:
                             return str(found.id)
