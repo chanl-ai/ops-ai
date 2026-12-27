@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Words in Word text boxes are found",
+  "description": "A knowledge base now reads a text box in a Word file as text, so a search finds its words. Each Word file is read once more.",
+  "tag": "fix"
+}

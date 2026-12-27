@@ -3,9 +3,10 @@
 """Word documents. Paragraphs and tables are read in body order so a table stays under its heading.
 
 A list item reads with the marker Word shows beside it ("2.", "b)", or "-" for a bullet): the marker is kept in the
-list's numbering, never in the paragraph's text. Headers, footers and text boxes are read once each and marked as page
-furniture, so a reference printed in a header is found and cleaning can still leave it out. `page_furniture` is the one
-reader of those three, for this parser and for the Markdown an extraction reads."""
+list's numbering, never in the paragraph's text. Headers and footers are read once each and marked as page furniture, so
+a reference printed in a header is found and cleaning can still leave it out. A text box in the body is text: its lines
+are paragraphs after the paragraph or table it hangs on. `page_furniture` names all three apart, for the Markdown an
+extraction reads."""
 
 from __future__ import annotations
 
@@ -335,7 +336,8 @@ def parse_docx(
                 rows = _table_rows(table)
                 if rows:
                     builder.table(rows[0], rows[1:], keep_as_table=parsing.tables)
-        furniture(_boxes(el))
+        for line in (line for lines in _boxes(el) for line in lines):
+            builder.paragraph(line)
     furniture(_edges(document, "footer"))
 
     props = package_properties(document.part.package)

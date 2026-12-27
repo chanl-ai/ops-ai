@@ -164,30 +164,29 @@ def test_a_word_list_that_starts_at_a_number_of_its_own_is_numbered_from_it() ->
     assert [p.text for p in _paragraphs(doc)] == ["5. Release the handbrake", "6. Report the departure time"]
 
 
-def test_word_header_footer_and_text_box_text_is_read_and_marked_furniture() -> None:
-    """A policy's reference sits in the page header and its scope in a text box: unread, a search for either finds
-    nothing; read as body text, they repeat inside passages, so each is read once and marked as furniture."""
+def test_word_headers_and_footers_are_marked_furniture_and_a_text_box_is_text_where_it_hangs() -> None:
+    """A policy's reference sits in the page header and its scope in a text box. The header repeats on every page, so
+    it is marked and cleaning can leave it out; the box says something once, so a search finds its words. A box inside
+    a header belongs to the header."""
     d = Document()
-    d.sections[0].header.paragraphs[0].text = "Policy ref HR-12"
+    header = d.sections[0].header.paragraphs[0]
+    header.text = "Policy ref HR-12"
     d.sections[0].footer.paragraphs[0].text = "Uncontrolled when printed"
     d.add_paragraph("The night allowance is paid at one fifth of base pay for each hour worked.")
-    box = "Applies to night shifts only"
+    box, stamp = "Applies to night shifts only", "Draft 4"
     # The stubs type a run's children as runs; a drawing is a child of another element type.
     d.add_paragraph().add_run().element.append(parse_xml(_TEXT_BOX.format(text=box)))  # pyright: ignore[reportArgumentType]
+    header.add_run().element.append(parse_xml(_TEXT_BOX.format(text=stamp)))  # pyright: ignore[reportArgumentType]
     d.add_paragraph("Claims are made on the monthly timesheet and paid with the next salary.")
 
     doc = parse(_saved(d), filename="night-allowance.docx")
 
-    marks: dict[str, list[bool]] = {}
-    for p in _paragraphs(doc):
-        marks.setdefault(p.text, []).append(p.furniture)
-    assert {text: marks.get(text) for text in ("Policy ref HR-12", "Uncontrolled when printed", box)} == {
-        "Policy ref HR-12": [True],
-        "Uncontrolled when printed": [True],
-        box: [True],
-    }, doc.sections
-    assert marks["The night allowance is paid at one fifth of base pay for each hour worked."] == [False]
-    assert marks["Claims are made on the monthly timesheet and paid with the next salary."] == [False]
+    assert [p.text for p in _paragraphs(doc) if not p.furniture] == [
+        "The night allowance is paid at one fifth of base pay for each hour worked.",
+        box,
+        "Claims are made on the monthly timesheet and paid with the next salary.",
+    ], doc.sections
+    assert [p.text for p in _paragraphs(doc) if p.furniture] == ["Policy ref HR-12", "Uncontrolled when printed"]
 
 
 # ---------------------------------------------------------------------------------------------------------
