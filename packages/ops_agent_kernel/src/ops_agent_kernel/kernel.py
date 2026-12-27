@@ -194,7 +194,8 @@ class _TurnState:
     # until this turn reads something, so an answer that made no call closes nothing.
     plan_settled: bool = False
     # The app whose account the plan's step waits for, on a card (ToolOutcome.asks_person), and the model step whose
-    # call asked: None when an earlier reply did. Cleared once a call to that app succeeds, or the step is done.
+    # call asked: None when an earlier reply did. Cleared once that app answers a call any other way, or the step is
+    # done.
     asks_app: str | None = None
     asked_at: int | None = None
     # The model step each call was made in, and the one whose reads last ticked the plan: a call that failed before it
@@ -1254,7 +1255,7 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             rec.status, rec.not_ended = "ok" if outcome.ok else "error", outcome.not_ended
             if outcome.asks_person:
                 state.asks_app, state.asked_at = grant.server, state.step
-            elif outcome.ok and grant.server == state.asks_app and state.asked_at != state.step:
+            elif grant.server == state.asks_app and state.asked_at != state.step:
                 state.asks_app = None
             # A run that goes on has no result yet: the call neither ticks the plan nor passes the skill's step. The
             # run remembers its conversation and its step, so a later reply reads it again.
@@ -2095,7 +2096,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     waited = state.waits()
     if state.plan is not None and state.plan_call is None:
         # The person has acted, so the step that waited for them is worked again, or ends when they refused it. An
-        # account it waited for is known to be given only once a call to its app succeeds.
+        # account it waited for is known to be given only once its app answers a call without asking for it.
         state.asks_app = planner.account_of(state.plan)
         refused = req.resume is not None and req.resume.decision == "rejected" and not state.waits()
         state.plan = planner.ended(state.plan, planner.NOT_APPROVED) if refused else planner.taken_up(state.plan)

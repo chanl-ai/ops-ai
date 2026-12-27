@@ -311,6 +311,19 @@ async def test_an_approval_for_the_same_app_is_what_the_sign_in_step_then_waits_
     assert _plan(second)[0] == ("Step 1: waiting for approval", "waiting")
 
 
+@pytest.mark.parametrize(
+    ("answered", "said"),
+    [(ToolOutcome(False, {"error": "The date is not valid."}), "not finished"), (None, "waiting for you")],
+    ids=["bad input", "asks again"],
+)
+async def test_a_sign_in_step_waits_only_until_its_app_answers(answered: ToolOutcome | None, said: str) -> None:
+    first = await _asked_to_sign_in()
+    second, _, _ = await _reply_after(
+        [first], [ToolCall("find_mail", {})], "I could not.", tools=Systems(mail=answered)
+    )
+    assert _plan(second)[0][0] == f"Step 1: {said}"
+
+
 def _reply(*steps: Json) -> MessageDraft:
     builder = AssistantBuilder(load_catalog(SEED), MessageDraft(id="m", role="assistant", content="", at="t"))
     builder.apply("tool_call", _plan_call(*steps))
