@@ -1,4 +1,5 @@
 import { toast } from 'sonner';
+import type { Copy } from '../../lib/added-files.ts';
 import { count, plural } from '../../lib/format.ts';
 import type { ItemStatus, SyncRun } from '@/lib/types/knowledge';
 
@@ -48,7 +49,7 @@ type FilesRun = { status: string; counts: SyncRun['counts']; errors?: { itemTitl
 
 /** What an add did, as the route answered it: a new base with its files, files into a base or a source, one page, or a new source. */
 export type Added =
-  | { what: 'files'; into: string; added: number; notAdded: string[]; /** Files whose content was here already, each with the document that holds it. */ copies?: { name: string; of: string }[]; run: FilesRun | null }
+  | { what: 'files'; into: string; added: number; notAdded: string[]; /** Files whose content was here already, each with the document that holds it. */ copies?: Copy[]; run: FilesRun | null }
   | { what: 'base'; name: string; files?: { added: number; notAdded: string[]; run: FilesRun }; addError?: string }
   | { what: 'page'; title: string; outcome: 'created' | 'updated' | 'unchanged' | 'queued'; status?: ItemStatus; error?: string | null }
   | { what: 'source'; name: string; pushed: boolean; syncing: boolean; /** Hosts an admin has yet to approve; nothing is read until then. */ waitingHosts?: string[]; approval: { state: 'approved' } | { state: 'waiting'; reason: string } | { state: 'none' } };
@@ -60,6 +61,11 @@ export interface AddMessage {
 }
 
 const READY = 'Ready: agents can cite it now.';
+
+function copyWords(c: Copy): string {
+  if (c.retired) return c.name === c.of ? `${c.of} is here but retired. Restore it to use it.` : `${c.name} was left out: it has the same content as ${c.of}, which is retired. Restore ${c.of} to use it.`;
+  return c.name === c.of ? `${c.of} is already here, unchanged.` : `${c.name} was left out: it has the same content as ${c.of}.`;
+}
 
 /**
  * The words for an add, for every way of adding: counts in one order (ready, being read, skipped, failed), a file
@@ -88,7 +94,7 @@ export function addMessage(a: Added): AddMessage {
     if (a.approval.state === 'waiting') return { tone: 'warning', title, description: `The first sync is under way. Its AI steps are waiting for approval: ${a.approval.reason}` };
     return { tone: 'success', title, description: a.approval.state === 'approved' ? 'The first sync is under way, with its AI steps approved.' : 'The first sync is under way.' };
   }
-  const copies = (a.copies ?? []).map((c) => (c.name === c.of ? `${c.of} is already here, unchanged.` : `${c.name} was left out: it has the same content as ${c.of}.`)).join(' ');
+  const copies = (a.copies ?? []).map(copyWords).join(' ');
   const notAdded = [copies, a.notAdded.length ? `Not added: ${a.notAdded.join(', ')}.` : ''].filter(Boolean).join(' ');
   if (!a.added && copies) return { tone: a.notAdded.length ? 'warning' : 'info', title: `Nothing new to add to ${a.into}`, description: notAdded };
   if (!a.added) return { tone: 'error', title: `No file was added to ${a.into}`, description: notAdded };

@@ -1226,6 +1226,8 @@ export interface components {
             name: string;
             /** Replaced */
             replaced: boolean;
+            /** Retired */
+            retired?: boolean | null;
         };
         /** AiApprovalIn */
         AiApprovalIn: {

@@ -121,6 +121,17 @@
           "replaced": {
             "title": "Replaced",
             "type": "boolean"
+          },
+          "retired": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired"
           }
         },
         "required": [

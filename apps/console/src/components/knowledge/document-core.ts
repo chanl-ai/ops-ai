@@ -125,3 +125,19 @@ documentCore.passageTarget = (blocks: { id: string; text: string }[], passage: s
   const hit = enough ? blocks.find((b) => sharedRun(wordsOf(b.text), wanted) >= enough) : undefined;
   return hit ? { state: 'found', id: hit.id } : { state: 'none' };
 };
+
+/** Every paragraph of a page a passage runs over: the one its link opens, then those after it for as long as each
+ * shares a run of words with the passage, or is shorter than a run and wholly in it (a heading between two). */
+documentCore.passageBlocks = (blocks: { id: string; text: string }[], passage: string): string[] => {
+  const start = blocks.findIndex((b) => b.id === documentCore.passageTarget(blocks, passage, false).id);
+  if (start < 0) return [];
+  const wanted = wordsOf(passage);
+  const ids = [blocks[start].id];
+  for (const block of blocks.slice(start + 1)) {
+    const words = wordsOf(block.text);
+    if (!words.length) continue;
+    if (sharedRun(words, wanted) < Math.min(MIN_RUN, words.length)) break;
+    ids.push(block.id);
+  }
+  return ids;
+};

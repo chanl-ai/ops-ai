@@ -494,6 +494,21 @@ kb_unit_vectors = sa.Table(
     info={**TENANT_SCOPED, **TEAM_OWNED, **postgres_only(), **dialect_indexes("ix_kb_unit_vectors_hnsw_")},
 )
 
+# A unit whose embedding was asked for and is not stored yet: until `until`, no other pass asks for it.
+kb_unit_claims = sa.Table(
+    "kb_unit_claims",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), primary_key=True),
+    sa.Column("team_id", sa.String(64), nullable=False),
+    sa.Column("unit_id", sa.String(64), primary_key=True),
+    sa.Column("owner", sa.String(64), nullable=False),
+    sa.Column("until", sa.DateTime(timezone=True), nullable=False),
+    sa.ForeignKeyConstraint(
+        ["tenant_id", "unit_id"], ["kb_units.tenant_id", "kb_units.id"], ondelete="CASCADE", name="fk_kb_claim_unit"
+    ),
+    info={**TENANT_SCOPED, **TEAM_OWNED, **postgres_only()},
+)
+
 
 kb_changes = sa.Table(
     "kb_changes",

@@ -587,6 +587,8 @@ REVIEW_DUE_EVENT = "knowledge.document.review_due"
 REVIEW_DUE_JOB = "review_due"
 FAILING_AFTER_RUNS = 2
 FAILING_AFTER = timedelta(days=1)
+# Seconds a sync waits, as it settles, for chunks another process is embedding; the embedding beat has the rest.
+EMBED_WAIT_S = 30.0
 
 
 # An item's status as the console names it: an item waiting for its file's reading is processing there.
@@ -1850,7 +1852,8 @@ class KnowledgeService:
         """Adds files already in Files to the source by id. Every id is checked before any is added, so a refused id
         leaves the source as it was, and the references Files took for the ids before it are released; an id the
         source holds is added once. A file is `replaced` when another file already has its name in the source, or
-        came before it in this add: the newer one takes that document's place. `as_names` gives the name to keep a
+        came before it in this add: the newer one takes that document's place. One already held by a retired document
+        is `retired`: nothing answers from it until that document is restored. `as_names` gives the name to keep a
         file under in place of the one Files holds."""
         s = await self._changeable_source(who, source_id)
         as_names = _names_of(as_names, file_ids)
@@ -1871,6 +1874,12 @@ class KnowledgeService:
             if file_id in held:
                 one["alreadyHeld"] = True
             added.append(one)
+        if any(one.get("alreadyHeld") for one in added):
+            items = await self.store.items(who.tenant_id, source_ids=[source_id])
+            retired = {i.path for i in items if i.retired_at is not None}
+            for one in added:
+                if one.get("alreadyHeld") and one["name"] in retired:
+                    one["retired"] = True
         return added
 
     async def sync(self, who: Who, source_id: str, *, full: bool = False, retry: bool = False) -> RunView:
@@ -2260,13 +2269,14 @@ class KnowledgeService:
             await self.store.record_event(who.tenant_id, str(s.id), name=FAILING_EVENT, payload=payload)
 
     async def embed_now(self, tenant: str) -> int:
-        """Embeds the tenant's units that have no vector yet, as a sync settles; a model that cannot answer leaves them
-        to the embedding beat, and the sync is not failed for it."""
+        """Embeds the tenant's units that have no vector yet, as a sync settles, and waits a while for those another
+        process is embedding; a model that cannot answer leaves them to the embedding beat, and the sync is not failed
+        for it."""
         if self.embedder is None or self.vectors is None:
             return 0
         try:
             with stages.stage("embedding"):
-                return await embed_pending(self.vectors, self.embedder, tenant)
+                return await embed_pending(self.vectors, self.embedder, tenant, wait_s=EMBED_WAIT_S)
         except EmbedFailed as e:
             logger.warning("kb_embed_deferred", tenant=tenant, code=e.code)
             return 0
@@ -5000,17 +5010,17 @@ class KnowledgeService:
         if not name.endswith(tuple(WRITTEN_TEXT_MIMES.values())) and mime in WRITTEN_TEXT_MIMES:
             # The reader takes a written item's type from its name, as it does an upload's.
             name = f"{name}{WRITTEN_TEXT_MIMES[mime]}"
-        before = next(
-            (x for x in await self.store.items(who.tenant_id, source_ids=[source_id]) if x.path == name), None
-        )
+        items = {x.path: x for x in await self.store.items(who.tenant_id, source_ids=[source_id])}
+        before = items.get(name)
         stored_file = await self.upload(who, source_id, data, name=name, mime=mime)
         if stored_file["name"] != name:
             # The source holds this content as another item already; this name keeps the file it had.
-            raise ValidationFailed(
-                f"{name} is stored but was not indexed: the same content is already indexed in this source as "
-                f"{stored_file['name']}.",
-                code="item_not_indexed",
-            )
+            holder = stored_file["name"]
+            why = f"the same content is already indexed in this source as {holder}."
+            if (holding := items.get(holder)) is not None and holding.retired_at is not None:
+                # Taken in under a new name, the text would answer again though a person retired it.
+                why = f"this source holds the same content as {holder}, which is retired. Restore {holder} to use it."
+            raise ValidationFailed(f"{name} is stored but was not indexed: {why}", code="item_not_indexed")
         # Kept before the read, so a write that waits, fails or is cancelled still gives its document the address.
         if url := str(i.get("url") or "").strip():
             await self.store.change_addresses(who.tenant_id, source_id, keep={name: url})
@@ -6796,6 +6806,7 @@ class AddedFileView(TypedDict):
     replaced: bool
     beside: NotRequired[str]
     alreadyHeld: NotRequired[bool]
+    retired: NotRequired[bool]
 
 
 class CreatedSourceView(SourceView):

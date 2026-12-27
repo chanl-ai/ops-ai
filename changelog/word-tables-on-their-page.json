@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Word tables are cited on the right page",
+  "description": "A table in a Word file whose cells wrap is now placed on the page it is drawn on, not the page before it.",
+  "tag": "fix"
+}
