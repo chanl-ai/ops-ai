@@ -209,16 +209,16 @@ class _PreviewOut(BaseModel):
     capped: JsonValue = None
 
 
-def preview_of(output: JsonValue) -> SourcePreview:
-    """What a plugin's preview tool answered, as the page the console shows. A row whose `size` is over the limit is
-    shown as refused, as the sync will refuse it."""
+def preview_of(output: JsonValue, most: int) -> SourcePreview:
+    """What a plugin's preview tool answered, as the page the console shows. A row whose `size` is over `most`
+    bytes, the limit of whoever will read it, is shown as refused, as it will be."""
     out = _PreviewOut.model_validate(output or {})
     pages: list[PreviewPage] = []
     refused = 0
     for p in out.pages:
-        over = isinstance(p.size, int) and p.size > MAX_FILE_BYTES and bool(p.will_fetch)
+        over = isinstance(p.size, int) and p.size > most and bool(p.will_fetch)
         refused += over
-        outcome = larger_than(MAX_FILE_BYTES) if over else p.outcome or ""
+        outcome = larger_than(most) if over else p.outcome or ""
         pages.append(PreviewPage(id=str(p.id), outcome=outcome, will_fetch=bool(p.will_fetch) and not over))
     return SourcePreview(
         found=out.found or len(pages),

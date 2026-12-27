@@ -1520,6 +1520,8 @@ class ScopesPage(Out):
 class PreviewIn(In):
     # The plugin, its source and the source's own settings, as a create would send them.
     config: dict[str, JsonValue]
+    # Who will read what is previewed, whose size limit judges each file: 50 MB for knowledge, 25 MB for a folder.
+    reader: Literal["knowledge", "watchedFolder"] = "knowledge"
 
 
 class PreviewPage(Out):
