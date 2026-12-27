@@ -2064,6 +2064,27 @@ class KnowledgeStore(Store):
         async with self.tx() as c:
             return await rows(c, q.order_by(kb_items.c.created_at, kb_items.c.id), ItemRow)
 
+    async def split_keys(self, tenant: str, *, read_again: str) -> dict[str, set[str | None]]:
+        """The settings keys (`indexed_with`) the documents of each source were split under, by source id: of those a
+        rebuild can split again, which are indexed, or skipped and marked `read_again`, and keep a file. A few rows
+        however many documents there are, for a pass that runs every minute."""
+        i = kb_items.c
+        q = (
+            sa.select(i.source_id, i.indexed_with)
+            .distinct()
+            .where(
+                i.tenant_id == tenant,
+                i.file_id != "",
+                sa.or_(i.status == "indexed", sa.and_(i.status == "skipped", i.indexed_with == read_again)),
+                team_visible(kb_items),
+            )
+        )
+        keys: dict[str, set[str | None]] = {}
+        async with self.tx() as c:
+            for source_id, key in await c.execute(q):
+                keys.setdefault(str(source_id), set()).add(None if key is None else str(key))
+        return keys
+
     async def versions(self, tenant: str, item_id: str) -> list[VersionRow]:
         v = kb_item_versions.c
         q = (
