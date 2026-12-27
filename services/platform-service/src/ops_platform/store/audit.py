@@ -406,8 +406,13 @@ def _entries(team_id: str, account: bool, filters: dict[str, str | None]) -> tup
     # Names are joined here so the page shows people and targets without a second request per row; an actor or
     # target removed since keeps its id and shows no name. audit_entries first: list_page pages by its id.
     actor, person, target = users.alias("actor_user"), users.alias("target_user"), audit_entries.c.target_kind
+    # Another service's entry names its person by email, which is unique in the account; this service's own by id.
+    named = sa.and_(
+        actor.c.tenant_id == audit_entries.c.tenant_id,
+        sa.or_(actor.c.id == audit_entries.c.actor, actor.c.email == audit_entries.c.actor),
+    )
     joined = (
-        audit_entries.outerjoin(actor, actor.c.id == audit_entries.c.actor)
+        audit_entries.outerjoin(actor, named)
         .outerjoin(teams, teams.c.id == audit_entries.c.team_id)
         .outerjoin(members, sa.and_(target == "member", members.c.id == audit_entries.c.target_id))
         .outerjoin(api_keys, sa.and_(target == "api_key", api_keys.c.id == audit_entries.c.target_id))
