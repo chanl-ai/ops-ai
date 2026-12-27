@@ -2,12 +2,14 @@
 // (dev seed: Priya Shah admin, James Richardson builder and Maya Okafor approver, all on team_ops). Priya invites a new
 // address, the newcomer accepts, and the audit log, read from platform-service, names both people and counts them. Each
 // step is checked alone.
-import { PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { JAMES, MAYA, as, publishReviewOn } from '../../lib/workflow_ui.mjs';
 
 const platform = `http://127.0.0.1:${PLATFORM_PORT}`;
 const TAG = Math.random().toString(36).slice(2, 7);
 const NEWCOMER = `audited.${TAG}@harborpine.example`;
 const NAME = `Audited ${TAG.toUpperCase()}`;
+const WHY = 'The daily limit is missing';
 const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const KEY = 'ops-platform-session';
 const stored = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), KEY);
@@ -32,11 +34,33 @@ async function signIn(browser, consoleUrl, email, errors) {
   return page;
 }
 
+/** James asks to publish three agents; Maya approves one, rejects one and sends the third back, which James asks for again
+ * and takes back. Sent through the API: uc-218 and uc-265
+ * drive the decision in the console, and this use case reads what the log says of it. */
+async function decisions() {
+  await publishReviewOn({ agents: 'always' });
+  const send = async (who, path, body) => (await (await fetch(`http://127.0.0.1:${AGENTS_PORT}${path}`, { method: 'POST', headers: await as(who), body: JSON.stringify(body) })).json()).data;
+  const asked = [];
+  for (const name of [`Card disputes ${TAG}`, `Fee waivers ${TAG}`, `Loan letters ${TAG}`]) {
+    const agent = await send(JAMES, '/v1/agents', { name, role: 'Answers' });
+    asked.push({ name, id: agent.id, request: (await send(JAMES, `/v1/agents/${agent.id}/publish-requests`, { version: 1 })).id });
+  }
+  await send(MAYA, `/v1/publish-requests/${asked[0].request}/decision`, { decision: 'approved' });
+  await send(MAYA, `/v1/publish-requests/${asked[1].request}/decision`, { decision: 'rejected', reason: WHY });
+  await send(MAYA, `/v1/publish-requests/${asked[2].request}/decision`, { decision: 'returned', reason: WHY });
+  const again = await send(JAMES, `/v1/agents/${asked[2].id}/publish-requests`, { version: 1 });
+  await send(JAMES, `/v1/publish-requests/${again.id}/withdraw`, {});
+  return asked.map((a) => a.name);
+}
+
 await withUiStack(
-  async (consoleUrl) => {
+  async (consoleUrl, stack) => {
     const browser = await chromium.launch();
     const errors = [];
     try {
+      // The worker carries what agents-service records to the audit log.
+      await stack.startWorker();
+      const [approved, rejected, returned] = await decisions();
       // The invite and the join are set up through the API under a session of its own (uc-023 drives them through the
       // console). Priya's console session opens after them: a token issued before the team changed is stale, and renewing
       // it while the page loads is not what this use case checks.
@@ -87,6 +111,48 @@ await withUiStack(
           '3 Export downloads the audit log as a CSV file',
           url.searchParams.get('format') === 'csv' && url.searchParams.get('view') === 'access' && /^audit-log-\d{4}-\d{2}-\d{2}\.csv$/.test(file.suggestedFilename()) && text.startsWith('at,actorName,actorEmail') && text.includes(NEWCOMER),
           { asked: url.search, name: file.suggestedFilename(), head: text.slice(0, 200) },
+        );
+      });
+
+      // 6. A publish that was reviewed reads in Publishes and approvals: who asked, who decided, and why.
+      await step('6 Publishes and approvals says who asked, who decided and why', async () => {
+        const row = (text) => priya.getByRole('row', { name: new RegExp(literal(text)) });
+        const said = [
+          [`Asked to publish agent ${approved} v1`, 'James Richardson', 'Requested'],
+          [`Approved the request to publish agent ${approved} v1`, 'Maya Okafor', 'Approved'],
+          [`Published agent ${approved} v1`, 'Maya Okafor', 'Published'],
+          [`Rejected the request to publish agent ${rejected} v1: ${WHY}`, 'Maya Okafor', 'Rejected'],
+        ];
+        const tab = priya.getByRole('tab', { name: /^Publishes and approvals/ }).or(priya.getByRole('button', { name: /^Publishes and approvals/ })).first();
+        // The entries reach the log a moment after the publish, so the page is opened again until the last is there.
+        for (let i = 0; i < 10; i++) {
+          await priya.goto(`${consoleUrl}/logs/audit`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await tab.click({ timeout: 60_000 });
+          if (await row(said[3][0]).first().waitFor({ timeout: 6_000 }).then(() => true, () => false)) break;
+        }
+        const read = [];
+        for (const [text] of said) read.push((await row(text).allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')));
+        check('6 Publishes and approvals says who asked, who decided and why', read.every((r, i) => r.length === 1 && r[0].includes(said[i][1]) && r[0].includes('Agent')), read);
+      });
+
+      // 7. The opened row of a request sent back gives its reason in a block of its own; one taken back has none to give.
+      await step('7 an opened row shows the reason, and no Reason block when there is none', async () => {
+        const opened = async (text) => {
+          await priya.getByRole('row', { name: new RegExp(literal(text)) }).first().click({ timeout: 60_000 });
+          const sheet = priya.getByTestId('audit-sheet').filter({ hasText: text });
+          await sheet.getByText('Request id').waitFor({ timeout: 30_000 });
+          const heading = sheet.getByRole('heading', { name: 'Reason', exact: true });
+          const seen = { blocks: await heading.count(), text: (await sheet.innerText()).replace(/\s+/g, ' ') };
+          await priya.keyboard.press('Escape');
+          await sheet.waitFor({ state: 'hidden', timeout: 30_000 });
+          return seen;
+        };
+        const back = await opened(`Sent back the request to publish agent ${returned} v1`);
+        const taken = await opened(`Withdrew the request to publish agent ${returned} v1`);
+        check(
+          '7 an opened row shows the reason, and no Reason block when there is none',
+          back.blocks === 1 && back.text.includes(`Reason ${WHY}`) && taken.blocks === 0 && !/no reason given/i.test(taken.text),
+          { back, taken },
         );
       });
 

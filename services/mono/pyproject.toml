@@ -1,0 +1,34 @@
+[project]
+name = "ops-mono"
+version = "0.1.0"
+description = "Every Ops AI service and the workflow worker in one process, for a small install or a development machine"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["ops-service-kit", "ops-store", "ops-agents-service", "ops-platform-service", "ops-tools-service", "ops-models-service", "ops-files-service", "ops-documents-service", "ops-kb-service", "ops-runner-service"]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ops_mono"]
+
+[tool.uv.sources]
+ops-service-kit = { workspace = true }
+ops-store = { workspace = true }
+ops-agents-service = { workspace = true }
+ops-platform-service = { workspace = true }
+ops-tools-service = { workspace = true }
+ops-models-service = { workspace = true }
+ops-files-service = { workspace = true }
+ops-documents-service = { workspace = true }
+ops-kb-service = { workspace = true }
+ops-runner-service = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-q"
+
+[dependency-groups]
+dev = ["ops-service-kit[testing]"]

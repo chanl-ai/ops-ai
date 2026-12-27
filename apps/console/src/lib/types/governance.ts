@@ -135,7 +135,7 @@ export interface ToolCallStats {
 
 // ── Audit ──────────────────────────────────────────────────────────────────
 
-export type AuditAction = 'created' | 'edited' | 'published' | 'approved' | 'rejected' | 'restored' | 'deleted' | 'granted' | 'revoked' | 'connected' | 'login' | 'uploaded' | 'downloaded' | 'legal_hold' | 'invited' | 'joined' | 'role_changed' | 'checked' | 'read';
+export type AuditAction = 'created' | 'edited' | 'published' | 'approved' | 'rejected' | 'restored' | 'deleted' | 'granted' | 'revoked' | 'connected' | 'login' | 'uploaded' | 'downloaded' | 'legal_hold' | 'invited' | 'joined' | 'role_changed' | 'checked' | 'read' | 'requested' | 'returned' | 'withdrawn';
 export type AuditTargetType =
   | 'workflow'
   | 'agent'
@@ -160,6 +160,13 @@ export type AuditTargetType =
   | 'storage'
   | 'skill'
   | 'template'
+  | 'guardrail'
+  | 'widget'
+  | 'case_type'
+  | 'task_type'
+  | 'tool_module'
+  | 'tool_access'
+  | 'egress_host'
   | 'sign_in_policy';
 
 export interface AuditActor {

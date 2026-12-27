@@ -244,6 +244,6 @@ async def test_a_publish_beside_another_write_to_the_same_versions_ends_neither_
         first, second = await store.row(wid, 1), await store.row(wid, 2)
         assert first is not None and second is not None
         if writer == "approve":
-            assert (wrote, first.stage, second.stage) == ("live", "superseded", "live")
+            assert (wrote, first.stage, second.stage) == (1, "superseded", "live")
         else:
             assert (first.archived_at, second.archived_at) == ("n", "n")

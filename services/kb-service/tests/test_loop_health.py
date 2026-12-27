@@ -39,7 +39,7 @@ async def serving(
     once its first heartbeat is on the report."""
     monkeypatch.setitem(background.BY_KEY, key, replace(background.BY_KEY[key], every_s=0.05))
     # The process-wide store keeps an earlier test's beats, which would pass for this app's first one.
-    monkeypatch.setattr(background.LOCAL, "beats", {})
+    monkeypatch.setattr(background.LOCAL, "_held", {})
     files = KnowledgeFiles(tmp_path)
     auth = Auth.for_dev(Settings(), audience="kb", name="james", email="james@harborpine.example", tenant_id=tenant)
     app = create_kb_app(
@@ -118,8 +118,9 @@ def test_shutdown_waits_less_than_the_platform_grace_before_it_kills() -> None:
     above the smallest grace in the deploy files ends in a kill, not a finished pass."""
     deploy = Path(__file__).parents[3] / "deploy" / "fly"
     graces = [tomllib.loads((deploy / "processes.toml").read_text())["host"]["grace_seconds"]]
-    graces += [
-        tomllib.loads(f.read_text())["kill_timeout"] for f in (deploy / "fly.toml", deploy / "staging" / "kb.toml")
-    ]
-    default = Settings.model_fields["stop_wait_s"].default
-    assert default < min(graces), (default, graces)
+    apps = (deploy / "fly.toml", *(deploy / "staging").glob("*.toml"))
+    graces += [tomllib.loads(f.read_text())["kill_timeout"] for f in apps]
+    # The whole stop: the deadline, then the exit wait once for the tasks left and once for the threads.
+    fields = Settings.model_fields
+    whole = fields["stop_wait_s"].default + 2 * fields["stop_exit_wait_s"].default
+    assert whole < min(graces), (whole, graces)

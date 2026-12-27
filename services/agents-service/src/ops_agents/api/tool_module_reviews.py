@@ -75,7 +75,7 @@ async def open_review(rt: Runtime, me: Principal, input_body: Json) -> PublishRe
         str(body["moduleId"]),
         major,
         note=str(input_body.get("note") or ""),
-        by=me.email,
+        by=me.actor,
         body=body,
         approved=False,
     )

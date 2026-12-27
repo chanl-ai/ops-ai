@@ -145,6 +145,18 @@ class AuditPage(TypedDict):
     viewCounts: dict[str, int]
 
 
+def _target_name(row: AuditEntryRow) -> str | None:
+    """The target's name read here, else the one the service that wrote the entry gave with it."""
+    given = row.detail.get("name")
+    return row.target_name or (given if isinstance(given, str) else None)
+
+
+def _reason(row: AuditEntryRow) -> str | None:
+    """The reason the entry holds in its detail, which the same readers get, so it widens nobody's view."""
+    given = row.detail.get("reason")
+    return given if isinstance(given, str) and given else None
+
+
 def shown(row: AuditEntryRow) -> Json:
     # A session id is what a refresh token names its session by, and the audit page is read by people other than the
     # session's owner, so a session entry names its person instead: the console shows `targetName ?? targetId`.
@@ -159,9 +171,10 @@ def shown(row: AuditEntryRow) -> Json:
         "action": row.action,
         "kind": KIND.get(row.action, "edited"),
         "summary": summary(row),
+        "reason": _reason(row),
         "targetKind": row.target_kind,
         "targetId": "" if withheld else row.target_id,
-        "targetName": (row.actor_name or row.actor_email or row.actor) if withheld else row.target_name,
+        "targetName": (row.actor_name or row.actor_email or row.actor) if withheld else _target_name(row),
         "requestId": row.request_id,
         "at": row.at,
         "detail": row.detail,

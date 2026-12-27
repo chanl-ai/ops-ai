@@ -89,6 +89,9 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   role_changed: 'Role changed',
   checked: 'Checked access',
   read: 'Read',
+  requested: 'Requested',
+  returned: 'Sent back',
+  withdrawn: 'Withdrawn',
 };
 
 export const TARGET_LABEL: Record<AuditTargetType, string> = {
@@ -115,6 +118,13 @@ export const TARGET_LABEL: Record<AuditTargetType, string> = {
   storage: 'Storage',
   skill: 'Skill',
   template: 'Template',
+  guardrail: 'Guardrail',
+  widget: 'Widget',
+  case_type: 'Case type',
+  task_type: 'Task type',
+  tool_module: 'Tool',
+  tool_access: 'Tool access',
+  egress_host: 'Host',
   sign_in_policy: 'Sign-in policy',
 };
 

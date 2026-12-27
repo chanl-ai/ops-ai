@@ -253,7 +253,9 @@ def usecase_jobs(items: list[str]) -> list[Job]:
 
 
 def recipe(target: str) -> str:
-    """The shell text of one make target's recipe, read from the fragments, without make's own calls."""
+    """The shell text of one make target's recipe, read from the fragments, without make's own calls. A make it runs
+    is written `make`, as a person types it, on the service folder make/services.mk names."""
+    folders = dict(re.findall(r"^(SVC_DIR_\w+) := (\S+)", (ROOT / "make/services.mk").read_text("utf-8"), re.MULTILINE))
     for fragment in sorted((ROOT / "make").glob("*.mk")):
         lines = fragment.read_text(encoding="utf-8").splitlines()
         heads = [i for i, line in enumerate(lines) if line.split(" ", 1)[0] == f"{target}:"]
@@ -262,15 +264,22 @@ def recipe(target: str) -> str:
         rest = lines[heads[0] + 1 :]
         body = "\n".join(rest[: next((i for i, line in enumerate(rest) if not line.startswith("\t")), len(rest))])
         text = re.sub(r"\$\(call pool_job,\$@,(.*)\)$", r"\1", body, flags=re.MULTILINE).replace("$$", "$")
+        text = text.replace("$(MAKE)", "make")
+        text = re.sub(r"\$\((SVC_DIR_\w+)\)", lambda m: folders.get(m[1], ""), text)
         while (bare := re.sub(r"\$\([^()]*\)", "", text)) != text:
             text = bare
         return text
     return ""
 
 
+# One service's whole suite, with only the environment set or cleared before it: an echo or a dry run runs nothing.
+MAKE_VERIFY = re.compile(r"@?(?:env )?(?:-u \w+ |\w+=\S* )*make -k -C (\S+) verify")
+
+
 def shell_tests(text: str, cwd: str = "") -> set[str]:
-    """The test files a shell text runs: pytest on a folder (its `cd`) or on named paths, `node --test` on globs, and
-    a pnpm script, read from the package.json of its `--filter` or `-C` (the root's with neither)."""
+    """The test files a shell text runs: pytest on a folder (its `cd`) or on named paths, `node --test` on globs, a
+    pnpm script, read from the package.json of its `--filter` or `-C` (the root's with neither), and a service's whole
+    suite by `make -C <folder> verify`."""
     loop = re.compile(r"for (\w+) in ([^;]+); do (.*?); done")
     text = loop.sub(lambda m: "; ".join(m[3].replace("$" + m[1], v) for v in m[2].split()), text)
     every = impacted_tests.every_test()
@@ -287,6 +296,8 @@ def shell_tests(text: str, cwd: str = "") -> set[str]:
                     ran |= {t for t in every if t == full or t.startswith(full + "/")}
             elif words[:2] == ["node", "--test"]:
                 ran |= {str(f.relative_to(ROOT)) for glob in words[2:] for f in (ROOT / here).glob(glob)}
+            elif suite := MAKE_VERIFY.fullmatch(" ".join(words)):
+                ran |= {t for t in every if t.startswith(f"{suite[1]}/tests/")}
             elif words[:1] == ["pnpm"]:
                 where = {w: words[i + 1] for i, w in enumerate(words[:-1]) if w in ("--filter", "-C")}
                 for manifest in (

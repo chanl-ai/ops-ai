@@ -86,7 +86,7 @@ Some changes are reviewed whatever the team chose: changes to approval rules, ac
 
 | Record | What it holds |
 |---|---|
-| Audit log | Sign-ins, sign-outs, step-ups and password resets, and refresh tokens used twice. Invites, role changes, group-driven membership changes and removals. API keys created and revoked. Policy changes. Knowledge settings changes. Each entry is written in the same transaction as the change it records |
+| Audit log | Sign-ins, sign-outs, step-ups and password resets, and refresh tokens used twice. Invites, role changes, group-driven membership changes and removals. API keys created and revoked. Policy changes. Publishes asked for, approved, rejected, sent back, withdrawn and gone live. Knowledge settings changes. Each entry is written in the same transaction as the change it records |
 | Tool call log | Every call to your systems: for whom, which agent or workflow, the tool, a hash of the input, the decision and its reasons, the approvers, the outcome and the account used |
 | Security changes | Allow-list, connection and storage settings changes, and every use or change of a stored secret. Secret use and change records are kept for 90 days |
 | Decisions | Who decided each review, what they saw and their reason |

@@ -41,7 +41,17 @@ converter-down: ## Stop the converter container of this stack, its relay and its
 	@docker network rm $(CONVERTER_NET) >/dev/null 2>&1 || true
 	@echo "converter down"
 
-up: stack-guard db-owner-guard offset-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
+# MONO=1 runs seven Python services and the worker as one process (services/mono), each on its own port with its
+# own settings, in less memory: for a small install or a development machine. The runner executes team-written code
+# and stays a process of its own. Only `make up` reads MONO: every other target works on the stack as it was started
+# (scripts/stack.sh, started_mode), and `make up` without it keeps that mode; MONO=0 goes back to a process each.
+# One answer for the whole run, the makes it calls included, asked before anything stops: the pid files go with a stop.
+ifeq ($(origin OPS_STACK_MONO),undefined)
+  export OPS_STACK_MONO := $(shell MONO='$(filter 1,$(MONO))' OPS_RUN_DIR='$(OPS_RUN_DIR)' OPS_LOG_DIR='$(OPS_LOG_DIR)' $(foreach p,MODELS PLATFORM AGENTS TOOLS FILES DOCUMENTS KB,OPS_$(p)_PORT='$(OPS_$(p)_PORT)') $(STACK) mode 2>/dev/null)
+endif
+up: export OPS_STACK_MONO := $(if $(strip $(MONO)),$(if $(filter 1,$(MONO)),1,0),$(OPS_STACK_MONO))
+
+up: stack-guard db-owner-guard offset-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; MONO=1 runs the Python services and the worker as one process; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
 	@# A mistyped database name stops here, with a running stack left as it is. A shared stack makes its own below.
 	@if [ "$(OPS_INFRA)" != shared ] && [ "$(RESET)" != 1 ]; then uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --exists || exit 1; fi
 	@# Services started before their code last changed run old code: stopped here, started again after the schema step.
@@ -123,14 +133,15 @@ NOTE_REVISIONS = uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_
 # they ran. The stale-process note is only for a migrate that worked. Fails when any step did.
 MIGRATE_NOTING = failed=0; for d in $(2); do $(MAKE) $(1) -C $$d migrate || { failed=1; break; }; done; [ $$failed != 0 ] || $(STACK) note-migrations || failed=1; $(NOTE_REVISIONS) || failed=1; [ $$failed = 0 ]
 
-restart: ## Restart the services `make up` started (SVC=agents|worker|tools|kb|files|platform|console for one), migrating each first
+restart: ## Restart the services `make up` started (SVC=agents|worker|tools|kb|files|platform|console for one; under MONO=1 a Python service restarts the one process), migrating each first
 	@# Each service's chain is applied between stop and start, as make up does, so a restart of newer code never
-	@# meets a table without its new columns. The console, the embed app, the API docs page, the runner and the fakes
-	@# have no database; the worker uses agents-service's.
+	@# meets a table without its new columns. The chains are the ones the start would run (migration-dirs: seven under
+	@# MONO=1, none for the console, the runner and the fakes), so each is noted here and none runs unrecorded.
 	@$(call files_only_refuse,box-dev)
 	@if [ -n "$(SVC)" ]; then \
-		$(STACK) stop $(SVC) && \
-		{ case "$(SVC)" in console|worker|embed|apidocs|runner|fakeai|fakebank|fakeapps) ;; *) $(BEGIN_REVISIONS) && { $(call MIGRATE_NOTING,-s,$(SVC_DIR_$(SVC))); };; esac; } && \
+		$(STACK) restart-scope $(SVC) && $(STACK) stop $(SVC) && \
+		dirs=$$($(STACK) migration-dirs $(SVC)) && \
+		{ [ -z "$$dirs" ] || { $(BEGIN_REVISIONS) && { $(call MIGRATE_NOTING,-s,$$dirs); }; }; } && \
 		$(STACK) start $(SVC); \
 	else \
 		$(STACK) down && $(BEGIN_REVISIONS) && \
@@ -154,7 +165,7 @@ sample-teams: ## Install the first teams (scripts/sample-team/teams/*.json) with
 		uv run --quiet --project $(ROOT) python $(ROOT)/scripts/sample_team.py install --manifest "$$f" $(if $(EXPECT_FOUND),--expect-found) || exit 1; \
 	done
 
-logs: ## Follow one service's log: make logs SVC=agents|tools|runner|console (FOLLOW=0 to print and exit)
+logs: ## Follow one service's log: make logs SVC=agents|tools|runner|console (FOLLOW=0 to print and exit); under MONO=1 a Python service's lines are picked out of the one log, SVC=mono shows them all
 	@OPS_LOGS_FOLLOW=$(if $(FOLLOW),$(FOLLOW),1) $(STACK) logs $(SVC)
 
 runner-wasm: ## Fetch the code runner's pinned Python build into .data/runner and check its SHA-256 (make up does it too)

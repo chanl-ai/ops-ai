@@ -33,6 +33,7 @@ from ..activities.catalog import AgentDefinition
 from ..activities.gateway import carded
 from ..graphs.common import FILE_TOOLS, OPS_SERVER
 from ..store.cases import CaseEventRecord, CaseNotFound, CaseRecord, CaseStore
+from ..store.publish_log import PLATFORM
 from ..store.team_defaults import TeamDefaults
 from ..store.tenancy import ASSISTANT_CATCH_UP, current_tenant
 from . import hitl_facade
@@ -57,7 +58,7 @@ LIMIT = 5
 # stack of large cards pushes the answer off screen.
 TABLE_FROM = 3
 # Who the registry records as having made a team's Ops Assistant: the platform.
-SYSTEM = "system:ops-assistant"
+SYSTEM = PLATFORM
 # The built-in read tools tools-service provisions in every team (its BUILT_IN apps): the assistant is granted
 # them like any other tool, through the team's tool gateway.
 BUILT_IN_READS = ("search_knowledge", *FILE_TOOLS)

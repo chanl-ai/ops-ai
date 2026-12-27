@@ -409,9 +409,11 @@ class DefinitionStore:
             live = sa.and_(t.c.stage == "live", t.c.archived_at.is_(None))
             return await rows(c, t.select().where(live).order_by(t.c.tenant_id, t.c.workflow_id), DefinitionRow)
 
-    async def go_live(self, workflow_id: str, version: int) -> str:
+    async def go_live(self, workflow_id: str, version: int) -> int | None:
         """Makes `version` the one that serves the workflow and supersedes the one before, in one transaction. A
-        paused workflow stays paused on the new version. Returns the version's stage; LookupError when it is gone."""
+        paused workflow stays paused on the new version. Returns the version that served until now, `version` itself
+        when it did already and None when none did, read once the workflow's lock is held; LookupError when `version`
+        is gone."""
         t = engine_definitions
         tenant = self.tx.tenant()
         mine = sa.and_(t.c.tenant_id == tenant, t.c.workflow_id == workflow_id)
@@ -420,10 +422,11 @@ class DefinitionStore:
             if version not in {r.version for r in rows}:
                 raise LookupError(f"{workflow_id} version {version} no longer exists")
             stage = "paused" if any(r.stage == "paused" for r in rows) else "live"
+            served = max((int(r.version) for r in rows if r.stage in CURRENT), default=None)
             others = sa.and_(mine, t.c.version != version, t.c.stage.in_(CURRENT))
             await c.execute(t.update().where(others).values(stage="superseded"))
             await c.execute(t.update().where(mine, t.c.version == version).values(stage=stage))
-        return stage
+        return served
 
     async def set_paused(self, workflow_id: str, paused: bool, *, team: str | None = None) -> DefinitionRow | None:
         """Pauses or resumes the version that serves the workflow; None when it has none. Runs in flight keep going:

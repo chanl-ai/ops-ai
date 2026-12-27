@@ -27,6 +27,7 @@ from ops_store.team_scope import any_team, team_visible
 from .agent_registry import digest_of, publish_requests
 from .base import metadata
 from .graphs import mine
+from .publish_log import move_live
 from .tenancy import OWNER, UNIQUE_KEY, current_tenant
 from .versioned import VersionedRegistry, change_list, changed_fields
 
@@ -302,10 +303,17 @@ class WidgetRegistry(VersionedRegistry[WidgetRow, WidgetVersion]):
                 )
                 .values(published_at=at, published_by=by, review_id=review_id)
             )
-            await c.execute(
-                registry_widgets.update()
-                .where(mine(registry_widgets), registry_widgets.c.id == widget_id)
-                .values(published_version=version, updated_at=at, updated_by=by)
+            await move_live(
+                c,
+                registry_widgets,
+                mine(registry_widgets),
+                registry_widgets.c.id == widget_id,
+                kind="widget",
+                version=version,
+                by=by,
+                review_id=review_id,
+                updated_at=at,
+                updated_by=by,
             )
 
     async def retire(self, widget_id: str, reason: str, *, by: str) -> None:
