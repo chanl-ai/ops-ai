@@ -412,11 +412,7 @@ def run(place: Place, a: argparse.Namespace) -> int:
     ready = setup(place, a.team_name)
     print("", flush=True)
     bank = place.bank_client()
-    try:
-        if released := story.release_holds(bank):
-            print(f"      {released} hold(s) of earlier runs released at the bank stand-in", flush=True)
-    except httpx.HTTPError as e:
-        print(f"      the bank stand-in did not answer {place.bank}: {type(e).__name__}", flush=True)
+    story.release_holds(bank)
     told = story.Install(
         mode=a.mode,
         lead=ready.admin,

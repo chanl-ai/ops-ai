@@ -71,7 +71,9 @@ The mail server and its two mailboxes: [demo mailbox](../deploy/demo-mailbox.md)
 The bank stand-in's address comes from `staging.env` and its keys from `staging-bank.env`. The second person's sign-in is
 kept in `staging-demo-people.env`. `make stg-db-reset` runs the setup after its deploy; when that fails, the reset ends
 red and prints the command that runs it again. The bank stand-in suspends when idle and answers again on the next
-request; a restart loses its holds.
+request; a restart loses its holds. It is an app of its own that `make stg-deploy` does not touch: when the walk prints
+`deploy it from this checkout`, run `fly deploy <dir> -c <dir>/deploy/fly/staging/bank.toml --local-only --ha=false`
+([Fly](../deploy/fly.md)).
 
 Document reads use the alias `extract`, or `default` when there is none, so one notice costs one real model call there.
 

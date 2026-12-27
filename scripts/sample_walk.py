@@ -15,7 +15,6 @@ scripts/court_order_walk.py's. One PASS or FAIL line per step; the exit status i
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 import os
 import sys
@@ -193,8 +192,7 @@ class Walk:
             transport=court_order_walk.dev_bank(),
             timeout=60,
         )
-        with contextlib.suppress(httpx.HTTPError):
-            court_order_walk.release_holds(bank)
+        court_order_walk.release_holds(bank)
         failed = court_order_walk.walk(
             court_order_walk.Install(
                 mode="mail",

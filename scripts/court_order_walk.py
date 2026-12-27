@@ -582,11 +582,22 @@ def dev_bank() -> Dialled | None:
     return Dialled(address, int(os.environ.get("OPS_FAKE_BANK_PORT", "8745")), certificate)
 
 
-def release_holds(bank: httpx.Client) -> int:
+def release_holds(bank: httpx.Client) -> None:
     """The holds earlier walks of this notice left at the bank stand-in, released, so each matched person has money to
-    hold again. A stand-in that is off, or older than the route, is left to the walk's own steps to name."""
+    hold again. It never fails the walk: a stand-in that cannot do it is named here, before the step it may break."""
     released = 0
-    for order in NOTICE_ORDERS:
-        r = bank.delete("/holds", params={"reason": order})
-        released += int(r.json()["released"]) if r.is_success else 0
-    return released
+    try:
+        for order in NOTICE_ORDERS:
+            r = bank.delete("/holds", params={"reason": order})
+            if not r.is_success:
+                print(
+                    f"      the bank stand-in released no holds ({r.status_code}); deploy it from this checkout",
+                    flush=True,
+                )
+                return
+            released += int(r.json()["released"])
+    except httpx.HTTPError as e:
+        print(f"      the bank stand-in did not answer {bank.base_url}: {type(e).__name__}", flush=True)
+        return
+    if released:
+        print(f"      {released} hold(s) of earlier runs released at the bank stand-in", flush=True)
