@@ -386,6 +386,10 @@ Each step is done in the dialog, and once the app is connected the dialog goes o
 pick what it reads, such as one space, choose a schedule, and press **Create and sync**. The first sync starts at once
 and shows on the base's **Sources** tab. Anyone else sees **Ask an admin** on an app that is not connected.
 
+A sync takes files up to 50 MB. A larger one is named on the source's **Sync history** tab with its size, the others
+still come in, and a copy brought in before stays searchable. One sync brings in at most 2 GB; the next one continues
+where it stopped.
+
 ### Push an item with its link
 
 A push source takes one item at a time from another system. `--url` stores the address of the page the item came
