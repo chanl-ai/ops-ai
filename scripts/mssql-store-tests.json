@@ -95,6 +95,7 @@
       "tests/test_role_assignments.py",
       "tests/test_self_approval_migration.py",
       "tests/test_self_approval_reset_migration.py",
+      "tests/test_saml_sign_in_migration.py",
       "tests/test_risk_projects.py",
       "tests/test_risk_corpus.py",
       "tests/test_risk_register.py",

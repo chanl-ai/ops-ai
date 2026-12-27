@@ -221,6 +221,8 @@ async def test_a_settings_holder_sets_memory_retention_and_a_service_reads_it_fo
     # A team's admin holds no workspace setting.
     _, admin = await _team_admin(signin, "tia")
     assert (await signin.public.put("/v1/policies/stepUp", json={"value": True}, headers=admin)).status_code == 403
+    days = await signin.public.put("/v1/policies/memoryRetentionDays", json={"value": 7}, headers=admin)
+    assert days.status_code == 403, days.text
     put = await signin.public.put("/v1/policies/memoryRetentionDays", json={"value": 30}, headers=signin.admin)
     assert put.status_code == 200 and put.json()["data"]["value"] == 30, put.text
 

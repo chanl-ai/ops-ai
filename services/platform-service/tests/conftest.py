@@ -92,6 +92,7 @@ BOTH_DATABASES = frozenset(
         "test_custom_roles.py",
         "test_self_approval_migration.py",
         "test_self_approval_reset_migration.py",
+        "test_saml_sign_in_migration.py",
         "test_dev_sign_in.py",
         "test_flags.py",
         "test_identity_seam.py",
