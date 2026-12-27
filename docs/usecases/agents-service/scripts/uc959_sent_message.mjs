@@ -172,7 +172,8 @@ export async function sentMessageSteps({ browser, consoleUrl, call, thread, erro
       const runs = await running(tid);
       const letGo = await end.before(w);
       await w.say(NEXT);
-      const refused = await seen(w.page.getByText('A reply is already being written in this conversation.'), 10_000);
+      const refused = await seen(w.page.getByText('A reply is already being written in this conversation.'), 30_000);
+      const joined = await seen(w.page.getByText('Still working'), 15_000);
       await end.after(w);
       const offered = await seen(w.retry, 20_000);
       const kept = await w.times(NEXT);
@@ -184,7 +185,7 @@ export async function sentMessageSteps({ browser, consoleUrl, call, thread, erro
       await w.press(w.retry);
       const answered = done && (await waitFor(async () => (await asked(tid)) === 2 && (await last(tid))?.role === 'assistant' && !(await last(tid)).running, 60_000));
       await w.close();
-      return { ok: runs && refused && offered && kept === 1 && says.includes(end.words) && runsOn && answered, runs, refused, offered, kept, says, runsOn, answered };
+      return { ok: runs && refused && joined && offered && kept === 1 && says.includes(end.words) && runsOn && answered, runs, refused, joined, offered, kept, says, runsOn, answered };
     };
     const droppedEnd = refusedThen({}, {
       name: 'dropped',

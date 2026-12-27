@@ -204,6 +204,7 @@ await withUiStack(
         const READS = /\/v1\/widget\/[^/]+\/threads\/[^/]+$/;
         const ARRIVED = 'What can you help me with? (hold 20 seconds)';
         let [posts, early, stored] = [0, true, []];
+        const reads = [];
         await page.route(SENDS, async (route) => {
           posts += 1;
           if (posts > 1) return route.continue();
@@ -217,6 +218,7 @@ await withUiStack(
           const body = await answer.json();
           if (early && body.data?.messages) body.data.messages = [];
           stored = body.data?.messages ?? [];
+          reads.push([answer.status(), stored.length]);
           return route.fulfill({ response: answer, json: body });
         });
         await current.getByRole('textbox', { name: 'Message' }).fill(ARRIVED);
@@ -232,9 +234,10 @@ await withUiStack(
         const answers = text() ? await current.getByText(text(), { exact: true }).count() : 0;
         const kept = [stored.filter((m) => m.role === 'user').length, stored.filter((m) => m.role === 'assistant').length];
         const waiting = await current.getByRole('button', { name: 'Stop', exact: true }).count();
+        const says = await current.getByTestId('send-failed').innerText().catch(() => '');
         await page.unroute(SENDS);
         await page.unroute(READS);
-        check('9 Retry on a message that did arrive sends nothing: the website chat shows the question once and its one reply once that is written, without a reload', offered && posts === 1 && answered && questions === 1 && answers === 1 && kept.join() === '1,1' && waiting === 0, { offered, posts, answered, questions, answers, stored: kept, waiting });
+        check('9 Retry on a message that did arrive sends nothing: the website chat shows the question once and its one reply once that is written, without a reload', offered && posts === 1 && answered && questions === 1 && answers === 1 && kept.join() === '1,1' && waiting === 0, { offered, posts, answered, questions, answers, stored: kept, waiting, reads, says });
       });
 
       // 6. Signed out, the chat shows Sign in, which runs the page's own login.
