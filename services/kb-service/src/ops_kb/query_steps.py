@@ -25,9 +25,11 @@ from ops_contracts.knowledge_answer import (
     with_markers,
 )
 from ops_service_kit.http import JsonValue
-from ops_service_kit.model_calls import ModelCallError, ModelCalls
+from ops_service_kit.model_calls import ModelCallError, ModelCalls, Usage
 
 QUERY_STEP = "kb:query"
+# models-service has no model under the name asked: the call reached none.
+NO_ALIAS = "alias_not_found"
 # How many fused pieces the query route's rerank scores; the base's limit is then taken from the reranked order.
 RERANK_POOL = 20
 # Held back from a waiting caller's deadline after the rerank, to fuse the answer and send it.
@@ -154,22 +156,87 @@ class NotFoundAnswer(str):
     base's withhold setting is."""
 
 
+class StepCost(TypedDict):
+    """What one step's model calls spent, as the reply shows it."""
+
+    calls: int
+    inputTokens: int
+    outputTokens: int
+    model: str
+    unreported: NotRequired[int]
+
+
+@dataclass
+class StepSpend:
+    """The model calls one step sent for one question. A call counts whatever became of it: one whose reply came late,
+    could not be read or named no tokens is in `unreported` too, so a total that lacks its tokens is not read as
+    whole."""
+
+    calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    unreported: int = 0
+    # The alias that answered, the latest when several did; the one asked while none has.
+    model: str = ""
+
+    def add(self, used: Usage, asked: str) -> None:
+        self.calls += 1
+        self.input_tokens += used.input_tokens
+        self.output_tokens += used.output_tokens
+        self.unreported += not (used.input_tokens or used.output_tokens)
+        self.model = used.alias or self.model or asked
+
+    def out(self) -> StepCost | None:
+        """None when the step asked no model."""
+        if not self.calls:
+            return None
+        cost: StepCost = {
+            "calls": self.calls,
+            "inputTokens": self.input_tokens,
+            "outputTokens": self.output_tokens,
+            "model": self.model,
+        }
+        return {**cost, "unreported": self.unreported} if self.unreported else cost
+
+
 class QueryModel(Protocol):
-    """Each step takes the `deadline` its caller stops waiting at, a time on the event loop's clock: models-service is
-    told how long is left, so a provider that cannot be reached is answered inside the wait and not after it."""
+    """Each step adds the calls it sends to `spend`, and takes the `deadline` its caller stops waiting at, a time on
+    the event loop's clock: models-service is told how long is left, so a provider that cannot be reached is answered
+    inside the wait and not after it."""
 
     async def rewrite(
-        self, question: str, instruction: str, *, alias: str, tenant: str, deadline: float | None = None
+        self,
+        question: str,
+        instruction: str,
+        *,
+        alias: str,
+        tenant: str,
+        deadline: float | None = None,
+        spend: StepSpend | None = None,
     ) -> str: ...
 
     async def scores(
-        self, question: str, pieces: list[str], *, alias: str, tenant: str, deadline: float | None = None
+        self,
+        question: str,
+        pieces: list[str],
+        *,
+        alias: str,
+        tenant: str,
+        deadline: float | None = None,
+        spend: StepSpend | None = None,
     ) -> Sequence[float | None]:
         """One score from 0 to 10 per piece, in the pieces' order; None for a piece the reply left out."""
         ...
 
     async def answer(
-        self, question: str, passages: Sequence[BlockPassage], *, alias: str, tenant: str, deadline: float | None = None
+        self,
+        question: str,
+        passages: Sequence[BlockPassage],
+        *,
+        alias: str,
+        tenant: str,
+        deadline: float | None = None,
+        spend: StepSpend | None = None,
     ) -> str:
         """The answer written from the passages, citing them by number as [n]."""
         ...
@@ -190,20 +257,36 @@ class ModelsQuery:
         alias: str,
         tenant: str,
         deadline: float | None,
+        spend: StepSpend | None,
     ) -> object:
+        used, asked = Usage(), True
         try:
             # Pinned at 0 so the same question and passages order and read the same way each time.
             return await replace(self.calls, alias=alias).structured(
-                system, user, schema, tenant=tenant, step=QUERY_STEP, temperature=0.0, deadline=deadline
+                system, user, schema, tenant=tenant, step=QUERY_STEP, temperature=0.0, deadline=deadline, usage=used
             )
         except ModelCallError as e:
+            asked = e.code != NO_ALIAS
             raise QueryStepFailed(f"model_unavailable: {e.code}") from e
+        finally:
+            # A caller that stops waiting cancels the call here: it was sent, so it counts.
+            if spend is not None and asked:
+                spend.add(used, alias)
 
     async def rewrite(
-        self, question: str, instruction: str, *, alias: str, tenant: str, deadline: float | None = None
+        self,
+        question: str,
+        instruction: str,
+        *,
+        alias: str,
+        tenant: str,
+        deadline: float | None = None,
+        spend: StepSpend | None = None,
     ) -> str:
         user = f"Instruction: {instruction or 'Make the question a clear search query.'}\n\nQuestion: {question}"
-        answer = await self._ask(REWRITE_SYSTEM, user, REWRITE_SCHEMA, alias=alias, tenant=tenant, deadline=deadline)
+        answer = await self._ask(
+            REWRITE_SYSTEM, user, REWRITE_SCHEMA, alias=alias, tenant=tenant, deadline=deadline, spend=spend
+        )
         try:
             rewritten = (_Rewritten.model_validate(answer).question or "").strip()
         except ValidationError:
@@ -213,11 +296,20 @@ class ModelsQuery:
         return rewritten
 
     async def scores(
-        self, question: str, pieces: list[str], *, alias: str, tenant: str, deadline: float | None = None
+        self,
+        question: str,
+        pieces: list[str],
+        *,
+        alias: str,
+        tenant: str,
+        deadline: float | None = None,
+        spend: StepSpend | None = None,
     ) -> Sequence[float | None]:
         numbered = "\n\n".join(f"[{n}] {p[:RERANK_CHARS]}" for n, p in enumerate(pieces, start=1))
         user = f"Question: {question}\n\nPassages:\n{numbered}"
-        answer = await self._ask(RERANK_SYSTEM, user, RERANK_SCHEMA, alias=alias, tenant=tenant, deadline=deadline)
+        answer = await self._ask(
+            RERANK_SYSTEM, user, RERANK_SCHEMA, alias=alias, tenant=tenant, deadline=deadline, spend=spend
+        )
         try:
             rows = _Scored.model_validate(answer).scores
         except ValidationError:
@@ -234,11 +326,20 @@ class ModelsQuery:
         return [by_n.get(n) for n in range(1, len(pieces) + 1)]
 
     async def answer(
-        self, question: str, passages: Sequence[BlockPassage], *, alias: str, tenant: str, deadline: float | None = None
+        self,
+        question: str,
+        passages: Sequence[BlockPassage],
+        *,
+        alias: str,
+        tenant: str,
+        deadline: float | None = None,
+        spend: StepSpend | None = None,
     ) -> str:
         # The passages numbered as an agent's turn numbers them (ops_contracts), so [n] is citation n.
         user = f"{knowledge_block(passages)}\n\nQuestion: {question}"
-        answered = await self._ask(ANSWER_SYSTEM, user, ANSWER_SCHEMA, alias=alias, tenant=tenant, deadline=deadline)
+        answered = await self._ask(
+            ANSWER_SYSTEM, user, ANSWER_SCHEMA, alias=alias, tenant=tenant, deadline=deadline, spend=spend
+        )
         try:
             parsed = _Answered.model_validate(answered)
             text, parsed_cited, found = (parsed.answer or "").strip(), parsed.cited, parsed.found

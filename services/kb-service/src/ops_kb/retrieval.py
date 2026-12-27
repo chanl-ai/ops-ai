@@ -23,7 +23,7 @@ from pydantic import JsonValue
 
 from ops_contracts.knowledge_answer import LaneSkipped
 
-from .query_steps import RERANK_FLOOR, RerankTrace, RewriteTrace
+from .query_steps import RERANK_FLOOR, RerankTrace, RewriteTrace, StepCost
 from .store.fulltext import KeywordHit, least_share
 from .store.vectors import MeaningHit
 
@@ -277,6 +277,9 @@ class Found:
     # The optional steps around the lanes (query_steps.py), as the answer shows them; None when not asked for.
     rewrite: RewriteTrace | None = None
     rerank: RerankTrace | None = None
+    # What each of the two spent, None when it asked no model.
+    rewrite_cost: StepCost | None = None
+    rerank_cost: StepCost | None = None
     # None of the passages answers the question (`none_answers`), set once the search's last step has run.
     no_answer: bool = False
     # What matched and is not among the passages, best first; only for a search that asked (`Search.explain`).

@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_identity import dev_service_signer
 from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_kb.files import KnowledgeFiles
+from ops_kb.query_steps import StepSpend
 from ops_kb.store.vectors import PgVectorStore
 from ops_store import isolation
 
@@ -35,7 +36,14 @@ class ByQuestion(FakeQuery):
     """A reranker that reads the question alone: every passage answers a question about a cost, none any other."""
 
     async def scores(
-        self, question: str, pieces: list[str], *, alias: str, tenant: str, deadline: float | None = None
+        self,
+        question: str,
+        pieces: list[str],
+        *,
+        alias: str,
+        tenant: str,
+        deadline: float | None = None,
+        spend: StepSpend | None = None,
     ) -> Sequence[float | None]:
         return [9.0 if "cost" in question else 0.0 for _ in pieces]
 

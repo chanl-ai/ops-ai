@@ -4149,10 +4149,17 @@ export interface components {
             /** Scopes */
             scopes: components["schemas"]["Scope"][];
         };
-        /** SearchCost */
+        /**
+         * SearchCost
+         * @description `embeddingTokens` is what reading the question cost. A step that asked no model is left out: one that is off, or
+         *     a rerank whose scores were all kept from an earlier ask. Only a question a base writes an answer to has `answer`.
+         */
         SearchCost: {
+            answer?: components["schemas"]["StepCost"] | null;
             /** Embeddingtokens */
             embeddingTokens: number;
+            rerank?: components["schemas"]["StepCost"] | null;
+            rewrite?: components["schemas"]["StepCost"] | null;
         };
         /** SearchIn */
         SearchIn: {
@@ -4813,6 +4820,24 @@ export interface components {
             /** Same */
             same: boolean;
             then: components["schemas"]["PreviewedChunks"];
+        };
+        /**
+         * StepCost
+         * @description What a step's model calls spent. `calls` counts every call sent, also one that failed or answered too late;
+         *     `unreported` counts those that came back with no token count, and is left out when there are none: with it, the
+         *     tokens are a part of what was spent.
+         */
+        StepCost: {
+            /** Calls */
+            calls: number;
+            /** Inputtokens */
+            inputTokens: number;
+            /** Model */
+            model: string;
+            /** Outputtokens */
+            outputTokens: number;
+            /** Unreported */
+            unreported?: number | null;
         };
         /**
          * SyncIn
