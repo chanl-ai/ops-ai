@@ -122,3 +122,5 @@ async def test_a_part_of_a_word_file_on_no_drawn_page_is_cited_without_a_page(
     on = [[(b["text"], b["page"]) for s in page["sections"] for b in s["blocks"]] for page in shown]
     refunds, side_note, disputes = ((text, page) for _, text, page in SECTIONS)
     assert on == [[refunds, side_note], [disputes]], on
+    headed = [[(s["headingPath"][-1], s.get("page")) for s in page["sections"]] for page in shown]
+    assert headed == [[("Refunds", 1), ("Side note", None)], [("Disputes", 2)]], headed
