@@ -19,7 +19,8 @@ public target with its `## ` comment. Rules shared with every folder:
 | Tests never drive the stack | `env.mk` refuses `up`, `down`, `restart`, `migrate`, `reset-db` and the other stack goals when `PYTEST_CURRENT_TEST` is set |
 | Update the doc in the same change | `docs/architecture/make.md` lists every fragment, target and variable |
 
-Any change to a file here makes `make test` (with no `PKG`) run the full `make verify` (`scripts/verify-changed.sh`).
+A change to a file here makes `make test` (with no `PKG`) run the full `make verify` (`scripts/verify-changed.sh`),
+except this guide and `checks.mk`, which run the check list and the docs checks: no suite reads them.
 Check a change with `make help`, `make -n <target>` and the fragment's own test where there is one
 (`uv run pytest -q scripts/tests/test_make_stack.py` for the stack targets).
 

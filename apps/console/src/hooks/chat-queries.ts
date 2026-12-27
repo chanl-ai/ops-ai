@@ -144,7 +144,7 @@ function clear(threadId: string) {
 function applyFrame(t: LiveTurn, ev: ChatStreamEvent): LiveTurn {
   if (ev.type === 'start') return { ...t, userMessage: ev.userMessage ?? t.userMessage, assistant: { ...t.assistant, id: ev.messageId }, phase: 'thinking', runId: ev.runId ?? t.runId };
   if (ev.type === 'status') return { ...t, phase: ev.phase };
-  if (ev.type === 'tool_start') return { ...t, assistant: { ...t.assistant, toolCalls: [...(t.assistant.toolCalls ?? []), ev.call] } };
+  if (ev.type === 'tool_start') return { ...t, assistant: { ...t.assistant, toolCalls: withPart(t.assistant.toolCalls, ev.call) } };
   if (ev.type === 'tool_end') return { ...t, assistant: { ...t.assistant, toolCalls: (t.assistant.toolCalls ?? []).map((c) => (c.id === ev.call.id ? ev.call : c)) } };
   if (ev.type === 'widget') return { ...t, assistant: { ...t.assistant, widgets: [...(t.assistant.widgets ?? []), ev.widget] } };
   if (ev.type === 'part') return { ...t, assistant: { ...t.assistant, parts: withPart(t.assistant.parts, ev.part) } };

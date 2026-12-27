@@ -344,6 +344,9 @@ export async function consoleSignIn(browser: import('playwright').Browser, conso
 export async function replyDone(res: import('playwright').Response | null | undefined, maxMs = 60_000): Promise<void> {
   const page = res?.request().frame()?.page();
   await page?.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'hidden', timeout: maxMs }).catch(() => undefined);
+  // The page stops waiting on a reply that sends it nothing for its limit, while the service goes on with it.
+  const gaveUp = page?.getByText(/^No reply after/).first();
+  if (await gaveUp?.isVisible()) throw new Error(`the page gave up on the reply: ${await gaveUp?.innerText()}`);
 }
 
 /**
@@ -1053,7 +1056,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
   // On staging nothing is started: the console is the deployed one, and the script signs in as a role account (uiTarget).
   if (process.env[BASE_URL_VAR]) {
     pythonLib(['guard', process.argv[1] ?? '']);
-    return body(process.env[BASE_URL_VAR].replace(/\/+$/, ''), { startWorker: async () => ({ stop: async () => undefined }) } as unknown as Stack);
+    return body(process.env[BASE_URL_VAR].replace(/\/+$/, ''), { startWorker: async () => ({ stop: async () => undefined }), crashAgents: async () => undefined } as unknown as Stack);
   }
   const { options, signedInAs } = resolveStack(given);
   let forgetSignIn: (() => void) | undefined;
@@ -1406,7 +1409,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
       // A console switch the use case turns on (NEXT_PUBLIC_*); part of the build's key, so it gets its own build.
       ...options.consoleSwitches,
     };
-    // Production build by default: built once per source hash and stack shape, then a copy per run (console-build.ts).
+    // Production build by default: built once per source hash and console switches, then a copy per run (console-build.ts).
     // OPS_USECASE_CONSOLE=dev keeps `next dev`, for a run that needs hot reload or a page the build omits.
     const dev = process.env.OPS_USECASE_CONSOLE === 'dev';
     let consoleArgv = ['pnpm', 'exec', 'next', 'dev', '-p', String(CONSOLE_PORT)];

@@ -124,6 +124,7 @@ target docs/usecases/agents-service/scripts/test-uc-agents-3-api.py: posts a cha
 target docs/usecases/agents-service/scripts/test-uc-agents-6-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-workflows-1-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/agents-service/scripts/test-uc-workflows-2-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/agents-service/scripts/test-uc-workflows-3-api.py: starts its own stack, since the case holds the workflow worker back, which a shared target cannot do
 target docs/usecases/console/scripts/test-uc-058-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/console/scripts/test-uc-078-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/console/scripts/test-uc-079-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
@@ -276,7 +277,6 @@ draft uc-627: CI and the nightly leave out its script while it is draft; set it 
 draft uc-628: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-629: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-731: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
-draft uc-751: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-764: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-766: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-767: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes

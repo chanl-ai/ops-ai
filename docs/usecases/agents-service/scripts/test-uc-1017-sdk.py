@@ -1,5 +1,5 @@
 """uc-1017 a workflow asks a person a question, sdk layer:
-docs/usecases/agents-service/a-workflow-asks-a-person-a.md, steps 1 to 4.
+docs/usecases/agents-service/a-workflow-asks-a-person-a-question.md, steps 1 to 4.
 
 James Richardson (builder, team_ops) builds and publishes the workflow and Maya Okafor (approver, team_ops) answers,
 each through the public Python SDK, signed in with their own password."""

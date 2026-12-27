@@ -373,7 +373,13 @@ class AssistantBuilder:
                         m.parts = [*kept, part]
                         return [PartEvent(part=part)]
                     return []
-                m.tool_calls = [*(c for c in m.tool_calls or [] if c.id != call.id), call]
+                held = m.tool_calls or []
+                # A call told again (waiting, now with its run; then ended) is redrawn in its place.
+                m.tool_calls = (
+                    [call if c.id == call.id else c for c in held]
+                    if any(c.id == call.id for c in held)
+                    else [*held, call]
+                )
                 asked = self._asked(call, json_object(data))
                 if call.status == "running":
                     return [ToolStartEvent(call=call), *asked]

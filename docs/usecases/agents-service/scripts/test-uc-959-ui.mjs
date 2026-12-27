@@ -1059,13 +1059,13 @@ await withUiStack(
         questions: muteQuestions,
         stored: muteStored,
       });
-      // 31 Stop on the page's own reply whose model call goes on for 40 seconds more. Until the run has ended the service
+      // 31 Stop on the page's own reply whose model call goes on for 75 seconds more. Until the run has ended the service
       // refuses a new message and does not name the reply stopped, so the page offers Send and reads "Stopped." only
       // then, without a reload, and the next message is answered.
       cancels.length = 0;
       const send = page.getByRole('button', { name: 'Send', exact: true });
       const lingering = await thread('ag_fraud');
-      await say(lingering, `${WIRE} (hold 40 seconds)`);
+      await say(lingering, `${WIRE} (hold 75 seconds)`);
       await mark();
       const slowRuns = await waitFor(async () => (await last(lingering))?.running === true, 30_000);
       await stop.click({ timeout: 10_000 }).catch(() => undefined);
@@ -1075,7 +1075,7 @@ await withUiStack(
       const watching = (async () => {
         for (; !over; await page.waitForTimeout(100)) if (await send.isVisible().catch(() => false)) sendSeen.push(Date.now() - pressedAt);
       })();
-      const slowEnded = await waitFor(async () => (await last(lingering))?.running !== true, 90_000);
+      const slowEnded = await waitFor(async () => (await last(lingering))?.running !== true, 110_000);
       const endedAfter = Date.now() - pressedAt;
       const letGo = await seen(send, 5_000);
       const saysStopped = await seen(page.getByText(STOPPED), 5_000);
@@ -1087,7 +1087,7 @@ await withUiStack(
       await box.fill('And how do I reach you?');
       await send.click({ timeout: 5_000 }).catch(() => undefined);
       const nextReply = await ended(lingering);
-      check('31 a stopped reply whose model call goes on reads Stopping until its run has ended, then reads Stopped without a reload and the next message is answered', slowRuns && slowEnded && endedAfter > 20_000 && tooEarly.length === 0 && letGo && saysStopped && stillStopping === 0 && cancels.length === 1 && whole(nextReply), {
+      check('31 a stopped reply whose model call goes on reads Stopping until its run has ended, then reads Stopped without a reload and the next message is answered', slowRuns && slowEnded && endedAfter > 60_000 && tooEarly.length === 0 && letGo && saysStopped && stillStopping === 0 && cancels.length === 1 && whole(nextReply), {
         slowRuns,
         slowEnded,
         endedAfter,

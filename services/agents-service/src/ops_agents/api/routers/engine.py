@@ -97,6 +97,7 @@ from ..envelope import ok
 from ..file_names import named, names_asked_once
 from ..publish_policy import decide, team_document
 from ..run_story import Decision, decisions_in, files_in, steps_view
+from ..runs import graph_store
 from ..schedule_view import ScheduleView, schedule_views
 from ..schemas import (  # pyright: ignore[reportPrivateImportUsage]
     SSE_RESPONSE,
@@ -1933,8 +1934,12 @@ async def list_engine_runs(
 
 
 @runs_router.get("/{run_id}", name="get_engine", tags=["runs"], response_model=Envelope[RunDetail])
-async def get_engine_run(rt: Rt, me: Reader, run_id: str) -> JSONResponse:
+async def get_engine_run(
+    rt: Rt, me: Reader, run_id: str, in_chat: Annotated[bool, Query(alias="inChat")] = False
+) -> JSONResponse:
     """The run with every step from the journal: per node its input, output, port, attempts and errors.
+    With `inChat`, as the card in the chat that started it shows it: masked too when that chat's agent masks personal
+    data, whatever the team's setting is.
     No request transaction. One transaction reads the run (a run the caller may not see is not found before any other
     service is asked) and what it is told from; names, the masking policy and file names come from platform-service and
     files-service with none open; the reply is then built from those answers."""
@@ -1950,8 +1955,11 @@ async def get_engine_run(rt: Rt, me: Reader, run_id: str) -> JSONResponse:
             ends, versions = await run_story.outcome_reads(rt, [raw])
             children = await started_runs(store, steps)
             known = await actor_reads(rt, [*reads.raws(raw, steps), started_by_of(raw)])
+            chat = await graph_store(rt).thread_row(run.chat_id) if in_chat and run.chat_id else None
         who = await named_actors(rt, known)
-        masking = await ai_steps_gate.people_see_masked(rt, run.team_id or None)
+        masking = (in_chat and ai_steps_gate.agent_masks(rt, chat)) or await ai_steps_gate.people_see_masked(
+            rt, run.team_id or None
+        )
         names = getattr(rt, "team_names", None)
         team = (await names.name(run.team_id) if names is not None else None) or run.team_id
         await run_story.ask_story(rt, raw, steps, reads)

@@ -1,5 +1,6 @@
 """Readings that survive restarts and run once across servers, by failure mode: two processes read one file twice, a
-stop counts a try against the reading until a deploy fails it, a worker that lost its claim saves over the one that took
+model slower than a claim lets a second process take the reading and read its pages again, a stop counts
+a try against the reading until a deploy fails it, a worker that lost its claim saves over the one that took
 the reading over, a worker that lost its claim before it began marks the reading the other worker finished as reading
 again, a worker that lost its claim after its last page ends the reading a second time, a worker that lost its claim
 after it began rewrites what the one that took it recorded (the page count, the drawing, the end of drawing), a worker
@@ -159,24 +160,30 @@ async def took_over(make: Make, monkeypatch: pytest.MonkeyPatch, engine: AsyncEn
     return Takeover(first, second, await read_back(b, fid))
 
 
-async def test_two_processes_resuming_one_queued_reading_read_each_page_once(
+async def test_two_processes_read_each_page_once_and_in_order_while_the_model_is_slower_than_a_claim(
     make: Make, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seed, _ = await queued(make, monkeypatch, pages=PAGES)
+    seed, fid = await queued(make, monkeypatch, pages=PAGES)
     wire = Wire("a diagram", hold=True)
     first, second = process(make, seed, wire), process(make, seed, wire)
+    runner = readings_of(first).jobs
+    runner.jobs.ttl, runner.renew_s = 2.0, 0.2
     # The first process is held mid page 1 when the second starts, so the reading is unfinished when the second looks.
     # They never render a page at the same moment: two PDF renders in one Python process abort it (pdfium).
     await readings_of(first).resume()
     await asyncio.wait_for(wire.asked.wait(), 10)
+    # Past the claim as it was made: only its renewals still hold the reading for the first process.
+    await asyncio.sleep(runner.jobs.ttl + 0.2)
     await readings_of(second).resume()
     await readings_of(second).drain()
     wire.release.set()
     await readings_of(first).drain()
-    pages = sorted(page for page, _ in wire.calls)
+    pages = [page for page, _ in wire.calls]
     assert pages == list(range(1, PAGES + 1)), (
-        f"the model was asked for pages {pages}: each page is read once across both processes"
+        f"the model was asked for pages {pages}: each page is read once across both processes, in order"
     )
+    body = await read_back(first, fid)
+    assert body["status"] == "done" and [p["source"] for p in body["pages"]] == ["model"] * PAGES, body
 
 
 @pytest.mark.lifespan_supervisor

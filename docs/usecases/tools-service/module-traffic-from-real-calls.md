@@ -19,7 +19,7 @@ Status: current. Id: `uc-042`. Service: `tools-service`. Layers: api.
 | 2b | Send the write with an approval token, then the same write again | the first runs; the second answers with `replayOf` the first call |
 | 3 | List modules | the first shows 5 calls, error rate 0.2, p95 above 0; the second still 0 |
 | 4 | Open the first module | operations count 3/0, 1/1.0 and 1/0 (the write's run; its refusal and replay are not calls) |
-| 5 | Read its activity | 14 days; today 5 calls and 1 error, the rest 0; `denied24h` 1 |
+| 5 | Read its activity | 14 days; 5 calls and 1 error on the day they ran, the rest 0; `denied24h` 1 |
 | 5b | List `/v1/executions` for the module and add the rows up by status | ok + error rows equal the calls, error rows the errors, denied rows `denied24h`; the replay is listed as `replayed` with `replayOf` |
 
 Counts cover calls that reached the system (outcome `ok` or `error`) in the last 24 hours. Refusals, including a write
