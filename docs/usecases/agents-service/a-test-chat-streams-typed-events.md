@@ -91,6 +91,10 @@ it comes last. The numbers left out are the rare faults of a connection, which `
 | 44 | The agent plans a visit and asks which day; Maya reloads and answers "Thursday" in the message box | The step is Waiting and ends "waiting for you", before and after the reload; then it is Done and ends "continued in the next reply", whose plan has every step Done |
 | Open | A message sent while a rejoined reply runs keeps its own turn | No step: the composer offers only Stop while a reply runs, so nothing can be sent from the screen then |
 | Open | A turn held at a tool call is stopped and starts no further call | Covered by `services/agents-service/tests/engine/test_turn_stop.py`: no public route holds a scripted call open |
+| Open | The question of step 44 is answered with Send answer on its card | No step: both widths type the answer in the message box |
+| Open | A step asks for a sign-in and holds a call for approval in the same reply | No step: the step names the approval only, and is Done once it is given |
+| Open | After a step asked for a sign-in, the same reply reads another app | No step: that read finishes the step, though nobody signed in |
+| Open | Two plans of one chat have a step of the same title | No step: an earlier step that waits for a sign-in is matched by its title, so it reads Done once the later one is |
 
 ## Acceptance layers
 
