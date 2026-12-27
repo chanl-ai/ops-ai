@@ -263,6 +263,11 @@ export function FileUpload({
                 <span className="truncate font-medium">{it.name}</span>
                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{bytes(it.size)}</span>
               </div>
+              {it.path && (
+                <div className="truncate text-xs text-muted-foreground" title={it.path} data-testid="upload-folder">
+                  {it.path.split('/').slice(0, -1).join('/')}
+                </div>
+              )}
               <div className="text-xs">
                 <StatusLine item={it} />
               </div>
@@ -274,7 +279,7 @@ export function FileUpload({
                 <RotateCcw className="size-3.5" /> Retry
               </Button>
             )}
-            <Button variant="ghost" size="icon" className="size-7" onClick={() => up.remove(it.key)} aria-label={`Remove ${it.name}`}>
+            <Button variant="ghost" size="icon" className="size-7" onClick={() => up.remove(it.key)} aria-label={`Remove ${it.path ?? it.name}`}>
               <X className="size-3.5" />
             </Button>
           </li>
