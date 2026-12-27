@@ -23,6 +23,7 @@ from ops_service_kit.http import Json
 ALL_TEAM = "allTeamKnowledgeBases"
 NAME_THEM = "Name the knowledge bases to search (collections), or ask for all of the team's (allTeamKnowledgeBases)."
 NO_GRANT = "Name the knowledge bases this call may search."
+GRANT_GONE = "None of the knowledge bases this call was given is there any more."
 # How long this tool waits for its knowledge. kb-service is told what is left of it, so a rerank ends inside it.
 SEARCH_WAIT_MS = 5000
 # The fewest and the most passages a call may ask for, as kb-service's search takes them.
@@ -53,13 +54,18 @@ class KnowledgeGrant:
 
 
 def _given(bases: list[Json], grant: KnowledgeGrant) -> list[Json]:
-    """The bases of the grant, in its order: that order picks the no-answer message of bases that differ."""
-    by_id = {str(b["id"]): b for b in bases}
-    by_name: dict[str, Json] = {}
-    for b in bases:
-        by_name.setdefault(str(b["name"]).lower(), b)
-    held = [b for g in grant.bases if (b := by_id.get(g) or by_name.get(g.lower())) is not None]
-    return list({str(b["id"]): b for b in held}.values())
+    """The bases of the grant, in its order: that order picks the no-answer message of bases that differ. Each is
+    found by id, else by its name as written, else in any letter case. Every base a name fits is kept, so a search
+    that names it is asked for an id instead of reading one of them."""
+
+    def fits(given: str) -> list[Json]:
+        return (
+            [b for b in bases if b["id"] == given]
+            or [b for b in bases if b["name"] == given]
+            or [b for b in bases if str(b["name"]).lower() == given.lower()]
+        )
+
+    return list({str(b["id"]): b for given in grant.bases for b in fits(given)}.values())
 
 
 def within(limit: int) -> bool:
@@ -105,7 +111,7 @@ class KnowledgeSearch:
                 # Before any name is looked up, so a base outside the grant is answered as one that does not exist.
                 bases = _given(bases, grant)
                 if not bases:
-                    return _failed(403, "forbidden", NO_GRANT)
+                    return _failed(403, "forbidden", GRANT_GONE if grant.bases else NO_GRANT)
             # Named by id or by name; the whole team's only when asked for explicitly.
             known = {str(b["id"]) for b in bases}
             called: dict[str, list[str]] = {}
