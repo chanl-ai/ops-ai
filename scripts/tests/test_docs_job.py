@@ -4,8 +4,11 @@ never ran them; and a change of the nav or a changelog fragment planned no docs 
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 from test_ci_plan import plan
 
@@ -27,3 +30,25 @@ def test_the_docs_job_runs_make_docs_verify_which_runs_the_docs_app_checks_with_
     recipe = (ROOT / "make/docs.mk").read_text().split("docs-verify:")[1].split("\n\n")[0]
     assert "pnpm -C apps/docs check:links" in recipe, recipe
     assert "pnpm -C apps/docs test" in recipe, recipe
+
+
+@pytest.mark.parametrize("kept", ["phony", "prerequisite"])
+def test_the_guide_check_fails_for_a_target_renamed_in_its_rule_alone(tmp_path: Path, kept: str) -> None:
+    """make prints every name in its database, one that .PHONY or another rule still holds after the rename included, so
+    the guides kept naming a target that did nothing."""
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(ROOT / "scripts/check-guides.mjs", tmp_path / "scripts/check-guides.mjs")
+    (tmp_path / "CLAUDE.md").write_text("Run `make ship`, `make all`, `make quiet` or `make twice`.\n")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+
+    def misses(rule: str) -> tuple[int, str]:
+        phony = "ship all quiet twice" if kept == "phony" else "quiet"
+        others = f"all: {'ship' if kept == 'prerequisite' else 'quiet'}\nquiet: ;\ntwice::\n\t@echo twice\n"
+        (tmp_path / "Makefile").write_text(f".PHONY: {phony}\n{rule}:\n\t@echo ship\n{others}")
+        done = subprocess.run(
+            ["node", "scripts/check-guides.mjs"], cwd=tmp_path, capture_output=True, text=True, check=False
+        )
+        return done.returncode, done.stderr.strip()
+
+    assert misses("ship") == (0, "")
+    assert misses("ship-it") == (1, "CLAUDE.md: make ship: no such target")
