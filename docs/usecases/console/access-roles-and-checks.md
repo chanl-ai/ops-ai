@@ -25,6 +25,7 @@ screen, also when the new team's answer fails.
 | 6 | James saves a workflow draft; Maya opens it and focuses the ⓘ beside Publish | Publish is disabled, not missing; the ⓘ gives the same reason from the check, which roles grant it, and who to ask |
 | 7 | On Members in Operations, Wanjiru switches to Platform while Platform's members cannot be read, then presses Try again | While they load and once they fail, no one from Operations is listed; the page says "Couldn’t load members"; Try again lists Platform's members |
 | 8 | On Connect a mailbox in Operations she opens the password picker, switches to Platform while Platform's secrets cannot be read, and opens it again | It reads "Searching…", then "Couldn’t search. Try again."; no secret of Operations is offered |
+| 9 | On Members in Platform she switches to Operations and back, while Platform's members cannot be read again | The list holds Platform's own members, as they were read before, and no one from Operations |
 
 ## Acceptance layers
 

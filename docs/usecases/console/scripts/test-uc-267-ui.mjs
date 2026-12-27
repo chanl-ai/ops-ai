@@ -2,7 +2,7 @@
 // docs/usecases/console/access-roles-and-checks.md. Platform sign-in as Wanjiru Kamau, whom the dev seed makes
 // an admin of the Platform team and Admin in every team (a workspace admin), so her access is more than her team
 // role says. Steps 7 and 8 switch team while the new team's answer fails: a list and a picker say so and show no row
-// of the team she left.
+// of the team she left. Step 9 goes back to a team whose list was open before.
 import { join } from 'node:path';
 import { mkdirSync, readFileSync } from 'node:fs';
 
@@ -384,6 +384,27 @@ await withUiStack(
         const own = await shown(page.getByRole('row', { name: /Wanjiru Kamau/ }));
         const after = await maya.count();
         check('7 A list that cannot load after a team switch says so and shows no row of the team she left; Try again shows the new team', waiting === 0 && said && failed.rows === 0 && failed.oldResults === 0 && own && after === 0, { rowsWhileLoading: waiting, said, failed, own, rowsAfter: after });
+      });
+
+      await step('9 Back on a team whose list she had open, the list holds that team’s own rows and none of the team she left', async () => {
+        await page.goto(`${consoleUrl}/govern/access`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await toTeam('Platform');
+        const own = page.getByRole('row', { name: /Wanjiru Kamau/ });
+        const maya = page.getByRole('row', { name: /Maya Okafor/ });
+        await own.waitFor({ timeout: 60_000 });
+        await toTeam('Operations');
+        await maya.waitFor({ timeout: 60_000 });
+        const members = await failing('/v1/settings/members', 'team_platform');
+        await toTeam('Platform');
+        await Promise.race([members.asked, page.waitForTimeout(30_000).then(() => Promise.reject(new Error('the team’s members were never asked for again')))]);
+        await page.waitForTimeout(500);
+        const waiting = { own: await own.count(), left: await maya.count() };
+        members.fail();
+        await page.waitForTimeout(1500);
+        const failed = { own: await own.count(), left: await maya.count() };
+        await shoot('members-back-on-a-team');
+        await members.stop();
+        check('9 Back on a team whose list she had open, the list holds that team’s own rows and none of the team she left', waiting.own === 1 && waiting.left === 0 && failed.own === 1 && failed.left === 0, { waiting, failed });
       });
 
       await step('8 A picker whose choices cannot load after a team switch says so and offers no choice of the team she left', async () => {
