@@ -4,12 +4,14 @@
 """Native files as the Markdown an extraction reads (ops_documents.markdown.native), by failure mode: a slide's table
 or chart is left out of a deck's Markdown, its notes land under another slide, or a slide holding only a picture
 vanishes so the slides after it are numbered wrongly; an email loses its headers, its body or an attachment's rows, or
-an attached RTF or OpenDocument file, which the converter reads on its own, is left unread inside an email."""
+an attached RTF or OpenDocument file, which the converter reads on its own, is left unread inside an email; an
+OpenDocument table loses its header row, or has it under an empty one."""
 
 from __future__ import annotations
 
 import io
 from email.message import EmailMessage
+from pathlib import Path
 
 from PIL import Image
 from pptx import Presentation
@@ -19,6 +21,7 @@ from pptx.util import Inches
 
 from ops_documents.markdown import mail, native
 
+from .test_readings import pandoc_file
 from .test_vision_reader import need
 
 DECK_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -122,3 +125,14 @@ def test_an_email_without_a_subject_is_given_no_subject_line() -> None:
 
     assert "Gate 2 reopens on Monday." in markdown
     assert not [line for line in markdown.splitlines() if line.startswith("Subject:")], markdown
+
+
+def test_an_opendocument_table_keeps_its_header_row(tmp_path: Path) -> None:
+    rows = "<tr><td>Session</td><td>1</td></tr><tr><td></td><td>30</td></tr>"
+    page = f"<p>Kept for:</p><table><tr><th>Kind</th><th>Days</th></tr>{rows}</table>"
+    data = pandoc_file(tmp_path, "odt", page)
+    units = native(data, "policy.odt", "application/vnd.oasis.opendocument.text", timeout_s=30)
+    assert units is not None
+    table = [line.replace(" ", "") for line in units[1].splitlines() if line.startswith("|")]
+    assert [table[0], *table[2:]] == ["|Kind|Days|", "|Session|1|", "||30|"], units[1]
+    assert set(table[1]) == {"|", "-"}, units[1]

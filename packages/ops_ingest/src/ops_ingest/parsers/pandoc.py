@@ -34,6 +34,8 @@ PANDOC_FORMATS = {
 TIMEOUT_S = 60.0
 _TABLE_ATTRIBUTES = ("rowspan", "colspan", "start")
 _HEADER_ROWS = re.compile(rb"</?table:table-header-rows\b[^>]*>")
+#: A Markdown table whose header cells are all empty: the empty row, the line under it, the first row.
+_EMPTY_HEADER = re.compile(r"^\|(?: *\|)+\n(\|(?:[ :-]+\|)+)\n(\|.*\|)$", re.MULTILINE)
 
 
 class PandocMissingError(RuntimeError):
@@ -42,7 +44,7 @@ class PandocMissingError(RuntimeError):
 
 def _header_rows_kept(data: bytes) -> bytes:
     """The OpenDocument file with each table's header rows among its other rows. Older releases of pandoc, Ubuntu
-    24.04's among them, skip a header row; a table with no header takes its first row as one (`parse_html`)."""
+    24.04's among them, skip a header row; `parse_html` and `convert` take the first row of a table with none as one."""
     out = io.BytesIO()
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
@@ -67,6 +69,8 @@ def convert(data: bytes, fmt: str, to: str, *, timeout_s: float = TIMEOUT_S) -> 
             [binary, str(src), "-f", fmt, "-t", to, "--wrap=none"],
             capture_output=True, encoding="utf-8", timeout=timeout_s, check=True,
         )  # fmt: skip
+    if fmt == "odt" and to == "gfm":
+        return _EMPTY_HEADER.sub(r"\2\n\1", done.stdout)
     return done.stdout
 
 
