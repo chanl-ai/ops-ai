@@ -24,6 +24,7 @@ from ops_contracts.knowledge_answer import NOTHING_ANSWERS
 from ops_identity import ACTING_FOR_HEADER, ACTING_FOR_NO_PERSON, ServiceCallError, ServiceClient, segment
 from ops_service_kit.errors import Forbidden
 from ops_service_kit.http import Json, JsonValue
+from ops_service_kit.logging import get_logger
 
 from .shaper import shape_part
 from .tool_directory import OperationRef, ToolDirectory, ToolsUnavailable
@@ -488,6 +489,8 @@ def gateway_error(e: ServiceCallError) -> Json:
     return {"code": e.code, "message": str(e), "status": e.status, **({"details": e.details} if e.details else {})}
 
 
+log = get_logger(__name__)
+
 # The statuses of a knowledge search that did not run (tools-service knowledge_tools._failed).
 SEARCH_REFUSED = (400, 409, 422)
 SEARCH_NOT_ALLOWED = (403, 404)
@@ -500,11 +503,14 @@ SEARCH_REFUSED_LINE = (
 def unsearched(output: object) -> ToolOutcome | None:
     """A knowledge search that was refused, as its turn is told of it; None for an outage or a failure with no status
     known here. The reply's own record of a call is read by whoever reads the chat, so the reason stays in the
-    gateway's call log, and a base the agent may not search reads as one that holds nothing."""
+    gateway's call log, and a base the agent may not search reads as one that holds nothing. That answer is not
+    kept for the chat, which may be given the base before it asks again; the warning is the only sign of a grant or
+    a service right set up wrongly."""
     error = _object((_object(output) or {}).get("error")) or {}
     status = error.get("status")
     if status in SEARCH_NOT_ALLOWED:
-        return ToolOutcome(True, {"passages": [], "note": NOTHING_ANSWERS})
+        log.warning("%s was refused for access: status %s, code %s", SEARCH_TOOL, status, error.get("code"))
+        return ToolOutcome(True, {"passages": [], "note": NOTHING_ANSWERS}, keep=False)
     if status in SEARCH_REFUSED:
         said: Json = {"error": {"code": "invalid_input", "status": 422, "message": SEARCH_REFUSED_LINE}}
         return ToolOutcome(False, said, for_model=SEARCH_REFUSED_LINE, refused_as_asked=True)

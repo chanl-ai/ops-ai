@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Chats search again after knowledge access changes",
+  "description": "Once an agent is given a knowledge base, asking the same question again in the same chat finds what it holds.",
+  "tag": "fix"
+}

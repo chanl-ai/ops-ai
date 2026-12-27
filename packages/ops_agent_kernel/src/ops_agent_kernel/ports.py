@@ -32,6 +32,9 @@ class ToolOutcome:
     # The system answered that it will not run the call as asked. False for any other failure, one whose reason is not
     # known included, which is told as an outage.
     refused_as_asked: bool = False
+    # False for an answer that holds for this reply only: the conversation does not keep it, so the same read asked
+    # again is sent again.
+    keep: bool = True
     # Whose login of the app the call ran as (the gateway's `signedIn`: the team's or the person's), for the chat card.
     signed_in: SignedIn | None = None
     # With `needs_review`: the pause belongs to another turn this call ran (a helper agent's, on its own thread), so the

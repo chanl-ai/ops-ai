@@ -3,11 +3,13 @@ from somewhere else and looking healthy, a knowledge-free agent unusable without
 found no passage drawn as the not-found note (a plain or tool answer included), a knowledge search that fails
 through the tool gateway (the turn says the knowledge service is unavailable and the trace shows the failed step),
 a search knowledge refused (never said to be an outage, its reason never shown, and one refused for access
-read as finding nothing), and a search the turn itself refuses (never said to be the knowledge service's failure)."""
+read as finding nothing, not kept for the rest of the chat, and logged), and a search the turn itself refuses
+(never said to be the knowledge service's failure)."""
 
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -152,12 +154,18 @@ async def desk() -> AsyncIterator[tuple[AsyncClient, Tools, Runtime]]:
         yield client, tools, app.state.runtime
 
 
-async def search_turn(client: AsyncClient, agent: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """One chat turn of `agent` whose model searches knowledge: its reply, and the tool steps its trace shows to the
-    person who reads the conversation (chat.view)."""
+async def new_chat(client: AsyncClient, agent: str) -> str:
     made = await client.post("/chat/threads", json={"agentId": agent, "kbIds": []}, headers=ADMIN)
     assert made.status_code == 201, made.text
-    thread = made.json()["data"]["id"]
+    return str(made.json()["data"]["id"])
+
+
+async def search_turn(
+    client: AsyncClient, agent: str, thread: str | None = None
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """One chat turn of `agent` whose model searches knowledge, in a new chat or in `thread`: its reply, and the tool
+    steps its trace shows to the person who reads the conversation (chat.view)."""
+    thread = thread or await new_chat(client, agent)
     sent = await client.post(
         f"/chat/threads/{thread}/messages", json={"content": SEARCH}, headers={**ADMIN, "Accept": "text/event-stream"}
     )
@@ -215,6 +223,25 @@ async def test_a_search_refused_for_access_reads_as_one_that_found_nothing(
     assert refused["content"] == empty["content"], (refused, empty)
     assert refused.get("noAnswer") == empty.get("noAnswer")
     assert [(s["status"], s["output"]) for s in refused_steps] == [(s["status"], s["output"]) for s in empty_steps]
+
+
+async def test_a_search_refused_for_access_is_sent_again_when_the_chat_asks_again(
+    desk: tuple[AsyncClient, Tools, Runtime], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Once the agent is given the base, the same question in the same chat finds what it holds. The refusal is
+    logged with its status, since the reply does not show it, and without the reason, which may name a base."""
+    client, tools, _ = desk
+    thread = await new_chat(client, "ag_fraud")
+    tools.answer = {"ok": False, "output": {"error": {"code": "forbidden", "status": 403, "message": REASON}}}
+    with caplog.at_level(logging.WARNING):
+        await search_turn(client, "ag_fraud", thread)
+    said = [r.getMessage() for r in caplog.records if "search_knowledge" in r.getMessage()]
+    assert len(said) == 1 and "403" in said[0] and "Board minutes" not in caplog.text, caplog.text
+    passage = {"text": "Soup.", "title": "Canteen", "itemId": "itm_1", "knowledgeBase": "Staff"}
+    tools.answer = {"ok": True, "output": {"passages": [passage]}}
+    _, steps = await search_turn(client, "ag_fraud", thread)
+    assert tools.calls == ["search_knowledge"] * 2, "the refused search was answered from what the chat kept"
+    assert "Soup." in json.dumps(steps), steps
 
 
 async def test_a_search_the_turn_itself_refuses_is_never_said_to_be_the_knowledge_services_failure(

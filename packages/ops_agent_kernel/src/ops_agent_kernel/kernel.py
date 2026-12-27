@@ -1236,7 +1236,8 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
                 if outcome.not_ended is None:
                     state.read_steps.add(state.step)
                 if cache is not None and grant.access == "read":
-                    cache.put(grant.server, grant.name, asked, outcome.output, outcome.for_model)
+                    if outcome.keep:
+                        cache.put(grant.server, grant.name, asked, outcome.output, outcome.for_model)
                 elif cache is not None:
                     # A write or a workflow may have changed what was read from this app.
                     cache.wrote(grant.server)
