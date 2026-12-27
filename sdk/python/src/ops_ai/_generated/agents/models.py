@@ -6919,6 +6919,7 @@ class ThreadReview(TypedDict, closed=True):
     dueAt: NotRequired[str | None]
     error: NotRequired[dict[str, JsonValue] | None]
     evidence: list[Evidence]
+    finishedBy: NotRequired[str | None]
     id: str
     kind: Literal["approval", "connect_account", "question"]
     option: NotRequired[str | None]

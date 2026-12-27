@@ -126,7 +126,7 @@ async def test_the_case_says_what_it_waits_on_until_the_task_is_decided(stack: S
         "node": "review",
         "iteration": 1,
         "interruptId": "i1",
-        "payload": {"node": "review", "iteration": 1, "title": "Check the complaint"},
+        "payload": {"kind": "review", "node": "review", "iteration": 1, "title": "Check the complaint"},
     }
     with tenant_scope(TENANT):
         await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)
@@ -220,7 +220,7 @@ async def _waiting_on(s: Stack, case_id: str, workflows: int) -> None:
             "node": "review",
             "iteration": 1,
             "interruptId": f"i{i}",
-            "payload": {"node": "review", "iteration": 1},
+            "payload": {"kind": "review", "node": "review", "iteration": 1},
         }
         with tenant_scope(TENANT):
             await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)
@@ -237,7 +237,7 @@ async def test_the_case_page_holds_no_connection_while_tools_service_answers(
     run = await started_run(c, BUILDER, f"wf_hold_{case_id[-6:]}")
     await c.post(f"/v1/cases/{case_id}/events", json={"kind": "run", "ref": run}, headers=BUILDER)
     call: dict[str, Any] = {"tool": "lookup_account", "input": {}}
-    payload: dict[str, Any] = {"node": "review", "iteration": 1, "call": call}
+    payload: dict[str, Any] = {"kind": "review", "node": "review", "iteration": 1, "call": call}
     waiting: dict[str, Any] = {"node": "review", "iteration": 1, "interruptId": "i", "payload": payload}
     with tenant_scope(TENANT):
         await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)
@@ -351,7 +351,7 @@ async def test_an_approved_hold_reads_the_amount_the_approver_placed(stack: Stac
         "node": "review",
         "iteration": 1,
         "interruptId": "i1",
-        "payload": {"node": "review", "iteration": 1, "title": "Hold or flag", "options": [hold]},
+        "payload": {"kind": "review", "node": "review", "iteration": 1, "title": "Hold or flag", "options": [hold]},
     }
     with tenant_scope(TENANT):
         await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)
@@ -388,7 +388,7 @@ async def test_an_approved_hold_the_bank_refused_reads_refused(stack: Stack) -> 
         "node": "review",
         "iteration": 1,
         "interruptId": "i1",
-        "payload": {"node": "review", "iteration": 1, "title": "Hold or flag", "options": [hold]},
+        "payload": {"kind": "review", "node": "review", "iteration": 1, "title": "Hold or flag", "options": [hold]},
     }
     with tenant_scope(TENANT):
         await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)
@@ -505,7 +505,7 @@ async def _waiting_with(s: Stack, case_id: str, workflow: str, payload: Json) ->
         "node": "review",
         "iteration": 1,
         "interruptId": "i1",
-        "payload": {"node": "review", "iteration": 1, **payload},
+        "payload": {"kind": "review", "node": "review", "iteration": 1, **payload},
     }
     with tenant_scope(TENANT):
         await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)

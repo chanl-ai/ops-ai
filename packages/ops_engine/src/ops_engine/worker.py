@@ -35,6 +35,7 @@ from ops_store.retry import jittered
 
 from .compiler import (
     CHANNEL,
+    LINK,
     SENT,
     CompiledCache,
     NodeFailedError,
@@ -45,7 +46,7 @@ from .compiler import (
     shown,
     technical,
 )
-from .definition import parse
+from .definition import Finisher, WorkflowDefinition, parse
 from .journal import FAILING_PORTS, RunCancelledError
 from .node_types import TypeRegistry
 from .ports import EnginePorts, EventPort, LeaseBusyError, LeasePort
@@ -491,7 +492,8 @@ class Worker:
         stored = await self.definitions.row(run.workflow_id, run.version)
         if stored is None or stored.digest != run.digest:
             raise RuntimeError(f"{run.workflow_id} version {run.version} is missing or changed under its digest")
-        graph = self.host.cache().get(parse(stored.definition))
+        definition = parse(stored.definition)
+        graph = self.host.cache().get(definition)
         cfg = config(run, generation)
         saver = self.host.checkpointer
         if hasattr(saver, "araise_fence"):
@@ -508,7 +510,7 @@ class Worker:
                 await self._remind(run, generation, work, waiting)
                 return
             if work.kind not in ("resume", "timeout"):
-                await self._waiting(run, generation, waiting)  # a start that reached its review before a crash
+                await self._waiting(run, generation, waiting, definition)  # a crash left this start at its review
                 return
             meant = cast(Json, work.payload or {}).get("interruptId")
             asked = cast(Json, work.payload or {})
@@ -560,11 +562,11 @@ class Worker:
                 await self._event(run, generation, "node", chunk["name"], data)
         snap = await graph.aget_state(cfg)
         if snap.interrupts:
-            await self._waiting(run, generation, snap.interrupts[0])
+            await self._waiting(run, generation, snap.interrupts[0], definition)
         else:
             await self._finished(run, generation, graph, cfg)
 
-    async def _waiting(self, run: RunRow, generation: int, interrupt: Any) -> None:
+    async def _waiting(self, run: RunRow, generation: int, interrupt: Any, definition: WorkflowDefinition) -> None:
         payload = cast(Json, interrupt.value)
         node = str(payload.get("node"))
         iteration = int(cast("str | int | float", payload.get("iteration") or 1))
@@ -573,8 +575,8 @@ class Worker:
             # A step parked on outside work: the row its event or callback finds it by is written with the
             # waiting state, and the callback's URL and token are derived now, never stored apart from the run.
             seconds = float(cast("str | int | float", payload.get("timeoutSeconds") or 0))
-            if self.host.resume_link is not None:
-                waiting["payload"] = payload | {"resume": self.host.resume_link(run, waiting, seconds)}
+            if self.host.resume_link is not None and Finisher.LINK in definition.finished_by(node, payload):
+                waiting["payload"] = payload | {LINK: self.host.resume_link(run, waiting, seconds)}
             wait = {
                 "event": payload.get("event"),
                 "key": payload.get("key"),

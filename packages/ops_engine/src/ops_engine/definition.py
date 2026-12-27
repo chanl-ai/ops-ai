@@ -22,6 +22,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterator, Mapping
+from enum import StrEnum
 from typing import Any, Literal, cast
 
 import jsonschema
@@ -69,6 +70,44 @@ class Connection(_Model):
     target: Endpoint = Field(alias="to")
 
 
+class Finisher(StrEnum):
+    """Who may finish a step a run waits at."""
+
+    DECISION = "decision"  # by a person who may decide it in Reviews
+    LINK = "link"  # an outside system, through the link the waiting run holds
+    ACCOUNT = "account"  # the person whose own account of an app it waits for, or the app's team login
+    SERVICE = "service"  # the service doing the work it waits for, when that work ends
+    TIME = "time"  # nobody: it goes on when its time has passed
+    RUNS = "runs"  # the runs it started, when they have ended
+
+
+# The event a step waiting for a person's own account of an app waits on.
+ACCOUNT_CONNECTED = "app_account.connected"
+
+# The step types that hand their work to someone outside the run: a Wait for step's event is any name its builder
+# types, so these are told by their type, never by the event they wait on.
+FINISHED_BY_TYPE = {
+    "ops.flow.waitFor": frozenset({Finisher.LINK}),
+    "ops.flow.ask": frozenset({Finisher.DECISION, Finisher.LINK}),
+}
+FINISHED_BY_KIND = {
+    "review": frozenset({Finisher.DECISION}),
+    "wait": frozenset({Finisher.TIME}),
+    "children": frozenset({Finisher.RUNS}),
+}
+
+
+def finished_by(paused: Mapping[str, JsonValue], step_type: str | None) -> frozenset[Finisher]:
+    """Who may finish the step a run waits at, by the pause it made (`paused`, the wait's payload) and its step type:
+    the one rule Reviews, the link's route and the worker that gives out the link all ask. A review step or a call
+    held for approval is a reviewer's; a wait nobody named here goes on by the service it waits for."""
+    if by := FINISHED_BY_KIND.get(str(paused.get("kind"))):
+        return by
+    if by := FINISHED_BY_TYPE.get(step_type or ""):
+        return by
+    return frozenset({Finisher.ACCOUNT if paused.get("event") == ACCOUNT_CONNECTED else Finisher.SERVICE})
+
+
 class WorkflowDefinition(_Model):
     schema_version: Literal[2] = Field(alias="schemaVersion")
     id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9_.-]*$")
@@ -79,6 +118,11 @@ class WorkflowDefinition(_Model):
 
     def node(self, node_id: str) -> NodeInstance | None:
         return next((n for n in self.nodes if n.id == node_id), None)
+
+    def finished_by(self, node_id: str, paused: Mapping[str, JsonValue]) -> frozenset[Finisher]:
+        """Who may finish the step `node_id` a run of this definition waits at, from the pause it made."""
+        node = self.node(node_id)
+        return finished_by(paused, node.type if node is not None else None)
 
     def wire(self) -> dict[str, Any]:
         return self.model_dump(mode="json", by_alias=True)
