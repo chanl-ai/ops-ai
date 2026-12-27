@@ -263,7 +263,8 @@ A field may carry two rules, checked before scoring: `pattern`, a regular expres
 `emptyWhen`, phrases that mean the document gives no value. A value that breaks one is emptied, kept as
 `extractedValue`, marked `rejected` and sent to review. Before them, `clean` lists cleanup rules run on the model's
 text: `trimPunctuation` (a trailing comma after a name), `lastFour` (the last four digits of a masked number),
-`stripLabel` (a leading "Case reference: "). What the model said stays as `extractedValue`, and `cleaned` names the
+`stripLabel` (any leading label, such as "Case reference: "). A field's own label in front of its value ("Name: Ada
+Bell" for the field Name) always comes off. What the model said stays as `extractedValue`, and `cleaned` names the
 rules that changed it. On the court order fixtures' stored reads at default effort they take 59/65 values right to 63/65. The test estimate prices each call at the type's last 20
 measured extractions, then the tenant's, then a fixed guess (`basis`).
 
