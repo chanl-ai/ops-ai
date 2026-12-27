@@ -260,7 +260,6 @@ draft uc-1010: CI and the nightly leave out its script while it is draft; set it
 draft uc-1012: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-1014: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-564: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
-draft uc-581: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-583: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-584: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-588: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
