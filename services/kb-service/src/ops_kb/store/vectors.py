@@ -26,6 +26,8 @@ COPY_OVERFETCH = 4
 
 
 def _search_sql(width: int, scope: str = "TRUE", last_copy: str = "TRUE") -> sa.TextClause:
+    # The width is written into the statement: the vector index holds one width only, and a plan PostgreSQL makes for
+    # any value of a parameter cannot use it.
     distance = vector_distance_sql("postgresql", "v.embedding", "query", width)
     return sa.text(
         f"""
@@ -47,7 +49,7 @@ def _search_sql(width: int, scope: str = "TRUE", last_copy: str = "TRUE") -> sa.
         LEFT JOIN kb_item_versions cv ON cv.tenant_id = i.tenant_id AND cv.item_id = i.id AND cv.status = 'current'
         JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
         JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id
-        WHERE v.tenant_id = :tenant AND l.kb_id IN :kb_ids AND v.model = :model AND v.width = :width AND {scope}
+        WHERE v.tenant_id = :tenant AND l.kb_id IN :kb_ids AND v.model = :model AND v.width = {int(width)} AND {scope}
         ORDER BY {distance}
         LIMIT :candidates
         ) h
@@ -259,7 +261,6 @@ class PgVectorStore(Store):
             "kb_ids": kb_ids,
             "query": vector_text(query),
             "model": model,
-            "width": width,
             "limit": limit * OVERFETCH,
             "candidates": limit * OVERFETCH * COPY_OVERFETCH,
         }
