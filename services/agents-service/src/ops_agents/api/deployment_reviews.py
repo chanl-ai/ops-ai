@@ -16,6 +16,7 @@ from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.ids import now_iso
 
 from ..store.agent_registry import PublishRequestRow
+from ..store.publish_log import ServingChange
 from ..store.widget_deployments import WidgetDeployments
 from .agent_registry import ReviewView, registry, review_view
 from .deps import Runtime
@@ -57,7 +58,16 @@ def _pin(changes: Json) -> int | None:
     return None if changes.get("latest") else int(cast(int | str | float, changes["agentVersion"]))
 
 
-async def change(rt: Runtime, row: Json, changes: Json, *, by: str) -> Json:
+def _columns(changes: Json) -> ServingChange:
+    out: ServingChange = {}
+    if "origins" in changes:
+        out["origins"] = cast(list[str], changes["origins"])
+    if "agentVersion" in changes:
+        out["agent_version"] = _pin(changes)
+    return out
+
+
+async def change(rt: Runtime, row: Json, changes: Json, *, by: str) -> ServingChange:
     """The columns to update now: every change when the policy needs no review, none when it does, in which case a
     request holding them is opened. `row` is the deployment as its store reads it."""
     served: JsonValue = row["agent_version"]
@@ -79,10 +89,7 @@ async def change(rt: Runtime, row: Json, changes: Json, *, by: str) -> Json:
         ),
     )
     if not decision.review_required:
-        return {
-            **({"origins": changes["origins"]} if "origins" in changes else {}),
-            **({"agent_version": _pin(changes)} if "agentVersion" in changes else {}),
-        }
+        return _columns(changes)
     body: Json = {
         "deploymentId": row["id"],
         "deploymentName": row["name"],
@@ -128,15 +135,10 @@ async def view(rt: Runtime, req: PublishRequestRow) -> ReviewView:
     )
 
 
-async def apply(rt: Runtime, req: PublishRequestRow) -> None:
+async def apply(rt: Runtime, req: PublishRequestRow, by: str) -> None:
     store = _store(rt)
     if await store.get(str(req.subject_id)) is None:
         raise NotFound(f"Deployment {req.subject_id}")
     changes = narrow.an_object(req.body["changes"], "the requested changes")
-    values: Json = {}
-    if "origins" in changes:
-        values["origins"] = changes["origins"]
-    if "agentVersion" in changes:
-        values["agent_version"] = _pin(changes)
-    if values:
-        await store.update(str(req.subject_id), updated_at=now_iso(), **values)
+    if values := _columns(changes):
+        await store.update(str(req.subject_id), by=by, review_id=req.id, updated_at=now_iso(), **values)

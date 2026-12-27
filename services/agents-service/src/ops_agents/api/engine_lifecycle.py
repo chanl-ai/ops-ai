@@ -24,6 +24,7 @@ from ops_engine.store.definitions import ListColumns
 from ops_service_kit import narrow
 from ops_service_kit.errors import ApiError, Conflict, Forbidden, NotFound, Unprocessable
 from ops_service_kit.http import Json
+from ops_store import isolation
 
 from ..store.agent_registry import PublishRequestRow
 from ..store.engine import EngineTransactions
@@ -377,6 +378,7 @@ async def open_publish(
     nodes = len(narrow.json_list(row.definition.get("nodes")))
     body: Json = {
         "workflowId": workflow_id,
+        "workflowName": row.name,
         "fromVersion": current.version if current else 0,
         "toVersion": row.version,
         "note": note,
@@ -402,12 +404,12 @@ async def open_publish(
     for old in await registry(rt).requests(KIND, workflow_id):
         # Left open by a delete of an earlier workflow with this id: nobody can decide it, so it may not block this.
         if old.status == "pending" and not is_asked(old, await definitions(rt).row(workflow_id, int(old.version))):
-            await registry(rt).withdraw_request(old.id, by)
+            await registry(rt).withdraw_request(old.id, by, team=team)
     req = await registry(rt).open_request(
         KIND, workflow_id, row.version, note=note, by=by, body=body, approved=approved
     )
     if approved:
-        await approve(rt, req)
+        await approve(rt, req, by)
     return req
 
 
@@ -437,11 +439,25 @@ def is_asked(req: PublishRequestRow, row: DefinitionRow | None) -> bool:
     return row is not None and req.body.get("digest") in (None, row.digest)
 
 
-async def approve(rt: Runtime, req: PublishRequestRow) -> None:
-    """An approved request makes its version live and supersedes the one before; a paused workflow stays paused."""
-    if not is_asked(req, await definitions(rt).row(str(req.subject_id), int(req.version))):
-        raise Conflict(f"{req.subject_id} v{req.version} was deleted before it was approved.")
-    try:
-        await definitions(rt).go_live(str(req.subject_id), int(req.version))
-    except LookupError as e:
-        raise Conflict(f"{req.subject_id} v{req.version} was deleted before it was approved.") from e
+async def approve(rt: Runtime, req: PublishRequestRow, by: str) -> None:
+    """An approved request makes its version live and supersedes the one before; a paused workflow stays paused. `by`
+    is who approved it, or who asked where no review was needed."""
+    wid, version = str(req.subject_id), int(req.version)
+    row = await definitions(rt).row(wid, version)
+    if row is None or not is_asked(req, row):
+        raise Conflict(f"{wid} v{version} was deleted before it was approved.")
+    async with isolation.request_transaction():
+        try:
+            was = await definitions(rt).go_live(wid, version)
+        except LookupError as e:
+            raise Conflict(f"{wid} v{version} was deleted before it was approved.") from e
+        await registry(rt).record_live(
+            KIND,
+            wid,
+            name=row.name,
+            team=row.team_id,
+            was=was,
+            now=version,
+            by=by,
+            review_id=req.id,
+        )

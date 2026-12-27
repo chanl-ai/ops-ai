@@ -43,6 +43,8 @@ class RiskActivityEntry(Out):
     action: str
     kind: str
     summary: str
+    # Null when the entry holds none.
+    reason: str | None
     target_kind: str
     target_id: str
     target_name: str | None

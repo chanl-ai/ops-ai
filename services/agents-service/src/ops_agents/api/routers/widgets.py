@@ -35,6 +35,7 @@ from ops_service_kit.listing import ListQuery
 from ops_service_kit.names import Name
 from ops_store import isolation
 
+from ...store.publish_log import AUTO_APPROVED_BY
 from ...store.widgets import WidgetRow
 from ..agent_registry import registry as agent_registry
 from ..auth import Principal, principal, reader_of, require_builder, teams_of
@@ -223,7 +224,7 @@ async def request_widget_publish(rt: Rt, me: Me, widget_id: str, body: ReviewInp
         widget_id,
         n,
         note=body.note,
-        by=me.email,
+        by=me.actor,
         body={
             "widgetId": widget_id,
             "widgetName": v.content["name"],
@@ -234,7 +235,7 @@ async def request_widget_publish(rt: Rt, me: Me, widget_id: str, body: ReviewInp
         approved=approved,
     )
     if approved:
-        await publish(rt, req, "auto-approve (dev)")
+        await publish(rt, req, AUTO_APPROVED_BY)
     return ok(await view(rt, widget_id), 201)
 
 

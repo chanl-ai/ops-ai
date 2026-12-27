@@ -12,6 +12,7 @@ import { ensureConsoleBuild, materializeConsoleBuild, processAlive } from './con
 import { sidePort } from './addresses.ts';
 import { caseDir } from './evidence.ts';
 import { BASE_URL_VAR, pgUrl } from './isolation.ts';
+import { ownConnectionPerCall } from './own-connection.ts';
 import { commandFor } from './run.ts';
 import { CHROME_URL_VAR, endingOnStop, isHolding, keepFrom, keeping, portBusy } from './watch.ts';
 export { requireStagingOrigin } from './deployed.ts';
@@ -691,6 +692,23 @@ function stop(child: ChildProcess): void {
   signalGroup(child.pid!, 'SIGTERM');
 }
 
+/** Stops the run's embed server and removes its build folder and tsconfig. An embed app that never answered leaves no
+ * `server` but has written both, so they go once the run has read `committed`, the tsconfig as it found it. */
+export async function clearEmbed(server: ChildProcess | undefined, committed: string | undefined): Promise<void> {
+  if (committed === undefined) return;
+  if (server) stop(server);
+  for (let i = 0; i < 40 && (await portBusy(EMBED_PORT)); i++) await new Promise((r) => setTimeout(r, 250));
+  await new Promise((r) => setTimeout(r, 500));
+  const after = readFileSync(join(ROOT, 'apps/embed/tsconfig.json'), 'utf8');
+  houseCheck('apps/embed/tsconfig.json is as the run found it', after === committed, 'the embed server wrote into the committed tsconfig');
+  try {
+    rmSync(join(ROOT, 'apps/embed', EMBED_DIST_DIR), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+    rmSync(join(ROOT, 'apps/embed', EMBED_TSCONFIG), { force: true });
+  } catch {
+    // Cleanup never fails a run: a straggling write can still race the delete, which then leaves the folder behind.
+  }
+}
+
 /** Runs a command to its end, its output in the use-case log; rejects on a non-zero exit. */
 function runToEnd(name: string, argv: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<void> {
   return timed(name, runToEndNow(name, argv, cwd, env));
@@ -1054,7 +1072,14 @@ export function uiTarget(role: string, local: { email: string; password: string;
 
 export function withUiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>, given: StackOptions = {}): Promise<T> {
   // A kept run that a person stopped ends here, once this stack is down (watch.ts).
-  return endingOnStop(() => uiStack(body, given));
+  return endingOnStop(async () => {
+    const undo = ownConnectionPerCall();
+    try {
+      return await uiStack(body, given);
+    } finally {
+      undo();
+    }
+  });
 }
 
 async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>, given: StackOptions): Promise<T> {
@@ -1499,21 +1524,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
     signedInRole = null;
     unsignFetches?.();
     for (const w of workers) if (w.exitCode === null) stop(w);
-    if (embedProc) {
-      stop(embedProc);
-      for (let i = 0; i < 40 && (await portBusy(EMBED_PORT)); i++) await new Promise((r) => setTimeout(r, 250));
-      await new Promise((r) => setTimeout(r, 500));
-      if (embedTsconfig !== undefined) {
-        const after = readFileSync(join(ROOT, 'apps/embed/tsconfig.json'), 'utf8');
-        houseCheck('apps/embed/tsconfig.json is as the run found it', after === embedTsconfig, 'the embed server wrote into the committed tsconfig');
-      }
-      try {
-        rmSync(join(ROOT, 'apps/embed', EMBED_DIST_DIR), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
-        rmSync(join(ROOT, 'apps/embed', EMBED_TSCONFIG), { force: true });
-      } catch {
-        // As for the console below: cleanup never fails a run.
-      }
-    }
+    await clearEmbed(embedProc, embedTsconfig);
     if (consoleProc) {
       // The Next server (a child of pnpm) writes its build directory until it exits, after pnpm does; removing the
       // directory sooner leaves it recreated. It holds the console port until then.

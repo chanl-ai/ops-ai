@@ -10,6 +10,7 @@ from typing import cast
 from ops_agents.graphs.definition import WorkflowDefinition
 from ops_agents.store.agent_registry import PublishRequestRow
 from ops_agents.store.guardrails import registry_guardrails
+from ops_agents.store.publish_log import Step
 from ops_agents.store.review_sources import ReviewSources
 from ops_agents.store.skills import registry_skills
 from ops_agents.store.widgets import registry_widgets
@@ -339,7 +340,7 @@ async def decide(
 
 
 async def _record(rt: Runtime, req: PublishRequestRow, decision: str, approver: Principal, reason: str | None) -> None:
-    if not await registry(rt).decide_request(req.id, decision, approver.email, reason):
+    if not await registry(rt).decide_request(req.id, cast(Step, decision), approver.actor, reason):
         raise Conflict(f"{req.id} was decided by someone else first.", code="already_decided")
 
 
@@ -357,7 +358,7 @@ async def _approve(rt: Runtime, req: PublishRequestRow, approver: Principal, rea
     async with isolation.request_transaction():
         # The request's row is locked before the record's, the order a delete takes (`withdraw_for_delete`).
         await _record(rt, req, "approved", approver, reason)
-        await _publish(rt, req, approver.email)
+        await _publish(rt, req, approver.actor)
         # Read after the publish has locked the agent's row: a pause either shows here or waits for this commit.
         paused = built is not None and (await registry(rt).row(str(req.subject_id))).paused
     if built is not None and not paused:
@@ -383,7 +384,7 @@ async def _require_publishable(rt: Runtime, req: PublishRequestRow) -> None:
 async def _publish(rt: Runtime, req: PublishRequestRow, by: str) -> None:
     subject, version = req.subject_id, int(req.version)
     if req.kind == deployment_reviews.KIND:
-        await deployment_reviews.apply(rt, req)
+        await deployment_reviews.apply(rt, req, by)
         return
     if req.kind == "guardrail":
         await publish_guardrail(rt, req, by)
@@ -395,7 +396,7 @@ async def _publish(rt: Runtime, req: PublishRequestRow, by: str) -> None:
         await publish_widget(rt, req, by)
         return
     if req.kind == engine_lifecycle.KIND:
-        await engine_lifecycle.approve(rt, req)
+        await engine_lifecycle.approve(rt, req, by)
         return
     if req.kind == "agent":
         await registry(rt).publish(subject, version, by=by, review_id=req.id)
@@ -429,7 +430,7 @@ async def withdraw(rt: Runtime, me: Principal, request_id: str) -> ReviewView:
     if req.status != "pending":
         raise Conflict(f"{request_id} was already {req.status}.", code="already_decided")
     team = await subject_team(rt, req) or isolation.team() or ""
-    if not await reg.withdraw_request(request_id, me.email):
+    if not await reg.withdraw_request(request_id, me.email, team=team):
         raise Conflict(f"{request_id} was decided before it could be withdrawn.", code="already_decided")
     await service_events.emit(
         rt,

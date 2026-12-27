@@ -367,7 +367,7 @@ async def delete_workflow(rt: Rt, me: Me, _: Tx, workflow_id: str) -> Response:
     """Marks the row deleted: it leaves the list and new threads refuse the id; threads already running keep going."""
     row = await changeable(rt, me, workflow_id, "delete")
     await agent_registry(rt).withdraw_for_delete(
-        "workflow", workflow_id, team=row.team_id or "", name=row.name, by=me.email
+        "workflow", workflow_id, team=row.team_id or "", name=row.name, by=me.actor
     )
     await registry(rt).delete(workflow_id)
     return Response(status_code=204)
@@ -514,6 +514,7 @@ async def request_publish(rt: Rt, me: Me, workflow_id: str, body: PublishInput) 
     to_version = (versions[0].version + 1) if versions else 1
     info: Json = {
         "workflowId": workflow_id,
+        "workflowName": row.name,
         "fromVersion": row.published_version or 0,
         "toVersion": to_version,
         "note": body.note,
@@ -527,7 +528,7 @@ async def request_publish(rt: Rt, me: Me, workflow_id: str, body: PublishInput) 
         **decision.record(),
     }
     req = await agent_registry(rt).open_request(
-        "workflow", workflow_id, to_version, note=body.note, by=me.email, body=info, approved=approved
+        "workflow", workflow_id, to_version, note=body.note, by=me.actor, body=info, approved=approved
     )
     if approved:
         version = await publish(
@@ -581,7 +582,7 @@ async def move_pointer(rt: Rt, me: Me, _: Tx, workflow_id: str, body: PointerInp
     await changeable(rt, me, workflow_id, "roll back")
     if not any(v.version == body.version for v in await registry(rt).versions(workflow_id)):
         raise NotFound(f"Workflow {workflow_id} version {body.version}")
-    await registry(rt).update(workflow_id, published_version=body.version)
+    await registry(rt).point_to(workflow_id, body.version, by=me.actor)
     return ok(await _view(rt, workflow_id))
 
 

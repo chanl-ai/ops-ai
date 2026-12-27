@@ -1,25 +1,29 @@
-"""Every key a service refuses to start without (`require_keys(settings, ...)` in its __main__) reaches that service's
-process on Fly (deploy/fly/processes.toml). The account key store made models-service require secrets_key; Fly never
-passed it, and staging's models process restarted in a loop until a deploy found it. The converter's process is held to
-the same file: it starts before documents, on a port of its own, at the address documents calls."""
+"""Every key a service refuses to start without (`keys` on the `SERVICE` its entry module declares) reaches that
+service's process on Fly (deploy/fly/processes.toml). The account key store made models-service require secrets_key;
+Fly never passed it, and staging's models process restarted in a loop until a deploy found it. The converter's process
+is held to the same file: it starts before documents, on a port of its own, at the address documents calls."""
 
 from __future__ import annotations
 
-import re
+import importlib
 import tomllib
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from ops_mono.__main__ import MODULES
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def required() -> dict[str, set[str]]:
+    """Per process, the keys its service declares to the shared start (`SERVICE.keys`), which refuses to start it
+    outside dev while one still holds its public default."""
     out: dict[str, set[str]] = {}
-    for main in ROOT.glob("services/*/src/*/**/__main__.py"):
-        service = main.relative_to(ROOT).parts[1].removesuffix("-service")
-        for call in re.findall(r"require_keys\(settings,([^)]*)\)", main.read_text()):
-            out.setdefault(service, set()).update(f"OPS_{k.upper()}" for k in re.findall(r'"([a-z_]+)"', call))
+    for process, module in MODULES.items():
+        keys = importlib.import_module(module).SERVICE.keys
+        if keys:
+            out[process] = {f"OPS_{key.upper()}" for key in keys}
     return out
 
 
@@ -36,7 +40,7 @@ def missing(path: Path) -> list[str]:
 
 
 def test_every_required_key_reaches_its_fly_process() -> None:
-    assert required(), "no require_keys calls found; the scan is looking in the wrong place"
+    assert len(required()) >= 6, f"too few services declare a key; the scan is looking in the wrong place: {required()}"
     assert missing(ROOT / "deploy/fly/processes.toml") == []
 
 

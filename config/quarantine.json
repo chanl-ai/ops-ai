@@ -11,15 +11,6 @@
       "card": "The nightly gives quarantined use cases what they need or they are deleted with a reason"
     },
     {
-      "id": "uc-568:ui",
-      "owner": "ops-release",
-      "expires": "2027-01-01",
-      "reason": "the cli layer fix landed; the ui batch-page check (step 40, settled null) is still flaky on CI; bug lane to fix or remove; kept while the ui check stays flaky on CI, extended to the 30-day cap; see its card",
-      "issue": 767,
-      "added": "2026-12-02",
-      "card": "Quarantined ui use cases that time out on a step or exit 1 on the CI runner get a fixed wait on the real signal, not a longer timeout"
-    },
-    {
       "id": "uc-105",
       "owner": "ops-release",
       "expires": "2027-01-02",
@@ -118,14 +109,6 @@
       "issue": 801,
       "added": "2026-12-03",
       "card": "Quarantined use cases whose api script crashes or errors pass or are deleted with a reason"
-    },
-    {
-      "id": "uc-084:ui",
-      "owner": "release-mgr",
-      "expires": "2027-01-14",
-      "reason": "ui: the chat plan card stays In progress beside the Done summary and has no link to the workflow run; red until both are fixed",
-      "issue": 769,
-      "added": "2026-12-16"
     },
     {
       "id": "uc-567:api",

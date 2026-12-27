@@ -30,13 +30,14 @@ The page image is a picture and is not masked.
 
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
-| S1 | A member of a masking team reads a file's text and layout without one real phone, social security or account number | api | 1, 2 | 2 |
+| S1 | A member of a masking team reads a file's text and layout without one real phone, social security or account number | api | 1, 2, 11 | 2 |
 | S2 | A service working for the same team reads the same routes with every value as printed | api | 3 | 3 |
 | S3 | A member of another team reads nothing of the file, and deleting one team's copy leaves the other team's alone | api | 4, 5 | 4 |
 | S4 | A member corrects one field of a read and saves the record as shown, and the masked value stays as stored | api | 6, 7 | 6 |
 | S5 | A read the model declined shows a fixed sentence and a code, never the model's words | api | 8 | 8 |
 | S6 | A member opens a file's Text tab in the console and reads placeholders where the numbers were | ui | 9 | 9 |
 | S7 | A member opens a read made without a document type and is told its values are hidden, with an offer to extract again and nothing to rename or save | ui | 10 | 10 |
+| S8 | An API key of the same team is refused on each of those routes and reads none of the file | api | 12 | 12 |
 
 ## Preconditions
 
@@ -51,7 +52,7 @@ The page image is a picture and is not masked.
 |---|---|---|
 | 1 | A member of North uploads both files, asks for their readings (`POST /v1/documents/readings`) and reads each one (`GET /v1/documents/readings/{fileId}`) | Both done; `Next visit in March` is in the letter's text; `555-0148`, `123-45-6789` and `000123456789` are nowhere in either answer |
 | 2 | The same member asks for each file's layout (`POST /v1/documents/layout`), then reads it whole and page 1 alone (`GET /v1/documents/layout/{fileId}`, `?page=1`), and the reading the layout made (`?ocr=off`) | 200 each; the invoice's layout holds blocks, table cells and words; the three values are in none of them |
-| 3 | A service token for North asks the routes of steps 1 and 2 | 200 each; the phone and social security number are in every answer for the letter, the account number in every answer for the invoice |
+| 3 | A service token for North asks the routes of steps 1, 2 and 11 | 200 each; the phone and social security number are in every answer for the letter, the account number in every answer for the invoice |
 | 4 | A member of South asks the same reading and layout routes, and page 1's image, for North's two file ids | 404 each time; no line of either file is in an answer |
 | 5 | South uploads the same `clinic-letter.pdf` and reads it; North deletes its own letter (`DELETE /v1/files/{id}`) | South's file has its own id; after the delete North's id answers 404 and South's reading and layout still answer, masked |
 | 6 | The member names `accountNumber` and `carrier` in a request of their own (`POST /v1/documents/extractions` with `fields`) and is refused; North saves a document type with those two fields and reads the invoice with it (`documentTypeId`); the member sends the record back as shown with only `carrier` changed (`POST /v1/documents/extractions/{id}/corrections`) | The request with `fields` answers 400 with one sentence saying to read the file with a saved document type. The correction answers 200; `carrier` is the new value; the member still reads the placeholder for `accountNumber`, and a service reads `000123456789`. The member's answer shows every quote as `••••`, and the service's shows them as printed |
@@ -61,10 +62,12 @@ The page image is a picture and is not masked.
 
 | 9 | In the console, the member opens the Text tab of each file (`/data/files/{id}/text`) at 1440 and at 390 wide | The letter shows `Next visit in March`, `[phone]` and `[SSN]`; the invoice shows `Account number` and `[account]`; none of the three values is on the page, and the page does not scroll sideways |
 | 10 | The member lets the model propose the invoice's fields (`POST /v1/documents/extractions`, `read: propose`) and opens the file's Fields tab (`/data/files/{id}/fields`), then the file's own page (`/data/files/{id}`), each at 1440 and at 390 wide | The read's answer holds no fields for the member (`valuesHidden`). The tab shows one empty state: "Values are hidden for you", a sentence saying the team hides personal data and this read has no document type to say which fields hold it, and Extract. It lists no field, and has no input, no document type name and no Save as document type; it does not say that no fields were read; none of the model's words, the carrier's name or the three values is in it; the page does not scroll sideways. The list of fields beside the file on its own page shows the same empty state, and does not say that no fields were read |
+| 11 | On api, after step 2, the member asks for page 1 of each reading alone (`GET /v1/documents/readings/{fileId}?page=1`) | 200 each, with one page that reads as it does in the whole file: the letter's sentence and the invoice's carrier are there, the three values are not |
+| 12 | On api, after step 3, North's admin makes an API key that may read and write (`POST /v1/api-keys`); the key, then a signed-in member of North, ask the same routes of a documents-service with platform sign-in | The key: 403 each time, with no line of either file. The member: 200 each, with the three values in no answer |
 
-Step 3 uses a service token. An API key reads real values by the same rule (`sees_masked` in
-`services/documents-service/src/ops_documents/extraction.py`), but a key holds no documents permission today, so it
-reaches none of these routes and the script cannot ask as one.
+Step 3 uses a service token. An API key holds no documents permission (`KEY_GRANTS` in
+`packages/ops_access/src/ops_access/check.py`), so step 12 shows it reading none of these routes. Masking asks only
+whether the reader is a person, so a key would read as a service does if one is ever given that permission.
 
 Step 8 covers a failed read. A failed test run of a document type keeps a code and fixed words by the same rule;
 `services/documents-service/tests/test_type_hidden_counts.py` proves that, and
@@ -95,6 +98,8 @@ Each change is in `services/documents-service/src/ops_documents/` unless its row
 | Change | Step that fails |
 |---|---|
 | In `app.py`, `get_reading` answers `answer` without the call to `masked_reading` | 1 (and 2 and 5, which read the same route) |
+| In `app.py`, `get_reading` calls `masked_reading` only when no `page` is asked for | 11 and 12 |
+| In `check.py` of `ops_access`, `KEY_GRANTS` lets a key view and run documents | 12 |
 | In `app.py`, `compute_layout` answers without `masked_layout` | 2 and 9: the Text tab draws the layout |
 | In `app.py`, a layout route answers without `masked_layout`; or in `masking.py`, `masked_layout` leaves each word's text as read | 2 |
 | In `extraction.py`, `sees_masked` masks for every caller (the test on the caller being a person is dropped) | 3 |

@@ -93,7 +93,14 @@ class AuditEntryOut(TypedDict, closed=True):
         "login",
         "edited",
         "checked",
+        "requested",
+        "approved",
+        "rejected",
+        "returned",
+        "withdrawn",
+        "published",
     ]
+    reason: NotRequired[str | None]
     requestId: str
     summary: str
     targetId: str
@@ -751,6 +758,7 @@ class RiskActivityEntry(TypedDict, closed=True):
     detail: dict[str, JsonValue]
     id: str
     kind: str
+    reason: str | None
     requestId: str
     summary: str
     targetId: str

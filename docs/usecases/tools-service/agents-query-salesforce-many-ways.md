@@ -64,12 +64,11 @@ raises that card.
 
 ## Results
 
+Each step is proved by one layer: api steps 1 to 11, ui steps 12 to 17, cli steps 18 to 21. No step runs in all three.
+The api and ui layers start the fake Salesforce's sign-in server in Docker, so they need a machine that has it.
+
 | Layer | Script | Result |
 |---|---|---|
-| api | `tools-service/scripts/test-uc-581-api.py` | passing (2026-10-30), 14 checks |
-| ui | `tools-service/scripts/test-uc-581-ui.mjs` | passing (2026-12-16), 9 checks. Steps 16 and 17 open the agent's Tools tab (`/build/agents/<id>/tools`): Add tools and the held tools are on that tab, and the bare agent address opens Instructions |
-| cli | `tools-service/scripts/test-uc-581-cli.py` | passing (2026-10-30), 5 checks |
-
-## Setup state
-
-The agent read goes through `required()`. On 2026-11-12 its setup fails: `App plugin:opsai.salesforce was not found` when Salesforce is turned on.
+| api | `tools-service/scripts/test-uc-581-api.py` | passing (2026-12-27, on GitHub), 14 checks |
+| ui | `tools-service/scripts/test-uc-581-ui.mjs` | passing (2026-12-27, on GitHub), 8 checks. Steps 16 and 17 open the agent's Tools tab (`/build/agents/<id>/tools`): Add tools and the held tools are on that tab, and the bare agent address opens Instructions |
+| cli | `tools-service/scripts/test-uc-581-cli.py` | passing (2026-12-27), 5 checks. Steps 19 and 20 fail when the plugin check lets a query input through without a list or a format |

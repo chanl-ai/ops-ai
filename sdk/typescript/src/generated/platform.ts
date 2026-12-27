@@ -2823,7 +2823,12 @@ export interface components {
              * @description The action as the console names it
              * @enum {string}
              */
-            kind: "invited" | "joined" | "role_changed" | "deleted" | "created" | "revoked" | "login" | "edited" | "checked";
+            kind: "invited" | "joined" | "role_changed" | "deleted" | "created" | "revoked" | "login" | "edited" | "checked" | "requested" | "approved" | "rejected" | "returned" | "withdrawn" | "published";
+            /**
+             * Reason
+             * @description The reason recorded; null when the entry holds none
+             */
+            reason?: string | null;
             /** Requestid */
             requestId: string;
             /**
@@ -2837,7 +2842,7 @@ export interface components {
             targetKind: string;
             /**
              * Targetname
-             * @description A member's email or an API key's name; null for other targets
+             * @description A member's email, an API key's name, or the name its service gave; null for other targets
              */
             targetName: string | null;
             /**
@@ -5028,6 +5033,8 @@ export interface components {
             id: string;
             /** Kind */
             kind: string;
+            /** Reason */
+            reason: string | null;
             /** Requestid */
             requestId: string;
             /** Summary */
@@ -6908,7 +6915,7 @@ export interface operations {
         parameters: {
             query?: {
                 action?: string | null;
-                kind?: ("invited" | "joined" | "role_changed" | "deleted" | "created" | "revoked" | "login" | "edited" | "checked") | null;
+                kind?: ("invited" | "joined" | "role_changed" | "deleted" | "created" | "revoked" | "login" | "edited" | "checked" | "requested" | "approved" | "rejected" | "returned" | "withdrawn" | "published") | null;
                 view?: "all" | "changes" | "publishes" | "access" | "deletions" | "sign_ins";
                 actor?: string | null;
                 targetKind?: string | null;
@@ -7024,7 +7031,7 @@ export interface operations {
             query?: {
                 format?: "csv" | "jsonl";
                 action?: string | null;
-                kind?: ("invited" | "joined" | "role_changed" | "deleted" | "created" | "revoked" | "login" | "edited" | "checked") | null;
+                kind?: ("invited" | "joined" | "role_changed" | "deleted" | "created" | "revoked" | "login" | "edited" | "checked" | "requested" | "approved" | "rejected" | "returned" | "withdrawn" | "published") | null;
                 view?: "all" | "changes" | "publishes" | "access" | "deletions" | "sign_ins";
                 actor?: string | null;
                 targetKind?: string | null;

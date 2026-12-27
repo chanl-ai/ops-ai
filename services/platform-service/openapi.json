@@ -810,10 +810,28 @@
               "revoked",
               "login",
               "edited",
-              "checked"
+              "checked",
+              "requested",
+              "approved",
+              "rejected",
+              "returned",
+              "withdrawn",
+              "published"
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reason recorded; null when the entry holds none",
+            "title": "Reason"
           },
           "requestId": {
             "title": "Requestid",
@@ -841,7 +859,7 @@
                 "type": "null"
               }
             ],
-            "description": "A member's email or an API key's name; null for other targets",
+            "description": "A member's email, an API key's name, or the name its service gave; null for other targets",
             "title": "Targetname"
           },
           "team": {
@@ -6732,6 +6750,17 @@
             "title": "Kind",
             "type": "string"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
           "requestId": {
             "title": "Requestid",
             "type": "string"
@@ -6792,6 +6821,7 @@
           "action",
           "kind",
           "summary",
+          "reason",
           "targetKind",
           "targetId",
           "targetName",
@@ -11790,7 +11820,13 @@
                     "revoked",
                     "login",
                     "edited",
-                    "checked"
+                    "checked",
+                    "requested",
+                    "approved",
+                    "rejected",
+                    "returned",
+                    "withdrawn",
+                    "published"
                   ],
                   "type": "string"
                 },
@@ -12316,7 +12352,13 @@
                     "revoked",
                     "login",
                     "edited",
-                    "checked"
+                    "checked",
+                    "requested",
+                    "approved",
+                    "rejected",
+                    "returned",
+                    "withdrawn",
+                    "published"
                   ],
                   "type": "string"
                 },

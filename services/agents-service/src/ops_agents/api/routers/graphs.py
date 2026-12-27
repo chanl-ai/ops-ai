@@ -732,7 +732,7 @@ async def publish_version(rt: Rt, me: Me, name: str, body: PublishInput) -> JSON
         raise ValidationFailed(f"Invalid workflow definition: {e}") from e
     version = await _store(rt).publish(name, d.model_dump(mode="json"), d.digest(), now_iso())
     # This route publishes without a review, and its callers expect the next thread to start on what it published.
-    await move_pointer(rt, name, version)
+    await move_pointer(rt, name, version, by=me.actor)
     return ok({"name": name, "version": version, "digest": d.digest()}, status=201)
 
 

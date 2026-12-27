@@ -76,7 +76,7 @@ Reference: [make/CLAUDE.md](../../make/CLAUDE.md).
 
 ## Known departures
 
-- `ops_tools` imports `ops_agents.activities` (`registry.py:14`, `tools.py:11`, `__main__.py:16`) for the seed
+- `ops_tools` imports `ops_agents.activities` (`registry.py:15`, `tools.py:12`, `__main__.py:17`) for the seed
   catalogue and local executors, so this service does not yet stand alone.
 - The gateway's tests are in `../agents-service/tests/gateway` until that import is gone.
 

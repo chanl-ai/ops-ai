@@ -390,3 +390,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1015 | agents-service | A builder works on an agent's page with its limits and accounts | ui | `agents-service/a-builder-works-on-an-agent.md` |
 | uc-1016 | agents-service | A builder opens every step type and reads only plain words | ui | `agents-service/a-builder-opens-every-step-type.md` |
 | uc-1017 | agents-service | A workflow asks a person a question and goes on with the answer | sdk, cli | `agents-service/a-workflow-asks-a-person-a-question.md` |
+| uc-1321 | agents-service | Every publish decision is in the audit log | api, sdk, cli | `agents-service/every-publish-decision-is-in-the.md` |

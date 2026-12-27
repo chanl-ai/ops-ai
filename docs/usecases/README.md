@@ -309,7 +309,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-563 | platform-service | A developer installs the sample team with one command, and a second run makes nothing | cli | passing |
 | uc-564 | tools-service | A team turns on the Salesforce plugin, and its agents work cases and cite its articles | api, sdk, cli, ui | draft |
 | uc-565 | agents-service | A SQL Server install migrates agents to the head | api | api passing machine |
-| uc-581 | tools-service | An agent queries Salesforce seven ways, a page at a time, and nothing it types changes a query | api, ui, cli | draft |
+| uc-581 | tools-service | An agent queries Salesforce seven ways, a page at a time, and nothing it types changes a query | api, ui, cli | current |
 | uc-566 | agents-service | Agents starts and a chat turn saves its checkpoint | api | api failing |
 | uc-567 | agents-service | Every workflow run ends with a clear outcome: a run nothing is working on shows Stuck with the reason and Retry, and an email whose run will not start is set aside with Run again | api,ui | passing |
 | uc-568 | agents-service | Document workflows: a builder reads any document as full text or proposed fields, shares a workflow as a form, runs it once per row of a CSV, and builds a two-source workflow from a description | api, ui, cli | passing |
@@ -441,7 +441,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-963 | agents-service | A builder brings an agent in from a file or a blank start | api, sdk, cli, ui | current |
 | uc-964 | agents-service | A workflow step waits for its plan to be approved | api, ui | current |
 | uc-965 | agents-service | Edit an agent's brief and skills | sdk, cli, ui | draft |
-| uc-966 | agents-service | A workflow's agent step holds a write for a reviewer, sends it once approved and stops with the reason when rejected | api, ui | draft |
+| uc-966 | agents-service | A workflow's agent step holds a write for a reviewer, sends it once approved and stops with the reason when rejected | api, sdk, cli, ui | current |
 | uc-968 | agents-service | A failed run continues on the fixed workflow version | api, ui | current |
 | uc-980 | tools-service | A builder finds a tool by describing its job | api | draft | safe |
 | uc-981 | tools-service | Re-importing an API shows what changed and updates the module | api | draft | safe |
@@ -485,3 +485,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1015 | agents-service | A builder works on an agent's page with its limits and accounts | ui | current |
 | uc-1016 | agents-service | A builder opens every step type and reads only plain words | ui | current |
 | uc-1017 | agents-service | A workflow asks a person a question and goes on with the answer | sdk, cli | current |
+| uc-1321 | agents-service | Every publish decision is in the audit log | api, sdk, cli | current |

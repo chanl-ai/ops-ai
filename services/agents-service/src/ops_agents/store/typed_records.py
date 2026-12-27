@@ -28,6 +28,7 @@ from ops_store.rows import one
 from ops_store.rows import rows as read_rows
 from ops_store.team_scope import acting_as, acting_team, team_visible
 
+from .publish_log import move_live
 from .tenancy import current_tenant, tenant_tx
 
 SEED = "seed"
@@ -358,8 +359,14 @@ class VersionedRecords:
                 )
                 .values(published_at=at, published_by=by)
             )
-            await c.execute(
-                self.head.update()
-                .where(self.head.c.team_id == team, self.head.c.id == type_id)
-                .values(published_version=version, updated_at=at, updated_by=by)
+            await move_live(
+                c,
+                self.head,
+                self.head.c.team_id == team,
+                self.head.c.id == type_id,
+                kind=self.noun.replace(" ", "_"),
+                version=version,
+                by=by,
+                updated_at=at,
+                updated_by=by,
             )

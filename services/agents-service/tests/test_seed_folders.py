@@ -1,7 +1,7 @@
 """Services seed from their own seed/ folders, never test fixtures, by failure mode: a dev service still
 reading tests/ (so a test change changes what the product shows), production starting with the demo seed, a named
 seed directory being dropped outside dev, and rule 3b missing a tests/ path in source code or flagging a name that
-is not one."""
+is not one. Also rule 7 missing a route that builds its own stream of events."""
 
 from __future__ import annotations
 
@@ -75,3 +75,20 @@ def test_rule_5_counts_a_route_a_person_or_any_service_of_the_tenant_calls_as_au
     public = standards.PUBLIC_ROUTES | scripts.PUBLIC_ROUTES
     checked = standards.check_routes(app, set(scripts.AUTHENTICATED), public, out)
     assert checked and not [o for o in out if "rule 5" in o], out
+
+
+def test_rule_7_finds_a_route_that_builds_its_own_stream() -> None:
+    scripts: Any = check_standards
+    api = scripts.STREAM_OWNER.parent
+
+    def found(path: Path, source: str) -> int:
+        out: list[str] = []
+        scripts.check_streams(path, ast.parse(source), out)
+        return len(out)
+
+    route = api / "routers" / "graphs.py"
+    assert found(route, "x = EventSourceResponse(frames)\n") == 1
+    assert found(route, "import sse_starlette\nx = sse_starlette.EventSourceResponse(frames)\n") == 1
+    assert found(route, "from sse_starlette import EventSourceResponse as Sse\nx = Sse(frames)\n") == 1
+    assert found(route, "def run() -> EventSourceResponse:\n    return event_stream(frames)\n") == 0
+    assert found(scripts.STREAM_OWNER, scripts.STREAM_OWNER.read_text()) == 0
