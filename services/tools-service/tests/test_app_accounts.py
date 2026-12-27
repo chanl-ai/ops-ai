@@ -295,4 +295,8 @@ async def test_a_deleted_account_leaves_the_team_with_no_account_to_connect_agai
             where = (plugin_bindings.c.tenant_id == tenant, plugin_bindings.c.team_id == TEAM)
             await c.execute(plugin_bindings.update().where(*where).values(connection_id="con_gone"))
     assert await linked() is None, "a link to an account that is gone reads as a link"
+    listed = await world.client.get("/v1/tool-modules?pageSize=100", headers=admin(tenant))
+    assert listed.status_code == 200, listed.text
+    links = {r["templateId"]: r.get("connectionId") for r in listed.json()["data"]["data"]}
+    assert f"plugin:{ID}" in links and links[f"plugin:{ID}"] is None, links
     assert await connected(world, tenant) not in (first, "con_gone")

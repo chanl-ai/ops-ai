@@ -106,6 +106,7 @@ from ..store.modules import (
 from ..store.modules import (
     published as published_operations,
 )
+from ..store.plugin_bindings import name_of_account
 from . import openapi
 from .directory import Directory, Team, owns_module
 from .discovered import Discovered, DiscoveredOperation, DiscoverySummary, PublicDiscovered, PublicOperation
@@ -1616,6 +1617,10 @@ class ModuleService:
         traffic = await self._traffic(who.tenant_id, teams, mods)
         have = await self._secret_names(who.tenant_id, mods)
         conns = await self._connections_of(who.tenant_id, mods)
+        # A plugin binding may still name a deleted account: the list reads it as no account, as PluginBindings does.
+        named = {str(m["connection_id"]) for m in mods if m["connection_id"]}
+        gone = {c for c in named - conns.keys() if await name_of_account(self.connections.tx, who.tenant_id, c) is None}
+        mods = [cast(Aggregate, {**m, "connection_id": None}) if m["connection_id"] in gone else m for m in mods]
         calls, errors = totals["calls"], totals["errors"]
         return {
             **page,
