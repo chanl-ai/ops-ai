@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "App plugins can pass large files on",
+  "description": "A plugin can hand a large file on while it downloads, so bringing one in no longer needs room for the whole file.",
+  "tag": "new"
+}

@@ -1,14 +1,19 @@
-"""The knowledge-source contract's shared rules: which source a tool serves, and the hosts a source's own settings
-let its calls reach. tools-service and the test kit both use these, so a plugin tested here is reached the same way in
-production."""
+"""The knowledge-source contract's shared rules: which source a tool serves, the hosts a source's own settings let its
+calls reach, and how a fetched file is carried. tools-service and the test kit both use these, so a plugin tested here
+is reached the same way in production."""
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Mapping
 from typing import Any, cast
 from urllib.parse import urlsplit
 
+from .context import Response
 from .manifest import KnowledgeSource, Manifest
+
+# The encoding of a fetched file whose bytes follow the item's fields instead of standing in them.
+STREAM = "stream"
 
 
 def source_of(manifest: Manifest, tool: str) -> KnowledgeSource | None:
@@ -30,3 +35,13 @@ def source_hosts(source: KnowledgeSource, values: Mapping[str, Any] | None) -> l
         if host and host.lower() not in out:
             out.append(host.lower())
     return out
+
+
+def carried(body: Response, *, size: int | None, text: bool = False) -> dict[str, Any]:
+    """The fields that carry a downloaded file's bytes: `text` as it reads, any other as base64, and one the service
+    streams (`Http.download`) as its size alone, which the bytes that follow must match."""
+    if body.unread:
+        return {"encoding": STREAM, "size": size}
+    if text:
+        return {"encoding": "text", "content": body.content.decode("utf-8-sig", errors="replace")}
+    return {"encoding": "base64", "content": base64.b64encode(body.content).decode()}

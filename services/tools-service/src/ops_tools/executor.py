@@ -55,6 +55,7 @@ from .tools import ToolCaller, ToolRunner
 
 if TYPE_CHECKING:
     from .code_runs import CodeExecutor
+    from .plugins.carrier import Carrier
     from .plugins.executor import PluginExecutor
 
 # A single-brace argument placeholder; the inner braces of a `{{NAME}}` secret reference are not one.
@@ -814,16 +815,19 @@ class Executor:
         environment: str | None = None,
         trial: Trial | None = None,
         secret_values: dict[str, str] | None = None,
+        carrier: Carrier | None = None,
     ) -> ToolOutcome:
         """`caller` is the verified caller the gateway decided for: every executor path acts for it alone.
         `environment` is the run's (test or production; test when None), which picks mock answers and the code runner's
         mode. The account a call signs in with is the module's `connection_id`, chosen where the registry resolved it.
         A tool page's Real run passes `trial` and its typed `secret_values` through to the http and MCP executors,
-        which fill the request it shows."""
+        which fill the request it shows. `carrier` is a source sync's, for a plugin's fetch alone."""
         op, module = resolved.operation, resolved.module
         if module is not None and module["tenant_id"] != caller.tenant_id:
             raise ValueError("A module is run only for its own tenant.")
         actor = caller.sub
+        if carrier is not None and resolved.executor != "plugin":
+            return _failure("NOT_A_SOURCE_FETCH", f"{tool} fetches no file of a source.")
         if resolved.executor == "local" or op is None or module is None:
             return await self.local.run(tool, args, key=key, caller=caller)
         if resolved.executor == "stub":
@@ -867,6 +871,7 @@ class Executor:
                 acting_for=caller.acting_for,
                 trial=trial,
                 source_hosts=syncing,
+                carrier=carrier,
             )
         return await self.http.run(
             module,

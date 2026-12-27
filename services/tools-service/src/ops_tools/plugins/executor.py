@@ -42,8 +42,8 @@ from ops_plugin_sdk import paging as paged
 from ops_plugin_sdk.answers import answer_error
 from ops_plugin_sdk.errors import retry_after_s
 from ops_plugin_sdk.formats import InputRefused
+from ops_plugin_sdk.knowledge import STREAM, source_of
 from ops_plugin_sdk.knowledge import source_hosts as knowledge_source_hosts
-from ops_plugin_sdk.knowledge import source_of
 from ops_plugin_sdk.manifest import Tool
 from ops_service_kit.http import Json
 
@@ -53,6 +53,7 @@ from ..executor import Trial, scrubbed_values
 from ..graph_mailbox import CursorRefused, CursorSeal
 from ..secrets import scrub
 from ..store.modules import Module, Operation
+from .carrier import Carrier
 
 if TYPE_CHECKING:
     from ..executor import HttpExecutor
@@ -113,11 +114,13 @@ class PluginExecutor:
         acting_for: ActingForPerson | None,
         trial: Trial | None = None,
         source_hosts: bool = False,
+        carrier: Carrier | None = None,
     ) -> ToolOutcome:
         """`trial` is a tool page's Real run: a data tool's request as sent is kept on it for the page to show. With
         `source_hosts` (a knowledge source's sync), a source tool's call may also ask for the hosts of the addresses its
         `source` input names under the source's `egress_from`, each still subject to the account's egress list and
-        new-hosts policy."""
+        new-hosts policy. With `carrier` the call is a source's fetch whose file the caller passes on as it arrives: the
+        file's download is left open on it, and the output holds the item's other fields."""
         plugin = self.host.by_module(module)
         if plugin is None:
             return _failure("PLUGIN_DISABLED", f"{module['display_name']} is not installed on this service.")
@@ -129,6 +132,8 @@ class PluginExecutor:
             sites = knowledge_source_hosts(source, cast(Json, values))
         # The team's version of the tool, so a query or paged tool runs as the team's version declared it.
         tool = self.host.tool_for(module, plugin, name)
+        if carrier is not None and (tool is None or tool.knowledge != "get_item"):
+            return _failure("NOT_A_SOURCE_FETCH", f"{op['name']} fetches no file of a source.", 422, OURS)
         if tool is not None and tool.request is not None:
             return await self._data(
                 tool, module, op, args, actor=actor, environment=environment, acting_for=acting_for, trial=trial
@@ -143,7 +148,9 @@ class PluginExecutor:
         # A Python tool sees what the system answers, and a system may repeat the request's sign-in back; nothing it
         # returns or raises may carry the connection's credential, as the http executor's answers never do.
         used = scrubbed_values({f"connection:{n}": v for n, v in enumerate(prepared.values if prepared else [])})
-        outcome = await self._python(plugin, tool, module=module, op=op, args=args, prepared=prepared, sites=sites)
+        outcome = await self._python(
+            plugin, tool, module=module, op=op, args=args, prepared=prepared, sites=sites, carrier=carrier
+        )
         return replace(outcome, output=scrub(outcome.output, used))
 
     async def _python(
@@ -156,6 +163,7 @@ class PluginExecutor:
         args: Json,
         prepared: Prepared | None,
         sites: Sequence[str] = (),
+        carrier: Carrier | None = None,
     ) -> ToolOutcome:
         """One Python tool's call through the SDK's context, its requests sent signed in as `prepared`. `sites` (a
         source sync's own addresses) the tool may ask for beside the plugin's hosts, but unlike those they are not
@@ -171,7 +179,13 @@ class PluginExecutor:
         tenant = str(module["tenant_id"])
 
         async def request(
-            method: str, url: str, params: Mapping[str, Any] | None, body: Any, asked: Mapping[str, str] | None
+            method: str,
+            url: str,
+            params: Mapping[str, Any] | None,
+            body: Any,
+            asked: Mapping[str, str] | None,
+            *,
+            keep: Carrier | None = None,
         ) -> Response:
             if policy is None:
                 raise PluginEgressDenied("This gateway has no egress policy, so it calls no external system.")
@@ -205,9 +219,13 @@ class PluginExecutor:
                     raise RateLimited(
                         f"{urlsplit(url).hostname} answered 429: its rate limit was reached.", retry_after_s(r.headers)
                     )
+                if keep is not None and r.status_code == 200:
+                    await keep.hold(r)
+                    return Response(r.status_code, "", dict(r.headers), unread=True)
                 content = await capped_body(r, MAX_RESPONSE_BYTES)
             finally:
-                await r.aclose()
+                if keep is None or keep.held is not r:
+                    await r.aclose()
             text = content.decode(r.encoding or "utf-8", errors="replace")
             if rule is not None and r.status_code < 400:
                 # Parsed only for a plugin that declares error_when, so a page or file it fetches costs nothing more.
@@ -225,12 +243,14 @@ class PluginExecutor:
             params: Mapping[str, Any] | None,
             body: Any,
             asked: Mapping[str, str] | None = None,
+            *,
+            keep: Carrier | None = None,
         ) -> Response:
             host = urlsplit(url).hostname
             # Checked here, before the request is built: the module's hosts are the plugin's, from the team's settings.
             if host not in reachable:
                 raise PluginEgressDenied(f"{host} is not one of {plugin.manifest.title}'s hosts.")
-            pending = request(method, url, params, body, asked)
+            pending = request(method, url, params, body, asked, keep=keep)
             return asyncio.run_coroutine_threadsafe(pending, loop).result(DEADLINE_S)
 
         given = dict(args)
@@ -245,7 +265,16 @@ class PluginExecutor:
         unknown = sorted(set(given) - accepted)
         if unknown:
             return _failure("INVALID_INPUT", f"{op['name']} takes no {', '.join(unknown)}.", 422, OURS)
-        ctx = Context.of(dict(module.get("plugin_settings") or {}), send, timeout_s=DEADLINE_S)
+
+        def open_(url: str) -> Response:
+            return send("GET", url, None, None, keep=carrier)
+
+        ctx = Context.of(
+            dict(module.get("plugin_settings") or {}),
+            send,
+            timeout_s=DEADLINE_S,
+            open_=open_ if carrier is not None else None,
+        )
         try:
             output = await asyncio.to_thread(fn, ctx, **given)
         except PluginEgressDenied as e:
@@ -265,6 +294,12 @@ class PluginExecutor:
             return _failure("UPSTREAM_UNREACHABLE", f"{type(e).__name__} reaching {plugin.manifest.title}.")
         except Exception as e:  # the plugin's own bug: reported as its failure, never as the gateway's
             return _failure("PLUGIN_FAILED", f"{plugin.manifest.id} {name} failed: {type(e).__name__}: {e}")
+        if carrier is not None:
+            item = cast(Json, output) if isinstance(output, dict) else {}
+            if item.get("encoding") != STREAM:
+                await carrier.close()
+            elif carrier.size_of(item) is None:
+                return _failure("PLUGIN_FAILED", f"{plugin.manifest.id} {name} sent a file without its size.")
         if seal is not None and isinstance(output, dict):
             page = cast(Json, output)
             if page.get("next_cursor"):
