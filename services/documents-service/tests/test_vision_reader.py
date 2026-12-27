@@ -271,3 +271,25 @@ async def test_markdown_kept_under_the_key_before_the_vision_alias_joined_it_is_
                     )
         assert (await c.post("/v1/documents/extractions", json=body, headers=OPS)).status_code == 200
     assert len(models.seen("read:markdown")) == 1, models.seen("read:markdown")
+
+
+async def test_a_scans_ticked_box_and_signature_are_read_and_a_faint_one_goes_to_a_person(make: Make) -> None:
+    need("tesseract")
+    page = "[x] Joint account\n[?] Paper statements\nSignature of applicant: [not signed]"
+    answers = {
+        "joint": {"value": True, "quote": "[x] Joint account", "page": 1},
+        "paper": {"value": True, "quote": "[?] Paper statements", "page": 1},
+        "signed": {"value": False, "quote": "Signature of applicant: [not signed]", "page": 1},
+    }
+    models = Models({1: page}, extract=answers, extract_second=answers, extract_judge=answers)
+    s = service(make, models)
+    fid = await s.stored(scan_pdf(), name="application.pdf", mime=PDF)
+    read = await extract(s, fid, [{"key": k, "type": "boolean", "required": True} for k in answers])
+    fields = read["fields"]
+    assert {k: (f["value"], f["needsReview"]) for k, f in fields.items() if k != "paper"} == {
+        "joint": (True, False),
+        "signed": (False, False),
+    }, fields
+    assert fields["paper"]["needsReview"] is True, fields["paper"]
+    [asked] = models.seen("read:markdown")
+    assert "[not signed]" in asked["system"] and "[?]" in asked["system"]

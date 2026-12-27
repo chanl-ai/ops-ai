@@ -97,13 +97,43 @@ _WORD = re.compile(r"[^\W\d_]+")
 _NUMBER_SIGN = re.compile(r"\.?\s*#?\s*\d|\.\s+of\b")
 # "checked" and "ticked" say true on their own and false after a negation; "unchecked" and "unticked" say false.
 _TICKS = {"checked": True, "ticked": True, "unchecked": False, "unticked": False}
+# A box or signature line as a transcribed page prints it, and the ballot boxes a Word file prints; [?] is one too
+# faint to call.
+_MARK = re.compile(r"\[(x| ?|\?|signed|not signed)\]|[\u2610\u2611\u2612]")
+_ON = {"[x]", "[signed]", "\u2611", "\u2612"}
+_UNSURE = "[?]"
+# A label with one of these says the opposite of its tick, or may.
+_NEGATIONS = {"not", "no", "never", "none", "without", "false"}
+
+
+def _marked_meanings(text: str, marks: list[re.Match[str]]) -> set[bool]:
+    """What a folded quote's marks say for a true-or-false field. A mark stands before its label: a ticked box beside
+    yes or no answers that word, any other box answers whether it is ticked. Nothing when a mark is too faint, when only
+    empty yes and no boxes are quoted, or when a ticked label holds a negation, whose tick can mean either."""
+    said: set[bool] = set()
+    for i, mark in enumerate(marks):
+        if mark.group() == _UNSURE:
+            return set()
+        label = text[mark.end() : marks[i + 1].start() if i + 1 < len(marks) else len(text)]
+        words = _WORD.findall(re.sub(r"n't\b", " not", label))
+        option = BOOLEAN_WORDS.get(words[0]) if len(words) == 1 else None
+        if mark.group() in _ON:
+            if option is None and _NEGATIONS.intersection(words):
+                return set()
+            said.add(True if option is None else option)
+        elif option is None:
+            said.add(False)
+    return said
 
 
 def _boolean_meanings(quote: str) -> set[bool]:
     """The values a quote says for a true-or-false field: yes, true and a tick word (`_TICKS`) say true, no and false
     say false, and a "not" right before the word turns it round. Whole words only, so "Policy No. 4471" says nothing,
-    "Box not checked" and "Not true" say false. A quote that says both ("Yes, no changes") returns both."""
+    "Box not checked" and "Not true" say false. A quote that says both ("Yes, no changes") returns both. A quote with a
+    box or signature mark is read by its marks (`_marked_meanings`)."""
     text = re.sub(r"n't\b", " not", fold(quote))
+    if marks := list(_MARK.finditer(text)):
+        return _marked_meanings(text, marks)
     words = list(_WORD.finditer(text))
     said: set[bool] = set()
     for i, found in enumerate(words):
