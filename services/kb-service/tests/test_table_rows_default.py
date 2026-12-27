@@ -36,6 +36,7 @@ from ops_kb.store import KnowledgeStore
 from ops_kb.store.knowledge import (
     CardWrite,
     ChunkRow,
+    ItemRow,
     PieceWrite,
     heartbeats,
     kb_bases,
@@ -379,6 +380,30 @@ async def test_a_source_whose_items_cannot_be_rebuilt_starts_no_run_on_the_passe
     assert reasons == [("RuntimeError", "The rebuild stopped on an unexpected error.", item["id"], item["title"])]
     assert "cannot be split" not in str(failing_runs[0]), "the run carries the error's own text"
     assert no_file_runs == [] and no_file_steps == [*WITH_ROWS, "card"], (no_file_runs, no_file_steps)
+
+
+async def test_a_pass_that_finds_nothing_to_rebuild_reads_no_document(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pass runs every minute: it asks which splits the documents of each source have, not for the documents."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    async with kb_client(engine, tenant, files=intake) as client:
+        kb_id = await base(client, "Wire fees")
+        for n in range(2):
+            await fee_source(client, kb_id, f"Fee pages {n}")
+    service = beat_service(engine, tenant, intake)
+    await schedule.rebuild_stale(service)
+    read: list[int] = []
+    items = service.store.items
+
+    async def counted(*args: Any, **kwargs: Any) -> list[ItemRow]:
+        found = await items(*args, **kwargs)
+        read.append(len(found))
+        return found
+
+    monkeypatch.setattr(service.store, "items", counted)
+    started = await schedule.rebuild_stale(service)
+    assert (started, read) == ([], []), (started, read)
 
 
 async def test_the_schedule_queues_one_rebuild_of_a_team_at_a_time_on_two_servers(

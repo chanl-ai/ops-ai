@@ -25,7 +25,7 @@ from ops_store.schedule import due as schedule_due
 from . import questions
 from .service import KnowledgeService, Who
 from .store import questions as stored
-from .store.knowledge import ItemRow, SourceRow
+from .store.knowledge import SourceRow
 
 log = get_logger(__name__)
 
@@ -115,9 +115,7 @@ async def rebuild_stale(service: KnowledgeService) -> list[str]:
     for tenant in await service.store.tenants():
         with isolation.tenant_wide(FIND_REBUILD, tenant_id=tenant):
             sources = await service.store.sources(tenant)
-            items: dict[str, list[ItemRow]] = {}
-            for item in await service.store.items(tenant):
-                items.setdefault(str(item.source_id), []).append(item)
+            split = await service.split_keys(tenant)
             waiting = await service.store.running_sources(tenant)
             rebuilding = await service.store.teams_running(tenant, kind="rebuild", by=SCHEDULE)
         for s in sources:
@@ -127,7 +125,7 @@ async def rebuild_stale(service: KnowledgeService) -> list[str]:
                 change = service.split_upgrade(s)
                 moves = change is not None and "settings" in change
                 marks = change is not None and not moves
-                stale = any(i.file_id for i in service.stale_items(s, items.get(str(s.id), []), reread=False))
+                stale = service.split_elsewhere(s, split.get(str(s.id), ()))
             except Exception as e:
                 log.warning("kb_rebuild_unreadable", source=s.id, error=type(e).__name__)
                 continue

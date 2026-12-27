@@ -695,6 +695,9 @@ async def supervisor() -> AsyncGenerator[None]:
             yield
         finally:
             _GROUPS.remove(held)
+            # A task cancelled before its first step never runs, so it could not give back what it holds (a job's
+            # lease, a slot): each one takes that step first.
+            await asyncio.sleep(0)
             for task in held.tasks:
                 task.cancel()
 

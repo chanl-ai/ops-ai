@@ -3040,6 +3040,15 @@ class KnowledgeService:
                 stale.append(item)
         return stale
 
+    def split_elsewhere(self, s: SourceRow, keys: Iterable[str | None]) -> bool:
+        """Whether any of `keys`, the settings keys documents of the source were split under, is not the one it has
+        now: `stale_items` with `reread` False, for a caller that has the keys and not the documents."""
+        key, legacy = self.key_of(s), legacy_key(kind_of(s), ocr=self.ocr)
+        return any((was or legacy) != key for was in keys)
+
+    async def split_keys(self, tenant: str) -> dict[str, set[str | None]]:
+        return await self.store.split_keys(tenant, read_again=READ_AGAIN)
+
     async def _read_file(
         self,
         who: Who,
