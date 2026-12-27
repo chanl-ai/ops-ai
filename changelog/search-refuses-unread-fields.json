@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-22",
+  "title": "Searches can be narrowed, and unused fields are refused",
+  "description": "A search can filter by metadata and raise its score floor. A field it cannot act on is now refused.",
+  "tag": "improved"
+}

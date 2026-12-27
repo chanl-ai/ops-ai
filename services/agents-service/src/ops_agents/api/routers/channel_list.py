@@ -39,7 +39,7 @@ from ...store.channel_list import (
 )
 from ...store.mailboxes import MailboxStore
 from ...store.schedules import ScheduleRow, WorkflowSchedules
-from ...store.widget_deployments import WidgetDeployments
+from ...store.widget_deployments import ChatChange, WidgetDeployments
 from .. import deployment_reviews
 from ..auth import Principal, caller_in, caller_of, reader_of, require_builder
 from ..deps import Runtime, runtime
@@ -627,7 +627,7 @@ async def update_channel(rt: Rt, me: Me, channel_id: str, body: ChannelPatch) ->
         require_builder(me, area="deployments", team_id=str(row["team_id"]), action="edit", what=WHAT)
         if row.get("retired_at"):
             raise Conflict("This embed is retired, so it cannot be changed.", code="widget_retired")
-        values: Json = {"updated_at": now}
+        values: ChatChange = {"updated_at": now}
         if body.name is not None:
             values["name"] = body.name.strip()
         if body.paused is not None:
@@ -650,12 +650,12 @@ async def update_channel(rt: Rt, me: Me, channel_id: str, body: ChannelPatch) ->
                 changes |= {"agentVersion": target} | ({"latest": True} if latest else {})
         if changes:
             # The policy applies every change at once or holds them all in one review.
-            applied = await deployment_reviews.change(rt, row, changes, by=me.email)
+            applied = await deployment_reviews.change(rt, row, changes, by=me.actor)
             if applied:
-                values |= applied
+                values = {**values, **applied}
             else:
                 waits = await deployment_reviews.pending(rt, channel_id)
-        await store.update(channel_id, **values)
+        await store.update(channel_id, by=me.actor, **values)
         if waits is not None:
             return ok({"reviewId": waits}, 202)
     elif channel_id.startswith("mbx_"):

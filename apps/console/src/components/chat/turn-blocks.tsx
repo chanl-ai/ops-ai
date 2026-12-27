@@ -42,8 +42,12 @@ function helperSteps(h: TurnHelper): React.ReactNode {
   return undefined;
 }
 
-/** How the turn worked, above its reply: the mode and why (not for a direct answer), the plan, and each helper asked. */
-export function TurnBlocksView({ turn, stopped }: { turn: TurnBlocks; stopped: boolean }) {
+/**
+ * How the turn worked, above its reply: the mode and why (not for a direct answer), the plan, and each helper asked.
+ * The turn's plan is the plan as it was made. Once the reply holds its plan part, which is kept as the steps go on,
+ * that part is the plan on screen (`planShown`) and this one is not drawn beside it.
+ */
+export function TurnBlocksView({ turn, stopped, planShown = false }: { turn: TurnBlocks; stopped: boolean; planShown?: boolean }) {
   return (
     <>
       {turn.mode && turn.mode.mode !== 'direct' && (
@@ -54,7 +58,7 @@ export function TurnBlocksView({ turn, stopped }: { turn: TurnBlocks; stopped: b
           <span>{turn.mode.reason}</span>
         </div>
       )}
-      {turn.plan && <KindView node={planNode(turn.plan, stopped)} />}
+      {turn.plan && !planShown && <KindView node={planNode(turn.plan, stopped)} />}
       {turn.helpers?.map((h) => (
         <ChatToolCall
           key={h.callId}

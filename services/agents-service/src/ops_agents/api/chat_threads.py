@@ -92,6 +92,7 @@ from .memory import fill_remembered
 from .review_text import call_label, input_rows, tool_titles
 from .run_person import person_of_thread
 from .runs import graph_store
+from .turn_stop import stop_of
 
 CHAT_GRAPH = "agent_wrapper"
 NEW_TITLE = "New chat"
@@ -372,7 +373,13 @@ class AssistantBuilder:
                         m.parts = [*kept, part]
                         return [PartEvent(part=part)]
                     return []
-                m.tool_calls = [*(c for c in m.tool_calls or [] if c.id != call.id), call]
+                held = m.tool_calls or []
+                # A call told again (waiting, now with its run; then ended) is redrawn in its place.
+                m.tool_calls = (
+                    [call if c.id == call.id else c for c in held]
+                    if any(c.id == call.id for c in held)
+                    else [*held, call]
+                )
                 asked = self._asked(call, json_object(data))
                 if call.status == "running":
                     return [ToolStartEvent(call=call), *asked]
@@ -580,21 +587,58 @@ async def messages_of(
     out: dict[str, list[MessageDraft]] = {}
     if not thread_ids:
         return out
-    rows = await EventLog(store.engine).for_threads(thread_ids)
-    by_thread: dict[str, list[EventOut]] = {t: [] for t in thread_ids}
-    for r in rows:
-        by_thread[r.thread_id].append(r)
+    # The runs before the events: a reply logs its ending frame before its run closes, so a run read as ended here
+    # has its ending in the events read after it. The other order can drop a reply that ends between the two reads.
+    # An edit or a new ask between the two reads leaves events that name a run the runs read does not hold (`byRun`):
+    # both are read once more, since the old messages are replaced by a reply only the newer runs know.
+    for again in (True, False):
+        runs = {tid: [r for r in await store.runs(tid) if r.kind in REPLY_KINDS] for tid in thread_ids}
+        rows = await EventLog(store.engine).for_threads(thread_ids)
+        by_thread: dict[str, list[EventOut]] = {t: [] for t in thread_ids}
+        for r in rows:
+            by_thread[r.thread_id].append(r)
+        if not (again and _names_unknown_run(runs, by_thread)):
+            break
     for tid in thread_ids:
-        out[tid] = await _thread_messages(rt, tid, by_thread[tid], audit=audit, me=me)
+        out[tid] = await _thread_messages(rt, tid, runs[tid], by_thread[tid], audit=audit, me=me)
     # A reply's memory event holds ids only; what was remembered is read from the memories as they are now.
     await fill_remembered(rt, [m for messages in out.values() for m in messages], reader)
     return out
 
 
+def _names_unknown_run(runs: dict[str, list[RunRow]], events: dict[str, list[EventOut]]) -> bool:
+    """Whether a thread's events say its messages were replaced by a run that is not among the runs read."""
+    for tid, known in runs.items():
+        ids = {r.id for r in known}
+        for e in events[tid]:
+            if e.type == "superseded" and (by := json_object(e.data).get("byRun")) and by not in ids:
+                return True
+    return False
+
+
+async def left_running(rt: Runtime, thread_id: str, run_id: str) -> bool:
+    """Whether a run stored as running is one nobody writes any more: its process died, and its lease on the
+    conversation lapsed or went to a later run. The next message is taken then, as `Leases.acquire` takes it. A run
+    still being written holds a live lease until it has ended, so a run without one is read once more: one that ended
+    since the first read was running at that read."""
+    if rt.leases is None:
+        return False
+    held = await rt.leases.held(thread_id)
+    if held is not None and held.run_id == run_id and not held.lapsed:
+        return False
+    now = await graph_store(rt).run(run_id)
+    return now is not None and now.status == "running"
+
+
 async def _thread_messages(
-    rt: Runtime, thread_id: str, events: list[EventOut], *, audit: bool = False, me: Principal | None = None
+    rt: Runtime,
+    thread_id: str,
+    runs: list[RunRow],
+    events: list[EventOut],
+    *,
+    audit: bool = False,
+    me: Principal | None = None,
 ) -> list[MessageDraft]:
-    runs = [r for r in await graph_store(rt).runs(thread_id) if r.kind in REPLY_KINDS]
     decisions = await decisions_of(rt, thread_id) if runs else {}
     approvals = await approvals_of(rt, thread_id) if runs else {}
     titles = await tool_titles(rt) if runs else {}
@@ -651,12 +695,25 @@ async def _thread_messages(
         )
         for e in per_run.get(run.id, []):
             builder.apply(e.type, e.data, e.at)
+        if builder.ended and run.status == "running":
+            # Its ending was logged after the runs were read: the row as it is now, so the reply's seconds are those
+            # the next read shows.
+            closed = await graph_store(rt).run(run.id)
+            runs = [closed if closed is not None and r.id == run.id else r for r in runs]
         if not builder.ended and run.status != "running":
             reply.stopped = True  # the client left mid-reply, or the process died before the run ended
+        elif not builder.ended and not await left_running(rt, thread_id, run.id):
+            # Still being written. A reader follows the run's frames; a run continued after its process died writes
+            # none under this id, so a stream that closes with no ending frame means read the thread again.
+            reply.running = True
+            if stop_of(await graph_store(rt).meta(thread_id), run.id) is not None:
+                reply.stopping = True
+        elif not builder.ended:
+            reply.stopped = True  # its process died; a run that recovers it writes a reply of its own
         # A reply a person stopped is kept though it said nothing, so the thread shows where it stopped.
         stopped_by_person = bool(reply.stopped and builder.ended)
         shown = reply.content or reply.tool_calls or reply.widgets or reply.error or reply.budget or stopped_by_person
-        if shown or run.status == "running":
+        if shown or (run.status == "running" and not reply.stopped):
             messages.append(reply)
         for e in finished_children.get(run.id, []):
             d = json_object(e.data)

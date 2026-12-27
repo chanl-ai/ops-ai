@@ -18,10 +18,13 @@ function makeTargets(dir) {
     } catch (e) {
       db = e.stdout ?? ''; // -q exits non-zero when ":" is out of date; the database is still printed
     }
+    // One entry per name, parted by blank lines. A name that only .PHONY or another rule still holds (its own rule was
+    // renamed or removed) is printed too, with no recipe and no prerequisite: it does nothing, so it is no target.
+    // GNU Make 4 marks a recipe "recipe to execute"; 3.81, the make of macOS, "commands to execute".
     const names = new Set();
-    for (const line of db.split('\n')) {
-      const m = /^([A-Za-z0-9][\w.%/-]*):(?!=)/.exec(line);
-      if (m) names.add(m[1]);
+    for (const entry of db.split('\n\n')) {
+      const m = /^([A-Za-z0-9][\w.%/-]*):(?!=)(:?)[ \t]*(.*)$/m.exec(entry);
+      if (m && !entry.startsWith('# Not a target:') && (m[2] || m[3] || /\n#  (recipe|commands) to execute/.test(entry))) names.add(m[1]);
     }
     targetCache.set(dir, names);
   }

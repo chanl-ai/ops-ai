@@ -11,7 +11,6 @@ after it is read, then Run again starts it."""
 from __future__ import annotations
 
 import json
-import os
 import re
 import signal
 import smtplib
@@ -45,14 +44,15 @@ from usecase_harness import (
     finish,
     pg_url,
     tools,
+    side_port,
 )
 
 OPS = in_team("team_ops")
 MAYA = {**OPS, **dev_user("m.okafor@harborpine.example")}
 SECURITY = dev_user("Nadia Petrov", team="team_security")
 RUN = uuid.uuid4().hex[:6]
-GREENMAIL_SMTP = int(os.environ.get("OPS_GREENMAIL_SMTP_PORT", "3025"))
-GREENMAIL_IMAP = int(os.environ.get("OPS_GREENMAIL_IMAP_PORT", "3143"))
+GREENMAIL_SMTP = side_port("greenmail-smtp")
+GREENMAIL_IMAP = side_port("greenmail-imap")
 IMAP_HOST, MAIL_SECRET = "mail.harborpine.test", "UC567_MAIL_PASSWORD"
 ADDRESS = f"intake-{RUN}@harborpine.test"
 BROKEN = f"unreadable-{RUN}"

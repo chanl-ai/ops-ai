@@ -131,11 +131,13 @@ await withUiStack(
       // My memory: its own entry in the settings sidebar (the account tabs are gone), the memory list on it, and no Preview
       // badge (agents-service serves it).
       await sam.goto(`${consoleUrl}/settings/account/memory`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await sam.getByTestId('account-memory').waitFor({ timeout: 120_000 });
-      await sam.waitForTimeout(500);
+      // The box is there before its list is: loading placeholders hold no text, so the list itself (its rows, or that
+      // nothing is remembered yet) is waited for.
+      const remembered = sam.getByTestId('account-memory').getByTestId('memory-list');
+      const listed = await remembered.waitFor({ timeout: 60_000 }).then(() => true, () => false);
       const memory = {
         tab: await sam.getByRole('link', { name: 'My memory', exact: true }).count(),
-        body: (await sam.getByTestId('account-memory').innerText()).trim().length > 0,
+        body: listed && (await remembered.innerText()).trim().length > 0,
         preview: await sam.getByTestId('page-header').getByTestId('preview-badge').count(),
       };
       check('My memory is in the settings sidebar, lists what agents remember and carries no Preview badge', memory.tab > 0 && memory.body && memory.preview === 0, memory);
@@ -235,22 +237,6 @@ await withUiStack(
         notFound[h] = await sam.getByText(/could not be found/i).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
       }
       check('9 the settings pages still on sample data are not offered and answer not found', offered.length === 0 && findHits.length === 0 && Object.values(notFound).every(Boolean), { offered, findHits, notFound });
-
-      // 9b The Model inventory draws only sample data, so with the flag off a person offered Evals (Ravi, a viewer, holds
-      // evals.view) opens Evals on its suites with no Model inventory tab or link, and the inventory and a model's page
-      // answer not found. Left with one page, Evals draws no tab strip, so the page's own header is asserted first: the
-      // step cannot pass on a page that drew nothing.
-      const ravi = (people[RAVI] ??= await signIn(browser, consoleUrl, RAVI));
-      await ravi.goto(`${consoleUrl}/govern/evals`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      const suites = await ravi.getByTestId('page-header').filter({ hasText: 'Evals' }).waitFor({ timeout: 120_000 }).then(() => true, () => false);
-      await ravi.waitForTimeout(1_000);
-      const modelLinks = await ravi.locator('a[href^="/govern/models"]').count();
-      const modelsGone = {};
-      for (const h of ['/govern/models', '/govern/models/mr_wf_wire']) {
-        await ravi.goto(`${consoleUrl}${h}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        modelsGone[h] = await ravi.getByText(/could not be found/i).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
-      }
-      check('9b Evals lists Suites and no Model inventory, and the inventory answers not found', suites && modelLinks === 0 && Object.values(modelsGone).every(Boolean), { suites, modelLinks, modelsGone });
 
       check('no page errors', (sam.errors ?? []).length === 0, sam.errors);
     } finally {

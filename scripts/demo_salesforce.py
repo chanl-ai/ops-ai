@@ -68,7 +68,7 @@ PLUGIN_REF = os.environ.get("PLUGIN_REF") or "feat/salesforce-triage-workflow"
 PLUGIN_CLONE = RUN / "plugins" / "ops-ai-plugins"
 PLUGIN_DIR = PLUGIN_CLONE / "plugins" / "salesforce" / "src" / "ops_plugin_salesforce"
 # The install's one plugins folder, which the stack's services load from (scripts/stack.sh).
-PLUGINS = Path(os.environ.get("OPS_PLUGINS_DIR") or Path(os.environ.get("STACK_HOME") or ROOT) / "plugins")
+PLUGINS = Path(os.environ.get("OPS_PLUGINS_DIR") or Path(ROOT) / "plugins")
 FAKE_DIR = RUN / "fake-salesforce"
 REAL_ENV = Path.home() / ".config" / "ops-ai" / "salesforce.env"
 # Every service that reads the plugins switch: tools-service loads plugins, agents-service and documents-service list

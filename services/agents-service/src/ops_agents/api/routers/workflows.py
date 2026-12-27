@@ -27,6 +27,7 @@ from ops_service_kit.http import Envelope, In, Json, JsonList, ListResult, pagin
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.listing import IDS_MAX, ListParams
 from ops_service_kit.names import Name
+from ops_service_kit.narrow import json_object
 from ops_store import isolation
 from ops_store.listing import ListPage
 
@@ -364,7 +365,10 @@ async def update_settings(rt: Rt, me: Me, _: Tx, workflow_id: str, body: Setting
 @router.delete("/{workflow_id}", name="delete", tags=["workflows"], status_code=204, response_model=None)
 async def delete_workflow(rt: Rt, me: Me, _: Tx, workflow_id: str) -> Response:
     """Marks the row deleted: it leaves the list and new threads refuse the id; threads already running keep going."""
-    await changeable(rt, me, workflow_id, "delete")
+    row = await changeable(rt, me, workflow_id, "delete")
+    await agent_registry(rt).withdraw_for_delete(
+        "workflow", workflow_id, team=row.team_id or "", name=row.name, by=me.actor
+    )
     await registry(rt).delete(workflow_id)
     return Response(status_code=204)
 
@@ -443,6 +447,16 @@ async def last_validation(rt: Rt, _: Tx, __: Reader, workflow_id: str) -> JSONRe
     return ok(_validation_view(run) if run else None)
 
 
+async def _failed_step(graph_run: Any, config: Any) -> Json | None:
+    """The newest tool step of a test run that failed, from the run's saved states. The state's `tool_error` is what
+    the outcome route reads, so a later step that works clears it; the test still names the step that failed."""
+    async for saved in graph_run.aget_state_history(config):
+        failure = saved.values.get("tool_error")
+        if failure:
+            return json_object(failure)
+    return None
+
+
 @router.post("/{workflow_id}/test", response_model=Envelope[WorkflowTestRun])
 async def test_run(rt: Rt, me: Me, workflow_id: str, body: TestInput) -> JSONResponse:
     """Runs the draft (or the given graph) once on the sample email, in memory: no thread is kept, and each pause is
@@ -474,7 +488,7 @@ async def test_run(rt: Rt, me: Me, workflow_id: str, body: TestInput) -> JSONRes
             "visited": [v.split("@")[0] for v in values.get("visited", [])],
             "output": values.get("draft"),
             "endStatus": values.get("status"),
-            "toolError": values.get("tool_error"),
+            "toolError": await _failed_step(graph_run, config),
         }
     )
 
@@ -500,6 +514,7 @@ async def request_publish(rt: Rt, me: Me, workflow_id: str, body: PublishInput) 
     to_version = (versions[0].version + 1) if versions else 1
     info: Json = {
         "workflowId": workflow_id,
+        "workflowName": row.name,
         "fromVersion": row.published_version or 0,
         "toVersion": to_version,
         "note": body.note,
@@ -513,7 +528,7 @@ async def request_publish(rt: Rt, me: Me, workflow_id: str, body: PublishInput) 
         **decision.record(),
     }
     req = await agent_registry(rt).open_request(
-        "workflow", workflow_id, to_version, note=body.note, by=me.email, body=info, approved=approved
+        "workflow", workflow_id, to_version, note=body.note, by=me.actor, body=info, approved=approved
     )
     if approved:
         version = await publish(
@@ -567,7 +582,7 @@ async def move_pointer(rt: Rt, me: Me, _: Tx, workflow_id: str, body: PointerInp
     await changeable(rt, me, workflow_id, "roll back")
     if not any(v.version == body.version for v in await registry(rt).versions(workflow_id)):
         raise NotFound(f"Workflow {workflow_id} version {body.version}")
-    await registry(rt).update(workflow_id, published_version=body.version)
+    await registry(rt).point_to(workflow_id, body.version, by=me.actor)
     return ok(await _view(rt, workflow_id))
 
 

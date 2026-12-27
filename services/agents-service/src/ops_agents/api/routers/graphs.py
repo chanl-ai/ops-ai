@@ -12,7 +12,7 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import nullcontext
 from decimal import Decimal
-from typing import Annotated, Any, Literal, TypeAlias
+from typing import Annotated, Any, Literal, TypeAlias, cast
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.encoders import jsonable_encoder
@@ -21,6 +21,7 @@ from langgraph.types import Command
 from pydantic import Field
 from sse_starlette import EventSourceResponse
 
+from ops_agents.graphs.common import sent_now
 from ops_agents.graphs.definition import InvalidDefinitionError, WorkflowDefinition, validate
 from ops_agents.graphs.metering import budget_from
 from ops_contracts.chat import BudgetAnswer, ChatThread, ChatThreadInput, SendInput, ThreadList
@@ -511,7 +512,10 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
             if (agent := await live_agent(rt, agent_id)) is not None:
                 await cap_at_agent(rt, thread_id, agent)
         graph_input = body.input
-        journal_input = {"input": body.input}
+        if isinstance(body.input, dict) and (row["graph"] == "agent_wrapper" or row["graph"].startswith("agent:")):
+            # The server's clock, never the caller's or the time an earlier message left on the thread.
+            graph_input = {**json_object(cast(object, body.input)), "sent_at": sent_now()}
+        journal_input = {"input": graph_input}
     require_graphs(rt)
     assert rt.leases is not None
     try:
@@ -599,6 +603,10 @@ async def cancel_run(rt: Rt, me: Me, thread_id: str, run_id: str) -> JSONRespons
         await _require_turn(rt, me, row)
     if run.status != "running":
         raise Conflict(f"Run {run_id} has already ended ({run.status}).", code="run_finished")
+    # A run that died is stored as running until its lease is taken over. While it holds the lease, lapsed or not, the
+    # run that recovers it is stopped by this flag; once another run took the lease, nothing reads it.
+    if rt.leases is not None and ((held := await rt.leases.held(thread_id)) is None or held.run_id != run_id):
+        raise Conflict(f"Run {run_id} has already ended.", code="run_finished")
     if stop_of(await store.meta(thread_id), run_id) is None:
         await request_stop(store, thread_id, run_id, me.email)
     return ok({"threadId": thread_id, "runId": run_id, "status": "stopping"})
@@ -724,7 +732,7 @@ async def publish_version(rt: Rt, me: Me, name: str, body: PublishInput) -> JSON
         raise ValidationFailed(f"Invalid workflow definition: {e}") from e
     version = await _store(rt).publish(name, d.model_dump(mode="json"), d.digest(), now_iso())
     # This route publishes without a review, and its callers expect the next thread to start on what it published.
-    await move_pointer(rt, name, version)
+    await move_pointer(rt, name, version, by=me.actor)
     return ok({"name": name, "version": version, "digest": d.digest()}, status=201)
 
 

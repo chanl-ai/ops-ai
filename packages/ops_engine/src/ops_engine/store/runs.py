@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, ClassVar, cast
 
 import sqlalchemy as sa
@@ -35,6 +37,9 @@ class Repin:
     digest: str
     rerun: frozenset[str]
 
+
+# The most run ids one statement names: under the 2100 parameters SQL Server lets a statement carry.
+IDS_PER_QUERY = 1000
 
 # The most runs one bulk redrive or cancel takes; a larger set is narrowed by its filter or sent again.
 BULK_LIMIT = 500
@@ -70,6 +75,9 @@ class RunRow(Out):
     created_at: str
     updated_at: str
     finished_at: str | None = None
+    # The chat the run was started from and the id of the attempt at a skill step it belongs to; None for any other run.
+    chat_id: str | None = None
+    chat_step: str | None = None
 
 
 class ListedRun(RunRow):
@@ -140,6 +148,34 @@ class RunStore:
         )
         async with self.tx.tenant_tx() as c:
             return await one(c, q, RunRow)
+
+    async def of_chat(self, chat_id: str, *, since: str | None = None, ids: Sequence[str] = ()) -> list[RunRow]:
+        """The runs a chat started that its next reply reads: those that have not ended, those that ended at or after
+        `since` (when the message before was sent), and those named in `ids` (a plan step's). A run no chat started,
+        another chat's or one the caller's team cannot read is never among them, named or not."""
+        r = engine_runs
+        wanted: list[sa.ColumnElement[bool]] = [r.c.status.not_in(TERMINAL)]
+        if since is not None:
+            wanted.append(r.c.finished_at >= since)
+        if ids:
+            wanted.append(r.c.id.in_(list(ids)))
+        q = (
+            r.select()
+            .where(r.c.tenant_id == self.tx.tenant(), team_visible(r), r.c.chat_id == chat_id, sa.or_(*wanted))
+            .order_by(r.c.created_at, r.c.id)
+        )
+        async with self.tx.tenant_tx() as c:
+            return await rows(c, q, RunRow)
+
+    async def set_chat_step(self, run_id: str, chat_step: str) -> None:
+        """The run belongs to the attempt at a skill step `chat_step` from now on: that attempt's call met it."""
+        r = engine_runs
+        async with self.tx.tenant_tx() as c:
+            await c.execute(
+                r.update()
+                .where(r.c.id == run_id, r.c.tenant_id == self.tx.tenant(), team_visible(r))
+                .values(chat_step=chat_step)
+            )
 
     async def get(self, run_id: str) -> dict[str, Any] | None:
         """row() as a mapping, key for key the stored row; only tests still read it, until they read row()."""
@@ -330,6 +366,29 @@ class RunStore:
         )
         async with self.tx.tenant_tx() as c:
             return [dict(m) for m in (await c.execute(q)).mappings()]
+
+    async def waits_due(self, run_ids: list[str]) -> dict[str, str]:
+        """When each waiting step of these runs stops waiting, by `<run id>:<node id>:<iteration>`, for the acting
+        team: one query per `IDS_PER_QUERY` runs, so a list of tasks does not read them one run at a time. A step
+        that waits without a limit, or whose limit ends past the last calendar date, is left out."""
+        w = engine_waits
+        out: dict[str, str] = {}
+        for at in range(0, len(run_ids), IDS_PER_QUERY):
+            q = sa.select(w.c.run_id, w.c.node_id, w.c.iteration, w.c.due_at).where(
+                w.c.tenant_id == self.tx.tenant(),
+                w.c.run_id.in_(run_ids[at : at + IDS_PER_QUERY]),
+                w.c.due_at.is_not(None),
+                team_visible(w),
+            )
+            async with self.tx.tenant_tx() as c:
+                for run_id, node, iteration, due in (await c.execute(q)).all():
+                    try:
+                        at_time = datetime.fromtimestamp(float(due), UTC).isoformat(timespec="milliseconds")
+                    except (OverflowError, ValueError, OSError):
+                        # A limit that ends past the last calendar date has no date to show.
+                        continue
+                    out[f"{run_id}:{node}:{iteration}"] = at_time.replace("+00:00", "Z")
+        return out
 
     async def unpark(self, run_id: str, node: str, iteration: int) -> bool:
         """Deletes a step's wait row; whether there was one. Every resume path calls it, so a later wait of the same

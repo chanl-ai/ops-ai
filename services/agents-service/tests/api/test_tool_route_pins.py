@@ -16,7 +16,8 @@ from sqlalchemy.pool import Pool
 
 from ops_agents.api.agent_registry import SEED_TEAM
 from ops_agents.api.auth import DEV_PASSWORD, DEV_TOTP
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 
 from .test_reply_pins import FIXTURES, answer, compare
 
@@ -26,8 +27,14 @@ def service(name: str, scopes: list[str], team: str | None = SEED_TEAM) -> Calla
     import."""
 
     def headers() -> dict[str, str]:
-        token = mint_service_token(
-            dev_service_signer(), service=name, audience="agents", tenant_id="local", scopes=scopes, team_id=team
+        token = service_token(
+            dev_service_signer(),
+            service=name,
+            audience="agents",
+            tenant_id="local",
+            scopes=scopes,
+            team_id=team,
+            ttl_s=TEST_TOKEN_TTL_S,
         )
         return {"Authorization": f"Bearer {token}"}
 

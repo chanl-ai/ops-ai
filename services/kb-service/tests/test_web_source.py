@@ -32,6 +32,7 @@ from ops_store import isolation
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_rebuild import finished
+from .vectors_fake import ConceptEmbedder
 
 LIST, GET, PREVIEW = "web_list_pages", "web_get_page", "web_preview_site"
 SITE = "https://help.northbank.test"
@@ -428,3 +429,40 @@ async def test_approving_the_hosts_of_a_waiting_source_keeps_a_mark_saved_after_
     after = await stored(service, tenant, src["id"])
     assert after.config is not None and after.config["waitingHosts"] == [], after.config
     assert after.config["tableRowsMoved"] == MARK["tableRowsMoved"], after.config
+
+
+@pytest.mark.parametrize("gone", ["deleted_by_a_person", "left_the_site"])
+async def test_a_page_two_website_sources_hold_is_still_found_when_the_newer_copy_goes(
+    engine: AsyncEngine, tenant: str, web: WebPlugin, tmp_path: Any, gone: str
+) -> None:
+    auth = Auth.for_dev(Settings(), audience="kb", name="james", email="james@harborpine.example", tenant_id=tenant)
+    files = KnowledgeFiles(tmp_path)
+    app = create_kb_app(engine, auth=auth, files=files, agents=StaticAgents(), tools=web,  # type: ignore[arg-type]
+                        readings=LocalReadings(files), embedder=ConceptEmbedder(), schedule=False)  # fmt: skip
+    fees = f"{SITE}/lending/fees"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as kb:
+        old, base = await site_source(kb)
+        body = {"type": "tool", "name": "Branch help", "config": old["config"]}
+        new = data(await kb.post("/v1/sources", json=body), 201)
+        data(await kb.post(f"/v1/knowledge-bases/{base['id']}/sources", json={"sourceIds": [new["id"]]}))
+        for source in (old, new):
+            data(await kb.post(f"/v1/sources/{source['id']}/sync"))
+
+        async def answers() -> dict[str, int]:
+            out: dict[str, int] = {}
+            for lane in ("keyword", "meaning"):
+                patch = {"retrieval": {"searchMode": lane}}
+                data(await kb.patch(f"/v1/knowledge-bases/{base['id']}", json=patch))
+                passages = await search(kb, base["id"], "early repayment charge 58 days interest")
+                out[lane] = sum("58 days" in p["text"] for p in passages)
+            return out
+
+        assert await answers() == {"keyword": 1, "meaning": 1}, "before the copy goes the pair answers once"
+        if gone == "deleted_by_a_person":
+            items = data(await kb.get(f"/v1/sources/{new['id']}/items"))["data"]
+            [item] = [i for i in items if i["path"] == fees]
+            assert (await kb.delete(f"/v1/items/{item['id']}")).status_code == 204
+        else:
+            del web.pages[fees]
+            assert data(await kb.post(f"/v1/sources/{new['id']}/sync"))["counts"]["deleted"] == 1
+        assert await answers() == {"keyword": 1, "meaning": 1}

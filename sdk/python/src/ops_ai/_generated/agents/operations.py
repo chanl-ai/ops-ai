@@ -487,6 +487,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "agents_set_governance": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/agents/{agent_id}/governance",
+        "pathParams": ["agent_id"],
+        "query": [],
+        "stream": False,
+    },
     "agents_set_paused": {
         "body": "json",
         "headers": [],
@@ -1270,7 +1279,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/runs/{run_id}",
         "pathParams": ["run_id"],
-        "query": [],
+        "query": ["inChat"],
         "stream": False,
     },
     "runs_list_engine": {
@@ -2701,6 +2710,10 @@ class Operations:
         "Create Eval Run"
         return self._t.call(SERVICE, OPERATIONS["agents_create_eval_run"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def agents_set_governance(self, agent_id: str, body: GovernanceIn) -> Agent:
+        "Set Governance"
+        return self._t.call(SERVICE, OPERATIONS["agents_set_governance"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
+
     def agents_list_helpers(self, agent_id: str) -> list[HelperView]:
         "List Helpers"
         return self._t.call(SERVICE, OPERATIONS["agents_list_helpers"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
@@ -3542,9 +3555,9 @@ class Operations:
         "Start By Hand"
         return self._t.call(SERVICE, OPERATIONS["runs_start_by_hand"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def runs_get_engine(self, run_id: str) -> RunDetail:
+    def runs_get_engine(self, run_id: str, *, in_chat: bool | None = None) -> RunDetail:
         "Get Engine"
-        return self._t.call(SERVICE, OPERATIONS["runs_get_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["runs_get_engine"], {"run_id": run_id}, {"inChat": in_chat}, {}, None)  # type: ignore[no-any-return]
 
     def runs_cancel_engine(self, run_id: str) -> RunRow:
         "Cancel Engine"
@@ -4700,6 +4713,10 @@ class AsyncOperations:
         "Create Eval Run"
         return await self._t.call(SERVICE, OPERATIONS["agents_create_eval_run"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    async def agents_set_governance(self, agent_id: str, body: GovernanceIn) -> Agent:
+        "Set Governance"
+        return await self._t.call(SERVICE, OPERATIONS["agents_set_governance"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
+
     async def agents_list_helpers(self, agent_id: str) -> list[HelperView]:
         "List Helpers"
         return await self._t.call(SERVICE, OPERATIONS["agents_list_helpers"], {"agent_id": agent_id}, {}, {}, None)  # type: ignore[no-any-return]
@@ -5569,9 +5586,11 @@ class AsyncOperations:
         "Start By Hand"
         return await self._t.call(SERVICE, OPERATIONS["runs_start_by_hand"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def runs_get_engine(self, run_id: str) -> RunDetail:
+    async def runs_get_engine(self, run_id: str, *, in_chat: bool | None = None) -> RunDetail:
         "Get Engine"
-        return await self._t.call(SERVICE, OPERATIONS["runs_get_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return await self._t.call(
+            SERVICE, OPERATIONS["runs_get_engine"], {"run_id": run_id}, {"inChat": in_chat}, {}, None
+        )  # type: ignore[no-any-return]
 
     async def runs_cancel_engine(self, run_id: str) -> RunRow:
         "Cancel Engine"

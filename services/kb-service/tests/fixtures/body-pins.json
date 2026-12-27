@@ -101,6 +101,7 @@
   "aiApproval": {
     "body": {
       "data": {
+        "access": "team",
         "aiCeiling": 4.0,
         "aiStepsWaiting": [],
         "cleaning": {
@@ -462,6 +463,7 @@
   "createSource": {
     "body": {
       "data": {
+        "access": "team",
         "aiCeiling": 5.0,
         "aiStepsWaiting": [
           "card"
@@ -548,6 +550,7 @@
   "createSourceSnake": {
     "body": {
       "data": {
+        "access": "team",
         "aiCeiling": 5.0,
         "aiStepsWaiting": [
           "card"
@@ -967,6 +970,7 @@
   "patchSource": {
     "body": {
       "data": {
+        "access": "team",
         "aiCeiling": 3.0,
         "aiStepsWaiting": [
           "card"
@@ -1058,6 +1062,7 @@
   "patchSourceSnake": {
     "body": {
       "data": {
+        "access": "team",
         "aiCeiling": 4.0,
         "aiStepsWaiting": [
           "card"

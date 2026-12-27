@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 from ops_documents.job_runner import busy
 from ops_extract import page_images
 from ops_ingest.reading import Block, Page
+from ops_ingest.reading.models import NOT_DESCRIBED
 from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
 from ops_service_kit.model_calls import ModelCallError, ModelCalls
@@ -90,7 +91,6 @@ PICTURE_RETRIES = 3
 POLICY_FRESH_S = 30.0
 # A file's sensitivity, least to most strict. A level outside this list counts as the strictest.
 LEVELS = ("public", "internal", "confidential", "restricted")
-NOT_DESCRIBED = "Not described: "
 
 
 def stricter(*levels: str) -> str:
@@ -209,14 +209,21 @@ class PictureReading:
             return not_described(page, "the model found nothing to describe"), None
         block = Block(id=f"p{page.number}.m0", kind="paragraph", text=text, box=[0.0, 0.0, 1.0, 1.0], read_by="model")
         return page.model_copy(
-            update={"source": "model", "text": text, "blocks": [block], "unread_reason": None, "words": []}
+            update={
+                "source": "model",
+                "text": text,
+                "blocks": [block],
+                "words": [],
+                "unread_reason": None,
+                "unread_code": None,
+            }
         ), None
 
 
 def not_described(page: Page, why: str) -> Page:
     reason = f"{NOT_DESCRIBED}{why}."
     if page.source == "none":
-        return page.model_copy(update={"unread_reason": reason})
+        return page.model_copy(update={"unread_reason": reason, "unread_code": page.unread_code or "other"})
     return page.model_copy(update={"warnings": [*page.warnings, reason]})
 
 
@@ -233,6 +240,15 @@ def picture_reading(extractor: Extractor) -> PictureReading | None:
     readable = policy if isinstance(policy, PlatformPageImages) else None  # no policy reader: pictures stay off
     return PictureReading(
         ModelCalls(models.http, models.key, models.alias, margin_s=Settings().models_deadline_margin_s), readable
+    )
+
+
+def lost_reason(pages: Sequence[Page]) -> bool:
+    """A stored reading with no text at all where a note was written over why a page was not read, saved before pages
+    carried a code: whether it holds a drawing cannot be told, so the file is read again. `not_described` now keeps
+    or sets a code, so the new reading is never picked a second time."""
+    return all(p.source == "none" for p in pages) and any(
+        p.unread_code is None and (p.unread_reason or "").startswith(NOT_DESCRIBED) for p in pages
     )
 
 

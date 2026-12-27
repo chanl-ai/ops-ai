@@ -2,7 +2,7 @@
 
 import { RefreshCw, RotateCcw, Square } from 'lucide-react';
 
-import { RunStatusBadge, stepLabel, triggerLabel } from '@/components/knowledge/knowledge-meta';
+import { ERROR_CLASS_LABEL, RunStatusBadge, stepLabel, triggerLabel } from '@/components/knowledge/knowledge-meta';
 import { DetailSheet, type DetailSheetNavigation } from '@/components/shared/detail-sheet';
 import { FieldRow, FieldSectionLabel } from '@/components/shared/field-row';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -21,6 +21,17 @@ export function runModelUse(r: SyncRun) {
   if (!modelCalls) return undefined;
   const tokens = inputTokens !== undefined || outputTokens !== undefined ? ` · ${count(inputTokens ?? 0)} in, ${count(outputTokens ?? 0)} out` : '';
   return `${count(modelCalls)} ${modelCalls === 1 ? 'call' : 'calls'}${tokens}`;
+}
+
+const STEP_LABEL: Record<string, string> = { card: 'Cards', questions: 'Likely questions', index: 'Indexing', query: 'Answers' };
+
+/** Each AI step's calls, as the run records them under `modelCalls.<step>`, in the order the run wrote them. */
+export function runModelSteps(r: SyncRun): [string, string][] {
+  return Object.entries(r.counts).flatMap(([k, v]) => {
+    if (!k.startsWith('modelCalls.') || typeof v !== 'number' || v <= 0) return [];
+    const step = k.slice('modelCalls.'.length);
+    return [[STEP_LABEL[step] ?? step, `${count(v)} ${v === 1 ? 'call' : 'calls'}`]];
+  });
 }
 
 const COUNT_LABEL: [keyof RunCounts, string][] = [
@@ -102,6 +113,10 @@ export function RunSheet({
             <FieldRow label="Duration" value={running ? 'Running' : duration(run.durationSec)} />
             {run.cancelledBy && <FieldRow label="Cancelled by" value={run.cancelledBy} />}
             <FieldRow label="Model use" value={model ?? 'None'} />
+            {model &&
+              runModelSteps(run).map(([label, calls]) => (
+                <FieldRow key={label} label={label} value={calls} className="pl-4" testId="run-model-step" />
+              ))}
           </div>
 
           {shown.length > 0 && (
@@ -142,7 +157,7 @@ export function RunSheet({
                         <TableCell>{stepLabel(e.phase)}</TableCell>
                         <TableCell className="max-w-64 text-xs whitespace-normal">
                           <Badge variant="outline" className="mr-1 font-normal">
-                            {e.errorClass}
+                            {(ERROR_CLASS_LABEL as Record<string, string>)[e.errorClass] ?? e.errorClass}
                           </Badge>
                           <span className="text-muted-foreground">{e.message}</span>
                         </TableCell>

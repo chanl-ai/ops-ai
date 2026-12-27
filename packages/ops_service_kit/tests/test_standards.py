@@ -111,3 +111,21 @@ def test_a_model_call_posted_outside_the_one_client_is_found_and_the_workspace_h
     found = _check(tmp_path, own)
     assert [f.split(" ", 1)[1] for f in found] == ["rule SC1: a model call outside ops_service_kit.model_calls"] * 3
     assert standards.model_call_breaches(standards.source_roots()) == []
+
+
+def test_the_shared_start_is_held_to_the_one_log_setup_like_a_service(tmp_path: Path) -> None:
+    """A uvicorn.Config made without log_config=None installs uvicorn's own handlers, whatever it is made for."""
+    serve = Path(standards.__file__).parent / "serve.py"
+
+    def found(source: str, path: Path) -> list[str]:
+        call = ast.parse(source).body[0]
+        assert isinstance(call, ast.Expr) and isinstance(call.value, ast.Call)
+        assert isinstance(call.value.func, ast.Attribute)
+        return standards.check_log_call(path, path, call.value, call.value.func)
+
+    assert any("rule 6b: uvicorn.Config" in line for line in found('uvicorn.Config(app="")', serve))
+    assert found('uvicorn.Config(app="", log_config=None, access_log=False)', serve) == []
+    # Another module of a package starts no server, and is not held to it.
+    assert found('uvicorn.Config(app="")', tmp_path / "other.py") == []
+    held = standards.check_logging(serve, ast.parse(serve.read_text()))
+    assert [line for line in held if "rule 6b: uvicorn" in line] == []

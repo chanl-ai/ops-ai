@@ -295,6 +295,17 @@ async def test_a_wrong_key_is_refused_and_the_right_key_or_none_is_answered() ->
     assert right.status_code == 200 and none.status_code == 200
 
 
+async def test_a_wrong_x_api_key_is_refused_as_a_wrong_bearer_token_is() -> None:
+    """Anthropic's key test signs in with `x-api-key` (key_check.py), so a wrong key sent there must not pass."""
+    mod = fake()
+    app = mod.create_app(script(mod), "sk-stub")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://fake") as c:
+        wrong = await c.get("/v1/models", headers={"x-api-key": "sk-other"})
+        right = await c.get("/v1/models", headers={"x-api-key": "sk-stub"})
+    assert wrong.status_code == 401 and wrong.json()["error"]["code"] == "invalid_api_key"
+    assert right.status_code == 200
+
+
 async def test_a_follow_up_acts_on_what_an_earlier_message_asked() -> None:
     """A chat that stopped for a sign-in goes on with "I connected X. Please go ahead.", which names no record: without
     `before` the rule could only name a fixed one, so a demo on another record read the wrong one."""
@@ -315,6 +326,25 @@ async def test_a_follow_up_acts_on_what_an_earlier_message_asked() -> None:
     assert went.tool_calls and json.loads(went.tool_calls[0]["function"]["arguments"]) == {"customer_id": "00044818"}
     alone = await mod.answer(s, "default", {"messages": [user("I connected X. Please go ahead.")], "tools": TOOLS})
     assert not alone.tool_calls
+
+
+async def test_a_told_rule_answers_from_the_system_prompt_and_only_when_it_matches(tmp_path: Path) -> None:
+    """A reply that must turn on what the caller told the model: without `told` a rule sees the question alone, so it
+    answers the same whatever the system prompt says."""
+    mod = fake()
+    rules = [
+        {"when": "Is it done", "told": r"export: (?P<how>its run finished)", "text": "Yes: {how}."},
+        {"when": "Is it done", "text": "I was told of no run."},
+    ]
+    (tmp_path / "script.json").write_text(json.dumps({"rules": rules}))
+    s = mod.load_script(tmp_path)
+
+    async def said(system: str) -> str:
+        messages = [{"role": "system", "content": system}, user("Is it done?")]
+        return (await mod.answer(s, "default", {"messages": messages})).text
+
+    assert await said("You are Desk.\n- export: its run finished") == "Yes: its run finished."
+    assert await said("You are Desk.\n- export: its run has not ended") == "I was told of no run."
 
 
 async def test_call_with_json_sends_those_arguments() -> None:

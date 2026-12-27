@@ -80,12 +80,13 @@ Some changes are reviewed whatever the team chose: changes to approval rules, ac
 | Publish reviews | Per team and area: every publish, major changes only, or never | Major changes only | A builder or admin of the team, in Settings › Govern › Policies › Publish reviews |
 | Review deadline | Hours a review may wait before it shows as overdue | 8 hours | A builder or admin of the team, in Governance › Policies |
 | Require passing evals to publish | An agent publishes only after its saved cases ran on that version and every blocking step passed | Off | A builder or admin of the team, in Governance › Policies |
+| Require an owner to publish | An agent publishes only when it has an owner who is an active member of its team | Off | A builder or admin of the team, in Governance › Policies |
 
 ## What Ops AI records
 
 | Record | What it holds |
 |---|---|
-| Audit log | Sign-ins, sign-outs, step-ups and password resets, and refresh tokens used twice. Invites, role changes, group-driven membership changes and removals. API keys created and revoked. Policy changes. Knowledge settings changes. Each entry is written in the same transaction as the change it records |
+| Audit log | Sign-ins, sign-outs, step-ups and password resets, and refresh tokens used twice. Invites, role changes, group-driven membership changes and removals. API keys created and revoked. Policy changes. Publishes asked for, approved, rejected, sent back, withdrawn and gone live. Knowledge settings changes. Each entry is written in the same transaction as the change it records |
 | Tool call log | Every call to your systems: for whom, which agent or workflow, the tool, a hash of the input, the decision and its reasons, the approvers, the outcome and the account used |
 | Security changes | Allow-list, connection and storage settings changes, and every use or change of a stored secret. Secret use and change records are kept for 90 days |
 | Decisions | Who decided each review, what they saw and their reason |

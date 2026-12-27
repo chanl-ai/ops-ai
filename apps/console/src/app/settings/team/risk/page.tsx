@@ -19,13 +19,13 @@ export default function AiRiskSettingsPage() {
 }
 
 /**
- * One gate, checked before any card loads: every AI Risk route needs access.manage (which also reads the team's
+ * One gate, checked before any card loads: every AI Risk route needs risk.manage (which also reads the team's
  * policies), and these settings are the team's, so changing them needs team.manage. A person missing either sees one
  * no-access message, never a card whose read or Retry cannot succeed.
  */
 function AiRiskSettings() {
   // useCan reads the cell in the team the console acts in. useCanInTeam holds only Security-team cells, so a team admin fails it.
-  const risk = useCan('access', 'manage');
+  const risk = useCan('risk', 'manage');
   const manage = useCan('team', 'manage');
   return (
     <SettingsPageLayout sample={false} section="AI Risk" description="Choices that apply to AI Risk in this team.">

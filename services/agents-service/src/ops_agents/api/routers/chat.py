@@ -77,6 +77,7 @@ from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import json_object
 from ops_store import isolation
 
+from ...graphs.common import known_zone, sent_now
 from ...graphs.metering import step_calls
 from ...store.chat_list import ChatListQuery, ChatPage, chat_facets, chat_page
 from ...store.events import EventLog
@@ -717,6 +718,7 @@ async def _start_run(
     assert rt.leases is not None
     await chat_turns.refuse_at_capacity(rt, str(row["team_id"]))
     try:
+        # Taking over a lease nobody released records the reply that died holding it as crashed (Leases.on_dead_run).
         generation = await rt.leases.acquire(thread_id, run_id)
     except LeaseHeldError as e:
         raise Conflict("A reply is already being written in this conversation.", code="run_active") from e
@@ -906,6 +908,8 @@ async def _prepare_message(
         "history": [*await _compacted(rt, thread_id, meta, [history_entry(m) for m in transcript])],
         "requested_by": me.email,
         "asker": me.email,
+        "time_zone": known_zone(body.time_zone),
+        "sent_at": sent_now(),
     }
     # The / menu needs skills: view in the conversation's team; a part picked earlier keeps loading only while the
     # person still holds it.

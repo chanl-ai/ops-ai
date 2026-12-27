@@ -1,38 +1,26 @@
 // uc-757 ui layer: docs/usecases/agents-service/a-builder-writes-a-skill-with.md, steps 10 and up. A builder opens a skill
-// page and an agent page, types @ in the brief, adds a tool the agent lacks from the menu, sees what it adds, the save
-// lands, and the test panel shows the step tracker; a reviewer reads both pages read-only. Platform sign-in (James
-// builds, Maya reviews), the demo stack's fake model. A tool picked in the middle of a step's sentence is saved as the
-// step's tool, and the chat view shows a skill a reviewer's rejection ended. The tracker line draws what the Runtime reports on a reply
-// (`skillRun`); the model here does not run a skill, so the thread read is given that field at the network edge and the
-// server side of it is proved by the api script.
-import { AGENTS_PORT, PLATFORM_PORT, check, chromium, evidenceDir, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
-import { specBody, saveAgent } from '../../lib/agent_save.mjs';
+// page, picks a tool in the middle of a step's sentence, which is saved as the step's tool, and edits the text in every
+// way the editor offers; the test panel shows the step tracker, and the chat view shows a skill a reviewer's rejection
+// ended; a reviewer reads the skill page and opens a skill's publish from Human Tasks. Platform sign-in (James builds,
+// Maya reviews), the demo stack's fake model. The tracker line draws what the Runtime reports on a reply (`skillRun`);
+// the model here does not run a skill, so the thread read is given that field at the network edge and the server side of
+// it is proved by the api script. The agent page's own steps are uc-1015's.
+import { PLATFORM_PORT, check, chromium, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { specBody } from '../../lib/agent_save.mjs';
+import { maker, pagesOf, waitFor } from '../../lib/builder_walk.mjs';
+import { JAMES, MAYA, PRIYA, agents, as } from '../../lib/workflow_ui.mjs';
 import { caretAtLineEnd, lineOf as lineOfIn, showView, textBox } from './rich-text.mjs';
 
-// The brief's own headings, which the spec keeps as sections beside the ones a builder adds.
-const FIXED_KINDS = ['purpose', 'goal', 'how_to_answer', 'hand_off', 'examples', 'never', 'success'];
-const agents = `http://127.0.0.1:${AGENTS_PORT}`;
-const PASSWORD = 'northfield-demo';
-const JAMES = 'j.richardson@harborpine.example';
-const MAYA = 'm.okafor@harborpine.example';
-const PRIYA = 'p.shah@harborpine.example';
 const RUN = Math.random().toString(36).slice(2, 6);
 const AREA = 'agents-service';
-const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD }) })).json()).data.token;
-const as = (token) => ({ Authorization: `Bearer ${token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' });
 const armed = (p) => (p.catch(() => undefined), p);
 // The skill page saves itself a second after a change; Save in the header sends it now when the change still waits.
 const saveSkill = (p) => p.getByTestId('save-skill-draft').click({ timeout: 2_000 }).catch(() => undefined);
 
 await withUiStack(
   async (consoleUrl) => {
-    const J = as(await tokenFor(JAMES));
-    const made = async (path, body, method = 'POST') => {
-      const res = await fetch(`${agents}${path}`, { method, headers: J, body: JSON.stringify(body) });
-      const json = await res.json();
-      if (!json.data) throw new Error(`setup ${path}: ${res.status} ${JSON.stringify(json).slice(0, 300)}`);
-      return json.data;
-    };
+    const J = await as(JAMES);
+    const made = maker(J);
     const skill = await made('/v1/skills', {
       name: `Card dispute walk ${RUN}`,
       ownerTeam: 'team_ops',
@@ -44,44 +32,8 @@ await withUiStack(
     await made(`/v1/agents/${agent.id}/spec`, await specBody(agents, J, agent.id, { brief: { purpose: 'Help cardholders dispute a charge.', goal: 'Every dispute ends with a clear next step.', howToAnswer: 'Keep answers short.', never: ['Promise a refund before the review'], success: ['The cardholder knows what happens next'] } }), 'PUT');
 
     const browser = await chromium.launch();
-    const errors = [];
-    const failed = [];
-    const watch = (page, who) => {
-      page.on('pageerror', (e) => errors.push(`${who}: ${e.message} ${(e.stack ?? '').split('\n').slice(1, 4).join(' ')}`));
-      // React's warnings arrive as a format string with `%s`; the arguments name the components.
-      page.on('console', (m) => {
-        if (m.type() !== 'error' || /Failed to load resource/.test(m.text())) return;
-        const at = errors.push(`${who}: ${m.text()}`) - 1;
-        void Promise.all(m.args().map((a) => a.jsonValue().catch(() => '?'))).then((args) => (errors[at] = `${who}: ${args.map(String).join(' | ').slice(0, 600)}`));
-      });
-      // A reply's stream is closed by the browser when the page is resized or left after the reply ended; that is not a failure.
-      // So is a link's prefetch (`_rsc`) the browser drops when the page is left before it answers.
-      // Likewise a static chunk or a GET the browser cancels when the walk navigates away; only ERR_ABORTED is excused.
-      const dropped = (r) => (r.method() === 'POST' && /\/(?:chat\/threads\/[^/]+\/messages|v1\/threads\/[^/]+\/runs\/stream)$/.test(r.url())) || ((/[?&]_rsc=/.test(r.url()) || /\/_next\/static\//.test(r.url()) || r.method() === 'GET') && r.failure()?.errorText === 'net::ERR_ABORTED');
-      page.on('requestfailed', (r) => !dropped(r) && failed.push(`${who}: ${r.method()} ${r.url()} ${r.failure()?.errorText}`));
-      // A save refused because someone else saved first (409) is the step under test, for the agent and the skill draft.
-      const stale = (r) => r.status() === 409 && ((r.request().method() === 'PUT' && /\/v1\/agents\/[^/]+\/spec$/.test(r.url())) || (r.request().method() === 'PUT' && /\/v1\/skills\/[^/]+\/draft$/.test(r.url())));
-      // The walk's policy change ends the pages' tokens, so a page's next call answers 401 and the console renews the
-      // token and sends it again (request-identity.ts). Such a 401 fails the walk only if that resend never succeeds.
-      page.on('response', (r) => {
-        const call = `${who}: ${r.request().method()} ${r.url()}`;
-        if (r.status() === 401) renewed.set(call, (renewed.get(call) ?? 0) + 1);
-        else if (r.status() < 300 && renewed.get(call)) renewed.set(call, renewed.get(call) - 1);
-        else if (r.status() >= 400 && !stale(r)) failed.push(`${who}: ${r.status()} ${r.request().method()} ${r.url()}`);
-      });
-    };
-    const renewed = new Map();
-    const unrenewed = () => [...renewed].filter(([, n]) => n > 0).map(([call]) => `401 never resent with success: ${call}`);
-    const signIn = async (email) => {
-      const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
-      watch(page, email.split('@')[0]);
-      await page.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await page.getByLabel('Email').fill(email);
-      await page.getByLabel('Password').fill(PASSWORD);
-      await page.getByRole('button', { name: /^Sign in/ }).first().click();
-      await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
-      return page;
-    };
+    const walk = pagesOf(browser, consoleUrl);
+    const { errors, failed, signIn, watch, unrenewed } = walk;
     try {
       const page = await signIn(JAMES);
 
@@ -236,122 +188,11 @@ await withUiStack(
       check('10 an if line in words is read as one the agent decides', ifLine?.how === 'agent', reading?.lines);
       await shootBothWidths(page, AREA, 'uc-757-skill-text-admin', async () => {});
 
-      await page.setViewportSize({ width: 1440, height: 1000 });
-      // 11. The agent page: @ in the brief lists a tool the agent lacks, with what picking it adds; the save lands.
-      await page.setViewportSize({ width: 1440, height: 1000 });
-      await page.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      const brief = page.getByTestId('agent-brief');
-      await brief.waitFor({ timeout: 120_000 });
-      await page.getByTestId('agent-uses-link').waitFor({ timeout: 60_000 });
-      // The document editor draws after the page's own fields, so its headings are waited for before they are counted.
-      await brief.getByRole('group').nth(4).waitFor({ timeout: 60_000 }).catch(() => undefined);
-      check('11 the brief has its headings and the uses line is a link', (await brief.getByRole('group').count()) >= 5 && /^Uses /.test(await page.getByTestId('agent-uses-link').innerText()), await page.getByTestId('agent-uses-link').innerText());
-      // An optional block with nothing in it is one line at phone width: its text and hint are not drawn, and an Add
-      // link stands beside its heading. Add draws the block, and its hint then takes its own height, so a wrapped hint
-      // never runs under the next line. Non-vacuous: a block drawn open before Add fails the first check, and a hint
-      // that floats out of its block fails the second.
-      const bare = await made('/v1/agents', { name: `Bare desk ${RUN}`, role: 'Has an empty brief' });
-      await page.setViewportSize({ width: 390, height: 844 });
-      await page.goto(`${consoleUrl}/build/agents/${bare.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      const examples = brief.locator('[data-field="brief.examples"]');
-      await brief.locator('[data-collapsed="yes"]').first().waitFor({ timeout: 120_000 }).catch(() => undefined);
-      const folded = await brief.locator('[data-collapsed="yes"]').evaluateAll((els) => els.map((el) => ({ field: el.getAttribute('data-field'), text: [...el.querySelectorAll('.is-empty')].reduce((sum, line) => sum + line.getBoundingClientRect().height, 0), add: (el.querySelector('[data-testid^="brief-add-"]')?.getBoundingClientRect().height ?? 0) > 0 })));
-      check(
-        '11 at 390 wide an empty optional block is one line: its text is not drawn and an Add link is',
-        folded.length > 0 && folded.every((f) => f.text === 0 && f.add) && folded.some((f) => f.field === 'brief.examples'),
-        folded,
-      );
-      await page.getByTestId('brief-add-brief.examples').click({ timeout: 10_000 }).catch(() => undefined);
-      await examples.locator('.is-empty').first().waitFor({ timeout: 10_000 }).catch(() => undefined);
-      const hints = (await examples.locator('.is-empty').evaluateAll((els) => els.map((el) => ({ hint: parseFloat(getComputedStyle(el, '::before').height), box: el.getBoundingClientRect().height })))).filter((h) => h.box > 0);
-      check('11 at 390 wide the block Add draws is as tall as its hint', hints.length > 0 && hints.every((h) => h.box >= h.hint - 1) && hints.some((h) => h.hint > 30), hints);
-      await page.screenshot({ path: evidenceDir('media', AREA, 'uc-757-empty-brief-admin-390.png'), fullPage: true });
-      await page.setViewportSize({ width: 1440, height: 1000 });
-      await page.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await page.getByTestId('agent-uses-link').waitFor({ timeout: 60_000 });
-      const how = brief.getByRole('group', { name: 'How to answer' });
-      // The block's own text box takes the caret; the group's middle can fall on its heading, which takes none.
-      await how.getByTestId('rich-text').click();
-      await page.keyboard.press('End');
-      await page.keyboard.type(' Start with @');
-      const menu = page.getByTestId('caret-menu');
-      await menu.getByRole('option').first().waitFor({ timeout: 60_000 });
-      // The note under the list belongs to the highlighted row: step down until it is one the agent lacks.
-      const adds = /Adds .* to this agent/;
-      for (let i = 0; i < 12 && !adds.test(await menu.innerText()); i++) await page.keyboard.press('ArrowDown');
-      check("12 the brief's @ menu lists a tool the agent lacks, with what picking it adds", adds.test(await menu.innerText()), await menu.innerText());
-      // The open menu is drawn at 1440 only: a resize remounts the layout and closes it.
-      await page.screenshot({ path: evidenceDir('media', AREA, 'uc-757-agent-menu-admin-1440.png') });
-      const added = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${agents}/v1/agents/${agent.id}/references`, { timeout: 60_000 }));
-      await page.keyboard.press('Enter');
-      check('13 picking it adds it to the agent', (await added).ok());
-      const saved = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${agent.id}/spec`, { timeout: 60_000 }));
-      check('14 the brief saves on its own and the status says it', (await saved).ok() && (await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 }).then(() => true, () => false)), await page.getByTestId('save-state').innerText());
-      const after = (await (await fetch(`${agents}/v1/agents/${agent.id}`, { headers: J })).json()).data;
-      check('15 the agent now holds the tool and its brief mentions it', after.toolIds.length === 1 && /@tool:/.test(after.brief.howToAnswer), { toolIds: after.toolIds, how: after.brief?.howToAnswer });
-
-      // 16. The model and limits form stays closed until opened; the leave guard holds unsaved text.
-      await page.getByTestId('agent-settings-tab-trigger').click();
-      await page.getByTestId('agent-model-limits').waitFor({ timeout: 60_000 });
-      check('16 the Settings tab opens to the model, thinking and the rules and limits', (await page.getByTestId('agent-model-limits').isVisible()) && (await page.getByTestId('agent-rules-and-limits').isVisible()));
-      // This agent has no model chosen, as every agent made from the SDK or the command line: how it thinks still saves.
-      const thought = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/v1/agents/${agent.id}/spec`), { timeout: 60_000 });
-      await page.locator('#ag-thinking').click();
-      await page.getByRole('option', { name: 'High' }).click();
-      const saidHigh = (await (await thought).json()).data?.spec?.modelSettings?.thinking;
-      check('16 with no model chosen, a change to Thinking still saves', saidHigh === 'high', saidHigh);
-
-      // 20. Priya saves the agent while James has it open: his next change is not saved over hers, and the page says so.
-      const agentSave = (r) => r.request().method() === 'PUT' && r.url().endsWith(`/v1/agents/${agent.id}/spec`);
-      // She changes the brief's Goal; he then changes its Job. The brief is saved whole, so his save must carry her Goal.
-      const opened = (await (await fetch(`${agents}/v1/agents/${agent.id}`, { headers: J })).json()).data;
-      const herGoal = 'Every dispute ends with a dated next step.';
-      const hers = await saveAgent(agents, as(await tokenFor(PRIYA)), agent.id, { skillMenu: 'attached', brief: { ...opened.brief, goal: herGoal }, patterns: { ...opened.patterns, parallelReads: false } });
-      const refused = page.waitForResponse(agentSave, { timeout: 60_000 });
-      // Thinking's save from step 16 lands first; the brief is read-only while a save is in flight.
-      await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
-      await page.getByTestId('agent-instructions-tab-trigger').click();
-      // The brief's editor draws after the tab opens; text typed before it is ready goes nowhere.
-      await brief.locator('[contenteditable="true"]').first().waitFor({ timeout: 30_000 });
-      // The Job's own text box: the group's middle can fall on its heading, which takes no cursor.
-      await brief.getByRole('group', { name: 'Job' }).getByTestId('rich-text').click();
-      await page.keyboard.press('End');
-      await page.keyboard.insertText(' By phone or chat.');
-      const typed = await brief.getByText('By phone or chat.').first().waitFor({ timeout: 10_000 }).then(() => true, () => false);
-      // Thinking sits in the same group of settings as the parallel reads she switched off, on the Settings tab; the
-      // draft is kept across tabs.
-      await page.getByTestId('agent-settings-tab-trigger').click();
-      await page.locator('#ag-thinking').click();
-      await page.getByRole('option', { name: 'Low' }).click();
-      const refusedWith = (await refused).status();
-      // The notice sits above the brief, on Instructions.
-      await page.getByTestId('agent-instructions-tab-trigger').click();
-      const told = await page.getByTestId('agent-stale-base').waitFor({ timeout: 30_000 }).then(() => page.getByTestId('agent-stale-base').innerText(), () => '');
-      check('20 a change made after another person saved is refused, and the page says who saved', hers.ok && refusedWith === 409 && /p\.shah@harborpine\.example saved a newer draft/.test(told), { hers: hers.status, refusedWith, told });
-      const resent = page.waitForResponse((r) => agentSave(r) && r.ok(), { timeout: 60_000 });
-      await page.getByTestId('agent-stale-reload').click();
-      // The save answers the spec; the agent read is what the page draws from it.
-      await resent;
-      const both = (await (await fetch(`${agents}/v1/agents/${agent.id}`, { headers: J })).json()).data;
-      check('20 reloading keeps his unsaved change and hers, in the brief and in a group of settings', / By phone or chat\.$/.test(both?.brief?.purpose ?? '') && both?.brief?.goal === herGoal && both?.patterns?.thinking === 'low' && both?.patterns?.parallelReads === false && both?.skillMenu === 'attached' && (await page.getByTestId('agent-stale-base').count()) === 0, { typed, purpose: both?.brief?.purpose, goal: both?.brief?.goal, patterns: both?.patterns, skillMenu: both?.skillMenu });
-
-      // 21. His own save from elsewhere is no clash to tell him about: the page reads the agent again and saves.
-      await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
-      await saveAgent(agents, J, agent.id, { skillMenu: 'team' });
-      const answers = [];
-      const note = (r) => agentSave(r) && answers.push(r.status());
-      page.on('response', note);
-      const landed = page.waitForResponse((r) => agentSave(r) && r.ok(), { timeout: 60_000 });
-      await page.getByTestId('agent-settings-tab-trigger').click();
-      await page.locator('#ag-thinking').click();
-      await page.getByRole('option', { name: 'High' }).click();
-      await landed;
-      const mine = (await (await fetch(`${agents}/v1/agents/${agent.id}`, { headers: J })).json()).data;
-      page.off('response', note);
-      check('21 after his own save elsewhere the change saves with no message', answers.join() === '409,200' && mine?.patterns?.thinking === 'high' && mine?.skillMenu === 'team' && (await page.getByTestId('agent-stale-base').count()) === 0, { answers, thinking: mine?.patterns?.thinking, skillMenu: mine?.skillMenu });
-
       // 17. The test panel shows the step tracker after a reply.
       // A live agent of the demo: the agent written above is a draft, and only a test chat reaches a draft.
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.getByTestId('agent-uses-link').waitFor({ timeout: 120_000 });
       const plain = await made('/chat/threads', { agentId: 'ag_advisor', kbIds: [] });
       await (await fetch(`${agents}/chat/threads/${plain.id}/messages`, { method: 'POST', headers: { ...J, Accept: 'text/event-stream' }, body: JSON.stringify({ content: 'Freeze my account.' }) })).text();
       // The console reads a conversation on the thread routes (GET /v1/threads/{id}).
@@ -392,373 +233,11 @@ await withUiStack(
       await shootBothWidths(page, AREA, 'uc-757-chat-ended-admin', async () => {});
       await page.setViewportSize({ width: 1440, height: 1000 });
 
-      // 18. A reviewer reads both pages and cannot edit.
+      // 18. A reviewer reads the skill page.
       const maya = await signIn(MAYA);
-      await maya.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await maya.getByTestId('agent-brief').waitFor({ timeout: 120_000 });
-      await maya.getByTestId('read-only-notice').waitFor({ timeout: 60_000 });
-      check('18 a reviewer sees the agent page as view only, with no Edit as plain text link', (await maya.getByTestId('agent-prompt-mode').count()) === 0);
-      // What the agent uses is a line of links under the brief; model and limits are on the Settings tab.
-      const sheet = await maya.getByTestId('agent-uses-link').waitFor({ timeout: 30_000 }).then(() => true, () => false);
-      await maya.getByTestId('agent-settings-tab-trigger').click();
-      const limits = await maya.getByTestId('agent-model-limits').waitFor({ timeout: 15_000 }).then(() => true, () => false);
-      check('18 a reviewer can open what the agent uses and its model and limits, with the fields off', sheet && limits && (await maya.locator('#ag-thinking').isDisabled()), { sheet, limits });
-      await shootBothWidths(maya, AREA, 'uc-757-agent-member', async () => {});
       await maya.goto(`${consoleUrl}/build/skills/${skill.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await maya.getByTestId('rich-text').waitFor({ timeout: 120_000 });
       await shootBothWidths(maya, AREA, 'uc-757-skill-member', async () => {});
-
-      // 28. An agent whose brief was saved before sections opens as it was: no added section, and View prompt reads
-      // what the service writes. James then adds Tone from the Add section menu and a section of his own,
-      // and View prompt shows both in their places with Never last. Maya, who cannot edit, reads the
-      // sections with no control to add or remove one. What the page is asked for beyond the design's words: each added
-      // section is a group named by its title, as the fixed fields are; Add custom section is a button in the brief or
-      // an item of the Add section menu; its name field is labelled Section name and Enter confirms it; each remove
-      // control's name starts with Remove.
-      const tried = (p) => p.then(() => true, () => false);
-      const MENU = ['Personality', 'Tone', 'Environment', 'Context', 'Tool use', 'Error handling', 'Escalation wording'];
-      const briefOf = (p) => p.getByTestId('agent-brief');
-      const sectionOf = (p, name) => briefOf(p).getByRole('group', { name, exact: true });
-      const addSection = (p) => briefOf(p).getByRole('button', { name: 'Add section' });
-      const removes = (p) => briefOf(p).getByRole('button', { name: /^Remove\b/ });
-      // An item of the Add section menu: an option whose name starts with the section's label, its example after it.
-      const menuItem = (p, label) => p.getByRole('option', { name: new RegExp(`^${label}\\b`) }).or(p.getByRole('menuitem', { name: label, exact: true })).first();
-      const promptShown = async (p) => {
-        await p.getByTestId('agent-view-prompt').click({ timeout: 10_000 }).catch(() => undefined);
-        // The dialog draws a skeleton until the prompt is read.
-        await p.getByTestId('agent-prompt-text').filter({ hasText: '# Who you are' }).waitFor({ timeout: 15_000 }).catch(() => undefined);
-        const text = await p.getByTestId('agent-prompt-text').innerText({ timeout: 5_000 }).catch(() => '');
-        await p.keyboard.press('Escape');
-        return text.trim();
-      };
-      const NEVER_RULE = 'Promise a refund before the review';
-      const sectioned = await made('/v1/agents', { name: `Sections desk ${RUN}`, role: 'Helps cardholders with disputes' });
-      await made(`/v1/agents/${sectioned.id}/spec`, await specBody(agents, J, sectioned.id, { brief: { purpose: 'Help cardholders dispute a charge.', howToAnswer: 'Keep answers short.', handOff: ['The cardholder asks for a person.'], never: [NEVER_RULE] } }), 'PUT');
-      const servedPrompt = async () => ((await (await fetch(`${agents}/v1/agents/${sectioned.id}/prompt`, { headers: J })).json()).data?.text ?? '').trim();
-      await page.setViewportSize({ width: 1440, height: 1000 });
-      await page.goto(`${consoleUrl}/build/agents/${sectioned.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await brief.waitFor({ timeout: 120_000 });
-      await page.getByTestId('agent-uses-link').waitFor({ timeout: 60_000 });
-      await sectionOf(page, 'How to answer').waitFor({ timeout: 60_000 }).catch(() => undefined);
-      const before = { added: (await Promise.all(MENU.map((n) => sectionOf(page, n).count()))).reduce((a, b) => a + b, 0), prompt: await promptShown(page), served: await servedPrompt() };
-      check('28 a brief saved before sections opens with none added, and View prompt reads as the service writes it', before.added === 0 && before.prompt.length > 0 && before.prompt === before.served && !/^# Tone$/m.test(before.prompt), before);
-
-      const sectionsSaved = armed(page.waitForResponse(async (r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${sectioned.id}/spec` && r.ok() && ((await r.json().catch(() => ({}))).data?.spec?.brief?.sections ?? []).filter((x) => x.text && !FIXED_KINDS.includes(x.kind)).length === 2, { timeout: 30_000 }));
-      const write = async (name, text) => {
-        const group = sectionOf(page, name);
-        if (!(await tried(group.waitFor({ timeout: 10_000 })))) return false;
-        // The section's own text box: the group's middle can fall on its heading, which takes no cursor.
-        await group.getByTestId('rich-text').click({ timeout: 5_000 }).catch(() => group.click({ timeout: 5_000 }).catch(() => undefined));
-        await page.keyboard.insertText(text);
-        return true;
-      };
-      await addSection(page).click({ timeout: 10_000 }).catch(() => undefined);
-      await menuItem(page, 'Tone').click({ timeout: 10_000 }).catch(() => undefined);
-      const toneDrawn = await write('Tone', 'Calm and plain.');
-      // The brief is read-only while a save is in flight.
-      if (toneDrawn) await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 }).catch(() => undefined);
-      const ownButton = briefOf(page).getByRole('button', { name: 'Add custom section' });
-      if (await ownButton.count()) await ownButton.click({ timeout: 10_000 }).catch(() => undefined);
-      else {
-        await addSection(page).click({ timeout: 10_000 }).catch(() => undefined);
-        await menuItem(page, 'Add custom section').click({ timeout: 10_000 }).catch(() => undefined);
-      }
-      const named = await tried(page.getByLabel('Section name').fill('Refund wording', { timeout: 10_000 }));
-      if (named) await page.keyboard.press('Enter');
-      const ownDrawn = named && (await write('Refund wording', 'Say refund, never reimbursement.'));
-      const storedSections = (await (await sectionsSaved.catch(() => null))?.json().catch(() => ({})))?.data?.spec?.brief?.sections?.filter((x) => !FIXED_KINDS.includes(x.kind)) ?? null;
-      const controls = { add: await addSection(page).count(), remove: await removes(page).count() };
-      check(
-        '28 a builder adds Tone and a section of his own, and both save with their kind and title',
-        toneDrawn && ownDrawn && (storedSections ?? []).map((x) => [x.kind, x.heading, x.text].join('|')).join(';') === 'tone|Tone|Calm and plain.;custom|Refund wording|Say refund, never reimbursement.' && controls.add === 1 && controls.remove >= 2,
-        { toneDrawn, named, ownDrawn, storedSections, controls },
-      );
-      const withSections = await promptShown(page);
-      const places = ['# Tone', '# How to answer', '# Refund wording', '# Hand off when', '# Never'].map((h) => withSections.split('\n').indexOf(h));
-      check('28 View prompt shows Tone before How to answer, his section after it, and Never last', places.every((at, i) => at >= 0 && (i === 0 || at > places[i - 1])) && withSections.endsWith(NEVER_RULE), { places, tail: withSections.slice(-120) });
-      await page.setViewportSize({ width: 390, height: 844 });
-      const narrow = { tone: await tried(sectionOf(page, 'Tone').waitFor({ timeout: 10_000 })), add: await addSection(page).isVisible().catch(() => false), wide: await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) };
-      check('28 at 390 wide the added sections and Add section are drawn and the page does not scroll sideways', narrow.tone && narrow.add && narrow.wide <= 1, narrow);
-      await shootBothWidths(page, AREA, 'uc-757-agent-sections-admin', async () => {
-        await sectionOf(page, 'Tone').scrollIntoViewIfNeeded({ timeout: 2_000 }).catch(() => undefined);
-      });
-      await page.setViewportSize({ width: 1440, height: 1000 });
-      await maya.setViewportSize({ width: 1440, height: 1000 });
-      await maya.goto(`${consoleUrl}/build/agents/${sectioned.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await maya.getByTestId('agent-brief').waitFor({ timeout: 120_000 });
-      await maya.getByTestId('read-only-notice').waitFor({ timeout: 60_000 }).catch(() => undefined);
-      // A section's group is drawn before its text: read the text only once it is there, or the read races the render.
-      await Promise.all([
-        sectionOf(maya, 'Tone').getByText('Calm and plain.').waitFor({ timeout: 30_000 }).catch(() => undefined),
-        sectionOf(maya, 'Refund wording').getByText('Say refund').waitFor({ timeout: 30_000 }).catch(() => undefined),
-      ]);
-      const read = { tone: await sectionOf(maya, 'Tone').innerText({ timeout: 10_000 }).catch(() => ''), own: await sectionOf(maya, 'Refund wording').innerText({ timeout: 10_000 }).catch(() => ''), add: await addSection(maya).count(), remove: await removes(maya).count() };
-      check('28 a person who cannot edit reads the sections with no control to add or remove one', /Calm and plain\./.test(read.tone) && /Say refund/.test(read.own) && read.add === 0 && read.remove === 0, read);
-      await shootBothWidths(maya, AREA, 'uc-757-agent-sections-member', async () => {
-        await sectionOf(maya, 'Tone').scrollIntoViewIfNeeded({ timeout: 2_000 }).catch(() => undefined);
-      });
-      await maya.setViewportSize({ width: 1440, height: 1000 });
-
-      // 32. The list of sections is the workspace's. Priya (admin) adds Compliance notes on Settings > Agent
-      // instructions; the list then places it before Tone and renames Tone to Voice; James adds it to an agent from
-      // Add section and View prompt shows it in that place with Never last; the agent of step 28, saved before the
-      // change, shows the prompt it had; a viewer reads the settings page with no control to change it; Reset to
-      // default brings the first list back. What the page is asked for beyond the design's words: it is served at
-      // /settings/agent-instructions under a heading named Agent instructions; its Add section button opens a field
-      // labelled Section name that Enter confirms (a Save button, if the page has one, sends it); Reset to default is
-      // a button, and a dialog that asks first has a button whose name starts with Reset.
-      // TODO manual: moving a section with the page's own control. The move is saved through the list's route here,
-      // which is the save that control sends.
-      const LIST = `${agents}/v1/agent-instruction-sections`;
-      const VIEWER = 'r.menon@harborpine.example';
-      const P = as(await tokenFor(PRIYA));
-      const listNow = async () => (await (await fetch(LIST, { headers: P })).json().catch(() => ({}))).data ?? {};
-      const inOrder = (list) => [...(list.sections ?? [])].sort((a, b) => a.order - b.order);
-      const complianceIn = (list) => (list.sections ?? []).find((x) => x.label === 'Compliance notes');
-      const firstList = await listNow();
-      const settingsLog = [];
-      // These pages keep their own log, so a fault on the settings page fails this step and not step 19.
-      const signInApart = async (email) => {
-        const p = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
-        p.on('pageerror', (e) => settingsLog.push(`${email.split('@')[0]}: ${e.message}`));
-        p.on('response', (r) => r.status() >= 400 && r.status() !== 401 && settingsLog.push(`${email.split('@')[0]}: ${r.status()} ${r.request().method()} ${r.url()}`));
-        await p.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await p.getByLabel('Email').fill(email);
-        await p.getByLabel('Password').fill(PASSWORD);
-        await p.getByRole('button', { name: /^Sign in/ }).first().click();
-        await p.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
-        return p;
-      };
-      const openSettings = async (p) => {
-        await p.goto(`${consoleUrl}/settings/agent-instructions`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        return tried(p.getByRole('heading', { name: 'Agent instructions' }).first().waitFor({ timeout: 60_000 }));
-      };
-      const listControls = async (p) => ({ add: await p.getByRole('button', { name: 'Add section' }).count(), reset: await p.getByRole('button', { name: 'Reset to default' }).count() });
-      const sideways = (p) => p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      const oldPrompt = await servedPrompt();
-      try {
-        const priya = await signInApart(PRIYA);
-        const opened = await openSettings(priya);
-        const listSaved = armed(priya.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === LIST && r.ok(), { timeout: 30_000 }));
-        await priya.getByRole('button', { name: 'Add section' }).click({ timeout: 10_000 }).catch(() => undefined);
-        const typed = await tried(priya.getByLabel('Section name').fill('Compliance notes', { timeout: 10_000 }));
-        if (typed) await priya.keyboard.press('Enter');
-        await priya.getByRole('button', { name: 'Save', exact: true }).click({ timeout: 2_000 }).catch(() => undefined);
-        await listSaved.catch(() => undefined);
-        const added = complianceIn(await listNow()) ?? {};
-        check('32 an admin adds Compliance notes on Settings > Agent instructions, and the workspace list holds it as a menu section', opened && typed && Boolean(added.id) && added.kind === 'menu', { opened, typed, added });
-
-        // The list now puts Compliance notes before Tone and names Tone Voice; a list that only appends fails the order below.
-        const others = inOrder(await listNow()).filter((x) => x.label !== 'Compliance notes').map((x) => (x.id === 'tone' ? { ...x, label: 'Voice' } : x));
-        const at = Math.max(0, others.findIndex((x) => x.id === 'tone'));
-        const placed = [...others.slice(0, at), added, ...others.slice(at)].map((x, n) => ({ ...x, order: n }));
-        const moved = await fetch(LIST, { method: 'PUT', headers: P, body: JSON.stringify({ ...firstList, sections: placed }) });
-        const noted = await made('/v1/agents', { name: `Compliance desk ${RUN}`, role: 'Helps cardholders with disputes' });
-        const notedSave = await fetch(`${agents}/v1/agents/${noted.id}/spec`, { method: 'PUT', headers: J, body: JSON.stringify(await specBody(agents, J, noted.id, { brief: { purpose: 'Help cardholders dispute a charge.', howToAnswer: 'Keep answers short.', handOff: ['The cardholder asks for a person.'], never: [NEVER_RULE], sections: [{ kind: 'tone', text: 'Calm and plain.' }] } })) });
-        await page.goto(`${consoleUrl}/build/agents/${noted.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await brief.waitFor({ timeout: 120_000 });
-        await sectionOf(page, 'How to answer').waitFor({ timeout: 60_000 }).catch(() => undefined);
-        const notedSaved = armed(page.waitForResponse(async (r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${noted.id}/spec` && r.ok() && ((await r.json().catch(() => ({}))).data?.spec?.brief?.sections ?? []).some((x) => x.heading === 'Compliance notes' && x.text), { timeout: 30_000 }));
-        await addSection(page).click({ timeout: 10_000 }).catch(() => undefined);
-        await menuItem(page, 'Compliance notes').click({ timeout: 10_000 }).catch(() => undefined);
-        const drawn = await write('Compliance notes', 'Say the call is recorded.');
-        const stored = Boolean(await notedSaved.catch(() => null));
-        const notedPrompt = await promptShown(page);
-        const order = ['# Compliance notes', '# Voice', '# How to answer', '# Hand off when', '# Never'].map((h) => notedPrompt.split('\n').indexOf(h));
-        check(
-          '32 a builder adds Compliance notes from Add section, and View prompt shows it where the list puts it, before the renamed Tone, with Never last',
-          moved.status === 200 && notedSave.ok && drawn && stored && order.every((n, i) => n >= 0 && (i === 0 || n > order[i - 1])) && notedPrompt.endsWith(NEVER_RULE),
-          { moved: moved.status, notedSave: notedSave.status, drawn, stored, order, tail: notedPrompt.slice(-120) },
-        );
-        await page.goto(`${consoleUrl}/build/agents/${sectioned.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await brief.waitFor({ timeout: 120_000 });
-        await sectionOf(page, 'How to answer').waitFor({ timeout: 60_000 }).catch(() => undefined);
-        const oldShown = await promptShown(page);
-        check('32 the agent saved before the list changed shows the prompt it had, Tone under its first name', moved.status === 200 && oldShown.length > 0 && oldShown === oldPrompt && /^# Tone$/m.test(oldShown) && !/^# Voice$/m.test(oldShown), { same: oldShown === oldPrompt, head: oldShown.slice(0, 160) });
-
-        const viewer = await signInApart(VIEWER);
-        const viewerOpened = await openSettings(viewer);
-        const reads = { row: await tried(viewer.getByText('Compliance notes', { exact: true }).first().waitFor({ timeout: 30_000 })), ...(await listControls(viewer)) };
-        const admin = await listControls(priya);
-        check('32 a viewer reads the list on the settings page with no Add section and no Reset to default, which the admin has', viewerOpened && reads.row && reads.add === 0 && reads.reset === 0 && admin.add === 1 && admin.reset === 1, { viewerOpened, reads, admin });
-        const wide = {};
-        for (const [who, p] of [['admin', priya], ['member', viewer]]) {
-          await p.setViewportSize({ width: 390, height: 844 });
-          wide[who] = { row: await p.getByText('Compliance notes', { exact: true }).first().isVisible().catch(() => false), sideways: await sideways(p) };
-          await shootBothWidths(p, AREA, `uc-757-agent-instruction-sections-${who}`, async () => undefined);
-          await p.setViewportSize({ width: 1440, height: 1000 });
-        }
-        check('32 at 390 wide the settings page draws the list for both people and does not scroll sideways', Object.values(wide).every((w) => w.row && w.sideways <= 1), wide);
-
-        const listReset = armed(priya.waitForResponse((r) => r.request().method() === 'DELETE' && r.url() === LIST && r.ok(), { timeout: 30_000 }));
-        await priya.getByRole('button', { name: 'Reset to default' }).click({ timeout: 10_000 }).catch(() => undefined);
-        await priya.getByRole('alertdialog').getByRole('button', { name: /^Reset/ }).click({ timeout: 3_000 }).catch(() => undefined);
-        const resetSent = Boolean(await listReset.catch(() => null));
-        const lastList = await listNow();
-        check('32 Reset to default on the settings page brings the first list back', resetSent && (firstList.sections ?? []).length > 0 && JSON.stringify(inOrder(lastList)) === JSON.stringify(inOrder(firstList)), { resetSent, compliance: complianceIn(lastList) ?? null, sections: (lastList.sections ?? []).length });
-        check('32 the settings pages log no page errors and no refused requests', settingsLog.length === 0, settingsLog);
-      } finally {
-        // The later steps read the default list whatever this one did.
-        await fetch(LIST, { method: 'DELETE', headers: P }).catch(() => undefined);
-      }
-
-      // 33. Add section is a searchable menu in groups, and a preset is ordinary text. On an agent with no sections
-      // James opens Add section, reads the groups, searches, picks Tone and presses its Warm preset; he types into the
-      // sentence it wrote, and View prompt shows the result under Tone. What the page is asked for beyond the design's
-      // words: the menu's search field has a placeholder that starts with Search; each group is a group named by its
-      // heading holding options; an option's name starts with the section's label and its text holds the section's
-      // example line; a preset is a button or a radio named by its label inside the section's group.
-      const GROUPS = { 'Voice and style': ['Personality', 'Tone'], Context: ['Environment', 'Context'], Behaviour: ['Tool use', 'Error handling', 'Escalation wording'] };
-      const toneItem = ((await listNow()).sections ?? []).find((x) => x.id === 'tone') ?? {};
-      const warm = (toneItem.presets ?? []).find((x) => x.label === 'Warm') ?? {};
-      const preset = await made('/v1/agents', { name: `Preset desk ${RUN}`, role: 'Helps cardholders with disputes' });
-      await made(`/v1/agents/${preset.id}/spec`, await specBody(agents, J, preset.id, { brief: { purpose: 'Help cardholders dispute a charge.', howToAnswer: 'Keep answers short.', handOff: ['The cardholder asks for a person.'], never: [NEVER_RULE] } }), 'PUT');
-      await page.setViewportSize({ width: 1440, height: 1000 });
-      await page.goto(`${consoleUrl}/build/agents/${preset.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await brief.waitFor({ timeout: 120_000 }).catch(() => undefined);
-      await sectionOf(page, 'How to answer').waitFor({ timeout: 60_000 }).catch(() => undefined);
-      await addSection(page).click({ timeout: 10_000 }).catch(() => undefined);
-      const search = page.getByPlaceholder(/^Search/);
-      const options = page.getByRole('listbox').getByRole('option');
-      const firstLines = async (loc) => (await loc.allInnerTexts().catch(() => [])).map((t) => t.trim().split('\n')[0].trim());
-      const menuDrawn = await tried(search.waitFor({ timeout: 10_000 }));
-      const grouped = {};
-      for (const name of Object.keys(GROUPS)) grouped[name] = await firstLines(page.getByRole('listbox').getByRole('group', { name, exact: true }).getByRole('option'));
-      const toneText = await menuItem(page, 'Tone').innerText({ timeout: 5_000 }).catch(() => '');
-      check(
-        '33 Add section opens a menu with a search field and the sections under Voice and style, Context and Behaviour, each with its example line',
-        menuDrawn && JSON.stringify(grouped) === JSON.stringify(GROUPS) && Boolean(toneItem.example) && toneText.includes(toneItem.example ?? '\u0000'),
-        { menuDrawn, grouped, example: toneItem.example ?? null, toneText },
-      );
-      await search.fill('tone', { timeout: 5_000 }).catch(() => undefined);
-      const found = await firstLines(options);
-      await search.fill('zzqxv', { timeout: 5_000 }).catch(() => undefined);
-      const none = menuDrawn ? await options.count() : -1;
-      await search.fill('', { timeout: 5_000 }).catch(() => undefined);
-      check('33 typing in the search field lists Tone first, and a word no section has lists none', found[0] === 'Tone' && found.length < 7 && none === 0, { found, none });
-
-      const MARK = '(first names)';
-      const toneOf = (body) => (body?.data?.spec?.brief?.sections ?? []).find((x) => x.kind === 'tone')?.text ?? '';
-      const presetSaved = armed(page.waitForResponse(async (r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${preset.id}/spec` && r.ok() && toneOf(await r.json().catch(() => ({}))).includes(MARK), { timeout: 30_000 }));
-      await menuItem(page, 'Tone').click({ timeout: 10_000 }).catch(() => undefined);
-      const toneGroup = sectionOf(page, 'Tone');
-      const chip = toneGroup.getByRole('radio', { name: 'Warm', exact: true }).or(toneGroup.getByRole('button', { name: 'Warm', exact: true })).first();
-      const pressed = await tried(chip.click({ timeout: 10_000 }));
-      const filled = Boolean(warm.text) && (await tried(toneGroup.getByText(warm.text ?? '\u0000').first().waitFor({ timeout: 10_000 })));
-      // The brief is read-only while a save is in flight.
-      if (filled) await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 }).catch(() => undefined);
-      const typedInto = filled && (await write('Tone', MARK));
-      const storedTone = toneOf(await (await presetSaved.catch(() => null))?.json().catch(() => ({})));
-      await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 }).catch(() => undefined);
-      check(
-        '33 pressing Warm on Tone writes its sentence as text he types into, and the sentence with his words is what saves',
-        pressed && filled && typedInto && storedTone.includes(MARK) && storedTone.replace(MARK, '').trim() === (warm.text ?? '').trim(),
-        { pressed, filled, typedInto, warm: warm.text ?? null, storedTone },
-      );
-      const presetPrompt = storedTone ? await promptShown(page) : '';
-      check('33 View prompt shows the edited sentence under Tone', storedTone.length > 0 && presetPrompt.includes(`# Tone\n${storedTone}`), { tone: presetPrompt.split('# Tone')[1]?.slice(0, 200) ?? null });
-
-      // 34. Connectors is on the test panel from the start. James opens an agent he has never tested: the panel has no
-      // test yet and already shows Connectors; pressing it makes the test chat and opens the list. Non-vacuous: the
-      // button is looked for before any message is sent, and a panel that makes a chat as it opens fails the count.
-      const tall = Array.from({ length: 60 }, (_, n) => `Rule ${n + 1}: keep the answer short.`).join('\n');
-      const panelDesk = await made('/v1/agents', { name: `Panel desk ${RUN}`, role: 'Helps cardholders with disputes' });
-      await made(`/v1/agents/${panelDesk.id}/spec`, await specBody(agents, J, panelDesk.id, { brief: { purpose: 'Help cardholders dispute a charge.', howToAnswer: tall, handOff: ['The cardholder asks for a person.'], never: [NEVER_RULE] } }), 'PUT');
-      const testsMade = [];
-      const onRequest = (r) => {
-        // A chat starts on the thread routes: POST /v1/threads with the chat's fields under `chat`.
-        if (r.method() === 'POST' && r.url() === `${agents}/v1/threads`) testsMade.push(r.postDataJSON()?.chat ?? {});
-      };
-      page.on('request', onRequest);
-      await page.setViewportSize({ width: 1440, height: 1000 });
-      await page.goto(`${consoleUrl}/build/agents/${panelDesk.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      const panel = page.getByTestId('agent-test-panel');
-      await panel.waitFor({ timeout: 120_000 }).catch(() => undefined);
-      await brief.waitFor({ timeout: 120_000 }).catch(() => undefined);
-      const connectors = panel.getByTestId('connectors-picker');
-      const shownAtStart = await tried(connectors.waitFor({ timeout: 15_000 }));
-      check(
-        '34 a test panel with no test yet shows Connectors, and no test chat has been made',
-        shownAtStart && testsMade.length === 0 && (await panel.getByTestId('new-test').count()) === 0,
-        { shownAtStart, testsMade: testsMade.length, newTest: await panel.getByTestId('new-test').count() },
-      );
-      const threadMade = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${agents}/v1/threads`, { timeout: 30_000 }));
-      if (shownAtStart) await connectors.click({ timeout: 10_000 }).catch(() => undefined);
-      const madeThread = shownAtStart ? ((await (await threadMade.catch(() => null))?.json().catch(() => ({})))?.data ?? {}) : {};
-      const listOpen = await tried(page.getByTestId('connectors-picker-list').waitFor({ timeout: 15_000 }));
-      const threadRead = madeThread.id ? (await fetch(`${agents}/v1/threads/${madeThread.id}`, { headers: J })).status : 0;
-      check(
-        '34 pressing Connectors makes one test chat for this agent and opens the list',
-        listOpen && threadRead === 200 && testsMade.length === 1 && testsMade[0].agentId === panelDesk.id && testsMade[0].test === true,
-        { listOpen, threadRead, testsMade },
-      );
-      page.off('request', onRequest);
-      await page.keyboard.press('Escape').catch(() => undefined);
-
-      // 35. At 1440 the test panel is as tall as the room under the header and stays there while the settings beside it
-      // scroll; at 390 it is in the page's flow, as before. Room below the panel is the page's own padding, taken as at
-      // most 32px; the Connectors row is the composer's last, taken as within 48px of the panel's end. Non-vacuous: the
-      // settings must move more than 100px for the 1440 check to count, and at 390 the panel must move as far as they do.
-      const placed = () =>
-        page.evaluate(() => {
-          const el = document.querySelector('[data-testid="agent-test-panel"]');
-          const r = el.getBoundingClientRect();
-          const b = document.querySelector('[data-testid="agent-brief"]').getBoundingClientRect();
-          const foot = el.querySelector('[data-testid="connectors-picker"]')?.getBoundingClientRect();
-          const over = document.elementFromPoint(r.left + r.width / 2, r.top + 2);
-          return { top: Math.round(r.top), bottom: Math.round(r.bottom), below: Math.round(window.innerHeight - r.bottom), underComposer: foot ? Math.round(r.bottom - foot.bottom) : -1, brief: Math.round(b.top), uncovered: !!over && el.contains(over) };
-        });
-      const wheelOver = async (locator, dy) => {
-        const at = await locator.boundingBox();
-        if (at) await page.mouse.move(at.x + Math.min(at.width / 2, 200), Math.max(at.y, 0) + 40);
-        const was = await page.evaluate(() => document.querySelector('[data-testid="agent-brief"]').getBoundingClientRect().top).catch(() => 0);
-        await page.mouse.wheel(0, dy);
-        // The wheel is applied a frame later: wait for the settings to have moved, or for 5 seconds when they cannot.
-        await page.waitForFunction((y) => document.querySelector('[data-testid="agent-brief"]').getBoundingClientRect().top !== y, was, { timeout: 5_000 }).catch(() => undefined);
-      };
-      // A scroll settles over several frames, so the place is read frame by frame until it meets `met` on two frames
-      // running, for at most 10 seconds; the last reading is returned either way, so a panel that never gets there
-      // fails the check on what was last seen.
-      const settled = async (met) => {
-        const until = Date.now() + 10_000;
-        let last = await placed().catch(() => ({}));
-        let held = 0;
-        while (Date.now() < until) {
-          held = met(last) ? held + 1 : 0;
-          if (held >= 2) break;
-          await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null)))).catch(() => undefined);
-          last = await placed().catch(() => ({}));
-        }
-        return last;
-      };
-      const atRest = await placed().catch(() => ({}));
-      check(
-        '35 at 1440 the test panel reaches the end of the page, with no room under the composer',
-        atRest.below >= 0 && atRest.below <= 32 && atRest.underComposer >= 0 && atRest.underComposer <= 48,
-        atRest,
-      );
-      await wheelOver(brief, 900);
-      // Fails when the settings cannot scroll 100px, or the panel leaves with them, is cut off or is covered.
-      const stuck = (at) => atRest.brief - at.brief > 100 && at.top >= 0 && at.top <= atRest.top && at.below >= 0 && at.below <= 32 && at.uncovered === true;
-      const scrolled = await settled(stuck);
-      check('35 at 1440 the test panel stays in view, whole and uncovered, while the settings scroll past it', stuck(scrolled), { atRest, scrolled });
-      await page.screenshot({ path: evidenceDir('media', AREA, 'uc-757-test-panel-scrolled-admin-1440.png') });
-      await page.setViewportSize({ width: 390, height: 844 });
-      // The narrow layout lands over a few frames after the resize, so the panel is brought into view and read once it
-      // has stopped moving there, asking again if the first scroll ran against the wide layout.
-      const inView = (at) => at.top >= 0 && at.top < 844;
-      let narrowBefore = {};
-      for (let i = 0; i < 3 && !inView(narrowBefore); i++) {
-        await panel.scrollIntoViewIfNeeded().catch(() => undefined);
-        narrowBefore = await settled(inView);
-      }
-      await wheelOver(panel, -300);
-      // Fails when the page cannot scroll 50px, or the panel stays put (sticky) while the settings move.
-      const flowed = (at) => at.brief - narrowBefore.brief > 50 && Math.abs(at.top - narrowBefore.top - (at.brief - narrowBefore.brief)) <= 2 && narrowBefore.top > narrowBefore.brief;
-      const narrowAfter = await settled(flowed);
-      check('35 at 390 the test panel is in the flow under the settings and scrolls with them', flowed(narrowAfter), { narrowBefore, narrowAfter });
-      await page.screenshot({ path: evidenceDir('media', AREA, 'uc-757-test-panel-admin-390.png') });
-      await page.setViewportSize({ width: 1440, height: 1000 });
 
       // 23. Pages reached by the sidebar's links, not by loading their URL: a client navigation keeps the shell mounted,
       // and the walks saw update loops only that way, at both widths.
@@ -856,6 +335,30 @@ await withUiStack(
       const formatted = await savedText();
       await showView(page, 'formatted');
       check('37 Heading and If / else write Markdown a person can read', /^## Second step\./m.test(formatted) && /if …:/.test(formatted) && /otherwise:/.test(formatted), formatted);
+      // The editor's own save must not draw it again: a dialog opened while the save is on its way stays open, with what
+      // was typed in it, and the text typed before it is still on the form.
+      {
+        // Earlier edits on this page have saves of their own; let them land so this save is the only one in flight.
+        await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+        await caretAtLineEnd(page, 'Last step.');
+        await page.keyboard.type(' Then close.', { delay: 40 });
+        const ownSave = armed(page.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/skills/${wideSkill.id}/draft`, { timeout: 60_000 }));
+        await page.getByTestId('rte-insert-skill').click();
+        const skillPicker = page.getByTestId('reference-picker');
+        await skillPicker.waitFor({ timeout: 30_000 });
+        await skillPicker.getByLabel('Search skills').fill('zz-kept');
+        const ownRes = await ownSave;
+        await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+        // The copy the save returned is read and drawn after the header says Saved; there is no event to wait for when it
+        // does not redraw, so the check watches for a second.
+        await page.waitForTimeout(1000);
+        const stillOpen = await skillPicker.isVisible();
+        const searched = stillOpen ? await skillPicker.getByLabel('Search skills').inputValue().catch(() => null) : null;
+        const onForm = await doc.innerText();
+        check('37 a dialog opened while the editor saves stays open with what was typed, and the text stays on the form', ownRes?.ok() && stillOpen && searched === 'zz-kept' && onForm.includes('Last step. Then close.'), { saved: ownRes?.status(), stillOpen, searched, tail: onForm.slice(-40) });
+        if (stillOpen) await page.keyboard.press('Escape');
+        await skillPicker.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => undefined);
+      }
       const before = await page.getByTestId('reference-chip').count();
       await page.getByTestId('rte-insert-tool').click();
       const picker = page.getByTestId('reference-picker');
@@ -941,10 +444,45 @@ await withUiStack(
       const savedTable = await storedOnceHas(TABLE);
       check('39 a table pasted from a spreadsheet saves one row per line with its cells apart by tabs', TABLE.test(savedTable), savedTable);
       }
+      // 40. The skill editor saves a field when it is left, and a change left alone after 3 s with no field left; typing
+      // with pauses sends nothing. (Leaving the page saves nothing on a skill: that is not part of this page yet.)
+      {
+        const autoSkill = await made('/v1/skills', { name: `Autosave walk ${RUN}`, ownerTeam: 'team_ops', useWhen: 'Never, it is a walk.', instructions: 'Say it plainly.' });
+        await page.goto(`${consoleUrl}/build/skills/${autoSkill.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const useWhen = page.getByTestId('skill-use-when');
+        await useWhen.waitFor({ timeout: 120_000 });
+        await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+        const skillPut = (r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/skills/${autoSkill.id}/draft`;
+        const sent = [];
+        const note = (r) => skillPut(r) && sent.push(r.request().postData() ?? '');
+        page.on('response', note);
+        try {
+          await useWhen.click();
+          await page.keyboard.press('End');
+          await page.keyboard.type(' blurred');
+          await useWhen.blur();
+          const onBlur = await waitFor(async () => sent.some((b) => b.includes(' blurred')), 1500);
+          await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
+          const afterBlur = sent.length;
+          await useWhen.click();
+          await page.keyboard.press('End');
+          await page.keyboard.type(' idle');
+          // Well inside the 3 s wait the field has been neither left nor idle long enough: nothing goes.
+          await page.waitForTimeout(1200);
+          const early = sent.length - afterBlur;
+          const onIdle = await waitFor(async () => sent.slice(afterBlur).some((b) => b.includes(' idle')), 8_000);
+          // Read back through the API before the page is left: both edits are stored, not only sent.
+          const readBack = (await (await fetch(`${agents}/v1/skills/${autoSkill.id}`, { headers: J })).json()).data;
+          const storedUseWhen = readBack?.content?.useWhen ?? readBack?.useWhen ?? '';
+          check('40 the skill editor saves a field when it is left and a change after 3 s idle, and nothing in between', onBlur && early === 0 && onIdle && storedUseWhen.includes(' blurred') && storedUseWhen.includes(' idle'), { onBlur, early, onIdle, sent: sent.length, storedUseWhen });
+        } finally {
+          page.off('response', note);
+        }
+      }
       // A skill publish waiting on Maya, the way the walk made one: the team's skill publishes always need a review.
-      const policy = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/policies/publishReview`, { method: 'PUT', headers: as(await tokenFor(PRIYA)), body: JSON.stringify({ value: { skills: 'always' } }) });
+      const policy = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/policies/publishReview`, { method: 'PUT', headers: await as(PRIYA), body: JSON.stringify({ value: { skills: 'always' } }) });
       // A policy change ends the tokens issued before it.
-      const fresh = as(await tokenFor(JAMES));
+      const fresh = await as(JAMES);
       const post = async (path, body) => (await (await fetch(`${agents}${path}`, { method: 'POST', headers: fresh, body: JSON.stringify(body) })).json()).data ?? {};
       const asked = await post('/v1/skills', { name: `Reviewed walk ${RUN}`, ownerTeam: 'team_ops', useWhen: 'The cardholder asks for a statement.', instructions: 'Send the latest statement.', steps: [{ do: 'Say where the statement is.' }] });
       const request = await post(`/v1/skills/${asked.id}/publish-requests`, { note: 'uc-757 walk' });

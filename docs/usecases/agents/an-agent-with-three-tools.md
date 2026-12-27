@@ -199,7 +199,7 @@ agent = next(a for a in builder.agents.list() if a["name"] == "Branch Concierge"
 wanted = ["get_account", "get_statement", "place_hold"]
 offered = {o["id"] for o in builder.agents.tool_options("Core banking")}
 assert offered >= set(wanted), offered
-# The seeded agent holds two tools this team no longer offers; saving exactly these three replaces them.
+# The seeded agent holds tools of its own; saving exactly these three replaces them.
 builder.agents.update(agent["id"], {"toolIds": wanted})
 assert builder.agents.publish(agent["id"])["status"] == "approved"
 ```
@@ -212,7 +212,7 @@ const agent = found.find((a: { name: string }) => a.name === 'Branch Concierge')
 const wanted = ['get_account', 'get_statement', 'place_hold'];
 const offered = new Set((await builder.agents.toolOptions('Core banking')).map((o: { id: string }) => o.id));
 assert.ok(wanted.every((id) => offered.has(id)));
-// The seeded agent holds two tools this team no longer offers; saving exactly these three replaces them.
+// The seeded agent holds tools of its own; saving exactly these three replaces them.
 await builder.agents.update(agent.id, { toolIds: wanted });
 assert.equal((await builder.agents.publish(agent.id)).status, 'approved');
 ```
@@ -220,7 +220,7 @@ assert.equal((await builder.agents.publish(agent.id)).status, 'approved');
 ```bash tab="CLI"
 opsai policies set toolWritesNeedApproval true --profile security --team team_ops
 AGENT=$(opsai agents --json list | jq -r '.[] | select(.name == "Branch Concierge") | .id')
-# The seeded agent holds two tools this team no longer offers; saving exactly these three replaces them.
+# The seeded agent holds tools of its own; saving exactly these three replaces them.
 opsai agents --json export "$AGENT" | jq '.toolIds = ["get_account", "get_statement", "place_hold"]' > branch-concierge.json
 opsai agents apply branch-concierge.json
 opsai agents --json publish "$AGENT" | jq -e '.status == "approved"'

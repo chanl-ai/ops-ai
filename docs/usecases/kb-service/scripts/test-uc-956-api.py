@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import base64
 import io
+import re
+import shutil
 import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
 import httpx
+import real_documents as docs
 from docx import Document
 from PIL import Image, ImageDraw
 from reportlab.lib.pagesizes import LETTER
@@ -25,6 +28,8 @@ from usecase_harness import ROOT, TEAM, bearer, check, data, fake_openai, finish
 OWNER = "maya@harborpine.example"
 RULES = ROOT / "services/kb-service/tests/fixtures/picture-reading-fake-openai"
 LIMIT = 20  # documents-service's PICTURE_PAGES_PER_FILE
+# Whether this machine reads scans: where it cannot, nobody looked at a blank page, so it fails instead.
+OCR = shutil.which("tesseract") is not None
 
 
 def diagram() -> ImageReader:
@@ -53,6 +58,18 @@ def pdf(pages: list[str | None]) -> bytes:
             for line in page.split(". "):
                 text.textLine(line)
             c.drawText(text)
+        c.showPage()
+    c.save()
+    return out.getvalue()
+
+
+def footed(pages: list[str]) -> bytes:
+    """A text page per string, each with a "Page n of m" footer at the bottom."""
+    out = io.BytesIO()
+    c = Canvas(out, pagesize=LETTER)
+    for number, line in enumerate(pages, start=1):
+        c.drawString(72, 700, line)
+        c.drawString(280, 40, f"Page {number} of {len(pages)}")
         c.showPage()
     c.save()
     return out.getvalue()
@@ -181,6 +198,70 @@ def main() -> None:
             and merger["notes"] == ["Page 2 was not read. Not described: the model is not cleared for this file's sensitivity."],
             {"pages": merger["pages"], "notes": merger["notes"]},
         )
+
+        # Pictures go off again: documents-service then writes its own reason on each unread page.
+        off = people.put("/v1/policies/pageImages", json={"value": False}, headers=bearer(session, "team_ops"))
+        if off.status_code != 200:
+            raise SystemExit(f"FAIL the team's pageImages policy was not turned off: {off.text[:300]}")
+        plan = push(k, src["id"], "floor-plan.pdf", docs.blank_scan(), "application/pdf")
+        deadline = time.monotonic() + 180
+        while (got := data(k.get(f"/v1/items/{plan}")))["status"] not in ("indexed", "failed") and time.monotonic() < deadline:
+            time.sleep(1)
+        check(
+            "12 with page pictures off, a drawing-only PDF is indexed with a note that no text was found",
+            got["status"] == "indexed" and not got.get("errorClass") and str(got.get("warning", "")).startswith("No text was found")
+            if OCR
+            else got["status"] == "failed" and got.get("errorClass") == "no_text",
+            {key: got.get(key) for key in ("status", "errorClass", "error", "warning")},
+        )
+
+        sketch = push(k, src["id"], "site-sketch.pdf", pdf([None]), "application/pdf")
+        deadline = time.monotonic() + 180
+        while data(k.get(f"/v1/items/{sketch}"))["status"] not in ("indexed", "failed") and time.monotonic() < deadline:
+            time.sleep(1)
+        both = [data(k.get(f"/v1/items/{i}")) for i in (plan, sketch)]
+        check(
+            "14 two different drawing-only PDFs in one base each stay their own document",
+            all(
+                "duplicateOf" not in d
+                and (
+                    d["status"] == "indexed" and str(d.get("warning", "")).startswith("No text was found")
+                    if OCR
+                    else d["status"] == "failed"
+                )
+                for d in both
+            ),
+            [{key: d.get(key) for key in ("title", "status", "duplicateOf", "warning")} for d in both],
+        )
+
+        halves = ["The event queue carries every claim photo to the", "adjusters within five minutes of upload."]
+        footer = blocks(text_of(k, push(k, src["id"], "footed.pdf", footed(halves), "application/pdf")))
+        said = [b["text"] for b in footer]
+        check(
+            "16 a PDF's kept page number footer is a block of its own, never merged with other words",
+            any("adjusters within" in t for t in said)
+            and all(re.sub(r"Page \d of 2", "", t).strip() == "" for t in said if "of 2" in t),
+            said,
+        )
+
+        tidy = data(k.post("/v1/sources", json={"type": "push", "name": "Tidied files", "kbIds": [base["id"]]}))
+        data(k.patch(f"/v1/sources/{tidy['id']}", json={"cleaning": {"furniture": True}}))
+        cleaned = blocks(text_of(k, push(k, tidy["id"], "footed-tidy.pdf", footed(halves), "application/pdf")))
+        check(
+            "18 with page furniture cleaned, no page number footer is in the text",
+            any("adjusters within" in b["text"] for b in cleaned) and not any("of 2" in b["text"] for b in cleaned),
+            cleaned,
+        )
+
+        if OCR:
+            warning = data(k.get(f"/v1/items/{plan}")).get("warning")
+            drawing = data(k.get(f"/v1/items/{plan}/text"))
+            check(
+                "17 a drawing-only PDF's warning names its page, and its text view does not call it a failure",
+                warning == "No text was found in the picture of page 1, so agents cannot cite it."
+                and drawing["status"] == "done",
+                {"warning": warning, "text": drawing},
+            )
 
         other = k.get("/v1/items/itm_missing/text")
         check("5 a document the team does not have has no text to show", other.status_code == 404, other.text[:300])

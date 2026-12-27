@@ -65,7 +65,7 @@ from .chat_attachments import ChatAttachmentReader
 from .child_runs import ChildRuns
 from .deps import Runtime
 from .envelope import install_error_handlers
-from .fencing import ToolsFence
+from .fencing import DeadRuns, ToolsFence
 from .file_names import FilesServiceNames
 from .file_text import ReadingText
 from .memory import MemoryReads
@@ -73,7 +73,7 @@ from .memory_retention import PlatformRetention, expire_forever
 from .metering import CountingModels
 from .model_aliases import HttpModelAliases, ModelAliases, StaticModelAliases
 from .ops_tools import OpsReads, catch_up_assistants, team_created_handlers
-from .people_names import PlatformPeopleNames
+from .people_names import PlatformPeopleNames, PlatformTeamPeople
 from .platform_policies import PlatformPolicies
 from .read_caches import ChatReads
 from .review_sla import PlatformReviewSla
@@ -362,6 +362,7 @@ async def open_runtime(
         rt.policies = PlatformPolicies(platform)
         rt.team_names = PlatformTeamNames(platform)
         rt.people_names = PlatformPeopleNames(platform)
+        rt.team_people = PlatformTeamPeople(platform)
     rt.gateway = gateway_client is not None
     rt.model_aliases = (
         HttpModelAliases(service_client(settings, models_http, "models"))
@@ -445,6 +446,7 @@ async def open_runtime(
                 owner=owner or instance_owner(settings.port),
                 ttl=settings.lease_ttl_seconds,
                 on_takeover=ToolsFence(gateway_client, rt.graph_store) if gateway_client else None,
+                on_dead_run=DeadRuns(rt.graph_store),
             )
             rt.agent_graph = lambda agent_id: agent_wrapper.build(deps, saver, agent_id=agent_id)
             rt.graph_deps = deps

@@ -34,7 +34,8 @@ from ops_engine import default_registry
 from ops_engine.ports import EnginePorts
 from ops_engine.store import RunStore
 from ops_engine.worker import Worker, WorkerHost
-from ops_identity import ActingForTokens, ServiceClient, dev_service_signer, mint_service_token
+from ops_identity import ActingForTokens, ServiceClient, dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_service_kit.settings import Settings
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
 from tests.conftest import SEED, FakeGraphModels, emptied, fixture_knowledge, scripted_model, with_sign_in
@@ -64,13 +65,14 @@ class Stack:
 
     async def send(self, name: str, key: str, payload: dict[str, Any]) -> Any:
         """One tool_access event as tools-service's relay posts it."""
-        token = mint_service_token(
+        token = service_token(
             dev_service_signer(),
             service="tools",
             audience="agents",
             tenant_id="local",
             scopes=["events:emit"],
             team_id="team_ops",
+            ttl_s=TEST_TOKEN_TTL_S,
         )
         body = {"name": name, "key": key, "teamId": "team_ops", "payload": payload}
         r = await self.client.post("/v1/events", json=body, headers={"Authorization": f"Bearer {token}"})
@@ -204,7 +206,7 @@ async def test_a_revoke_that_lands_while_a_decision_is_being_taken_refuses_it(
 
     monkeypatch.setattr(engine_reviews, "enqueue_resume", revoked_first)
     r = await stack.client.post(
-        f"/reviews/{run_id}/decision", json={"decision": "reject", "inputs": {"reason": "Not now"}}, headers=DECIDER
+        f"/reviews/{run_id}/decision", json={"decision": "reject", "reason": "Not now"}, headers=DECIDER
     )
     assert r.status_code == 409, f"the decision answered {r.status_code}: {r.text[:300]}"
     assert r.json()["error"]["message"] == REFUSAL, r.text

@@ -23,11 +23,15 @@ from pydantic.alias_generators import to_camel
 from ops_service_kit.http import Out
 from ops_service_kit.settings import Settings
 
+from .store.risk_entries import OpenEntry, RiskEntries
 from .store.risk_projects import RiskProjectRecord, RiskProjects
 
 Source = Literal["sample", "stored"]
 Level = Literal["critical", "high", "medium", "low"]
-ProjectStatus = Literal["scoping", "drafting", "in_review", "evidence_gaps", "mitigation_overdue", "approved"]
+# changes_needed: the register changed after the project was approved, so the approval no longer covers it.
+ProjectStatus = Literal[
+    "scoping", "drafting", "in_review", "evidence_gaps", "mitigation_overdue", "approved", "changes_needed"
+]
 # What a project assesses: one of the team's agents or workflows (kept by id), an outside system, a vendor's feature
 # or a model. None reads as Other.
 ProjectKind = Literal["agent", "workflow", "outside_system", "vendor_feature", "model"]
@@ -390,7 +394,16 @@ FORMER_MEMBER = "Former member"
 _NO_LEVELS = LevelMix(high=0, medium=0, low=0, total=0)
 
 
-def _row(p: RiskProjectRecord) -> ProjectRow:
+# The lowest score of each band on the 5 by 5 grid, highest first; risk_register uses the same.
+_BANDS: tuple[tuple[int, Literal["high", "medium", "low"]], ...] = ((15, "high"), (5, "medium"), (1, "low"))
+
+
+def _band(score: int) -> Literal["high", "medium", "low"]:
+    return next(b for low, b in _BANDS if score >= low)
+
+
+def _row(p: RiskProjectRecord, risks: list[OpenEntry] | None = None) -> ProjectRow:
+    origins = Counter(e.origin for e in risks or [])
     return ProjectRow(
         id=p.id,
         name=p.name,
@@ -398,8 +411,8 @@ def _row(p: RiskProjectRecord) -> ProjectRow:
         uses_ai=p.uses_ai,
         status=cast(ProjectStatus, p.status),
         residual=cast(Level | None, p.residual),
-        internal_risks=0,
-        third_party_risks=0,
+        internal_risks=origins["internal"],
+        third_party_risks=origins["third_party"],
         documents_approved=0,
         documents_required=0,
         kind=cast(ProjectKind | None, p.kind),
@@ -409,42 +422,57 @@ def _row(p: RiskProjectRecord) -> ProjectRow:
 
 @dataclass(frozen=True)
 class StoredRiskSource:
-    """Each team's saved projects (`risk_projects`). Assessments, risks and documents are not saved yet, so every
-    count they feed is 0 and every list of them is empty; nothing sample is mixed in, and each answer says `stored`."""
+    """Each team's saved projects (`risk_projects`) and their open risks (`risk_entries`), counted here from the saved
+    rows. Documents are not saved yet, so every count they feed is 0; nothing sample is mixed in, and each answer says
+    `stored`."""
 
     store: RiskProjects
+    entries: RiskEntries
 
     async def portfolio(self, tenant_id: str, team_id: str) -> RiskPortfolio:
         saved = await self.store.of_team(tenant_id, team_id)
-        rows = sorted((_row(p) for p in saved), key=lambda r: _residual_rank(r.residual))
+        open_risks = await self.entries.open_of_team(tenant_id, team_id)
+        by_project: dict[str, list[OpenEntry]] = {}
+        for e in open_risks:
+            by_project.setdefault(e.project_id, []).append(e)
+        rows = sorted((_row(p, by_project.get(p.id)) for p in saved), key=lambda r: _residual_rank(r.residual))
         mix = Counter(r.residual for r in rows)
         lines = Counter(p.business_line for p in saved if p.business_line)
+        today = date.today().isoformat()
+        overdue = [e for e in open_risks if e.due_on is not None and e.due_on < today]
+        bands: dict[str, Counter[str]] = {}
+        for e in open_risks:
+            bands.setdefault(e.category, Counter())[_band(e.score)] += 1
+        origins = Counter(e.origin for e in open_risks)
         return RiskPortfolio(
             source="stored",
             summary=RiskSummary(
-                open_risks=0,
+                open_risks=len(open_risks),
                 open_risks_change=0,
-                above_appetite=0,
+                above_appetite=sum(_band(e.score) == "high" for e in open_risks),
                 above_appetite_change=0,
                 projects_in_review=sum(r.status == "in_review" for r in rows),
                 projects_using_ai=sum(r.uses_ai for r in rows),
                 median_days_to_sign_off=0,
                 previous_median_days_to_sign_off=0,
-                mitigations_overdue=0,
-                projects_with_overdue_mitigations=0,
+                mitigations_overdue=len(overdue),
+                projects_with_overdue_mitigations=len({e.project_id for e in overdue}),
                 open_questions=0,
                 questions_older_than_a_week=0,
             ),
             residual_mix=LevelMix(
                 critical=mix["critical"], high=mix["high"], medium=mix["medium"], low=mix["low"], total=len(rows)
             ),
-            origin=OriginMix(internal=0, third_party=0, total=0),
+            origin=OriginMix(internal=origins["internal"], third_party=origins["third_party"], total=len(open_risks)),
             weeks=[],
             business_lines=[
                 BusinessLine(name=n, projects=c, open_risks=0, above_appetite=0, median_days_to_sign_off=0)
                 for n, c in sorted(lines.items())
             ],
-            categories=[],
+            categories=[
+                CategoryMix(name=n, high=b["high"], medium=b["medium"], low=b["low"], total=b.total())
+                for n, b in sorted(bands.items())
+            ],
             attention=[],
             projects=rows,
         )
@@ -453,15 +481,20 @@ class StoredRiskSource:
         p = await self.store.one(tenant_id, team_id, project_id)
         if p is None:
             return None
+        risks = [e for e in await self.entries.open_of_team(tenant_id, team_id) if e.project_id == project_id]
+        row = _row(p, risks)
+        scores: dict[str, list[int]] = {}
+        for e in risks:
+            scores.setdefault(e.category, []).append(e.score)
         return RiskProjectHub(
             source="stored",
-            project=_row(p),
+            project=row,
             stats=ProjectStats(
                 residual=cast(Level | None, p.residual),
-                above_appetite=0,
-                risks=0,
-                internal_risks=0,
-                third_party_risks=0,
+                above_appetite=sum(_band(e.score) == "high" for e in risks),
+                risks=len(risks),
+                internal_risks=row.internal_risks,
+                third_party_risks=row.third_party_risks,
                 documents_approved=0,
                 documents_required=0,
                 documents_in_review=0,
@@ -469,7 +502,10 @@ class StoredRiskSource:
                 open_questions=0,
                 questions_waiting_on_project=0,
             ),
-            categories=[],
+            categories=[
+                ProjectCategory(name=n, risks=len(each), residual=_band(max(each)))
+                for n, each in sorted(scores.items())
+            ],
             document_groups=[],
             activity=[],
             assessments=[],
@@ -488,13 +524,13 @@ class StoredRiskSource:
         return None
 
 
-def source_for(settings: Settings, store: RiskProjects) -> RiskSource:
+def source_for(settings: Settings, store: RiskProjects, entries: RiskEntries) -> RiskSource:
     """The one place the Risk area's source is chosen (settings.risk_source)."""
     match settings.risk_source:
         case "sample":
             return SampleRiskSource.from_file(settings.risk_sample_file)
         case "stored":
-            return StoredRiskSource(store)
+            return StoredRiskSource(store, entries)
 
 
 def risk_source(request: Request) -> RiskSource:

@@ -25,6 +25,7 @@ from ..store.graphs import GraphStore
 from ..store.leases import Leases
 from .budgets import GatewayBudgets
 from .model_aliases import ModelAliases
+from .people_names import PlatformTeamPeople
 from .timer_port import PollingScheduler, TimerScheduler
 from .usage import AdmitAll, KeyAdmission
 
@@ -98,6 +99,8 @@ class Runtime:
     chat_attachments: Any = None
     # People's display names from platform-service (people_names.py); None without a platform URL.
     people_names: Any = None
+    # Who is in a team, for an agent's owner and sponsor (people_names.py); None without a platform URL.
+    team_people: PlatformTeamPeople | None = None
     # The apps line kept per team and person (apps_line.AppsLine); set with the graphs, forgotten on a turn-on.
     apps_line: Any = None
     # System workflows (service_events.py): the shipped list when None; a test sets its own. Published to a tenant the

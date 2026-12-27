@@ -10,4 +10,4 @@ services/platform-service/src/ops_platform/store/lifecycle.py role-constant OWNE
 services/platform-service/src/ops_platform/store/tables.py role-constant OWNER.id 3  # keep: the one-Owner unique index on each database
 services/platform-service/src/ops_platform/api/app.py route-undecided route 48  # measured after the 1.1.0 merge and develop's dev sign-in routes, which brought the sign-in link routes: each route is named public, own-record or service-only with its reason, or calls can() (three roles, A4)
 services/platform-service/src/ops_platform/roles.py role-constant OWNER.id 1  # keep: only the install account's Owner holds the install right (row E59)
-services/platform-service/src/ops_platform/api/risk_routes.py route-undecided route 8  # measured: each is gated by the AI Risk area dependency (area_on, then require_admin), which the checker does not follow through dependencies= (three roles, A4)
+services/platform-service/src/ops_platform/api/risk_routes.py route-undecided route 1  # service-only: the review decision route takes tools-service's token, never a person's (E64)

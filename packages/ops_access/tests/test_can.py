@@ -27,8 +27,9 @@ from ops_access import (
     publish_mode,
     require_provisioner,
 )
-from ops_identity import Identity, Principal, ServiceAuth, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_access.catalogue import in_catalogue
+from ops_identity import Identity, Principal, ServiceAuth
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import Ed25519Signer, mint
 from ops_service_kit.errors import Forbidden
 
@@ -202,7 +203,7 @@ async def test_a_service_needs_the_scope_its_token_lists() -> None:
         verifiers={SERVICES.kid: (SERVICES.verifier("kb"), "agents")},
         scopes={"agents": ["knowledge:view"]},
     )
-    token = mint_service_token(
+    token = service_token(
         SERVICES, service="agents", audience="kb", tenant_id="ten_a", scopes=["knowledge:view"], team_id="team_a"
     )
     svc = await auth.principal(authorization=f"Bearer {token}")
@@ -251,9 +252,7 @@ async def test_a_service_token_with_no_team_acts_on_no_teams_record() -> None:
         verifiers={SERVICES.kid: (SERVICES.verifier("files"), None)},
         scopes={"scanner": ["files:decide"]},
     )
-    token = mint_service_token(
-        SERVICES, service="scanner", audience="files", tenant_id="ten_a", scopes=["files:decide"]
-    )
+    token = service_token(SERVICES, service="scanner", audience="files", tenant_id="ten_a", scopes=["files:decide"])
     scanner = await auth.principal(authorization=f"Bearer {token}")
     assert scanner.team_id is None
     assert ACCESS.can(scanner, "files", "decide") == "all"
@@ -266,8 +265,14 @@ async def _provisioner(scopes: list[str]) -> Principal:
         verifiers={SERVICES.kid: (SERVICES.verifier("agents"), "platform")},
         scopes={"platform": ["agents:provision", "agents:edit", "agents:delete"]},
     )
-    token = mint_service_token(
-        SERVICES, service="platform", audience="agents", tenant_id="ten_a", scopes=scopes, team_id="team_a"
+    token = service_token(
+        SERVICES,
+        service="platform",
+        audience="agents",
+        tenant_id="ten_a",
+        scopes=scopes,
+        team_id="team_a",
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return await auth.principal(authorization=f"Bearer {token}")
 
@@ -423,8 +428,8 @@ def test_a_grid_encodes_into_a_short_claim_and_back() -> None:
     grants: list[Grant] = [("agents", "view", "all"), ("memory", "edit", "own"), ("chat", "view", "own")]
     claim = encode_grid(grants)
     assert sorted(decode_grid(claim)) == sorted(grants)
-    # Every cell of the catalogue's 28 areas: one more area adds about 22 characters.
-    assert len(str(encode_grid([(a, x, "all") for a in AREAS for x in ACTIONS]))) < 680
+    # Every cell of the catalogue: one more full area adds about 22 characters, a one-action area about 12.
+    assert len(str(encode_grid([(a, x, "all") for a in AREAS for x in ACTIONS if in_catalogue(a, x)]))) < 690
 
 
 async def test_a_refusal_names_the_roles_the_workspaces_edited_grid_gives_the_cell() -> None:

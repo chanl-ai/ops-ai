@@ -25,6 +25,7 @@ from ops_store.team_scope import any_team, team_visible
 
 from .agent_registry import digest_of, publish_requested
 from .base import metadata
+from .publish_log import move_live
 from .tenancy import OWNER, current_tenant
 from .versioned import VersionedRegistry
 
@@ -343,10 +344,15 @@ class GuardrailRegistry(VersionedRegistry[GuardrailRow, GuardrailVersion]):
                 )
                 .values(published_at=at, published_by=by, review_id=review_id)
             )
-            await c.execute(
-                registry_guardrails.update()
-                .where(registry_guardrails.c.id == guardrail_id)
-                .values(published_version=version, updated_at=at)
+            await move_live(
+                c,
+                registry_guardrails,
+                registry_guardrails.c.id == guardrail_id,
+                kind="guardrail",
+                version=version,
+                by=by,
+                review_id=review_id,
+                updated_at=at,
             )
 
     async def set_status(self, guardrail_id: str, status: str) -> None:

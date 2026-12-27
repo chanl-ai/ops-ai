@@ -171,7 +171,7 @@ async def test_a_new_version_with_no_text_leaves_the_indexed_one_answering_both_
     item = await only_item(stack.client, src["id"])
     # The reading itself succeeded, so this is a version with no text and not one that could not be read.
     read = stack.readings.kept[second, "off"]["status"]
-    assert (read, item["status"], item.get("errorClass")) == ("done", "failed", "parse"), (read, item)
+    assert (read, item["status"], item.get("errorClass")) == ("done", "failed", "no_text"), (read, item)
     assert await answering(stack, kb["id"]) == before
 
 

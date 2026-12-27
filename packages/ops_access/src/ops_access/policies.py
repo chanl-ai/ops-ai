@@ -48,6 +48,8 @@ class Policy:
     choices: tuple[tuple[str, str, str], ...] = ()
     # A fact no value of the policy changes, said under it on the Policies page.
     note: str = ""
+    # What a switch means for people while it is on, said under it on the Policies page only while On is chosen.
+    on_note: str = ""
     # An "hours" policy's largest value, or a "names" policy's longest name; None takes the general limit (a year of
     # hours, 200 characters).
     maximum: int | None = None
@@ -176,6 +178,18 @@ POLICIES: tuple[Policy, ...] = (
         per_team=True,
         live=True,
         title="Require passing evals to publish",
+        decides="waits",
+    ),
+    Policy(
+        "ownerRequired",
+        # Off: an agent with no owner, or whose owner left the team, publishes.
+        {},
+        "Whether an agent needs an owner before it can be published.",
+        changed_by=("reviews", "manage"),
+        per_team=True,
+        live=True,
+        title="Require an owner to publish",
+        on_note="Agents with no owner are refused at their next publish.",
         decides="waits",
     ),
     Policy(
@@ -617,8 +631,8 @@ def policy(p: Principal, key: str) -> Any:
 
 def team_on(values: object, team: str | None) -> bool:
     """Whether `team` turned a per-team switch on (toolWritesNeedApproval, aiSteps, taskAssist, checkBeforeSend,
-    pageImages, skillPublishStrict, evalsRequired), from the value GET /v1/policies/{key} returns (read live on each
-    call); off for a team that set nothing."""
+    pageImages, skillPublishStrict, evalsRequired, ownerRequired), from the value GET /v1/policies/{key} returns (read
+    live on each call); off for a team that set nothing."""
     return team is not None and json_object(values).get(team) is True
 
 

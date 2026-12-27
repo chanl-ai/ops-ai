@@ -42,6 +42,7 @@ from ops_store import isolation
 
 from .environments import TEST
 from .gateway_calls import MCP, WRITES, Allowed, CallRequest, GatewayCalls, Outcome, Run
+from .knowledge_tools import KnowledgeGrant
 from .mcp_tools import PLATFORM, PlatformTools
 from .modules.directory import Directory, Sees, Team
 from .registry import GrantableTool, Resolved, ToolRegistry, platform_operation
@@ -277,6 +278,8 @@ class McpAdapter:
             key=new_id("mcp"),
             # A test run: it takes the app's sandbox account when the team has one, and its writes wait for a person.
             run_context={"environment": TEST},
+            # A link reads the bases it was made with; the team's whole address is the person's own reach.
+            grant=_link_grant(who.link) if who.link is not None else None,
         )
         outcome = await self.calls.call(
             who.principal,
@@ -288,6 +291,10 @@ class McpAdapter:
             link_id=who.link.id if who.link else None,
         )
         return _tool_result(outcome)
+
+
+def _link_grant(link: McpLink) -> KnowledgeGrant:
+    return KnowledgeGrant(tuple(k for t in link.tools for k in t.knowledge_bases or []))
 
 
 def _key_reaches(principal: Principal, link: McpLink | None) -> None:

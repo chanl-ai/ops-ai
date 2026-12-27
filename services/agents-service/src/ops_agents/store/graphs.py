@@ -7,7 +7,7 @@ Column types are the portable ones (JSON, not JSONB) so the API tests run on SQL
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 import sqlalchemy as sa
 import sqlalchemy.exc
@@ -491,10 +491,11 @@ class GraphStore(RuntimeStore):
         generation: int | None = None,
         by_generation: int | None = None,
     ) -> None:
-        """The run's process died holding the lease: interrupted by a crash, recorded before the recovery starts. The
-        dead run wrote no events (they are written at the end), so the sweeper records who owned it, which nodes were
-        running when it died and its generation, from the lease and the last checkpoint. `by_generation` is the
-        sweeper's own new generation, checked in this transaction."""
+        """The run's process died holding the lease: interrupted by a crash, recorded as its thread is taken over
+        (Leases.on_dead_run). The dead run wrote no events (they are written at the end), so the record holds who
+        owned it and its generation, from the lease. `by_generation` is the new holder's generation, checked in this
+        transaction. A second call for a run already recorded as crashed adds only `running`, the nodes the last
+        checkpoint says were running, which the sweeper reads once it holds the thread."""
 
         crashed = {
             "event": "crashed",
@@ -503,7 +504,7 @@ class GraphStore(RuntimeStore):
         async with self.tx() as c:
             row = (
                 await c.execute(
-                    sa.select(graph_runs.c.events, graph_runs.c.thread_id).where(
+                    sa.select(graph_runs.c.events, graph_runs.c.thread_id, graph_runs.c.status).where(
                         graph_runs.c.id == run_id, team_visible(graph_runs)
                     )
                 )
@@ -511,6 +512,15 @@ class GraphStore(RuntimeStore):
             if row is None:
                 return
             await check_fence(c, row.thread_id, by_generation)
+            events = cast(list[Json], list(row.events or []))
+            last = events[-1] if events else None
+            if row.status == "crashed" and running and last is not None and last.get("event") == "crashed":
+                data: Json = {**cast(Json, last.get("data") or {}), "running": [*running]}
+                told: Json = {**last, "data": data}
+                await c.execute(
+                    graph_runs.update().where(graph_runs.c.id == run_id).values(events=[*events[:-1], told])
+                )
+                return
             await c.execute(
                 graph_runs.update()
                 .where(graph_runs.c.id == run_id, graph_runs.c.status == "running")

@@ -1,6 +1,6 @@
 // uc-394 a person signs a connection in once with the team's account, ui layer:
 // docs/usecases/tools-service/connections-sign-in.md. Priya, an Operations admin, opens a team-account OAuth app
-// on its app page, signs the team account in once from its row, and Test on the Keys row works with it.
+// on its app page, signs the team account in once from its row, and Test now in that row's menu works with it.
 // The app is set up through the API.
 import { check, chromium, consoleSignIn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { CONNECTION_STACK, allowBank, connection, testTeamAccount } from '../../lib/connection_ui.mjs';
@@ -26,9 +26,9 @@ await withUiStack(
         await route.fulfill({ response });
       });
       await page.goto(`${consoleUrl}/integrations/apps/${encodeURIComponent(conn.appId)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      await page.getByTestId('app-accounts').waitFor({ timeout: 90_000 });
+      await page.locator('[data-testid^="account-state-"]').first().waitFor({ timeout: 90_000 });
       // The team account's row offers Sign in until it has signed in once.
-      const signIn = page.getByTestId('app-sign-in-team');
+      const signIn = page.locator('[data-testid^="account-sign-in-"]');
       const offered = (await signIn.count()) > 0;
       let closed = false;
       if (offered) {

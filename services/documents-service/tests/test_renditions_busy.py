@@ -3,15 +3,15 @@ instead of being asked again at once; and one that stays busy ends the reading a
 as a reading that looks complete. The wait between asks is the time the worker names, never past a cap, and long enough
 for a conversion to end. The worker is faked at its HTTP edge, behind the real HttpConverter.
 
-The wait is the reading's job queued to be due again, holding no slot and no lease. No clock reaches a process from
-outside, so a test reads how long the job waits from its row (`documents_jobs.available_at`), passes that time by
-moving the due time back (as test_reading_jobs lapses a lease), and has the process claim the job as its poll does."""
+The wait is the reading's job queued to be due again, holding no slot and no lease. The job rows' clock is a
+LeaseClock (`Jobs.now`) only the test moves on, so how long a job waits (`documents_jobs.available_at` less that clock)
+does not depend on how fast the host is. A test passes the time on it and has the process claim the job as its poll
+does."""
 
 from __future__ import annotations
 
 import asyncio
 import importlib.util
-import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,11 +27,11 @@ from ops_documents.store.jobs import READING, documents_jobs
 from ops_identity import ServiceClient
 from ops_service_kit.settings import Settings
 from ops_store import isolation
-from ops_store.dialect import db_epoch
+from ops_store.conformance import LeaseClock
 from ops_store.jobs import QUEUED
 
 from .conftest import OPS, Make
-from .test_renditions import NOTE_PAGES, drawn, note
+from .test_renditions import NOTE_PAGES, ask, drawn, note, read_all
 
 # The longest three asks can span: two waits at the cap of 30 s the reading never waits past. A conversion runs up to
 # the worker's own timeout (90 s), which three asks cannot cover; this is the part of it they can.
@@ -68,28 +68,14 @@ class Waits:
 
 
 async def job_wait(engine: AsyncEngine, tenant: str) -> tuple[str, float]:
-    """The tenant's reading job as the database holds it: its status, and the seconds until it is due on the
-    database's own clock (negative once due). A test makes one file, so the tenant has one reading job."""
+    """The tenant's reading job as the database holds it: its status, and when it is due on the job rows' clock. A
+    test makes one file, so the tenant has one reading job."""
     t = documents_jobs
-    q = sa.select(t.c.status, t.c.available_at - db_epoch()).where(t.c.tenant_id == tenant, t.c.kind == READING)
+    q = sa.select(t.c.status, t.c.available_at).where(t.c.tenant_id == tenant, t.c.kind == READING)
     with isolation.tenant_wide("test: read the tenant's reading job", tenant_id=tenant):
         async with isolation.isolated_tx(engine) as conn:
-            status, due_in = (await conn.execute(q)).one()
-    return str(status), float(due_in)
-
-
-async def pass_the_wait(s: Any, engine: AsyncEngine) -> None:
-    """The waiting job's time comes, and this process claims it and reads on, as its poll does."""
-    t = documents_jobs
-    q = (
-        sa.update(t)
-        .where(t.c.tenant_id == s.tenant, t.c.kind == READING, t.c.status == QUEUED)
-        .values(available_at=0.0)
-    )
-    with isolation.tenant_wide("test: the tenant's waiting reading job comes due", tenant_id=s.tenant):
-        async with isolation.isolated_tx(engine) as conn:
-            await conn.execute(q)
-    await s.extractor.readings.jobs.pump()
+            status, due_at = (await conn.execute(q)).one()
+    return str(status), float(due_at)
 
 
 def converter_says() -> int:
@@ -130,14 +116,17 @@ async def waited_out(
     s: Any, engine: AsyncEngine, c: httpx.AsyncClient, fid: str, *, worker: Worker, waits: Waits
 ) -> dict[str, Any]:
     """`settled` for a worker that names a wait: each time the reading's job is queued to wait, the seconds it waits
-    are recorded (`waits.said`, rounded up to the second since they are read a moment after they were set) and passed
-    on the worker's clock, and the file must not have been asked for again before then."""
+    are recorded (`waits.said`) and passed on the job rows' clock and the worker's, and the file must not have been
+    asked for again before then."""
+    clock, runner = LeaseClock(), s.extractor.readings.jobs
+    runner.jobs.now = clock.sql
+    clock.advance(60)  # the ask stamps the job on the database's clock
     asked = {"ocr": "off", "pictureSensitivity": "internal"}
     await c.post("/v1/documents/readings", json={"fileId": fid, **asked}, headers=OPS)
     got: dict[str, Any] = {}
     for _ in range(MOST_ASKS):
         await s.extractor.readings.drain()
-        status, due_in = await job_wait(engine, s.tenant)
+        status, due_at = await job_wait(engine, s.tenant)
         got = (await c.get(f"/v1/documents/readings/{fid}", params=asked, headers=OPS)).json()["data"]
         if got["status"] in ("done", "failed"):
             return got
@@ -145,9 +134,10 @@ async def waited_out(
         assert worker.requests == len(waits.said) + 1, (
             f"the file was asked for {worker.requests} times with {len(waits.said)} wait(s) passed: asked again early"
         )
-        waits.said.append(float(math.ceil(due_in)))
+        waits.said.append(round(due_at - clock.now, 3))  # to the millisecond: a float epoch's last digits are noise
         waits.now += waits.said[-1]
-        await pass_the_wait(s, engine)
+        clock.advance(waits.said[-1])
+        await runner.pump()
     raise AssertionError(f"the reading never ended: {got}")
 
 
@@ -203,3 +193,40 @@ async def test_three_asks_spaced_by_what_the_converter_says_last_as_long_as_a_co
         f"the converter says to wait {said} s; the reading asked 3 times over {waits.now:.0f} s ({waits.said}) and "
         f"gave up with a conversion of {LONG_CONVERSION_S:.0f} s still running: {got.get('error')}"
     )
+
+
+@pytest.mark.parametrize("status", [502, 504])
+async def test_a_502_or_504_from_the_converter_reads_the_file_as_text_and_draws_it_on_a_later_ask(
+    make: Make, status: int
+) -> None:
+    """A proxy in front of the worker (502) or a conversion past its time (504) is neither a busy worker nor a refused
+    file: the reading is not failed or asked again at once, even with a Retry-After, and the file is drawn later."""
+    requests: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(status, headers={"Retry-After": "0"}, content=b"<html>gateway error</html>")
+        return httpx.Response(200, content=drawn(*NOTE_PAGES), headers={"Content-Type": "application/pdf"})
+
+    settings = Settings(environment="dev", documents_converter_url="http://127.0.0.1:9")
+    http = httpx.AsyncClient(transport=httpx.MockTransport(answer), base_url="http://converter")
+    s = make(
+        converter=HttpConverter(
+            ServiceClient.for_settings(settings, http, service="documents", audience="documents_converter")
+        )
+    )
+    fid = await s.stored(note(), name="decision.docx", mime=DOCX)
+    readings = s.extractor.readings
+    assert readings is not None
+    start = readings.clock()
+    async with s.client as c:
+        text = await read_all(s, c, fid)
+        asked_first = len(requests)
+        await ask(s, c, fid, after_h=25, start=start)
+        await readings.drain()
+        later = await read_all(s, c, fid)
+    assert text["status"] == "done" and text["renditionId"] is None, text
+    assert [b["text"] for p in text["pages"] for b in p["blocks"]] == list(NOTE_PAGES)
+    assert asked_first == 1, f"a {status} was asked again at once: {asked_first} requests"
+    assert later["renditionId"] and len(requests) == 2, f"never drawn after the {status}: {later}"

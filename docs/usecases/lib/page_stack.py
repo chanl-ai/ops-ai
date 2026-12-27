@@ -473,6 +473,14 @@ def main() -> None:
     ap.add_argument("--profiles", required=True)
     ap.add_argument("--services", default="")
     ns = ap.parse_args()
+    # A runner stopped while the stack is starting is gone before the file exists, so the writer removes it as well.
+    try:
+        _run(ns)
+    finally:
+        Path(ns.config).unlink(missing_ok=True)
+
+
+def _run(ns: argparse.Namespace) -> None:
     services: dict[str, str] = {}
     with tempfile.TemporaryDirectory(prefix="usecase-page-") as tmp, ExitStack() as stack:
         # Pages say which services in words; knowledge brings its files and documents services with it.

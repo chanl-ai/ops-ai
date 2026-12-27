@@ -100,7 +100,12 @@ export function DetailSheet({
       const target = e.target as HTMLElement | null;
       if (
         target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+        // `nokey` is React Flow's own mark for an element whose keys are not commands. A list or menu uses the arrows and
+        // letters itself, closed or open, and draws its open part outside the sheet, where no mark of the sheet reaches.
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable ||
+          target.closest?.('.nokey, [role="combobox"], [role="listbox"], [role="menu"], [aria-haspopup="menu"]'))
       ) {
         return;
       }
@@ -124,8 +129,9 @@ export function DetailSheet({
   return (
     <Sheet open={open} onOpenChange={onOpenChange} modal={modal}>
       <SheetContent
-        // The close button's top matches the title line (header py-4, 24px title).
-        className={`w-full ${widthClass} p-0 flex flex-col h-full bg-background [&>button]:top-5`}
+        // The close button's top matches the title line (header py-4, 24px title). While it slides shut, a press goes to
+        // the page behind it.
+        className={`w-full ${widthClass} p-0 flex flex-col h-full bg-background data-[state=closed]:pointer-events-none [&>button]:top-5`}
         // Focus moves to the sheet itself, not its first control, so Tab continues inside it instead of through the page behind.
         onOpenAutoFocus={(e) => {
           e.preventDefault();

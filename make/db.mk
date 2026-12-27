@@ -5,6 +5,7 @@
 ##@ Database
 
 db-up: ## PostgreSQL, OPA and the test mail servers (GreenMail, Mailpit) in compose, waiting until up
+	@$(call files_only_refuse,box-commit)
 ifeq ($(OPS_INFRA),external)
 	@echo "OPS_INFRA=external: postgres, opa, greenmail and mailpit are side containers"
 else ifeq ($(OPS_INFRA),shared)

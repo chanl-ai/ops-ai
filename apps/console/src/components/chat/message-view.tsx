@@ -189,7 +189,7 @@ export function AssistantMessage({
   // again instead, when its failure is one that clears.
   const mayRegenerate = message.errorRetryable ?? failed?.retryable ?? false;
   // A listed refusal has its own words for the reader; anything else is worded by its kind, never by its exception text.
-  const failText = refusal && !refusal.code ? refusal.text : `${failureKindWords(failKind, 'reply')}.`;
+  const failText = message.pageError?.text ?? (refusal && !refusal.code ? refusal.text : `${failureKindWords(failKind, 'reply')}.`);
   // What the reply suggests keeping asks its own line; what it kept, or anyone else's suggestion, is told in one line.
   const suggested = (message.remembered ?? []).filter((r) => r.status === 'suggested' && !!r.value);
   const kept = (message.remembered ?? []).filter((r) => !suggested.includes(r));
@@ -207,7 +207,7 @@ export function AssistantMessage({
       )}
       {/* The plan first, the plain calls folded into one quiet line under it, then the cards, then the text. Calls the
           reply's limits stopped before they ran did nothing; the call log still lists them. */}
-      {message.turn && <TurnBlocksView turn={message.turn} stopped={!!message.stopped} />}
+      {message.turn && <TurnBlocksView turn={message.turn} stopped={!!message.stopped} planShown={!!ordered.plan} />}
       {ordered.plan && renderPart(ordered.plan)}
       {ordered.folded.length > 0 && <FoldedCalls calls={ordered.folded} />}
       {ordered.shown.map((c) => {
@@ -337,7 +337,7 @@ export function AssistantMessage({
       {message.error && settled && (
         <Alert variant="destructive">
           <AlertTriangle className="size-4" />
-          <AlertTitle>The answer stopped part-way</AlertTitle>
+          <AlertTitle>{message.pageError?.title ?? 'The answer stopped part-way'}</AlertTitle>
           <AlertDescription className="space-y-2">
             {refusal?.pending ? (
               <Skeleton className="h-4 w-3/4" data-testid="reply-error-loading" />

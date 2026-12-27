@@ -19,7 +19,8 @@ public target with its `## ` comment. Rules shared with every folder:
 | Tests never drive the stack | `env.mk` refuses `up`, `down`, `restart`, `migrate`, `reset-db` and the other stack goals when `PYTEST_CURRENT_TEST` is set |
 | Update the doc in the same change | `docs/architecture/make.md` lists every fragment, target and variable |
 
-Any change to a file here makes `make test` (with no `PKG`) run the full `make verify` (`scripts/verify-changed.sh`).
+A change to a file here makes `make test` (with no `PKG`) run the full `make verify` (`scripts/verify-changed.sh`),
+except this guide and `checks.mk`, which run the check list and the docs checks: no suite reads them.
 Check a change with `make help`, `make -n <target>` and the fragment's own test where there is one
 (`uv run pytest -q scripts/tests/test_make_stack.py` for the stack targets).
 
@@ -35,7 +36,7 @@ no password. `make help` prints each target's arguments.
 | Area | Targets | Example |
 |---|---|---|
 | Any route | `api`, `sdk-call` | `make api GET /v1/me AS=viewer`; `make sdk-call CALL='ops.raw.platform.me_get()' AS=builder` |
-| Chat | `chat`, `chat-script`, `assistant-evals` (REAL=1: the real subset, at most MAX_CALLS model calls), `chat-show`, `chat-calls`, `chat-agents`, `chat-threads`, `chat-accounts`, `chat-kbs`, `chat-connected`, `chat-approve`, `chat-reject`, `chat-submit`, `chat-transcript`, `chat-transcripts` (Markdown to paste) | `make chat AS=james AGENT='Ops Assistant' SAY='What cases are open?'` |
+| Chat | `chat`, `chat-script`, `assistant-evals` (REAL=1: the real subset, at most MAX_CALLS model calls), `chat-show`, `chat-calls`, `chat-agents`, `chat-threads`, `chat-kbs`, `chat-connected`, `chat-approve`, `chat-reject`, `chat-submit`, `chat-transcript`, `chat-transcripts` (Markdown to paste) | `make chat AS=james AGENT='Ops Assistant' SAY='What cases are open?'` |
 | Knowledge | `kb-bases`, `kb-show`, `kb-documents`, `kb-sources`, `kb-source`, `kb-items`, `kb-add-file`, `kb-add-text`, `kb-sync`, `kb-search`, `kb-changes`, `kb-change` | `make kb-search KB=kb_retail_products TEXT='overdraft fee' AS=james` |
 | Apps and connections | `apps-list`, `apps-show`, `apps-add-tool`, `apps-accounts`, `apps-mine`, `apps-connect` (prints the sign-in link), `apps-test`, `apps-auth-configs` | `make apps-connect APP=plugin:opsai.salesforce AS=james` |
 | Tools | `tools-list`, `tools-show`, `tools-run` (Mock unless `REAL=1`), `tools-calls`, `tools-call` | `make tools-run APP=plugin:acme.ticketdesk TOOL=ticketdesk_get_ticket INPUT='{"number": 1}' AS=builder` |
@@ -75,7 +76,7 @@ run records and knowledge pages have no delete route, so they stay. Code: `sdk/p
 |---|---|
 | `dev.mk` | `up`, `down`, `restart`, `health`, `logs`, `ports`, `sample-team`, `sample-teams` (the first teams: Wealth, Lending, Risk), `demo`, `demo-walk`, `demo-model`, `demo-salesforce*`, `runner-wasm`, `reset-db` |
 | `checks.mk` | `checks` (the one list of checks; `STAGED=1` for those a staged path can change), `checks-list`; a check is a name in `CHECKS` with its `check-run.<name>` command and `check-paths.<name>` pattern |
-| `python.mk` | `test` (T= honoured by every service), `test-impacted` (BASE=, PLAN=1), `agent-guard`, `python-install`, `python-verify`, `sbom` |
+| `python.mk` | `test` (T= honoured by every service; PAR= workers for a suite on `PAR_SUITES`, at most `PAR_MAX`, default 4), `test-impacted` (BASE=, PLAN=1; several picked files of a listed suite run on workers; every run ends with `N of M test files not run` unless it ran them all), `agent-guard`, `python-install`, `python-verify`, `sbom` |
 | `git.mk` | `commit`, `commit-hunks`, `my-hunks`, `whats-mine`, `unstage`, `git-rules`, `review`, `review-dry-run` (a read-only `make -n` in a `git archive` export; `scripts/in_export_only.py` refuses any checkout) ([Commits](../CLAUDE.md#commits)) |
 | `usecase.mk` | `usecase-test`, `usecase-report`, `usecase-list`, `usecase-show`, `usecase-coverage`, `usecase-new`, `usecase-reset`, `usecase-runner-test` |
 | `sdk.mk`, `docs.mk` | `openapi`, `sdk`, `sdk-verify`, `sdk-check`; `docs-verify`, `docs-guides-check` |
@@ -95,7 +96,7 @@ run records and knowledge pages have no delete route, so they stay. Code: `sdk/p
 - A use case's fake bank is unreachable on a box ("api.bank.test could not be reached") => a sprite's own private address does not loop back; `scripts/box-standin-address.sh` adds `10.254.0.1` on `lo` as the source of the route `private_address()` reads, on every `box-up` and every `box-usecases` run (a checkpoint restore can drop it)
 - `make up` on a box stopped at "has no provider connection openai-local" => the box's models database had lost the connection its aliases were bound to; `demo_model.py MODEL=fake` now makes it again on the fake and moves an alias left on a deleted connection (`scripts/tests/test_demo_model.py`)
 - A name kept literal by `override X := $(value X)` (MSG, FILES, FILE, PR, TITLE, BODY_FILE, BASE, DRY, HOURS in `make/git.mk` and `make/gateway.mk`) pasted as `$(X)` into any recipe => the caller's `$(cmd)` or backtick reaches sh and runs; read it from the shell as `"$$X"` (defaults as `"$${X:-default}"`), never pasted (`scripts/tests/test_make_stack.py`)
-- A single quote inside a `check-run.<name>` command in `make/checks.mk` => `checks-list` prints it through `printf '%s'`, so the shell eats the quotes and `scripts/tests/test_checks_list.py` no longer finds the command in `make -n checks`; quote with `"` (the `risk-lab` deselect)
+- A single quote inside a `check-run.<name>` command in `make/checks.mk` => `checks-list` prints it through `printf '%s'`, so the shell eats the quotes and `scripts/tests/test_checks_list.py` no longer finds the command in `make -n checks`, and `checks` runs it inside `bash -c '...'`, which the quote ends early; quote with `"` (the `risk-lab` deselect)
 - A fresh worktree's console => `pnpm install` (with scripts) must run once, or `@chanl-ai/ops-ai` is unbuilt and the console answers 500
 - A `;` after the `fi` of an `if` that follows `git fetch … &&` in `REVIEW_FOLLOW` (`make/preview.mk`) => the `&&` chain ends there, so a failed fetch still checked out a stale `origin/<branch>`, restarted :3016 and exited 0; keep `&&` through the last step and prove a change with a fetch from a missing remote
 

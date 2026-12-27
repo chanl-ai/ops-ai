@@ -1,4 +1,4 @@
-"""scripts/lane-close.sh (`make lane-close BRANCH=<b>`): the builder's last step after its pull request merges. Trees
+"""scripts/lane-close.sh (`make lane-close BRANCH=<b>`): the end of a lane, after its last pull request merged. Trees
 were never closed, so 35 sat beside the main checkout; a close that removed a tree holding unpushed or uncommitted work
 would lose it, since only that folder held it. Whether a tree may go (kept list, files, processes, container mounts,
 stack volumes) is the planning checkout's worktree-cleanup.sh --check/--close, stood in for here; a refused close must

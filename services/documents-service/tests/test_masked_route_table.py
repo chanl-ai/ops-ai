@@ -134,6 +134,7 @@ NO_TEXT: dict[str, str] = {
     **_marked(
         A_CODE,
         "FileReading.error.code",
+        "FileReading.pages[].unreadCode",
         "FileReading.readingTier.pages[].missed",
         "FileReading.readerVersion",
         "FileReading.settings.language",

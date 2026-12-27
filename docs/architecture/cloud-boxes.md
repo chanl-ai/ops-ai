@@ -2,7 +2,26 @@
 
 A box is a Fly Sprite that holds its own checkout of the repository and runs the whole stack, so feature work and its preview never touch the shared staging app. A box has no Docker: PostgreSQL, OPA, Mailpit and GreenMail run as programs the box keeps running (`sprite-env services`), and the console and its services run as `make up` starts them on a laptop.
 
-Status: pilot. The pool is two boxes, `ops-ai-box-1` and `ops-ai-try`; no box is created for a branch.
+Status: pilot. The pool is the boxes `ops-ai-box-N` (one per lane; five planned) and `ops-ai-try`; no box is created for a branch.
+
+## A lane's work on its box (files-only trees)
+
+A builder who does small or batched work edits in a files-only tree on the Mac (`make lane LANE= BRANCH= FILES_ONLY=1`: the tree and branch, no `pnpm install`, no `uv sync`, a `lane-files-only` marker in its git folder; it counts in the same cap of lane trees) and runs everything on the lane's box. `make up`, `make wt` and `make usecase-test` refuse in such a tree and name the box command. Nothing starts a stack, a use case or a walk on the Mac, and no credential reaches the box: the push stays on the Mac (`make push`).
+
+| Command (from the tree) | What it does |
+|---|---|
+| `make box-sync NAME=` | Makes the box's checkout this tree: changed, new, renamed and deleted files, and the tree's commit (fetched on the box, or sent as a bundle). Prints `mac tree <hash>` and `box tree <hash>`; they must be equal. Refused while a run is going. |
+| `make box-dev NAME=` | Serves the box's console from the dev server with a polling file watcher (`OPS_CONSOLE_MODE=dev`, `OPS_CONSOLE_POLL=1`, `OPS_PUBLIC_ORIGIN=http://localhost:5N00` in the box's `.env`) behind a second routing proxy (`dev-proxy`) on port 5N00, and restarts only the console. |
+| `make box-open NAME=` | Forwards the box's port 5N00 (N from the box name; `BOX_OPEN_PORT=` for another) to `http://localhost:5N00` on the Mac. Refused when the Mac port is held, naming the holder. Closes after 30 idle minutes (`BOX_OPEN_IDLE`); a browser tab left open holds a connection and keeps it open. Browsers keep one cookie jar per host name, so use a separate browser profile, or `127.0.0.1`, for a box. |
+| `make box-uc NAME= UC=` | Runs the plain-language use cases at the ui layer (`make uc LAYER=ui`) on the box's synced checkout as a detached run, and copies each story's video, trace and the report into `.logs/uc/<box>-<time>/` on the Mac. A pass is logged for the commit (`scripts/walk_log.py`); for files not committed yet, `make box-commit` logs it for the commit that holds exactly them. |
+| `make box-commit NAME= MSG=` | Commits the synced files on the box through `make commit` and the repo's two hooks (a files-only tree has no installs for them), brings the commit back, and makes this tree that commit with nothing left over. |
+| `make box-idle-sleep [ONCE=1]` | Puts awake boxes with no lock holder and nothing running to sleep after two idle checks in a row (`scripts/box-idle-sleep.sh`). |
+
+`make box-branch` and `make box-reset` put the console back in production mode and stop `dev-proxy`, so a box left in dev mode never serves a broken preview to the next run.
+
+### Load check
+
+A heavy verb (`run`, `usecases`, `walk`, `uc`, `dev`) refuses to start while the box's one-minute load is above its core count. A run whose load stays above twice the core count for 60 seconds (`BOX_LOAD_HOLD`) is stopped as failed (exit 124) with its log kept, so the box still answers. With `OPS_BOX=1` the use-case runner (`scripts/ci_usecases.py`) uses at most two slots. The tests set `BOX_LOADAVG` and `BOX_CORES`; a real box reads `/proc/loadavg` and `nproc`.
 
 ## Commands
 

@@ -10,9 +10,10 @@ export class IdleTimeout extends Error {
 
 /**
  * Yields each event of `source`, and throws IdleTimeout when the next one takes longer than `ms`. The limit restarts
- * with every event, so a long answer that keeps streaming is never cut off; only silence is.
+ * with every event and with every keep-alive (null, which is not yielded), so a long answer that keeps streaming, or a
+ * quiet one whose server is still there, is never cut off; only silence is.
  */
-export async function* withIdleTimeout<T>(source: AsyncIterable<T>, ms: number): AsyncIterable<T> {
+export async function* withIdleTimeout<T>(source: AsyncIterable<T | null>, ms: number): AsyncIterable<T> {
   const it = source[Symbol.asyncIterator]();
   for (;;) {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -22,7 +23,7 @@ export async function* withIdleTimeout<T>(source: AsyncIterable<T>, ms: number):
     try {
       const next = await Promise.race([it.next(), idle]);
       if (next.done) return;
-      yield next.value;
+      if (next.value !== null) yield next.value;
     } finally {
       clearTimeout(timer);
     }

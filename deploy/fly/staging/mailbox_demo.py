@@ -412,8 +412,9 @@ class Demo:
         existing secret keeps its value."""
         h = self.as_admin(SECURITY)
         mine = {"teamId": self.ops}
-        listed = data(httpx.get(self.url("tools", "/v1/secrets"), params=mine, headers=h, timeout=30))
-        if any(x["name"] == name for x in listed):
+        # The list answers one page on the shared list contract, so the name is searched for and its rows read.
+        page = data(httpx.get(self.url("tools", "/v1/secrets"), params={**mine, "search": name}, headers=h, timeout=30))
+        if any(x["name"] == name for x in page["data"]):
             return step(True, "mailbox secret", f"{name} found in {self.ops}")
         if not value:
             return step(False, "mailbox secret", f"{name} is not in Secrets; export DEMO_MAILBOX_PASSWORD")

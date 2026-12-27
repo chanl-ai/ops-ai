@@ -13,6 +13,7 @@ from ops_engine.node_types import TypeRegistry
 from ops_engine.store import RunStore
 
 from ..store.engine import AsyncEngine, EngineTransactions
+from ..store.graphs import StoredThread
 from ..store.tenancy import NoTenantError
 from .deps import Runtime
 from .engine_agents import AI_STEPS_OFF, StepRules
@@ -65,6 +66,14 @@ async def people_see_masked(rt: Runtime, team: str | None) -> bool:
     """Whether people reading a run of `team` see personal data masked (aiStepsMaskPersonalData): workflow data
     stays real for the steps that use it, and the masking is where people read it."""
     return await _masks(rt.policies, team)
+
+
+def agent_masks(rt: Runtime, thread: StoredThread | None) -> bool:
+    """Whether what people read in the chat `thread` is masked (its agent's redactPii); masked when the chat or its
+    agent cannot be read."""
+    agent_id = thread.meta_object().get("agentId") if thread is not None else None
+    agent = rt.catalog.agent_in_flight(str(agent_id)) if agent_id else None
+    return agent.redact_pii if agent is not None else True
 
 
 async def allowed(rt: Runtime, team: str | None) -> bool:

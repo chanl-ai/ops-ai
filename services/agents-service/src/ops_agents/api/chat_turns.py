@@ -6,7 +6,8 @@ streams it, renewing the claim beside the thread's lease. When that process dies
 worker takes the row (ops_engine/worker.py `_turn`) and continues the thread from its last checkpoint here, with the
 turn's id as the key of its model calls and writes (graphs/metering.py `step_calls`): the re-run pays for no model
 call twice and sends no write under a new key. The row's `run_id` is its thread; its payload names the turn (the
-reply's first run id). A team at its cap is refused at enqueue with `team_at_capacity`, and a turn past
+reply's first run id). A team with as many replies running as its cap is refused at enqueue with `team_at_capacity`
+(its workflow runs are counted apart and refuse no reply), and a turn past
 `turn_deadline_seconds` from when it was queued is ended rather than continued.
 """
 
@@ -15,8 +16,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractContextManager
 
-from ops_engine.store import Work, WorkQueue
-from ops_engine.worker import TURN
+from ops_engine.store import TURN, Work, WorkQueue
 from ops_service_kit.errors import TooManyRequests
 from ops_service_kit.http import Json
 from ops_service_kit.ids import new_id, now_iso
@@ -41,7 +41,7 @@ def turn_queue(rt: Runtime) -> WorkQueue:
 
 
 async def refuse_at_capacity(rt: Runtime, team_id: str) -> None:
-    """Refuses a new reply while the team's live claims are at its cap, before the reply takes its thread."""
+    """Refuses a new reply while the team's running replies are at its cap, before the reply takes its thread."""
     cap = rt.settings.engine_team_cap
     if cap is not None and await turn_queue(rt).live(team_id) >= cap:
         raise TooManyRequests(AT_CAPACITY, code="team_at_capacity")
@@ -115,11 +115,6 @@ def end_late(rt: Runtime) -> Callable[[Work, str], Awaitable[None]]:
             run_id = new_id("run")
             generation = await leases.acquire(thread_id, run_id)
             try:
-                if lease is not None:
-                    await store.mark_crashed(
-                        lease.run_id, now_iso(), owner=lease.owner, running=[], generation=lease.generation,
-                        by_generation=generation,
-                    )  # fmt: skip
                 await store.start_run(
                     run_id, thread_id, "timeout", now_iso(), {"ends": lease.run_id if lease else None}
                 )

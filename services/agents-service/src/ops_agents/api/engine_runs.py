@@ -15,6 +15,7 @@ from ops_engine.starts import InputRefusedError
 from ops_engine.store import (
     CHILD_PREFIX,
     RUN_PREFIX,
+    RUN_PRIORITY,
     DefinitionGoneError,
     DefinitionRow,
     DefinitionStore,
@@ -82,6 +83,9 @@ async def start_run(
     created_by: str,
     started_via: str | None = None,
     after_seconds: float = 0,
+    priority: int = RUN_PRIORITY,
+    chat_id: str | None = None,
+    chat_step: str | None = None,
 ) -> tuple[RunRow, bool]:
     """Writes the run on `stored` (a definition row) with its start work row, or returns the run that already has
     `run_key`. Returns (run, created). An input the trigger's schema refuses answers 422 `invalid_input` naming the
@@ -103,7 +107,10 @@ async def start_run(
                 "input": input,
                 "created_by": created_by,
                 "started_via": started_via,
+                "chat_id": chat_id,
+                "chat_step": chat_step,
                 "after_seconds": after_seconds,
+                "priority": priority,
             },
             REGISTRY,
         )

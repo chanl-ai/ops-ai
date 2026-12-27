@@ -26,6 +26,7 @@ from .callers import caller_in
 from .mcp_server import WORKFLOW_PREFIX
 from .modules.directory import Directory
 from .modules.routes import ERRORS
+from .modules.seed import KNOWLEDGE_TOOL_NAMES
 from .modules.service import Caller
 from .registry import ToolRegistry
 from .store.mcp_links import LinkedTool, McpLinkRow, McpLinks
@@ -50,6 +51,8 @@ class McpLinkIn(In):
     name: Name120
     environment: Literal["test"] = "test"
     tools: list[PickedTool] = Field(min_length=1, max_length=MAX_TOOLS)
+    # The knowledge bases (ids) a picked search_knowledge may read; with none its searches are refused.
+    knowledge_bases: list[str] = Field(default_factory=list[str], alias="knowledgeBases", max_length=200)
 
 
 class McpLinkPatch(In):
@@ -80,6 +83,8 @@ class McpLinkView(Out):
     url: str | None
     tools: list[LinkTool]
     tool_count: int
+    # The knowledge bases the link's searches read; empty when it searches none.
+    knowledge_bases: list[str]
     paused: bool
     created_by: str
     created_at: str
@@ -114,6 +119,7 @@ def mcp_links_router(
             url=f"{base}/mcp/{row.team_id}/{row.slug}" if base else None,
             tools=tools,
             tool_count=len(tools),
+            knowledge_bases=[k for t in row.tools for k in t.knowledge_bases or []],
             paused=row.paused,
             created_by=row.created_by,
             created_at=row.created_at,
@@ -183,9 +189,16 @@ def mcp_links_router(
                 )
             elif (op := grantable.get(t.id)) is not None:
                 access = "write" if op["access"] not in ("read",) else "read"
-                picked.append(LinkedTool(name=t.id, title=t.label, kind="tool", access=access))
+                bases = body.knowledge_bases if t.id in KNOWLEDGE_TOOL_NAMES else []
+                picked.append(
+                    LinkedTool(name=t.id, title=t.label, kind="tool", access=access, knowledge_bases=bases or None)
+                )
             else:
                 raise Unprocessable(f"{t.label} is not a tool this team can run.", code="tool_not_runnable")
+        if body.knowledge_bases and not any(t.knowledge_bases for t in picked):
+            raise Unprocessable(
+                "Knowledge bases are read by search_knowledge; pick it or name none.", code="no_knowledge_tool"
+            )
         row = await links.create(
             who.tenant_id, team.id, slug=slug_of(body.name), name=body.name.strip(), tools=picked, by=who.name
         )

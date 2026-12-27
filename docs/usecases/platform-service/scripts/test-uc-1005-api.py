@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import secrets
 
-from usecase_harness import check, client, data, finish, scratch
+from usecase_harness import check, client, data, finish, require_risk_stack, scratch
 
 ANSWERS = {
     "decides": "person",
@@ -30,6 +30,7 @@ def downloads(admin, pid: str) -> list[dict]:
 
 
 with scratch() as run, client("platform", "admin") as admin, client("platform", "builder") as member:
+    require_risk_stack(admin)
     pid = new_id()
     made = admin.post("/v1/risk/projects", json={"id": pid, "name": run.name("claims-triage-model"), "kind": "model", "usesAi": True})
     check("1 the admin adds the claims triage model (201)", made.status_code == 201, made.text[:300])
@@ -46,7 +47,7 @@ with scratch() as run, client("platform", "admin") as admin, client("platform", 
             (got.status_code, disposition, got.text[:300]),
         )
 
-        f = got.json() if got.status_code == 200 else {}
+        f = data(got) if got.status_code == 200 else {}
         entries = f.get("auditEntries") or []
         docs = f.get("documents")
         counts = f.get("counts") or {}

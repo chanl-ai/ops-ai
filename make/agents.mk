@@ -57,7 +57,7 @@ agent-canary: ## Plant known bugs on a throwaway branch for a finder to look for
 agent-canary-score: ## Score a finder's report against a canary key: make agent-canary-score REPORT=findings.md KEY=$(AGENT_OUT)/canary-keys/<branch>.json
 	@python3 scripts/agents/seed_canaries.py score --report $(REPORT) --key $(KEY)
 
-agent-handback-check: ## A builder's last step, run from the main checkout after git worktree remove: fails while BRANCH's worktree or preview remains or the branch is not pushed: make agent-handback-check BRANCH=feat/x
+agent-handback-check: ## A builder's last step, run from the main checkout; the lane's tree stays: fails while the tree on BRANCH is dirty or unpushed, BRANCH is not on origin or its preview runs: make agent-handback-check BRANCH=feat/x
 	@[ -n "$(BRANCH)" ] || { echo "make agent-handback-check: name the branch, e.g. BRANCH=feat/x" >&2; exit 2; }
 	@python3 scripts/agents/handback_check.py --branch $(BRANCH)
 

@@ -1051,6 +1051,29 @@ class GateStep(TypedDict, closed=True):
     step: Literal["structural", "pass_rate", "regressions"]
 
 
+class GovernanceDataClass(TypedDict, closed=True):
+    declared: Literal["public", "internal", "confidential", "restricted"] | None
+    fromTools: Literal["public", "internal", "confidential", "restricted"] | None
+    notCounted: list[str]
+    status: Literal["declared", "from_tools", "unknown", "not_set"]
+    toolsUnread: bool
+    value: Literal["public", "internal", "confidential", "restricted"] | None
+
+
+class GovernanceIn(TypedDict, closed=True):
+    dataClass: NotRequired[Literal["public", "internal", "confidential", "restricted"] | None]
+    owner: NotRequired[str | None]
+    sponsor: NotRequired[str | None]
+
+
+class GovernancePerson(TypedDict, closed=True):
+    admin: bool
+    email: str | None
+    inTeam: bool | None
+    name: str | None
+    role: str | None
+
+
 class GraphBody(TypedDict, closed=True):
     graph: dict[str, Any]
 
@@ -1938,6 +1961,7 @@ class PublishDecisionFields(TypedDict, closed=True):
             "major_change",
             "dev_auto_approve",
             "minor_change",
+            "policy_unread",
         ]
         | None
     ]
@@ -3343,6 +3367,7 @@ class TurnMessage(TypedDict, closed=True):
     overrides: NotRequired[dict[str, JsonValue] | None]
     regenerate: NotRequired[str | None]
     skill: NotRequired[SkillPick | None]
+    timeZone: NotRequired[str | None]
 
 
 class TurnPlan(TypedDict, closed=True):
@@ -3834,6 +3859,7 @@ class AgentPublishRequest(TypedDict, closed=True):
             "major_change",
             "dev_auto_approve",
             "minor_change",
+            "policy_unread",
         ]
         | None
     ]
@@ -4215,6 +4241,8 @@ class ChatThreadInput(TypedDict, closed=True):
 
 
 class DefinitionInput(TypedDict, closed=True):
+    baseDigest: NotRequired[str | None]
+    baseVersion: NotRequired[int | None]
     definition: NotRequired[dict[str, JsonValue] | None]
     yaml: NotRequired[str | None]
 
@@ -4222,6 +4250,7 @@ class DefinitionInput(TypedDict, closed=True):
 class DefinitionPublished(TypedDict, closed=True):
     created: bool
     digest: str
+    replacedVersion: NotRequired[int | None]
     version: int
     warnings: NotRequired[list[DefinitionWarning]]
     workflowId: str
@@ -4834,6 +4863,12 @@ class GateList(TypedDict, closed=True):
     tabCounts: TabCounts
 
 
+class Governance(TypedDict, closed=True):
+    dataClass: GovernanceDataClass
+    owner: GovernancePerson | None
+    sponsor: GovernancePerson | None
+
+
 class GraphInfo(TypedDict, closed=True):
     builtIn: bool
     input: list[GraphInput]
@@ -5101,6 +5136,10 @@ class PublishBlocker(TypedDict, closed=True):
         "eval_not_run",
         "eval_no_cases",
         "eval_setting_unread",
+        "owner_missing",
+        "owner_left",
+        "owner_setting_unread",
+        "owner_unread",
     ]
     message: str
     position: NotRequired[BlockerPosition | None]
@@ -5122,6 +5161,7 @@ class PublishRequestInfo(TypedDict, closed=True):
             "major_change",
             "dev_auto_approve",
             "minor_change",
+            "policy_unread",
         ]
         | None
     ]
@@ -5716,6 +5756,7 @@ class Agent(TypedDict, closed=True):
     collections: list[str]
     controls: AgentControls
     digest: NotRequired[str | None]
+    governance: Governance
     guardrailPins: list[GuardrailPin]
     guardrails: Guardrails
     id: str
@@ -6217,6 +6258,7 @@ class PublishPreview(TypedDict, closed=True):
             "major_change",
             "dev_auto_approve",
             "minor_change",
+            "policy_unread",
         ]
         | None
     ]
@@ -6405,6 +6447,7 @@ class AgentSpec(TypedDict, closed=True):
     channels: NotRequired[list[Literal["voice", "chat", "email", "api"]] | None]
     collections: NotRequired[list[str] | None]
     evals: NotRequired[Evals | None]
+    governance: NotRequired[dict[str, JsonValue] | None]
     guardrails: NotRequired[list[str | GuardrailRef] | GuardrailSet | None]
     hooks: NotRequired[Hooks | None]
     id: NotRequired[str | None]
@@ -6489,6 +6532,7 @@ class EnvelopeWorkflowDraft(TypedDict, closed=True):
 
 
 class RunningSkill(TypedDict, closed=True):
+    attemptId: NotRequired[str | None]
     attempts: NotRequired[dict[str, int]]
     inputs: NotRequired[dict[str, str]]
     maskedInputs: NotRequired[list[str]]
@@ -6609,10 +6653,12 @@ class ChatMessage(TypedDict, closed=True):
     remembered: list[RememberedItem] | None
     role: Literal["user", "assistant"]
     runId: str | None
+    running: bool | None
     settings: EffectiveSettings | None
     skillRun: SkillRunState | None
     skills: list[LoadedSkill] | None
     stopped: bool | None
+    stopping: bool | None
     toolCalls: list[ToolCall] | None
     trace: dict[str, JsonValue] | None
     turn: TurnBlocks | None
@@ -6873,7 +6919,7 @@ class ThreadReview(TypedDict, closed=True):
     error: NotRequired[dict[str, JsonValue] | None]
     evidence: list[Evidence]
     id: str
-    kind: Literal["approval", "connect_account"]
+    kind: Literal["approval", "connect_account", "question"]
     option: NotRequired[str | None]
     options: NotRequired[list[ReviewOption] | None]
     optionsError: NotRequired[str | None]

@@ -122,9 +122,10 @@ class Asking:
     corpus: TeamCorpus
     asks_per_hour: int
 
-    async def _counted(self, actor: Actor, target: tuple[str, str]) -> None:
-        """Writes the Ask's audit entry, or refuses with 429 `ask_limit` once the person has asked `asks_per_hour`
-        questions in the last hour; either way before Knowledge is asked. The entry names the base asked, never the
+    async def counted(self, actor: Actor, target: tuple[str, str], count: int = 1) -> None:
+        """Writes one Ask audit entry per question, or refuses all `count` with 429 `ask_limit` when they would take the
+        person past `asks_per_hour` questions in the last hour; either way before Knowledge is asked. A draft counts
+        each of its questions here, so one counter covers Ask and drafts. The entry names the base asked, never the
         question, which may hold a customer's details."""
         now = datetime.now(UTC)
         oldest = await self.projects.note_ask(
@@ -135,6 +136,7 @@ class Asking:
             since=iso(now - HOUR),
             most=self.asks_per_hour,
             request_id=actor.request_id,
+            count=count,
         )
         if oldest is None:
             return
@@ -154,10 +156,10 @@ class Asking:
         found = await self.projects.one(actor.tenant_id, actor.team_id, project_id)
         if found is None:
             raise NotFound("No risk project with that id in this team.")
-        await self._counted(actor, ("risk_project", project_id))
+        await self.counted(actor, ("risk_project", project_id))
         corpus = await self.corpus.held(actor)
         try:
-            answer = await self._ask(person, calls_of(), [found.kb_id, *([corpus] if corpus else [])], question)
+            answer = await self.answer(person, calls_of(), [found.kb_id, *([corpus] if corpus else [])], question)
         except ServiceCallError as e:
             if e.status == 404:
                 raise Conflict(
@@ -179,9 +181,9 @@ class Asking:
                 "No Policy library yet. Add your policies first: a team admin sets it up in Settings, AI Risk.",
                 code="corpus_not_set",
             )
-        await self._counted(actor, ("risk_library", actor.team_id))
+        await self.counted(actor, ("risk_library", actor.team_id))
         try:
-            answer = await self._ask(person, calls_of(), [corpus], question)
+            answer = await self.answer(person, calls_of(), [corpus], question)
         except ServiceCallError as e:
             if e.status == 404:
                 raise Conflict(
@@ -199,7 +201,7 @@ class Asking:
             )
 
     @staticmethod
-    async def _ask(person: Person, calls: PersonCalls, kb_ids: list[str], question: str) -> KbAnswer:
+    async def answer(person: Person, calls: PersonCalls, kb_ids: list[str], question: str) -> KbAnswer:
         try:
             return await calls.answer_over(person, kb_ids, question)
         except ServiceUnreachable as e:

@@ -76,6 +76,17 @@ dev stack, a saved profile marked `"anonymous": true` holds no key or token and 
 refuses it when any address it reaches is not `127.0.0.1`, `localhost` or `::1`. A profile with no key, no token and
 no mark raises `MissingCredential`, which names both fixes.
 
+Several programs can use one saved sign-in at once, in Python, TypeScript or `opsai`. To renew the session or save the
+file, each takes the lock file `config.json.lock` beside it, and reads the pair another program saved before it spends
+the refresh token. Where no lock file can be made, or no file can be moved over the saved one (one file mounted on its
+own), the file is written in place. A running program does not change person: after someone else signs in to its
+profile, its next renewal raises `Unauthorized` with the code `sign_in_changed`. A profile saved by an earlier `opsai`
+does not say who signed in, so any new sign-in to it stops a running program the same way: start the program again.
+The exception is an earlier `opsai` that signs someone else in to a profile a newer one saved: it leaves the old name
+there, so a running program can go on as the new person. Update `opsai` everywhere the profile is used.
+`opsai logout` ends a profile's sign-in on the server and removes its tokens. Sharing a saved sign-in was not
+tried on Windows.
+
 To act as a person instead of a key, `OpsAI.sign_in(email, password, team=...)` returns a client that renews its session
 on its own, and `ops.with_team("team_lending")` returns a client for the same credential in another team.
 
@@ -105,7 +116,10 @@ dictionary typed from the API reference.
 `ops.workflows` also holds the verbs the `opsai workflows` command is built on: `validate(definition)`, `plan`, `apply`,
 `export`, `save_working_copy`, `diff`, `publish_preview`, `publish`, `pause`, `resume`, `archive`, `run(id, input=,
 mode="test", wait=False)`, `batch`, `start_batch`, `forms` and `test(folder)`. `replay` and `fork` raise
-`NotImplementedError`, because they are planned. `ops.agents` has `apply`, `update`, `publish`, `test`, `chat`, `run`,
+`NotImplementedError`, because they are planned. `apply(definition, base=)` takes the `version` and `digest` of the
+workflow as last read and raises `StaleBase` when a newer draft was saved since. A file that `opsai workflows export`
+wrote holds them under `base`, and `apply` sends those when you pass none; only the
+command writes the new ones back. `ops.agents` has `apply`, `update`, `publish`, `test`, `chat`, `run`,
 `eval` and the verbs that appear in [Build an agent](../guide/use-cases/build-an-agent.md).
 
 ## Listing with filters and pages
@@ -140,7 +154,7 @@ custom app's connection id), and an account is a connection id.
 | `policies` | `get(key)`, `set(key, value)`: the team's policies a Security admin changes, such as `toolWritesNeedApproval` (use `with_team` to act in another team) |
 | `files.watches` | `list()`, `get(id)`, `add(name, plugin=, source=, values=, connection_id=)`, `change(id, name=, values=)`, `delete(id)`, `check(id, wait=seconds)`, `events(id, after=)`: the team's watched folders, which copy an app's folders into Files. Adding, changing, checking and deleting need watches.manage (Admin, Builder). `opsai files watch list \| show \| add \| check \| events \| delete` calls the same methods |
 | `egress` | `list()`, `allow_host(host)`, `allow_range(cidr)`, `remove_host`, `remove_range`; Security admins only |
-| `agents` | `update(id, fields, base=)` (saves fields on the draft, naming the copy last read; refused with `stale_base` when it has been saved since; a `brief` with one field per heading (`purpose`, `goal`, `howToAnswer`, `handOff`, `examples`, `never`, `success`) is saved as the spec's sections and replaces the agent's instructions), `tool_options(search)` (what may be granted), `grant_tools(id, tools)` (kept beside the ones it holds), `references(search, for_agent=)` (what a brief can mention with `@`), `add_reference(id, kind, ref_id)` (grants it as a new draft; a skill brings its tools and knowledge bases), `publish_check(id)` (what stops the draft from publishing, each with its field). `spec(id)` (the agent as a spec document with its version and digest), `validate_spec(spec)`, `diff(id, spec, against=)`, `save_spec(id, spec, base=)` (raises `StaleBase` when the agent was saved after `base`), `apply_spec(spec)` (creates, saves, or answers `unchanged`), `export(id)`, `draft(description, ...)` (a spec drafted from a description, nothing saved), `try_spec(spec, say)` (one test turn of an unsaved spec; a write never runs), `loops()` (the loop kinds a spec may name), `eval(id, cases=None)` (runs the saved cases, or scores the ones you pass); `apply` sends an `apiVersion: ops.ai/v2` file to `apply_spec`. For older files, `apply` carries `brief`, `promptMode` and `patterns`: a file with a `brief` has its role and instructions written from it |
+| `agents` | `update(id, fields, base=)` (saves fields on the draft, naming the copy last read; refused with `stale_base` when it has been saved since; a `brief` with one field per heading (`purpose`, `goal`, `howToAnswer`, `handOff`, `examples`, `never`, `success`) is saved as the spec's sections and replaces the agent's instructions), `tool_options(search)` (what may be granted), `grant_tools(id, tools)` (kept beside the ones it holds), `references(search, for_agent=)` (what a brief can mention with `@`), `add_reference(id, kind, ref_id)` (grants it as a new draft; a skill brings its tools and knowledge bases), `publish_check(id)` (what stops the draft from publishing, each with its field). `spec(id)` (the agent as a spec document with its version and digest), `validate_spec(spec)`, `diff(id, spec, against=)`, `save_spec(id, spec, base=)` (raises `StaleBase` when the agent was saved after `base`), `apply_spec(spec)` (creates, saves, or answers `unchanged`), `export(id)`, `set_governance(id, owner=, sponsor=, data_class=)` (the agent's owner, sponsor and declared data class; an argument left out stays, `None` clears it), `draft(description, ...)` (a spec drafted from a description, nothing saved), `try_spec(spec, say)` (one test turn of an unsaved spec; a write never runs), `loops()` (the loop kinds a spec may name), `eval(id, cases=None)` (runs the saved cases, or scores the ones you pass); `apply` sends an `apiVersion: ops.ai/v2` file to `apply_spec`. For older files, `apply` carries `brief`, `promptMode` and `patterns`: a file with a `brief` has its role and instructions written from it |
 | `resources` | `list(app)`, `plan(resources)`, `add(resource)` (a copy in the team), `update(copy)`, `remove(copy)` |
 | `usage` | `list(**filters)`: this team's tool calls, newest first; `every(**filters)` pages through all of them |
 

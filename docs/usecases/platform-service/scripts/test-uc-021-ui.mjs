@@ -25,7 +25,13 @@ await withUiStack(
       const registryTeams = [];
       page.on('request', (r) => isRegistry(r) && (registryAuth.push(r.headers().authorization ?? null), registryTeams.push(r.headers()['x-team-id'] ?? null)));
       // A call the agents service's CORS refuses never gets a response; counting answers catches that.
-      page.on('response', (r) => isRegistry(r.request()) && registryStatus.push(r.status()));
+      const answered = new WeakSet();
+      page.on('response', (r) => isRegistry(r.request()) && (answered.add(r.request()), registryStatus.push(r.status())));
+      // Leaving a page cancels its calls still in flight, and those never get an answer. A CORS refusal fails as
+      // net::ERR_FAILED, so it is still counted.
+      let changingPage = false;
+      let cancelled = 0;
+      page.on('requestfailed', (r) => changingPage && isRegistry(r) && !answered.has(r) && r.failure()?.errorText === 'net::ERR_ABORTED' && cancelled++);
 
       // Non-vacuous half: a wrong password keeps the person on /login with no session stored.
       await page.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -42,10 +48,12 @@ await withUiStack(
       const claims = first ? JSON.parse(Buffer.from(first.token.split('.')[1], 'base64url').toString()) : {};
       check('the demo password signs James in as builder on team_ops with a 15-minute token', left && first?.principal?.roles?.team_ops === 'builder' && claims.exp - claims.iat === 900 && claims.aud?.includes('agents'), { left, roles: first?.principal?.roles, ttl: claims.exp - claims.iat });
 
+      changingPage = true;
       await page.goto(`${consoleUrl}/agents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      changingPage = false;
       await page.getByTestId('page-title').first().waitFor({ timeout: 120_000 });
-      for (let i = 0; i < 40 && registryStatus.length < registryAuth.length; i++) await page.waitForTimeout(250);
-      check('registry calls carry his token and are answered', registryAuth.length > 0 && registryAuth.every((a) => a === `Bearer ${first?.token}`) && registryStatus.length === registryAuth.length && registryStatus.every((s) => s < 400), { calls: registryAuth.length, statuses: registryStatus });
+      for (let i = 0; i < 40 && registryStatus.length + cancelled < registryAuth.length; i++) await page.waitForTimeout(250);
+      check('registry calls carry his token and are answered', registryStatus.length > 0 && registryAuth.every((a) => a === `Bearer ${first?.token}`) && registryStatus.length + cancelled === registryAuth.length && registryStatus.every((s) => s < 400), { calls: registryAuth.length, cancelled, statuses: registryStatus });
       // The console's own team choice (team_platform by default) is outside his token; services would answer 403.
       check('registry calls name a team his token holds (team_ops)', registryTeams.length > 0 && registryTeams.every((t) => t === 'team_ops'), registryTeams);
       // The switcher lists his own teams from platform-service (one: Operations); teams are created in platform settings.
@@ -128,6 +136,19 @@ await withUiStack(
       const after = await fetch(`${platform}/v1/auth/session`, { headers: { Authorization: `Bearer ${third?.token}` } });
       check('sign-out ends the session: /login, nothing stored, and the old token is refused', outRes.status() === 204 && page.url().includes('/login') && (await stored(page)) === null && after.status === 401, { signOut: outRes.status(), session: after.status });
 
+      // James is at work in one window before the invite below changes what he may do.
+      const kept = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+      kept.on('pageerror', (e) => errors.push(e.message));
+      await kept.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await kept.getByLabel('Email').fill(EMAIL);
+      await kept.getByLabel('Password').fill('northfield-demo');
+      await kept.getByRole('button', { name: /^Sign in/ }).first().click();
+      await kept.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
+      await kept.goto(`${consoleUrl}/agents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await kept.getByTestId('page-title').first().waitFor({ timeout: 60_000 });
+      await kept.waitForLoadState('networkidle');
+      const beforeInvite = await stored(kept);
+
       // A person in two teams lands in their own one: the switcher and the calls both name Operations, not the
       // console's default (Platform). Wanjiru invites James to Platform and he accepts; then he signs in afresh.
       const tokenOf = async (email) => (await (await fetch(`${platform}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data;
@@ -136,6 +157,33 @@ await withUiStack(
       const inviteToken = invited.data?.invites?.[0]?.token;
       const james = await tokenOf(EMAIL);
       const accepted = await fetch(`${platform}/v1/invites/${inviteToken}/accept`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${james.token}` }, body: JSON.stringify({ name: 'James Richardson' }) });
+
+      // The services now refuse the token of his open window, so the next page renews the session. He opens another page
+      // before that renewal's reply arrives, and that page can only present the refresh token already spent.
+      await kept.waitForTimeout(1_500); // the services keep the workspace's permission version for a second
+      const renewals = [];
+      let replyLost;
+      const renewedUnseen = new Promise((resolve) => (replyLost = resolve));
+      await kept.route(`${platform}/v1/auth/refresh`, async (route) => {
+        const reply = await route.fetch();
+        renewals.push(reply.status());
+        if (renewals.length === 1) return replyLost(true);
+        await route.fulfill({ response: reply });
+      });
+      await kept.goto(`${consoleUrl}/workflows`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const unseen = await Promise.race([renewedUnseen, kept.waitForTimeout(60_000).then(() => false)]);
+      const answers = [];
+      kept.on('response', (r) => isRegistry(r.request()) && answers.push(r.status()));
+      await kept.goto(`${consoleUrl}/agents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      for (let i = 0; i < 80 && !kept.url().includes('/login') && !answers.some((s) => s < 400); i++) await kept.waitForTimeout(250);
+      const afterInvite = await stored(kept);
+      check(
+        'invited into a team while signed in, James opens the next pages without signing in again',
+        accepted.status === 200 && unseen && renewals.length === 2 && renewals.every((s) => s === 200) && !kept.url().includes('/login') && answers.some((s) => s < 400) && !!afterInvite && afterInvite.token !== beforeInvite?.token && afterInvite.principal.teamIds.includes('team_platform'),
+        { accepted: accepted.status, renewals, url: kept.url(), answers, teams: afterInvite?.principal?.teamIds ?? 'signed out' },
+      );
+      await kept.context().close();
+
       const two = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
       two.on('pageerror', (e) => errors.push(e.message));
       const twoTeams = [];

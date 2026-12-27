@@ -1,10 +1,11 @@
+import type { OpsAI } from '@chanl-ai/ops-ai';
 import type { ToolUseDraft, ToolUseView } from '@/lib/tool-use';
 import type { EmailWorkflowConfig } from './cases';
 import type { WidgetPin, WidgetSettings } from './widgets';
 
 export type Risk = 'critical' | 'high' | 'medium' | 'low';
 export type ReviewStatus = 'pending' | 'in_review' | 'approved' | 'rejected' | 'returned';
-export type ReviewKind = 'approval' | 'exception' | 'escalation' | 'policy_override' | 'publish_request' | 'agent_publish' | 'model_validation' | 'skill_publish' | 'template_submission' | 'connect_account' | 'egress_host';
+export type ReviewKind = 'approval' | 'exception' | 'escalation' | 'policy_override' | 'publish_request' | 'agent_publish' | 'model_validation' | 'skill_publish' | 'template_submission' | 'connect_account' | 'question' | 'egress_host';
 export type ReviewDecision = 'approved' | 'rejected' | 'returned';
 export type LifecycleStatus = 'live' | 'draft' | 'paused';
 export type Channel = 'voice' | 'chat' | 'email' | 'api';
@@ -24,6 +25,13 @@ export type SkillMenu = 'team' | 'attached' | 'off';
 /** The knobs an agent sets on its model alias, by name; only those the alias's model takes (GET /v1/model-aliases/{name}/knobs). */
 export type ModelSettings = Record<string, number | string>;
 
+/** Who answers for an agent and the class of data it works with: the agent reply's `governance`. */
+export type AgentGovernance = Awaited<ReturnType<OpsAI['raw']['agents']['agents_set_governance']>>['governance'];
+/** A change to it: a field left out stays as it is, and null clears it. */
+export type AgentGovernanceChange = NonNullable<NonNullable<Parameters<OpsAI['raw']['agents']['agents_set_governance']>[0]>['body']>;
+export type GovernancePerson = NonNullable<AgentGovernance['owner']>;
+export type DataClass = NonNullable<AgentGovernance['dataClass']['value']>;
+
 export interface Agent {
   /** What the caller may do with this record, from the same check its write routes run; on the detail response only. */
   canEdit?: boolean;
@@ -33,6 +41,8 @@ export interface Agent {
   teamName?: string | null;
   /** With `version`, the copy a save names as its base (`baseOf`); on the detail response only. */
   digest?: string | null;
+  /** Kept on the agent, not in a version: changed only by `setGovernance`, never by a save of the draft. */
+  governance?: AgentGovernance;
   id: string;
   name: string;
   slug: string;
@@ -131,7 +141,7 @@ export interface InstructionSection {
   required: boolean;
   hidden: boolean;
   drives: SectionDrives;
-  /** The Add section menu's group; empty for a section an admin added, which the menu lists under Your sections. */
+  /** The Add section menu's group. The service names it Your sections for a section an admin added with none given. */
   group: string;
   example: string;
   presets: SectionPreset[];
@@ -193,8 +203,8 @@ export interface MemorySettings {
 export interface AgentLimits {
   allowedModels: string[];
   defaultModel: string;
-  /** Absent: callers may not set a temperature. */
-  temperature?: { min: number; max: number; default: number };
+  /** Absent: callers may not set a temperature. `default` is the agent's own temperature, or one the person typed on the page; absent when the agent has none. */
+  temperature?: { min: number; max: number; default?: number };
   /** Per run, in US dollars. Absent: no budget is set on the agent. */
   budget?: { ceilingUsd: number; defaultUsd: number };
   allowedKnowledgeBaseIds: string[];
@@ -404,7 +414,7 @@ export interface WorkflowTestRun {
   visited: string[];
   output?: string | null;
   endStatus?: string | null;
-  /** Why the last tool step gave no result. */
+  /** The newest tool step that gave no result, also when a later step worked; null when none failed. */
   toolError?: { tool: string; status: number | null; code: string | null; message: string } | null;
 }
 
@@ -579,7 +589,7 @@ export interface Review {
   /** True when the operation being approved needs two approvers; the console asks for a step-up first. Set by the API. */
   stepUp?: boolean;
   /** Present on model validation reviews (second-line approval by Model Risk). */
-  modelValidation?: import('./model-risk').ModelValidationRequest;
+  modelValidation?: import('./model-validation').ModelValidationRequest;
   /** Present on skill publish requests (spec 11). */
   skillPublish?: import('./skills').SkillPublishRequest;
   /** Present on template submissions (spec 12). */
@@ -729,7 +739,7 @@ export interface PublishRequestInfo {
   /** Each pinned agent's eval result for the version being pinned, and the eval gate for the workflow's tier. */
   agentEvals?: import('./evals').AgentEvalPin[];
   evalGate?: import('./evals').EvalGate;
-  modelEntry?: import('./model-risk').PublishModelEntry;
+  modelEntry?: import('./model-validation').PublishModelEntry;
 }
 
 /** Approve, reject or return; or, on a step that offers `options`, one of them. */
@@ -741,7 +751,7 @@ export interface ReviewDecisionInput {
   /** Deciding with an option: the inputs the reviewer set, by the names the option declares; the API validates them. */
   inputs?: Record<string, unknown>;
   /** Model validation only: conditions attached to an approval, and who is deciding (a run-as principal; unset is you). */
-  conditions?: import('./model-risk').ConditionInput[];
+  conditions?: import('./model-validation').ConditionInput[];
   actingAsId?: string;
   /** Reject or return only: propose the reviewed input as a draft case in `testTarget`'s suite. */
   addTestCase?: boolean;

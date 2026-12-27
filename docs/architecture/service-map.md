@@ -82,6 +82,7 @@ event nobody handles is recorded `unhandled`.
 | `tool_access.requested` | tools-service (`services/tools-service/src/ops_tools/modules/review_events.py:12`) | `tool_access_request`: the workflow's tool access review | built |
 | `tool_access.revoked` | tools-service, when a request still open is revoked or its module is removed, keyed like the request | No workflow: agents-service cancels the run waiting on that request, so its task leaves Reviews, a later decision is refused `request_revoked`, and a request event arriving after it opens no task | built |
 | `module_review.requested` | tools-service | The tool module's publish review | planned |
+| `risk_review.requested` | platform-service, when an AI Risk assessment asks for a review, keyed by the review id (`services/platform-service/src/ops_platform/store/risk_assessments.py:28`) | `risk_review`: a reviewer approves or rejects it in Reviews, and the system tool `apply_risk_review` hands the decision to AI Risk's decision route under that reviewer, retrying an AI Risk that did not answer; a refusal or a failed hand-back ends the run `not_applied` | built |
 | `file.deleted` | files-service | `file_deleted_purge`: purge what documents-service derived from the file | built |
 | `file.read_requested` | files-service | `system_extract`: read the file and save what was read on it | built |
 | `watch.checked` | files-service, once per finished check of a watched folder (key: the check), with its outcome and last event number | Nothing yet: the Files changed trigger polls the events instead; `unhandled` | built (emitter) |
@@ -170,7 +171,7 @@ classes (designed).
 | Chat lives in `agents-service` | Chat sessions, threads and messages belong to `agents-service`; replaces the default in spec 14 Q2 |
 | Definitions are pinned per thread | Immutable versioned JSON definitions with a digest (ADR-0003); each thread compiles and pins `(definition, version, digest)`, so the pin survives a republish |
 | Human in the loop is a shared package | `ops_hitl` (planned) holds Reviews, Cases, work items and the token signing key behind its own API, so agents and workflows decide through one queue; agents-service hosts it |
-| Services are independent of processes | Each service runs as its own process; where one machine runs several, the process host in `deploy/host` starts them from one image. Several services inside one process is planned |
+| Services are independent of processes | Each service runs as its own process by default; where one machine runs several, the process host in `deploy/host` starts them from one image. A small install or a development machine can run seven services and the worker inside one process (`services/mono`, `make up MONO=1`); the code-tools runner stays a process of its own |
 
 ## Contracts that cross services
 
@@ -238,7 +239,7 @@ SQL Server 2025 and Azure SQL are being added ([ADR-0017](decisions/database-sup
 | Tools service stands alone | `ops_tools` stops importing the seed catalogue and local executors from `ops_agents.activities` (`registry.py`, `tools.py`, `__main__.py`); then `tests/gateway` moves to `services/tools-service/tests`, which needs agents fixtures until then |
 | `ops_hitl` | Move the Reviews facade, decisions and token minting out of `agents-service` into the package |
 | `ops_triggers` | Build the package |
-| Several services in one process | The process host starts each service as its own process today |
+| Several services in one process | Built for the development stack (`services/mono`, `make up MONO=1`): seven services and the worker in one process, the code-tools runner apart. The process host and the deploy targets still start each service as its own process |
 | Migrations per service | Done for tools: own chain (`alembic_version_tools`) adopting `gateway_calls` and `gateway_fences`; agents 0006 and 0008 still create them on a fresh database. Left: review tables, with `ops_hitl` |
 | `ops_service_kit` contents | Envelope, auth and wiring move in; the seed directory default stops pointing into agents tests |
 | `ops_engine` | Finish the runner's remaining parts |

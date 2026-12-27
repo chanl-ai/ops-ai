@@ -27,6 +27,8 @@ class OpsError(Exception):
     ) -> None:
         super().__init__(f"{status} {code}: {message}" + (f" (request {request_id})" if request_id else ""))
         self.status, self.code, self.message, self.request_id, self.details = status, code, message, request_id, details
+        # An upload that fails after its ticket names the file it started, so the caller can delete or retry it.
+        self.file_id: str | None = None
         # The code's row in the one error model's table wins; then what the body says; the status only when neither.
         row = CODES.get(code)
         said = status_row(status)

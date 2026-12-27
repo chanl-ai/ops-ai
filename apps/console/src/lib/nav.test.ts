@@ -87,12 +87,14 @@ test('Evals is not offered to a person who holds agents.decide without evals.vie
   assert.equal(evalsOffered(withCells('agents.view', 'agents.decide')), false);
 });
 
-// platform-service answers /v1/risk/* to who holds access.manage, so a row offered to everyone leads a member to a refusal.
-test('the risk rows are offered only to a person who holds access.manage', () => {
+// platform-service answers /v1/risk/* to who holds risk.manage, so a role holding only that cell uses the area, and an
+// access manager without it would be led to a refusal.
+test('the risk rows are offered to a person who holds risk.manage, and only to them', () => {
   // The rule useNavAllows applies: a row naming no cell is offered, a flag is as the install has it, a cell as the person holds it.
-  const holding = (accessManage: boolean) => (needs?: NavGate) =>
-    !needs || 'flag' in needs || (needs.area === 'access' && needs.action === 'manage' ? accessManage : true);
-  assert.deepEqual(riskRows(holding(false)), []);
-  assert.deepEqual(riskRows(holding(true)), RISK_ROWS);
+  const holding = (...cells: string[]) => (needs?: NavGate) =>
+    !needs || 'flag' in needs || !['risk.manage', 'access.manage'].includes(`${needs.area}.${needs.action}`) || cells.includes(`${needs.area}.${needs.action}`);
+  assert.deepEqual(riskRows(holding()), []);
+  assert.deepEqual(riskRows(holding('access.manage')), []);
+  assert.deepEqual(riskRows(holding('risk.manage')), RISK_ROWS);
   assert.ok(!(AREAS as readonly string[]).includes('Risk'));
 });

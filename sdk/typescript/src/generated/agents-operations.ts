@@ -631,6 +631,17 @@ export const agentsOperations = {
     "query": [],
     "stream": false
   },
+  "agents_set_governance": {
+    "body": "json",
+    "headers": [],
+    "method": "PUT",
+    "path": "/v1/agents/{agent_id}/governance",
+    "pathParams": [
+      "agent_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "agents_set_paused": {
     "body": "json",
     "headers": [],
@@ -1614,7 +1625,9 @@ export const agentsOperations = {
     "pathParams": [
       "run_id"
     ],
-    "query": [],
+    "query": [
+      "inChat"
+    ],
     "stream": false
   },
   "runs_list_engine": {

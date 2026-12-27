@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-22",
+  "title": "A rebuild that stops on an error shows as failed",
+  "description": "A source rebuild that stops on an unexpected error is now listed as failed in the source's runs, not as successful.",
+  "tag": "fix"
+}

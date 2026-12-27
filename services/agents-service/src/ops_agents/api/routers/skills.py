@@ -30,6 +30,7 @@ from ops_store import isolation
 from ...app import skill_text
 from ...app.skill_content import runs_of
 from ...store.agent_registry import digest_of, refuse_stale
+from ...store.publish_log import AUTO_APPROVED_BY
 from ...store.skill_list import View, menu_versions, newest_specs, offered_by, skills_page
 from ...store.skills import SkillRow, SkillVersionRow
 from ...store.template_copies import TemplateCopies
@@ -329,7 +330,7 @@ async def _request_review(rt: Runtime, skill_id: str, note: str, by: str) -> Non
         approved=approved,
     )
     if approved:
-        await publish(rt, req, "auto-approve (dev)")
+        await publish(rt, req, AUTO_APPROVED_BY)
 
 
 async def changeable(rt: Runtime, me: Principal, skill_id: str, action: str) -> SkillRow:
@@ -364,7 +365,7 @@ async def create_skill(rt: Rt, me: Me, body: SkillCreateInput) -> JSONResponse:
         )
         if not body.request_review:
             return ok(await detail(rt, sid), 201)
-    await _request_review(rt, sid, body.review_note, me.email)
+    await _request_review(rt, sid, body.review_note, me.actor)
     return ok(await detail(rt, sid), 201)
 
 
@@ -426,7 +427,7 @@ async def request_skill_publish(rt: Rt, me: Me, skill_id: str, body: ReviewInput
     or saved it); approved at once under the dev auto-approve setting. Off the request transaction: the team's
     publish-review policy is read from platform-service between the reads and the writes."""
     await changeable(rt, me, skill_id, "publish")
-    await _request_review(rt, skill_id, body.note, me.email)
+    await _request_review(rt, skill_id, body.note, me.actor)
     return ok(await detail(rt, skill_id), 201)
 
 
@@ -446,6 +447,15 @@ async def delete_skill(rt: Rt, me: Me, _: Tx, skill_id: str) -> Response:
     row = await skills(rt).row(skill_id)
     require_owner_or_admin(me, area="skills", team_id=row.team_id, created_by=row.created_by or "", what=row.slug)
     require_unpinned(await pinned_by(rt, skill_id), row.slug)
+    await agent_registry(rt).withdraw_for_delete(
+        "skill",
+        skill_id,
+        team=row.team_id,
+        name=row.slug,
+        slug=row.slug,
+        owner_team=row.owner_team,
+        by=me.actor,
+    )
     await skills(rt).delete(skill_id)
     await TemplateCopies(rt.db).removed_record("skill", skill_id)
     log.info("skill_deleted", skill=skill_id, slug=row.slug, by=me.email)

@@ -23,16 +23,9 @@ from ops_access import builtin_roles_for
 from ops_agent_kernel.testing import Script, ScriptedModel
 from ops_agents.api.app import create_app
 from ops_agents.api.deps import Runtime
-from ops_identity import (
-    Auth,
-    Identity,
-    Principal,
-    ServiceAuth,
-    dev_service_signer,
-    mint_service_token,
-    service_verifiers,
-)
+from ops_identity import Auth, Identity, Principal, ServiceAuth, dev_service_signer, service_verifiers
 from ops_identity.fastapi import current_tenant_caller
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_models.app import create_models_app
 from ops_service_kit.settings import Settings
 from ops_store import isolation
@@ -43,8 +36,13 @@ ALIAS = "bank-standard"
 
 
 def _service() -> dict[str, str]:
-    token = mint_service_token(
-        dev_service_signer(), service="agents", audience="models", tenant_id="local", scopes=["models:budgets"]
+    token = service_token(
+        dev_service_signer(),
+        service="agents",
+        audience="models",
+        tenant_id="local",
+        scopes=["models:budgets"],
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 
@@ -155,7 +153,7 @@ async def models_gateway(engine: AsyncEngine, script: Script = scripted) -> Asyn
         if r.status_code == 409:
             r = await models.post(f"/v1/models/aliases/{ALIAS}/versions", json=priced, headers=ADMIN)
         assert r.status_code in (200, 201), r.text
-        key = {"id": f"agents:test_{uuid4().hex[:8]}", "kind": "purpose", "budget": "50"}
+        key = {"id": f"agents:test_{uuid4().hex[:8]}", "kind": "purpose", "budget": "5000"}
         r = await models.post("/v1/models/keys", json=key, headers=_service())
         assert r.status_code == 201, r.text
         completions = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=models_app))
@@ -164,10 +162,16 @@ async def models_gateway(engine: AsyncEngine, script: Script = scripted) -> Asyn
 
 @asynccontextmanager
 async def through_gateway(
-    engine: AsyncEngine, graph_models: Any, script: Script = scripted, *, checked: bool = False, **wiring: Any
+    engine: AsyncEngine,
+    graph_models: Any,
+    script: Script = scripted,
+    *,
+    checked: bool = False,
+    overrides: dict[str, Any] | None = None,
+    **wiring: Any,
 ) -> AsyncGenerator[Gateway]:
     """The agents app whose model calls go through models-service (`models_gateway`). `checked` holds every reply to
-    its documented schema, as `tests.conftest.started` does."""
+    its documented schema, as `tests.conftest.started` does; `overrides` are settings of the app's own."""
     async with models_gateway(engine, script) as m:
         settings = Settings(
             database_url=str(engine.url.render_as_string(hide_password=False)),
@@ -176,6 +180,7 @@ async def through_gateway(
             models_key=SecretStr(m.secret),
             model_alias=ALIAS,
             agents_builder_alias=ALIAS,
+            **(overrides or {}),
         )
         app = create_app(
             settings,
@@ -196,14 +201,20 @@ async def through_gateway(
 
 
 @asynccontextmanager
-async def platform_through_gateway(database_url: str, script: Script = scripted) -> AsyncGenerator[AsyncClient]:
+async def platform_through_gateway(
+    database_url: str, script: Script = scripted, **overrides: Any
+) -> AsyncGenerator[AsyncClient]:
     """`test_write_approval_policy.dev_platform` (platform-signed people, the scripted model, team names) with its
-    model calls through the gateway on the PostgreSQL test database, for the tests about a conversation's budget."""
+    model calls through the gateway on the PostgreSQL test database, for the tests about a conversation's budget.
+    `overrides` are settings of the agents app."""
     settings = Settings(database_url=database_url, seed_dir=SEED)
     auth = Auth(
         Identity(audience="agents", jwks=jwks, introspect=introspect, key_cache_s=0),
         ServiceAuth(audience="agents", verifiers=service_verifiers(settings, "agents")),
     )
-    async with empty_engine(database_url) as engine, through_gateway(engine, FakeGraphModels(), script, auth=auth) as g:
+    async with (
+        empty_engine(database_url) as engine,
+        through_gateway(engine, FakeGraphModels(), script, overrides=overrides, auth=auth) as g,
+    ):
         g.runtime.team_names = _Names()
         yield g.client

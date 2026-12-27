@@ -97,13 +97,13 @@ const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) 
  * publisher approves it. The unsaved bar says which edit class the change is. A person who may not change the team's
  * skills (`canEdit` false) reads the same form with every field off and no save.
  */
-export function SkillEditor({ skill: sk, tab = 'instructions', hidden, rail, canEdit, onDirtyChange, onSaveState, carried, keptText }: { skill: SkillDetail; tab?: 'instructions' | 'settings'; /** Kept mounted under another tab (Tests), so unsaved edits stay. */ hidden?: boolean; rail?: React.ReactNode; canEdit: boolean; onDirtyChange?: (dirty: boolean) => void; onSaveState?: (s: SkillSaveState) => void; carried?: React.RefObject<Carried<Form> | null>; keptText?: React.RefObject<KeptText | null> }) {
-  const save = useSaveSkillDraft(sk.id);
+export function SkillEditor({ skill: sk, tab = 'instructions', hidden, rail, canEdit, onDirtyChange, onSaveState, onStored, carried, keptText }: { skill: SkillDetail; tab?: 'instructions' | 'settings'; /** Kept mounted under another tab (Tests), so unsaved edits stay. */ hidden?: boolean; rail?: React.ReactNode; canEdit: boolean; onDirtyChange?: (dirty: boolean) => void; onSaveState?: (s: SkillSaveState) => void; /** The digest of each copy this editor saved, so the page does not draw it again for that copy. */ onStored?: (digest: string) => void; carried?: React.RefObject<Carried<Form> | null>; keptText?: React.RefObject<KeptText | null> }) {
+  const save = useSaveSkillDraft(sk.id, onStored);
   const current = useSkill(sk.id);
   const options = useSkillOptions();
   const saved = React.useMemo(() => formOf(sk), [sk]);
   // The page owns the unsaved edits (`carried`): the form is drawn again on a resize (the page's columns stack below
-  // 1024px) and on a newer version after Reload, and each time starts from the saved version with those edits on top.
+  // 1024px) and on a copy saved elsewhere, and each time starts from the saved version with those edits on top.
   const [form, setForm] = React.useState<Form>(() => (carried?.current ? keptEdits(carried.current.readBefore, carried.current.edited, saved) : saved));
   const [endingValid, setEndingValid] = React.useState(true);
   const [whenValid, setWhenValid] = React.useState(true);
@@ -142,7 +142,7 @@ export function SkillEditor({ skill: sk, tab = 'instructions', hidden, rail, can
     scope: !same(form.toolIds, saved.toolIds) || !same(form.knowledgeBases, saved.knowledgeBases) || !same(form.guardrails, saved.guardrails) || form.refusal.trim() !== saved.refusal.trim(),
   };
   const dirty = changed.wording || changed.scope;
-  // Set while a save is in flight: the saved version redraws the form, and the edits it saved are not carried onto it.
+  // Set while a save is in flight: the form takes the copy it stored, and the edits it saved are not carried onto it.
   const saving = React.useRef(false);
   const formNow = React.useRef(form);
   formNow.current = form;
@@ -171,6 +171,15 @@ export function SkillEditor({ skill: sk, tab = 'instructions', hidden, rail, can
   // Everything the form needs to be saved: a valid name, parts, when, endings and inputs.
   const valid = !errors.name && endingValid && whenValid && inputsValid && !brokenMentions;
   const sentForm = React.useRef<Form>(form);
+  // Only this editor's own save changes the copy under it. The form takes what the service stored, which may be tidied,
+  // and keeps what was typed while the save was in flight.
+  const onCopy = React.useRef(sk.digest);
+  React.useEffect(() => {
+    if (onCopy.current === sk.digest) return;
+    onCopy.current = sk.digest;
+    setRefused(null);
+    setForm((f) => keptEdits(sentForm.current, f, saved));
+  }, [sk.digest, saved]);
   const send = () => {
     sentForm.current = form;
     saving.current = true;
@@ -198,7 +207,7 @@ export function SkillEditor({ skill: sk, tab = 'instructions', hidden, rail, can
   };
   const takeMine = () => mine && (setForm((f) => ({ ...f, text: mine.text })), setMine(null), setMineOpen(false));
   const dropMine = () => (setMine(null), setMineOpen(false));
-  // The saved version redraws the form, so what was typed while the save was in flight is carried onto it.
+  // What was typed while the save was in flight is held for a redraw (a resize) before the next save.
   const auto = useAutosave({
     waiting: dirty && valid ? JSON.stringify(form) : null,
     enabled: !readOnly,

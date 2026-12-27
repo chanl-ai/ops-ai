@@ -165,6 +165,11 @@ class CallApproval(TypedDict, closed=True):
     tokenId: NotRequired[str | None]
 
 
+class CallContext(TypedDict, closed=True):
+    allTeamKnowledgeBases: NotRequired[bool]
+    knowledgeBases: NotRequired[list[str]]
+
+
 class CallIdentity(TypedDict, closed=True):
     id: str
     kind: str
@@ -578,6 +583,7 @@ class McpLinkView(TypedDict, closed=True):
     createdBy: str
     environment: Literal["test"]
     id: str
+    knowledgeBases: list[str]
     lastCall: LastCall | None
     name: str
     paused: bool
@@ -1532,6 +1538,7 @@ class BulkResult(TypedDict, closed=True):
 
 class CallIn(TypedDict, closed=True):
     approvalToken: NotRequired[str | None]
+    context: NotRequired[CallContext | None]
     input: dict[str, Any]
     key: str
     runContext: RunContext
@@ -1800,6 +1807,7 @@ class GrantableOperation(TypedDict, closed=True):
     added: NotRequired[bool]
     answer: NotRequired[str]
     approvers: int
+    dataClassification: NotRequired[Literal["public", "internal", "confidential", "restricted"] | None]
     description: str
     inputSchema: dict[str, JsonValue]
     moduleId: str | None
@@ -1841,6 +1849,7 @@ class ListedHost(TypedDict, closed=True):
 
 class McpLinkIn(TypedDict, closed=True):
     environment: NotRequired[Literal["test"]]
+    knowledgeBases: NotRequired[list[str]]
     name: str
     tools: list[PickedTool]
 

@@ -73,18 +73,20 @@ Rule: a service checks every setting it needs when it starts and exits naming th
 found by the first request.
 Why: a half-configured service in production serves wrong answers; one that refuses to start is noticed at deploy.
 
-Today: every service process names the endpoints it cannot run without, first in its `__main__`; an address a process
-reads only when a feature is on (`settings.files_url` in agents-service) is not yet checked at start.
+Today: every service process names the endpoints it cannot run without as its `Service.endpoints`, which the shared
+start requires (the worker's are in `api/worker.py`, and it takes the tools and knowledge clients it was given as it
+builds); an address a process reads only when a feature is on (`settings.files_url` in agents-service) is not yet
+checked at start.
 
-Pattern (`services/kb-service/src/ops_kb/__main__.py`, `main`; `Settings.require` and `require_keys` in
-`packages/ops_service_kit/src/ops_service_kit/settings.py`): an unset endpoint, or a key still holding its public
-default outside dev, stops the service.
+Pattern (`services/kb-service/src/ops_kb/__main__.py`, `SERVICE`; `prepare` in
+`packages/ops_service_kit/src/ops_service_kit/serve.py`): the service declares what it needs, and the shared start
+refuses an unset endpoint, or a key still holding its public default outside dev, before anything opens.
 
 ```python
-settings.require("agents", *settings.identity_endpoints)
+SERVICE = Service(name="kb-service", build=build, endpoints=endpoints, schema=..., seed=_seed)
 ```
 
-Also `services/models-service/src/ops_models/__main__.py:39`: a provider key left in settings outside dev raises
+Also `services/models-service/src/ops_models/__main__.py`, `dev_provider_keys`: a provider key left in settings outside dev raises
 `SystemExit` with the fix in the message.
 
 Check: `uv run pytest -q scripts/tests/test_boot_requires_endpoints.py` starts each service process with its required
@@ -137,10 +139,10 @@ Why: one switch between the mock and the services, in one file, is what lets a s
 Today (`apps/console/src/components/shared/ui-feedback.tsx:18`, `apps/console/src/lib/utils/logger.ts:17`): two files
 read `process.env.NODE_ENV` themselves. `apps/console/src/proxy.ts:18` is the one allowed server-side read.
 
-Pattern (`apps/console/src/lib/api/index.ts:25`):
+Pattern (`apps/console/src/lib/api/index.ts:27`), for one service's URL:
 
 ```ts
-const baseUrl = process.env.NEXT_PUBLIC_OPS_API_URL;
+const chatUrl = address(process.env.NEXT_PUBLIC_OPS_CHAT_API_URL);
 ```
 
 Check: `apps/console/scripts/check-standards.mjs` rule 4 (`apps/console/scripts/check-standards.mjs:73`).

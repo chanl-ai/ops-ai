@@ -1,0 +1,92 @@
+"""What a caller sends with a search or a query, by failure mode: a filter or a stricter floor accepted and not
+applied; a looser floor widening the results below the base's own; and a field nothing reads accepted in silence, so
+a caller believes it narrowed what it got."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+import pytest
+
+from .test_bases_and_sources import data
+from .test_search_filters import base, client, pushed  # noqa: F401  # pyright: ignore[reportUnusedImport] - fixture
+
+QUESTION = "repayment charge on a loan"
+EVERY_TERM = "An early repayment charge applies to this loan."
+HALF_THE_TERMS = "A charge on each loan is reviewed every year."
+
+
+def only(key: str, value: str) -> dict[str, Any]:
+    return {"match": "all", "conditions": [{"key": key, "op": "is", "value": value}]}
+
+
+async def found(http: httpx.AsyncClient, kb: str, **extra: Any) -> set[str]:
+    body = {"kbIds": [kb], "question": QUESTION, **extra}
+    return {p["title"] for p in data(await http.post("/v1/knowledge-bases/search", json=body))["passages"]}
+
+
+async def test_a_filter_the_caller_sends_narrows_search_and_query(
+    client: httpx.AsyncClient,  # noqa: F811
+) -> None:
+    kb = await base(client, "Fees", {"searchMode": "keyword"})
+    for name, product in (("Gold fees", "gold"), ("Basic fees", "basic")):
+        mapping = [{"key": "product", "from": f"static:{product}"}]
+        await pushed(client, [kb], name, EVERY_TERM, collection=name, metadataMapping=mapping)
+    assert await found(client, kb, filters=only("product", "gold")) == {"Gold fees"}
+    assert await found(client, kb, filters=only("product", "platinum")) == set()
+    body = {"question": QUESTION, "filters": only("product", "gold")}
+    answered = data(await client.post(f"/v1/knowledge-bases/{kb}/query", json=body))
+    assert {c["documentTitle"] for c in answered["chunks"]} == {"Gold fees"}, answered["chunks"]
+
+
+@pytest.mark.parametrize(("mode", "floor"), [("keyword", "threshold"), ("meaning", "meaningThreshold")])
+async def test_a_stricter_floor_the_caller_sends_drops_the_weaker_piece(
+    client: httpx.AsyncClient,  # noqa: F811
+    mode: str,
+    floor: str,
+) -> None:
+    kb = await base(client, "Fees", {"searchMode": mode, "threshold": 0.1, "meaningThreshold": 0.0})
+    await pushed(client, [kb], "Charge", EVERY_TERM, collection="a")
+    await pushed(client, [kb], "Review", HALF_THE_TERMS, collection="b")
+    assert await found(client, kb) == {"Charge", "Review"}, "both pieces pass the base's own floor"
+    body = {"kbIds": [kb], "question": QUESTION}
+    scores = {
+        p["title"]: p["lanes"][mode]
+        for p in data(await client.post("/v1/knowledge-bases/search", json=body))["passages"]
+    }
+    assert scores["Charge"] > scores["Review"], scores
+    assert await found(client, kb, **{floor: (scores["Charge"] + scores["Review"]) / 2}) == {"Charge"}
+
+
+async def test_a_looser_floor_than_the_bases_own_widens_nothing(
+    client: httpx.AsyncClient,  # noqa: F811
+) -> None:
+    kb = await base(client, "Fees", {"searchMode": "keyword", "threshold": 0.9})
+    await pushed(client, [kb], "Charge", EVERY_TERM, collection="a")
+    await pushed(client, [kb], "Review", HALF_THE_TERMS, collection="b")
+    assert await found(client, kb, threshold=0.1) == {"Charge"}
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("settings", {"threshold": 0.9}),
+        ("overrides", {"limit": 1}),
+        ("runtime", {"a": 1}),
+        ("runAsId", "usr_maya"),
+    ],
+)
+async def test_a_field_nothing_reads_is_refused_by_name(
+    client: httpx.AsyncClient,  # noqa: F811
+    field: str,
+    value: Any,
+) -> None:
+    kb = await base(client, "Fees", {"searchMode": "keyword"})
+    await pushed(client, [kb], "Charge", EVERY_TERM)
+    searched = await client.post("/v1/knowledge-bases/search", json={"kbIds": [kb], "question": QUESTION, field: value})
+    queried = await client.post(f"/v1/knowledge-bases/{kb}/query", json={"question": QUESTION, field: value})
+    for answer in (searched, queried):
+        assert answer.status_code == 400, answer.text
+        error = answer.json()["error"]
+        assert error["code"] == "unsupported_field" and field in error["message"], error

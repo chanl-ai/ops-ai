@@ -28,8 +28,10 @@ from ops_service_kit.http import JsonValue
 from ops_service_kit.model_calls import ModelCallError, ModelCalls
 
 QUERY_STEP = "kb:query"
-# How many fused pieces a rerank scores; the base's limit is then taken from the reranked order.
+# How many fused pieces the query route's rerank scores; the base's limit is then taken from the reranked order.
 RERANK_POOL = 20
+# Held back from a waiting caller's deadline after the rerank, to fuse the answer and send it.
+RERANK_MARGIN_S = 0.5
 # A piece's text sent to the reranker is cut to this many characters, so twenty pieces stay one modest call.
 RERANK_CHARS = 1200
 REWRITE_MODES = ("off", "rewrite")

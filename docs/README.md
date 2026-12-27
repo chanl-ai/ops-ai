@@ -164,7 +164,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `architecture/standards/data-access.md` | Standards: data access (`DA1` to `DA13`): one transaction per request, Core statements, paging in SQL, indexes, migrations, retention |
 | `architecture/standards/api-and-models.md` | Standards: API contracts and models (`AP1` to `AP7`, `MD1` to `MD4`): typed, authenticated, idempotent routes; `extra="forbid"`; one model per contract |
 | `architecture/standards/events-and-workers.md` | Standards: events, the relay and workers (`EV1` to `EV6`): outbox in the same transaction, one relay, idempotent receivers, loop health |
-| `architecture/standards/console-and-sdk.md` | Standards: console, SDKs and CLI (`UI1` to `UI7`): no browser-side joins, hooks only, server paging, generated SDKs |
+| `architecture/standards/console-and-sdk.md` | Standards: console, SDKs and CLI (`UI1` to `UI8`): no browser-side joins, hooks only, server paging, generated SDKs |
 | `architecture/standards/observability.md` | Standards: errors, logging and observability (`OB1` to `OB6`): kit logging, one request line with ids, typed errors, up and ready, timeouts |
 | `architecture/standards/security.md` | Standards: security (`SC1` to `SC6`): two gateways, audit in the same transaction, write-only secrets, dependencies, nothing committed that identifies a customer |
 | `architecture/standards/testing.md` | Standards: tests (`TS1` to `TS8`): failure modes first, a budget per change, seen failing once, public seams, use cases per layer |
@@ -287,7 +287,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/skills/ops-debug.md` | Developer skill for Claude Code and GitHub Copilot (ops-debug): find why a service fails; generated into `.claude/skills/ops-debug/SKILL.md` and `.github/prompts/ops-debug.prompt.md` by `scripts/agent_skills.py` |
 | `guide/skills/ops-mirror.md` | Developer skill for Claude Code and GitHub Copilot (ops-mirror): work behind a company mirror; generated into `.claude/skills/ops-mirror/SKILL.md` and `.github/prompts/ops-mirror.prompt.md` by `scripts/agent_skills.py` |
 | `guide/skills/ops-fix-the-class.md` | Developer skill for Claude Code and GitHub Copilot (ops-fix-the-class): fix every place with the same fault before committing a fix, and state the sweep in a `Siblings:` trailer; generated into `.claude/skills/ops-fix-the-class/SKILL.md` and `.github/prompts/ops-fix-the-class.prompt.md` by `scripts/agent_skills.py` |
-| `guide/skills/ops-handback.md` | Developer skill for Claude Code and GitHub Copilot (ops-handback): a builder's last step, stop its preview, push, remove its worktree and pass `make agent-handback-check`; generated into `.claude/skills/ops-handback/SKILL.md` and `.github/prompts/ops-handback.prompt.md` by `scripts/agent_skills.py` |
+| `guide/skills/ops-handback.md` | Developer skill for Claude Code and GitHub Copilot (ops-handback): a builder's last step, stop its preview, push, leave the lane's tree in place and pass `make agent-handback-check`; generated into `.claude/skills/ops-handback/SKILL.md` and `.github/prompts/ops-handback.prompt.md` by `scripts/agent_skills.py` |
 | `guide/skills/ops-commit.md` | Developer skill for Claude Code and GitHub Copilot (ops-commit): pass the commit checks with a What's new entry; generated into `.claude/skills/ops-commit/SKILL.md` and `.github/prompts/ops-commit.prompt.md` by `scripts/agent_skills.py` |
 | `guide/skills/ops-database.md` | Developer skill for Claude Code and GitHub Copilot (ops-database): switch the database; generated into `.claude/skills/ops-database/SKILL.md` and `.github/prompts/ops-database.prompt.md` by `scripts/agent_skills.py` |
 | `guide/plugins.md` | Building a plugin: the manifest and request templates, paging, sign-in steps, settings, Python tools, knowledge sources, `opsai plugin validate` and `test`, and trying it on a local stack against a fake |
@@ -523,7 +523,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/a-mixed-levy-email-is-read.md` | uc-246: A mixed court order email is read by kind in parallel: a case and a webhook per document, a person checks the doubtful read, and the sender gets a reply |
 | `usecases/agents-service/a-hold-on-a-customer-s.md` | uc-248: A hold on a customer's account: matched, worked out, approved in time or by a supervisor after the deadline, placed, noted on a case, and the outside system told |
 | `usecases/agents-service/a-complaint-email-is-triaged-attachments.md` | uc-249: A complaint email: each attachment recognised and its read kept, the complaint read and triaged by an agent, a case by urgency, a hold started, and an approved reply |
-| `usecases/agents-service/a-case-reads-assembled.md` | uc-251: A case reads assembled: typed fields in its case type's order, what it waits on and the drafted action, its run, workflow and file; decided on the task page, the action reads decided |
+| `usecases/agents-service/a-case-reads-assembled.md` | uc-251: A case reads assembled: typed fields in its case type's order, what it waits on and the drafted action, its run, workflow and file; approved on the task page, the action reads approved |
 | `usecases/agents-service/archive-a-workflow.md` | uc-252: A builder archives a workflow: it starts no run and leaves both lists, its run kept; restored, it serves its live version again |
 | `usecases/agents-service/branches-join.md` | uc-400: A workflow's branches join before the next step, the step after the Join running once |
 | `usecases/agents-service/step-output-shapes.md` | uc-401: A workflow's step outputs are known before it runs, and a misspelt mapping is warned |
@@ -642,6 +642,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/use-cases/invite-people-and-run-a-team.md` | Use case: create a team, invite people, change their roles and remove them |
 | `guide/use-cases/tune-and-retire-a-knowledge-base.md` | Use case: turn on rerank and question rewrite, read the trace, and retire a knowledge base |
 | `guide/use-cases/read-the-tool-call-log.md` | Use case: read the tool call log and a tool's activity, refusals included |
+| `guide/use-cases/keep-a-risk-register.md` | Use case: keep a project's risk register from the CLI or SDK, and decide its privacy, vendor and sign-off reviews |
 | `guide/integrations/overview.md` | Integrations: the apps Ops AI ships with and the sign-in kinds |
 | `guide/integrations/salesforce.md` | Salesforce: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
 | `guide/integrations/github.md` | GitHub: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
@@ -663,6 +664,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-builder-asks-the-first-three.md` | uc-622: A builder asks the first three published agents |
 | `usecases/agents-service/a-builder-validates-applies-and-test.md` | uc-623: A builder validates, applies and test-runs the three-node workflow |
 | `usecases/agents-service/a-builder-reads-why-a-test-run-failed.md` | uc-workflows-2: A builder reads why a test run failed, at the API, the SDK and the CLI |
+| `usecases/agents-service/a-chat-shows-a-workflow-still-running.md` | uc-workflows-3: A workflow started from chat outlasts the wait, and the card follows its run |
 | `usecases/agents-service/an-agents-tools-are-chosen-by-app.md` | uc-agents-1: An agent's tools are chosen by app, at the API and in the console |
 | `usecases/agents-service/set-up-and-test-an-agent.md` | uc-agents-5: A new agent set up tab by tab and tested in chat, failing on stopped replies, Gone tools and phone overflow |
 | `usecases/agents-service/an-agent-is-applied-from-a-spec-file.md` | uc-agents-2: An agent is applied from a spec file and read back the same, at the API |
@@ -751,6 +753,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/kb-service/staff-ask-a-knowledge-base-about.md` | uc-984: Staff ask a knowledge base about real documents and get the fact, the page and a plain reason |
 | `usecases/platform-service/a-signed-in-role-reads-its.md` | uc-958: A signed-in role reads its own profile |
 | `usecases/agents-service/a-test-chat-streams-typed-events.md` | uc-959: A test chat streams typed events and a turn can be stopped |
+| `usecases/agents-service/a-chat-reply-survives-rare-connection-faults.md` | uc-1330: A chat reply survives rare connection faults |
 | `usecases/tools-service/a-developer-uploads-a-python-function.md` | uc-960: A developer uploads a Python function as a code tool from the SDK |
 | `usecases/agents-service/a-chat-answer-from-a-code.md` | uc-961: A chat answer from a code tool draws and reloads |
 | `usecases/agents-service/a-builder-describes-an-agent-and.md` | uc-962: A builder describes an agent and gets a draft |
@@ -782,3 +785,12 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-document-read-lists-every-field.md` | uc-1006: A document read lists every field in its order with a mark for how it was read, and shows lists and groups in place |
 | `usecases/platform-service/record-what-each-kind-of-api.md` | uc-1007: Record what each kind of API key reaches |
 | `usecases/kb-service/a-source-whose-document-failed-to.md` | uc-1008: A source whose document failed to read says Degraded with the count |
+| `usecases/platform-service/a-risk-admin-keeps-a-risk.md` | uc-1010: A risk admin keeps a risk register |
+| `usecases/kb-service/add-word-forms-and-macro-enabled.md` | uc-1011: Add Word forms and macro-enabled Office files |
+| `usecases/agents-service/fair-run-turns.md` | uc-1012: Fair run turns |
+| `usecases/agents-service/chat-gives-the-conversation-the-screen.md` | uc-1014: Chat gives the conversation the screen, on a laptop and on a phone |
+| `usecases/agents-service/an-agent-names-its-owner.md` | uc-agents-8: An agent names its owner, sponsor and data class, and a team can require an owner to publish |
+| `usecases/agents-service/a-builder-works-on-an-agent.md` | uc-1015: A builder works on an agent's page with its limits and accounts |
+| `usecases/agents-service/a-builder-opens-every-step-type.md` | uc-1016: A builder opens every step type and reads only plain words |
+| `usecases/agents-service/a-workflow-asks-a-person-a-question.md` | uc-1017: A workflow asks a person a question and goes on with the answer |
+| `usecases/agents-service/every-publish-decision-is-in-the.md` | uc-1321: Every publish decision is in the audit log |

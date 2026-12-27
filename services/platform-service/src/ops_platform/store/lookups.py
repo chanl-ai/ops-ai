@@ -156,10 +156,20 @@ PURGE_DUE = Lookup(
     _cols("tenant_id"),
     "SELECT t.id FROM dbo.tenants t WHERE t.status = 'closed' AND t.closed_at <= @cutoff",
 )
-LOOKUPS = (
+RISK_HANDOVER = Lookup(
+    "platform_risk_handover",
+    (),
+    _cols("tenant_id", "team_id"),
+    "SELECT DISTINCT a.tenant_id, a.team_id FROM dbo.risk_assessments a JOIN dbo.tenants t ON t.id = a.tenant_id"
+    " WHERE a.handed_over_at IS NULL AND t.status NOT IN ('closed', 'purging')",
+)
+# The lookups migration 0042 made on SQL Server, as they stood: a lookup added later is made by its own migration,
+# after the tables it reads exist.
+MADE_AT_0042 = (
     USERS_BY_EMAIL, SESSION, KEY, TEAM, SIGNIN_FLOW, SIGNIN_HANDOFF, SIGNIN_DOMAIN, SIGNIN_SP, WATCHED_PROVIDERS,
     PASSWORD_RESET, INVITE, PURGE_DUE,
 )  # fmt: skip
+LOOKUPS = (*MADE_AT_0042, RISK_HANDOVER)
 
 
 async def lookup(c: AsyncConnection, fn: Lookup, *values: str) -> Sequence[sa.Row[*tuple[Any, ...]]]:

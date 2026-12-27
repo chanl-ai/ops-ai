@@ -1,6 +1,7 @@
 """Knowledge bases and file sources, by failure mode: a knowledge base nobody owns, another tenant's
 knowledge reachable, names the console shows not joined, a source type the slice cannot sync accepted, a list the
-console cannot page or search, and a removed source still listed on its knowledge base."""
+console cannot page or search, a removed source still listed on its knowledge base, and a source's access left
+unsaved or set to a value that reads differently from team."""
 
 from __future__ import annotations
 
@@ -62,6 +63,25 @@ async def test_lists_and_details_join_the_names_the_console_shows(client: httpx.
 async def test_only_file_sources_are_accepted(client: httpx.AsyncClient) -> None:
     r = await client.post("/v1/sources", json={"type": "sharepoint", "name": "Intranet"})
     assert r.status_code == 400 and r.json()["error"]["code"] == "type_unsupported_in_phase", r.text
+
+
+async def test_a_source_made_with_no_access_reads_back_team(client: httpx.AsyncClient) -> None:
+    made = await source(client, "Left out")
+    assert made["access"] == "team", made
+    named = await source(client, "Named", access="team")
+    assert named["access"] == "team", named
+    assert data(await client.get(f"/v1/sources/{made['id']}"))["access"] == "team"
+    listed = {s["name"]: s["access"] for s in data(await client.get("/v1/sources"))["data"]}
+    assert listed == {"Left out": "team", "Named": "team"}, listed
+
+
+async def test_any_other_access_is_refused_and_makes_no_source(client: httpx.AsyncClient) -> None:
+    for other in ("workspace", "selected", "private", ""):
+        r = await client.post("/v1/sources", json={"type": "file", "name": "Policy PDFs", "access": other})
+        error = r.json()["error"]
+        assert (r.status_code, error["code"]) == (400, "access_unavailable"), f"{other!r}: {r.text}"
+        assert "Only team access is available" in error["message"], error
+    assert data(await client.get("/v1/sources"))["data"] == []
 
 
 async def test_a_file_source_takes_the_console_add_source_config(client: httpx.AsyncClient) -> None:

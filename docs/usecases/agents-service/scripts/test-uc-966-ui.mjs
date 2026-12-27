@@ -6,14 +6,15 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { AGENTS_PORT, ROOT, TOOLS_PORT, approveToolReview, check, chromium, consoleSignIn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
-import { JAMES, MAYA, PASSWORD, as, readRunPage, saveAndPublish, settled, start, until, writeApprovalsOn } from '../../lib/workflow_ui.mjs';
+import { AGENTS_PORT, ROOT, TOOLS_PORT, check, chromium, consoleSignIn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { JAMES, MAYA, PASSWORD, as, readRunPage, readStepSheet, saveAndPublish, settled, start, until, writeApprovalsOn } from '../../lib/workflow_ui.mjs';
 import { specBody } from '../../lib/agent_save.mjs';
 
-const SAM = 's.adeyemi@harborpine.example';
-const NADIA = 'n.petrov@harborpine.example';
 const RUN = Math.random().toString(36).slice(2, 7);
-const WRITE = `freeze_account_${RUN}`;
+// The demo bank's own hold, which one person of the team approves.
+const WRITE = 'place_hold';
+// People read the tool by its label.
+const SHOWN = /place[_ ](a )?hold/i;
 const ACCOUNT = 'CHQ-2219';
 const WF = `uc966_freeze_${RUN}`;
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
@@ -26,7 +27,7 @@ const WIDTHS = [[1440, 1000], [390, 844]];
 
 // The fake model calls the write when a message says "Freeze the disputed account" and names a CHQ number.
 const RULES_DIR = mkdtempSync(join(tmpdir(), 'uc966-model-'));
-writeFileSync(join(RULES_DIR, 'script.json'), JSON.stringify({ rules: [{ when: 'Freeze the disputed account.*?(?P<account>CHQ-\\d+)', tool: WRITE, arguments: { accountId: '{account}' } }] }));
+writeFileSync(join(RULES_DIR, 'script.json'), JSON.stringify({ rules: [{ when: 'Freeze the disputed account.*?(?P<account>CHQ-\\d+)', tool: WRITE, arguments: { account_id: '{account}', amount: 100, reason: 'Disputed' } }] }));
 
 /** Which decision form the review page shows: approve and reject buttons, or the options of a step's own review. */
 async function formOf(page) {
@@ -83,17 +84,7 @@ try {
     async (consoleUrl, stack) => {
       await stack.startWorker();
       await writeApprovalsOn();
-      const S = await as(SAM, 'team_security');
-      await call('POST', `${tools}/v1/egress/hosts`, S, { value: stack.bank.host, note: 'uc-966' });
-      await call('POST', `${tools}/v1/egress/ranges`, S, { value: stack.bank.range, note: 'uc-966' });
       const J = await as(JAMES);
-      const made = await call('POST', `${tools}/v1/tool-modules/blank`, J, { displayName: `Accounts ${RUN}`, name: `accounts-${RUN}`, type: 'http' });
-      const moduleId = made.data?.id;
-      const added = await call('POST', `${tools}/v1/tool-modules/${moduleId}/operations`, J, { name: WRITE, description: 'Freeze an account', access: 'write', method: 'POST', url: `https://${stack.bank.host}/v1/accounts/{accountId}/holds` });
-      const opId = added.data?.operations?.find((o) => o.name === WRITE)?.id;
-      await call('PATCH', `${tools}/v1/tool-modules/${moduleId}/operations/${opId}`, J, { approvers: 1, requiresApproval: true });
-      await call('POST', `${tools}/v1/tool-modules/${moduleId}/reviews`, J, { note: 'uc-966' });
-      await approveToolReview(moduleId, await as(NADIA, 'team_security'), J);
       await until(async () => ((await call('GET', `${agents}/v1/tools/options?search=${WRITE}`, J)).data?.data ?? []).some((o) => o.id === WRITE), 60);
       const agent = (await call('POST', `${agents}/v1/agents`, J, { name: `Account desk ${RUN}`, role: 'Freezes accounts' })).data;
       const granted = (await call('PUT', `${agents}/v1/agents/${agent.id}/spec`, J, await specBody(agents, J, agent.id, { toolIds: [WRITE] }))).data;
@@ -139,14 +130,14 @@ try {
         const asMaya = await atBothWidths(maya, `${consoleUrl}/reviews?review=${encodeURIComponent(task ?? '')}`, async () => {
           await formOf(maya);
           const text = (await maya.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ');
-          return { names: text.includes(WRITE), approve: await maya.getByTestId('review-approve').isEnabled().catch(() => false) || (await maya.getByTestId('option-decision-form').count()) > 0, text: text.slice(0, 300) };
+          return { names: SHOWN.test(text) && text.includes(ACCOUNT), approve: await maya.getByTestId('review-approve').isEnabled().catch(() => false) || (await maya.getByTestId('option-decision-form').count()) > 0, text: text.slice(0, 300) };
         });
         check('3 Maya sees the held write waiting for her in Human Tasks at 1440 and 390, with Approve ready', Boolean(task) && asMaya.every((p) => p.names && p.approve && p.sideways <= 0), asMaya);
 
         const own = await atBothWidths(james, `${consoleUrl}/reviews?review=${encodeURIComponent(task ?? '')}`, async () => {
           await formOf(james);
           const text = (await james.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ');
-          return { names: text.includes(WRITE), approve: await james.getByTestId('review-approve').isEnabled().catch(() => false) };
+          return { names: SHOWN.test(text) && text.includes(ACCOUNT), approve: await james.getByTestId('review-approve').isEnabled().catch(() => false) || (await james.getByTestId('option-decision-form').count()) > 0 };
         });
         check('4 James, who started the run, has no Approve of his own at 1440 or 390', Boolean(task) && own.every((p) => p.names && !p.approve), own);
 
@@ -166,7 +157,8 @@ try {
         const stopped = await settled(J, second);
         const page = await readRunPage(james, consoleUrl, second);
         check('6 Maya rejects at 390: the run stops with her reason shown and no second hold', rejected.status === 200 && stopped?.outcome === 'stopped' && JSON.stringify(stopped).includes(why) && (await holds()).length === 1, { decided: rejected.status, holds: (await holds()).length, ...shown(stopped) });
-        check('7 James reads the stopped run: the outcome is stopped and the reason is on the page', page.outcome === 'stopped' && (await james.locator('main').innerText()).includes(why), { outcome: page.outcome });
+        const step = await readStepSheet(james, 'freeze');
+        check('7 James reads the stopped run: the outcome is stopped and the reason is on the step', page.outcome === 'stopped' && step.port === 'error' && step.output?.error === why, { outcome: page.outcome, ...step });
         check('no page errors', errors.length === 0, errors);
       } finally {
         await browser.close();

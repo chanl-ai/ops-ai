@@ -31,7 +31,6 @@ from PIL import Image
 from ops_ingest.reading.drawing import draw
 from ops_ingest.reading.forms import page_fields
 from ops_ingest.reading.images import (
-    NOTHING_FOUND,
     OCR_OFF,
     Engines,
     as_words,
@@ -41,6 +40,7 @@ from ops_ingest.reading.images import (
     quality,
 )
 from ops_ingest.reading.models import (
+    NO_WORDS,
     Block,
     Box,
     Cell,
@@ -50,6 +50,7 @@ from ops_ingest.reading.models import (
     ReadingError,
     ReadingSettings,
     Word,
+    page_number_line,
     page_text,
 )
 
@@ -405,7 +406,7 @@ class PdfFile:
             )
         read.image_share = share
         read.form_fields = fields
-        if read.source == "none" and read.unread_reason == NOTHING_FOUND and fields:
+        if read.unread_code == NO_WORDS and fields:
             read.warnings.append("The page has no text, but its form fields were read.")
         read.duration_ms = round((time.perf_counter() - started) * 1000)
         return read
@@ -489,11 +490,13 @@ class PdfFile:
                     max(s.x1 for s in paragraph),
                     max(s.bottom for s in paragraph),
                 )
+                box = _frac(rect, width, height)
                 add(
                     kind="paragraph",
                     text=" ".join(s.text for s in paragraph),
-                    box=_frac(rect, width, height),
+                    box=box,
                     lines=lines,
+                    furniture=page_number_line(box, lines),
                 )
                 paragraph.clear()
 

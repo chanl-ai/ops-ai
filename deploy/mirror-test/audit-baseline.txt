@@ -5,6 +5,9 @@
 # The nine critical advisories the first run found (certifi, pillow, next, dompurify) were fixed on 2026-10-27 by named
 # security exceptions to the 30-day gate: pyproject.toml exclude-newer-package and pnpm-workspace.yaml.
 
+# A critical advisory with no patched release, left in place on 2026-12-22.
+GHSA-x24x-6cph-g679  orjson 3.13.0 is the newest release and is inside the vulnerable range; no patched version exists; transitive via langsmith and langgraph-sdk, not called by our code; remove when a fix ships
+
 # Versions younger than 30 days that pnpm-workspace.yaml allows by name. The console's chat code needs streamdown 2.7.0
 # (46448161). Both are 30 days old on 2026-10-30; remove these lines and the minimumReleaseAgeExclude entries then.
 streamdown  2.7.0, released 2026-09-30

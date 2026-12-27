@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- models-service, stamped at 20261204_0900_call_attempts
+-- models-service, stamped at 20261223_1500_connection_delete
 CREATE TABLE provider_connections (
 	id VARCHAR(64) NOT NULL, 
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -296,5 +296,5 @@ CREATE TABLE alembic_version_models (
     CONSTRAINT alembic_version_models_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_models (version_num) VALUES ('20261204_0900_call_attempts');
+INSERT INTO alembic_version_models (version_num) VALUES ('20261223_1500_connection_delete');
 GO

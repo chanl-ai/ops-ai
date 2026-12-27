@@ -16,6 +16,10 @@
 #                                                 elapsed= limit=), then the next `chunk` bytes of the log
 #   qa-batch-box.sh stop <id>                     ends the run as failed (status `exit 124`), prints its last 40 log lines
 #   qa-batch-box.sh running                       prints the id of the run that is running, nothing when none is
+#   qa-batch-box.sh load                          exit 3 naming the load when the box's one-minute load is above its cores
+#                                                 (`run` makes the same check before it starts; and while a run goes, a load
+#                                                 above twice the cores for BOX_LOAD_HOLD seconds (60) ends it as failed,
+#                                                 exit 124, its log kept)
 #   qa-batch-box.sh stop-uc                       ends each process working in ~/uc or below (what a use case cut at its
 #                                                 limit left running: the cut ends only its make): TERM, then KILL after
 #                                                 BOX_STOP_UC_WAIT seconds (6); prints how many are gone, exit 1 if one is not.
@@ -113,7 +117,54 @@ check_id() {
   [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "an id is letters, digits, dots, hyphens and underscores" >&2; exit 2; }
 }
 
-cmd=${1:?usage: qa-batch-box.sh busy | up <tag> <pr>:<sha>... | down <tag> | run <id> <limit> <script> | poll <id> <offset> [max] | stop <id> | running | stop-uc}
+# The box's one-minute load and its core count. BOX_LOADAVG (a /proc/loadavg file) and BOX_CORES are read first, which
+# only the tests set; a box leaves them alone.
+box_load() { cut -d' ' -f1 "${BOX_LOADAVG:-/proc/loadavg}" 2>/dev/null || echo 0; }
+box_cores() { echo "${BOX_CORES:-$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)}"; }
+# True when the load $1 is above $2 times the cores.
+load_over() { awk -v l="$1" -v m="$2" -v c="$(box_cores)" 'BEGIN { exit !(l + 0 > m * c) }'; }
+
+# The check is for a real box (it has sprite-env) or a load injected for a test (BOX_LOADAVG). Anywhere else, a laptop or
+# a CI runner running the tests, the machine's own /proc/loadavg says nothing about a box and is never read.
+load_applies() { command -v sprite-env >/dev/null 2>&1 || [ -n "${BOX_LOADAVG:-}" ]; }
+
+# A heavy run starts only on a box whose load is not above its cores: one more run on a loaded box slows every use
+# case into its time limit. Prints the refusal and returns 1.
+load_ok() {
+  local load
+  load_applies || return 0
+  load=$(box_load)
+  load_over "$load" 1 || return 0
+  echo "refused: the box's load is $load, above its $(box_cores) cores; start the run once it falls" >&2
+  return 1
+}
+
+# Ends the run in folder $1 when the load stays above twice the cores for BOX_LOAD_HOLD seconds (60): a run that
+# does so has taken the box over, and the box must stay reachable. The log stays; the status becomes `exit 124`, as
+# for a run past its limit. Runs detached beside the run and ends with it. Started by `run`, which hands it the
+# helper functions with declare -f.
+watch_load() { # <run folder>
+  local d=${1%/} since= load
+  load_applies || return 0
+  while [ "$(cat "$d/status" 2>/dev/null)" = running ]; do
+    load=$(box_load)
+    if load_over "$load" 2; then
+      [ -n "$since" ] || since=$SECONDS
+      if [ $((SECONDS - since)) -ge "${BOX_LOAD_HOLD:-60}" ]; then
+        alive "$d" && kill_tree "$(cat "$d/pid")"
+        printf 'box load: %s stayed above twice the %s cores for %ss; the run was stopped, its log is kept\n' \
+          "$load" "$(box_cores)" "${BOX_LOAD_HOLD:-60}" >>"$d/log"
+        printf 'exit 124\n' >"$d/status.tmp" && mv -f "$d/status.tmp" "$d/status"
+        return 0
+      fi
+    else
+      since=
+    fi
+    sleep "${BOX_LOAD_POLL:-2}"
+  done
+}
+
+cmd=${1:?usage: qa-batch-box.sh busy | up <tag> <pr>:<sha>... | down <tag> | run <id> <limit> <script> | poll <id> <offset> [max] | stop <id> | running | load | stop-uc}
 shift
 case "$cmd" in up | down) cd "$REPO" ;; esac
 
@@ -179,6 +230,8 @@ case "$cmd" in
     fi
     d=$RUNS/$id
     [ ! -e "$d" ] || { echo "refused: run $id already exists on this box" >&2; exit 3; }
+    mkdir -p "$RUNS"
+    load_ok || exit 3
     mkdir -p "$d"
     printf '%s\n' "$script" >"$d/script"
     echo "$limit" >"$d/limit"
@@ -197,6 +250,9 @@ case "$cmd" in
       printf "exit %s\n" "$rc" >"$d/status.tmp" && mv -f "$d/status.tmp" "$d/status"
     ' run "$d" "$script" >/dev/null 2>&1 </dev/null &
     echo $! >"$d/pid"
+    # The watchdog beside the run: it ends a run that keeps the box's load above twice its cores (watch_load).
+    "${starter[@]}" bash -c "$(declare -f box_load box_cores load_over load_applies argv alive descendants kill_tree watch_load); watch_load \"\$1\"" \
+      watch "$d" >/dev/null 2>&1 </dev/null &
     # Until the new process has become the wrapper its command line is this shell's, and a poll would call the run lost.
     for _ in $(seq 50); do alive "$d" && break; [ "$(cat "$d/status")" = running ] || break; sleep 0.1; done
     echo "run $id started"
@@ -240,6 +296,10 @@ case "$cmd" in
   running)
     live_run || true
     ;;
+  load)
+    # The check `run` makes, for the heavy verbs that do not start a run at once (dev, walk, the checkout of usecases).
+    load_ok || exit 3
+    ;;
   stop-uc)
     # What a use case cut at its limit left behind: the cut ends only its `make`, so its node runner, uv and service
     # processes go on with a working folder under ~/uc and slow the next run. The box's own stack works in ~/ops-ai and is
@@ -270,7 +330,7 @@ case "$cmd" in
     [ -z "$left" ] || { echo "still running under ~/uc:$left" >&2; exit 1; }
     ;;
   *)
-    echo "usage: qa-batch-box.sh busy | up <tag> <pr>:<sha>... | down <tag> | run <id> <limit> <script> | poll <id> <offset> [max] | stop <id> | running | stop-uc" >&2
+    echo "usage: qa-batch-box.sh busy | up <tag> <pr>:<sha>... | down <tag> | run <id> <limit> <script> | poll <id> <offset> [max] | stop <id> | running | load | stop-uc" >&2
     exit 2
     ;;
 esac

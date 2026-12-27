@@ -47,6 +47,7 @@ def main(argv: list[str]) -> int:
     add_source.add_argument(
         "--value", action="append", default=[], metavar="NAME=ID[,ID]", help="what was picked for a picker; repeat"
     )
+    add_source.add_argument("--access", help="who reads its documents; team (the default) is the only value")
     scopes = sub.add_parser("scopes", parents=common, help="what a plugin source's picker lists, as Add source shows")
     scopes.add_argument("--plugin", required=True)
     scopes.add_argument("--source", required=True)
@@ -194,6 +195,8 @@ def _add_source(ops: OpsAI, ns: argparse.Namespace) -> Any:
             name, _, ids = pair.partition("=")
             values[name] = [i for i in ids.split(",") if i]
         fields["config"] = {"plugin": ns.plugin, "source": ns.source, "values": values}
+    if ns.access is not None:
+        fields["access"] = ns.access
     return ops.knowledge.add_source(ns.name, ns.kb, type=ns.type or ("tool" if ns.plugin else "push"), **fields)
 
 

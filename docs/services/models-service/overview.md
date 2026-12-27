@@ -16,7 +16,7 @@ hold a model key, never a provider's credential.
 | Code | `services/models-service` (`ops_models`), with `ops_metering` for cost |
 | Database | Own migration chain (`alembic_version_models`, `services/models-service/migrations`). Tables: `provider_connections`, `provider_keys`, `model_aliases`, `model_keys`, `model_key_tenants`, `model_key_spend`, `model_call_log`, `model_calls_untenanted`, `model_budgets`, `model_budget_reservations`, `model_replays` |
 | Isolation | Tenant rows are read as `ops_models_tenant` (`services/models-service/src/ops_models/store/provider_keys.py:26`); tests `services/models-service/tests/test_call_log_rows_isolated.py`, `test_provider_key_rows_isolated.py`, `test_model_key_share_rows_isolated.py` |
-| Secrets it holds | The account's provider keys, sealed with `OPS_SECRETS_KEY`, which must be set outside dev (`services/models-service/src/ops_models/__main__.py:52`), and never returned. Model keys are stored only as a hash; the secret is shown once at issue and at rotation |
+| Secrets it holds | The account's provider keys, sealed with `OPS_SECRETS_KEY`, which must be set outside dev (`services/models-service/src/ops_models/__main__.py:84`), and never returned. Model keys are stored only as a hash; the secret is shown once at issue and at rotation |
 | Calls out to | The model providers a connection names, over HTTPS: OpenAI, Anthropic, Google Gemini, Amazon Bedrock, an Azure OpenAI resource or any OpenAI-compatible endpoint (vLLM, Ollama, LiteLLM, a gateway); the fake OpenAI in dev. No other Ops AI service |
 | Called by | agents-service for every agent turn, kb-service for embeddings and its AI steps, documents-service for model reads, tools-service for the check before sending; each on its own key (`scripts/stack.sh:132`, `:194`, `:206`, `:211`) |
 | Events | None sent or received |
@@ -70,6 +70,13 @@ flowchart LR
 | Call log | `model_call_log`, one row per authenticated completion, denials included (plus one `retried` row per attempt LiteLLM retried, see below): key, alias and version, provider model, tokens, cost, latency, outcome and reason, run, step and thread ids, and the caller's request hash. No prompt or completion text. `GET /v1/models/calls?keyId&alias&outcome&threadId` answers one page on the shared list contract (`data`, `pagination`, newest first, then by id) and `byKey`, each key's count and cost over every matching call |
 
 Admin and admission routes take a service token. Provider types, connections, provider keys and reading aliases also take an account admin's token (`settings.manage`); a connection's `secrets` are saved as the provider key its `keyRef` names and never returned. Each account has its own aliases, so two accounts may hold the same name: another account's call through one, its knobs and its versions answer 404 `alias_not_found`, and binding a version to another account's connection answers 404 `provider_not_found`. A completion or embedding that names no account (`X-Tenant-Id`) is refused 400 `tenant_required`. Creating an alias, adding a version and choosing the chat model take the same `settings.manage` cell from the roles matrix, so an account admin changes them and a person without the cell is refused (403 `admin_only`). Builders read an alias's knobs through agents-service (`GET /v1/model-aliases/{name}/knobs`).
+
+`DELETE /v1/models/providers/{id}` deletes one of the account's connections (`settings.manage`), or with
+`?scope=install` the install's shared one (`install.manage`). While an alias is served from it, it answers 409
+`connection_in_use` naming each such alias and deletes nothing. Otherwise the alias versions already retired on it go
+too, and so does its saved key unless another connection signs in with that key, all in one transaction. An alias
+write locks the connection it names, so one made during a delete either keeps the connection or is refused 404
+`provider_not_found`. A shared connection the install's settings name is made again at the next start.
 
 Services that are not agents call through one client, `ops_service_kit.model_calls`: `ModelCalls.structured` (a
 `final_result` answer, with an optional run id, extra message parts such as page images, and a `Usage` it adds the

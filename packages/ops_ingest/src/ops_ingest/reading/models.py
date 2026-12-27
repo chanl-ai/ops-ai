@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
 #: Part of every stored reading's key. Raised whenever the output for the same bytes and settings changes, so an old
@@ -25,6 +25,14 @@ OcrMode = Literal["off", "auto", "always"]
 #: (`unread_reason` says why).
 PageSource = Literal["text", "ocr", "mixed", "model", "none"]
 BlockKind = Literal["title", "heading", "paragraph", "table"]
+#: Why a page was not read, for code to branch on; `unread_reason` is words for a person and may be rewritten.
+#: `no_words`: the page's picture was read for words and holds none. `other`: any other reason, set where a note
+#: takes the reason's place, so that a page read now never loses why it was not read without saying so.
+UnreadCode = Literal["no_words", "other"]
+NO_WORDS: UnreadCode = "no_words"
+NOTHING_FOUND = "no text found, even by OCR"
+#: Starts the reason, or the warning, of a page whose picture no model described.
+NOT_DESCRIBED = "Not described: "
 FieldKind = Literal["text", "checkbox", "choice", "signature"]
 Box = list[float]
 
@@ -90,10 +98,30 @@ class Block(_Model):
     sheet: str | None = None
     #: Whether the block came from the text layer, from OCR, or from a model describing the page's picture.
     read_by: Literal["text", "ocr", "model"] = "text"
-    #: An HTML block inside page furniture (navigation, banners, footers), or inside the main or article element. Kept
-    #: in the reading so a cleaning change splits it again without reading the page again.
+    #: Page furniture (HTML navigation, banners and footers, a page's running number line, a slide's footer), or inside
+    #: the main or article element. Kept in the reading so a cleaning change splits it again without reading it again.
     furniture: bool = False
     main: bool = False
+
+
+#: A page number on its own: "Page 3", "Page 3 of 12", "- 3 -", "3 / 12".
+_DASH = r"[-\u2013\u2014]"
+_PAGE_NUMBER = re.compile(
+    rf"(page\s+\d{{1,4}}|{_DASH}?\s*\d{{1,3}}(?=\s*({_DASH}|of|/|$)))(\s*(of|/)\s*\d{{1,4}})?\s*{_DASH}?",
+    re.IGNORECASE,
+)
+#: How far into a page, as a share of its height, a running header or footer sits.
+_MARGIN = 0.1
+
+
+def page_number_line(box: Box | None, lines: list[Line]) -> bool:
+    """Whether a text-layer or OCR paragraph is a page's running header or footer: a short line in the top or bottom
+    margin holding the page number. Only that shape, because a source that cleans page furniture drops the block."""
+    if box is None or not (box[1] >= 1 - _MARGIN or box[3] <= _MARGIN):
+        return False
+    if len(lines) > 2 or sum(len(line.text) for line in lines) > 80:
+        return False
+    return any(_PAGE_NUMBER.fullmatch(part.strip()) for line in lines for part in re.split(r"[|·•]", line.text))
 
 
 class Word(_Model):
@@ -139,8 +167,16 @@ class Page(_Model):
     #: did not read the whole page. A page image sent to a model is turned by it, so the page is checked once.
     turn: int | None = None
     unread_reason: str | None = None
+    unread_code: UnreadCode | None = None
     warnings: list[str] = Field(default_factory=list[str])
     duration_ms: int = 0
+
+    @model_validator(mode="after")
+    def _code(self) -> Page:
+        # Set here so that a reading stored without a code gets it too. A copy that changes the reason keeps the code.
+        if self.source == "none" and self.unread_reason == NOTHING_FOUND:
+            self.unread_code = NO_WORDS
+        return self
 
 
 class FileFacts(_Model):
@@ -160,6 +196,13 @@ class FileFacts(_Model):
     #: Characters a parser dropped as page furniture.
     removed_chars: int = 0
     warnings: list[str] = Field(default_factory=list[str])
+
+    @model_validator(mode="after")
+    def unpaged_without_pages(self) -> FileFacts:
+        """A reading that counts no pages and says nothing of paging has none to cite."""
+        if "paged" not in self.model_fields_set and not self.page_count:
+            self.paged = False
+        return self
 
 
 class UnreadPage(_Model):

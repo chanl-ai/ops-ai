@@ -9,7 +9,8 @@ import re
 import pytest
 
 from ops_documents_client.testing import ROUTE_SCOPES, RouteScope
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 
 from .conftest import Make
 
@@ -17,13 +18,14 @@ ACTIONS = {route.action for route in ROUTE_SCOPES}
 
 
 def _as_agents(tenant: str, scopes: list[str]) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="agents",
         audience="documents",
         tenant_id=tenant,
         scopes=scopes,
         team_id="team_ops",
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

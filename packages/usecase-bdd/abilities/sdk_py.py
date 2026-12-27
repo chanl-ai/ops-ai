@@ -129,7 +129,9 @@ def send_notice(a: dict[str, Any]) -> dict[str, Any]:
 
 def correct_and_approve(a: dict[str, Any]) -> dict[str, Any]:
     maya = person(a, "Maya")
-    read = maya.raw.documents.documents_get_extraction(a["extractionId"])
+    # The review shows the person deciding it the real values, as its screen does; the extraction's own read masks
+    # personal data, and a mask cannot be typed back.
+    read = maya.raw.agents.tasks_get_review(a["runId"])["read"]
     edited = [
         {"values": {**r["values"], **({a["field"]: a["value"]} if i == 0 else {})}}
         for i, r in enumerate(read["records"])
@@ -142,11 +144,14 @@ def facts(a: dict[str, Any]) -> dict[str, Any]:
     """What the Then lines check, read for this run only: the read, its corrections and the cases it opened."""
     maya = person(a, "Maya")
     run = maya.raw.agents.runs_get_engine(a["runId"])
-    for _ in range(30):
-        if run["status"] != "waiting" or not a.get("settle"):
+    # A decided run is queued, then running, before its save step writes; runs.wait would also stop at "waiting".
+    for _ in range(90):
+        if not a.get("settle") or run["status"] not in ("waiting", "running", "queued"):
             break
         time.sleep(1)
         run = maya.raw.agents.runs_get_engine(a["runId"])
+    else:
+        raise TimeoutError(f"run {a['runId']} is still {run['status']} after 90 s")
     read = maya.raw.documents.documents_get_extraction(a["extractionId"])
     opened: dict[str, Any] = next(
         (s["output"] for s in run["steps"] if isinstance(s.get("output"), dict) and "runs" in s["output"]), NONE

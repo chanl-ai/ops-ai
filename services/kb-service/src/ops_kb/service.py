@@ -20,7 +20,7 @@ from collections.abc import Coroutine, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
-from typing import Any, NotRequired, TypedDict, cast
+from typing import Any, NamedTuple, NotRequired, TypedDict, cast
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -58,6 +58,7 @@ from .files import FileIntake, FileMissing, FileNotScanned, FileRejected, Stored
 from .origin import Origin, source_team
 from .people import FORMER_MEMBER, PeopleDirectory, is_person_key
 from .query_steps import (
+    RERANK_MARGIN_S,
     RERANK_POOL,
     RERANK_SYSTEM,
     REWRITE_MODES,
@@ -78,6 +79,7 @@ from .schemas import (
     AnswerSettings,
     IndexJob,
     ItemReading,
+    Narrowed,
     PassageOut,
     PreviewIn,
     ReadingPage,
@@ -119,7 +121,6 @@ from .store.knowledge import (
     ChangeRow,
     ChangeWrite,
     ChunkRow,
-    CopyName,
     DraftWrite,
     FaqUnitWrite,
     ItemChanges,
@@ -136,9 +137,11 @@ from .store.knowledge import (
     RunWrite,
     SourceChanges,
     SourceRow,
+    TextCopy,
     UnitWrite,
     VersionWrite,
     base_health,
+    copy_order,
     run_status,
 )
 from .store.vectors import PgVectorStore
@@ -323,6 +326,8 @@ WRITTEN_TYPES = ("text", "push")
 # The mime an item written as text is stored under unless the caller names another text type.
 WRITTEN_TEXT_MIMES = {"text/markdown": ".md", "text/plain": ".txt", "text/html": ".html"}
 SENSITIVITIES = ("internal", "confidential", "restricted")
+# Who reads a source's documents: everyone on the team that uses the base. The only value a source takes.
+SOURCE_ACCESS = "team"
 MAX_PAGE_SIZE = 100
 # A sync or rebuild holds its source's lease this long at a time and renews it every third of that while it runs, so
 # a run that stops (its process gone) frees the source within LEASE, and a long one never loses it.
@@ -425,14 +430,16 @@ UPLOAD_INSTEAD = "Upload a PDF with selectable text, or the original document."
 
 
 def _no_text(pages: int | None) -> tuple[str, str]:
-    """A file with pages no text could be read from, in plain words with what to upload instead; `pages` is None when
-    the reader stopped before counting them (no text recognition on this server)."""
+    """A file with pages nobody could read text from, in plain words with what to upload instead; `pages` is None when
+    the reader stopped before counting them (no text recognition on this server). A file whose pages were all looked
+    at and hold no words is a drawing, which is indexed with a warning instead (`_drawing`). The class is `no_text`,
+    not `parse`, so the console labels it "No readable text" and a locked or damaged file keeps "Parse"."""
     if pages is None:
         said = "Some pages of this file have no text that could be read."
     else:
         said = "1 page has" if pages == 1 else f"{pages} pages have"
         said += " no text that could be read."
-    return "parse", f"{said} {UPLOAD_INSTEAD}"
+    return "no_text", f"{said} {UPLOAD_INSTEAD}"
 
 
 # What the item shows for each reason documents-service gives. The reader's own message can name the file or a path
@@ -447,6 +454,42 @@ READING_FAILED = {
     "converter_busy": "The document converter was busy, so the file was not read. Sync the source again in a while.",
 }
 READING_FAILED_OTHERWISE = "The file could not be read."
+
+# How an item's warning about copies of its text starts: it is left out for one, or leaves others out. Said from the
+# copies that answer now; a stored warning that starts so may name a document that is gone.
+LEFT_OUT_NOTE = "Left out of search:"
+LEAVES_OUT_NOTE = "Same text as "
+
+
+class Shown(NamedTuple):
+    """What an item's page says about copies of its text."""
+
+    duplicate_of: str | None
+    warning: str | None
+    copy: CopyView | None
+
+
+def _standing(found: list[TextCopy]) -> tuple[dict[str, TextCopy], dict[str, list[str]]]:
+    """From the copies of some texts, as search picks among them: each item that answers in none of its bases, with a
+    copy that does, and for each item that answers, the titles of the copies left out in its favour."""
+    answering: dict[tuple[str, str], TextCopy] = {}
+    for c in found:
+        key = (c.kb_id, c.content_digest)
+        if key not in answering or copy_order(c) > copy_order(answering[key]):
+            answering[key] = c
+    winners: dict[str, list[TextCopy]] = {}
+    titles: dict[str, str] = {}
+    for c in found:
+        winners.setdefault(c.id, []).append(answering[c.kb_id, c.content_digest])
+        titles[c.id] = c.title
+    left_out = {
+        item_id: max(won, key=copy_order) for item_id, won in winners.items() if all(w.id != item_id for w in won)
+    }
+    leaves_out: dict[str, list[str]] = {}
+    for item_id in left_out:
+        for winner_id in {w.id for w in winners[item_id]}:
+            leaves_out.setdefault(winner_id, []).append(titles[item_id])
+    return left_out, leaves_out
 
 
 def _reading_failed(answer: ReadingAnswer) -> tuple[str, str]:
@@ -524,8 +567,8 @@ PRECEDENCE = [
 
 # A refused newer version's note on an indexed item, kept after any other warning so it can be taken off alone.
 SCAN_NOTE = "A newer version was not read:"
-# `duplicate_of` on a skipped copy while its newer file is read or has failed: search leaves out any item with a value
-# there, and an empty one names no other document. The next indexed version clears it.
+# `duplicate_of` on a skipped copy while its newer file is read or has failed: search leaves such an item out
+# (`fulltext.ANSWERS`), and an empty value names no other document. The next indexed version clears it.
 SKIPPED_COPY = ""
 
 
@@ -734,6 +777,7 @@ class KnowledgeService:
             "tags": s.tags,
             "titleFrom": "heading",
             "permissions": {"mode": "workspace"},
+            "access": s.access,
             "schedule": (schedule := self.schedule_of(s)),
             **(
                 SourceParts(nextSyncAt=_iso(n))
@@ -1213,6 +1257,7 @@ class KnowledgeService:
         recent = [_run(r) for r in (await self.store.runs(who.tenant_id, source_id=source_id))[:5]]
         items = await self.store.items(who.tenant_id, source_ids=[source_id])
         rules = await self.sync_rules(who.tenant_id, source_id)
+        copies = await self._copies(who, items, source_id=source_id)
         return {
             **self._source(s, by_source.get(source_id, [])),
             # What its syncs apply, from the bases it feeds (the strictest wins).
@@ -1242,7 +1287,7 @@ class KnowledgeService:
             "governance": {
                 "excluded": 0,
                 "held": 0,
-                "duplicates": sum(1 for i in items if i.duplicate_of or i.status == "skipped"),
+                "duplicates": sum(1 for i in items if copies[i.id].duplicate_of or i.status == "skipped"),
                 "superseded": 0,
             },
         }
@@ -1260,6 +1305,12 @@ class KnowledgeService:
         sensitivity = str(i.get("sensitivity") or "internal")
         if sensitivity not in SENSITIVITIES:
             raise ValidationFailed(f"Sensitivity is one of {', '.join(SENSITIVITIES)}.")
+        access = i.get("access")
+        if access is not None and access != SOURCE_ACCESS:
+            raise ValidationFailed(
+                "Only team access is available: everyone on the team that uses the base reads its documents.",
+                code="access_unavailable",
+            )
         kb_ids = list(dict.fromkeys(i.get("kbIds") or []))
         # Linking a source changes what each base cites, so it takes the right to change every base named.
         for kb_id in kb_ids:
@@ -1275,6 +1326,7 @@ class KnowledgeService:
             collection=str(i.get("collection") or ""),
             owner=str(i.get("owner") or who.email),
             sensitivity=sensitivity,
+            access=SOURCE_ACCESS,
             status="draft" if i.get("status") == "draft" else "active",
             tags=list(i.get("tags") or []),
             file_ids=[],
@@ -1743,8 +1795,10 @@ class KnowledgeService:
         log: list[str] = []
         errors: list[RunError] = []
         status = "success"
+        at: ItemRow | None = None
         try:
             for item in stale:
+                at = item
                 current = (await self.store.runs(tenant, run_id=run_id))[0]
                 if current.cancelled_by:
                     status = "cancelled"
@@ -1771,6 +1825,20 @@ class KnowledgeService:
         except asyncio.CancelledError:
             status = "failed"
             log.append("Stopped when the service stopped; save the settings again or sync to finish.")
+            raise
+        except Exception as e:
+            status = "failed"
+            log.append("Stopped on an error; save the settings again or sync to finish.")
+            # The class and a fixed message only: an exception's own text can carry a document's content.
+            failure: RunError = {
+                "phase": "parse",
+                "errorClass": type(e).__name__,
+                "message": "The rebuild stopped on an unexpected error.",
+            }
+            if at is not None:
+                failure["itemId"], failure["itemTitle"] = at.id, at.title
+            errors.append(failure)
+            logger.exception("kb_rebuild_failed", source=source_id, run=run_id)
             raise
         finally:
             spent_on(counts, log)
@@ -2226,8 +2294,9 @@ class KnowledgeService:
         title, pages = item_title(s, name, doc, title_given), doc.source.page_count
         settings = self.settings_of(s)
         chunks, result = await self._chunks(who, s, doc, item_id=existing.id, version=existing.version, title=title)
-        if chunks:
-            warning = _unread(doc)
+        drawing = not chunks and _drawing(doc)
+        if chunks or drawing:
+            warning = _unread(doc, drawing=drawing)
         else:
             error = _empty(doc)
         if error and existing.status in NEWEST_NOT_INDEXED and existing.chunk_count:
@@ -2252,7 +2321,7 @@ class KnowledgeService:
             "page_readers": readers,
             "lines": lines,
             "indexed_with": self.key_of(s),
-            "content_digest": None if error else document_digest(doc, split_settings(settings)),
+            "content_digest": None if error else _text_digest(doc, split_settings(settings), found.digest),
             "processed_at": datetime.now(UTC),
         }
         if existing.duplicate_of == SKIPPED_COPY:
@@ -2523,9 +2592,17 @@ class KnowledgeService:
             # A fetched item keeps the system's id as its key and its own title; a file's title comes from its reading.
             origin = Origin(item.path, item.title) if source.type == "tool" else None
             # An indexed item reads as a new version only when its text changed, so the same event twice keeps it.
-            done = await self._read_file(
-                who, source, item, name=item.path, found=found, rebuild=False, origin=origin, settle=True
+            # A run of its own for the model calls this reading makes, its spend added to the run that left it reading.
+            with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(source).ai_ceiling, fresh=True) as run:
+                done = await self._read_file(
+                    who, source, item, name=item.path, found=found, rebuild=False, origin=origin, settle=True
+                )
+            # An item left reading before items kept their run adds its spend to the source's newest run instead.
+            counted = item.reading_run or next(
+                (r.id for r in await self.store.runs(who.tenant_id, source_id=source.id, limit=1)), None
             )
+            if counted:
+                await self.store.add_to_run(who.tenant_id, source.id, counted, run.spend())
             if done.status != "reading" and not (item.status == "indexed" and done.unchanged):
                 settled += 1
                 if done.status == "indexed":
@@ -2559,7 +2636,7 @@ class KnowledgeService:
         a fetched item), `extra` adds a fetched item's marker, parent and address, and `title_given` is the system's
         own title for it."""
         now = datetime.now(UTC)
-        cleaned = document_digest(doc, split_settings(self.settings_of(s)))
+        cleaned = _text_digest(doc, split_settings(self.settings_of(s)), digest)
         if (
             existing is not None
             and existing.status == "indexed"
@@ -2593,8 +2670,9 @@ class KnowledgeService:
         settings = self.settings_of(s)
         title, pages = item_title(s, name, doc, title_given), doc.source.page_count
         chunks, result = await self._chunks(who, s, doc, item_id=item_id, version=version, title=title)
-        if chunks:
-            warning = _unread(doc)
+        drawing = not chunks and _drawing(doc)
+        if chunks or drawing:
+            warning = _unread(doc, drawing=drawing)
         else:
             error = _empty(doc)
         if error and existing is not None and existing.chunk_count:
@@ -2625,7 +2703,7 @@ class KnowledgeService:
             "read_with": read_with,
             "page_readers": readers,
             "indexed_with": None if error else self.key_of(s),
-            "content_digest": None if error else document_digest(doc, split_settings(settings)),
+            "content_digest": None if error else _text_digest(doc, split_settings(settings), digest),
             "duplicate_of": None,
             **(extra or {}),
         }
@@ -2853,32 +2931,19 @@ class KnowledgeService:
         return ReadingAnswer.model_validate(answer).renditionId if answer.get("status") == "done" else None
 
     async def _duplicates(self, who: Who, s: SourceRow, item: Settled) -> Settled:
-        """An item whose cleaned text another indexed item in the same knowledge base already holds. Flagged (the
-        default): the older one names the newer and leaves search, and both say so. Skipped: the newer one is kept out
-        of search and says which item holds the text."""
+        """A source set to skip copies keeps out an item whose cleaned text another indexed item in the same knowledge
+        base already holds, and says which holds it. Flagged (the default) writes nothing: which copy answers is
+        decided at each search (`fulltext.last_copy_sql`), so it stays right when a copy goes."""
         digest = item.content_digest
-        if item.status != "indexed" or not digest:
+        if item.status != "indexed" or not digest or self.settings_of(s).cleaning.duplicates != "skip":
             return item
         same = await self.store.same_content(who.tenant_id, item.id, digest)
         if not same:
             return item
         names = ", ".join(sorted(d.title for d in same))
-        if self.settings_of(s).cleaning.duplicates == "skip":
-            skipped: ItemChanges = {
-                "status": "skipped",
-                "warning": f"Not indexed: the same text is already in {names}.",
-            }
-            await self.store.update_item(who.tenant_id, item.id, skipped)
-            return replace(item, status="skipped")
-        for d in same:
-            await self.store.update_item(
-                who.tenant_id,
-                d.id,
-                {"duplicate_of": item.id, "warning": f"Left out of search: {item.title} has the same text."},
-            )
-        flagged: ItemChanges = {"warning": f"Same text as {names}, which search now leaves out."}
-        await self.store.update_item(who.tenant_id, item.id, flagged)
-        return item
+        skipped: ItemChanges = {"status": "skipped", "warning": f"Not indexed: the same text is already in {names}."}
+        await self.store.update_item(who.tenant_id, item.id, skipped)
+        return replace(item, status="skipped")
 
     # ── Retrieval ────────────────────────────────────────────────────────
 
@@ -2890,19 +2955,30 @@ class KnowledgeService:
         return await self.store.team_bases(who.tenant_id, who.team_id)
 
     async def search(
-        self, who: Who, kb_ids: list[str], question: str, *, limit: int | None = None, collection: str | None = None
+        self,
+        who: Who,
+        kb_ids: list[str],
+        question: str,
+        *,
+        limit: int | None = None,
+        asked: Narrowed | None = None,
+        deadline_ms: int | None = None,
     ) -> Json:
         """Passages for `question` across `kb_ids` in the caller's tenant, best first, by the bases' own retrieval
         settings; empty when nothing reaches the threshold. Unknown ids are refused, never silently searched as empty,
         and a base a person may not read is unknown to them; a retired base is skipped, so an agent that still names it
-        answers from its other bases. `limit`, when given, caps the pieces below what the bases allow."""
+        answers from its other bases. `limit`, when given, caps the pieces below what the bases allow, and
+        `deadline_ms`, the caller's remaining wait, shortens the search's own."""
         tenant = who.tenant_id
         readable = {b.id: b for b in await self.readable_bases(who)}
         retired = await self.store.retired(tenant, [k for k in kb_ids if k not in readable])
         if missing := [k for k in kb_ids if k not in readable and k not in retired]:
             raise NotFound(f"No knowledge base with id {missing[0]}.")
         live = [k for k in dict.fromkeys(kb_ids) if k in readable]
-        found = await self._retrieve(tenant, [readable[k] for k in live], question, limit=limit, collection=collection)
+        within_s = self.search_wait_s if deadline_ms is None else min(self.search_wait_s, deadline_ms / 1000)
+        found = await self._retrieve(
+            tenant, [readable[k] for k in live], question, limit=limit, asked=asked, within_s=within_s
+        )
         out = found_out(found).model_dump(by_alias=True, exclude_unset=True)
         answers: dict[str, Answer] = {k: settings_of(readable[k])["answer"] for k in live}
         out["answers"] = answers
@@ -2915,20 +2991,22 @@ class KnowledgeService:
         question: str,
         *,
         limit: int | None = None,
-        collection: str | None = None,
-        rerank: bool = False,
+        asked: Narrowed | None = None,
+        within_s: float | None = None,
     ) -> Found:
         """The one search every caller goes through: the question rewritten when a base asks, the lanes, then the best
-        fused pieces reranked when a base asks and the caller allows it. Only the query route allows it: scoring 20
-        pieces took 3 to 4 s against a search route whose callers wait 5 s (tools-service), so the search route never
-        reranks. A step that fails leaves the search as it was and says why."""
-        how = search_settings(bases, limit=limit, collection=collection)
+        fused pieces reranked when a base asks. `within_s` is set for a caller that is waiting (the search route): the
+        whole search, rerank included, ends inside it and scores twice the piece limit; without it the rerank has its
+        own wait and a larger pool. A step that fails leaves the search as it was and says why."""
+        how = search_settings(bases, limit=limit)
+        if asked is not None:
+            how = narrowed(how, asked)
         steps = steps_for(
             [{**narrow.an_object(DEFAULT_RETRIEVAL, "retrieval"), **b.retrieval} for b in bases], self.query_alias
         )
         searched: str = question
         rewrite: RewriteTrace | None = None
-        deadline = asyncio.get_running_loop().time() + self.search_wait_s
+        deadline = asyncio.get_running_loop().time() + (self.search_wait_s if within_s is None else within_s)
         if steps.rewrite_alias is not None:
             started = time.monotonic()
             rewrite = {"asked": question, "rewritten": None}
@@ -2946,12 +3024,14 @@ class KnowledgeService:
                 searched = question
                 rewrite["skipped"] = "timeout"
             rewrite["ms"] = ms_since(started)
-        pool = dataclasses.replace(how, limit=max(how.limit, RERANK_POOL)) if steps.rerank_alias and rerank else how
+        scored = max(how.limit, RERANK_POOL) if within_s is None else 2 * how.limit
+        pool = dataclasses.replace(how, limit=scored) if steps.rerank_alias else how
         found = await self.retriever.search(tenant, [b.id for b in bases], searched, pool, deadline=deadline)
         found = dataclasses.replace(found, rewrite=rewrite)
-        if steps.rerank_alias is None or not rerank:
+        if steps.rerank_alias is None:
             return found
-        return await self._reranked(tenant, found, searched, steps.rerank_alias, how.limit)
+        by = None if within_s is None else deadline - RERANK_MARGIN_S
+        return await self._reranked(tenant, found, searched, steps.rerank_alias, how.limit, by=by)
 
     async def _scores(
         self, tenant: str, question: str, texts: list[str], alias: str, *, deadline: float | None = None
@@ -2980,9 +3060,12 @@ class KnowledgeService:
             have = {**have, **fresh}
         return [have.get(d, 0.0) for d in digests]
 
-    async def _reranked(self, tenant: str, found: Found, question: str, alias: str, limit: int) -> Found:
+    async def _reranked(
+        self, tenant: str, found: Found, question: str, alias: str, limit: int, *, by: float | None = None
+    ) -> Found:
         """The fused pieces in the order the reranker scores them, cut to the bases' limit; the fused order cut to it
-        when the reranker cannot answer."""
+        when the reranker cannot answer. `by` is the time on the event loop's clock a waiting caller's rerank ends;
+        with none left, no call is made."""
         started = time.monotonic()
         pool = found.passages
         rerank: RerankTrace = {"ran": False, "model": alias, "scored": 0}
@@ -2991,7 +3074,10 @@ class KnowledgeService:
             try:
                 if self.query_model is None:
                     raise QueryStepFailed("no_query_model")
-                deadline = asyncio.get_running_loop().time() + self.rerank_wait_s
+                now = asyncio.get_running_loop().time()
+                deadline = now + self.rerank_wait_s if by is None else by
+                if deadline <= now:
+                    raise QueryStepFailed("timeout")
                 async with asyncio.timeout_at(deadline):
                     scores = await self._scores(
                         tenant, question, [_judged_text(p) for p in pool], alias, deadline=deadline
@@ -3008,7 +3094,7 @@ class KnowledgeService:
         rerank["ms"] = ms_since(started)
         return dataclasses.replace(found, passages=passages, rerank=rerank)
 
-    async def query(self, who: Who, kb_id: str, question: str, *, collection: str | None = None) -> QueryView:
+    async def query(self, who: Who, kb_id: str, question: str, *, asked: Narrowed | None = None) -> QueryView:
         """The query route and the console's Playground: the passages one knowledge base returns for a question, with
         each lane's score, which lanes ran, and the embedding tokens the question cost. A base whose answer shape is
         answer_with_citations also gets an answer written from the passages (`_written`); when no model can write one,
@@ -3019,7 +3105,7 @@ class KnowledgeService:
         if b.last_refreshed_at is None:
             raise Conflict("This knowledge base has not indexed anything yet; sync a source first.", code="not_indexed")
         started = datetime.now(UTC)
-        found = await self._retrieve(who.tenant_id, [b], question, collection=collection, rerank=True)
+        found = await self._retrieve(who.tenant_id, [b], question, asked=asked)
         passages = found.passages
         sources = {s.id: s for s in await self.store.sources(who.tenant_id)}
         items = {i.id: i for i in await self.store.items(who.tenant_id)}
@@ -3120,7 +3206,7 @@ class KnowledgeService:
             raise NotFound(f"No knowledge base with id {ids[0]}.")
         bases = [readable[k] for k in ids if k in readable]
         started = time.monotonic()
-        found = await self._retrieve(who.tenant_id, bases, question, rerank=True)
+        found = await self._retrieve(who.tenant_id, bases, question)
         passages = found.passages
         retrieval_ms = ms_since(started)
         w = await self._answer_from(who.tenant_id, question, passages, bases[0])
@@ -3177,7 +3263,7 @@ class KnowledgeService:
             if i is None or s is None or not i.answering_file_id:
                 return item_id, None
             try:
-                answer = await readings.reading(
+                answer = await readings.reading_now(
                     who.tenant_id,
                     source_team(s),
                     i.answering_file_id,
@@ -3431,7 +3517,7 @@ class KnowledgeService:
         try:
             ocr = self.settings_of(s).parsing.ocr
             answer = ReadingAnswer.model_validate(
-                await self.readings.reading(
+                await self.readings.reading_now(
                     who.tenant_id, source_team(s), item.file_id, ocr=ocr, pictures=s.sensitivity
                 )
             )
@@ -3694,21 +3780,60 @@ class KnowledgeService:
 
     # ── Items and documents ──────────────────────────────────────────────
 
-    async def _copies(self, who: Who, items: list[ItemRow]) -> dict[str, CopyName]:
-        """The copies the page's duplicates repeat, by id, read in one statement and only when a row is a
-        duplicate; a copy the caller's team cannot see is not in it."""
-        ids = sorted({i.duplicate_of for i in items if i.duplicate_of})
-        return {c.id: c for c in await self.store.copy_names(who.tenant_id, ids)} if ids else {}
+    async def _copies(
+        self, who: Who, items: list[ItemRow], *, source_id: str | None = None, kb_id: str | None = None
+    ) -> dict[str, Shown]:
+        """What each of `items` says about copies of its text, agreeing with what search returns, read in one statement.
+        `source_id` says they are all of that source's. `kb_id` judges them as that base's search does; without it an
+        item is left out only when every base that reads it leaves it out. An item with no text to compare (not
+        indexed, or no digest) keeps what is stored on it, and a copy the caller's team cannot see is not named."""
+        judged = {i.id for i in items if i.status == "indexed" and i.content_digest}
+        found: list[TextCopy] = []
+        if judged:
+            ids = None if source_id else sorted(judged)
+            found = await self.store.text_copies(who.tenant_id, item_ids=ids, source_id=source_id)
+        left_out, leaves_out = _standing(await self._in_scope(who, found, kb_id))
+        marked = sorted({i.duplicate_of for i in items if i.duplicate_of and i.id not in judged})
+        named = {c.id: c for c in await self.store.copy_names(who.tenant_id, marked)} if marked else {}
+        shown: dict[str, Shown] = {}
+        for i in items:
+            if i.id not in judged:
+                c = named.get(i.duplicate_of or "")
+                copy: CopyView | None = {"title": c.title, "sourceName": c.source_name} if c else None
+                shown[i.id] = Shown(i.duplicate_of, i.warning, copy)
+            elif winner := left_out.get(i.id):
+                warning = f"{LEFT_OUT_NOTE} {winner.title} has the same text."
+                shown[i.id] = Shown(winner.id, warning, {"title": winner.title, "sourceName": winner.source_name})
+            else:
+                stored = i.warning
+                if stored and stored.startswith((LEFT_OUT_NOTE, LEAVES_OUT_NOTE)):
+                    stored = None
+                names = ", ".join(sorted(leaves_out.get(i.id, [])))
+                note = f"{LEAVES_OUT_NOTE}{names}, which search now leaves out." if names else None
+                shown[i.id] = Shown(None, stored or note, None)
+        return shown
+
+    async def _in_scope(self, who: Who, found: list[TextCopy], kb_id: str | None) -> list[TextCopy]:
+        """`found` as each base's search reads it: only the documents within the base's own scope, and only `kb_id`'s
+        when one is named."""
+        found = [c for c in found if kb_id is None or c.kb_id == kb_id]
+        stored = {c.kb_id: c.retrieval for c in found}
+        scopes = {base: base_scope(retrieval) for base, retrieval in stored.items()}
+        pieces: dict[str, list[dict[str, JsonValue]]] = {}
+        if judged := sorted({c.id for c in found if scopes[c.kb_id].conditions}):
+            pieces = await self.store.piece_metadata(who.tenant_id, judged)
+        return [c for c in found if scopes[c.kb_id].reads(c.source_id, c.collection, c.tags, pieces.get(c.id, []))]
 
     def _item(
         self,
         i: ItemRow,
         s: SourceRow,
-        copies: dict[str, CopyName] | None = None,
+        copies: dict[str, Shown] | None = None,
         named: Mapping[str, str] | None = None,
     ) -> ItemView:
-        """`named` is `_owner_names` of the page's owners; an owner it does not hold is shown as stored."""
-        copy = (copies or {}).get(i.duplicate_of) if i.duplicate_of else None
+        """`copies` is `_copies` of the page's items. `named` is `_owner_names` of the page's owners; an owner it does
+        not hold is shown as stored."""
+        shown = (copies or {}).get(i.id) or Shown(i.duplicate_of, i.warning, None)
         return {
             "id": i.id,
             "sourceId": i.source_id,
@@ -3723,9 +3848,9 @@ class KnowledgeService:
             # The console's word for a document being read is processing.
             "status": SHOWN_STATUS.get(i.status, i.status),
             **(ItemParts(errorClass=i.error_class, error=i.error) if i.error_class else ItemParts()),
-            **(ItemParts(warning=i.warning) if i.warning else ItemParts()),
-            **(ItemParts(duplicateOf=i.duplicate_of) if i.duplicate_of else ItemParts()),
-            **(ItemParts(duplicateCopy={"title": copy.title, "sourceName": copy.source_name}) if copy else ItemParts()),
+            **(ItemParts(warning=shown.warning) if shown.warning else ItemParts()),
+            **(ItemParts(duplicateOf=shown.duplicate_of) if shown.duplicate_of else ItemParts()),
+            **(ItemParts(duplicateCopy=shown.copy) if shown.copy else ItemParts()),
             **(ItemParts(folder=i.folder) if i.folder else ItemParts()),
             "chunkCount": i.chunk_count,
             "tags": s.tags,
@@ -3914,7 +4039,7 @@ class KnowledgeService:
             freshness = {sid: self.freshness_of(s) for sid, s in sources.items()}
             tags = {sid: s.tags for sid, s in sources.items()}
             page, items = await document_page(self.store, who.tenant_id, kb_id, q, freshness=freshness, tags=tags)
-            copies = await self._copies(who, items)
+            copies = await self._copies(who, items, kb_id=kb_id)
         named = await self._owner_names(who, (i.owner for i in items))
         page["data"] = [
             {
@@ -3983,7 +4108,7 @@ class KnowledgeService:
         answer: Json | None = None
         if i.answering_file_id and self.readings is not None:
             try:
-                answer = await self.readings.reading(
+                answer = await self.readings.reading_now(
                     who.tenant_id, source_team(s), i.answering_file_id, ocr=settings.parsing.ocr, pictures=s.sensitivity
                 )
             except (DocumentsRefused, ServiceUnreachable):
@@ -4043,7 +4168,7 @@ class KnowledgeService:
             return None
         settings = self.settings_of(s)
         try:
-            answer = await self.readings.reading(
+            answer = await self.readings.reading_now(
                 who.tenant_id, source_team(s), i.answering_file_id, ocr=settings.parsing.ocr, pictures=s.sensitivity
             )
         except (DocumentsRefused, ServiceUnreachable):
@@ -4207,6 +4332,7 @@ def new_source(row: SourceRow, tenant: str) -> NewSource:
         collection=row.collection,
         owner=row.owner,
         sensitivity=row.sensitivity,
+        access=row.access,
         status=row.status,
         tags=row.tags,
         file_ids=row.file_ids,
@@ -4450,20 +4576,40 @@ def _empty(doc: ParsedDocument) -> tuple[str, str]:
     return ("parse", "The document has no text to index.")
 
 
+def _text_digest(doc: ParsedDocument, settings: IngestSettings, file_digest: str) -> str:
+    """What two documents, or two versions of one, are compared by: their cleaned text, or with no text (a drawing) the
+    file's own digest, so that two drawings are never taken for copies of each other."""
+    return document_digest(doc, settings) if doc.plain_text().strip() else file_digest
+
+
+def _drawing(doc: ParsedDocument) -> bool:
+    """A document with no passages whose every unread page was looked at (the picture was read for words) and holds
+    none: a floor plan or a photograph, which no upload could improve, so it is indexed with a warning. A page nobody
+    looked at (text recognition off, an image too large to read) is not one: its words may be there."""
+    pages = doc.pages_without_text
+    return bool(pages) and set(pages) <= set(doc.pages_without_words)
+
+
 def _pages(pages: list[int]) -> str:
     listed = ", ".join(str(p) for p in pages[:10]) + (f" and {len(pages) - 10} more" if len(pages) > 10 else "")
     return f"Page{'s' if len(pages) > 1 else ''} {listed}"
 
 
-def _unread(doc: ParsedDocument) -> str | None:
+def _unread(doc: ParsedDocument, *, drawing: bool = False) -> str | None:
     """What an indexed document left unread (pages with no text that could be read), and which pages were read by
-    OCR, so a person checks those against the file."""
+    OCR, so a person checks those against the file. `drawing` is a document with no text on any page: it has no
+    passages, so it says no text was found in its pictures."""
     said: list[str] = []
     pages = doc.pages_without_text
     if pages:
         many = len(pages) > 1
-        said.append(f"{_pages(pages)} {'have' if many else 'has'} no text that could be read, so agents cannot cite "
-                    f"{'them' if many else 'it'}.")  # fmt: skip
+        who = "them" if many else "it"
+        if drawing:
+            said.append(f"No text was found in the {'pictures' if many else 'picture'} of {_pages(pages).lower()}, so "
+                        f"agents cannot cite {who}.")  # fmt: skip
+        else:
+            said.append(f"{_pages(pages)} {'have' if many else 'has'} no text that could be read, so agents cannot "
+                        f"cite {who}.")  # fmt: skip
     if doc.ocr_pages:
         said.append(f"{_pages(doc.ocr_pages)} {'were' if len(doc.ocr_pages) > 1 else 'was'} read from the page picture;"
                     " check a citation from it against the file.")  # fmt: skip
@@ -4612,12 +4758,17 @@ def scope_of(r: Retrieval) -> Scope:
     )
 
 
-def search_settings(bases: list[BaseRow], *, limit: int | None = None, collection: str | None = None) -> Search:
+def base_scope(retrieval: Mapping[str, JsonValue]) -> Scope:
+    """The scope a search gives a base with these stored retrieval settings."""
+    return scope_of(RETRIEVAL({**narrow.an_object(DEFAULT_RETRIEVAL, "retrieval"), **retrieval}))
+
+
+def search_settings(bases: list[BaseRow], *, limit: int | None = None) -> Search:
     """One search over several bases: the lanes any of them asks for, the lowest threshold, the mean weight toward
     meaning and the largest piece limit, so no base gets less than it asks; `limit` caps the pieces further. Scopes do
-    not merge: each base keeps its own, and `collection` narrows them all."""
+    not merge: each base keeps its own."""
     if not bases:
-        return Search(limit=limit or int(DEFAULT_RETRIEVAL["chunkLimit"]), collection=collection)
+        return Search(limit=limit or int(DEFAULT_RETRIEVAL["chunkLimit"]))
     settings = [RETRIEVAL({**narrow.an_object(DEFAULT_RETRIEVAL, "retrieval"), **b.retrieval}) for b in bases]
     lanes: tuple[Lane, ...] = tuple(dict.fromkeys(lane for r in settings for lane in lanes_for(str(r["searchMode"]))))
     most = max(int(r["chunkLimit"]) for r in settings)
@@ -4628,7 +4779,20 @@ def search_settings(bases: list[BaseRow], *, limit: int | None = None, collectio
         weight=sum(float(r["hybridWeight"]) for r in settings) / len(settings),
         limit=min(most, limit) if limit else most,
         scopes={b.id: scope_of(r) for b, r in zip(bases, settings, strict=True)},
-        collection=collection,
+    )
+
+
+def narrowed(how: Search, asked: Narrowed) -> Search:
+    """`how` with what the request asks on top: its collection and conditions, and its floors where they are higher
+    than the bases' own, so a request never widens a search."""
+    filters = asked.filters
+    return dataclasses.replace(
+        how,
+        collection=asked.collection,
+        match=filters.match if filters else "all",
+        conditions=tuple((c.key, c.op, c.value) for c in filters.conditions) if filters else (),
+        threshold=max(how.threshold, asked.threshold or 0.0),
+        meaning_threshold=max(how.meaning_threshold, asked.meaning_threshold or 0.0),
     )
 
 
@@ -4790,6 +4954,7 @@ class SourceView(SourceParts, ItemCounts):
     tags: list[str]
     titleFrom: str
     permissions: Json
+    access: str
     schedule: Json
     health: Json
     deletedAtSource: str
@@ -4928,6 +5093,7 @@ class SourceInput(TypedDict, total=False):
     collection: str
     owner: str | None
     sensitivity: str
+    access: str | None
     status: str | None
     tags: list[str]
     fileIds: list[str]

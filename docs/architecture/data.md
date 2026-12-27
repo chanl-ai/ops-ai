@@ -89,7 +89,7 @@ Every repository module, generated from the code; `make python-verify` fails whe
 | models-service | `ops_models.store.calls` | `KeySpend` | CAS, TRANSACTION | none |
 | models-service | `ops_models.store.keys` | `ModelKeys` | CAS, TRANSACTION | none |
 | models-service | `ops_models.store.provider_keys` | `ProviderKeyStore` | CAS, TRANSACTION | none |
-| models-service | `ops_models.store.providers` | `Providers` | CAS | none |
+| models-service | `ops_models.store.providers` | `Providers` | CAS, TRANSACTION | none |
 | models-service | `ops_models.store.replays` | `Replays` | TRANSACTION | none |
 | models-service | `ops_models.store.tables` | none: no repository class | | `model_aliases`, `model_budget_reservations`, `model_budgets`, `model_call_log`, `model_calls_untenanted`, `model_key_spend`, `model_key_tenants`, `model_keys`, `model_replays`, `models_outbox`, `provider_connections`, `provider_keys` |
 | platform-service | `ops_platform.store.audit` | `AuditLog` | RLS | none |
@@ -105,7 +105,7 @@ Every repository module, generated from the code; `make python-verify` fails whe
 | platform-service | `ops_platform.store.roles` | `RoleStore` | RLS, TRANSACTION | none |
 | platform-service | `ops_platform.store.signin` | `SignInStore` | CAS, RLS, TRANSACTION | none |
 | platform-service | `ops_platform.store.signin_secrets` | `SignInSecretStore` | LOCK, RLS, TRANSACTION | none |
-| platform-service | `ops_platform.store.tables` | none: no repository class | | `api_keys`, `audit_entries`, `group_members`, `groups`, `members`, `oauth_address_counts`, `oauth_clients`, `password_credentials`, `password_resets`, `platform_outbox`, `policies`, `risk_assessments`, `risk_projects`, `role_assignments`, `role_permissions`, `roles`, `sessions`, `signin_break_glass`, `signin_certificates`, `signin_domains`, `signin_email_failures`, `signin_flows`, `signin_grants`, `signin_group_rules`, `signin_identities`, `signin_lockouts`, `signin_providers`, `signin_secrets`, `teams`, `tenants`, `users` |
+| platform-service | `ops_platform.store.tables` | none: no repository class | | `api_keys`, `audit_entries`, `group_members`, `groups`, `members`, `oauth_address_counts`, `oauth_clients`, `password_credentials`, `password_resets`, `platform_outbox`, `policies`, `risk_assessments`, `risk_drafts`, `risk_entries`, `risk_projects`, `role_assignments`, `role_permissions`, `roles`, `sessions`, `signin_break_glass`, `signin_certificates`, `signin_domains`, `signin_email_failures`, `signin_flows`, `signin_grants`, `signin_group_rules`, `signin_identities`, `signin_lockouts`, `signin_providers`, `signin_secrets`, `teams`, `tenants`, `users` |
 | platform-service | `ops_platform.store.teams` | `TeamAdminStore` | RLS, TRANSACTION | none |
 | platform-service | `ops_platform.store.workspace` | `WorkspaceStore` | RLS, TRANSACTION | none |
 | tools-service | `ops_tools.store.app_cards` | `AppCards` | LOCK, TRANSACTION | `app_cards` |

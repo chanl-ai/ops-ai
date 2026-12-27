@@ -41,6 +41,7 @@ SIGNIN_LOCKOUT = "signin_lockout"
 RESET_LOOKUP = "reset_lookup"  # a password reset by its token hash
 SIGNIN_WATCH = "signin_watch"  # the SAML providers of open workspaces, for the daily certificate watch
 PURGE_LOOKUP = "purge_lookup"  # workspaces closed longer than the restore window, for the purge loop
+RISK_HANDOVER_LOOKUP = "risk_handover_lookup"  # the teams holding AI Risk intakes no start has handed over yet
 SEED_ID_CHECK = "seed_id_check"  # whether another tenant holds a seeded id, as the dev seed's login (seeding.py)
 
 

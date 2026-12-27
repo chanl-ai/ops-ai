@@ -188,11 +188,17 @@ def _described(schema: dict[str, Any]) -> tuple[str, list[str], object]:
     return properties, sorted(required), schema.get("additionalProperties")
 
 
+# What a finding names when a component holds the contract's fields and types one of them differently.
+SAME_FIELDS = "the same fields, typed differently"
+
+
 def shape_differences(services: Path, shapes: list[type[ServiceShape]]) -> tuple[set[str], set[str]]:
     """(findings, `<service>: <shape>` for each document that carries a shape as the contract describes it). A
     finding is a document whose component of a shape's name differs from the contract, or whose component of another
     name shares most fields with the shape (more than half of the shape's and more than half of its own): the same
-    shape declared a second time, whether or not it has kept up with the contract's fields."""
+    shape declared a second time, whether or not it has kept up with the contract's fields. A shape's nested parts
+    (its `$defs`) are held to the contract too, each against the component of its own name: a part is no
+    `ServiceShape` itself, so nothing else compares it."""
     found: set[str] = set()
     carried: set[str] = set()
     for path in sorted(services.glob("*/openapi.json")):
@@ -202,13 +208,19 @@ def shape_differences(services: Path, shapes: list[type[ServiceShape]]) -> tuple
             name = shape.__name__
             contract = shape.model_json_schema(mode="serialization", by_alias=True)
             named: set[str] = set(contract["properties"])
+            parts: dict[str, dict[str, Any]] = contract.get("$defs", {})
+            for part, described in parts.items():
+                if part in components and _described(components[part]) != _described(described):
+                    held: set[str] = set(components[part].get("properties", {}))
+                    apart = sorted(held ^ set(described.get("properties", {}))) or [SAME_FIELDS]
+                    found.add(f"{service}: {part} differs from ops_contracts ({', '.join(apart)})")
             for component, schema in components.items():
                 fields: set[str] = set(schema.get("properties", {}))
                 if component == name:
                     if _described(schema) == _described(contract):
                         carried.add(f"{service}: {name}")
                     else:
-                        apart = sorted(fields ^ named) or ["the same fields, typed differently"]
+                        apart = sorted(fields ^ named) or [SAME_FIELDS]
                         found.add(f"{service}: {name} differs from ops_contracts ({', '.join(apart)})")
                 elif 2 * len(fields & named) > max(len(named), len(fields)):
                     found.add(f"{service}: {component} declares ops_contracts' {name} again")
@@ -236,6 +248,26 @@ def test_the_scan_finds_a_shape_two_services_describe_differently(tmp_path: Path
         "documents-service: TeamCopy declares ops_contracts' CopyRef again",
     }
     assert carried == {"agents-service: CopyRef"}
+
+
+def test_the_scan_finds_a_nested_part_a_service_describes_differently(tmp_path: Path) -> None:
+    (shape,) = [s for s in service_shapes() if s.__name__ == "TeamPeople"]
+    sent = shape.model_json_schema(mode="serialization", by_alias=True)
+    person = sent["$defs"]["TeamPerson"]
+    # The whole shape as the contract has it in each document; its person one field behind in one, and with the
+    # admin flag sent as text in another.
+    behind = {**person, "properties": {k: v for k, v in person["properties"].items() if k != "role"}}
+    as_text = {**person, "properties": {**person["properties"], "admin": {"type": "string"}}}
+    for service, part in (("agents-service", person), ("tools-service", behind), ("kb-service", as_text)):
+        (tmp_path / service).mkdir()
+        components = {"TeamPeople": sent, "TeamPerson": part, "TeamAdminName": sent["$defs"]["TeamAdminName"]}
+        (tmp_path / service / "openapi.json").write_text(json.dumps({"components": {"schemas": components}}))
+    found, carried = shape_differences(tmp_path, [shape])
+    assert found == {
+        "tools-service: TeamPerson differs from ops_contracts (role)",
+        f"kb-service: TeamPerson differs from ops_contracts ({SAME_FIELDS})",
+    }
+    assert carried == {f"{service}: TeamPeople" for service in ("agents-service", "tools-service", "kb-service")}
 
 
 def test_services_describe_a_shared_shape_as_its_contract_does() -> None:

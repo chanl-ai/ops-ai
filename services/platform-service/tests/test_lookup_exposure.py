@@ -8,6 +8,7 @@ lookups run as. Then the lookups' values read the same on both databases."""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
@@ -19,12 +20,17 @@ from ops_platform.store.identity import IdentityStore
 from ops_platform.store.lifecycle import LifecycleStore
 from ops_platform.store.lookups import KEY, PASSWORD_RESET, SESSION, Lookup, lookup
 from ops_platform.store.members import TeamStore
+from ops_platform.store.risk_assessments import AssessmentRecord, RiskAssessments
+from ops_platform.store.risk_handover import LookupFromRequestError, RiskHandover
 from ops_platform.store.signin import SignInStore
 from ops_platform.store.tables import (
     api_keys,
     members,
     password_credentials,
     password_resets,
+    platform_outbox,
+    risk_assessments,
+    risk_projects,
     sessions,
     signin_flows,
     signin_providers,
@@ -34,6 +40,7 @@ from ops_platform.store.tables import (
 )
 from ops_platform.store.tenancy import TenantDb
 from ops_service_kit.ids import new_id, now_iso
+from ops_store import isolation
 from ops_store.dialect import dialect_of
 
 from .conftest import as_tenant_role
@@ -214,3 +221,113 @@ async def test_the_stores_read_the_same_through_the_lookups_on_each_database(db:
     lifecycle = LifecycleStore(db)
     assert tenant not in await lifecycle.purge_due(restore_days=30)
     assert tenant in await lifecycle.purge_due(restore_days=30, now=datetime.now(UTC) + timedelta(days=31))
+
+
+async def test_the_risk_handover_lookup_names_only_teams_with_unmarked_intakes_and_refuses_a_request(
+    db: TenantDb,
+) -> None:
+    """An intake no start has seen puts its tenant and team in the lookup; the hand-over gives its waiting review an
+    id and one event and marks it, and the team leaves the lookup. A person's request entering the lookup is refused
+    before it reads anything."""
+    ids, now = await _tenant_with_rows(db), now_iso()
+    tenant, team, project, intake = ids["tenant"], ids["team"], new_id("rp"), new_id("ra")
+    async with db.team_tx(tenant, team) as c:
+        await c.execute(
+            risk_projects.insert().values(
+                tenant_id=tenant, id=project, team_id=team, name="Claims", name_key="claims", owner_user_id=ids["user"],
+                uses_ai=True, status="in_review", kb_id=new_id("kb"), revision=1, created_by=ids["user"],
+                created_at=now, updated_at=now,
+            )
+        )  # fmt: skip
+        await c.execute(
+            risk_assessments.insert().values(
+                tenant_id=tenant, id=intake, team_id=team, project_id=project, answers={}, points=3, level="medium",
+                reviews=[{"kind": "privacy", "status": "waiting"}], created_by=ids["user"], created_at=now,
+            )
+        )  # fmt: skip
+    handover = RiskHandover(db)
+    assert (tenant, team) in await handover.teams()
+    assert await handover.hand_over(tenant, team, at=now) == 1
+    assert (tenant, team) not in await handover.teams()
+    async with db.team_tx(tenant, team) as c:
+        reviews = (await c.execute(sa.select(risk_assessments.c.reviews))).scalar_one()
+        # The test login is a superuser on PostgreSQL and sees every tenant's rows, so the read names its tenant.
+        names = (
+            (await c.execute(sa.select(platform_outbox.c.name).where(platform_outbox.c.tenant_id == tenant)))
+            .scalars()
+            .all()
+        )
+    assert len(reviews) == 1 and reviews[0]["id"], reviews
+    assert names == ["risk_review.requested"]
+
+    async def as_a_request() -> object:
+        isolation.enter(tenant, team, kind="person")
+        return await handover.teams()
+
+    with pytest.raises(LookupFromRequestError):
+        await asyncio.create_task(as_a_request())
+
+
+async def _project(db: TenantDb, ids: dict[str, str]) -> str:
+    project, now = new_id("rp"), now_iso()
+    async with db.team_tx(ids["tenant"], ids["team"]) as c:
+        await c.execute(
+            risk_projects.insert().values(
+                tenant_id=ids["tenant"], id=project, team_id=ids["team"], name="Claims", name_key="claims",
+                owner_user_id=ids["user"], uses_ai=True, status="draft", kb_id=new_id("kb"), revision=1,
+                created_by=ids["user"], created_at=now, updated_at=now,
+            )
+        )  # fmt: skip
+    return project
+
+
+async def _unmarked_intake(db: TenantDb, ids: dict[str, str], project: str) -> None:
+    async with db.team_tx(ids["tenant"], ids["team"]) as c:
+        await c.execute(
+            risk_assessments.insert().values(
+                tenant_id=ids["tenant"], id=new_id("ra"), team_id=ids["team"], project_id=project, answers={},
+                points=3, level="medium", reviews=[{"kind": "privacy", "status": "waiting"}], created_by=ids["user"],
+                created_at=now_iso(),
+            )
+        )  # fmt: skip
+
+
+@pytest.mark.parametrize("status", ["closed", "purging"])
+async def test_the_risk_handover_lookup_skips_a_closed_or_purging_workspace(db: TenantDb, status: str) -> None:
+    """A workspace its owner closed, or one being purged, sends no review requests at start: its unmarked intake stays
+    out of the lookup."""
+    ids = await _tenant_with_rows(db)
+    await _unmarked_intake(db, ids, await _project(db, ids))
+    async with db.tenant_tx(ids["tenant"]) as c:
+        await c.execute(tenants.update().where(tenants.c.id == ids["tenant"]).values(status=status))
+    assert (ids["tenant"], ids["team"]) not in await RiskHandover(db).teams()
+
+
+async def test_an_intake_saved_now_is_already_handed_over(db: TenantDb) -> None:
+    """An intake saved through the store sends its own review requests, so a restart that read it as unmarked would
+    send them a second time."""
+    ids = await _tenant_with_rows(db)
+    project = await _project(db, ids)
+    intake = AssessmentRecord(
+        id=new_id("ra"), project_id=project, answers={}, points=3, level="medium",
+        reviews=[{"id": new_id("rv"), "kind": "privacy", "status": "waiting"}], created_by=ids["user"],
+        created_at=now_iso(),
+    )  # fmt: skip
+    saved = await RiskAssessments(db).submit(ids["tenant"], ids["team"], intake, actor=ids["user"], request_id="req")
+    assert saved is not None
+    assert (ids["tenant"], ids["team"]) not in await RiskHandover(db).teams()
+
+
+@pytest.mark.postgresql_only("on SQL Server the function runs as the system user it names")
+async def test_the_risk_handover_lookup_runs_as_the_lookup_role_on_a_superuser_install(db: TenantDb) -> None:
+    """Where the migration runs as a superuser, the hand-over function is the lookup role's, which may read three
+    columns of the intakes and nothing else; owned by the table owner, the function would hold every right on them."""
+    async with db.engine.connect() as c:
+        superuser = (await c.execute(sa.text("SELECT rolsuper FROM pg_roles WHERE rolname = current_user"))).scalar()
+        owner = (
+            await c.execute(
+                sa.text("SELECT pg_get_userbyid(proowner) FROM pg_proc WHERE proname = 'platform_risk_handover'")
+            )
+        ).scalar()
+    assert superuser, "this rig migrates as a superuser, so it can check the owner the migration sets"
+    assert owner == "ops_platform_lookup"

@@ -10,8 +10,10 @@
  * Only data a screen reads for the current team is saved (its key ends with that `{ team }`). Never saved: the
  * session's own reads (who the person is, their permissions and teams, the sign-in policy), since a stale permission
  * would enable Approve or Run; Human Tasks, which a person decides and must see as they are now; an app's resources,
- * whose Add and Remove follow what the team holds now, which another person or the API may have changed; a run that
- * has not finished; and a file preview's signed link, which expires.
+ * whose Add and Remove follow what the team holds now, which another person or the API may have changed; a workflow's
+ * definition, which its editor opens on, so an old copy would be edited or be redrawn under the person; a run that
+ * has not finished; a conversation while a reply is being written into it; and a file preview's signed link, which
+ * expires.
  *
  * Kept free of `@/` imports so `node --test` can load it.
  */
@@ -51,9 +53,13 @@ export function shouldSave(query: { queryKey: QueryKey; state: { status: string;
   if (!last || typeof last !== 'object' || Object.keys(last).length !== 1 || last.team !== team) return false;
   const root = String(key[0]);
   if (SESSION_ROOTS.has(root) || NEVER_ROOTS.has(root)) return false;
-  if (startsWith(key, ['files', 'preview-link'])) return false;
+  if (startsWith(key, ['files', 'preview-link']) || startsWith(key, ['engine', 'definition'])) return false;
   if (SINGLE_RUN.some((prefix) => startsWith(key, prefix))) {
     return FINISHED.has(String((query.state.data as { status?: unknown } | undefined)?.status));
+  }
+  // A conversation is saved between replies: a copy taken mid-reply would have a reload follow a reply that has ended.
+  if (startsWith(key, ['chat', 'thread'])) {
+    return !(query.state.data as { messages?: { running?: unknown }[] } | undefined)?.messages?.some((m) => m.running);
   }
   return true;
 }

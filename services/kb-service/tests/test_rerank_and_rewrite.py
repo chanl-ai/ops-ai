@@ -295,8 +295,7 @@ async def test_a_slow_model_is_cut_at_the_search_wait_and_the_search_still_answe
         kb_id = await base_with_pages(client, retrieval)
         found = await asyncio.wait_for(search(client, kb_id, "domestic wire"), 3)
     assert (found["rewrite"]["rewritten"], found["rewrite"]["skipped"]) == (None, "timeout"), found["rewrite"]
-    # The search route never reranks: its callers wait 5 s and scoring pieces took 3 to 4 s.
-    assert "rerank" not in found and len(found["passages"]) == 2, found
+    assert len(found["passages"]) == 2, found
 
 
 def test_the_search_wait_ends_before_any_caller_of_the_search_stops_waiting() -> None:

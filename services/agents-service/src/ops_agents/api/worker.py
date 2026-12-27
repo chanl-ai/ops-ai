@@ -11,8 +11,8 @@ OPS_DATABASE_URL, OPS_GATEWAY_URL, OPS_LEASE_TTL_SECONDS, OPS_ENGINE_POLL_SECOND
 from __future__ import annotations
 
 import asyncio
-import signal
-from contextlib import AbstractContextManager, AsyncExitStack
+from collections.abc import AsyncGenerator
+from contextlib import AbstractContextManager, AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 import httpx
@@ -27,8 +27,10 @@ from ops_engine.store import DefinitionStore, RunRow, RunStore
 from ops_engine.worker import Worker, WorkerHost
 from ops_files_client import FilesClient
 from ops_identity import ServiceClient
-from ops_service_kit.logging import configure_logging, get_logger
-from ops_service_kit.settings import Settings, require_keys
+from ops_service_kit.logging import get_logger
+from ops_service_kit.serve import Parts, Service
+from ops_service_kit.serve import main as start
+from ops_service_kit.settings import Settings
 from ops_store import background, isolation
 from ops_store.audit import AUDIT_SCOPE
 from ops_store.isolation import Isolation
@@ -68,7 +70,7 @@ from .engine_host import (
 )
 from .engine_resume import resume_link
 from .engine_runs import WorkflowStarts
-from .fencing import ToolsFence
+from .fencing import DeadRuns, ToolsFence
 from .files_trigger import KEY as FILES_KEY
 from .files_trigger import collect_forever as collect_files_forever
 from .mailbox_gateway import mailbox_client, mailbox_source
@@ -136,6 +138,7 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
             ttl=settings.lease_ttl_seconds,
             # A takeover raises tools-service's fence first, as the v1 sweeper's does (E2c).
             on_takeover=ToolsFence(gateway, GraphStore(db)) if gateway else None,
+            on_dead_run=DeadRuns(GraphStore(db)),
         )
         minter = ApprovalMinter(db, gateway) if gateway is not None else None
         if agents is not None:
@@ -338,21 +341,23 @@ def email_listener(settings: Settings, db: AsyncEngine, owner: str, stack: Async
     return triggers
 
 
+@asynccontextmanager
+async def build(settings: Settings) -> AsyncGenerator[Parts]:
+    # No port: the worker is its own work, and its process ends when that does.
+    yield Parts(listeners=(), run=lambda stop: serve(settings, stop))
+
+
+SERVICE = Service(
+    name="agents-worker",
+    build=build,
+    endpoints=lambda settings: settings.identity_endpoints,
+    keys=("session_token_key",),
+    schema=lambda settings: require_current_schema(settings.database_url, MIGRATIONS),
+)
+
+
 def main() -> None:
-    configure_logging(service="agents-worker")
-    settings = Settings()
-    settings.require(*settings.identity_endpoints)
-    require_keys(settings, "session_token_key")
-    require_current_schema(settings.database_url, MIGRATIONS)
-
-    async def run() -> None:
-        stop = asyncio.Event()
-        loop = asyncio.get_running_loop()
-        for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.add_signal_handler(sig, stop.set)
-        await serve(settings, stop)
-
-    asyncio.run(run())
+    start(SERVICE)
 
 
 if __name__ == "__main__":

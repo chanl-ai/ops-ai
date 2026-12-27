@@ -1099,6 +1099,8 @@ export interface components {
         };
         /** CreatedSource */
         CreatedSource: {
+            /** Access */
+            access: string;
             /**
              * Aiceiling
              * @default 5
@@ -2910,22 +2912,13 @@ export interface components {
             alsoKbIds?: string[] | null;
             /** Collection */
             collection?: string | null;
-            /** Overrides */
-            overrides?: {
-                [key: string]: components["schemas"]["JsonValue"];
-            } | null;
+            filters?: components["schemas"]["FilterGroup"] | null;
+            /** Meaningthreshold */
+            meaningThreshold?: number | null;
             /** Question */
             question: string;
-            /** Runasid */
-            runAsId?: string | null;
-            /** Runtime */
-            runtime?: {
-                [key: string]: components["schemas"]["JsonValue"];
-            } | null;
-            /** Settings */
-            settings?: {
-                [key: string]: components["schemas"]["JsonValue"];
-            } | null;
+            /** Threshold */
+            threshold?: number | null;
         };
         /** Reader */
         Reader: {
@@ -3161,26 +3154,19 @@ export interface components {
         SearchIn: {
             /** Collection */
             collection?: string | null;
+            /** Deadlinems */
+            deadlineMs?: number | null;
+            filters?: components["schemas"]["FilterGroup"] | null;
             /** Kbids */
             kbIds: string[];
             /** Limit */
             limit?: number | null;
-            /** Overrides */
-            overrides?: {
-                [key: string]: components["schemas"]["JsonValue"];
-            } | null;
+            /** Meaningthreshold */
+            meaningThreshold?: number | null;
             /** Question */
             question: string;
-            /** Runasid */
-            runAsId?: string | null;
-            /** Runtime */
-            runtime?: {
-                [key: string]: components["schemas"]["JsonValue"];
-            } | null;
-            /** Settings */
-            settings?: {
-                [key: string]: components["schemas"]["JsonValue"];
-            } | null;
+            /** Threshold */
+            threshold?: number | null;
         };
         /** SearchOut */
         SearchOut: {
@@ -3204,6 +3190,8 @@ export interface components {
         };
         /** Source */
         Source: {
+            /** Access */
+            access: string;
             /**
              * Aiceiling
              * @default 5
@@ -3305,6 +3293,8 @@ export interface components {
         };
         /** SourceDetail */
         SourceDetail: {
+            /** Access */
+            access: string;
             /**
              * Aiceiling
              * @default 5
@@ -3419,6 +3409,8 @@ export interface components {
         };
         /** SourceIn */
         SourceIn: {
+            /** Access */
+            access?: string | null;
             /** Aiceiling */
             aiCeiling?: number | null;
             /** Cleaning */
@@ -3670,6 +3662,8 @@ export interface components {
         };
         /** SourceRow */
         SourceRow: {
+            /** Access */
+            access: string;
             /**
              * Aiceiling
              * @default 5

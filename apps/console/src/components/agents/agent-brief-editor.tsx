@@ -217,6 +217,10 @@ function sectionFieldAt(sections: readonly BriefSection[], index: number | null 
   return target ? sectionKey(target.kind, sections.filter((s) => s.kind === CUSTOM_ID).indexOf(target)) : 'brief.sections';
 }
 
+/** The menu group of the sections a workspace adds, as the service stores it (instruction_sections.py OWN_GROUP). */
+const OWN_GROUP = 'Your sections';
+const inOwnGroup = (i: InstructionSection) => !i.group || i.group === OWN_GROUP;
+
 /**
  * Add section: a searchable list of the workspace's sections in the groups the list gives them, each with its example
  * line, then a section of the builder's own, named here first. One already added is greyed out and checked. The name
@@ -231,23 +235,23 @@ function AddSection({ sections, workspace, state, onAdd }: { sections: readonly 
   const customMax = workspace?.customMax ?? 0;
   const own = sections.filter((s) => s.kind === CUSTOM_ID);
   const atLimit = own.length >= customMax;
-  // Groups in the order their first section appears; a section an admin added has no group and joins Your sections,
-  // which also holds Add custom section.
+  // Groups in the order their first section appears, then Your sections last: the sections an admin added, stored under
+  // that name or with no group, and Add custom section. The picker keys its groups by heading, so each appears once.
   const offered = offeredSections(entries);
   const item = (i: InstructionSection): PickerItem => ({ value: i.id, label: i.label, description: i.example, disabled: sections.some((s) => s.kind === i.id), checked: sections.some((s) => s.kind === i.id), testId: `agent-add-section-${i.id}` });
   const groups = offered
-    .filter((i) => i.group)
+    .filter((i) => !inOwnGroup(i))
     .reduce<PickerGroup[]>((acc, i) => {
       const found = acc.find((g) => g.heading === i.group);
       if (found) found.items.push(item(i));
       else acc.push({ heading: i.group, items: [item(i)] });
       return acc;
     }, []);
-  const ownItems = offered.filter((i) => !i.group).map(item);
+  const ownItems = offered.filter(inOwnGroup).map(item);
   const customEntry = entries.find((i) => i.id === CUSTOM_ID);
   if (ownItems.length || customEntry)
     groups.push({
-      heading: 'Your sections',
+      heading: OWN_GROUP,
       items: [...ownItems, ...(customEntry ? [{ value: CUSTOM_ID, label: 'Add custom section', description: atLimit ? `An agent may have at most ${customMax} sections of its own.` : 'Your own heading, written into the prompt', disabled: atLimit, testId: 'agent-add-section-custom' }] : [])],
     });
   const close = () => {

@@ -32,7 +32,7 @@ from ops_ingest.models import (
     SplitCounts,
     SplitResult,
 )
-from ops_ingest.strategies.base import SplitContext
+from ops_ingest.strategies.base import SplitContext, set_furniture_apart
 from ops_ingest.strategies.clean import clean_document
 from ops_ingest.strategies.context_headers import add_context_headers
 from ops_ingest.strategies.faq import add_faq
@@ -186,6 +186,7 @@ class Pipeline:
                 ctx.notes.append("This document has no tables, so it was split as text.")
 
         include_tables = not rows
+        document, furniture = set_furniture_apart(document)
         if "fixed" in strategies:
             chunks.extend(split_fixed(document, ctx, include_tables=include_tables))
         elif "topic" in strategies and ai("topic"):
@@ -208,6 +209,11 @@ class Pipeline:
             add_faq(chunks, ctx)
         # Before context headers, so each quote is matched against the section's own text.
         pairs = draft_pairs(chunks, ctx) if ai("faq_pairs") else []
+        # Footers join after the AI steps, so no model is asked about them, and last, so a document card, which reads
+        # the first pieces, is not made from them.
+        for footer in furniture:
+            footer.index, footer.tokens = len(chunks), ctx.count(footer.text)
+            chunks.append(footer)
         if "context_headers" in strategies:
             add_context_headers(chunks, ctx)
 

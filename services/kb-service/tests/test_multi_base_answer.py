@@ -14,8 +14,8 @@ from typing import Any
 import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_kb.files import KnowledgeFiles
 from ops_kb.query_steps import ModelsQuery
 from ops_service_kit.model_calls import ModelCalls
@@ -101,7 +101,7 @@ async def test_a_service_token_is_refused_even_with_knowledge_view(
     async with _client(engine, tenant, tmp_path, chat) as client:
         corpus = await _base(client, "Wire policy", f"{LEAD}{FACT}", OPS)
         # Named to the base's team, so only the person-only check can refuse it.
-        token = mint_service_token(
+        token = service_token(
             dev_service_signer(), service="agents", audience="kb", tenant_id=tenant, ttl_s=TEST_TOKEN_TTL_S,
             scopes=["knowledge:view"], team_id=OPS["X-Team-Id"],
         )  # fmt: skip

@@ -14,7 +14,8 @@ PREVIEW_WORKTREES ?= $(abspath $(STACK_HOME)/../ops-ai-worktrees)
 PREVIEW_PAGE ?= $(STACK_HOME)/.run/previews.html
 PREVIEW = python3 $(ROOT)/scripts/preview.py --home $(STACK_HOME) --worktrees $(PREVIEW_WORKTREES) --run-root $(STACK_HOME)/.run --page $(PREVIEW_PAGE) --data-root $(STACK_HOME)/.data $(if $(DRY_RUN),--dry-run)
 
-wt: ## Worktree and stack for BRANCH on the next free port offset (shared package caches); refuses a fourth, naming the three
+wt: ## Stack for BRANCH on the next free port offset, run from a preview tree of its own under ops-ai-worktrees/BRANCH (reused when it is there; the lane's tree is left alone); refuses a fourth, naming the three
+	@$(call files_only_refuse,box-dev)
 	@$(PREVIEW) start --branch "$(BRANCH)"
 
 wt-list: ## Each preview's branch, console URL and age; rewrites the previews page (PREVIEW_PAGE, default .run/previews.html)

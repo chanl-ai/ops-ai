@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import {
   type AgentDraft,
   changedSections,
+  limitErrors,
   draftOf,
   followLimits,
   followPins,
@@ -26,11 +27,11 @@ import {
   WidgetsSection,
   LimitsSection,
   RecentRunsCard,
-  sameValue,
   ToolsSection,
   UsedInCard,
 } from '@/components/agents/agent-settings';
 import { AgentBriefEditor, legacyBrief, MoveIntoBrief } from '@/components/agents/agent-brief-editor';
+import { AgentGovernanceLine } from '@/components/agents/agent-governance';
 import { AgentModelButton } from '@/components/agents/agent-model-dialog';
 import { AgentModelLimitsSection } from '@/components/agents/agent-model-limits-section';
 import { AgentCompareView } from '@/components/agents/test-compare';
@@ -47,6 +48,7 @@ import type { BriefBandsHandle } from '@/components/agents/brief-bands';
 import { keptEdits, keptEditsByGroup } from '@/lib/kept-edits';
 import { type ToolUseProblems, toolUseProblems } from '@/lib/tool-use';
 import { LeaveGuard } from '@/components/shared/leave-guard';
+import { sameValue } from '@/lib/autosave';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { AgentBrief, PromptMode } from '@/lib/types/domain';
 import type { PublishBlocker } from '@/lib/types/references';
@@ -62,6 +64,7 @@ import { DraftBriefDialog } from '@/components/agents/draft-brief-dialog';
 
 import { useInstructionsAssist } from './instructions-assist';
 import { useAgentAutosave } from './use-agent-autosave';
+import { GovernanceSheet } from './governance-sheet';
 import { WidgetEmbeds } from '@/components/deployments/widget-embed';
 import { PageLayout } from '@/components/page-layout';
 import { PhoneIconTip, PhoneLabel } from '@/components/shared/phone-icon-tip';
@@ -187,6 +190,13 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const me = useWorkspaceIdentity()?.user.email;
   const [publishOpen, setPublishOpen] = React.useState(false);
   const [deployOpen, setDeployOpen] = React.useState(false);
+  const [governanceOpen, setGovernanceOpen] = React.useState(false);
+  // The control that opened the owner sheet, which takes focus back when it closes.
+  const governanceOpener = React.useRef<HTMLElement | null>(null);
+  const editGovernance = () => {
+    governanceOpener.current = document.activeElement as HTMLElement | null;
+    setGovernanceOpen(true);
+  };
   const widgetScriptUrl = useWidgetScriptUrl();
   const embeds = useWidgetDeployments(agent.id);
   // The newest version's state decides the header: a draft offers Request publish, one in review links to it.
@@ -233,7 +243,8 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const briefDirty = briefEdit !== null && !sameValue(briefEdit, agent.brief ?? null);
   const purposeMissing = mode === 'brief' && briefDirty && !briefEdit!.purpose.trim();
   const errors = { name: draft.name.trim() ? undefined : 'The agent needs a name.', role: mode === 'full' && !draft.role.trim() ? 'Describe the job in one line.' : undefined };
-  const valid = !errors.name && !errors.role && !purposeMissing;
+  // A limit number left empty is a field error under its field, and nothing saves until it holds a number.
+  const valid = !errors.name && !errors.role && !purposeMissing && Object.keys(limitErrors(draft)).length === 0;
   const sections = changedSections(saved, draft);
   const dirty = sections.length > 0 || briefDirty;
   const [attach, setAttach] = React.useState<AttachFilter | null>(null);
@@ -300,7 +311,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   // The agent's own one-step workflow goes with it on delete (agents-service agent_users), so it never blocks one.
   const liveUse = workflowsRunning(agent).filter((u) => u.status === 'live');
   const blockers = deleteBlockers(liveUse, embeds.data ?? []);
-  const { saveNow, saveError, stale, reload, reading } = useAgentAutosave({
+  const { saveNow, saveError, stale, reload, reading, leave } = useAgentAutosave({
     agent,
     update,
     draft,
@@ -391,7 +402,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   return (
     <>
       {/* On every tab, Versions and Channels included: the draft lives across tabs, so leaving from any of them asks. */}
-      <LeaveGuard unsaved={dirty && editable} failed={!!saveError} within={`/build/agents/${agent.id}`} />
+      <LeaveGuard unsaved={dirty && editable} failed={!!saveError} within={`/build/agents/${agent.id}`} autosave={leave} />
       <PageLayout
         icon={Bot}
         backHref="/build/agents"
@@ -416,6 +427,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
             <span className="text-xs text-muted-foreground">
               {teamName} · used in {agent.usedIn.length} workflow{agent.usedIn.length === 1 ? '' : 's'} · updated {relativeTime(agent.updatedAt)}
             </span>
+            <AgentGovernanceLine governance={agent.governance} agentName={agent.name} canEdit={canBuild} onEdit={editGovernance} />
           </>
         }
         tabs={
@@ -748,11 +760,16 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
             publishedVersion={agent.publishedVersion}
             owner={teamName}
             onOpenEvals={() => setTab('evals')}
+            onSetOwner={editGovernance}
             isPending={requestPublish.isPending}
             onSubmit={async (note) => {
               const r = await requestPublish.mutateAsync({ version: agent.version, note });
               announcePublish({ name: agent.name, version: agent.version, live: r.status === 'approved', liveNote: 'New conversations use it.', decidedBy: `Another publisher in ${teamName}`, reviewId: r.id, openReview: (id) => router.push(`/work/tasks?review=${id}`) });
             }}
+          />
+          <GovernanceSheet agent={agent} teamName={teamName} open={governanceOpen} onOpenChange={setGovernanceOpen}
+            // Set owner's row is gone once an owner is set; the publish dialog under the sheet then takes its note.
+            onClosedFocus={() => (governanceOpener.current?.isConnected ? governanceOpener.current : document.getElementById('publish-note'))?.focus()}
           />
           {assist.dialogs}
           <DraftBriefDialog agentId={agent.id} brief={brief} onBrief={setBriefEdit} open={draftOpen} onOpenChange={setDraftOpen} />

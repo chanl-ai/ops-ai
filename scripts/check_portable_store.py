@@ -546,11 +546,12 @@ def main() -> int:
     slice_base = read_baseline(SLICE_BASELINE.read_text()) if SLICE_BASELINE.exists() else Counter[str]()
     found = [*warnings(now, base, where), *warnings(slices, slice_base, slices_where)]
     now, base = now + slices, base + slice_base
+    level = "ERROR" if "--strict" in sys.argv else "WARNING"
     for line in found:
-        sys.stderr.write(line + "\n")
+        sys.stderr.write(line.replace("WARNING", level, 1) + "\n")
     fell = sum(base.values()) - sum(min(n, base[k]) for k, n in now.items())
     note = f"; {fell} fixed since the baseline, run --update to lower it" if fell else ""
-    sys.stdout.write(f"check_portable_store: {len(found)} warnings{note}\n")
+    sys.stdout.write(f"check_portable_store: {len(found)} {level.lower()}s{note}\n")
     return 1 if found and "--strict" in sys.argv else 0
 
 

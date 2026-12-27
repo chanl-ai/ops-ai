@@ -44,5 +44,7 @@ model measurement is in `docs/services/documents-service/overview.md`.
 | api | `documents-service/scripts/test-uc-250-api.py` | steps 1 to 10 |
 | sdk | `documents-service/scripts/test-uc-250-sdk.py` | step 11 |
 
+With a change saved against an old revision, step 11 fails: the stale remove raises no `Conflict`.
+
 The dock invoice and the fake model's answer for it are in `docs/usecases/lib/dock_invoice.py`. The TypeScript page's
 snippet has no use case layer yet; it is the same calls.

@@ -8,13 +8,15 @@ first) is answered as `ProjectConflict` and the request's connection stays usabl
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import sqlalchemy as sa
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 from sqlalchemy.exc import IntegrityError
 
+from ops_service_kit.ids import now_iso
 from ops_service_kit.listing import ListParams
 from ops_store.listing import ListPage, list_page
 from ops_store.rows import one
@@ -35,6 +37,18 @@ class ProjectConflict(Exception):
     def __init__(self, project_id: str, held: str | None) -> None:
         super().__init__(project_id)
         self.held = held
+
+
+# A value an edit writes to one of a project's columns.
+ColumnValue = str | bool | None
+
+
+class StaleRevision(Exception):
+    """The project was saved since the revision the edit was made on; `saved` is the revision it holds now."""
+
+    def __init__(self, saved: int) -> None:
+        super().__init__(saved)
+        self.saved = saved
 
 
 # The rule each constraint enforces, found by name in the driver's message; PostgreSQL and SQL Server both name it.
@@ -103,6 +117,14 @@ _P = risk_projects.c
 # standing for an agent or workflow of this install was built here; any other was added by hand.
 _LEVEL = sa.func.coalesce(_P.residual, "not_rated")
 _SOURCE = sa.case((_P.subject_id.isnot(None), "built_here"), else_="added")
+# Sorting by risk level puts critical first and a project with no level last.
+_LEVEL_RANK = sa.case(
+    (_P.residual == "critical", 0),
+    (_P.residual == "high", 1),
+    (_P.residual == "medium", 2),
+    (_P.residual == "low", 3),
+    else_=4,
+)
 
 
 class InventoryRow(BaseModel):
@@ -120,6 +142,8 @@ class InventoryRow(BaseModel):
     model: str | None
     version: str | None
     risk_level: str
+    status: str
+    uses_ai: bool
     subject_kind: str | None
     subject_id: str | None
     created_at: str
@@ -140,6 +164,8 @@ class RiskProjects(TenantDb):
                 _P.model,
                 _P.version,
                 _LEVEL.label("risk_level"),
+                _P.status,
+                _P.uses_ai,
                 _P.subject_kind,
                 _P.subject_id,
                 _P.created_at,
@@ -150,14 +176,15 @@ class RiskProjects(TenantDb):
 
     async def inventory(self, tenant_id: str, team_id: str, params: ListParams) -> ListPage[InventoryRow]:
         """The team's projects as AI inventory entries on the shared list contract: searched by name, filtered and
-        counted by kind, provider, risk level (`not_rated` for none) and source, by name unless sorted."""
+        counted by kind, provider, risk level (`not_rated` for none) and source, by name unless sorted by name or
+        risk level."""
         async with self.team_tx(tenant_id, team_id) as c:
             page = await list_page(
                 c,
                 self._inventory(tenant_id, team_id),
                 params,
                 search=[_P.name],
-                sortable={"name": _P.name_key},
+                sortable={"name": _P.name_key, "riskLevel": _LEVEL_RANK},
                 default_sort=_P.name_key.asc(),
                 filters={"kind": _P.kind, "provider": _P.provider, "riskLevel": _LEVEL, "source": _SOURCE},
                 facets={"kind": _P.kind, "provider": _P.provider, "riskLevel": _LEVEL, "source": _SOURCE},
@@ -221,8 +248,11 @@ class RiskProjects(TenantDb):
             )
             return [_record(r) for r in found]
 
-    async def taken(self, tenant_id: str, team_id: str, name: str, subject: tuple[str, str] | None) -> Taken:
-        """The projects already holding `name` (any case) or `subject` in the team, in one statement."""
+    async def taken(
+        self, tenant_id: str, team_id: str, name: str, subject: tuple[str, str] | None, *, other_than: str | None = None
+    ) -> Taken:
+        """The projects already holding `name` (any case) or `subject` in the team, in one statement; an edit passes
+        its own project as `other_than`, so a project never clashes with itself."""
         held = risk_projects.c.name_key == name.lower()
         if subject is not None:
             held = sa.or_(
@@ -242,6 +272,7 @@ class RiskProjects(TenantDb):
                         risk_projects.c.team_id == team_id,
                         team_visible(risk_projects),
                         held,
+                        *([risk_projects.c.id != other_than] if other_than is not None else []),
                     )
                 )
             ).all()
@@ -272,6 +303,61 @@ class RiskProjects(TenantDb):
             )
             return {(str(r.subject_kind), str(r.subject_id)): (str(r.id), str(r.name)) for r in found}
 
+    async def update(
+        self,
+        tenant_id: str,
+        team_id: str,
+        project_id: str,
+        changes: Mapping[str, ColumnValue],
+        *,
+        revision: int,
+        actor: str,
+        request_id: str,
+        detail: Mapping[str, JsonValue],
+    ) -> RiskProjectRecord | None:
+        """Saves `changes` (column to value) on the project at `revision` and its audit entry together, and answers the
+        project as saved; None when the team has no such project. StaleRevision when it was saved since `revision`,
+        ProjectConflict when another project holds the new name or subject."""
+        values = dict(changes)
+        if "name" in values:
+            values["name_key"] = str(values["name"]).lower()
+        at = (
+            risk_projects.c.tenant_id == tenant_id,
+            risk_projects.c.team_id == team_id,
+            risk_projects.c.id == project_id,
+            team_visible(risk_projects),
+        )
+        async with self.team_tx(tenant_id, team_id) as c:
+            try:
+                async with self.attempt(c):
+                    done = await c.execute(
+                        risk_projects.update()
+                        .where(*at, risk_projects.c.revision == revision)
+                        .values(**values, revision=revision + 1, updated_at=now_iso())
+                    )
+            except IntegrityError as e:
+                held = _held_by(e)
+                if held is None:
+                    raise
+                raise ProjectConflict(project_id, held) from e
+            if done.rowcount == 0:
+                saved = (await c.execute(sa.select(risk_projects.c.revision).where(*at))).scalar()
+                if saved is None:
+                    return None
+                raise StaleRevision(int(saved))
+            await record(
+                c,
+                tenant_id=tenant_id,
+                team_id=team_id,
+                actor=actor,
+                action="risk_project.updated",
+                target_kind="risk_project",
+                target_id=project_id,
+                request_id=request_id,
+                detail=detail,
+            )
+        return await self.one(tenant_id, team_id, project_id)
+
     async def note_ask(
         self,
         tenant_id: str,
@@ -282,10 +368,12 @@ class RiskProjects(TenantDb):
         since: str,
         most: int,
         request_id: str,
+        count: int = 1,
     ) -> str | None:
-        """Writes the person's `risk.ask` entry for `target` (kind, id) unless they already have `most` since `since`;
-        then returns the oldest of those entries' times, which says when the next one is allowed. The count and the
-        write share one transaction; two Asks at the same moment may both pass, one over the limit."""
+        """Writes `count` `risk.ask` entries for `target` (kind, id), one per question, unless that would take the
+        person past `most` since `since`; then returns the oldest of their entries' times (or `since` when they have
+        none), which says when the next one is allowed. The count and the writes share one transaction; two Asks at
+        the same moment may both pass, one over the limit."""
         e = audit_entries.c
         async with self.team_tx(tenant_id, team_id) as c:
             recent = (
@@ -296,19 +384,20 @@ class RiskProjects(TenantDb):
                     .limit(most)
                 )
             ).all()
-            if len(recent) >= most:
-                return str(recent[0][0])
-            await record(
-                c,
-                tenant_id=tenant_id,
-                team_id=team_id,
-                actor=actor,
-                action=ASK,
-                target_kind=target[0],
-                target_id=target[1],
-                request_id=request_id,
-                detail={},
-            )
+            if len(recent) + count > most:
+                return str(recent[0][0]) if recent else since
+            for _ in range(count):
+                await record(
+                    c,
+                    tenant_id=tenant_id,
+                    team_id=team_id,
+                    actor=actor,
+                    action=ASK,
+                    target_kind=target[0],
+                    target_id=target[1],
+                    request_id=request_id,
+                    detail={},
+                )
         return None
 
     async def delete(self, tenant_id: str, team_id: str, project_id: str, *, actor: str, request_id: str) -> bool:

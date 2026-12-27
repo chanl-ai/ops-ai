@@ -60,6 +60,7 @@ export function Row({
   className,
   wrap,
   children,
+  testId,
 }: {
   leading?: ReactNode;
   title: ReactNode;
@@ -72,6 +73,7 @@ export function Row({
   wrap?: boolean;
   /** A body under the description for entries that carry more than a title line; it never truncates. */
   children?: ReactNode;
+  testId?: string;
 }) {
   const inner = (
     <>
@@ -87,7 +89,7 @@ export function Row({
   const base = cn('flex min-w-0 gap-3 px-4 py-2.5', wrap ? 'flex-wrap items-start' : 'items-center', (href || onClick) && 'transition-colors hover:bg-accent/50', className);
   if (href)
     return (
-      <li>
+      <li data-testid={testId}>
         <Link href={href} className={base}>
           {inner}
         </Link>
@@ -95,13 +97,17 @@ export function Row({
     );
   if (onClick)
     return (
-      <li>
+      <li data-testid={testId}>
         <button type="button" onClick={onClick} className={cn(base, 'w-full text-left')}>
           {inner}
         </button>
       </li>
     );
-  return <li className={base}>{inner}</li>;
+  return (
+    <li className={base} data-testid={testId}>
+      {inner}
+    </li>
+  );
 }
 
 /** One number with a label above and a hint below; links through when `href` is set. */

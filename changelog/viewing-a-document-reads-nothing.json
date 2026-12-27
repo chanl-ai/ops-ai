@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-22",
+  "title": "Looking at a document reads nothing",
+  "description": "Opening a document no longer reads it again or calls a model; only Retry and a sync do.",
+  "tag": "fix"
+}

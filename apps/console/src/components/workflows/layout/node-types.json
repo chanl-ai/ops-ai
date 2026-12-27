@@ -514,6 +514,7 @@
         "input": {
           "help": "The operation's arguments",
           "label": "Input",
+          "schemaOf": "operation",
           "widget": "mappings"
         },
         "onTimeout": {
@@ -2944,17 +2945,17 @@
     "ui": {
       "fields": {
         "by": {
-          "help": "Who decided the task, such as $.nodes.check.out.by",
+          "help": "Who decided the task",
           "label": "Typed by",
           "widget": "mapping"
         },
         "edited": {
-          "help": "The task's corrected read, such as $.nodes.check.out.edited",
+          "help": "What was read, as the person corrected it in the task",
           "label": "Typed values",
           "widget": "mapping"
         },
         "read": {
-          "help": "The Extract from file step's output, such as $.nodes.read.out",
+          "help": "What the Extract from file step read",
           "label": "Read",
           "widget": "mapping"
         }
