@@ -1032,6 +1032,9 @@ async def test_a_change_already_held_or_rejected_is_not_split_again_by_later_syn
         item = await only_item(client, src["id"])
     seen = ([r["status"] for r in runs], split, [c["id"] for c in waiting], item["version"])
     assert seen == (["success"] * 2, [], [held["id"]] if decision == "none yet" else [], "v1"), seen
+    # The document still answers as before, so the history does not say these syncs updated it.
+    said = [(r["counts"]["upserted"], r["counts"]["unchanged"], r["documents"]["total"]) for r in runs]
+    assert said == [(0, 1, 0)] * 2, said
 
 
 async def test_a_file_indexed_as_an_earlier_change_is_approved_becomes_the_version_after_it(
