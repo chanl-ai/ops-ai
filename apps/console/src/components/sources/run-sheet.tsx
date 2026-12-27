@@ -10,7 +10,7 @@ import { LoadingButton } from '@/components/shared/loading-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { count, dateTime, duration } from '@/lib/format';
+import { count, dateTime, duration, ms } from '@/lib/format';
 import type { RunCounts, SyncRun } from '@/lib/types/knowledge';
 
 /** What a run looked at: a sync's listing, or the items a settings rebuild has checked. */
@@ -118,6 +118,9 @@ export function RunSheet({
             <FieldRow label="Trigger" value={triggerLabel(run.trigger)} />
             <FieldRow label="Started" value={dateTime(run.startedAt)} />
             <FieldRow label="Duration" value={running ? 'Running' : duration(run.durationSec)} />
+            {run.phases.map((stage) => (
+              <FieldRow key={stage.name} label={stepLabel(stage.name)} value={ms(stage.durationMs)} className="pl-4" testId="run-stage" />
+            ))}
             {run.cancelledBy && <FieldRow label="Cancelled by" value={run.cancelledBy} />}
             <FieldRow label="Model use" value={model ?? 'None'} />
             {model &&
