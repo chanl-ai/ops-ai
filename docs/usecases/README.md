@@ -234,7 +234,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-224 | agents-service | A person corrects a document read in Human Tasks and sees the reply and cases | ui | passing |
 | uc-225 | agents-service | A reviewer takes a workflow Human Task and sees its deadline | ui | passing |
 | uc-226 | agents-service | A mailbox workflow takes every shape of email | api, ui | passing |
-| uc-227 | console | A file is read on its own page: Preview, Extract with a document type, each field with its confidence and quote, and Read as on the Files list | ui | passing |
+| uc-227 | console | A file is read on its own page: Preview, Extract with a document type, each field with its confidence, its quote hidden from a team that hides personal data, and Read as on the Files list | ui | passing |
 | uc-228 | console | Starting a run from the list and the editor, and a run and a case on their own pages, with screenshots for a before-and-after comparison | ui | passing |
 | uc-243 | documents-service | Builders manage document types, versions, samples and test runs in the console | ui | passing |
 | uc-244 | agents-service | Extract on a file saves what was read, and deleting the file purges it | api, ui | passing |
@@ -473,3 +473,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1006 | agents-service | A document read lists every field in its order with a mark for how it was read, and shows lists and groups in place | ui | draft |
 | uc-1007 | platform-service | Record what each kind of API key reaches | api | draft |
 | uc-1008 | kb-service | A source whose document failed to read says Degraded with the count | api | draft |
+| uc-1320 | documents-service | A masking team never reads a real number from a document | api, ui | current |

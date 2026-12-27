@@ -31,8 +31,8 @@ form fields (`packages/ops_ingest/tests/fixtures/`).
 |---|---|---|
 | 1 | Upload `scanned.pdf` to Files and ask documents-service for its reading (`POST /v1/documents/readings`, OCR auto) | 202, status `queued`: a scan is read in the background |
 | 2 | Poll `GET /v1/documents/readings/{fileId}` | done; page 1 read by `ocr`, its text holds "LATE PAYMENT FEE", with an OCR confidence |
-| 3 | Ask for `half_scan.pdf`'s reading and wait for it | page 1 read as `mixed`, with the phone, email and date that are only in the picture |
-| 4 | Ask for `form.pdf`'s reading | 200 at once (no page to OCR); 8 form fields, `policy_number` = PL-90385217 |
+| 3 | Ask for `half_scan.pdf`'s reading and wait for it, as a person and as a service | page 1 read as `mixed`, with the phone, email and date that are only in the picture; the person reads the phone and email masked (the team masks personal data until it turns that off), the service reads them as printed |
+| 4 | Ask for `form.pdf`'s reading, as a person and as a service | 200 at once (no page to OCR); 8 form fields; the service reads `policy_number` = PL-90385217, the person reads it masked |
 | 5 | Ask for `scanned.pdf` again | 200 done at once, the same text: served from the stored reading, no second OCR |
 | 6 | Ask for the scan's reading as another team | 404, though its bytes' reading is stored |
 | 7 | Make a knowledge base with a file source holding the three files and sync it | the scans are `reading` at first, then indexed once documents-service reports `reading.finished` |

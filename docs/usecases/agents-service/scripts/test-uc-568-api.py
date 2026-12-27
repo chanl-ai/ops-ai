@@ -4,7 +4,8 @@
 
 Own services, no real model: models-service on the fake OpenAI with rules this script writes to a temporary folder (a
 propose read and the read after it), files-service with scanning off delivering its events to this run's
-agents-service, documents-service with the seeded document types, agents-service holding Files and documents routes,
+agents-service, documents-service with the seeded document types, platform-service with the dev seed, where the team
+turns its personal data masking off (a masking team gets no fields from a proposed read), agents-service holding Files and documents routes,
 and a workflow worker. The scan is 12 pages of images built here with Pillow and reportlab, read with Tesseract.
 
 A builder reads the scan as full text with no model call and only the pages asked for, lets the model propose fields
@@ -44,6 +45,7 @@ from usecase_harness import (
     LOG_DIR,
     _env,  # pyright: ignore[reportPrivateUsage]
     agents,
+    bearer,
     check,
     every_page,
     fake_openai,
@@ -51,8 +53,10 @@ from usecase_harness import (
     kb,
     models,
     pg_url,
+    platform,
     put_in_files,
     service_headers,
+    signed_in,
     sse,
 )
 
@@ -800,9 +804,16 @@ def main() -> None:
         (rules / "script.json").write_text(json.dumps(RULES))
         with (
             tempfile.TemporaryDirectory(prefix="uc568-") as tmp,
+            platform() as (people, _inner),
             fake_openai(rules) as fake,
             models({"OPS_MODELS_FAKE_OPENAI_URL": fake}) as models_url,
-            kb(Path(tmp) / "files", models_url=models_url, document_types=True, agents_url=agents_url) as knowledge,
+            kb(
+                Path(tmp) / "files",
+                models_url=models_url,
+                platform_url=str(people.base_url).rstrip("/"),
+                document_types=True,
+                agents_url=agents_url,
+            ) as knowledge,
             agents(
                 kb_url=str(knowledge.base_url).rstrip("/"),
                 models_url=models_url,
@@ -814,6 +825,15 @@ def main() -> None:
             httpx.Client(base_url=knowledge.files_url, headers=OPS, timeout=60) as files,
             httpx.Client(base_url=knowledge.documents_url, headers=OPS, timeout=300) as documents,
         ):
+            # A team that sets nothing sees personal data masked and gets no fields from a proposed read, so the team
+            # shows them in full.
+            james = bearer(signed_in(people, "j.richardson@harborpine.example"), "team_ops")
+            shown = people.put("/v1/policies/aiStepsMaskPersonalData", json={"value": False}, headers=james)
+            check(
+                "0 the team shows personal data in full, so a proposed read answers its fields",
+                shown.status_code == 200,
+                shown.text[:200],
+            )
             scan = put_in_files(knowledge.files_url, "levy-scan.pdf", scan_pdf(), headers=OPS)
             if wanted("S1"):
                 story("1 the scan is read as full text", lambda: reads(documents, files, api, model_admin, scan))
