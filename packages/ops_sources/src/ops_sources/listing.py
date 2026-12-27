@@ -50,6 +50,11 @@ class Listing:
     retry_after_s: float | None = None
     status: str = "success"
     stopped: str = ""
+    # Pages this run asked for, the one the listing stopped at included.
+    pages: int = 0
+    # Broke off at a page after naming items, with nothing to resume from: what it named can be taken in, and what it
+    # did not name may still be at the source. False when the sign-in was refused, since no fetch would be answered.
+    cut: bool = False
     seen: set[str] = field(default_factory=set[str])
     # When each item this run listed was last changed, as its system says it: a marker may be a version tag instead.
     updated: dict[str, str] = field(default_factory=dict[str, str])
@@ -205,8 +210,9 @@ async def read_changes(
         asked = {k: v for k, v in (("since", None if by_changes else since), ("cursor", cursor)) if v}
         page = await reader.call(tenant, team, list_tool, {**given, **asked}, act=act)
         pages += 1
+        found.pages += 1
         if not page.ok and cursor and not restarted and page.code in STALE_CURSOR:
-            restarted, cursor = True, None
+            restarted, cursor, found.pages = True, None, 0
             place.cursor = None
             place.seen_so_far = None
             carried, whole = set[str](), True
@@ -309,5 +315,6 @@ async def read_changes(
     if not found.resumes:
         seen |= carried
         place.seen_so_far = None
+    found.cut = found.status in ("failed", "partial") and not (found.resumes or place.paused) and bool(found.updated)
     found.pace = pace
     return found

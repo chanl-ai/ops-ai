@@ -23,6 +23,8 @@ OVERFETCH = 4
 # Nearest units read for each one returned, before the copies that do not answer are dropped: a text's copies are
 # equally near. The HNSW index serves a plain nearest-first read with a limit, so the drop happens outside it.
 COPY_OVERFETCH = 4
+# Pieces `any_embedded` looks up before it reads the vectors.
+FIRST_PIECES = 50
 
 
 def _search_sql(width: int, scope: str = "TRUE", last_copy: str = "TRUE") -> sa.TextClause:
@@ -220,23 +222,35 @@ class PgVectorStore(Store):
 
     async def any_embedded(self, tenant: str, kb_ids: list[str], *, model: str, width: int) -> bool:
         """Whether `coverage` would count a unit with a current vector. A search asks this before each question, so
-        it stops at the first one: the count reads every unit of the bases."""
+        the first few pieces answer for a base that has them. When those have none, every vector of the model is read
+        once against the bases' documents: looking up each piece of a large base takes far longer."""
+        read = """
+                FROM kb_items i
+                JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
+                {pieces}
+                WHERE i.tenant_id = :tenant AND l.kb_id IN :kb_ids AND i.status IN ('indexed', 'reading', 'failed')
+        """
+        pieces = "JOIN kb_chunks c ON c.tenant_id = i.tenant_id AND c.item_id = i.id AND c.withdrawn_at IS NULL"
         q = sa.text(
-            """
-            SELECT 1
-            FROM kb_unit_vectors v
-            JOIN kb_units u ON u.tenant_id = v.tenant_id AND u.id = v.unit_id
-            JOIN kb_chunks c ON c.tenant_id = u.tenant_id AND c.id = u.chunk_id AND c.withdrawn_at IS NULL
-            JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id
-                 AND i.status IN ('indexed', 'reading', 'failed')
-            JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
-            WHERE v.tenant_id = :tenant AND l.kb_id IN :kb_ids AND v.model = :model AND v.width = :width
-            LIMIT 1
-            """
+            f"""
+            WITH read AS MATERIALIZED (SELECT i.id {read.format(pieces="")})
+            SELECT EXISTS (
+                SELECT 1
+                FROM (SELECT c.id {read.format(pieces=pieces)} LIMIT :first) c
+                JOIN kb_unit_vectors v ON v.tenant_id = :tenant AND v.chunk_id = c.id
+                WHERE v.model = :model AND v.width = :width
+            ) OR EXISTS (
+                SELECT 1
+                FROM read
+                JOIN kb_unit_vectors v ON v.tenant_id = :tenant AND v.item_id = read.id
+                JOIN kb_chunks c ON c.tenant_id = v.tenant_id AND c.id = v.chunk_id AND c.withdrawn_at IS NULL
+                WHERE v.model = :model AND v.width = :width
+            )
+            """  # noqa: S608
         ).bindparams(sa.bindparam("kb_ids", expanding=True))
-        params = {"tenant": tenant, "kb_ids": kb_ids, "model": model, "width": width}
+        params = {"tenant": tenant, "kb_ids": kb_ids, "model": model, "width": width, "first": FIRST_PIECES}
         async with self.tx() as conn:
-            return (await conn.scalar(q, params)) is not None
+            return bool(await conn.scalar(q, params))
 
     async def nearest(
         self,

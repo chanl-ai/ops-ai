@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Faster search while a base is not embedded yet",
+  "description": "A search by meaning in a large base whose chunks are still waiting to be embedded says so sooner.",
+  "tag": "fix"
+}

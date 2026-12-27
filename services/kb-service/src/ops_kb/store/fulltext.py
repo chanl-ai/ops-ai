@@ -4,6 +4,7 @@ full-text index on the units yet (kb_0016), so there the lane is not ready and e
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from math import comb
 from typing import Protocol, TypedDict
 
 import sqlalchemy as sa
@@ -91,6 +92,28 @@ _REACHES = f"shared >= LEAST(:min_shared, total) AND {_SHARE} >= :floor"
 def share(shared: int, total: int) -> float:
     """The keyword score: the share of the question's terms a unit holds, of at most TERM_CAP terms, from 0 to 1."""
     return min(1.0, float(shared) / float(min(total, TERM_CAP)))
+
+
+# Combinations of terms one search names at most in `holding`; a longer question names fewer terms at a time.
+MOST_COMBINATIONS = 500
+
+
+def fewest_shared(total: int, floor: float) -> int | None:
+    """The fewest of `total` terms a unit must hold for `_REACHES`; None when holding them all does not reach it."""
+    least = range(min(MIN_SHARED_TERMS, total), total + 1)
+    return next((n for n in least if n and share(n, total) >= floor), None)
+
+
+def holding(terms: Sequence[str], least: int) -> str:
+    """The text query of the units holding at least `least` of `terms`, each quoted for a tsquery. When that takes
+    more than MOST_COMBINATIONS, one that also matches units holding fewer, never one that misses a unit: whoever holds
+    `least` of the terms holds one fewer of them with any single term left out."""
+    while least > 1 and comb(len(terms), least) > MOST_COMBINATIONS:
+        terms, least = terms[:-1], least - 1
+    if least == 1:
+        return "(" + " | ".join(terms) + ")"
+    starts = range(len(terms) - least + 1)
+    return "(" + " | ".join(f"{terms[n]} & {holding(terms[n + 1 :], least - 1)}" for n in starts) + ")"
 
 
 # A verification that has not expired: a verified document past its review date no longer counts.
@@ -198,7 +221,8 @@ def _condition(field: str, op: str, value: str, bind: Callable[[str], str], list
 
 # What a hit carries: the piece, its document and the file of the version that answers. `q.terms` are already stems, as
 # the units' words are, so each is cast to a query as it stands: to_tsquery would stem it again ("early" is `earli`,
-# then `ear`) or split it at a hyphen, and match no unit.
+# then `ear`) or split it at a hyphen, and match no unit. `shared` is the unit's distinct words less those left once the
+# terms are taken out: one pass over the unit, whatever the question's length.
 _COLUMNS = """\
         SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page,
                c.page_end, c.position, c.text,
@@ -208,15 +232,21 @@ _COLUMNS = """\
                (i.verified AND (i.review_by IS NULL OR i.review_by >= CURRENT_DATE)) AS boosted,
                (i.review_by IS NOT NULL AND i.review_by < CURRENT_DATE) AS review_overdue,
                i.content_digest, COALESCE(i.processed_at, i.created_at) AS settled_at,
-               (SELECT count(*) FROM unnest(q.terms) t WHERE u.tsv @@ CAST(quote_literal(t) AS tsquery))
-                   AS shared,
-               cardinality(q.terms) AS total,
-               ts_rank_cd(u.tsv, CAST(array_to_string(
-                   array(SELECT quote_literal(t) FROM unnest(q.terms) t), ' | ') AS tsquery)) AS rank
+               length(u.tsv) - length(ts_delete(u.tsv, q.terms)) AS shared,
+               cardinality(q.terms) AS total, u.tsv
 """
-# Every index unit of a live piece of a document that answers (`knowledge.ANSWERS`) in a source the knowledge base
-# reads, scored against the question's lexemes. A piece is returned by its best unit (its own text, a child, a
-# question).
+# A hit's rank among those that share as many terms, worked out only for those that reach the floor.
+_RANK = """ts_rank_cd(tsv, CAST(array_to_string(
+            array(SELECT quote_literal(t) FROM q, unnest(q.terms) t), ' | ') AS tsquery)) AS rank"""
+# The question's terms, quoted for a text query.
+_TERMS = """
+    SELECT DISTINCT quote_literal(term) FROM unnest(tsvector_to_array(to_tsvector('english', :question))) term
+    ORDER BY 1
+"""
+# Every index unit that holds enough of the question's terms (`:holding`), of a live piece of a document that answers
+# (`knowledge.ANSWERS`) in a source the knowledge base reads, scored against the question's lexemes. A piece is returned
+# by its best unit (its own text, a child, a question). `OFFSET 0` keeps the count in this step: moved into the filter,
+# the score and the order around it, PostgreSQL would run it again for each.
 _HITS = """
     WITH q AS (
         SELECT array(SELECT DISTINCT unnest(tsvector_to_array(to_tsvector('english', :question)))) AS terms
@@ -229,18 +259,18 @@ _HITS = """
         JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
         JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id
         WHERE u.tenant_id = :tenant AND l.kb_id IN :kb_ids AND {scope}
-          AND cardinality(q.terms) > 0
-          AND u.tsv @@ CAST(array_to_string(
-              array(SELECT quote_literal(t) FROM unnest(q.terms) t), ' | ') AS tsquery)
+          AND u.tsv @@ CAST(:holding AS tsquery)
+        OFFSET 0
     )
     SELECT * FROM (
-        SELECT * FROM hits
+        SELECT hits.*, {rank}
+        FROM hits
 {filter}        ORDER BY shared DESC, rank DESC, chunk_id, unit_kind
     ) h
     WHERE {last_copy}
     ORDER BY shared DESC, rank DESC, chunk_id, unit_kind
     LIMIT :limit
-    """.replace("{columns}", _COLUMNS)
+    """.replace("{columns}", _COLUMNS).replace("{rank}", _RANK)
 # The same search without its filters: also what is under the floor or repeats a document that answers in its place.
 _EVERY = _HITS.replace("{filter}", "").replace("WHERE {last_copy}", "WHERE TRUE")
 _SEARCH = _HITS.replace("{filter}", f"        WHERE {_REACHES}\n")
@@ -349,7 +379,13 @@ class KeywordLane(Store):
             "term_cap": TERM_CAP,
         }
         async with self.tx() as c:
-            rows = (await c.execute(search, params)).mappings().all()
+            terms = (await c.execute(sa.text(_TERMS), {"question": question})).scalars().all()
+            # Counting a unit's terms is the slow part, so the units that cannot reach the floor are left out by the
+            # text query, before any is counted.
+            least = 1 if every else fewest_shared(len(terms), threshold)
+            if not terms or least is None:
+                return []
+            rows = (await c.execute(search, {**params, "holding": holding(terms, least)})).mappings().all()
         return [
             KeywordHit(
                 **piece_of(r),

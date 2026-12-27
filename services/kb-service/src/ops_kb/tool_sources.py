@@ -544,9 +544,16 @@ async def sync_tool_source(
     started, full, seen, log = listing.started, listing.full, listing.seen, listing.log
     errors = cast(list[RunError], listing.errors)
     status, stopped = listing.status, listing.stopped
+    if listing.cut:
+        stopped = (
+            f"The listing stopped at page {listing.pages} of this sync: {stopped.rstrip('.')}. What the pages before "
+            "it named is brought in, and nothing is removed for the pages not read."
+        )
+    # Every item of the source was named, so one that was not is gone.
+    complete = full and listing.whole and not listing.resumes and not listing.cut
     removed_at_source = listing.removed_at_source
     tombstones = place.tombstones
-    gone = [i.path for i in known.values() if not i.parent_id] if full and listing.whole else []
+    gone = [i.path for i in known.values() if not i.parent_id] if complete else []
     # The app's rate limit stopped the listing or a fetch, and the longest wait it named.
     slowed, wait = listing.rate_limited, listing.retry_after_s
     # Asked for by a person: `full` here is also set by a listing that names every item.
@@ -557,7 +564,7 @@ async def sync_tool_source(
             who, s, run_id=run_id, started=started, trigger=trigger, counts=counts, errors=errors, log=log, tries=tries
         )
 
-    if status == "success" or listing.resumes:
+    if status == "success" or listing.resumes or listing.cut:
 
         async def cancelled() -> bool:
             return await service.stops(lease, run_id)
@@ -731,7 +738,7 @@ async def sync_tool_source(
                 continue
             seen.add(kid_id)
             count = kept.get("tries")
-            if isinstance(count, int) and count >= FETCH_TRIES and not (full and listing.whole and not listing.resumes):
+            if isinstance(count, int) and count >= FETCH_TRIES and not complete:
                 continue
             if await attached(kid_id, str(kept.get("marker") or ""), str(kept.get("title") or kid_id), parent):
                 break
@@ -778,7 +785,7 @@ async def sync_tool_source(
                 tries.dropped(i for i in known.values() if i.id in set(out_ids))
             done_with = "kept and flagged" if keep else "removed"
             log += [f"{known[p].title}: deleted at the source, {done_with}" for p in removed_at_source if p in known]
-        if full and not listing.resumes and not stopped_by:
+        if complete and not stopped_by:
             dropped = [p for p in gone if p not in seen]
             removed_ids = [known[p].id for p in dropped]
             # Attachments go with their parent (parent_id holds the parent document's id).
