@@ -434,6 +434,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-984 | kb-service | Staff ask a knowledge base about real documents and get the fact, the page and a plain reason | api | draft |
 | uc-958 | platform-service | A signed-in role reads its own profile | api | passing | safe |
 | uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, sdk, ui | current |
+| uc-1330 | agents-service | A chat reply survives rare connection faults | ui | current |
 | uc-960 | tools-service | A developer uploads a Python function as a code tool from the SDK | sdk, ui | draft |
 | uc-961 | agents-service | A chat answer from a code tool draws and reloads | api | draft |
 | uc-962 | agents-service | A builder describes an agent and gets a draft | api, sdk, cli | current |

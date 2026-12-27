@@ -753,6 +753,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/kb-service/staff-ask-a-knowledge-base-about.md` | uc-984: Staff ask a knowledge base about real documents and get the fact, the page and a plain reason |
 | `usecases/platform-service/a-signed-in-role-reads-its.md` | uc-958: A signed-in role reads its own profile |
 | `usecases/agents-service/a-test-chat-streams-typed-events.md` | uc-959: A test chat streams typed events and a turn can be stopped |
+| `usecases/agents-service/a-chat-reply-survives-rare-connection-faults.md` | uc-1330: A chat reply survives rare connection faults |
 | `usecases/tools-service/a-developer-uploads-a-python-function.md` | uc-960: A developer uploads a Python function as a code tool from the SDK |
 | `usecases/agents-service/a-chat-answer-from-a-code.md` | uc-961: A chat answer from a code tool draws and reloads |
 | `usecases/agents-service/a-builder-describes-an-agent-and.md` | uc-962: A builder describes an agent and gets a draft |

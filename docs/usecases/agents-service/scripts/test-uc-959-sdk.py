@@ -1,5 +1,5 @@
 """uc-959 a test chat streams typed events and a turn can be stopped, sdk layer:
-docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 3, 5 and 6. Maya chats through the Python SDK in
+docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 3, 5 and 10. Maya chats through the Python SDK in
 sdk/python: the reply's start frame names its run, and stopping that run once it has ended is refused. Platform
 sign-in and agents-service on the scripted model."""
 
@@ -37,7 +37,7 @@ with platform(), agents(env=AUTH):
     seqs = [f.get("seq") for f in frames]
     later = list(maya.chat.resume(str(thread["id"]), run_id, after=int(seqs[1] or 0))) if len(frames) > 2 else []
     check(
-        "6 picked up after the second frame's seq, each later frame arrives once, ending at done",
+        "10 picked up after the second frame's seq, each later frame arrives once, ending at done",
         [f.get("seq") for f in later] == seqs[2:] and bool(later) and later[-1].get("type") == "done",
         (seqs, [f.get("seq") for f in later]),
     )
