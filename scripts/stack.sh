@@ -337,6 +337,8 @@ started_auth() { cat "$(authfile "$1")" 2>/dev/null || echo dev; }
 # The first process that listens on any of the ports given; with ALL=1 every one of them, a line each.
 listener() {
   local out ports="$*"
+  # The worker has no port, and `ss` reads an empty one as every listener of the machine.
+  [[ -n "${ports// /}" ]] || return 1
   if command -v lsof >/dev/null; then
     out=$(lsof -nP -iTCP:"${ports// /,}" -sTCP:LISTEN -t 2>/dev/null) || [[ -n "$out" ]] || return
   else
