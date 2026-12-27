@@ -176,6 +176,20 @@ test('a service that never gets healthy is stopped when the harness gives up, so
   assert.equal(await portBusy(port), false);
 });
 
+test('a run whose embed app never answered still removes its embed build folder and tsconfig', () => {
+  const tree = repo();
+  const cache = join(tree, 'apps/embed/node_modules/.cache');
+  const [build, tsconfig] = [join(cache, 'next-usecase-20999'), join(cache, 'tsconfig-usecase-20999.json')];
+  mkdirSync(build, { recursive: true });
+  for (const file of [join(build, 'trace'), tsconfig, join(tree, 'apps/embed/tsconfig.json')]) writeFileSync(file, '{}');
+  const harness = new URL('./harness.ts', import.meta.url).href;
+  // No server: `serve` threw before it could hand one back.
+  execFileSync(process.execPath, ['--input-type=module', '-e', `const m = await import(${JSON.stringify(harness)}); await m.clearEmbed(undefined, '{}')`], {
+    env: { ...process.env, OPS_USECASE_ROOT: tree, OPS_USECASE_EMBED_PORT: '20999' },
+  });
+  assert.deepEqual([existsSync(build), existsSync(tsconfig)], [false, false]);
+});
+
 test('a run stopped by SIGTERM leaves no process of its stack, even a wrapper that ignores SIGTERM', async () => {
   const port = await new Promise<number>((done) => {
     const s = createServer().listen(0, '127.0.0.1', () => {
