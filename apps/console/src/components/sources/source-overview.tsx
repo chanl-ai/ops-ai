@@ -66,9 +66,11 @@ export function SourceOverview({
           <AlertTitle>This source has not synced yet</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-2">
             <p>Nothing has been fetched, so no knowledge base can answer from it. The first sync lists every item in scope.</p>
-            <LoadingButton size="sm" isLoading={busy} onClick={onSync} disabled={blocked || s.status === 'draft'}>
-              <RefreshCw className="size-4" /> Sync now
-            </LoadingButton>
+            {s.canEdit !== false && (
+              <LoadingButton size="sm" isLoading={busy} onClick={onSync} disabled={blocked || s.status === 'draft'}>
+                <RefreshCw className="size-4" /> Sync now
+              </LoadingButton>
+            )}
           </AlertDescription>
         </Alert>
       )}

@@ -186,10 +186,12 @@ export default function SourcePage() {
                 <Pause className="size-4" />
                 <AlertTitle>Schedule paused</AlertTitle>
                 <AlertDescription className="flex flex-col items-start gap-2">
-                  <p>Scheduled syncs are skipped. Sync now still runs a one-off sync.</p>
-                  <Button size="sm" variant="outline" onClick={togglePause}>
-                    <Play className="size-4" /> Resume schedule
-                  </Button>
+                  <p>Scheduled syncs are skipped.{s.canEdit === false ? '' : ' Sync now still runs a one-off sync.'}</p>
+                  {s.canEdit !== false && (
+                    <Button size="sm" variant="outline" onClick={togglePause}>
+                      <Play className="size-4" /> Resume schedule
+                    </Button>
+                  )}
                 </AlertDescription>
               </Alert>
             )}
@@ -203,9 +205,11 @@ export default function SourcePage() {
                     <Button size="sm" variant="outline" asChild>
                       <Link href={tabHref('settings')}>Open settings</Link>
                     </Button>
-                    <LoadingButton size="sm" isLoading={sync.isPending} onClick={() => startSync(undefined, `Activated ${s.name}; running the first sync…`)}>
-                      Activate and sync
-                    </LoadingButton>
+                    {s.canEdit !== false && (
+                      <LoadingButton size="sm" isLoading={sync.isPending} onClick={() => startSync(undefined, `Activated ${s.name}; running the first sync…`)}>
+                        Activate and sync
+                      </LoadingButton>
+                    )}
                   </div>
                 </AlertDescription>
               </Alert>
