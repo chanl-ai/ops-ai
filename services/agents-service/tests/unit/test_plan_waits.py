@@ -277,6 +277,14 @@ def _plan(message: MessageDraft) -> list[tuple[str, str]]:
     return [(str(r["title"]), str(r["state"])) for p in message.parts or [] for r in rows(p.wire())]
 
 
+async def test_the_sign_in_step_kept_in_a_stored_message_is_done_by_the_next_reply_that_reads_the_app() -> None:
+    first = await _asked_to_sign_in()
+    mail = Systems(True, mail=ToolOutcome(True, {"mail": []}))
+    second, _, told = await _reply_after([first], [ToolCall("find_mail", {})], [_search("a")], "Done.", tools=mail)
+    assert "Step 1: waiting" not in told[0], "the wait is no part of the step's title"
+    assert _plan(second) == [("Step 1", "done"), ("Step 2", "done")]
+
+
 @pytest.mark.parametrize(
     "responses", [["It is sunny."], [[_search("a")], "One case is open."]], ids=["an answer", "a read of another app"]
 )
