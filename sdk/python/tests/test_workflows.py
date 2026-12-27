@@ -155,12 +155,35 @@ def test_cli_run_prints_the_schema_path_or_the_name_of_an_error_with_no_text(
     assert capsys.readouterr().err == f"{said}\n"
 
 
-@pytest.mark.parametrize(("status", "stage"), [("approved", "live"), ("pending", "waiting for review")])
-def test_cli_publish_says_whether_the_workflow_is_live(monkeypatch: Any, capsys: Any, status: str, stage: str) -> None:
-    ops = client(lambda _r: ok({"id": "rev_1", "status": status, "workflowId": "normalize_support_request"}, 201))
+@pytest.mark.parametrize(
+    ("status", "paused", "stage"),
+    [
+        ("approved", False, "live"),
+        ("approved", True, "published and still paused"),
+        ("approved", None, "published"),
+        ("pending", False, "waiting for review"),
+    ],
+)
+def test_cli_publish_says_whether_the_workflow_is_live(
+    monkeypatch: Any, capsys: Any, status: str, paused: bool | None, stage: str
+) -> None:
+    reads: list[str] = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        if r.method == "GET":
+            reads.append(r.url.path)
+            if paused is None:
+                return httpx.Response(403, json={"success": False, "error": {"code": "forbidden", "message": "No."}})
+            return ok({"workflowId": "normalize_support_request", "paused": paused})
+        return ok({"id": "rev_1", "status": status, "workflowId": "normalize_support_request"}, 201)
+
+    ops = client(handler)
     monkeypatch.setattr("ops_ai._cli.workflows.client", lambda _ns: ops)
     assert main(["workflows", "publish", "normalize_support_request"]) == 0
     assert capsys.readouterr().out == f"normalize_support_request {stage}\n"
+    reads.clear()
+    assert main(["workflows", "publish", "normalize_support_request", "--json"]) == 0
+    assert (json.loads(capsys.readouterr().out)["status"], reads) == (status, [])
 
 
 def test_cli_convert_writes_json_from_yaml(tmp_path: Any) -> None:
