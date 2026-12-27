@@ -1,0 +1,1 @@
+{"date": "2026-12-27", "title": "Upgrades handle workspaces that share a sign-in name", "description": "Two workspaces that named their company sign-in the same upgrade with their own groups and members, and a stopped upgrade can be started again.", "tag": "fix"}
