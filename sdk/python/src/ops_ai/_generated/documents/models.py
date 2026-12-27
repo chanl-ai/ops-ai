@@ -246,6 +246,7 @@ class LayoutPage(TypedDict, closed=True):
     number: int
     source: Literal["text", "ocr", "mixed", "model", "none"]
     turn: NotRequired[int | None]
+    unreadReason: NotRequired[str | None]
     width: float | None
 
 

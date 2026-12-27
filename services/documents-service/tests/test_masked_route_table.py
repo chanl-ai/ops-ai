@@ -156,6 +156,7 @@ NO_TEXT: dict[str, str] = {
         "FileReading.readingTier.reason",
         "FileReading.markdownWithheld",
         "FileReading.pages[].unreadReason",
+        "Layout.pages[].unreadReason",
         "FileReading.pages[].warnings[]",
     ),
     **_marked(TYPED_BY_THE_TEAM, "DocumentTypeList.data[].name", "DocumentTypeList.data[].description"),

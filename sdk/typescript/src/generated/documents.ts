@@ -2154,6 +2154,8 @@ export interface components {
             source: "text" | "ocr" | "mixed" | "model" | "none";
             /** Turn */
             turn?: number | null;
+            /** Unreadreason */
+            unreadReason?: string | null;
             /** Width */
             width: number | null;
         };

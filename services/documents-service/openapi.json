@@ -3566,6 +3566,17 @@
             ],
             "title": "Turn"
           },
+          "unreadReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unreadreason"
+          },
           "width": {
             "anyOf": [
               {

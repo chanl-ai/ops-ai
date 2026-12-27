@@ -334,6 +334,17 @@ async def test_the_layout_is_drawn_from_the_reading(make: Make) -> None:
         reading = (await c.get(f"/v1/documents/readings/{fid}", params={"ocr": "off"}, headers=OPS)).json()["data"]
     assert before is None and page["blocks"] == layout["blocks"], page
     assert layout["blocks"][0]["text"] == reading["pages"][0]["blocks"][0]["text"], (layout, reading)
+    assert "unreadReason" not in layout["pages"][0], layout["pages"]
+
+
+async def test_the_layout_says_why_a_page_was_not_read(make: Make) -> None:
+    s = make(Models(), Floor())
+    async with s.client as c:
+        fid = await s.stored(SCANNED.read_bytes(), name="scan.pdf", mime="application/pdf")
+        layout = (await c.post("/v1/documents/layout", json={"fileId": fid}, headers=OPS)).json()["data"]
+        reading = (await c.get(f"/v1/documents/readings/{fid}", params={"ocr": "off"}, headers=OPS)).json()["data"]
+    said = [p.get("unreadReason") for p in layout["pages"]]
+    assert said and all(said) and said == [p["unreadReason"] for p in reading["pages"]], (layout["pages"], said)
 
 
 async def test_a_failed_background_reading_is_logged_with_its_reason_but_not_the_files_name(

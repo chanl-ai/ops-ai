@@ -534,6 +534,8 @@ class LayoutPage(Out):
     source: Literal["text", "ocr", "mixed", "model", "none"]
     # The clockwise turn, in degrees, that shows the page upright as drawn; null when OCR did not read the whole page.
     turn: int | None = None
+    # Why the page was not read; absent on a page that was read, and on one that was looked at and holds no words.
+    unread_reason: str | None = None
 
 
 class LayoutCell(Out):
