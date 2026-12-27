@@ -12,6 +12,7 @@ import { ensureConsoleBuild, materializeConsoleBuild, processAlive } from './con
 import { sidePort } from './addresses.ts';
 import { caseDir } from './evidence.ts';
 import { BASE_URL_VAR, pgUrl } from './isolation.ts';
+import { ownConnectionPerCall } from './own-connection.ts';
 import { commandFor } from './run.ts';
 import { CHROME_URL_VAR, endingOnStop, isHolding, keepFrom, keeping, portBusy } from './watch.ts';
 export { requireStagingOrigin } from './deployed.ts';
@@ -1054,7 +1055,14 @@ export function uiTarget(role: string, local: { email: string; password: string;
 
 export function withUiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>, given: StackOptions = {}): Promise<T> {
   // A kept run that a person stopped ends here, once this stack is down (watch.ts).
-  return endingOnStop(() => uiStack(body, given));
+  return endingOnStop(async () => {
+    const undo = ownConnectionPerCall();
+    try {
+      return await uiStack(body, given);
+    } finally {
+      undo();
+    }
+  });
 }
 
 async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>, given: StackOptions): Promise<T> {
