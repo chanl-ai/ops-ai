@@ -1,1 +1,1 @@
-{"date": "2026-12-27", "title": "A sign-in outage no longer ends your sign-in", "description": "A short outage of an app's sign-in system now keeps your sign-in, which works again once the system answers.", "tag": "fix"}
+{"date": "2026-12-27", "title": "A sign-in outage keeps your sign-in", "description": "Only a refusal of your sign-in ends it. An outage of the app's sign-in system or a wrong app secret keeps it.", "tag": "fix"}

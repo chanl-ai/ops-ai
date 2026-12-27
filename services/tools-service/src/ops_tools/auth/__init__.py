@@ -369,7 +369,7 @@ class Authenticator:
                 raise await self._not_linked(conn, acting_for, settings, scopes=list(scopes), reason=reason) from e
             if person == SHARED and (stopped := await self._team_account_stopped(conn, e, actor)) is not None:
                 raise stopped from e
-            if ends_sign_in(e):
+            if ends_sign_in(e, own=person != SHARED):
                 # The system refused a person's own sign-in: only theirs is spent, everyone else's keeps working. Kept
                 # and marked, so Your connections says the sign-in expired and offers Reconnect.
                 at = datetime.now(UTC)
@@ -421,7 +421,7 @@ class Authenticator:
                 tenant_id, connection_id, settings, proof, grant="none", stale_rotation=rotation, person=person
             )
         except AuthFailed as e:
-            if not ends_sign_in(e):
+            if not ends_sign_in(e, own=person != SHARED):
                 raise
             if person == SHARED:
                 await self._team_account_stopped(conn, e, actor)

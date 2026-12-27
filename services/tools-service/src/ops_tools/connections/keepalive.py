@@ -1,7 +1,8 @@
 """The sign-in keep-alive: once a day, every account sign-in that holds a refresh token and has not been refreshed for
 REFRESH_AFTER is refreshed, so a system that ends sign-ins left unused keeps them (Salesforce ends a refresh token
 unused for 30 days). Generic: it refreshes any OAuth sign-in, the team's and each person's, in its own team's scope.
-A refresh refused because the grant ended marks the account as needing a reconnect, as a call's would."""
+A refusal marks what a call's would: a person's own sign-in as refused, or the team's account as needing a
+reconnect. A wrong app secret ends no person's sign-in."""
 
 from __future__ import annotations
 

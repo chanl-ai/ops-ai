@@ -62,14 +62,17 @@ class AuthFailed(Exception):
 _LATER_STATUS = frozenset({408, 429})
 # The statuses that refuse a sign-in with no error named (RFC 6749 5.2). Any other page or body says nothing of it.
 _BARE_REFUSALS = frozenset({400, 401})
+# The codes that refuse the app and not a sign-in, its secret being wrong: RFC 6749's, and GitHub's own.
+WRONG_SECRET = ("invalid_client", "incorrect_client_credentials")
 _LATER_ERRORS = frozenset({"server_error", "temporarily_unavailable"})
 
 
-def ends_sign_in(e: AuthFailed) -> bool:
+def ends_sign_in(e: AuthFailed, *, own: bool = False) -> bool:
     """Whether the system refused the sign-in itself: an OAuth error it names, a bare 400 or 401, or a signing
     certificate that expired. Any other answer (unreachable, overloaded, failing, a page, an empty body) refuses
-    nothing: the next renewal may work, and nobody is asked to sign in again."""
-    if e.side != "upstream" or e.provider_error in _LATER_ERRORS:
+    nothing: the next renewal may work, and nobody is asked to sign in again. A wrong app secret ends the team's
+    sign-in, whose admins mend it, and never a person's `own`."""
+    if e.side != "upstream" or e.provider_error in _LATER_ERRORS or (own and e.provider_error in WRONG_SECRET):
         return False
     if e.status is None:
         # Refused here before any request: the expired certificate.
