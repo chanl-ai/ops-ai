@@ -198,7 +198,7 @@ version reads. A model read stores its fingerprint when it finishes, so a listin
 layout per offered group; a read saved before that gets its fingerprint on the first listing that sees it.
 
 A document type version sets `dateOrder`, how a numeric date reads: `MDY` (03/04/2026 is March 4, the default, for US
-documents) or `DMY`.
+documents) or `DMY`. A date only the other order can hold is read in that one: 17.09.2026 is 17 September in both.
 
 A version may carry checks across its fields. Each names leaves by path (`total`, `bill_to.name`, and a list's
 column for every row as `line_items[*].amount`; `ops_extract/rules.py` holds the shapes):

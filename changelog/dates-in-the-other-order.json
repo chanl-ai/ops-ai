@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Dates like 17.09.2026 are read",
+  "description": "A date that fits only day first or only month first is now read that way, whatever order the document type uses.",
+  "tag": "fix"
+}
