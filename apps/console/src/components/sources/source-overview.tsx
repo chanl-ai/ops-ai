@@ -89,7 +89,7 @@ export function SourceOverview({
       {!(written && neverSynced) && <SourceSyncProgress source={s} busy={busy} onTryAgain={onRetryFailed} tabHref={tabHref} />}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Section title="Used by" description={s.readers.length ? `${plural(s.readers.length, 'knowledge base')} read this source` : undefined} flush>
+        <Section title="Used by" description={s.readers.length ? `Read by ${plural(s.readers.length, 'knowledge base')}` : undefined} flush>
           {s.readers.length === 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-4 text-sm text-muted-foreground">
               <span>No knowledge base reads this source yet.</span>

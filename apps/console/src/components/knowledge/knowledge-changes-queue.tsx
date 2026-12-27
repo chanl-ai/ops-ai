@@ -6,7 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 
 import { DataTableWithViews } from '@/components/data-table-with-views';
-import { ORIGIN_OPTIONS, OriginChip, TrustChip } from '@/components/knowledge/changes/change-chips';
+import { ORIGIN_OPTIONS, OriginChip, statusWord, TrustChip } from '@/components/knowledge/changes/change-chips';
 import { type ChangeRow, changeColumns } from '@/components/knowledge/changes/change-columns';
 import { decidable } from '@/components/knowledge/changes/change-decisions';
 import { ChangeDetailBody } from '@/components/knowledge/changes/change-detail';
@@ -17,6 +17,7 @@ import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { ListEmpty, QueryError } from '@/components/shared/query-states';
 import { countLabel, SavedViewTabs } from '@/components/shared/saved-view-tabs';
 import { serverPagination } from '@/components/shared/server-pagination';
+import { Badge } from '@/components/ui/badge';
 import { useDecideChanges, useEditChange, useKnowledgeChange, useKnowledgeChanges } from '@/hooks/knowledge-change-queries';
 import { useOpenQuestions } from '@/hooks/knowledge-question-queries';
 import { useListParams } from '@/hooks/use-list-params';
@@ -68,14 +69,20 @@ export function KnowledgeChangesQueue({ kb }: { kb?: KnowledgeBaseDetail }) {
       const ids = changes.map((c) => c.id);
       const drafts = changes.every((c) => c.origin === 'generated_faq');
       const noun = drafts ? 'FAQ draft' : 'change';
+      const did = decision === 'approve' ? 'Approved' : 'Rejected';
       try {
-        const decided = await decide.mutateAsync({ ids, decision, reason });
-        // A document that moved on since the change was made is not indexed from it: the service answers `superseded`.
-        if (decided.some((c) => c.status === 'superseded')) toast.warning(ids.length > 1 ? 'Some changes were not applied' : 'Change not applied', { description: 'The document has changed again since, so nothing was approved for it.' });
-        else toast.success(`${decision === 'approve' ? 'Approved' : 'Rejected'} ${plural(ids.length, noun)}`, { description: decision === 'approve' && drafts ? 'Approved pairs are searchable now and cite their chunk.' : undefined });
+        await decide.mutateAsync({ ids, decision, reason });
+        toast.success(`${did} ${plural(ids.length, noun)}`, { description: decision === 'approve' && drafts ? 'Approved pairs are searchable now and cite their chunk.' : undefined });
         setClearSelection((n) => n + 1);
         return true;
       } catch (e) {
+        // Each change is decided by itself: the refusal names the ones decided and why each other one was not.
+        const left = e instanceof ApiError && e.code === 'some_not_decided' ? (e.details as { decided: string[]; refused: { message: string }[] }) : null;
+        if (left || (e instanceof ApiError && e.code === 'document_changed')) {
+          toast.warning(left ? `${did} ${left.decided.length} of ${plural(ids.length, noun)}` : 'Change not applied', { description: left ? [...new Set(left.refused.map((r) => r.message))].join(' ') : (e as Error).message });
+          setClearSelection((n) => n + 1);
+          return true;
+        }
         if (e instanceof ApiError && e.status === 400) setReasonError(e.message);
         toast.error(`Couldn’t ${decision} ${plural(ids.length, noun)}`, { description: (e as Error).message });
         return false;
@@ -196,7 +203,7 @@ export function KnowledgeChangesQueue({ kb }: { kb?: KnowledgeBaseDetail }) {
           active && (
             <>
               <OriginChip origin={active.origin} />
-              <TrustChip state={active.trust} />
+              {active.trust === 'draft' && active.status !== 'pending' ? <Badge variant="outline">{statusWord(active.status)}</Badge> : <TrustChip state={active.trust} />}
             </>
           )
         }

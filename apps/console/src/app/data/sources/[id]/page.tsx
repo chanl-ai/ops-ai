@@ -227,7 +227,7 @@ export default function SourcePage() {
                 <AlertTitle>AI steps waiting for approval</AlertTitle>
                 <AlertDescription className="flex flex-col items-start gap-2">
                   <p>
-                    {waits.join(' and ')} {waits.length === 1 ? 'calls' : 'call'} {s.ingest.model} at each sync. Syncs run without {waits.length === 1 ? 'it' : 'them'} until the knowledge owner approves.
+                    This source’s AI steps ({waits.join(' and ')}) call {s.ingest.model} at each sync. Syncs run without them until the knowledge owner approves.
                   </p>
                   <Button size="sm" variant="outline" asChild>
                     <Link href={tabHref('settings')}>Review in Settings</Link>

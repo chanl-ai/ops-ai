@@ -6,9 +6,10 @@ import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { dateTime } from '@/lib/format';
 import type { KnowledgeChange } from '@/lib/types/knowledge-changes';
 
-import { FaqCheck } from './change-chips';
+import { FaqCheck, statusWord } from './change-chips';
 import { editable as canEdit } from './change-decisions';
 
 type Act = 'save' | 'approve' | 'reject';
@@ -71,7 +72,12 @@ export function FaqDraftEditor({ change: c, busy, onAct, reasonError }: { change
         </div>
       ) : (
         <div className="flex flex-col gap-1">
-          <p className="text-sm text-muted-foreground">{c.canDecide ? 'This draft is decided.' : `Only the knowledge owner of ${c.sourceName} decides this draft.`}</p>
+          <p className="text-sm text-muted-foreground" data-testid="faq-decided">
+            {/* `canDecide` is false for a decided draft too, so the status says which of the two it is. */}
+            {c.status === 'pending' || c.status === 'source_changed'
+              ? `Only the knowledge owner of ${c.sourceName} decides this draft.`
+              : `${statusWord(c.status)}${c.decidedBy ? ` by ${c.decidedBy}` : ''}${c.decidedAt ? ` · ${dateTime(c.decidedAt)}` : ''}`}
+          </p>
           {c.decisionReason && <p className="text-sm" data-testid="faq-decision-reason">Reason: “{c.decisionReason}”</p>}
         </div>
       )}
