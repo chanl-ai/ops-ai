@@ -68,8 +68,8 @@ class Fetched:
     # Every id this run fetched and did not settle (any failure, a first answer of gone): each is kept in the place and
     # fetched again, and the run must not end as a success.
     unsettled: list[str] = field(default_factory=list[str])
-    # Ids a complete listing tried once more after FETCH_TRIES and that failed again: named as failed, and no reason to
-    # hold the place where it is.
+    # Ids whose version is given up on: too large to carry, or tried once more by a complete listing after FETCH_TRIES
+    # and failed again. Each is named as failed, and is no reason to hold the place where it is.
     left: list[str] = field(default_factory=list[str])
 
 
@@ -194,7 +194,7 @@ class Fetcher:
         if left:
             done.left.append(item_id)
             return
-        done.unsettled.append(item_id)
+        (done.left if final else done.unsettled).append(item_id)
         place.failed_fetches[item_id] = {
             "marker": marker,
             "tries": tries,

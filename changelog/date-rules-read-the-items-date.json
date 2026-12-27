@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Date rules work for every app",
+  "description": "A Modified after rule now reads each item's date in Confluence, SharePoint and S3, and a file too large to fetch is tried once.",
+  "tag": "fix"
+}

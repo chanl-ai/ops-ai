@@ -14,6 +14,7 @@ knowledge items) and what a fetched item becomes."""
 from __future__ import annotations
 
 import base64
+import math
 from collections.abc import Callable, Iterable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -376,14 +377,17 @@ def _excluded_by(
     updated: str | None,
 ) -> str | None:
     """The rule that keeps an app's item out, or None. A website's path rule reads the address's path, any other app's
-    the folder and name. An item whose system gives no date is judged by the other rules."""
+    the folder and name. `updated` is the item's date as its system says it: empty when it gives none, and the item is
+    then judged by the other rules. When it is no date (a version tag held from an earlier run), the date is unknown."""
     name = _filename({"id": ref, "title": title, "mime": mime})
     path = urlsplit(url).path if cfg.get("site") and url else "/".join(p for p in (folder, name) if p)
     try:
         modified = datetime.fromisoformat(updated or "")
     except ValueError:
         modified = None
-        rules = [r for r in rules if r.field != "modified_after"]
+        # An include rule on an unknown date might have let the item in, so then no include rule is judged.
+        unknown = updated != "" and any(r.kind == "include" and r.field == "modified_after" for r in rules)
+        rules = [r for r in rules if r.field != "modified_after" and not (unknown and r.kind == "include")]
     facts = ItemFacts(
         path=path, title=title, mime=mime, modified=modified or datetime.min.replace(tzinfo=UTC), size=size
     )
@@ -407,7 +411,7 @@ def _too_large(rules: list[Rule], cfg: SourceConfig, skipped: list[Json]) -> lis
         )  # fmt: skip
         if excluded is not None:
             continue
-        why = f"{r['skipped']}: the file is {known / MB:.1f} MB" if known else str(r["skipped"])
+        why = f"{r['skipped']}: the file is {math.ceil(known / MB * 10) / 10} MB" if known else str(r["skipped"])
         message = f"{why}. Make it smaller or split it."
         out.append({"itemTitle": title, "phase": "get", "errorClass": "TOO_LARGE", "message": message})
     return out
@@ -580,6 +584,7 @@ async def sync_tool_source(
                 known,
                 item,
                 marker=str(r["marker"]),
+                updated=str(r.get("updated_at") or ""),
                 parent=None,
                 counts=counts,
                 errors=errors,
@@ -599,6 +604,7 @@ async def sync_tool_source(
                 known,
                 item,
                 marker=str(r["marker"]),
+                updated=str(r.get("updated_at") or ""),
                 parent=None,
                 counts=counts,
                 errors=errors,
@@ -616,6 +622,8 @@ async def sync_tool_source(
                 kid_id = str(child["id"])
                 seen.add(kid_id)
                 marker = str(child.get("marker") or child.get("updated_at") or "")
+                if child.get("updated_at"):
+                    listing.updated[kid_id] = str(child["updated_at"])
                 # An attachment is fetched only when its own marker moved, not each time its parent changes.
                 ex = known.get(kid_id)
                 if marker and ex is not None and ex.marker == marker and ex.status == "indexed":
@@ -649,6 +657,7 @@ async def sync_tool_source(
                     known,
                     an_object(kid.output, "fetched item"),
                     marker=marker,
+                    updated=listing.updated.get(kid_id, marker),
                     parent=parent,
                     counts=counts,
                     errors=errors,
@@ -663,6 +672,7 @@ async def sync_tool_source(
             before = json_object(place.failed_fetches.get(kid_id))
             earlier = before.get("tries") if before.get("marker") == marker else 0
             count = earlier if isinstance(earlier, int) else 0
+            given_up = False
             if kid.code == "RATE_LIMITED":
                 slowed = True
                 if kid.retry_after_s is not None:
@@ -671,7 +681,9 @@ async def sync_tool_source(
                 if count >= FETCH_TRIES:
                     left = True
                     return False
-                count += 1
+                # A file too large stays too large: it is left at once, and tried again at the next complete listing.
+                given_up = kid.code in TOO_LARGE
+                count = FETCH_TRIES if given_up else count + 1
             place.failed_fetches[kid_id] = {
                 "marker": marker,
                 "tries": count,
@@ -680,10 +692,15 @@ async def sync_tool_source(
                 "parent": parent,
                 "title": title,
             }
-            again = True
+            if given_up:
+                left = True
+            else:
+                again = True
             return False
 
-        done = await fetcher.fetch_changed(place, counts, listing.errors, log, on_listed=listed, on_fetched=fetched)
+        done = await fetcher.fetch_changed(
+            place, counts, listing.errors, log, on_listed=listed, on_fetched=fetched, final=TOO_LARGE
+        )
         for r in [r for r in listing.changed if str(r["id"]) in state.approved_over]:
             item_id = str(r["id"])
             known.update({i.path: i for i in await service.store.items(tenant, item_id=known[item_id].id)})
@@ -799,7 +816,7 @@ async def sync_tool_source(
         for i in held.values():
             why = _excluded_by(
                 rules, cfg, ref=i.path, title=i.title, url=i.url, folder=i.folder, mime=i.mime, size=i.size,
-                updated=i.marker,
+                updated=listing.updated.get(i.path, i.marker),
             )  # fmt: skip
             if why is not None:
                 out.append(i)
@@ -859,6 +876,7 @@ async def _put(
     item: Json,
     *,
     marker: str,
+    updated: str,
     parent: str | None,
     counts: dict[str, int],
     errors: list[RunError],
@@ -888,7 +906,7 @@ async def _put(
         folder=str(item["folder"]) if item.get("folder") else None,
         mime=mime,
         size=len(data),
-        updated=marker,
+        updated=updated,
     )
     if why is not None:
         counts["excluded"] += 1

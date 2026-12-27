@@ -51,6 +51,8 @@ class Listing:
     status: str = "success"
     stopped: str = ""
     seen: set[str] = field(default_factory=set[str])
+    # When each item this run listed was last changed, as its system says it: a marker may be a version tag instead.
+    updated: dict[str, str] = field(default_factory=dict[str, str])
     # Items whose marker moved, each with its marker set, to fetch (or to keep when the listing carried content).
     changed: list[Json] = field(default_factory=list[Json])
     removed_at_source: list[str] = field(default_factory=list[str])
@@ -99,6 +101,7 @@ class Listing:
             if isinstance(tries, int) and tries >= FETCH_TRIES:
                 continue
             self.seen.add(item_id)
+            self.updated[item_id] = str(row.get("updated_at") or "")
             self.changed.append({**row, "marker": kept.get("marker")})
 
 
@@ -244,6 +247,7 @@ async def read_changes(
             item_id = str(r["id"])
             counts["listed"] += 1
             seen.add(item_id)
+            found.updated[item_id] = str(r["updated_at"] or "")
             newest = max(newest or "", str(r["updated_at"]))
             marker = str(r.get("marker") or r["updated_at"])
             failed = json_object(place.failed_fetches.get(item_id))

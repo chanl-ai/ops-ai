@@ -696,3 +696,18 @@ async def test_what_a_listing_named_before_it_failed_is_taken_in_by_the_next_syn
     second = await sync(kb, src["id"])
     held = {"Reset a card PIN", "pin-steps.txt", "Report a lost card", "Travel notices"}
     assert (second["status"], set(await items(kb, src["id"]))) == ("success", held), listed_from(tools)
+
+
+@pytest.mark.parametrize("too_large", ["ka2", "ka1a"], ids=["an article", "an attachment"])
+async def test_a_file_too_large_to_fetch_is_tried_once_until_the_next_complete_listing(
+    kb: httpx.AsyncClient, tools: FakeTools, too_large: str
+) -> None:
+    src = await source(kb)
+    tools.fail[f"{GET}:{too_large}"] = "TOO_LARGE"
+    first = await sync(kb, src["id"])
+    assert (first["status"], [e["errorClass"] for e in first["errors"]]) == ("partial", ["TOO_LARGE"]), first
+    tools.calls.clear()
+    second = await sync(kb, src["id"])
+    assert (second["status"], tools.got()) == ("success", []), "it would only be refused again"
+    await sync(kb, src["id"], full=True)
+    assert tools.got() == [too_large], "a complete listing tries it once more"
