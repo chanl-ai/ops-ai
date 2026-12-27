@@ -194,10 +194,15 @@ def sees_real_values_in(reader: Principal, team: str | None, *, asker: str | Non
     return team is not None and team in review_teams(reader)
 
 
-def asker_of(payload: object) -> str | None:
-    """Who alone answers a paused step: the person who asked, when it asks them first (`check_thread_decider`)."""
+def asker_of(row: Json, payload: object, *, requester: str | None = None) -> str | None:
+    """Who alone answers a paused step: whoever asked for it (`requester_of`, or the `requester` a decision recorded),
+    when it asks them first. None for any other step, and for a turn sent to an agent by no person, as an API key
+    sends one: nobody could answer it, so a reviewer does (`check_thread_decider`)."""
     step: Json = cast(Json, payload) if isinstance(payload, dict) else {}
-    return str(step.get("requested_by") or "") or None if step.get("ask_first") else None
+    if not step.get("ask_first"):
+        return None
+    asked = requester or requester_of(row, step)
+    return None if sent_to_agent(row) and asked.startswith("workflow:") else asked
 
 
 def as_seen_in[T](reader: Principal, team: str | None, value: T, *, asker: str | None = None) -> T:
@@ -205,14 +210,18 @@ def as_seen_in[T](reader: Principal, team: str | None, value: T, *, asker: str |
     return value if sees_real_values_in(reader, team, asker=asker) else cast(T, masked(value))
 
 
-def event_as_seen_in(reader: Principal, team: str | None, wire: Json) -> Json:
-    """A run's event as `reader` reads it: a waiting step's payload (`{id, payload}`) is a task's data, real only to who
-    may decide it (`as_seen_in`); any other event as it is."""
+def event_as_seen_in(reader: Principal, row: Json, wire: Json) -> Json:
+    """An event of the thread `row` as `reader` reads it: a waiting step's payload (`{id, payload}`) is a task's data,
+    real only to who may decide it (`as_seen_in`); any other event as it is. An event outlives its turn and the row
+    names the latest sender, so its asker is the person both name."""
     data = wire.get("data")
     if not isinstance(data, dict) or "payload" not in data:
         return wire
-    asker = asker_of(cast(Json, data).get("payload"))
-    return {**wire, "data": as_seen_in(reader, team, cast(Json, data), asker=asker)}
+    payload = narrow.json_object(cast(Json, data).get("payload"))
+    asker = asker_of(row, payload)
+    if asker != payload.get("requested_by"):
+        asker = None
+    return {**wire, "data": as_seen_in(reader, cast(str | None, row.get("team_id")), cast(Json, data), asker=asker)}
 
 
 def as_seen_by(reader: Principal, review: Listed) -> Listed:
@@ -886,8 +895,10 @@ def _reasoning(payload: ThreadPayload | Json) -> list[str]:
 DECIDED_STEP = "decidedStep"
 
 
-def _decider_fields(payload: Json) -> Json:
-    return {k: payload[k] for k in ("ask_first", "requested_by", "reviewer_role") if payload.get(k) is not None}
+def _decider_fields(row: Json, payload: Json) -> Json:
+    """`requester` is kept because the thread's row names whoever sent its latest message, by then maybe another."""
+    kept = {k: payload[k] for k in ("ask_first", "requested_by", "reviewer_role") if payload.get(k) is not None}
+    return {**kept, "requester": requester_of(row, payload)}
 
 
 def _decided(d: DecisionOut) -> Json:
@@ -1394,7 +1405,8 @@ async def decide(
         # A repeat is answered, and a decision left waiting resumed, only for someone who may decide the step: the
         # paused step while it waits, else what the decision recorded of it (none on older decisions: the team rule).
         step = cast(Json, waiting[0]["payload"]) if waiting else cast(Json, recorded.review.get(DECIDED_STEP) or {})
-        await check_thread_decider(rt, approver, row, step, [])
+        asked = None if waiting else cast(str | None, step.get("requester"))
+        await check_thread_decider(rt, approver, row, step, [], requester=asked)
         earlier: Json = dict(cast(Json, recorded.review.get("resume") or {}))
         same = recorded.decision == decision or (earlier.get("option") and earlier["option"] == decision)
         if not same:
@@ -1461,7 +1473,7 @@ async def decide(
         decision=recorded_as,
         reason=reason,
         by=approver.email,
-        review=cast(Json, review | {"resume": resume, DECIDED_STEP: _decider_fields(cast(Json, payload))}),
+        review=cast(Json, review | {"resume": resume, DECIDED_STEP: _decider_fields(row, cast(Json, payload))}),
         step_up_ref=verified_step_up,
     )
     recorded = (await _decisions(rt, [thread_id]))[thread_id]
@@ -1477,16 +1489,23 @@ async def decide(
 
 
 async def check_thread_decider(
-    rt: Runtime, approver: Principal, row: Json, payload: ThreadPayload | Json, calls: Sequence[object]
+    rt: Runtime,
+    approver: Principal,
+    row: Json,
+    payload: ThreadPayload | Json,
+    calls: Sequence[object],
+    *,
+    requester: str | None = None,
 ) -> None:
     """Who may decide a paused thread step: a reviewer or admin of the thread's team, whatever the writes it decides
-    (`calls`) are, and not who asked for it unless they hold Approvals decide in the thread's team."""
+    (`calls`) are, and not who asked for it unless they hold Approvals decide in the thread's team. `requester`: who
+    asked for a step decided before, as its decision recorded it; for a waiting step the thread says."""
     del calls
     team = str(row["team_id"])
-    if payload.get("ask_first"):
+    if (asker := asker_of(row, payload, requester=requester)) is not None:
         # "Ask the person" is a confirmation: the asker alone answers it, whatever roles they hold and whether or not
         # they hold Approvals decide. Nobody else may answer for them.
-        require_asker(approver, requester_of(row, payload), what="this")
+        require_asker(approver, asker, what="this")
         return
     require_reviews_decide(review_teams(approver), team, "this review")
     if payload.get("reviewer_role"):
@@ -1499,7 +1518,7 @@ async def check_thread_decider(
             role=str(payload.get("reviewer_role")),
             what="this review",
         )
-    require_not_own(approver, [requester_of(row, payload)], team=team, what="this")
+    require_not_own(approver, [requester or requester_of(row, payload)], team=team, what="this")
 
 
 async def can_decide(rt: Runtime, approver: Principal, review_id: str) -> bool:

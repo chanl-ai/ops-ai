@@ -14,7 +14,16 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from ops_agent_kernel.testing import Answer, Reply, ToolCall, system_text, tool_names
+from ops_agent_kernel.testing import (
+    Answer,
+    Reply,
+    ToolCall,
+    last_user_text,
+    system_text,
+    tool_names,
+    trailing_tool_results,
+)
+from ops_agents.activities.tool_directory import CatalogTools
 from ops_agents.api.app import create_app
 from ops_agents.api.auth import Principal
 from ops_agents.api.deps import Runtime
@@ -23,6 +32,7 @@ from ops_agents.api.runs import config, graph_store, pending, resolve
 from ops_agents.api.sweeper import recover
 from ops_agents.graphs.agent_wrapper import AgentState
 from ops_agents.store.base import metadata
+from ops_agents.store.events import EventLog
 from ops_engine.store import metadata as engine_metadata
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
 from ops_service_kit.errors import Forbidden
@@ -30,6 +40,7 @@ from ops_service_kit.http import Json
 from ops_service_kit.ids import now_iso
 from ops_service_kit.settings import Settings
 from tests.api.test_action_roles import KEY, REVIEWER, introspect
+from tests.api.test_ask_first_chat import _asks_first  # pyright: ignore[reportPrivateUsage]
 from tests.api.test_team_default_agent import move
 from tests.conftest import (
     SCRIPTED_PLAN,
@@ -48,6 +59,10 @@ VIEWER_EMAIL = "vera@harborpine.example"
 OPTIONAL = {"kb_ids", "time_zone"}
 # A field outside the list.
 UNKNOWN = "priority"
+# An agent whose change, request_document, asks the person first under `_asks_first`, and what is asked of it.
+DESK = "ag_dispute"
+HIDDEN = "123-45-6789"  # Personal data in the change, masked for whoever may not decide it.
+ASK = "Ask for the document"
 
 
 class Seen:
@@ -62,9 +77,18 @@ class Seen:
         marks = [w for w in system_text(messages).split() if w.startswith("MARK-")]
         if refused := plan_first_refused(messages):
             return Reply(tool_calls=[ToolCall("plan", SCRIPTED_PLAN), *refused])
+        if last_user_text(messages) == ASK and not trailing_tool_results(messages):
+            change = {"customerId": "C-1042", "document": "proof of address", "reason": f"SSN {HIDDEN}"}
+            return Reply(tool_calls=[ToolCall("request_document", change)])
         if "place_hold" in tool_names(tools) and not any(m.get("role") == "tool" for m in messages):
             return Reply(tool_calls=[ToolCall("place_hold", {"accountId": "8821-004417", "amount": 40})])
         return f"ran {marks[-1] if marks else 'published'}"
+
+
+async def _introspect(key: str) -> dict[str, Any] | None:
+    """The key with its id, which a thread it starts names as its starter."""
+    found = await introspect(key)
+    return found and {"apiKey": {"id": "key_k1", "target": None}, **found}
 
 
 Stack = tuple[AsyncClient, Runtime, Seen]
@@ -85,7 +109,7 @@ async def stack() -> AsyncIterator[Stack]:
         checkpointer=InMemorySaver(),
         graph_models=FakeGraphModels(),
         auth=Auth(
-            Identity(audience="agents", jwks=jwks, introspect=introspect, key_cache_s=0),
+            Identity(audience="agents", jwks=jwks, introspect=_introspect, key_cache_s=0),
             ServiceAuth(audience="agents", verifiers=service_verifiers(settings, "agents")),
         ),
         knowledge=fixture_knowledge(),
@@ -196,11 +220,15 @@ async def test_an_agent_of_the_threads_team_answers_its_runs(stack: Stack) -> No
     assert not [t for t in seen.told if words in t], "the thread's own agent answers"
 
 
-async def test_a_recovered_run_goes_on_with_the_listed_fields_and_its_sender(stack: Stack) -> None:
+@pytest.mark.parametrize("saved", [False, True], ids=["before its first checkpoint", "after its first checkpoint"])
+async def test_a_recovered_run_goes_on_with_the_listed_fields_and_its_sender(stack: Stack, *, saved: bool) -> None:
     c, rt, _ = stack
     tid = await _thread(c, VIEWER, f"agent:{AGENT}")
-    # A run that ended before its first checkpoint.
     stored = {"message": "Hello", "test_agent": _marked(rt, "MARK-STORED"), "requested_by": "james@harborpine.example"}
+    if saved:
+        _, graph = await resolve(rt, tid)
+        await graph.ainvoke(stored, config(tid), interrupt_before=["agent"])
+        assert (await graph.aget_state(config(tid))).next == ("agent",)
     store = graph_store(rt)
     assert await store.start_run("run_died", tid, "input", now_iso(), {"input": stored})
     assert await recover(rt, tid, "run_died") is not None
@@ -228,3 +256,50 @@ async def test_a_paused_run_goes_on_with_the_live_version_and_asks_its_sender(st
     assert decided.status_code == 200, decided.text
     values = (await graph.aget_state(config(tid))).values
     assert (values["reply"], values["requested_by"]) == ("ran published", VIEWER_EMAIL), values["reply"]
+
+
+async def test_a_repeated_decision_is_answered_for_who_made_it_after_the_next_message(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c, _, _ = stack
+    monkeypatch.setattr(CatalogTools, "operations", _asks_first)
+    tid = await _thread(c, VIEWER, f"agent:{DESK}")
+    asked = await _run(c, VIEWER, tid, {"message": ASK})
+    assert any(e["event"] == "interrupt" and e["data"]["payload"].get("ask_first") for e in sse_events(asked.text))
+    decision = f"/reviews/{tid}/decision"
+    first = await c.post(decision, json={"decision": "approved"}, headers=VIEWER)
+    assert first.status_code == 200, first.text
+    assert _said(await _run(c, BUILDER, tid, {"message": "Hello"})) == "ran published"
+    again = await c.post(decision, json={"decision": "approved"}, headers=VIEWER)
+    assert again.status_code == 200, again.text
+    other = await c.post(decision, json={"decision": "approved"}, headers=BUILDER)
+    assert (other.status_code, other.json()["error"]["code"]) == (403, "not_the_asker"), other.text
+
+
+async def test_a_waiting_change_no_person_asked_for_is_a_reviewers(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c, rt, _ = stack
+    monkeypatch.setattr(CatalogTools, "operations", _asks_first)
+    tid = await _thread(c, KEY, f"agent:{DESK}")
+    row, graph = await resolve(rt, tid)
+    # A key's run as an earlier version left it: its step names a person.
+    await graph.ainvoke({"message": ASK, "requested_by": VIEWER_EMAIL}, config(tid))
+    waiting = pending(await graph.aget_state(config(tid)))
+    step = cast(Json, waiting[0]["payload"])
+    assert step["ask_first"] and step["requested_by"] == VIEWER_EMAIL, step
+    assert await graph_store(rt).start_run("run_waiting", tid, "input", now_iso(), {})
+    await EventLog(graph_store(rt).engine).append(
+        thread_id=tid, team_id=str(row["team_id"]), run_id="run_waiting", type_="waiting", data=waiting[0]
+    )
+    reads = [f"/v1/threads/{tid}/state", f"/v1/threads/{tid}/runs/run_waiting/events?follow=false"]
+    reads.append("/v1/events?follow=false")
+    for read in reads:
+        viewers, reviewers = [(await c.get(read, headers=who)).text for who in (VIEWER, REVIEWER)]
+        assert "request_document" in viewers and HIDDEN not in viewers and HIDDEN in reviewers, read
+    decision = f"/reviews/{tid}/decision"
+    refused = await c.post(decision, json={"decision": "approved"}, headers=VIEWER)
+    assert refused.status_code == 403, refused.text
+    decided = await c.post(decision, json={"decision": "approved"}, headers=REVIEWER)
+    assert decided.status_code == 200, decided.text
+    assert not (await graph.aget_state(config(tid))).next, "the run goes on to its end"
