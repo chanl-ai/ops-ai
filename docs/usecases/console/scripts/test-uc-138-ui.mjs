@@ -26,20 +26,23 @@ const PEOPLE = [
   ['Ravi', 'r.menon@harborpine.example'],
 ];
 
-async function upload(headers, name) {
-  const body = Buffer.from(`${name} ${Date.now()}`);
+// The industry's harmless test string, which files-service's test scanner calls infected.
+const TEST_VIRUS = ['X5O!P%@AP[4\\PZX54(P^)7CC)7}$', 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$', 'H+H*'].join('');
+
+async function upload(headers, name, content = '') {
+  const body = Buffer.from(`${name} ${Date.now()} ${content}`);
   const ticket = await json(await fetch(`${files}/v1/files/uploads`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ name, size: body.length, mime: 'text/plain', purpose: 'knowledge_source', digest: createHash('sha256').update(body).digest('hex') }) }));
   const put = await fetch(new URL(ticket.uploadUrl, files), { method: 'PUT', headers: { ...headers, ...ticket.headers }, body });
   if (!put.ok) throw new Error(`setup: upload of ${name} answered ${put.status}`);
   return (await json(await fetch(`${files}/v1/files/uploads/${ticket.fileId}/complete`, { method: 'POST', headers }))).file;
 }
 
-/** Records a clean verdict on the file as the scanner service does, so no real scanner is needed. */
-async function scannedClean(headers, fileId) {
+/** Records a verdict on the file as the scanner service does, so no real scanner is needed. */
+async function scanVerdict(headers, fileId, status) {
   const tenant = JSON.parse(Buffer.from(headers.Authorization.split('.')[1], 'base64url').toString()).tenant_id;
   const mint = 'import sys; from ops_identity import dev_service_signer; from ops_identity.testing import service_token; print(service_token(dev_service_signer(), service="scanner", audience="files", tenant_id=sys.argv[1], scopes=["files:decide"]))';
   const token = execFileSync('uv', ['run', 'python', '-c', mint, tenant], { cwd: join(ROOT, 'services/files-service'), encoding: 'utf8' }).trim();
-  return json(await fetch(`${files}/v1/files/scan-results`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fileId, status: 'clean', engine: 'clamav' }) }));
+  return json(await fetch(`${files}/v1/files/scan-results`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fileId, status, engine: 'clamav' }) }));
 }
 
 async function openSheet(page, consoleUrl, file) {
@@ -80,7 +83,12 @@ await withUiStack(
     const { scanned: scans, uploaded } = await scanMode(P);
     const file = await upload(P, 'uc-138.txt');
     const scanned = await upload(P, 'uc-138-read.txt');
-    if (!scans) await scannedClean(P, scanned.id);
+    // The Scan filter shows only once the files' results differ, so one file is infected.
+    const bad = await upload(P, 'uc-138-bad.txt', scans ? TEST_VIRUS : undefined);
+    if (!scans) {
+      await scanVerdict(P, scanned.id, 'clean');
+      await scanVerdict(P, bad.id, 'infected');
+    }
     const engine = (await json(await fetch(`${files}/v1/files/${scanned.id}`, { headers: P }))).scan.engine;
     if (!base || !source || !file) throw new Error(`setup: base ${!!base}, source ${!!source}, file ${!!file}`);
 

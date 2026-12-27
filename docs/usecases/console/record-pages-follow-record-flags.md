@@ -14,9 +14,9 @@ and canDelete from the write routes' own check, and the pages follow them.
 | Free use-case ports | agents, kb, files, platform-service and console |
 
 Priya is Operations' admin and Ravi its viewer. The script uses Operations' first seeded knowledge base and source, and
-uploads two files as Priya. Where files are not scanned it records a clean verdict from the scanner on the second. It
-reads from files-service whether files are scanned and expects the words that belong to that; both ways run with
-`OPS_USECASE_FILES_SCANNING=eicar` and without.
+uploads three files as Priya. The second is one a scanner found clean and the third one it found infected; where files
+are not scanned the script records those two verdicts. It reads from files-service whether files are scanned and expects
+the words that belong to that; `OPS_USECASE_FILES_SCANNING=eicar` runs it on a stack that scans.
 
 ## Steps and expected results
 
