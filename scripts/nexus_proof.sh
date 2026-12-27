@@ -76,11 +76,12 @@ api -X POST "$BASE/repositories/pypi/group" -d '{"name":"pypi-group","online":tr
 api -X PUT "$BASE/security/anonymous" -d '{"enabled":true,"userId":"anonymous","realmName":"NexusAuthorizingRealm"}' >/dev/null
 say "repositories ready: pypi-proxy, pypi-hosted, pypi-group"
 
-# A client that can reach only the Nexus container; $1 is the shell it runs. /src is a copy of this checkout.
+# A client that can reach only the Nexus container; it runs $CMD. /src is a copy of this checkout. The shell stops at
+# the first failed statement, so a CMD joins its steps with `;`: a step that fails before an && does not stop it.
 client() {
   docker run --rm --network "$NET" -v "$ROOT:/src:ro" -v "$WHEELS:/wheels" \
     -e PIP_TRUSTED_HOST="$NAME" -e TWINE_PASSWORD="$PASSWORD" -e TWINE_USERNAME=admin \
-    "$@" "$PY" bash -c "$CMD"
+    "$@" "$PY" bash -eo pipefail -c "$CMD"
 }
 
 CMD='python -c "import urllib.request as u
@@ -88,26 +89,30 @@ try: u.urlopen(\"https://pypi.org\", timeout=4); print(\"REACHED THE INTERNET\")
 except OSError: print(\"client: no route to the internet\")"'
 client
 
-# Nothing listens on port 9, so a file that was read ends in a connection error and never in one that names PyYAML.
-YAML='printf "apiVersion: ops.ai/v2\nname: Proof\nrole: Answers.\n" > /tmp/agent.yaml; said=$(OPS_BASE_URL=http://127.0.0.1:9 OPS_TOKEN=x opsai agents apply /tmp/agent.yaml 2>&1 || true); echo "$said" | head -3; ! echo "$said" | grep -qi yaml'
+# Nothing listens on port 9, so a file that was read ends in the refused connection. Any other end fails: a missing
+# command, an error that names PyYAML, or an apply that says it worked.
+YAML='printf "apiVersion: ops.ai/v2\nname: Proof\nrole: Answers.\n" > /tmp/agent.yaml
+said=$(OPS_BASE_URL=http://127.0.0.1:9 OPS_TOKEN=x opsai agents apply /tmp/agent.yaml 2>&1) && { echo "applied with no server"; exit 1; }
+echo "$said" | sed -n 1,3p
+echo "$said" | grep -qi "connection refused"'
 
 say "install through the group with pip (no uv)"
-CMD='cp -r /src /work && cd /work && export PATH=$PATH:/root/.local/bin && scripts/install_cli.sh && opsai --help | head -1 && ops --version && '"$YAML"
+CMD='cp -r /src /work; cd /work; export PATH=$PATH:/root/.local/bin; scripts/install_cli.sh; opsai --help | sed -n 1p; ops --version; '"$YAML"
 client -e PIP_INDEX_URL="$GROUP"
 
 say "install through the group with uv"
-CMD='pip install -q uv && cp -r /src /work && cd /work && export PATH=$PATH:/root/.local/bin && scripts/install_cli.sh && opsai --help | head -1 && '"$YAML"
+CMD='pip install -q uv; cp -r /src /work; cd /work; export PATH=$PATH:/root/.local/bin; scripts/install_cli.sh; opsai --help | sed -n 1p; '"$YAML"
 client -e PIP_INDEX_URL="$GROUP"
 
 say "wheelhouse: build here, upload with twine"
 "$ROOT/scripts/wheelhouse.sh" "$WHEELS" >/dev/null 2>&1
-CMD='pip install -q twine && twine upload --disable-progress-bar --repository-url http://'"$NAME"':8081/repository/pypi-hosted/ /wheels/*.whl | tail -3'
+CMD='pip install -q twine; twine upload --disable-progress-bar --repository-url http://'"$NAME"':8081/repository/pypi-hosted/ /wheels/*.whl | tail -3'
 client -e PIP_INDEX_URL="$GROUP"
 
 say "proxy turned off; install from the hosted repository alone"
 api -X PUT "$BASE/repositories/pypi/proxy/pypi-proxy" -d '{"name":"pypi-proxy","online":false,'"$STORAGE"'},
   "proxy":{"remoteUrl":"https://pypi.org/","contentMaxAge":1440,"metadataMaxAge":1440},
   "negativeCache":{"enabled":true,"timeToLive":1440},"httpClient":{"blocked":false,"autoBlock":true}}' >/dev/null
-CMD='cp -r /src /work && cd /work && export PATH=$PATH:/root/.local/bin && FROM_INDEX=1 scripts/install_cli.sh && opsai --help | head -1 && '"$YAML"
+CMD='cp -r /src /work; cd /work; export PATH=$PATH:/root/.local/bin; FROM_INDEX=1 scripts/install_cli.sh; opsai --help | sed -n 1p; '"$YAML"
 client -e PIP_INDEX_URL="$HOSTED_INDEX"
 say "passed"

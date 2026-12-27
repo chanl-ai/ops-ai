@@ -238,6 +238,19 @@ def test_from_index_installs_the_package_by_name_without_building_the_checkout(t
     assert install.endswith("ops-ai") and "--no-index" not in install and "sdk/python" not in install
 
 
+def test_the_wheel_folder_covers_mac_linux_and_windows_on_every_supported_python_by_default(tmp_path: Path) -> None:
+    log = tmp_path / "py.log"
+    python = executable(tmp_path / "bin" / "fakepython", f'echo "$@" >> {log}\n')
+    scripts = checkout(tmp_path)
+    shutil.copy(SCRIPTS / "wheelhouse.sh", scripts / "wheelhouse.sh")
+    result = run(scripts / "wheelhouse.sh", str(tmp_path / "out"), PYTHON=str(python))
+    assert result.returncode == 0, result.stderr
+    asked = [line.split() for line in log.read_text().splitlines() if "pip download" in line]
+    named = {(w[w.index("--python-version") + 1], w[w.index("--platform") + 1]) for w in asked}
+    systems = ("macosx_11_0_arm64", "macosx_10_13_x86_64", "manylinux2014_x86_64", "manylinux2014_aarch64", "win_amd64")
+    assert named == {(v, p) for v in ("3.11", "3.12", "3.13", "3.14") for p in systems}
+
+
 def test_the_wheel_folder_fetches_the_packages_of_each_system_and_python_on_its_own(tmp_path: Path) -> None:
     log = tmp_path / "py.log"
     python = executable(tmp_path / "bin" / "fakepython", f'echo "$@" >> {log}\n')
