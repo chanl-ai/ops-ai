@@ -119,6 +119,37 @@ async def test_a_word_paragraph_lands_on_the_page_it_is_drawn_on(make: Make) -> 
     assert got["facts"]["paged"] is True and got["facts"]["pageCount"] == 2
 
 
+async def test_a_word_table_lands_on_the_page_it_is_drawn_on(make: Make) -> None:
+    """Cells that wrap are drawn a line of each at a time, so the table's opening words are on its page in another
+    order than the file has them."""
+    doc = Document()
+    doc.add_paragraph("Fees are reviewed each spring.")
+    rows = (("Service", "Cost"), ("Wire transfer to a bank abroad", "18 dollars for each transfer"))
+    table = doc.add_table(rows=len(rows), cols=2)
+    for row, cells in zip(table.rows, rows, strict=True):
+        for cell, text in zip(row.cells, cells, strict=True):
+            cell.text = text
+    doc.add_paragraph("Ask a manager to waive one.")
+    data = io.BytesIO()
+    doc.save(data)
+
+    class Drawn(Converter):
+        async def to_pdf(self, data: bytes, *, name: str) -> bytes:
+            told = "Service   Cost   Wire transfer to   18 dollars for   a bank abroad   each transfer"
+            return drawn("Fees are reviewed each spring.", told, "Ask a manager to waive one.")
+
+    s = make(converter=Drawn())
+    fid = await s.stored(data.getvalue(), name="fees.docx", mime=DOCX)
+    async with s.client as c:
+        got = await read_all(s, c, fid)
+    on = [" ".join(b["text"] for b in p["blocks"]) for p in got["pages"]]
+    assert [("spring" in t, "Wire transfer" in t, "waive" in t) for t in on] == [
+        (True, False, False),
+        (False, True, False),
+        (False, False, True),
+    ], on
+
+
 async def test_an_old_binary_word_file_is_read_from_its_drawing_instead_of_refused(make: Make) -> None:
     """A .doc has no text reader here, so without the drawing it fails as an old format; drawn, its pages read."""
     s = make(converter=Converter())
