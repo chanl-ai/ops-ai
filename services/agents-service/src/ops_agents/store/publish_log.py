@@ -4,8 +4,7 @@ which record and which version, with a decision's reason, and never holds the re
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import sqlalchemy as sa
 from pydantic import JsonValue
@@ -18,6 +17,9 @@ from ops_store.dialect import locked
 from .base import metadata
 from .outbox import agents_outbox
 from .tenancy import current_tenant
+
+if TYPE_CHECKING:
+    from .agent_registry import PublishRequestRow
 
 Step = Literal["requested", "approved", "rejected", "returned", "withdrawn"]
 SAID: dict[Step, str] = {
@@ -66,19 +68,18 @@ def _target(kind: str) -> str:
 
 
 async def record_step(
-    c: AsyncConnection, step: Step, request: Mapping[str, Any], *, by: str, reason: str | None, team: str | None
+    c: AsyncConnection, step: Step, request: PublishRequestRow, *, by: str, reason: str | None, team: str | None
 ) -> None:
-    """One step of a publish request, on the connection that stores it. `request` is its row. The entry is in the log
-    of `team`, else of the team the request names, else of the acting team, which decides it as the record's owner."""
-    kind, body = str(request["kind"]), request["body"]
+    """One step of a publish request, on the connection that stores it. The entry is in the log of `team`, else of the
+    team the request names, else of the acting team, which decides it as the record's owner."""
+    kind, body = request.kind, request.body
     held = team or body.get("teamId") or isolation.team()
     if by in SHIPPED_BY or not held:
         return
-    name = str(body.get(NAMED.get(kind, "workflowName")) or request["subject_id"])
-    version = body.get("moduleVersion") or request["version"]
+    name = str(body.get(NAMED.get(kind, "workflowName")) or request.subject_id)
+    version = body.get("moduleVersion") or request.version
     summary = f"{SAID[step]} {WORDS[kind].format(name=name, version=version)}"
-    detail: dict[str, JsonValue] = {"name": name, "version": version, "reviewId": request["id"]}
-    subject = str(request["subject_id"])
+    detail: dict[str, JsonValue] = {"name": name, "version": version, "reviewId": request.id}
     await record_audit(
         c,
         agents_outbox,
@@ -87,7 +88,7 @@ async def record_step(
         actor=by,
         action=f"publish.{step}",
         target_kind=_target(kind),
-        target_id=subject if len(subject) <= MAX_TARGET else str(request["id"]),
+        target_id=request.subject_id if len(request.subject_id) <= MAX_TARGET else request.id,
         summary=f"{summary}: {reason}" if reason else summary,
         detail={**detail, "reason": reason} if reason else detail,
     )

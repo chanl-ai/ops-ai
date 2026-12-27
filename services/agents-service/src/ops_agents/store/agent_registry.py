@@ -1040,7 +1040,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
         }
         made = await one(c, publish_requests.insert().values(**row).returning(publish_requests), PublishRequestRow)
         assert made is not None  # an insert that succeeds returns its row
-        await record_step(c, "requested", made.model_dump(), by=by, reason=None, team=None)
+        await record_step(c, "requested", made, by=by, reason=None, team=None)
         return made
 
     async def record_live(
@@ -1084,7 +1084,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
             c, sa.select(publish_requests).where(_mine(), publish_requests.c.id == request_id), PublishRequestRow
         )
         assert closed is not None  # the row this transaction just wrote
-        await record_step(c, step, closed.model_dump(), by=by, reason=reason, team=team)
+        await record_step(c, step, closed, by=by, reason=reason, team=team)
         return True
 
     async def all_requests(self) -> list[PublishRequestRow]:
@@ -1151,7 +1151,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 await c.execute(r.update().where(_mine(), r.c.id == req.id).values(**values))
                 if req.status == "pending":
                     why = "It was deleted."
-                    await record_step(c, "withdrawn", req.model_dump(), by=by, reason=why, team=team)
+                    await record_step(c, "withdrawn", req, by=by, reason=why, team=team)
 
     async def decide_request(self, request_id: str, status: Step, by: str, reason: str | None) -> bool:
         """Records the decision on a pending request; False when another decision got there first."""
