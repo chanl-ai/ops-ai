@@ -216,6 +216,26 @@ class PgVectorStore(Store):
             row = (await conn.execute(q, params)).mappings().one()
         return int(row["embedded"] or 0), int(row["total"] or 0)
 
+    async def any_embedded(self, tenant: str, kb_ids: list[str], *, model: str, width: int) -> bool:
+        """Whether `coverage` would count a unit with a current vector. A search asks this before each question, so
+        it stops at the first one: the count reads every unit of the bases."""
+        q = sa.text(
+            """
+            SELECT 1
+            FROM kb_unit_vectors v
+            JOIN kb_units u ON u.tenant_id = v.tenant_id AND u.id = v.unit_id
+            JOIN kb_chunks c ON c.tenant_id = u.tenant_id AND c.id = u.chunk_id AND c.withdrawn_at IS NULL
+            JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id
+                 AND i.status IN ('indexed', 'reading', 'failed')
+            JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
+            WHERE v.tenant_id = :tenant AND l.kb_id IN :kb_ids AND v.model = :model AND v.width = :width
+            LIMIT 1
+            """
+        ).bindparams(sa.bindparam("kb_ids", expanding=True))
+        params = {"tenant": tenant, "kb_ids": kb_ids, "model": model, "width": width}
+        async with self.tx() as conn:
+            return (await conn.scalar(q, params)) is not None
+
     async def nearest(
         self,
         tenant: str,

@@ -274,8 +274,8 @@ async def test_a_meaning_lane_with_no_candidate_says_so_instead_of_ran(engine: A
         async def ready(self) -> bool:
             return True
 
-        async def coverage(self, *_: Any, **__: Any) -> tuple[int, int]:
-            return 3, 3
+        async def any_embedded(self, *_: Any, **__: Any) -> bool:
+            return True
 
         async def nearest(self, *_: Any, **__: Any) -> list[VectorHit]:
             return []

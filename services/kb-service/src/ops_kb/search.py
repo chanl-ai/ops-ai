@@ -87,8 +87,7 @@ class HybridRetriever:
         # with the model of the tenant's stored vectors, so the reason a search gives does not depend on how long the
         # process has run, nor on which other account the process last embedded for.
         before = await current_model(self.vectors, embedder, tenant)
-        embedded, _ = await self.vectors.coverage(tenant, kb_ids, model=before, width=embedder.width)
-        if embedded == 0:
+        if not await self.vectors.any_embedded(tenant, kb_ids, model=before, width=embedder.width):
             refused = embedder.refused.get(tenant)
             return (f"embedding_unavailable: {refused}" if refused else "no_vectors"), [], 0
         groups = _passes("meaning", kb_ids, question, how)
@@ -101,12 +100,10 @@ class HybridRetriever:
         except TimeoutError:
             return "embedding_unavailable: timeout", [], 0
         served = embedder.model_of_account(tenant)
-        if served != before:
-            # The alias now serves this tenant another model: its vectors of the old one are never compared with the
-            # question.
-            embedded, _ = await self.vectors.coverage(tenant, kb_ids, model=served, width=embedder.width)
-            if embedded == 0:
-                return "no_vectors", [], tokens
+        # When the alias now serves this tenant another model, its vectors of the old one are never compared with the
+        # question.
+        if served != before and not await self.vectors.any_embedded(tenant, kb_ids, model=served, width=embedder.width):
+            return "no_vectors", [], tokens
         vector_of = dict(zip(texts, vectors, strict=True))
         hits: list[MeaningHit] = []
         candidates = 0
