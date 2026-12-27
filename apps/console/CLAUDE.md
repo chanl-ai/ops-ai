@@ -78,6 +78,9 @@ because the route returns it is fixed in the service, never in the hook or compo
 - A route that answers only once its work has run (Sync now) leaves the page on the old state until it ends, and polling that starts from fetched data never starts => give the mutation a key and poll while `useIsMutating` counts it, as `useSyncAsked` in `src/hooks/knowledge-queries.ts` does
 - A delete that invalidates the deleted record's own queries asks for it again (404), and removing them while its screen is mounted does the same on the next render => use `refreshAfterDelete` (`src/lib/refresh-after-delete.ts`)
 - A click on a row's name leaves the list although the row opens a panel => the table makes the first cell the row's link, so that cell draws no link of its own; put the record's page link in the panel
+- A number box that saves `Number(text)` turns a space into 0 => treat `text.trim() === ''` as empty before converting
+- A button in a step sheet that changes nothing (a retry) is dead for a viewer, because the sheet's disabled `<fieldset>` locks it => draw it as `Button asChild` over a `span` with `role="button"`, `tabIndex={0}` and a key handler
+- A read that comes back redraws the controls a person is in, and their typing is lost or lands in another box => hold what is drawn until the focus has left it and its menus, and move no focus (`useHeldRows` in `tool-inputs-field.tsx`); the delete key needs no care, `onBeforeDelete` in `definition-editor.tsx` acts only from the canvas or the panel itself
 
 ## Reference docs
 
@@ -105,7 +108,7 @@ A `feat` that changes this folder needs a What's new fragment (`changelog/<topic
 - Every value a screen shows comes from a hook backed by `OpsApi` (`src/lib/api/contract.ts`). Adding data means: type → contract → `http.ts` → mock → hook.
 - Counts, totals and stats are computed by the API, never aggregated in a component.
 - A screen that moves to a real service calls it through the generated SDK (`@chanl-ai/ops-ai`, a workspace package built on `pnpm install`): a hook runs `sdk((ops) => ops.raw.<service>.<operation>(...))` from `src/lib/api/ops-sdk.ts`, which sends through `fetchWithIdentity` (token, team, one renew) and turns refusals into `ApiError`. Types come from the SDK (`OpsAI['raw'][service]`), not hand-written copies. Example: `src/hooks/systems-queries.ts`. The area clients (`*-http.ts`) stay until their screens move.
-- `NEXT_PUBLIC_OPS_API_URL` set → every area uses the real HTTP client; unset → mock. `NEXT_PUBLIC_OPS_CHAT_API_URL` set → `api.chat` uses HTTP to that service (the Runtime) and every other area stays as above (`pnpm dev:runtime`). `NEXT_PUBLIC_OPS_CASES_API_URL` set → `api.cases.runs`/`run` and `api.reviews` use the agents service the same way. `NEXT_PUBLIC_AUTH_PROVIDER` picks the sign-in adapter. Only `src/lib/api/index.ts` reads env.
+- `NEXT_PUBLIC_OPS_API_URL` set → every area uses the real HTTP client; unset → mock. `NEXT_PUBLIC_OPS_CHAT_API_URL` set → `api.chat` uses HTTP to that service (the Runtime) and every other area stays as above (`pnpm dev:runtime`). `NEXT_PUBLIC_OPS_CASES_API_URL` set → `api.cases.runs`/`run` and `api.reviews` use the agents service the same way. `NEXT_PUBLIC_AUTH_PROVIDER` picks the sign-in adapter. Only `src/lib/api/index.ts` reads env, each service's URL through `address()` (`address.ts`; all but `NEXT_PUBLIC_OPS_API_URL`): a finished build gets its URLs at start, and an empty one is not set.
 
 ## Components (reuse before writing)
 

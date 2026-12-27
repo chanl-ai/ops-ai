@@ -125,7 +125,7 @@ do inside a team, and no role gives access to another team's data.
 | Deleted files | Deleting a file also removes what the documents service read from it | Built |
 | Agent memories | The tenant's memory retention policy (Govern > Policies) deletes older memories hourly and writes an audit row for each | Built |
 | Saved run state | It is kept while a thread is open. Pruning after a run ends exists and runs on request | Partial: no scheduled pruning yet |
-| Run journals, events, call logs and the audit log | They are kept indefinitely and never deleted automatically, so plan for database growth | Planned: a retention setting per tenant, and export |
+| Run journals, events, call logs and the audit log | They are kept indefinitely and never deleted automatically, so plan for database growth. The audit log can be exported as CSV or JSON lines, up to 50,000 entries at a time | Partial: audit log export is built. A retention setting per tenant and export of the other records are planned |
 | Model call log | Metadata only: key, alias, model, tokens, cost, latency and outcome. No prompt or answer text is stored | Built |
 | Sign-ins in progress | They expire after ten minutes | Built |
 

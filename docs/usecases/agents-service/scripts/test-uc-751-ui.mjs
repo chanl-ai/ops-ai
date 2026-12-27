@@ -84,7 +84,8 @@ await withUiStack(
         const runIdsShown = async (page) => {
           await page.goto(`${consoleUrl}/build/agents/ag_branch/evals`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           await page.getByTestId('evals-view-runs').click({ timeout: 90_000 });
-          await page.getByTestId('agent-evals-tab').locator('tbody tr').first().waitFor({ timeout: 60_000 });
+          // A run's own row: the latest run's results are a table too, and they can show before the runs list has.
+          await page.getByTestId('agent-evals-tab').locator('tbody tr[data-testid^="eval-run-"]').first().waitFor({ timeout: 60_000 });
           return (await page.locator('[data-testid^="eval-run-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid').slice('eval-run-'.length)))).filter((id) => /^[A-Za-z0-9_-]+$/.test(id) && !['summary', 'cost', 'pass-rate'].includes(id));
         };
         const before = await runIdsShown(jp);

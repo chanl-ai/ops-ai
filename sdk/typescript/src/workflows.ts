@@ -139,8 +139,10 @@ export class Workflows {
     );
   }
 
-  async apply(definition: DefinitionSource) {
-    return this.raw.agents.workflows_create_definition({ body: body(definition) as never });
+  /** `base` is the `version` and `digest` of the workflow as the definition was read; with it, a version saved since is refused with `stale_base`. */
+  async apply(definition: DefinitionSource, base?: { version: number; digest: string }) {
+    const named = base ? { baseVersion: base.version, baseDigest: base.digest } : {};
+    return this.raw.agents.workflows_create_definition({ body: { ...body(definition), ...named } as never });
   }
 
   getDefinition(id: string, version?: number) {

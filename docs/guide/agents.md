@@ -123,7 +123,7 @@ outside the limits and does not quietly adjust it to fit.
 | Limit | What callers may do |
 |---|---|
 | **Models callers may choose** | Switch to any model you tick. The agent's own model is always ticked and is the default |
-| **Callers may set temperature** | Pick a temperature between **Lowest** and **Highest**, from 0 to 2, with a **Default** inside that range. When you switch it on, it starts at 0 to 1 with a default of 0.3. Left off, the model's own default applies |
+| **Callers may set temperature** | Pick a temperature between **Lowest** and **Highest**, from 0 to 2. When you switch it on, the range is 0 to 1, or 0 to the agent's own temperature when that is above 1, and **Default** is empty: the agent keeps its own temperature, or uses **Lowest** when it has none. Type a **Default** to set the agent's temperature; when you open the page again, **Default** shows the agent's temperature, and stays empty when it has none. **Lowest**, **Highest** and both budget numbers must hold a number before the page saves. Left off, callers cannot set one |
 | **Budget per run** | Switch it on, then set **Default (USD)**, the budget a run gets, and **Ceiling (USD)**, the most a caller may set. Callers may lower the budget and cannot go above the ceiling |
 | **Knowledge callers may choose from** | Narrow the run to some of the knowledge you allow. The agent's own knowledge is always allowed. In a chat, only a person whose role holds **knowledge.view** may choose. A Chat user gets the agent's own knowledge and is not told which bases that includes ([Choose the knowledge a chat searches](ops-assistant.md#choose-the-knowledge-a-chat-searches)) |
 | **Tools callers may switch off** | Switch off any tool you tick. Callers never add a tool |
@@ -276,15 +276,18 @@ ops.agents.chat(draft["id"], "What documents open a business account?")
 Python and TypeScript both call `ops.agents.eval(id, cases)`, which scores the cases you pass against the agent's newest
 version. Without cases it runs the saved ones, as `opsai agents eval` does.
 
-To stop a reply while it is still working, run `opsai chat stop <thread> <run>`, or call `stop` on the SDK's `chat`. The
-reply makes no further tool call and shows as stopped.
+To stop a reply while it is still working, press **Stop** in the console chat, run
+`opsai chat stop <thread> <run>`, or call `stop` on the SDK's `chat`. The reply makes no further tool call and shows as
+stopped.
 
 A background run lives in the program that started it and is lost if that program exits before the reply is on the
 thread. `opsai agents run --mode background` exits as soon as it prints the ids, so its run is lost. Use background mode from a
 program that keeps running. Runs that carry on without the caller are planned.
 
-`ops.agents.schedule(id, message, due_at=...)` arms one run for a due time, and the same key runs only once. Repeating schedules
-are planned.
+`ops.agents.schedule(id, message, due_at=...)` in Python, or `POST /v1/agents/{id}/jobs`, arms one run for a due time, and the
+same key runs only once. The Python call's key is `job` unless you give one, so pass a new `key` for each run. An agent
+itself has no repeating schedule. To repeat, run it through a workflow
+([Run an agent on a schedule](#run-an-agent-on-a-schedule)).
 
 [Agent examples](examples/agents.md) shows each of these in Python, TypeScript and the command line.
 

@@ -31,8 +31,8 @@ from ops_engine.definition import parse
 from ops_engine.store import DefinitionStore, RunStore
 from ops_engine.store import metadata as engine_metadata
 from ops_engine.store.tables import engine_runs
-from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, mint_service_token, service_verifiers
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import Auth, Identity, ServiceAuth, dev_service_signer, service_verifiers
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import mint
 from ops_service_kit.settings import Settings
 from ops_store import isolation
@@ -94,8 +94,14 @@ def event_workflow(wid: str = "sys_file_deleted", event: str = EVENT) -> dict[st
 def service(
     scopes: tuple[str, ...] = ("events:emit",), name: str = "files", team: str | None = "team_ops"
 ) -> dict[str, str]:
-    token = mint_service_token(
-        dev_service_signer(), service=name, audience="agents", tenant_id=TENANT, scopes=list(scopes), team_id=team
+    token = service_token(
+        dev_service_signer(),
+        service=name,
+        audience="agents",
+        tenant_id=TENANT,
+        scopes=list(scopes),
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

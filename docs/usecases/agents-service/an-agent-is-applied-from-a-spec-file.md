@@ -1,6 +1,6 @@
 # An agent is applied from a spec file and read back the same
 
-Status: draft. Id: `uc-agents-2`. Service: `agents-service`. Layers: api, sdk, cli, ui.
+Status: current. Id: `uc-agents-2`. Service: `agents-service`. Layers: api, sdk, cli, ui.
 
 Short title: Apply an agent spec file
 
@@ -74,7 +74,7 @@ needs making. No model is called.
 
 | Layer | Script | State |
 |---|---|---|
-| api | `agents-service/scripts/test-uc-agents-2-api.py` | Passes locally (steps 1 to 7) |
-| sdk | `agents-service/scripts/test-uc-agents-2-sdk.py` | Passes locally (steps 8 to 11, 18 to 19) |
-| cli | `agents-service/scripts/test-uc-agents-2-cli.py` | Steps 12 to 17 and 28 |
-| ui | `agents-service/scripts/test-uc-agents-2-ui.mjs` | Steps 20-27: the Loop, Helpers and Evals tabs. View as file is not built yet |
+| api | `agents-service/scripts/test-uc-agents-2-api.py` | passing, 8 checks (steps 1 to 7) |
+| sdk | `agents-service/scripts/test-uc-agents-2-sdk.py` | passing, 6 checks (steps 8 to 11, 18 and 19) |
+| cli | `agents-service/scripts/test-uc-agents-2-cli.py` | passing, 7 checks (steps 12 to 17 and 28) |
+| ui | `agents-service/scripts/test-uc-agents-2-ui.mjs` | passing, 9 checks (steps 20 to 27): the Loop, Helpers and Evals tabs. View as file is not built yet |

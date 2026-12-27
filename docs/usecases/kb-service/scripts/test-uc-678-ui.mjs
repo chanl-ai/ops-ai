@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-import { KB_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, chromium, finish, shootBothWidths, videoToGif, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { KB_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, chromium, finish, ownPage, shootBothWidths, videoToGif, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 import { CONNECT_APP, notOffered } from '../../lib/connect_app_switch.mjs';
 
@@ -166,7 +166,7 @@ try {
         rmSync(videos, { recursive: true, force: true });
       } catch (e) {
         // What the console showed when a step could not go on, so the failure says why.
-        const shown = await browser.contexts()[0]?.pages()[0];
+        const shown = ownPage(browser);
         if (shown) {
           console.log(`the page when it stopped: ${(await shown.locator('body').innerText().catch(() => '')).slice(0, 1500)}`);
         }

@@ -3,6 +3,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { KEEP_VAR, passSignalsTo } from './watch.ts';
 
 const MODEL_KEYS = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY'];
 
@@ -87,6 +88,8 @@ export function runScript(argv: string[], env: NodeJS.ProcessEnv, cwd: string): 
     child.stdout.on('data', (c: Buffer) => relay(c, process.stdout));
     child.stderr.on('data', (c: Buffer) => relay(c, process.stderr));
     child.on('error', (e) => resolve({ code: 127, output: `${output}\nFAIL could not start ${argv[0]}: ${e.message}` }));
-    child.on('close', (code) => resolve({ code, output }));
+    // A kept run (watch.ts) ends on the signal this process gets: its script closes its page and stops its stack.
+    const forget = env[KEEP_VAR] === '1' ? passSignalsTo(child) : () => undefined;
+    child.on('close', (code) => (forget(), resolve({ code, output })));
   });
 }

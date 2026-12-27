@@ -76,6 +76,17 @@ dev stack, a saved profile marked `"anonymous": true` holds no key or token and 
 refuses it when any address it reaches is not `127.0.0.1`, `localhost` or `::1`. A profile with no key, no token and
 no mark raises `MissingCredential`, which names both fixes.
 
+Several programs can use one saved sign-in at once, in Python, TypeScript or `opsai`. To renew the session or save the
+file, each takes the lock file `config.json.lock` beside it, and reads the pair another program saved before it spends
+the refresh token. Where no lock file can be made, or no file can be moved over the saved one (one file mounted on its
+own), the file is written in place. A running program does not change person: after someone else signs in to its
+profile, its next renewal raises `Unauthorized` with the code `sign_in_changed`. A profile saved by an earlier `opsai`
+does not say who signed in, so any new sign-in to it stops a running program the same way: start the program again.
+The exception is an earlier `opsai` that signs someone else in to a profile a newer one saved: it leaves the old name
+there, so a running program can go on as the new person. Update `opsai` everywhere the profile is used.
+`opsai logout` ends a profile's sign-in on the server and removes its tokens. Sharing a saved sign-in was not
+tried on Windows.
+
 To act as a person instead of a key, `OpsAI.sign_in(email, password, team=...)` returns a client that renews its session
 on its own, and `ops.with_team("team_lending")` returns a client for the same credential in another team.
 
@@ -106,7 +117,10 @@ dictionary typed from the API reference.
 `ops.workflows` also holds the verbs the `opsai workflows` command is built on: `validate(definition)`, `plan`, `apply`,
 `export`, `save_working_copy`, `diff`, `publish_preview`, `publish`, `pause`, `resume`, `archive`, `run(id, input=,
 mode="test", wait=False)`, `batch`, `start_batch`, `forms` and `test(folder)`. `replay` and `fork` raise
-`NotImplementedError`, because they are planned. `ops.agents` has `apply`, `update`, `publish`, `test`, `chat`, `run`,
+`NotImplementedError`, because they are planned. `apply(definition, base=)` takes the `version` and `digest` of the
+workflow as last read and raises `StaleBase` when a newer draft was saved since. A file that `opsai workflows export`
+wrote holds them under `base`, and `apply` sends those when you pass none; only the
+command writes the new ones back. `ops.agents` has `apply`, `update`, `publish`, `test`, `chat`, `run`,
 `eval` and the verbs that appear in [Build an agent](../guide/use-cases/build-an-agent.md).
 
 ## Listing with filters and pages

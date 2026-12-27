@@ -11,7 +11,7 @@ import asyncio
 import contextlib
 import json
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict, cast
@@ -43,7 +43,7 @@ from .auth import (
     workspace_step_up,
 )
 from .deps import Runtime
-from .engine_resume import REQUEST_REVOKED, enqueue_resume, resumed
+from .engine_resume import REQUEST_REVOKED, enqueue_resume, resumed, withdraw_resume
 from .engine_runs import starters_of
 from .legacy_tasks import NOT_READ, legacy_task
 from .option_inputs import held_calls
@@ -323,7 +323,8 @@ class OptionView(TypedDict):
 
 class EngineRow(TypedDict):
     """A review step as all_rows lists it, in reply order: what a list counts, filters, facets and pages on, and under
-    BUILD what expand builds its full review from (the run, its decision or None, and its case, "" for none)."""
+    BUILD what expand builds its full review from (the run, its decision or None, its case, "" for none, and the
+    moment an open question's wait ends, "" for none)."""
 
     id: str
     title: str
@@ -336,7 +337,7 @@ class EngineRow(TypedDict):
     dueAt: str | None
     createdAt: JsonValue
     caseId: str | None
-    _engine_review: tuple[Json, Json | None, str]
+    _engine_review: tuple[Json, Json | None, str, str]
     decidedAt: NotRequired[JsonValue]
     assignee: NotRequired[JsonValue]
     caseTitle: NotRequired[str | None]
@@ -437,6 +438,24 @@ def connect_wait(payload: ReviewPayload) -> ConnectWait | None:
     }
 
 
+# The event a run waiting at an Ask step waits on (ops_engine compiler.flow_ask), and the kind of task it is.
+ASKED = "ask.replied"
+QUESTION_KIND = "question"
+APPROVAL_KIND = "approval"
+
+
+def ask_wait(payload: ReviewPayload) -> bool:
+    """Whether a paused step is an Ask step waiting for its answer."""
+    return payload.get("kind") == "external" and payload.get("event") == ASKED
+
+
+def kind_of(payload: ReviewPayload) -> str:
+    """The kind of task a paused step is: a question, a wait for a person's account, else an approval."""
+    if ask_wait(payload):
+        return QUESTION_KIND
+    return CONNECT_KIND if connect_wait(payload) is not None else APPROVAL_KIND
+
+
 async def _connect_view(rt: Runtime, run: Json, payload: ReviewPayload) -> ConnectView | None:
     """A connect wait as the task shows it: the app, and the person whose account it waits for (the run's starter)."""
     wait = connect_wait(payload)
@@ -487,8 +506,13 @@ async def approvals_of(rt: Runtime, run_ids: list[str]) -> Approvals:
 
 
 def step_id(run: Json, payload: ReviewPayload) -> str:
-    """A v2 review's id: its step (run:node:iteration), so two review steps of one run are two reviews."""
-    return str(payload.get("step_id") or run["id"])
+    """A v2 review's id: its step (run:node:iteration), so two review steps of one run are two reviews. A question's
+    pause names no step id, so its id is put together from the pause's node and pass; a question that was waiting or
+    answered before questions had ids of their own gets the same one."""
+    own = payload.get("step_id")
+    if not own and ask_wait(payload) and payload.get("node"):
+        return f"{run['id']}:{payload.get('node')}:{payload.get('iteration') or 1}"
+    return str(own or run["id"])
 
 
 def run_of(review_id: str) -> str:
@@ -888,11 +912,12 @@ ON_TIMEOUT = {"expire": "Expires: takes the timeout path", "wait": "Stays open, 
 
 def review_deadline(payload: ReviewPayload, workspace_hours: float, now: datetime) -> Deadline:
     """The step's deadline as the row and sheet show it: its own slaHours, else the workspace's review deadline,
-    counted from when it opened. A step paused before deadlines were recorded has no openedAt and no countdown."""
+    counted from when it opened. A step paused before deadlines were recorded has no openedAt and no countdown, nor
+    has one whose hours end past the last calendar date."""
     own = payload.get("slaHours")
     # float() as before: a number or a numeric string, and it refuses anything else.
     hours = float(cast(Any, own)) if own is not None else workspace_hours
-    sla = f"{hours:g}h" + ("" if own is not None else " (workspace)")
+    sla = _hours_words(hours) + ("" if own is not None else " (workspace)")
     opened = payload.get("openedAt")
     out: Deadline = {
         "sla": sla,
@@ -901,10 +926,55 @@ def review_deadline(payload: ReviewPayload, workspace_hours: float, now: datetim
         "minutes": None,
     }
     if isinstance(opened, str) and opened:
-        due = datetime.fromisoformat(opened.replace("Z", "+00:00")) + timedelta(hours=hours)
+        try:
+            due = datetime.fromisoformat(opened.replace("Z", "+00:00")) + timedelta(hours=hours)
+        except OverflowError:
+            return out
         out["dueAt"] = due.isoformat(timespec="milliseconds").replace("+00:00", "Z")
         out["minutes"] = math.floor((due - now).total_seconds() / 60)
     return out
+
+
+# The point from which `:g` writes an exponent.
+HOURS_WRITTEN_OUT = 1_000_000
+
+
+def _hours_words(hours: float) -> str:
+    """Hours as the task's policy names them: a million up in words, below 0.0001 as an exponent."""
+    if hours >= HOURS_WRITTEN_OUT:
+        return f"over {HOURS_WRITTEN_OUT:,}h"
+    # Six digits round the last half hour below the point up to it, which `:g` writes as 1e+06.
+    return f"{min(hours, HOURS_WRITTEN_OUT - 1):g}h"
+
+
+def _limit_words(seconds: float) -> str:
+    """A step's time limit as the task's policy names it: hours from one hour up, else minutes."""
+    return _hours_words(seconds / 3600) if seconds >= 3600 else f"{seconds / 60:g}m"
+
+
+def question_deadline(payload: ReviewPayload, due: str | None, now: datetime) -> Deadline:
+    """A question's deadline: the step's own time limit, never the workspace's review deadline, since at `due` (the
+    moment its stored wait ends, RunStore.waits_due) the run stops waiting and takes its timed-out path. `due` is
+    None once the question is closed, or when its wait is stored without a limit."""
+    held = payload.get("timeoutSeconds")
+    seconds = float(held) if isinstance(held, int | float) else 0.0
+    out: Deadline = {
+        "sla": _limit_words(seconds) if seconds else "No time limit",
+        "onTimeout": ON_TIMEOUT["expire" if seconds else "wait"],
+        "dueAt": due,
+        "minutes": None,
+    }
+    if due is not None:
+        left = datetime.fromisoformat(due.replace("Z", "+00:00")) - now
+        out["minutes"] = math.floor(left.total_seconds() / 60)
+    return out
+
+
+async def questions_due(rt: Runtime, steps: Iterable[tuple[Json, ReviewPayload]]) -> dict[str, str]:
+    """When each open question among these waiting steps is due, by task id: one read of the stored time limits, asked
+    only for the runs that wait at a question."""
+    asked = [str(run["id"]) for run, payload in steps if ask_wait(payload)]
+    return await _runs(rt).waits_due(asked)
 
 
 def as_decided(payload: ReviewPayload, resume: Decision) -> ReviewPayload:
@@ -935,11 +1005,13 @@ async def view(
     titles: Titles | None = None,
     reads: TaskReads | None = None,
     approvals: Approvals | None = None,
+    due: dict[str, str] | None = None,
 ) -> EngineReview:
     """A review step of a run as a console `Review`: risk and step-up from the operations its options would call,
     as v1's review_view reads them. `case_id` is the case the run is on and `titles` the workflow's and its
     steps' names (titles_of), each looked up when not given; `reads` what a list of typed tasks reads once
-    (TaskReads), and `approvals` its runs' approvals (approvals_of)."""
+    (TaskReads), `approvals` its runs' approvals (approvals_of) and `due` its open questions' deadlines
+    (questions_due)."""
     if case_id is None:
         case_id = (await CaseStore(rt.db).cases_of_runs([str(run["id"])])).get(str(run["id"]))
     if titles is None:
@@ -953,7 +1025,14 @@ async def view(
     step_up = any(p.step_up for p in policies)
     draft = payload.get("draft")
     call: ProposedCall = calls[0] if calls else {}
-    deadline: Deadline = review_deadline(payload, await sla_hours(rt), datetime.now(UTC))
+    asked = ask_wait(payload)
+    if asked:
+        if due is None:
+            due = await questions_due(rt, [(run, payload)]) if decided is None else {}
+        open_due = due.get(step_id(run, payload)) if decided is None else None
+        deadline: Deadline = question_deadline(payload, open_due, datetime.now(UTC))
+    else:
+        deadline = review_deadline(payload, await sla_hours(rt), datetime.now(UTC))
     connect = await _connect_view(rt, run, payload)
     if connect is not None:
         # A run waiting for a person to connect has no deadline: the time limit never fails a human wait.
@@ -998,7 +1077,7 @@ async def view(
         "runId": str(run["id"]),
         "workflowVersion": run.get("version"),
         "agentSlug": run["workflow_id"],
-        "kind": CONNECT_KIND if connect is not None else "approval",
+        "kind": kind_of(payload),
         "connect": connect,
         "risk": _risk(policies),
         # No model scores a v2 review step: no confidence, not a confidence of zero.
@@ -1069,6 +1148,9 @@ async def view(
         customer=typed["customer"],
         title=out["title"],
     )
+    if asked:
+        # A question's task asks the step's own prompt, word for word.
+        out["question"] = out["title"]
     decision = DECISION((decided or {}).get("resume") or {})
     read = document_read(draft, payload, decision)
     if read is not None:
@@ -1190,26 +1272,31 @@ async def build_rows(rt: Runtime, reads: RowReads | None) -> list[EngineRow]:
     await ask_policies(rt, reads.tools)
     hours = await sla_hours(rt)
     now = datetime.now(UTC)
+    due = await questions_due(rt, [(run, p) for (run, decided), p in zip(steps, payloads, strict=True) if not decided])
     out: list[EngineRow] = []
     for (run, decided), payload in zip(steps, payloads, strict=True):
         policies = [await policy_of(rt, str(c.get("tool"))) for c in _calls(payload) if c.get("tool")]
         # A wait for a person to connect their account has no deadline.
         timed = decided is None and connect_wait(payload) is None
+        if ask_wait(payload):
+            deadline = question_deadline(payload, due.get(step_id(run, payload)) if timed else None, now)
+        else:
+            deadline = review_deadline(payload, hours, now)
         row: EngineRow = {
             "id": step_id(run, payload),
             "title": str(payload.get("title") or f"Review {run['workflow_id']}"),
             "workflowId": run["workflow_id"],
             "agentSlug": run["workflow_id"],
-            "kind": CONNECT_KIND if connect_wait(payload) is not None else "approval",
+            "kind": kind_of(payload),
             "risk": _risk(policies),
             "status": "pending" if decided is None else _decided_status(decided),
-            "slaMinutes": review_deadline(payload, hours, now)["minutes"] if timed else None,
+            "slaMinutes": deadline["minutes"] if timed else None,
             # The deadline a list grouped by case orders on; the place reads the same from its own rows.
-            "dueAt": review_deadline(payload, hours, now)["dueAt"] if timed else None,
+            "dueAt": deadline["dueAt"] if timed else None,
             "createdAt": run["updated_at"],
             # "" says "looked up, on no case", so expand does not ask again per row.
             "caseId": on_case.get(str(run["id"])) or None,
-            BUILD: (run, decided, on_case.get(str(run["id"]), "")),
+            BUILD: (run, decided, on_case.get(str(run["id"]), ""), due.get(step_id(run, payload), "")),
         }
         if decided is not None:
             row["decidedAt"] = decided.get("at")
@@ -1228,11 +1315,13 @@ async def expand(rt: Runtime, rows: list[Listed]) -> list[Listed]:
     payloads = [_payload(r[BUILD][0], r[BUILD][1]) for r in light]
     reads = TaskReads(rt, runs, [str(p.get("step_id")) for p in payloads if p.get("step_id")])
     approvals = await approvals_of(rt, [str(run["id"]) for run in runs])
+    # The ends of the open questions' waits, as all_rows read them: not read again.
+    due = {r["id"]: r[BUILD][3] for r in light if r[BUILD][3]}
     built: dict[int, EngineReview] = {}
     for r in light:
-        run, decided, case_id = r[BUILD]
+        run, decided, case_id, _ = r[BUILD]
         full = await view(
-            rt, run, decided, case_id=case_id, titles=named[str(run["id"])], reads=reads, approvals=approvals
+            rt, run, decided, case_id=case_id, titles=named[str(run["id"])], reads=reads, approvals=approvals, due=due
         )
         if "assignee" in r:
             full["assignee"] = r["assignee"]
@@ -1253,16 +1342,23 @@ async def all_places(rt: Runtime) -> list[dict[str, Any]]:
     on_case = await CaseStore(rt.db).cases_of_runs([str(r["id"]) for r in runs])
     hours = await sla_hours(rt)
     now = datetime.now(UTC)
+    paused = {
+        str(run["id"]): PAYLOAD(WAITING(run["waiting"]).get("payload") or {})
+        for run in runs
+        if run["status"] == "waiting" and run.get("waiting")
+    }
+    asked_due = await questions_due(rt, [(run, paused[str(run["id"])]) for run in runs if str(run["id"]) in paused])
     out: list[dict[str, Any]] = []
     for run in runs:
         case_id = on_case.get(str(run["id"])) or None
         for d in decisions.get(str(run["id"]), []):
             payload = PAYLOAD(d.get("payload") or {})
             out.append({"id": step_id(run, payload), "status": _decided_status(d), "caseId": case_id, "dueAt": None})
-        if run["status"] == "waiting" and run.get("waiting"):
-            waiting = PAYLOAD(WAITING(run["waiting"]).get("payload") or {})
-            due = review_deadline(waiting, hours, now)["dueAt"]
-            out.append({"id": step_id(run, waiting), "status": "pending", "caseId": case_id, "dueAt": due})
+        waiting = paused.get(str(run["id"]))
+        if waiting is not None:
+            task_id = step_id(run, waiting)
+            due = asked_due.get(task_id) if ask_wait(waiting) else review_deadline(waiting, hours, now)["dueAt"]
+            out.append({"id": task_id, "status": "pending", "caseId": case_id, "dueAt": due})
     return out
 
 
@@ -1506,14 +1602,22 @@ async def decide(
         resume["call"] = call
         resume["approval"] = approval
     row, created = await enqueue_resume(rt.db, run_id, dict(waiting), dict(resume))
+    if created:
+        await runs.update(run_id, status="queued", waiting=None)
+    # A revoke that landed since the run was read, whoever queued the decision: a cancelled run is never written
+    # again, so nothing follows, and a row already taken back holds no decision to answer with.
+    after = await _visible(rt, run_id)
+    if after.get("outcome") == REQUEST_REVOKED:
+        if created:
+            await withdraw_resume(rt.db, str(row["dedupe_key"]))
+        if call is not None:
+            await ReviewStore(rt.db).withdraw(run_id, str(call["step"]), approver.email)
+    _refuse_revoked(after)
     if not created:
         was = DECISION(RESUME_ROW(row["payload"]).get("resume") or {})
         if was.get("decision") != resume.get("decision") or was.get("option") != resume.get("option"):
             raise Conflict("This review was already decided.", code="already_decided")
         return await view(rt, run, row["payload"])
-    await runs.update(run_id, status="queued", waiting=None)
-    # A revoke that landed since the run was read: a cancelled run is never written again, so nothing follows.
-    _refuse_revoked(await _visible(rt, run_id))
     await EventLog(rt.db).append(
         thread_id=run_id,
         team_id=cast(str, run["team_id"]),

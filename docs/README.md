@@ -288,7 +288,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/skills/ops-debug.md` | Developer skill for Claude Code and GitHub Copilot (ops-debug): find why a service fails; generated into `.claude/skills/ops-debug/SKILL.md` and `.github/prompts/ops-debug.prompt.md` by `scripts/agent_skills.py` |
 | `guide/skills/ops-mirror.md` | Developer skill for Claude Code and GitHub Copilot (ops-mirror): work behind a company mirror; generated into `.claude/skills/ops-mirror/SKILL.md` and `.github/prompts/ops-mirror.prompt.md` by `scripts/agent_skills.py` |
 | `guide/skills/ops-fix-the-class.md` | Developer skill for Claude Code and GitHub Copilot (ops-fix-the-class): fix every place with the same fault before committing a fix, and state the sweep in a `Siblings:` trailer; generated into `.claude/skills/ops-fix-the-class/SKILL.md` and `.github/prompts/ops-fix-the-class.prompt.md` by `scripts/agent_skills.py` |
-| `guide/skills/ops-handback.md` | Developer skill for Claude Code and GitHub Copilot (ops-handback): a builder's last step, stop its preview, push, remove its worktree and pass `make agent-handback-check`; generated into `.claude/skills/ops-handback/SKILL.md` and `.github/prompts/ops-handback.prompt.md` by `scripts/agent_skills.py` |
+| `guide/skills/ops-handback.md` | Developer skill for Claude Code and GitHub Copilot (ops-handback): a builder's last step, stop its preview, push, leave the lane's tree in place and pass `make agent-handback-check`; generated into `.claude/skills/ops-handback/SKILL.md` and `.github/prompts/ops-handback.prompt.md` by `scripts/agent_skills.py` |
 | `guide/skills/ops-commit.md` | Developer skill for Claude Code and GitHub Copilot (ops-commit): pass the commit checks with a What's new entry; generated into `.claude/skills/ops-commit/SKILL.md` and `.github/prompts/ops-commit.prompt.md` by `scripts/agent_skills.py` |
 | `guide/skills/ops-database.md` | Developer skill for Claude Code and GitHub Copilot (ops-database): switch the database; generated into `.claude/skills/ops-database/SKILL.md` and `.github/prompts/ops-database.prompt.md` by `scripts/agent_skills.py` |
 | `guide/plugins.md` | Building a plugin: the manifest and request templates, paging, sign-in steps, settings, Python tools, knowledge sources, `opsai plugin validate` and `test`, and trying it on a local stack against a fake |
@@ -319,6 +319,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/workflows/sort-a-support-email-and-draft-the-reply.md` | uc-988 as a page (draft): sort a support email and check the draft's text |
 | `usecases/workflows/read-an-invoice-file-into-fields.md` | uc-989 as a page (draft): read an invoice file and check the values read |
 | `usecases/files-and-documents/read-a-filled-form-without-the-model.md` | uc-1002 as a page (draft): read a filled-in PDF form from its own fields and check each value names its form field |
+| `usecases/files-and-documents/a-masking-team-never-reads-a-real-number.md` | uc-1320 (current): what a team that masks personal data, a service and another team read from a file's text, layout and fields |
 | `usecases/people-and-access/invite-change-roles-and-remove.md` | uc-023 as a page (draft): invite people, change their roles, remove them |
 | `usecases/README.md` | Use case registry: how to run, rules (scripted model only, PASS needs evidence), layout, exit codes |
 | `usecases/index.md` | Generated index of every use case: id, area, short title, layers, doc (`make usecase-index`) |
@@ -525,7 +526,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/a-mixed-levy-email-is-read.md` | uc-246: A mixed court order email is read by kind in parallel: a case and a webhook per document, a person checks the doubtful read, and the sender gets a reply |
 | `usecases/agents-service/a-hold-on-a-customer-s.md` | uc-248: A hold on a customer's account: matched, worked out, approved in time or by a supervisor after the deadline, placed, noted on a case, and the outside system told |
 | `usecases/agents-service/a-complaint-email-is-triaged-attachments.md` | uc-249: A complaint email: each attachment recognised and its read kept, the complaint read and triaged by an agent, a case by urgency, a hold started, and an approved reply |
-| `usecases/agents-service/a-case-reads-assembled.md` | uc-251: A case reads assembled: typed fields in its case type's order, what it waits on and the drafted action, its run, workflow and file; decided on the task page, the action reads decided |
+| `usecases/agents-service/a-case-reads-assembled.md` | uc-251: A case reads assembled: typed fields in its case type's order, what it waits on and the drafted action, its run, workflow and file; approved on the task page, the action reads approved |
 | `usecases/agents-service/archive-a-workflow.md` | uc-252: A builder archives a workflow: it starts no run and leaves both lists, its run kept; restored, it serves its live version again |
 | `usecases/agents-service/branches-join.md` | uc-400: A workflow's branches join before the next step, the step after the Join running once |
 | `usecases/agents-service/step-output-shapes.md` | uc-401: A workflow's step outputs are known before it runs, and a misspelt mapping is warned |
@@ -667,6 +668,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-builder-asks-the-first-three.md` | uc-622: A builder asks the first three published agents |
 | `usecases/agents-service/a-builder-validates-applies-and-test.md` | uc-623: A builder validates, applies and test-runs the three-node workflow |
 | `usecases/agents-service/a-builder-reads-why-a-test-run-failed.md` | uc-workflows-2: A builder reads why a test run failed, at the API, the SDK and the CLI |
+| `usecases/agents-service/a-chat-shows-a-workflow-still-running.md` | uc-workflows-3: A workflow started from chat outlasts the wait, and the card follows its run |
 | `usecases/agents-service/an-agents-tools-are-chosen-by-app.md` | uc-agents-1: An agent's tools are chosen by app, at the API and in the console |
 | `usecases/agents-service/set-up-and-test-an-agent.md` | uc-agents-5: A new agent set up tab by tab and tested in chat, failing on stopped replies, Gone tools and phone overflow |
 | `usecases/agents-service/an-agent-is-applied-from-a-spec-file.md` | uc-agents-2: An agent is applied from a spec file and read back the same, at the API |
@@ -822,3 +824,6 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/an-agent-names-its-owner.md` | uc-agents-8: An agent names its owner, sponsor and data class, and a team can require an owner to publish |
 | `usecases/kb-service/set-how-a-search-chooses-chunks.md` | uc-1401: Set how a search chooses chunks and says nothing answers |
 | `usecases/kb-service/try-source-settings-on-one-document.md` | uc-1402: Try a source's settings on one document before saving |
+| `usecases/agents-service/a-builder-works-on-an-agent.md` | uc-1015: A builder works on an agent's page with its limits and accounts |
+| `usecases/agents-service/a-builder-opens-every-step-type.md` | uc-1016: A builder opens every step type and reads only plain words |
+| `usecases/agents-service/a-workflow-asks-a-person-a-question.md` | uc-1017: A workflow asks a person a question and goes on with the answer |

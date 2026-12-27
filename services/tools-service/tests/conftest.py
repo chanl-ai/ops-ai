@@ -3,7 +3,6 @@ works in its own tenant, so tests never see each other's modules."""
 
 from __future__ import annotations
 
-import faulthandler
 import json
 import os
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
@@ -21,7 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 
 from ops_agents.activities.catalog import Catalog, load_catalog
 from ops_email import MemorySender
-from ops_identity import Auth, Identity, dev_service_signer, mint_service_token
+from ops_identity import Auth, Identity, dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import CredentialStore
 from ops_service_kit import opa_server
 from ops_service_kit.contract import response_checker
@@ -31,7 +31,7 @@ from ops_service_kit.logging import quiet_request_logs
 from ops_service_kit.settings import Settings
 from ops_service_kit.testapps import released_apps
 from ops_service_kit.testdb import isolate_from_stack, refusal, use_worker_database
-from ops_store import background, isolation
+from ops_store import background, hang_watch, isolation
 from ops_store.database import open_database
 from ops_store.testing import DATABASES, NO_SQL_SERVER, postgresql_only, sql_server_schema
 from ops_tools.app import create_gateway_app
@@ -73,7 +73,7 @@ from ops_tools.store.tenancy import ROLE
 from ops_tools.tools import LocalToolRunner
 
 from .fake_mcp import tools as fake_tools
-from .fake_upstream import fake_bank
+from .fake_upstream import SlowAware, fake_bank
 from .service_clients import fake_service
 
 # agents-service's fixture catalogue, which these tests run the gateway on; the services read their own seed/.
@@ -111,7 +111,7 @@ quiet_request_logs()
 
 def pytest_configure(config: pytest.Config) -> None:
     use_worker_database()
-    _hang_out.append(os.fdopen(os.dup(2), "w"))
+    hang_watch.register(config)
     isolate_from_stack()
     # Before any fixture or migration: the test database only, never the live one (ops_service_kit.testdb).
     if (why := refusal(Settings().database_url, os.environ.get("OPS_TEST_DATABASE_URL"))) is not None:
@@ -128,22 +128,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         for nodeid, why in dropped:
             if terminal is not None:
                 terminal.write_line(f"postgresql only: {nodeid}: {why}")
-
-
-# A test that waits forever on a child process or a socket held QA's whole run for over an hour on 409d50d9 (a
-# forkserver and its resource tracker alive, verify-head's timeout never reached). Past this many seconds the run prints
-# every thread's stack, which names the test, and exits non-zero.
-HANG_SECONDS = float(os.environ.get("OPS_TEST_HANG_SECONDS", "300"))
-# The run's own stderr, copied in pytest_configure while capture is off: a dump into a test's capture would vanish
-# with the exit.
-_hang_out: list[Any] = []
-
-
-@pytest.fixture(autouse=True)
-def _fail_fast_when_hung() -> Iterator[None]:
-    faulthandler.dump_traceback_later(HANG_SECONDS, exit=True, file=_hang_out[0])
-    yield
-    faulthandler.cancel_dump_traceback_later()
 
 
 @pytest.fixture(autouse=True)
@@ -189,8 +173,8 @@ async def engine() -> AsyncIterator[AsyncEngine]:
 @pytest.fixture(scope="session", params=DATABASES)
 def database_url(request: pytest.FixtureRequest) -> Iterator[str]:
     """The test database on PostgreSQL, and a scratch SQL Server database holding the tools chain's golden DDL when
-    OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set (ops_store.testing). Only the store and isolation files ask for it,
-    through `both_engine`; the route tests stay on PostgreSQL."""
+    OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set (ops_store.testing). The store, isolation and module removal tests
+    ask for it, through `both_engine`; the other route tests stay on PostgreSQL."""
     if request.param == "postgresql":
         yield Settings().database_url
         return
@@ -359,8 +343,14 @@ def service_headers(
     when the request has one (a list or name lookup with none shows only workspace-level modules); agents-service
     claims `tools:view` for the grantable operations unless `scopes` says otherwise."""
     claimed = scopes if scopes is not None else (["tools:view"] if service == "agents" else [])
-    token = mint_service_token(
-        dev_service_signer(), service=service, audience="tools", tenant_id=tenant, scopes=claimed, team_id=team
+    token = service_token(
+        dev_service_signer(),
+        service=service,
+        audience="tools",
+        tenant_id=tenant,
+        scopes=claimed,
+        team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 
@@ -572,6 +562,7 @@ class Bank:
     api: Api
     received: list[dict[str, Any]]
     mcp_tools: list[dict[str, Any]]
+    silent: set[str]  # the MCP methods the fake server never answers
 
 
 @pytest.fixture
@@ -582,9 +573,10 @@ async def bank(
     await load(ModuleStore(engine), seed, tenant_id=tenant, now=datetime.now(UTC), catalog=catalog_tools)
     mcp_tools = fake_tools()
     fake, received = fake_bank(mcp_tools)
+    silent: set[str] = set()
     async with (
         opa_client() as opa,
-        httpx.AsyncClient(transport=httpx.ASGITransport(app=fake)) as upstream,
+        httpx.AsyncClient(transport=SlowAware(httpx.ASGITransport(app=fake), silent)) as upstream,
     ):
         app = build_app(engine, seed, tenant, opa=opa, upstream=upstream)
         hooks = {"response": [response_checker(app)]}
@@ -594,7 +586,7 @@ async def bank(
                 transport=httpx.ASGITransport(app=app), base_url="http://tools", event_hooks=hooks
             ) as client,
         ):
-            yield Bank(Api(client, tenant, engine), received, mcp_tools)
+            yield Bank(Api(client, tenant, engine), received, mcp_tools, silent)
 
 
 @pytest.fixture

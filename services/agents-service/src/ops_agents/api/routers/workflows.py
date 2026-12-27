@@ -27,6 +27,7 @@ from ops_service_kit.http import Envelope, In, Json, JsonList, ListResult, pagin
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.listing import IDS_MAX, ListParams
 from ops_service_kit.names import Name
+from ops_service_kit.narrow import json_object
 from ops_store import isolation
 from ops_store.listing import ListPage
 
@@ -446,6 +447,16 @@ async def last_validation(rt: Rt, _: Tx, __: Reader, workflow_id: str) -> JSONRe
     return ok(_validation_view(run) if run else None)
 
 
+async def _failed_step(graph_run: Any, config: Any) -> Json | None:
+    """The newest tool step of a test run that failed, from the run's saved states. The state's `tool_error` is what
+    the outcome route reads, so a later step that works clears it; the test still names the step that failed."""
+    async for saved in graph_run.aget_state_history(config):
+        failure = saved.values.get("tool_error")
+        if failure:
+            return json_object(failure)
+    return None
+
+
 @router.post("/{workflow_id}/test", response_model=Envelope[WorkflowTestRun])
 async def test_run(rt: Rt, me: Me, workflow_id: str, body: TestInput) -> JSONResponse:
     """Runs the draft (or the given graph) once on the sample email, in memory: no thread is kept, and each pause is
@@ -477,7 +488,7 @@ async def test_run(rt: Rt, me: Me, workflow_id: str, body: TestInput) -> JSONRes
             "visited": [v.split("@")[0] for v in values.get("visited", [])],
             "output": values.get("draft"),
             "endStatus": values.get("status"),
-            "toolError": values.get("tool_error"),
+            "toolError": await _failed_step(graph_run, config),
         }
     )
 

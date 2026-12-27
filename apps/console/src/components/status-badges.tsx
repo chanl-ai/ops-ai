@@ -79,6 +79,7 @@ export const KIND_LABEL: Record<ReviewKind, string> = {
   skill_publish: 'Skill publish',
   template_submission: 'Template submission',
   connect_account: 'Sign in needed',
+  question: 'Question',
   egress_host: 'New host',
 };
 

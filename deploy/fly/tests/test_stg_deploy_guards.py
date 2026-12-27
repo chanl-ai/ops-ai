@@ -1,10 +1,10 @@
 """stg_deploy.sh's refusals that must come before its first call to Fly, run from a copy of its scripts against a fake
 `fly` that logs each call to a file. Failure modes: a pin file that cannot be read taken for no pin, so the deploy
 replaces the build an open release PR is being tested on; a PG variable that is refused only at the grants step, after
-the build and the machine replacement, which leaves staging on the new image without its grants; a rollback refused
-over the same variables although it runs no psql, so a bad deploy cannot be undone from a shell that has one set; and a
-prototype app (stg_prototype.sh) deployed without the expiry its sweep reads, or a staging deploy that gets one.
-Nothing here reaches Fly or a database."""
+the build and the machine replacement, which leaves staging on the new image without its grants; a rollback that asks
+the database with one of the same variables set, or is refused over it without naming the way past, or is still refused
+once told not to ask, so a bad deploy cannot be undone from that shell; and a prototype app (stg_prototype.sh) deployed
+without the expiry its sweep reads, or a staging deploy that gets one. Nothing here reaches Fly or a database."""
 
 from __future__ import annotations
 
@@ -103,10 +103,20 @@ def test_a_pg_variable_stops_the_deploy_before_it_calls_fly(tmp_path: Path) -> N
     assert calls == "", calls
 
 
-def test_a_rollback_goes_on_with_a_pg_variable_set_and_reaches_fly(tmp_path: Path) -> None:
-    """Fails when a rollback, which runs no psql, is refused over a PG variable (no fly call is made)."""
+def test_a_pg_variable_stops_a_checked_rollback_before_it_calls_fly_and_names_the_way_past(tmp_path: Path) -> None:
+    """Fails when a rollback that asks the database goes on with a PG variable set, or when the refusal names only the
+    variable and not the switch that rolls back without asking."""
     done, calls = deploy(tmp_path, STG_ROLLBACK="1", PGHOST="db.example")
+    assert calls == "", calls
+    assert done.returncode != 0, done.stderr
+    assert "PGHOST is set" in done.stderr and "STG_ROLLBACK_UNCHECKED=1" in done.stderr, done.stderr
+
+
+def test_an_unchecked_rollback_goes_on_with_a_pg_variable_set_and_reaches_fly(tmp_path: Path) -> None:
+    """Fails when a rollback told not to ask the database is refused over a PG variable, or opens the proxy anyway."""
+    done, calls = deploy(tmp_path, STG_ROLLBACK="1", STG_ROLLBACK_UNCHECKED="1", PGHOST="db.example")
     assert "is set in the environment" not in done.stderr, done.stderr
+    assert "fly proxy" not in calls, calls
     assert f"fly machine list -a {APP}" in calls, calls
 
 

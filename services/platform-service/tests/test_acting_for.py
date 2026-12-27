@@ -4,15 +4,14 @@ answered for some tenant."""
 
 from __future__ import annotations
 
-from ops_identity import mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import verify
 
 from .conftest import CALLER, Platform
 
 
 def service(tenant: str | None, team: str | None = None) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         CALLER, service="agents", audience="platform", tenant_id=tenant, team_id=team, ttl_s=TEST_TOKEN_TTL_S
     )
     return {"Authorization": f"Bearer {token}"}

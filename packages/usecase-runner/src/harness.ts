@@ -5,17 +5,20 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { networkInterfaces, tmpdir } from 'node:os';
-import { createConnection } from 'node:net';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ensureConsoleBuild, materializeConsoleBuild, processAlive } from './console-build.ts';
+import { sidePort } from './addresses.ts';
 import { caseDir } from './evidence.ts';
 import { BASE_URL_VAR, pgUrl } from './isolation.ts';
 import { commandFor } from './run.ts';
+import { CHROME_URL_VAR, endingOnStop, isHolding, keepFrom, keeping, portBusy } from './watch.ts';
 export { requireStagingOrigin } from './deployed.ts';
+// The local addresses a script asks for instead of building one from a literal port.
+export { pgUrl, sidePort, stackUrl } from './addresses.ts';
 
-import { chromium as playwrightChromium, type Browser, type BrowserContext } from 'playwright';
+import { chromium as playwrightChromium, type Browser, type BrowserContext, type Page } from 'playwright';
 
 /** The tree the runner was invoked from (OPS_USECASE_ROOT, set by the runner), else the one this package sits in. */
 export const ROOT = process.env.OPS_USECASE_ROOT ?? resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
@@ -42,7 +45,7 @@ export const IDP_PORT = Number(process.env.OPS_USECASE_IDP_PORT ?? 8797);
 export const RUNNER_PORT = Number(process.env.OPS_USECASE_RUNNER_PORT ?? 8789);
 /** The OIDC client secret name a `signIn` stack's platform-service holds. */
 export const SIGNIN_SECRET = 'uc-oidc';
-const FAKE_OPENAI_PORT = Number(process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795);
+export const FAKE_OPENAI_PORT = Number(process.env.OPS_USECASE_FAKE_OPENAI_PORT ?? 8795);
 /** The committed fake-OpenAI rules (the levy's and the demo's); services/models-service/scripts/fake_openai reads `<folder>/script.json`. */
 const DEMO_RULES = 'services/models-service/seed/demo-fake-openai';
 /** The provider key the run's fake OpenAI expects from a connection that names one (FAKE_OPENAI_API_KEY): a use case
@@ -302,7 +305,27 @@ export async function asRole(role: string, team?: string): Promise<Record<string
   return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(acting ? { 'X-Team-Id': acting } : {}) };
 }
 
+/** The person the script last signed in to the console as: a kept run's command line signs in as them. */
+let lastSignIn: { email: string; password: string } | undefined;
+
+/**
+ * The command line for a kept stack: `opsai` signed in as the script's person on this stack's own ports (the names
+ * sdk/python's command line reads), with the password read from a file only this user can read (never printed) and
+ * removed when the hold ends. Undefined when the script signed nobody in.
+ */
+function keptCommandLine(): { line: string; forget: () => void } | undefined {
+  if (!lastSignIn) return undefined;
+  mkdirSync(LOG_DIR, { recursive: true });
+  const file = join(LOG_DIR, `watch-sign-in-${CONSOLE_PORT}`);
+  writeFileSync(file, `${lastSignIn.password}\n`, { mode: 0o600 });
+  const ports = { PLATFORM: PLATFORM_PORT, AGENTS: AGENTS_PORT, TOOLS: TOOLS_PORT, KB: KB_PORT, FILES: FILES_PORT, DOCUMENTS: DOCUMENTS_PORT, MODELS: MODELS_PORT };
+  const named = Object.entries(ports).map(([name, port]) => `OPS_${name}_PORT=${port}`).join(' ');
+  const line = `command line: ${named} OPS_PLATFORM_DEMO_PASSWORD="$(cat ${file})" uv run opsai agents list --as ${lastSignIn.email}`;
+  return { line, forget: () => rmSync(file, { force: true }) };
+}
+
 export async function consoleSignIn(browser: import('playwright').Browser, consoleUrl: string, email: string, password: string, errors: string[]): Promise<import('playwright').Page> {
+  lastSignIn = { email, password };
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
   page.on('pageerror', (e) => errors.push(`${email}: ${e.message}`));
   await page.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -321,6 +344,9 @@ export async function consoleSignIn(browser: import('playwright').Browser, conso
 export async function replyDone(res: import('playwright').Response | null | undefined, maxMs = 60_000): Promise<void> {
   const page = res?.request().frame()?.page();
   await page?.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'hidden', timeout: maxMs }).catch(() => undefined);
+  // The page stops waiting on a reply that sends it nothing for its limit, while the service goes on with it.
+  const gaveUp = page?.getByText(/^No reply after/).first();
+  if (await gaveUp?.isVisible()) throw new Error(`the page gave up on the reply: ${await gaveUp?.innerText()}`);
 }
 
 /**
@@ -443,12 +469,40 @@ async function signInContext(context: BrowserContext): Promise<BrowserContext> {
   return context;
 }
 
+/** The pages a script opened itself, per browser, oldest first. */
+const ownPages = new WeakMap<Browser, Page[]>();
+
+/**
+ * The page the script opened last through this browser and has not closed, for what a failing script prints. Never
+ * `browser.contexts()[0].pages()[0]`: in a Chrome the run is attached to, that is a tab somebody else has open.
+ */
+export function ownPage(browser: Browser): Page | undefined {
+  return (ownPages.get(browser) ?? []).findLast((page) => !page.isClosed());
+}
+
+/** Set while a kept ui stack runs its body: takes what closes a browser, to call when the hold ends. */
+let deferClose: ((close: () => Promise<void>) => void) | undefined;
+
 function watchBrowser(browser: Browser): Browser {
   const newContext = browser.newContext.bind(browser);
   const newPage = browser.newPage.bind(browser);
-  browser.newContext = async (...args) => signInContext(watchContext(await newContext(...args)));
+  const opened: Page[] = [];
+  const own = (page: Page) => void (opened.includes(page) || opened.push(page));
+  ownPages.set(browser, opened);
+  if (deferClose) {
+    // A kept run's page stays until the hold ends (watch.ts, keeping); the script's own close waits for that.
+    const close = browser.close.bind(browser);
+    const defer = deferClose;
+    browser.close = async () => defer(() => close());
+  }
+  browser.newContext = async (...args) => {
+    const context = await newContext(...args);
+    context.on('page', own);
+    return signInContext(watchContext(context));
+  };
   browser.newPage = async (...args) => {
     const page = await newPage(...args);
+    own(page);
     await signInContext(watchContext(page.context()));
     return page;
   };
@@ -485,10 +539,21 @@ function signBareFetches(role: string): () => void {
   };
 }
 
-/** Playwright's Chromium, with every browser it launches watched for pages that draw sample data. */
+/**
+ * Playwright's Chromium, with every browser it launches watched for pages that draw sample data. When
+ * OPS_USECASE_CHROME_URL holds the DevTools address of a Chrome that is already running (http://127.0.0.1:9222),
+ * `launch` connects to that one instead of starting another, and closing the browser leaves it running.
+ */
 export const chromium: typeof playwrightChromium = new Proxy(playwrightChromium, {
   get(target, key) {
-    if (key === 'launch') return async (...args: Parameters<typeof target.launch>) => watchBrowser(await target.launch(...args));
+    if (key === 'launch')
+      return async (...args: Parameters<typeof target.launch>) => {
+        const running = process.env.OPS_USECASE_CHROME_URL;
+        if (!running) return watchBrowser(await target.launch(...args));
+        // noDefaults: the tabs already open keep their theme and their downloads folder. slowMo: a watched run can
+        // still be slowed (WALK_SLOW_MS, VIDEO_SLOWMO).
+        return watchBrowser(await target.connectOverCDP(running, { noDefaults: true, slowMo: args[0]?.slowMo }));
+      };
     if (key === 'launchPersistentContext')
       return async (...args: Parameters<typeof target.launchPersistentContext>) => signInContext(watchContext(await target.launchPersistentContext(...args)));
     const value: unknown = Reflect.get(target, key, target);
@@ -501,13 +566,7 @@ export function finish(): never {
   process.exit(!checked || failed ? 1 : 0);
 }
 
-export function portBusy(port: number): Promise<boolean> {
-  return new Promise((done) => {
-    const s = createConnection({ port, host: '127.0.0.1' });
-    s.once('connect', () => (s.destroy(), done(true)));
-    s.once('error', () => done(false));
-  });
-}
+export { portBusy };
 
 async function waitFor(url: string, child: ChildProcess, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -577,7 +636,11 @@ function trapEnd(): void {
   process.on('exit', killLeft);
   const codes: Partial<Record<NodeJS.Signals, number>> = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
   for (const [signal, code] of Object.entries(codes) as [NodeJS.Signals, number][]) {
-    process.once(signal, () => {
+    let ending = false;
+    process.on(signal, () => {
+      // A kept run waiting (watch.ts) ends its hold on this signal and stops its stack the way any run does.
+      if (isHolding() || ending) return;
+      ending = true;
       for (const pgid of groups) signalGroup(pgid, 'SIGTERM');
       void settle(5_000).finally(() => process.exit(code));
     });
@@ -740,6 +803,9 @@ export interface Stack {
    * with none waits in the queue. Every worker still running stops with the stack.
    */
   startWorker(env?: Record<string, string>): Promise<EngineWorker>;
+  /** Kills the agents service, so whatever it was doing is cut where it stands, and starts a new process on the same
+   * address and database. */
+  restartAgents(): Promise<void>;
 }
 
 export interface EngineWorker {
@@ -794,7 +860,8 @@ export function startHarnessContainer(args: string[], timeoutMs = DOCKER_TIMEOUT
  * container carries this process's pid, a signal or the process's exit removes it (trapEnd), and each start removes
  * the containers of runs that died without either. */
 async function startOpa(): Promise<{ url: string; stop: () => void }> {
-  // The devcontainer (OPS_INFRA=external) has no docker; its compose project's OPA is one person's, as in opa_server.py.
+  // Without docker (OPS_INFRA=external) every ui run shares the side container's OPA; opa_server.py starts one of its own
+  // from the `opa` on PATH, which this does not do yet.
   if (process.env.OPS_INFRA === 'external') return { url: process.env.OPS_OPA_URL ?? 'http://opa:8181', stop: () => {} };
   const policy = join(ROOT, 'services/tools-service/policy');
   reapHarnessContainers();
@@ -980,13 +1047,19 @@ export function uiTarget(role: string, local: { email: string; password: string;
   };
 }
 
-export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>, given: StackOptions = {}): Promise<T> {
+export function withUiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>, given: StackOptions = {}): Promise<T> {
+  // A kept run that a person stopped ends here, once this stack is down (watch.ts).
+  return endingOnStop(() => uiStack(body, given));
+}
+
+async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>, given: StackOptions): Promise<T> {
   // On staging nothing is started: the console is the deployed one, and the script signs in as a role account (uiTarget).
   if (process.env[BASE_URL_VAR]) {
     pythonLib(['guard', process.argv[1] ?? '']);
-    return body(process.env[BASE_URL_VAR].replace(/\/+$/, ''), { startWorker: async () => ({ stop: async () => undefined }) } as unknown as Stack);
+    return body(process.env[BASE_URL_VAR].replace(/\/+$/, ''), { startWorker: async () => ({ stop: async () => undefined }), restartAgents: async () => undefined } as unknown as Stack);
   }
   const { options, signedInAs } = resolveStack(given);
+  let forgetSignIn: (() => void) | undefined;
   const stackStart = Date.now();
   const env = stackEnv(process.env);
   const consoleUrl = `http://localhost:${CONSOLE_PORT}`;
@@ -1018,7 +1091,7 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
     modelsRoute.OPS_AGENTS_SEED_FILE = 'seed/chat_agents.json';
   }
   let agentsEnv: NodeJS.ProcessEnv = {};
-  const agents = await serve(
+  const startAgents = () => serve(
     'agents',
     AGENTS_PORT,
     [
@@ -1052,6 +1125,7 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
     `http://127.0.0.1:${AGENTS_PORT}/health`,
     90_000,
   );
+  let agents = await startAgents();
   let consoleProc: ChildProcess | undefined;
   let embedProc: ChildProcess | undefined;
   let embedTsconfig: string | undefined;
@@ -1069,6 +1143,10 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
   let opa: { url: string; stop: () => void } | undefined;
   const workers: ChildProcess[] = [];
   const stack: Stack = {
+    restartAgents: async () => {
+      signalGroup(agents.pid!, 'SIGKILL');
+      agents = await startAgents();
+    },
     startWorker: async (extra = {}) => {
       mkdirSync(LOG_DIR, { recursive: true });
       const logPath = join(LOG_DIR, `worker-${AGENTS_PORT}-${workers.length + 1}.log`);
@@ -1126,8 +1204,8 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       if (options.tools.mail) {
         const here = privateAddress();
         const resolve = JSON.parse(bankSettings.OPS_EGRESS_RESOLVE ?? '{}') as Record<string, string>;
-        resolve['mail.harborpine.test'] = `${here}:${process.env.OPS_GREENMAIL_IMAP_PORT ?? 3143}`;
-        resolve['smtp.harborpine.test'] = `${here}:${process.env.OPS_MAILPIT_SMTP_PORT ?? 1025}`;
+        resolve['mail.harborpine.test'] = `${here}:${sidePort('greenmail-imap')}`;
+        resolve['smtp.harborpine.test'] = `${here}:${sidePort('mailpit-smtp')}`;
         bankSettings.OPS_EGRESS_RESOLVE = JSON.stringify(resolve);
         stack.mail = { imapHost: 'mail.harborpine.test', smtpHost: 'smtp.harborpine.test', range: `${here}/32` };
       }
@@ -1331,7 +1409,7 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       // A console switch the use case turns on (NEXT_PUBLIC_*); part of the build's key, so it gets its own build.
       ...options.consoleSwitches,
     };
-    // Production build by default: built once per source hash and stack shape, then a copy per run (console-build.ts).
+    // Production build by default: built once per source hash and console switches, then a copy per run (console-build.ts).
     // OPS_USECASE_CONSOLE=dev keeps `next dev`, for a run that needs hot reload or a page the build omits.
     const dev = process.env.OPS_USECASE_CONSOLE === 'dev';
     let consoleArgv = ['pnpm', 'exec', 'next', 'dev', '-p', String(CONSOLE_PORT)];
@@ -1390,8 +1468,22 @@ export async function withUiStack<T>(body: (consoleUrl: string, stack: Stack) =>
       signedInRole = signedInAs;
       unsignFetches = signBareFetches(signedInAs);
     }
-    return await timed('body', body(consoleUrl, stack));
+    const kept = keepFrom(process.env);
+    const links = () => {
+      const cli = keptCommandLine();
+      forgetSignIn = cli?.forget;
+      return [`app: ${consoleUrl}`, ...(process.env[CHROME_URL_VAR] ? [`Chrome: ${process.env[CHROME_URL_VAR]}`] : []), ...(cli ? [cli.line] : [])];
+    };
+    return await keeping(
+      (defer) => {
+        deferClose = kept.keep ? defer : undefined;
+        return timed('body', body(consoleUrl, stack));
+      },
+      { ...kept, signals: process, say: console.log, links },
+    );
   } finally {
+    forgetSignIn?.();
+    deferClose = undefined;
     signedInRole = null;
     unsignFetches?.();
     for (const w of workers) if (w.exitCode === null) stop(w);

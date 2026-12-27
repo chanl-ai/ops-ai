@@ -1,0 +1,1 @@
+{"date": "2026-12-26", "title": "Very long review limits read in digits", "description": "A time limit just under a million hours now shows as 999999h instead of a number written with an exponent.", "tag": "fix"}

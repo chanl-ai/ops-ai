@@ -9375,8 +9375,30 @@
       },
       "DefinitionInput": {
         "additionalProperties": false,
-        "description": "Exactly one of `yaml` (YAML or JSON text) and `definition` (the parsed object).",
+        "description": "Exactly one of `yaml` (YAML or JSON text) and `definition` (the parsed object); `baseVersion` and `baseDigest`\ntogether, or neither.",
         "properties": {
+          "baseDigest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basedigest"
+          },
+          "baseVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseversion"
+          },
           "definition": {
             "anyOf": [
               {
@@ -9462,6 +9484,17 @@
           "digest": {
             "title": "Digest",
             "type": "string"
+          },
+          "replacedVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacedversion"
           },
           "version": {
             "title": "Version",
@@ -27049,6 +27082,18 @@
       "RunningSkill": {
         "additionalProperties": false,
         "properties": {
+          "attemptId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Attemptid"
+          },
           "attempts": {
             "additionalProperties": {
               "type": "integer"
@@ -35074,7 +35119,8 @@
           "kind": {
             "enum": [
               "approval",
-              "connect_account"
+              "connect_account",
+              "question"
             ],
             "title": "Kind",
             "type": "string"
@@ -39000,7 +39046,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why the last tool step gave no result; null when it succeeded or none ran."
+            "description": "The newest tool step that gave no result, also when a later step worked; null when none failed."
           },
           "visited": {
             "items": {
@@ -71181,7 +71227,7 @@
     },
     "/v1/runs/{run_id}": {
       "get": {
-        "description": "The run with every step from the journal: per node its input, output, port, attempts and errors.\nNo request transaction. One transaction reads the run (a run the caller may not see is not found before any other\nservice is asked) and what it is told from; names, the masking policy and file names come from platform-service and\nfiles-service with none open; the reply is then built from those answers.",
+        "description": "The run with every step from the journal: per node its input, output, port, attempts and errors.\nWith `inChat`, as the card in the chat that started it shows it: masked too when that chat's agent masks personal\ndata, whatever the team's setting is.\nNo request transaction. One transaction reads the run (a run the caller may not see is not found before any other\nservice is asked) and what it is told from; names, the masking policy and file names come from platform-service and\nfiles-service with none open; the reply is then built from those answers.",
         "operationId": "runs_get_engine",
         "parameters": [
           {
@@ -71191,6 +71237,16 @@
             "schema": {
               "title": "Run Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "inChat",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Inchat",
+              "type": "boolean"
             }
           },
           {
@@ -86502,7 +86558,7 @@
         "x-ops-public": "sdk"
       },
       "post": {
-        "description": "Stores the definition as the workflow's next version, once it passes every check; the same definition again\nreturns its version (200). A definition with failing checks is refused with them in `details.checks`. 403 unless\nthe caller is a builder or admin of the team that owns the workflow (the acting team for a new one).\nNo request transaction: the AI-steps policy (platform-service) and document types (documents-service) are asked\nbetween its reads and its write, with none open.",
+        "description": "Stores the definition as the workflow's next version, once it passes every check; the same definition again\nreturns its version (200). A definition with failing checks is refused with them in `details.checks`. 403 unless\nthe caller is a builder or admin of the team that owns the workflow (the acting team for a new one). With\n`baseVersion` and `baseDigest`, 409 `stale_base` when they are not the newest version, with who saved it and when,\nand nothing is stored. `replacedVersion` is the version that was the newest before the one stored.\nNo request transaction: the AI-steps policy (platform-service) and document types (documents-service) are asked\nbetween its reads and its write, with none open.",
         "operationId": "workflows_create_definition",
         "parameters": [
           {

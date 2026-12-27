@@ -5,7 +5,7 @@ import type { WidgetPin, WidgetSettings } from './widgets';
 
 export type Risk = 'critical' | 'high' | 'medium' | 'low';
 export type ReviewStatus = 'pending' | 'in_review' | 'approved' | 'rejected' | 'returned';
-export type ReviewKind = 'approval' | 'exception' | 'escalation' | 'policy_override' | 'publish_request' | 'agent_publish' | 'model_validation' | 'skill_publish' | 'template_submission' | 'connect_account' | 'egress_host';
+export type ReviewKind = 'approval' | 'exception' | 'escalation' | 'policy_override' | 'publish_request' | 'agent_publish' | 'model_validation' | 'skill_publish' | 'template_submission' | 'connect_account' | 'question' | 'egress_host';
 export type ReviewDecision = 'approved' | 'rejected' | 'returned';
 export type LifecycleStatus = 'live' | 'draft' | 'paused';
 export type Channel = 'voice' | 'chat' | 'email' | 'api';
@@ -203,8 +203,8 @@ export interface MemorySettings {
 export interface AgentLimits {
   allowedModels: string[];
   defaultModel: string;
-  /** Absent: callers may not set a temperature. */
-  temperature?: { min: number; max: number; default: number };
+  /** Absent: callers may not set a temperature. `default` is the agent's own temperature, or one the person typed on the page; absent when the agent has none. */
+  temperature?: { min: number; max: number; default?: number };
   /** Per run, in US dollars. Absent: no budget is set on the agent. */
   budget?: { ceilingUsd: number; defaultUsd: number };
   allowedKnowledgeBaseIds: string[];
@@ -414,7 +414,7 @@ export interface WorkflowTestRun {
   visited: string[];
   output?: string | null;
   endStatus?: string | null;
-  /** Why the last tool step gave no result. */
+  /** The newest tool step that gave no result, also when a later step worked; null when none failed. */
   toolError?: { tool: string; status: number | null; code: string | null; message: string } | null;
 }
 

@@ -14,7 +14,7 @@ A chat reply reaches the console as server-sent events from `POST /chat/threads/
 |---|---|---|
 | `start` | `userMessage`, `messageId` | First, once the turn is accepted |
 | `status` | `phase`: thinking, retrieving, calling_tool, writing, checking | As the turn moves on; `checking` is the after-answer guardrail check |
-| `tool_start`, `tool_end` | `call` | Around each tool call |
+| `tool_start`, `tool_end` | `call` | Around each tool call. `tool_start` comes again, with the same call id, once a call that waits has started a workflow run: its `output` then has the `runId` |
 | `widget`, `part` | `widget` or `part` | A tool result shaped for display, after its `tool_end` |
 | `text` | `delta` | Each piece of the answer as the model writes it |
 | `replace` | `text` | The answer streamed so far is replaced by `text` |

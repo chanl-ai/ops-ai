@@ -6,8 +6,8 @@ A developer runs `make api <METHOD> <PATH> AS=<role>` or `make sdk-call CALL='â€
 dev users in `services/platform-service/seed/dev-roles.json` (admin, builder, approver, viewer, security, platform).
 The command signs the role's seeded person in through `POST /v1/auth/sign-in`, keeps the token until it expires, finds
 the service from the path and prints the answer. Developer guide: `docs/guide/skills/ops-run.md`, "Call an API as a dev
-user". The script runs the make commands themselves against its own platform-service and tools-service, whose seed
-gives each person only their own role.
+user". The script runs the make commands themselves against its own platform-service, tools-service and
+agents-service, whose seed gives each person only their own role.
 
 ## Stories
 
@@ -24,7 +24,7 @@ gives each person only their own role.
 | Needs | How |
 |---|---|
 | PostgreSQL and OPA | `make db-up` |
-| platform-service and tools-service on the use-case database, platform sign-in | the harness's `platform()` and `tools()`; the make commands reach them through `OPS_PLATFORM_PORT` and `OPS_TOOLS_PORT`, with tokens in a folder of the run's (`OPS_API_TOKENS`) |
+| platform-service, tools-service and agents-service on the use-case database, platform sign-in | the harness's `platform()`, `tools()` and `agents()`; the make commands reach them through `OPS_PLATFORM_PORT`, `OPS_TOOLS_PORT` and `OPS_AGENTS_PORT`, with tokens in a folder of the run's (`OPS_API_TOKENS`) |
 
 ## Steps and expected results
 

@@ -54,7 +54,8 @@ without this module.
 | Gotcha | Rule |
 |---|---|
 | The introspection token names the service by its audience, so in production each service's key must be bound to that name in platform-service's `OPS_SERVICE_PUBLIC_KEYS` | A key shared between services is refused for every name but its own; the dev key `svc-dev` works for any name, in dev only |
-| A test that mints tokens at import outlives a short token lifetime and turns into 401s | Use `ops_identity.testing`; a test about expiry passes its own `ttl_s` and `now` |
+| A test that mints tokens at import outlives a short token lifetime and turns into 401s | Use `ops_identity.testing`: a person's token gets `ttl_s=TEST_TOKEN_TTL_S`; a test about expiry passes its own `ttl_s` and `now` |
+| A service token made inside a test with the product's `mint_service_token` lasts 60 seconds, and a loaded machine spends them before the test sends it | A test makes every service token with `service_token` from `ops_identity.testing`, in a helper or inside the test, and leaves `ttl_s` out; `scripts/tests/test_test_token_lifetime.py` fails on the product's mint in a test file and names the cure |
 
 ## Reference docs
 

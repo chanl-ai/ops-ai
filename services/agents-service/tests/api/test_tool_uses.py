@@ -11,16 +11,18 @@ from typing import Any, cast
 from httpx import AsyncClient
 
 from ops_agents.api.agent_registry import SEED_TEAM
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from tests.api.test_engine_definitions import basic
 
 URL = "/v1/tool-uses"
 
 
 def service(team: str | None) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(), service="kb", audience="agents", tenant_id="local", scopes=["agents:view"],
         team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )  # fmt: skip
     return {"Authorization": f"Bearer {token}"}
 
@@ -90,9 +92,10 @@ async def test_a_workflow_whose_step_reads_a_document_type_is_named_and_another_
 
 
 def _files_service(team: str | None) -> dict[str, str]:
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(), service="files", audience="agents", tenant_id="local", scopes=["workflows:view"],
         team_id=team,
+        ttl_s=TEST_TOKEN_TTL_S,
     )  # fmt: skip
     return {"Authorization": f"Bearer {token}"}
 

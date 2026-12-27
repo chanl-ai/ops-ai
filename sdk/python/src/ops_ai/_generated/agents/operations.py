@@ -1315,7 +1315,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/runs/{run_id}",
         "pathParams": ["run_id"],
-        "query": [],
+        "query": ["inChat"],
         "stream": False,
     },
     "runs_list_engine": {
@@ -3632,9 +3632,9 @@ class Operations:
         "Start By Hand"
         return self._t.call(SERVICE, OPERATIONS["runs_start_by_hand"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def runs_get_engine(self, run_id: str) -> RunDetail:
+    def runs_get_engine(self, run_id: str, *, in_chat: bool | None = None) -> RunDetail:
         "Get Engine"
-        return self._t.call(SERVICE, OPERATIONS["runs_get_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(SERVICE, OPERATIONS["runs_get_engine"], {"run_id": run_id}, {"inChat": in_chat}, {}, None)  # type: ignore[no-any-return]
 
     def runs_cancel_engine(self, run_id: str) -> RunRow:
         "Cancel Engine"
@@ -5704,9 +5704,11 @@ class AsyncOperations:
         "Start By Hand"
         return await self._t.call(SERVICE, OPERATIONS["runs_start_by_hand"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def runs_get_engine(self, run_id: str) -> RunDetail:
+    async def runs_get_engine(self, run_id: str, *, in_chat: bool | None = None) -> RunDetail:
         "Get Engine"
-        return await self._t.call(SERVICE, OPERATIONS["runs_get_engine"], {"run_id": run_id}, {}, {}, None)  # type: ignore[no-any-return]
+        return await self._t.call(
+            SERVICE, OPERATIONS["runs_get_engine"], {"run_id": run_id}, {"inChat": in_chat}, {}, None
+        )  # type: ignore[no-any-return]
 
     async def runs_cancel_engine(self, run_id: str) -> RunRow:
         "Cancel Engine"

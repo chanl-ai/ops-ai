@@ -33,8 +33,9 @@ from ops_documents.errors import FileMissingError
 from ops_documents.extraction import PlatformPageImages
 from ops_documents.store.extractions import extractions
 from ops_extract import shapes
-from ops_identity import Principal, ServiceUnreachable, dev_service_signer, mint_service_token
+from ops_identity import Principal, ServiceUnreachable, dev_service_signer
 from ops_identity.fastapi import current_caller
+from ops_identity.testing import service_token
 from ops_ingest.reading.models import ReadingError
 from ops_store import isolation
 
@@ -634,7 +635,7 @@ async def test_14b_a_role_or_token_without_documents_edit_corrects_nothing(make:
     models = Models(INVOICE_MD, extract=INVOICE_READ, extract_second=INVOICE_READ)
     s = service(make, models)
     fid = await s.stored("\n".join(INVOICE_PAGES[0] + INVOICE_PAGES[1]).encode(), name="invoice.txt")
-    view_only = mint_service_token(
+    view_only = service_token(
         dev_service_signer(), service="agents", audience="documents", tenant_id=s.tenant, scopes=["documents:view"],
         team_id="team_ops",
     )  # fmt: skip

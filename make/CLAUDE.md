@@ -19,7 +19,8 @@ public target with its `## ` comment. Rules shared with every folder:
 | Tests never drive the stack | `env.mk` refuses `up`, `down`, `restart`, `migrate`, `reset-db` and the other stack goals when `PYTEST_CURRENT_TEST` is set |
 | Update the doc in the same change | `docs/architecture/make.md` lists every fragment, target and variable |
 
-Any change to a file here makes `make test` (with no `PKG`) run the full `make verify` (`scripts/verify-changed.sh`).
+A change to a file here makes `make test` (with no `PKG`) run the full `make verify` (`scripts/verify-changed.sh`),
+except this guide and `checks.mk`, which run the check list and the docs checks: no suite reads them.
 Check a change with `make help`, `make -n <target>` and the fragment's own test where there is one
 (`uv run pytest -q scripts/tests/test_make_stack.py` for the stack targets).
 
@@ -75,7 +76,7 @@ run records and knowledge pages have no delete route, so they stay. Code: `sdk/p
 |---|---|
 | `dev.mk` | `up`, `down`, `restart`, `health`, `logs`, `ports`, `sample-team`, `sample-teams` (the first teams: Wealth, Lending, Risk), `demo`, `demo-walk`, `demo-model`, `demo-salesforce*`, `fake-apps`, `runner-wasm`, `reset-db` |
 | `checks.mk` | `checks` (the one list of checks; `STAGED=1` for those a staged path can change), `checks-list`; a check is a name in `CHECKS` with its `check-run.<name>` command and `check-paths.<name>` pattern |
-| `python.mk` | `test` (T= honoured by every service), `test-impacted` (BASE=, PLAN=1), `agent-guard`, `python-install`, `python-verify`, `sbom` |
+| `python.mk` | `test` (T= honoured by every service; PAR= workers for a suite on `PAR_SUITES`, at most `PAR_MAX`, default 4), `test-impacted` (BASE=, PLAN=1; several picked files of a listed suite run on workers; every run ends with `N of M test files not run` unless it ran them all), `agent-guard`, `python-install`, `python-verify`, `sbom` |
 | `git.mk` | `commit`, `commit-hunks`, `my-hunks`, `whats-mine`, `unstage`, `git-rules`, `review`, `review-dry-run` (a read-only `make -n` in a `git archive` export; `scripts/in_export_only.py` refuses any checkout) ([Commits](../CLAUDE.md#commits)) |
 | `usecase.mk` | `usecase-test`, `usecase-report`, `usecase-list`, `usecase-show`, `usecase-coverage`, `usecase-new`, `usecase-reset`, `usecase-runner-test` |
 | `sdk.mk`, `docs.mk` | `openapi`, `sdk`, `sdk-verify`, `sdk-check`; `docs-verify`, `docs-guides-check` |

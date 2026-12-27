@@ -8,13 +8,13 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { ROOT, check, chromium, evidenceDir, finish, uiTarget, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { ROOT, check, chromium, evidenceDir, finish, stackUrl, uiTarget, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const SHARED = process.env.OPS_UC445_SHARED === '1';
 // James locally, the builder role account on staging; on staging every name carries the run's prefix and is cleaned up.
 const T = uiTarget('builder', { email: 'j.richardson@harborpine.example', password: 'northfield-demo' });
-const agents = SHARED ? 'http://127.0.0.1:8700' : T.agents;
-const platform = SHARED ? 'http://127.0.0.1:8710' : T.platform;
+const agents = SHARED ? stackUrl('agents') : T.agents;
+const platform = SHARED ? stackUrl('platform') : T.platform;
 const JAMES = T.email;
 // The upload carries the prefix too, so the cleanup finds it by name.
 const PDF_NAME = T.name('TEST012.pdf', 'id').replace(/^(\w+)_/, '$1-');
@@ -180,7 +180,7 @@ async function body(consoleUrl) {
 }
 
 try {
-  if (SHARED) await body('http://localhost:3016');
+  if (SHARED) await body(stackUrl('console'));
   else await withUiStack(body, { platform: true });
 } finally {
   // Runs whether the checks passed or not: deletes the prefix's workflows and file, or archives a workflow that has run.

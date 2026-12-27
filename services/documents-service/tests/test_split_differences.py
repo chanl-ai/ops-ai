@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from .conftest import OPS, Make
+import httpx
+
+from .conftest import OPS, Make, Service
 from .test_document_types import Prices, data
 from .test_extractions import Floor
 from .test_masked_reads import Masking
@@ -45,6 +47,15 @@ class Several(Edge):
         }
 
 
+async def several_read(s: Service, c: httpx.AsyncClient) -> dict[str, Any]:
+    """The packet split, with each of its documents read."""
+    fid = await s.stored(BODY, name="packet.pdf", mime=PDF)
+    for kind in KINDS:
+        body = {"id": kind, "name": kind, "fields": FIELDS}
+        data(await c.post("/v1/document-types", json=body, headers=OPS), 201)
+    return await settled(c, await start(c, fid), all_read)
+
+
 async def test_a_file_names_its_splits_and_one_of_an_earlier_version_can_no_longer_be_changed(make: Make) -> None:
     s = make(Edge(BODY, INITIAL), Floor(0.8), Prices())
     async with s.client as c:
@@ -71,15 +82,11 @@ async def test_values_that_differ_between_documents_are_named_with_their_page_an
 ) -> None:
     s = make(Several(BODY, INITIAL), Floor(0.8), Prices())
     async with s.client as c:
-        fid = await s.stored(BODY, name="packet.pdf", mime=PDF)
-        for kind in KINDS:
-            body = {"id": kind, "name": kind, "fields": FIELDS}
-            data(await c.post("/v1/document-types", json=body, headers=OPS), 201)
-        sid = await start(c, fid)
-        done = await settled(c, sid, all_read)
-        shown = data(await c.get(f"/v1/documents/splits/{sid}/differences", headers=OPS))
+        done = await several_read(s, c)
+        url = f"/v1/documents/splits/{done['id']}/differences"
+        shown = data(await c.get(url, headers=OPS))
         s.extractor.masking = Masking(True)
-        masked = data(await c.get(f"/v1/documents/splits/{sid}/differences", headers=OPS))
+        masked = data(await c.get(url, headers=OPS))
     ids = [seg["id"] for seg in done["segments"]]
     assert shown["documentsRead"] == 3, shown
     assert [(d["field"], d["label"], d["masked"]) for d in shown["differences"]] == [

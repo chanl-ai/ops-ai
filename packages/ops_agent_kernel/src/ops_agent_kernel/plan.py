@@ -29,6 +29,13 @@ TITLE_CHARS = 120
 # The steps shape's states (console lib/types/widgets.ts StepState).
 SHOWN = {"todo": "pending", "doing": "running", "done": "done", "blocked": "failed", "skipped": "done"}
 SKIPPED = " (skipped)"
+# Why the kernel blocks a step, drawn after its title: the turn stopped for the person, or the step's run failed.
+FOR_YOU, FOR_APPROVAL = "waiting for you", "waiting for your approval"
+RUN_FAILED, RUN_CANCELLED = "its run failed", "its run was cancelled"
+RUN_ENDINGS = (RUN_FAILED, RUN_CANCELLED)
+PAUSES = (FOR_YOU, FOR_APPROVAL, *RUN_ENDINGS)
+# The steps shape's row key for the runs a step started: the ids of rows the tool's owner keeps (a workflow's runs).
+RUN_IDS = "runIds"
 
 GRANT = ToolGrant(
     NAME,
@@ -152,29 +159,86 @@ def answer(plan: Plan) -> Json:
 
 
 def part(plan: Plan) -> Json:
-    """The plan as the steps shape: a skipped step reads done with "(skipped)", a blocked one failed with its note."""
+    """The plan as the steps shape: a skipped step reads done with "(skipped)", a blocked one failed with its note,
+    and a step still being worked shows its note too (it waits for an approval while its run goes on). A row names
+    the runs its step started (`RUN_IDS`), so the step is read back with them."""
     steps = plan["steps"]
-    rows: JsonList = [
-        {
-            "title": s["title"]
-            + (SKIPPED if s["status"] == "skipped" else "")
-            + (f": {s['note']}" if "note" in s and s["note"] and s["status"] == "blocked" else ""),
+    rows: JsonList = []
+    for s in steps:
+        note = s.get("note") if s["status"] in ("blocked", "doing") else None
+        row: Json = {
+            "title": s["title"] + (SKIPPED if s["status"] == "skipped" else "") + (f": {note}" if note else ""),
             "state": SHOWN[s["status"]],
         }
-        for s in steps
-    ]
+        if runs := s.get("runs"):
+            row[RUN_IDS] = [*runs]
+        rows.append(row)
     title = f"Did {len(steps)} steps" if finished(plan) else plan["title"]
     return {"type": "widget", "id": "", "shape": "steps", "data": rows, "hint": {"title": title}}
+
+
+def _live(steps: list[PlanStep]) -> PlanStep | None:
+    """The step being worked: the one doing or blocked, else the first not finished."""
+    live = next((s for s in steps if s["status"] in ("doing", "blocked")), None)
+    return live or next((s for s in steps if s["status"] not in FINISHED), None)
+
+
+def step_runs(plan: Plan) -> list[str]:
+    """The runs the step being worked started."""
+    live = _live(plan["steps"])
+    return [*live.get("runs", [])] if live is not None else []
+
+
+def pointing(plan: Plan, run_id: str) -> Plan:
+    """The plan with `run_id` among the runs of the step being worked: a call of that step started or met it. A step
+    blocked because an earlier run did not finish is being worked again."""
+    steps = [s.copy() for s in plan["steps"]]
+    live = _live(steps)
+    if live is not None and run_id not in live.get("runs", []):
+        live["runs"] = [*live.get("runs", []), run_id]
+        if live["status"] == "blocked" and live.get("note") in RUN_ENDINGS:
+            live["status"] = "doing"
+            live.pop("note", None)
+    return {"title": plan["title"], "steps": steps}
+
+
+def run_did_not_finish(plan: Plan) -> bool:
+    """Whether the step being worked is blocked because a run of it failed or was cancelled."""
+    live = _live(plan["steps"])
+    return live is not None and live["status"] == "blocked" and live.get("note") in RUN_ENDINGS
+
+
+def held(plan: Plan, why: str | None = None) -> Plan:
+    """The plan when the reply stops while a run of the step being worked goes on: the step is still being worked,
+    with `why` when the reply waits for something else too (an approval)."""
+    steps = [s.copy() for s in plan["steps"]]
+    live = _live(steps)
+    if live is not None:
+        live["status"] = "doing"
+        live.pop("note", None)
+        if why:
+            live["note"] = why
+    return {"title": plan["title"], "steps": steps}
+
+
+def ended(plan: Plan, why: str) -> Plan:
+    """The plan when a run of the step being worked did not finish: the step is blocked with how the run ended, and
+    no longer waits on its runs."""
+    steps = [s.copy() for s in plan["steps"]]
+    live = _live(steps)
+    if live is not None:
+        live["status"], live["note"] = "blocked", why
+        live.pop("runs", None)
+    return {"title": plan["title"], "steps": steps}
 
 
 def paused(plan: Plan, why: str) -> Plan:
     """The plan when the turn stops before it finished: the step being worked is blocked, with why."""
     steps = [s.copy() for s in plan["steps"]]
-    live = next((s for s in steps if s["status"] in ("doing", "blocked")), None)
-    live = live or next((s for s in steps if s["status"] not in FINISHED), None)
+    live = _live(steps)
     if live is not None:
         live["status"], live["note"] = "blocked", why
-    return {**plan, "steps": steps}
+    return {"title": plan["title"], "steps": steps}
 
 
 # What a second plan call is told: the plan is kept and ticked by the turn itself.
@@ -193,7 +257,7 @@ def ticked(plan: Plan) -> Plan:
         nxt = next((s for s in steps if s["status"] == "todo"), None)
         if nxt is not None:
             nxt["status"] = "doing"
-    return {**plan, "steps": steps}
+    return {"title": plan["title"], "steps": steps}
 
 
 def closed(plan: Plan) -> Plan:
@@ -202,7 +266,7 @@ def closed(plan: Plan) -> Plan:
     for s in plan["steps"]:
         status = {"doing": "done", "blocked": "done", "todo": "skipped"}.get(s["status"], s["status"])
         steps.append({**s, "status": status})
-    return {**plan, "steps": steps}
+    return {"title": plan["title"], "steps": steps}
 
 
 def from_part(part: Json) -> Plan | None:
@@ -214,17 +278,30 @@ def from_part(part: Json) -> Plan | None:
         title, status = str(row.get("title") or ""), back.get(str(row.get("state")), "todo")
         if title.endswith(SKIPPED):
             title, status = title[: -len(SKIPPED)], "skipped"
-        steps.append({"title": title, "status": status})
-    title = str(json_object(part.get("hint")).get("title") or "Plan")
-    plan: Plan = {"title": title, "steps": steps}
+        step: PlanStep = {"title": title, "status": status}
+        waits = status in ("blocked", "doing")
+        if waits and (why := next((p for p in PAUSES if title.endswith(f": {p}")), None)) is not None:
+            # The kernel's own note is read back as the note, so a step paused again is not drawn with it twice.
+            step["title"], step["note"] = title[: -len(why) - 2], why
+        if runs := [str(r) for r in json_list(row.get(RUN_IDS))]:
+            step["runs"] = runs
+        steps.append(step)
+    plan: Plan = {"title": str(json_object(part.get("hint")).get("title") or "Plan"), "steps": steps}
     return None if not steps or finished(plan) else plan
 
 
-def prompt(plan: Plan) -> str:
-    """The plan an earlier turn left unfinished, for this turn to go on with."""
+def prompt(plan: Plan, waits: bool = False) -> str:
+    """The plan an earlier turn left unfinished, for this turn to go on with. With `waits`, the step being worked
+    waits on a run that has not ended: nobody answered it, and the run's state is told with the chat's runs."""
     lines = "\n".join(f"- {s['title']}: {s['status']}" for s in plan["steps"])
+    if waits:
+        how = (
+            "The step being worked waits on a run that has not ended (below): do not go on to the next step before "
+            "it ends."
+        )
+    else:
+        how = "Go straight to the reads of the first step not done (a blocked step waited for the person or failed)."
     return (
-        f"## Plan in progress: {plan['title']}\n\n{lines}\n\nGo straight to the reads of the first step not done (a "
-        "blocked step waited for the person, who has now answered). The checklist ticks itself as your reads come "
+        f"## Plan in progress: {plan['title']}\n\n{lines}\n\n{how} The checklist ticks itself as your reads come "
         "back, so do not call plan."
     )

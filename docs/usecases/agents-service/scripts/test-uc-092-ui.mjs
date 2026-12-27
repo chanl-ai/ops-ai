@@ -57,7 +57,8 @@ await withUiStack(
         await page.getByTestId('definition-palette-group').getByText(t.label, { exact: true }).first().click();
         const form = page.getByTestId('node-settings-form').first();
         await form.waitFor({ timeout: 10_000 });
-        const fields = await form.locator(':scope > div').count();
+        // Each setting is one child of the form, whatever its element: a div, or a fieldset for a group of inputs.
+        const fields = await form.locator(':scope > *').count();
         const jsonShown = await page.getByTestId('definition-node-parameters').isVisible();
         forms.push({ type: t.id, fields, expected: t.ui.order.length, jsonShown });
         await page.getByTestId('definition-node-delete').click();

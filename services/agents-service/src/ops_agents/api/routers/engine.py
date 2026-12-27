@@ -97,6 +97,7 @@ from ..envelope import ok
 from ..file_names import named, names_asked_once
 from ..publish_policy import decide, team_document
 from ..run_story import Decision, decisions_in, files_in, steps_view
+from ..runs import graph_store
 from ..schedule_view import ScheduleView, schedule_views
 from ..schemas import (  # pyright: ignore[reportPrivateImportUsage]
     SSE_RESPONSE,
@@ -209,16 +210,27 @@ async def node_types(rt: Rt, me: Reader) -> JSONResponse:
 
 
 class DefinitionInput(In):
-    """Exactly one of `yaml` (YAML or JSON text) and `definition` (the parsed object)."""
+    """Exactly one of `yaml` (YAML or JSON text) and `definition` (the parsed object); `baseVersion` and `baseDigest`
+    together, or neither."""
 
     yaml: str | None = None
     definition: dict[str, JsonValue] | None = None
+    # The newest version and its digest as the definition's author read them; left out, the save is not compared.
+    base_version: int | None = None
+    base_digest: str | None = None
 
     @model_validator(mode="after")
     def _one(self) -> DefinitionInput:
         if (self.yaml is None) == (self.definition is None):
             raise ValueError("send exactly one of yaml and definition")
+        if (self.base_version is None) != (self.base_digest is None):
+            raise ValueError("send both of baseVersion and baseDigest, or neither")
         return self
+
+    def base(self) -> tuple[int, str] | None:
+        if self.base_version is None or self.base_digest is None:
+            return None
+        return self.base_version, self.base_digest
 
 
 class DefinitionCheck(Out):
@@ -287,6 +299,8 @@ class DefinitionPublished(Out):
     digest: str
     # False when this exact definition was stored before; its version is returned.
     created: bool
+    # The version that was the newest before this one was stored; None for the first, and when none was stored.
+    replaced_version: int | None = None
     # What the definition leaves out that does not stop it saving, such as a typed review step's missing param.
     warnings: list[DefinitionWarning] = Field(default_factory=list[DefinitionWarning])
 
@@ -425,22 +439,31 @@ async def _checked(
 async def create_definition(rt: Rt, me: Me, body: DefinitionInput) -> JSONResponse:
     """Stores the definition as the workflow's next version, once it passes every check; the same definition again
     returns its version (200). A definition with failing checks is refused with them in `details.checks`. 403 unless
-    the caller is a builder or admin of the team that owns the workflow (the acting team for a new one).
+    the caller is a builder or admin of the team that owns the workflow (the acting team for a new one). With
+    `baseVersion` and `baseDigest`, 409 `stale_base` when they are not the newest version, with who saved it and when,
+    and nothing is stored. `replacedVersion` is the version that was the newest before the one stored.
     No request transaction: the AI-steps policy (platform-service) and document types (documents-service) are asked
     between its reads and its write, with none open."""
     d = _parsed(body)
     held = await definitions(rt).row(d.id, team=current_team())
-    data = await _store_version(rt, me, d, held)
+    data = await _store_version(rt, me, d, held, base=body.base())
     return ok(data, status=201 if data["created"] else 200)
 
 
 async def _store_version(
-    rt: Runtime, me: Principal, d: WorkflowDefinition, held: StoredDefinition | None, *, reopen: bool = False
+    rt: Runtime,
+    me: Principal,
+    d: WorkflowDefinition,
+    held: StoredDefinition | None,
+    *,
+    reopen: bool = False,
+    base: tuple[int, str] | None = None,
 ) -> Json:
     """Stores `d` as the next version of a workflow `held` is the newest version of (None for a new one), once it
     passes every check and the AI-steps gate, with its type references pinned; returns the version as
     DefinitionPublished. A new definition and a version made from the working copy both come here; the copy passes
-    `reopen`, so a restored older version becomes a new draft instead of returning the superseded one."""
+    `reopen`, so a restored older version becomes a new draft instead of returning the superseded one. A `base` that
+    is no longer the newest version is refused by the write itself (409 `stale_base`)."""
     # A new workflow belongs to the team the caller names, or its own; a dev session acts across teams, so with neither
     # it is refused rather than saved as no team's, which every team would see.
     new_team = current_team() or me.team_id or None
@@ -466,7 +489,7 @@ async def _store_version(
     # workflow through review instead of being told it is another team's.
     team = held.team_id if held is not None else new_team
     try:
-        version, created = await definitions(rt).publish(
+        published = await definitions(rt).publish(
             d.id,
             name=d.name or d.id,
             definition=d.wire(),
@@ -475,9 +498,16 @@ async def _store_version(
             by=me.actor,
             team=team,
             reopen=reopen,
+            base=base,
         )
     except WorkflowOwnedError as e:
         raise Conflict(f"{d.id} is another team's workflow; choose another id.", code="workflow_owned") from e
+    except StaleWorkingCopy as e:
+        # Only a save that names a base is compared.
+        if base is not None:
+            refuse_stale(base, e.version, e.digest, saved_by=e.saved_by, saved_at=e.saved_at)
+        raise
+    version, created = published
     acting = team or current_team() or ""
     found = advise(d, REGISTRY) + await step_shapes.field_warnings(rt, acting, d)
     found += await unattended_sign_in_warnings(rt, acting, d)
@@ -488,6 +518,7 @@ async def _store_version(
         "version": version,
         "digest": digest,
         "created": created,
+        "replacedVersion": published.replaced,
         "warnings": cast(JsonList, warnings),
     }
 
@@ -1914,8 +1945,12 @@ async def list_engine_runs(
 
 
 @runs_router.get("/{run_id}", name="get_engine", tags=["runs"], response_model=Envelope[RunDetail])
-async def get_engine_run(rt: Rt, me: Reader, run_id: str) -> JSONResponse:
+async def get_engine_run(
+    rt: Rt, me: Reader, run_id: str, in_chat: Annotated[bool, Query(alias="inChat")] = False
+) -> JSONResponse:
     """The run with every step from the journal: per node its input, output, port, attempts and errors.
+    With `inChat`, as the card in the chat that started it shows it: masked too when that chat's agent masks personal
+    data, whatever the team's setting is.
     No request transaction. One transaction reads the run (a run the caller may not see is not found before any other
     service is asked) and what it is told from; names, the masking policy and file names come from platform-service and
     files-service with none open; the reply is then built from those answers."""
@@ -1931,8 +1966,11 @@ async def get_engine_run(rt: Rt, me: Reader, run_id: str) -> JSONResponse:
             ends, versions = await run_story.outcome_reads(rt, [raw])
             children = await started_runs(store, steps)
             known = await actor_reads(rt, [*reads.raws(raw, steps), started_by_of(raw)])
+            chat = await graph_store(rt).thread_row(run.chat_id) if in_chat and run.chat_id else None
         who = await named_actors(rt, known)
-        masking = await ai_steps_gate.people_see_masked(rt, run.team_id or None)
+        masking = (in_chat and ai_steps_gate.agent_masks(rt, chat)) or await ai_steps_gate.people_see_masked(
+            rt, run.team_id or None
+        )
         names = getattr(rt, "team_names", None)
         team = (await names.name(run.team_id) if names is not None else None) or run.team_id
         await run_story.ask_story(rt, raw, steps, reads)

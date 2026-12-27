@@ -15,7 +15,8 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from ops_identity import ServiceClient, dev_service_signer, mint_service_token
+from ops_identity import ServiceClient, dev_service_signer
+from ops_identity.testing import service_token
 from ops_platform.as_person import PersonCalls
 from ops_platform.store.roles import mirror_membership
 from ops_platform.store.tables import (
@@ -235,7 +236,7 @@ async def test_the_internal_get_stays_in_its_budget(platform: Platform) -> None:
     app, client = platform.internal_app, platform.internal
 
     tenant = (await platform.person()).tenant_id
-    token = mint_service_token(CALLER, service="agents", audience="platform", tenant_id=tenant, ttl_s=60)
+    token = service_token(CALLER, service="agents", audience="platform", tenant_id=tenant)
 
     async def seed(_n: int) -> Seeded:
         return Seeded(headers={"Authorization": f"Bearer {token}"})

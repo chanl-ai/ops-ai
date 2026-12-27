@@ -31,7 +31,8 @@
                         fixed, which starts the count again: only queue runs that started after the newest closed one
                         was closed are compared; `queue-paused` prints it and exits 1). When gh cannot open that issue
                         or read the run before, the pull request is still handed to a person and nothing is put back.
-                        A failed push run on develop (a full run every time) reruns its failed jobs once, nothing else
+                        A failed push run on develop (the full run, when one was due) reruns its failed jobs once, from
+                        main's copy of queue-retry.yml only once that copy starts for develop
   queue-paused          prints the open `queue-paused` issue and exits 1, or exits 0 with none
   overlap --pr N        ci.yml job `plan`, pull requests only: warns when an older open pull request changes the same
                         shared CI file (SHARED_CI); never fails
@@ -213,9 +214,11 @@ def ahead_of(run: str, branch: str, pr: int) -> list[int]:
 
 
 def develop_push_step(branch: str, attempt: int, conclusion: str) -> str:
-    """What a finished push run on develop asks for: rerun (its first failure), or nothing. Every push to develop runs
+    """What a finished push run on develop asks for: rerun (its first failure), or nothing. A full run of develop runs
     every job, so a flaky job fails it more often than it failed the path-planned run. There is no pull request to
-    comment on or queue; a second failure is for whoever watches develop."""
+    comment on or queue. Not reached until queue-retry.yml on main starts for develop (GitHub runs main's copy, which
+    starts for the merge queue only): until then `make ci-full-run` is what runs a red develop again, and the full run
+    itself opens the issue `develop is red` (scripts/ci_clock.py)."""
     failed = conclusion in ("failure", "timed_out")
     return "rerun" if branch == "develop" and attempt <= 1 and failed else "nothing"
 
@@ -1260,7 +1263,8 @@ def repeated_jobs(run: str, names: set[str], batch: set[int]) -> set[str] | None
     group run of ci.yml that ended green or red (a cancelled one is the queue rebuilding its group, a running one has no
     result) and started after the newest pause issue was closed, so that closing the issue starts the count again.
     One job red in two groups in a row is not one pull request's red. `batch` is the pull request of `run` and the ones
-    ahead of it in its batch: their runs carry the same red once per entry, not another group's. None when gh cannot
+    ahead of it in its batch: their runs carry the same red once per entry, not another group's. A job named i/n is the
+    same job whatever n is: n follows the seconds table (scripts/test_shard.py). None when gh cannot
     give the listing, the closed pause or the earlier run's jobs: the caller does not know whether the red repeats."""
     if not names:
         return set()
@@ -1302,7 +1306,8 @@ def repeated_jobs(run: str, names: set[str], batch: set[int]) -> set[str] | None
         last = max(before, key=lambda r: int(r["databaseId"]))
         if last["conclusion"] == "success":
             return set()
-        return names & {name for name, _ in red_jobs(str(last["databaseId"]))}
+        earlier = {re.sub(r"/\d+$", "", name) for name, _ in red_jobs(str(last["databaseId"]))}
+        return {name for name in names if re.sub(r"/\d+$", "", name) in earlier}
     except (SystemExit, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
         return None
 

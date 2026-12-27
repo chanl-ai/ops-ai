@@ -15,11 +15,12 @@ In this example a team member starts work that runs in the background, sees it o
 
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
-| S1 | A member sees a sync, a reading and a workflow run with their names, team and starter, and sees them end | api, sdk, ui | 1-2 | 2 |
-| S2 | A run that failed says why in a sentence, with no text from the system that failed | api, sdk, cli, ui | 3 | 3 |
-| S3 | The member tries it again and the same run finishes; a running one is stopped | api, sdk, cli, ui | 4-6 | 4, 5, 6 |
-| S4 | Another team sees none of it; the admin sees both teams in one list | api, sdk, cli, ui | 7-8 | 7, 8 |
-| S5 | A service that does not answer is named and the rest is listed; the command line shows the page's rows | api, cli, ui | 9-10 | 9, 10 |
+| S1 | A member sees a sync, a reading and a workflow run with their names, team and starter, and sees them end | api | 1-2 | 2 |
+| S2 | A run that failed says why in a sentence, with no text from the system that failed | api | 3 | 3 |
+| S3 | The member tries it again and the same run finishes; a running one is stopped | api | 4-6 | 5 |
+| S4 | Another team sees none of it; the admin sees both teams in one list | api | 7-8 | 8 |
+| S5 | A service that does not answer is named and the rest is listed | api | 9 | 9 |
+| S6 | The command line shows the same rows as the page | cli | 10 | 10 |
 
 ## Who is in it
 

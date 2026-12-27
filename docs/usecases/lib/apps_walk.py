@@ -206,7 +206,8 @@ _TOKENS = Path(tempfile.mkdtemp(prefix="apps-cli-tokens-"))
 def ops_cli(role: str, *args: str, stdin: str | None = None, options_first: bool = False) -> tuple[int, Any]:
     """`ops <args> --as <role> --json` as a developer runs it from the repo, signed in like `make api` against this
     run's services, with `stdin` as its input (how a secret is given). Returns the exit code and the parsed answer, or
-    the raw text when it is not JSON. `options_first` puts `--as` and `--json` before the verb, where `opsai workflows`
+    the raw text when it is not JSON. What a command that failed said on stderr is printed, so a check that reads the
+    answer alone still leaves the reason in the run's output. `options_first` puts `--as` and `--json` before the verb, where `opsai workflows`
     reads them."""
     said = [args[0], "--as", role, "--json", *args[1:]] if options_first else [*args, "--as", role, "--json"]
     env = {
@@ -221,6 +222,8 @@ def ops_cli(role: str, *args: str, stdin: str | None = None, options_first: bool
         ["uv", "run", "--quiet", "opsai", *said],
         cwd=ROOT, env=env, input=stdin, capture_output=True, text=True, timeout=180, check=False,
     )  # fmt: skip
+    if p.returncode:
+        print(f"opsai {' '.join(args[:2])} exited {p.returncode}: {p.stderr.strip()[-400:] or 'nothing on stderr'}")
     try:
         return p.returncode, json.loads(p.stdout)
     except ValueError:

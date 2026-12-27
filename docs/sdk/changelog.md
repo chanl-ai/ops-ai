@@ -24,6 +24,8 @@ Not released yet. Upgrade from 1.0.0 or later.
 - `opsai kb search` narrows one question: `--collection`, `--filter key=value` (repeat it, with `--match any` for either), `--keyword-floor`, `--meaning-floor` and `--limit`. With none of them it sends the question alone, as before.
 - Both SDKs filter knowledge lists: bases by template and health, sources by type and status, and a source's syncs and documents by status.
 - `jobs` in both SDKs and `opsai jobs` list background jobs, try a failed one again and stop one.
+- Programs sharing one saved sign-in no longer sign each other out. `opsai logout` ends it on the server and removes its tokens.
+- `opsai` takes `--profile`, `--team`, `--base-url`, `--json` and `--quiet` before or after the verb in every area; the one after the verb wins.
 
 **Breaking changes and required actions**
 
@@ -35,6 +37,7 @@ Not released yet. Upgrade from 1.0.0 or later.
 - Command line: `opsai kb set --rewrite` takes `off` or `rewrite`. `none` is no longer accepted: the service never kept it, so pass `off`.
 - Command line: `opsai kb set` with no setting named exits 1 and saves nothing. It used to send an empty change and exit 0.
 - Command line: `opsai kb changes` lists the open changes when no `--view` is given. It used to list the resolved ones, so a script that reads decided changes passes `--view resolved`. `--view` takes `open`, `mine`, `resolved` or `all` and refuses any other value.
+- Command line scripts: `opsai agents list`, `opsai workflows types` and `opsai people me` print short lines for people. Add `--json` where a script reads their output; the JSON is unchanged.
 
 **Upgrade steps**: [Upgrade to 2.0.0](upgrading.md#upgrade-to-200).
 

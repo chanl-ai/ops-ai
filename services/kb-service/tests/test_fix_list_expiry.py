@@ -5,8 +5,8 @@ from datetime import UTC, datetime, timedelta
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import service_token
 from ops_kb.store import questions as rows
 from ops_kb.store.knowledge import KnowledgeStore, kb_unanswered
 from ops_store import isolation
@@ -47,8 +47,8 @@ async def test_the_agents_service_may_send_nothing_but_its_reports(engine: Async
 async def test_documents_service_may_not_report_an_answer(engine: AsyncEngine, tenant: str) -> None:
     async with builder(engine, tenant) as james:
         kb_id, _ = await base_with(james, ("Wire fees", FEES))
-        token = mint_service_token(
-            dev_service_signer(), service="documents", audience="kb", tenant_id=tenant, ttl_s=TEST_TOKEN_TTL_S,
+        token = service_token(
+            dev_service_signer(), service="documents", audience="kb", tenant_id=tenant,
             scopes=["events:emit"], team_id=TEAM,
         )  # fmt: skip
         payload = {"kbIds": [kb_id], "question": MISS}

@@ -9,8 +9,8 @@ from datetime import UTC, datetime
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import mint
 from ops_service_kit.http import Json
 from ops_tools.auth.tokens import Tokens
@@ -30,8 +30,8 @@ JAMES = "usr_james"
 def as_james(tenant: str) -> dict[str, str]:
     """agents-service's token for a run in the module's team, and the person the run acts for, self-signed as a dev
     stack's are."""
-    service = mint_service_token(
-        dev_service_signer(), service="agents", audience="tools", tenant_id=tenant, team_id=TEAM
+    service = service_token(
+        dev_service_signer(), service="agents", audience="tools", tenant_id=tenant, team_id=TEAM, ttl_s=TEST_TOKEN_TTL_S
     )
     claims = {
         "sub": JAMES,

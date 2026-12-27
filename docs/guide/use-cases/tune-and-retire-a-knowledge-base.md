@@ -12,7 +12,7 @@ Two of the base's settings help here. Rerank has a model reorder the closest mat
 question, and a new base starts with it on. Question rewrite turns a loosely worded question into better search terms
 before the search runs, and a new base starts with it off. Each search then shows you what was done to the question.
 
-Rerank shapes the **Test** sheet, `opsai kb search` and the query route. It does not change what an agent retrieves.
+Rerank shapes the **Test** sheet, `opsai kb search`, the query route, and what an agent or a workflow retrieves.
 When you no longer need a base, deleting it first tells you which agents still use it.
 
 ## The plan
@@ -81,8 +81,9 @@ wording or the base is at fault. If you delete a base without reading the dialog
   search gave them, and the trace says "The search order was kept" with the reason. A chunk's score is remembered
   for 30 days by default, so the same question over the same chunks does not ask the model again. A different model
   scores them again.
-- An agent's or a workflow's search reranks too, within about 5 seconds for the whole search, and scores twice the
-  chunks it returns. When that time runs out it keeps the search order ([How search works](../how-search-works.md#rerank)).
+- An agent's or a workflow's search reranks too, and scores twice the chunks it returns. The model steps of
+  one search share 4 seconds. When that time runs out it keeps the search order
+  ([How search works](../how-search-works.md#rerank)).
 
 ## Next
 

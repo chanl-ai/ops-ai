@@ -344,3 +344,14 @@ def test_make_up_checks_the_database_before_it_claims_the_offset_or_stops_a_serv
     cmd = ["make", "-n", "up", "OPS_INFRA=shared", "OPS_PORT_OFFSET=7"]
     plan = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, env=env, check=True).stdout
     assert 0 <= plan.find("--check-owner") < plan.find("check-offset") < plan.find("stop-stale"), plan[:2000]
+
+
+def test_make_up_stops_at_a_database_that_is_not_there_before_it_stops_a_service(database: str) -> None:
+    missing = subprocess.run(
+        [sys.executable, str(SCRIPT), database, "--exists"], capture_output=True, text=True, cwd=ROOT, check=False
+    )
+    assert missing.returncode == 1 and f"no database {NAME}" in missing.stdout, (missing.stdout, missing.stderr)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("OPS_", "MAKE", "MFLAGS", "PYTEST_CURRENT_TEST"))}
+    cmd = ["make", "-n", "up"]
+    plan = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, env=env, check=True).stdout
+    assert 0 <= plan.find("--exists") < plan.find("stop-stale"), plan[:2000]

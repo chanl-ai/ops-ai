@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- agents-service, stamped at 20261224_2359_agent_governance
+-- agents-service, stamped at 20261225_2200_runs_chat
 CREATE TABLE engine_definitions (
 	tenant_id VARCHAR(64) NOT NULL, 
 	workflow_id VARCHAR(64) NOT NULL, 
@@ -67,9 +67,13 @@ CREATE TABLE engine_runs (
 	created_at VARCHAR(32) NOT NULL, 
 	updated_at VARCHAR(32) NOT NULL, 
 	finished_at VARCHAR(32) NULL, 
+	chat_id VARCHAR(64) NULL, 
+	chat_step VARCHAR(200) NULL, 
 	CONSTRAINT engine_runs_pkey PRIMARY KEY (id), 
 	CONSTRAINT uq_engine_runs_key UNIQUE (tenant_id, workflow_id, run_key)
 );
+GO
+CREATE INDEX ix_engine_runs_chat ON engine_runs (tenant_id, chat_id) WHERE chat_id IS NOT NULL;
 GO
 CREATE INDEX ix_engine_runs_parent_status ON engine_runs (tenant_id, created_by, status);
 GO
@@ -1694,5 +1698,5 @@ CREATE TABLE alembic_version (
     CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version (version_num) VALUES ('20261224_2359_agent_governance');
+INSERT INTO alembic_version (version_num) VALUES ('20261225_2200_runs_chat');
 GO

@@ -19,6 +19,7 @@ from ._cli.connectors import main as connectors_main
 from ._cli.jobs import main as jobs_main
 from ._cli.kb import main as kb_main
 from ._cli.login import main as login_main
+from ._cli.logout import main as logout_main
 from ._cli.memories import main as memories_main
 from ._cli.people import models_main, people_main
 from ._cli.records import cases_main, documents_main, files_main
@@ -49,6 +50,7 @@ def _plugin(argv: list[str]) -> int:
 
 AREAS: dict[str, tuple[Area, str]] = {
     "login": (login_main, "sign in and keep the session in a profile"),
+    "logout": (logout_main, "end a profile's sign-in and remove its tokens"),
     "plugin": (_plugin, "build and check a plugin: validate, test"),
     "workflows": (workflows_main, "author and run workflows: validate, apply, publish, run"),
     "agents": (agents_main, "author and chat with agents: apply, publish, chat, test"),

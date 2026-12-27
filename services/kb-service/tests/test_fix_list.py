@@ -13,8 +13,8 @@ from typing import Any
 import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_identity import dev_service_signer, mint_service_token
-from ops_identity.testing import TEST_TOKEN_TTL_S
+from ops_identity import dev_service_signer
+from ops_identity.testing import service_token
 
 from .test_bases_and_sources import data
 from .test_doc_trust import FEES, TEAM, as_role, base_with, builder
@@ -36,8 +36,8 @@ async def listed(client: httpx.AsyncClient, kb_id: str, **params: Any) -> list[d
 async def event(
     client: httpx.AsyncClient, tenant: str, name: str, payload: dict[str, Any], team: str = TEAM
 ) -> httpx.Response:
-    token = mint_service_token(
-        dev_service_signer(), service="agents", audience="kb", tenant_id=tenant, ttl_s=TEST_TOKEN_TTL_S,
+    token = service_token(
+        dev_service_signer(), service="agents", audience="kb", tenant_id=tenant,
         scopes=["events:emit"], team_id=team,
     )  # fmt: skip
     body = {"name": name, "key": f"evt_{name}_{team}", "teamId": team, "payload": payload}

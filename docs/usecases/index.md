@@ -140,7 +140,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-224 | agents-service | A person corrects a document read in Human Tasks and sees the reply and cases | ui | `agents-service/a-person-corrects-a-document-read.md` |
 | uc-225 | agents-service | A reviewer takes a workflow Human Task and sees its deadline | ui | `agents-service/a-reviewer-takes-a-workflow-human.md` |
 | uc-226 | agents-service | A mailbox workflow takes every shape of email | api, ui | `agents-service/every-shape-of-email.md` |
-| uc-227 | console | A file is read on its own page: Preview, Extract with a document type, each field with its confidence and quote, and Read as on the Files list | ui | `console/file-extraction.md` |
+| uc-227 | console | A file is read on its own page: Preview, Extract with a document type, each field with its confidence, its quote hidden from a team that hides personal data, and Read as on the Files list | ui | `console/file-extraction.md` |
 | uc-228 | console | Starting a run from the list and the editor, and a run and a case on their own pages, with screenshots for a before-and-after comparison | ui | `console/start-run-and-records.md` |
 | uc-243 | documents-service | Builders manage document types, versions, samples and test runs in the console | ui | `documents-service/builders-manage-document-types.md` |
 | uc-244 | agents-service | Extract on a file saves what was read, and deleting the file purges it | api, ui | `agents-service/a-file-is-extracted-and-purged.md` |
@@ -170,14 +170,14 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-395 | tools-service | A tool presents a client certificate from its connection to a system that requires one | api | `tools-service/connections-certificate.md` |
 | uc-396 | tools-service | A builder adds an MCP server behind OAuth by its address, signs in once, and its tools run through the same executor | api, ui | `tools-service/mcp-sign-in.md` |
 | uc-397 | tools-service | A workflow's tool step reaches its error and timeout ports on mock answers in a test run, and live reaches the system | api | `tools-service/mock-answers.md` |
-| uc-410 | tools-service | An assistant lists and runs a team's read tools over MCP with an API key; writes, other teams and production are refused | api, ui | `tools-service/mcp-server.md` |
+| uc-410 | tools-service | An assistant lists and runs a team's read tools over MCP with an API key; writes and teams the key is not in are refused | api, ui | `tools-service/mcp-server.md` |
 | uc-267 | console | Admins see roles, a person's effective access and why an action is refused | ui | `console/access-roles-and-checks.md` |
 | uc-233 | console | Start run is a form generated from the trigger's input schema; a file input uploads or picks files and the run gets their ids | ui | `console/run-with-files.md` |
 | uc-257 | console | Tables size each column by what it holds: names trimmed to one line with the whole value on hover, numbers right-aligned, a dash for an empty cell, and the name pinned on a phone | none | `console/table-column-kinds.md` |
 | uc-248 | agents-service | A hold on a customer's account: matched, worked out, approved in time or by a supervisor after the deadline, placed, noted on a case, and the outside system told | ui | `agents-service/a-hold-on-a-customer-s.md` |
 | uc-249 | agents-service | A complaint email: each attachment recognised and its read kept, the complaint read and triaged by an agent, a case by urgency, a hold started, and an approved reply | ui | `agents-service/a-complaint-email-is-triaged-attachments.md` |
 | uc-250 | documents-service | Every fixture of four document types is read end to end | api, sdk | `documents-service/every-fixture-is-read-end-to-end.md` |
-| uc-251 | agents-service | A case reads assembled: typed fields in its case type's order, what it waits on and the drafted action, its run, workflow and file; decided on the task page, the action reads decided | api, ui | `agents-service/a-case-reads-assembled.md` |
+| uc-251 | agents-service | A case reads assembled: typed fields in its case type's order, what it waits on and the drafted action, its run, workflow and file; approved on the task page, the action reads approved | api, ui | `agents-service/a-case-reads-assembled.md` |
 | uc-252 | agents-service | A builder archives a workflow: it starts no run and leaves both lists, its run kept; restored, it serves its live version again | api, ui | `agents-service/archive-a-workflow.md` |
 | uc-400 | agents-service | A workflow forks into two checks and a Join: the step after it runs once with both by the step they came from; a skipped branch is null; a fork meeting at a plain step is warned | api, ui | `agents-service/branches-join.md` |
 | uc-401 | agents-service | A never-run workflow's steps list their output fields by port, from type, settings, answer or operation; a misspelt mapping is warned on save | api | `agents-service/step-output-shapes.md` |
@@ -295,6 +295,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-722 | console | The areas rest on server facts: the seeded people hold the cells the areas are built from, and the tool-call list shows one call by its id | api | `console/console-areas-server-facts.md` |
 | uc-workflows-1 | agents-service | A Schedule trigger starts one run when its tick is due and once per key, and a saved schedule starts one run at each slot from the worker's clock | api, sdk, cli, ui | `agents-service/a-schedule-starts-a-run-once.md` |
 | uc-workflows-2 | agents-service | A builder reads why a test run failed: its kind, code, the failed step, a sentence for an end user and the End it stopped at | api, sdk, cli | `agents-service/a-builder-reads-why-a-test-run-failed.md` |
+| uc-workflows-3 | agents-service | A workflow started from chat outlasts the wait: the call shows a run still going, and the card follows the run to its end | api, ui | `agents-service/a-chat-shows-a-workflow-still-running.md` |
 | uc-platform-1 | platform-service | A team's running work is counted for that team only, and the delete check names it and stops the deletion | api | `platform-service/team-usage-guards-team-deletion.md` |
 | uc-751 | agents-service | Evals keep saved cases and runs for the team | api, sdk, cli, ui | `agents-service/evals-keep-saved-cases-and-runs.md` |
 | uc-752 | agents-service | An agent answers from a knowledge source with a citation, in mock and real mode | api, sdk, ui | `agents-service/an-agent-answers-from-a-knowledge.md` |
@@ -417,3 +418,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-agents-8 | agents-service | An agent names its owner | api, ui | `agents-service/an-agent-names-its-owner.md` |
 | uc-1401 | kb-service | Choose chunks, and say when nothing answers | api, sdk, cli | `kb-service/set-how-a-search-chooses-chunks.md` |
 | uc-1402 | kb-service | Try settings on one document | api, sdk | `kb-service/try-source-settings-on-one-document.md` |
+| uc-1320 | documents-service | A masking team never reads a real number from a document | api, ui | `files-and-documents/a-masking-team-never-reads-a-real-number.md` |
+| uc-1015 | agents-service | A builder works on an agent's page with its limits and accounts | ui | `agents-service/a-builder-works-on-an-agent.md` |
+| uc-1016 | agents-service | A builder opens every step type and reads only plain words | ui | `agents-service/a-builder-opens-every-step-type.md` |
+| uc-1017 | agents-service | A workflow asks a person a question and goes on with the answer | sdk, cli | `agents-service/a-workflow-asks-a-person-a-question.md` |

@@ -200,8 +200,15 @@ with ExitStack() as stack:
         refused(OTHER_KEY, "/team_ops") == (403, "team_forbidden"),
     )
 
-    # 5. Production is refused until a team allows it; no key is 401; a person's console token is 401 too: the MCP
-    # address takes only a token issued for it (an assistant's sign-in), and a viewer's calls are refused per call.
+    # 5. The address is /mcp/<team>/<link>, so "production" in it is a team the caller is not in; no key is 401; a
+    # person's console token is 401 too: the MCP address takes only a token issued for it (an assistant's sign-in), and
+    # a viewer's calls are refused per call.
+    segment = refused(OPS_KEY, "/production/team_ops")
+    check(
+        "5 /mcp/production/team_ops names a team the key is not in: 403 team_forbidden",
+        segment == (403, "team_forbidden"),
+        segment,
+    )
     nokey = refused(None, "/team_ops")
     check("5 no credential is 401", nokey == (401, "unauthorized"), nokey)
     console = refused(ravi.get("token", ""), "/team_ops")

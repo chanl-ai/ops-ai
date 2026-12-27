@@ -31,7 +31,7 @@ def test_over_the_cap_the_diffs_own_use_cases_still_run(tmp_path: Path) -> None:
     assert own == ["uc-950", "uc-951"]
     assert len(chosen) == ci_usecases.MAX_PICK
     assert {"uc-950", "uc-951"} <= set(chosen)
-    assert "skipped" in why and "uc-9" in why
+    assert "20 left to the nightly" in why and "uc-9" in why
     assert ci_usecases.cap(known, own)[0] == chosen  # the same sample every run
 
 
@@ -365,7 +365,7 @@ def test_stories_run_one_at_a_time_and_the_nightly_runs_each(
 def test_a_flaky_story_can_be_parked_and_a_change_to_it_gates_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    entry = {**_entry("story-uc-224", str(dt.date.today())), "issue": 1}
+    entry = {**_entry("story-uc-224", str(dt.date.today() + dt.timedelta(days=1))), "issue": 1}
     assert quarantine.problems({"entries": [entry]}, dt.date.today()) == []
     _story_tree(tmp_path, monkeypatch, [], one="@uc-224 @model")
     monkeypatch.setattr(ci_usecases, "quarantine_data", lambda ref: {"entries": [entry]})
@@ -415,9 +415,17 @@ def test_each_scenario_and_examples_block_needs_its_own_way_to_run(
 def test_a_story_taken_off_the_skip_list_is_run_to_show_it_passes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    entry = {**_entry("story-uc-224", str(dt.date.today())), "issue": 1}
+    entry = {**_entry("story-uc-224", str(dt.date.today() + dt.timedelta(days=1))), "issue": 1}
     _story_tree(tmp_path, monkeypatch, [], one="@uc-224 @model")
     monkeypatch.setattr(ci_usecases, "quarantine_data", lambda ref: {"entries": [entry] if ref == "b" else []})
     monkeypatch.setattr(ci_usecases.affected_usecases, "registry_text", lambda ref: "")
     monkeypatch.setattr(ci_usecases, "reopened_between", REOPENED)
     assert ci_usecases.reopened_between("b", "HEAD", [])[0] == {"story-uc-224": {"api", "sdk", "ui"}}
+
+
+def test_the_registry_is_read_from_the_scripts_checkout_wherever_it_is_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Read from the caller's folder it came back empty without a word, so a replay counted too few cases."""
+    monkeypatch.chdir(tmp_path)
+    assert ci_usecases.affected_usecases.registry_text("HEAD")

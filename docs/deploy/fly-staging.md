@@ -204,13 +204,13 @@ took about 21 minutes across 14 apps.
 
 `.github/workflows/deploy-staging.yml` is the way to deploy staging. It runs `make stg-deploy REF=<commit>` on a runner
 (through `.github/actions/stg-deploy`), one deploy at a time (concurrency group `staging-deploy`: a run that is waiting
-is replaced by a newer one, a running one finishes). A merge's deploy starts after that merge's own full CI run, and
+is replaced by a newer one, a running one finishes). A deploy from `develop` starts after a full CI run of it, and
 runs finish out of commit order, so a deploy that starts when staging already runs that commit or a later one is skipped
 (`scripts/staging_order.py`, read from `fly image show`, the image the machines run); a hand-started run is never skipped for this. It starts two ways:
 
 | Trigger | When | Pin |
 |---|---|---|
-| A merge to `develop` | `ci.yml` job `staging` calls it once `ci-ok` passed for that commit | Deployed, whatever `rc/*`, `release/*` or `hotfix/*` branches exist on origin. Not deployed, with a notice naming the hold, while a live `STAGING_HOLD` is set; not deployed, with a notice, when staging already runs this commit or a later one |
+| A full run of `develop` ([delivery](../architecture/delivery.md)) | `ci.yml` job `staging` calls it once `ci-ok` passed for that commit | Deployed, whatever `rc/*`, `release/*` or `hotfix/*` branches exist on origin. Not deployed, with a notice naming the hold, while a live `STAGING_HOLD` is set; not deployed, with a notice, when staging already runs this commit or a later one |
 | A push to `hotfix/*` | The same job | Deployed. A live `STAGING_HOLD` still stops it, whatever the ref |
 | A release candidate | `make release-rc` starts the run for the tag `vX.Y.Z-rc.N` | A run started by hand: deploys anyway |
 | By hand | `make stg-deploy-ci REF=<branch, tag or commit>` (`SKIP_WALK=1`, `REASON=`), or Actions, deploy-staging, Run workflow | Deploys anyway, even a commit older than the one on staging; the summary says which pin it overrode |
@@ -219,8 +219,8 @@ runs finish out of commit order, so a deploy that starts when staging already ru
 |---|---|
 | Put another commit, tag or branch on staging | `make stg-deploy-ci REF=<ref>`; it starts the run and watches it to the end |
 | Keep it there through later merges | Set the repository variable `STAGING_HOLD` to `X.Y.Z: reason` (the release it waits for; ignored once tag `vX.Y.Z` exists); merges are still checked but not deployed |
-| Test a release on staging | `make release-rc V=X.Y.Z` tags a develop commit and deploys the tag; a push to `hotfix/*` deploys the hotfix. The next merge to `develop` replaces either; set `STAGING_HOLD` to keep it (`docs/deploy/release.md`) |
-| Go back to `develop` | Clear `STAGING_HOLD`; the next merge to `develop` deploys, or `make stg-deploy-ci` now |
+| Test a release on staging | `make release-rc V=X.Y.Z` tags a develop commit and deploys the tag; a push to `hotfix/*` deploys the hotfix. The next full run of `develop` replaces either; set `STAGING_HOLD` to keep it (`docs/deploy/release.md`) |
+| Go back to `develop` | Clear `STAGING_HOLD`; the next full run of `develop` deploys, or `make stg-deploy-ci` now |
 
 `REF` is what is deployed; the workflow file runs from `develop` (`WORKFLOW_REF=` changes that). GitHub offers a
 hand-started run only for a workflow that is also on the default branch, `main`, so the button and `make stg-deploy-ci`
@@ -228,7 +228,7 @@ work once `deploy-staging.yml` has reached `main` in a release; until then use `
 whose image an earlier release pushed is not built again (`SKIP_BUILD=1`). After the deploy the job checks every
 process, OCR, plugins and one signed-in request (the first admin signs in and lists agents), then the click walk and the
 smoke check, which `skip_walk` leaves out together. If a step fails after the machine was replaced, the job runs `make stg-rollback TO=<the release
-before>` without the walk and fails either way, except when the deploy added a migration file the release before lacks (`deploy/fly/rollback_safe.sh`): the older image refuses to start on a database it has no revision for, so the job leaves the machine as it is and the summary says to run `make stg-health`. A rollback by hand (`make stg-rollback`) does not make that check. A failure before that point leaves staging as it was. The job summary
+before>` without the walk and fails either way, except when the deploy added a migration file the release before lacks (`deploy/fly/rollback_safe.sh`): the older image refuses to start on a database it has no revision for, so the job leaves the machine as it is and the summary says to run `make stg-health`. `make stg-rollback`, by hand and in the job, then asks the database itself ([Roll back](#roll-back-logs-stop)). A failure before that point leaves staging as it was. The job summary
 shows the commit, the trigger, the reason, any pin it overrode, the URL, each step's seconds, the walk's counts, the smoke
 check's last line (passed and failed counts, and the step and reason when a request stopped it) and the rollback's result. A release is tagged by `release-finish.yml` when its pull request merges into `main`.
 
@@ -262,7 +262,7 @@ runs after merge.
 
 ### Batch tests on staging
 
-After a push to develop deploys staging, the `staging-batch` job of `ci.yml` decides with `scripts/staging_batch.py` whether a batch is due: 10 commits (`BATCH_COMMITS`) or 2 hours (`BATCH_HOURS`) with at least one commit since the last commit that carries a `batch` status, and none while a `batch` status is pending and under 90 minutes old.
+After a full run of develop deploys staging, the `staging-batch` job of `ci.yml` decides with `scripts/staging_batch.py` whether a batch is due: 10 commits (`BATCH_COMMITS`) or 2 hours (`BATCH_HOURS`) with at least one commit since the last commit that carries a `batch` status, and none while a `batch` status is pending and under 90 minutes old.
 When due, it runs `make usecase-test ENV=staging` (every use case marked safe) against staging and writes the `batch` status on the deployed commit: success, or failure naming the count of failed cases; the click walk and smoke check stay in the deploy.
 It is advisory: `ci-ok` does not need it and has finished before it starts, so a red batch never blocks a merge. A deploy skipped by a freeze still ends green, so a batch can then run against the release staging already had. Not yet run on GitHub.
 
@@ -417,7 +417,7 @@ account from the key and not from a header the proxy sets.
 | Task | Command |
 |---|---|
 | Logs | `fly logs -a <your-app>`; each line starts with `[<process>]` |
-| Roll back | `make stg-rollback` (the release before) or `TO=<older sha>`; `make stg-deploy-ci REF=<older sha>` does it on GitHub without a build when that sha's image was pushed. Migrations do not roll back: roll back only to an image whose chains the database already has |
+| Roll back | `make stg-rollback` (the release before) or `TO=<older sha>`; `make stg-deploy-ci REF=<older sha>` does it on GitHub without a build when that sha's image was pushed. Migrations do not roll back, and a service starts only on a database that records its chain's newest revision. So before the machine is touched `make stg-rollback` reads the recorded revisions through `fly proxy` and refuses, with nothing changed, unless every chain of that commit would start: a database ahead of it or behind it is refused, and so is one that cannot be reached. `DRY=1` prints each chain with what the database records and what the commit needs, then stops. `STG_ROLLBACK_UNCHECKED=1` leaves the check out, only for a database known to be at the commit's revisions, as after `make stg-db-restore` to a snapshot of then, and is refused together with `DRY=1`, which would have nothing to show |
 | Stop | `fly machine stop <id> -a <your-app>`; the next request starts it |
 
 ## Check a database for a skipped revision

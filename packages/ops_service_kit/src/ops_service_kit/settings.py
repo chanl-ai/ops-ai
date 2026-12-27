@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
+import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
 from functools import cache
@@ -822,7 +824,7 @@ class Settings(BaseSettings):
     tools_rate_per_caller_per_min: int = Field(default=30, ge=1)
     opa_url: str = "http://127.0.0.1:8181"
     # make/env.mk's OPS_INFRA: "external" in the devcontainer, where PostgreSQL and OPA are compose side containers and
-    # there is no docker to start a private OPA (opa_server.py).
+    # there is no docker: tests start a private OPA from the `opa` on PATH, or share the side container (opa_server.py).
     infra: str = ""
     # The review service signs approval tokens with this HMAC key; the gateway hands it to OPA, which verifies them.
     review_key: SecretStr = SecretStr(_DEV_REVIEW_KEY)
@@ -1143,6 +1145,25 @@ def isolate_from_stack() -> None:
     for name in STACK_SERVICE_ENV:
         os.environ.pop(name, None)
     os.environ.setdefault("OPS_AUTH_MODE", "dev")
+
+
+# The longest one test may run, set-up and teardown included, before the run ends itself (ops_store.hang_watch).
+TEST_HANG_SECONDS = 300.0
+
+
+def hang_watch_env(*, worker: bool) -> tuple[float, Path, str | None]:
+    """What a test run's hang watch reads: one test's limit in seconds (OPS_TEST_HANG_SECONDS; 0 is off), the folder of
+    this run in the system's temporary folder, and the test database's URL. The
+    first process of a run names the folder and exports it as OPS_TEST_HANG_RUN, so its pytest-xdist workers, which
+    pass `worker`, write beside it; a pytest started by a test is a first process again. Here because this module is
+    the one place the environment is read or written (check_standards rule 4)."""
+    seconds = float(os.environ.get("OPS_TEST_HANG_SECONDS") or TEST_HANG_SECONDS)
+    run = os.environ.get("OPS_TEST_HANG_RUN") if worker else None
+    if run is None:
+        home = Path(tempfile.gettempdir()) / "ops-test-hang"
+        run = str(home.resolve() / f"run-{os.getpid()}-{uuid.uuid4().hex[:8]}")
+        os.environ["OPS_TEST_HANG_RUN"] = run
+    return seconds, Path(run), os.environ.get("OPS_TEST_DATABASE_URL")
 
 
 def shared_default_on(settings: Settings) -> bool:

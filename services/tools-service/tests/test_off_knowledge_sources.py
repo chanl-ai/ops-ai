@@ -10,8 +10,8 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
-from ops_identity.resolve import mint_service_token
 from ops_identity.service_keys import dev_service_signer
+from ops_identity.testing import service_token
 from ops_service_kit.settings import Settings
 from ops_tools.modules.seed import load
 from ops_tools.store.modules import ModuleStore
@@ -39,7 +39,7 @@ async def test_an_app_that_is_off_is_listed_as_off_and_not_among_the_readable_so
         Identity(audience="tools", jwks=jwks, introspect=introspect, key_cache_s=0, services=services), services
     )
     app = build_app(engine, seed, tenant, auth=auth, reviews=REVIEWS, plugins=plugin_host(engine, store))
-    token = mint_service_token(
+    token = service_token(
         dev_service_signer(),
         service="kb",
         audience="tools",

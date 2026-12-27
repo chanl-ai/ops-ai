@@ -28,8 +28,8 @@ one another:
 
 ## Check your own access
 
-Start by seeing who you are signed in as and what your role allows, then look at which open tasks are waiting for a
-decision.
+Start by seeing who you are signed in as and your role (`opsai people role <role>` shows what a role allows), then
+look at which open tasks are waiting for a decision.
 
 ```bash
 opsai people me

@@ -53,7 +53,7 @@ commit: ## Commit only FILES, with MSG (and CHANGELOG, BODY), through both hooks
 	@# The named Python files are linted and formatted as the gate will see them (named paths, so examples/ too), which
 	@# is what refused most commits; NOFIX=1 leaves them as they are. The gate itself is unchanged.
 	@# Values are read from the environment ($$MSG, $$FILES), never pasted into the recipe, so a quote or backtick in a
-	@# message cannot run as shell text; the gateway hook relies on that. The commit is also one line in the push log.
+	@# message cannot run as shell text; the gateway hook relies on that.
 	@if [ -z "$$NOFIX" ]; then py=$$(for f in $$FILES; do [ -f "$$f" ] && echo "$$f"; done | grep '\.py$$'); \
 	  if [ -n "$$py" ]; then $(ROOT)/.venv/bin/ruff check --fix --quiet $$py || true; $(ROOT)/.venv/bin/ruff format --quiet $$py; fi; fi
 	@if printf '%s' "$$MSG$$BODY" | grep -qiE 'claude-session|claude\.ai|co-authored-by:[[:space:]]*claude'; then echo "make commit: the message carries a Claude-Session trailer, a claude.ai link or a Claude co-author line"; exit 1; fi
@@ -61,8 +61,7 @@ commit: ## Commit only FILES, with MSG (and CHANGELOG, BODY), through both hooks
 	  printf '%s\n' "$$MSG" > "$$msg"; \
 	  if [ -n "$$BODY" ]; then printf '\n%s\n' "$$BODY" >> "$$msg"; fi; \
 	  if [ -n "$$CHANGELOG" ]; then printf '\nChangelog: %s\n' "$$CHANGELOG" >> "$$msg"; fi; \
-	  env -u BASH_ENV -u ENV bash scripts/commit-paths.sh "$$msg" $$FILES; rc=$$?; rm -f "$$msg"; \
-	  if [ $$rc -eq 0 ] && [ -f "$(HUB)/scripts/gateway/gw.sh" ]; then env -u BASH_ENV -u ENV bash $(HUB)/scripts/gateway/gw.sh log commit; fi; exit $$rc
+	  env -u BASH_ENV -u ENV bash scripts/commit-paths.sh "$$msg" $$FILES; rc=$$?; rm -f "$$msg"; exit $$rc
 
 unstage: ## Take FILES out of the shared index; the working files keep every line
 	@[ -n "$$FILES" ] || { echo "make unstage: name the files, e.g. FILES='a.py'"; exit 2; }
@@ -116,11 +115,11 @@ builder-watch: ## Every worktree under ops-ai-worktrees: last commit age, uncomm
 	@env -u BASH_ENV -u ENV bash $(ROOT)/scripts/builder-watch.sh $(if $(WATCH),--watch $(WATCH))
 
 .PHONY: lane-close
-lane-close: ## The builder's last step after its pull request merged: refuses commits on no remote and what the planning checkout's worktree-cleanup.sh refuses (kept list, files, processes, container mounts), then stops BRANCH's preview, removes the tree (no --force) with its stack volumes, deletes the local branch if merged, drops its lanes.tsv rows
+lane-close: ## Ends a lane: only when no more work comes to it (a merge leaves the tree, and make lane puts the next branch in it). BRANCH is the one its tree is on. Refuses commits on no remote and what the planning checkout's worktree-cleanup.sh refuses (kept list, files, processes, container mounts), then stops BRANCH's preview, removes the tree (no --force) with its stack volumes, deletes the local branch if merged, drops its lanes.tsv rows
 	@test -n "$(BRANCH)" || { echo "usage: make lane-close BRANCH=<branch>"; exit 2; }
 	@LANE_PREVIEW="$(PREVIEW)" env -u BASH_ENV -u ENV bash $(ROOT)/scripts/lane-close.sh "$(BRANCH)"
 
 .PHONY: lane
-lane: ## The lane's one tree under ops-ai-worktrees on BRANCH (new off origin/develop, or switched in the existing tree once the previous slice is pushed and the tree is clean), the tree's own .venv (uv sync --frozen in it; an older lane's link to the shared one is converted at its next make lane, or by scripts/lane.sh venv LANE) and the tree's own pnpm install unless a stamp of a successful one and its own next are there (refused while something runs in the tree), the lane written to .git/lanes.tsv
+lane: ## The lane's one tree under ops-ai-worktrees on BRANCH (new off origin/develop, or switched in the existing tree once the previous slice is pushed or merged and the tree is clean; the tree stays when a branch merges), the tree's own .venv (uv sync --frozen in it; an older lane's link to the shared one is converted at its next make lane, or by scripts/lane.sh venv LANE) and the tree's own pnpm install unless a stamp of a successful one and its own next are there (refused while something runs in the tree), the lane written to .git/lanes.tsv
 	@test -n "$(LANE)" -a -n "$(BRANCH)" || { echo "usage: make lane LANE=<lane> BRANCH=<type>/<scope>-<what-changed>"; exit 2; }
 	@env -u BASH_ENV -u ENV bash $(ROOT)/scripts/lane.sh $(if $(CARD),--card "$(CARD)") "$(LANE)" "$(BRANCH)"
