@@ -70,9 +70,7 @@ TERM_CAP = 6
 # Whether the item aliased `{i}` can answer from its live pieces. Its status describes its newest file, so one being
 # read or failed still answers from the version before, unless that version was a skipped copy (`service.SKIPPED_COPY`,
 # the empty marker). A document that `duplicate_of` names is not read: it may be gone, or out of the searched base.
-ANSWERS = (
-    "({i}.status = 'indexed' OR ({i}.status IN ('reading', 'failed') AND {i}.duplicate_of IS DISTINCT FROM ''))"
-)
+ANSWERS = "({i}.status = 'indexed' OR ({i}.status IN ('reading', 'failed') AND {i}.duplicate_of IS DISTINCT FROM ''))"
 
 
 def last_copy_sql(kb_ids: list[str], how: Narrowing | None) -> str:
