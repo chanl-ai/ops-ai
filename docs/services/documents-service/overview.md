@@ -14,7 +14,7 @@ never keeps file bytes: it reads them through the files service as the caller's 
 | Owns | Readings of files (page layout, words and boxes), extractions and their corrections, document types and their immutable versions, samples, test runs, the examples corrections teach, template copies, splits of a packet into its documents ([below](#splitting-a-packet-into-its-documents)) |
 | Port | 8760 (`OPS_DOCUMENTS_PORT`) |
 | Code | `services/documents-service` (`ops_documents`), with `ops_extract` (the checks that score a field, the floor, the prompt), `ops_ingest` (parsing and OCR) and `ops_pii` (masking); the client other services use is `packages/ops_documents_client` |
-| Database | Own migration chain (`alembic_version_documents`, `services/documents-service/migrations`). Tables: `documents_readings`, `documents_reading_pages`, `documents_reading_files`, `extractions`, `extraction_corrections`, `document_types`, `document_type_versions`, `document_type_samples`, `document_type_tests`, `document_type_examples`, `documents_template_copies`, `file_splits`, `split_segments`, `split_corrections`, `documents_outbox` |
+| Database | Own migration chain (`alembic_version_documents`, `services/documents-service/migrations`). Tables: `documents_readings`, `documents_reading_pages`, `documents_reading_files`, `extractions`, `extraction_corrections`, `document_types`, `document_type_versions`, `document_type_samples`, `document_type_tests`, `document_type_examples`, `document_type_tries`, `document_type_try_files`, `documents_template_copies`, `file_splits`, `split_segments`, `split_corrections`, `documents_outbox` |
 | Isolation | Every transaction runs as `ops_documents_tenant` (`services/documents-service/src/ops_documents/store/metadata.py:12`) and the team policy holds all three readings tables; another team never sees a reading. Test: `services/documents-service/tests/test_isolation.py` |
 | Secrets it holds | Its own model key (`OPS_MODELS_KEY`) and its service signing key. No file bytes and no provider credential |
 | Calls out to | files-service for bytes, as the caller's team; models-service for model reads, on its own key (`services/documents-service/src/ops_documents/extraction.py:1261`); platform-service for the `extractionFloor` and `pageImages` policies; tools-service for plugin document type templates (`GET /v1/plugin-templates`, `services/documents-service/src/ops_documents/tools_client.py:57`) |
@@ -255,6 +255,17 @@ for the team (documents.view), the printed line and the corrected value masked a
 policy masks personal data (masked when the policy cannot be read); the stored example the model is given stays real.
 `DELETE /v1/document-types/{id}/examples/{exampleId}` (documents.edit) removes one. A field keeps its newest 10
 examples (`EXAMPLES_KEPT_PER_FIELD`), and a purge of a deleted file removes the examples its reads taught.
+`GET /v1/document-types/{id}/versions/{version}/prompt` (documents.view) answers what the first reader is asked for a
+document read with a version, corrections included, with a marker where the document goes; the second reader's and the
+judge's questions are not in it.
+
+A version can be tried before it is saved. `POST /v1/document-types/{id}/tries` takes the body of a new version and 1 to
+5 file ids, and needs documents.edit and documents.run (documents.manage where saving the version would). The files are
+read in the background, as a queued read is, and `GET .../tries/{tryId}` answers each field's value beside the one the
+file's newest read of the type holds. The values are kept in `document_type_tries` and `document_type_try_files` only:
+no version, read, correction, example, template offer, event or price average comes of a try. One try of a type runs at
+a time. A file the caller cannot read, or that was deleted, is left out and counted. A person in a team that hides
+personal data starts no try and reads no value of one. A try is deleted after 30 days, and with its type.
 
 A field may be marked `keyField: true`: a review shows key fields first and requires them checked. The mark
 is a boolean, refused otherwise when the version is saved, and every read's `schema` carries it.

@@ -53,6 +53,18 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
+  "document_types_get_prompt": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/document-types/{type_id}/versions/{version}/prompt",
+    "pathParams": [
+      "type_id",
+      "version"
+    ],
+    "query": [],
+    "stream": false
+  },
   "document_types_get_test": {
     "body": null,
     "headers": [],
@@ -61,6 +73,18 @@ export const documentsOperations = {
     "pathParams": [
       "type_id",
       "test_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "document_types_get_try": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/document-types/{type_id}/tries/{try_id}",
+    "pathParams": [
+      "type_id",
+      "try_id"
     ],
     "query": [],
     "stream": false
@@ -136,6 +160,17 @@ export const documentsOperations = {
     "pathParams": [
       "type_id",
       "version"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "document_types_start_try": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/document-types/{type_id}/tries",
+    "pathParams": [
+      "type_id"
     ],
     "query": [],
     "stream": false

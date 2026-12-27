@@ -110,6 +110,8 @@ READ_EVENT = "extraction.read"
 SUPERSEDED = "superseded by a newer correction"
 # Ids in one IN list: well under SQL Server's 2,100 parameters a statement, with room for the tenant and team.
 IN_CHUNK = 1000
+# Reads of one file whose requests `newest_reads` reads at a time.
+READS_LOOKED_AT = 100
 
 extraction_corrections = sa.Table(
     "extraction_corrections",
@@ -345,6 +347,49 @@ class ExtractionsStore(Store):
                 )
                 found |= {r.id: r for r in await rows(c, q, ExtractionRow)}
         return found
+
+    async def newest_reads(self, team: str, type_id: str, file_ids: Sequence[str]) -> dict[str, ExtractionRow]:
+        """{file id: the team's newest finished read of the whole file as the type}, for the files that have one. A
+        read of some pages only, a split's document's or one asked with `pages`, is passed over: its values are not the
+        file's. The pages are named in the request's JSON, so the requests are read here, READS_LOOKED_AT of a file at
+        a time from its newest, until each file has a whole read or no more reads."""
+        e = extractions.c
+        place = sa.func.row_number().over(partition_by=e.file_id, order_by=(e.finished_at.desc(), e.id.desc()))
+        newest: dict[str, str] = {}
+        looking, seen = set(file_ids), 0
+        async with self.tx() as c:
+            while looking:
+                ranked = (
+                    sa.select(e.id, e.file_id, e.request, place.label("place"))
+                    .where(
+                        e.tenant_id == isolation.tenant(),
+                        e.team == team,
+                        e.type_id == type_id,
+                        e.file_id.in_(sorted(looking)),
+                        e.status == "done",
+                        e.segment_id.is_(None),
+                        team_visible(extractions),
+                    )
+                    .subquery()
+                )
+                q = (
+                    sa.select(ranked)
+                    .where(ranked.c.place > seen, ranked.c.place <= seen + READS_LOOKED_AT)
+                    .order_by(ranked.c.place)
+                )
+                found = (await c.execute(q)).all()
+                for r in found:
+                    if json.loads(r.request).get("pages") is None:
+                        newest.setdefault(str(r.file_id), str(r.id))
+                seen += READS_LOOKED_AT
+                # A file whose last place is short of the batch's end has no older read.
+                looking = {str(r.file_id) for r in found if r.place == seen} - newest.keys()
+            if not newest:
+                return {}
+            q = sa.select(*ROW).where(
+                e.tenant_id == isolation.tenant(), e.id.in_(list(newest.values())), team_visible(extractions)
+            )
+            return {r.file_id: r for r in await rows(c, q, ExtractionRow)}
 
     async def _one(self, *where: Any) -> ExtractionRow | None:
         async with self.tx() as c:

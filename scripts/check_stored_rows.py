@@ -371,6 +371,11 @@ READERS: list[Reader] = [
     ),
     *models(
         "documents",
+        "ops_documents.store.tries",
+        [("TryRow", "document_type_tries"), ("TryFileRow", "document_type_try_files")],
+    ),
+    *models(
+        "documents",
         "ops_documents.store.extractions",
         [("ExtractionRow", "extractions"), ("CorrectionRow", "extraction_corrections")],
     ),

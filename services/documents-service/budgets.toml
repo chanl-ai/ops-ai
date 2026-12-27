@@ -78,6 +78,16 @@ queries = 4
 ["GET /v1/document-types/{type_id}/examples"]
 queries = 3
 
+# The type and its version; the corrections a read is given and, when the version names no personal data, the type's
+# versions; the file of each correction's read. One transaction, closed before files-service is asked.
+["GET /v1/document-types/{type_id}/versions/{version}/prompt"]
+queries = 5
+
+# The try, its files, the requests of each file's newest reads and the read chosen of each, in one transaction, closed
+# before files-service is asked.
+["GET /v1/document-types/{type_id}/tries/{try_id}"]
+queries = 4
+
 # Listed: the type, its version and its reads in one transaction, closed before each offered group's layout is read,
 # which reads files-service when the layout is not stored; a stored one is a second transaction of its own.
 ["GET /v1/document-types/{type_id}/template-offers"]

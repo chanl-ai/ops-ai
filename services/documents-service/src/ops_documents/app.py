@@ -59,6 +59,9 @@ from ops_documents.models import (
     DocumentTypeExamples,
     DocumentTypeIn,
     DocumentTypeList,
+    DocumentTypePrompt,
+    DocumentTypeTry,
+    DocumentTypeTryIn,
     DocumentTypeVersion,
     DocumentTypeVersionIn,
     Extraction,
@@ -94,11 +97,13 @@ from ops_documents.store import (
     ReadingsStore,
     SplitsStore,
     TemplateCopies,
+    TriesStore,
 )
 from ops_documents.store.jobs import heartbeats as job_beats
 from ops_documents.store.metadata import reachable
 from ops_documents.templates import templates_router
 from ops_documents.tools_client import PluginTemplates
+from ops_documents.tries import Tries
 from ops_extract import page_images, shapes
 from ops_extract.layout import layout_of
 from ops_identity import Auth, CurrentCaller, Principal, install_auth
@@ -165,11 +170,13 @@ def _status(e: DocumentsError) -> ApiError:
     return ApiError(message)
 
 
-def service_scope(action: str, *, services_only: bool = False) -> Any:
-    """Opens a route to services holding `documents:<action>`; `services_only` refuses people."""
+def service_scope(action: str, *, services_only: bool = False, also: str | None = None) -> Any:
+    """Opens a route to services holding `documents:<action>`, and `documents:<also>` where it does two things;
+    `services_only` refuses people."""
 
     def mark(request: Request) -> None:
         request.state.documents_action = action
+        request.state.documents_also = also
         request.state.documents_services_only = services_only
 
     return Depends(mark)
@@ -182,8 +189,9 @@ async def who(p: CurrentCaller, request: Request) -> Who:
             raise Forbidden("This route does not take service tokens.", code="scope_required")
         if not p.tenant_id:
             raise Forbidden("The service token names no tenant.", code="tenant_required")
-        if f"documents:{action}" not in p.scopes:
-            raise Forbidden(f"This service token does not hold the documents:{action} scope.", code="scope_required")
+        needed = [a for a in (action, getattr(request.state, "documents_also", None)) if a]
+        for lacking in (a for a in needed if f"documents:{a}" not in p.scopes):
+            raise Forbidden(f"This service token does not hold the documents:{lacking} scope.", code="scope_required")
         if not p.team_id:
             raise Forbidden("A service token for a team's documents names that team.", code="team_required")
         can(p, "documents", action, team=p.team_id, what="documents")
@@ -260,6 +268,8 @@ def create_documents_app(
         readings or extractor.readings or Readings(extractor.files, ReadingsStore(engine), models=extractor.models)
     )
     splits = splits or Splits(SplitsStore(engine), extractor)
+    # Registers the tries' job on the extractor's runner, so a try cut off by a stop is picked up with the readings.
+    tries = Tries(TriesStore(engine), document_types, extractor)
 
     async def kept(start: Callable[[], Coroutine[Any, Any, None]]) -> None:
         # Each process reports its own failures on /health/background; one that still escapes is logged here, so it
@@ -720,9 +730,10 @@ def create_documents_app(
 
     @docs.post("/purge", response_model=Envelope[Purged], dependencies=[service_scope("delete", services_only=True)])
     async def purge(body: PurgeIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """Removes what the token's team derived from a deleted file: its extractions with their corrections, and the
-        samples naming it. A workflow on the file-deleted trigger calls this; files-service never does. A file
-        files-service still serves the team is refused (409), so a purge can never remove the reads of a live file."""
+        """Removes what the token's team derived from a deleted file: its extractions with their corrections, the
+        samples naming it and what tries of a document type read from it. A workflow on the file-deleted trigger calls
+        this; files-service never does. A file files-service still serves the team is refused (409), so a purge can
+        never remove the reads of a live file."""
         try:
             await extractor.files.readable(who, body.file_id)
         except FileMissingError:
@@ -735,6 +746,7 @@ def create_documents_app(
         # A split's documents hold quotes from the file, so they leave with it.
         await splits.store.purge(who.team, body.file_id)
         samples = await document_types.store.purge_samples(who.team, body.file_id)
+        await tries.store.purge(who.team, body.file_id)
         read = await readings.purge(who, body.file_id)
         return ok({"extractions": removed, "samples": samples, "readings": read})
 
@@ -802,6 +814,7 @@ def create_documents_app(
         async with isolation.request_transaction():
             if not await document_types.delete(who, type_id):
                 raise NotFound(f"Document type {type_id}")
+            await tries.store.drop_type(who.team, type_id)
             await copies.removed_record(type_id)
         return Response(status_code=204)
 
@@ -835,6 +848,18 @@ def create_documents_app(
         async with isolation.request_transaction():
             shown = found(await document_types.get_version(who, type_id, version), "Document type version")
         return ok(seen("DocumentTypeVersion", shown, NO_FIELDS) if mask else shown)
+
+    @types.get(
+        "/{type_id}/versions/{version}/prompt",
+        response_model=Envelope[DocumentTypePrompt],
+        dependencies=[service_scope("view")],
+    )
+    async def get_prompt(type_id: str, version: int, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """The prompt the version sends for a document: the system text, the question with its fields, instructions
+        and people's corrections, and the answer's schema. A marker stands where the document goes, so it holds no
+        file's text. A correction made on a file the caller may not read is left out and counted in hiddenExamples; a
+        person in a team that masks personal data reads each correction hidden."""
+        return ok(found(await document_types.prompt(who, type_id, version), "Document type version"))
 
     @types.post(
         "/{type_id}/templates/suggest",
@@ -933,6 +958,30 @@ def create_documents_app(
         hiddenSamples. A person in a team that masks personal data reads the expected and read values masked."""
         mask = await extractor.sees_masked(who)
         return ok(found(await document_types.get_test(who, type_id, test_id, masked=mask), "Test run"))
+
+    @types.post(
+        "/{type_id}/tries",
+        status_code=202,
+        response_model=Envelope[DocumentTypeTry],
+        dependencies=[service_scope("run", also="edit")],
+    )
+    async def start_try(type_id: str, body: DocumentTypeTryIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Reads up to 5 files with a version that is not saved, and changes nothing else: no version, no read of the
+        files, no value on them. Poll the try for its values. It needs the right to change the type and the right to
+        read files, and spends what reading the files spends (`estimate`). One try of a type runs at a time (409). 400
+        for a person whose team hides personal data from them."""
+        asked = body.version.model_dump(mode="json", by_alias=True)
+        return ok(found(await tries.start(who, type_id, asked, body.file_ids), "Document type"), 202)
+
+    @types.get(
+        "/{type_id}/tries/{try_id}", response_model=Envelope[DocumentTypeTry], dependencies=[service_scope("view")]
+    )
+    async def get_try(type_id: str, try_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """The try, and for each file each field's value as tried beside the one the file's newest read of the type
+        holds. A file the caller may not read, or one deleted since, is left out and counted in hiddenFiles. A person
+        in a team that masks personal data reads how each file went and no value (valuesHidden). Kept 30 days."""
+        mask = await extractor.sees_masked(who)
+        return ok(found(await tries.get(who, type_id, try_id, masked=mask), "Try"))
 
     app.include_router(docs)
     app.include_router(types)

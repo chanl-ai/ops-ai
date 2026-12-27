@@ -833,6 +833,54 @@
         "title": "DocumentTypeList",
         "type": "object"
       },
+      "DocumentTypePrompt": {
+        "additionalProperties": false,
+        "description": "What a document type's version asks the model that reads a document first, with a marker where the document's\npages go. The second reader and the judge, asked only about fields in doubt, are not in it.",
+        "properties": {
+          "answerSchema": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Answerschema",
+            "type": "object"
+          },
+          "examples": {
+            "title": "Examples",
+            "type": "integer"
+          },
+          "hiddenExamples": {
+            "title": "Hiddenexamples",
+            "type": "integer"
+          },
+          "system": {
+            "title": "System",
+            "type": "string"
+          },
+          "typeId": {
+            "title": "Typeid",
+            "type": "string"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "typeId",
+          "version",
+          "system",
+          "user",
+          "answerSchema",
+          "examples",
+          "hiddenExamples"
+        ],
+        "title": "DocumentTypePrompt",
+        "type": "object"
+      },
       "DocumentTypeRef": {
         "additionalProperties": false,
         "properties": {
@@ -897,6 +945,111 @@
           "latestVersion"
         ],
         "title": "DocumentTypeRow",
+        "type": "object"
+      },
+      "DocumentTypeTry": {
+        "additionalProperties": false,
+        "description": "A try of a version that is not saved.",
+        "properties": {
+          "askedAt": {
+            "format": "date-time",
+            "title": "Askedat",
+            "type": "string"
+          },
+          "askedBy": {
+            "title": "Askedby",
+            "type": "string"
+          },
+          "estimate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TryEstimate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/TriedFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          },
+          "hiddenFiles": {
+            "title": "Hiddenfiles",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "done"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "typeId": {
+            "title": "Typeid",
+            "type": "string"
+          },
+          "valuesHidden": {
+            "title": "Valueshidden",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "typeId",
+          "status",
+          "files",
+          "hiddenFiles",
+          "valuesHidden",
+          "askedBy",
+          "askedAt",
+          "finishedAt"
+        ],
+        "title": "DocumentTypeTry",
+        "type": "object"
+      },
+      "DocumentTypeTryIn": {
+        "additionalProperties": false,
+        "description": "A version to try, given as a new version is, and the files to read with it.",
+        "properties": {
+          "fileIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Fileids",
+            "type": "array"
+          },
+          "version": {
+            "$ref": "#/components/schemas/DocumentTypeVersionIn"
+          }
+        },
+        "required": [
+          "version",
+          "fileIds"
+        ],
+        "title": "DocumentTypeTryIn",
         "type": "object"
       },
       "DocumentTypeVersion": {
@@ -1243,6 +1396,44 @@
           "data"
         ],
         "title": "Envelope[DocumentTypeList]",
+        "type": "object"
+      },
+      "Envelope_DocumentTypePrompt_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DocumentTypePrompt"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[DocumentTypePrompt]",
+        "type": "object"
+      },
+      "Envelope_DocumentTypeTry_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DocumentTypeTry"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[DocumentTypeTry]",
         "type": "object"
       },
       "Envelope_DocumentTypeVersion_": {
@@ -5688,6 +5879,193 @@
         "title": "TierPage",
         "type": "object"
       },
+      "TriedField": {
+        "additionalProperties": false,
+        "description": "A field's value as tried, and the one the file's newest read of the type holds. A file with no such read has\n`stored` and `changed` null.",
+        "properties": {
+          "changed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed"
+          },
+          "stored": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "value": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "required": [
+          "value",
+          "stored",
+          "changed"
+        ],
+        "title": "TriedField",
+        "type": "object"
+      },
+      "TriedFile": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TryError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "extractionId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extractionid"
+          },
+          "fileId": {
+            "title": "Fileid",
+            "type": "string"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/TriedRecord"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "done",
+              "failed",
+              "unreadable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fileId",
+          "status",
+          "error",
+          "extractionId",
+          "records"
+        ],
+        "title": "TriedFile",
+        "type": "object"
+      },
+      "TriedRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TriedField"
+            },
+            "title": "Fields",
+            "type": "object"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "title": "TriedRecord",
+        "type": "object"
+      },
+      "TryError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "TryError",
+        "type": "object"
+      },
+      "TryEstimate": {
+        "additionalProperties": false,
+        "description": "What a try spends, priced as a test of the type is (`basis`): one call a file, up to `maxCalls` with re-asks.",
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "basis": {
+            "default": "default",
+            "enum": [
+              "type",
+              "tenant",
+              "default"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "estimatedCost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimatedcost"
+          },
+          "maxCalls": {
+            "title": "Maxcalls",
+            "type": "integer"
+          },
+          "maxCost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maxcost"
+          }
+        },
+        "required": [
+          "calls",
+          "maxCalls",
+          "alias",
+          "estimatedCost"
+        ],
+        "title": "TryEstimate",
+        "type": "object"
+      },
       "TypedValue": {
         "additionalProperties": false,
         "properties": {
@@ -8116,6 +8494,401 @@
         "x-ops-public": "sdk"
       }
     },
+    "/v1/document-types/{type_id}/tries": {
+      "post": {
+        "description": "Reads up to 5 files with a version that is not saved, and changes nothing else: no version, no read of the\nfiles, no value on them. Poll the try for its values. It needs the right to change the type and the right to\nread files, and spends what reading the files spends (`estimate`). One try of a type runs at a time (409). 400\nfor a person whose team hides personal data from them.",
+        "operationId": "document_types_start_try",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type_id",
+            "required": true,
+            "schema": {
+              "title": "Type Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentTypeTryIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_DocumentTypeTry_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not ready or already in another state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Start Try",
+        "tags": [
+          "document-types"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/document-types/{type_id}/tries/{try_id}": {
+      "get": {
+        "description": "The try, and for each file each field's value as tried beside the one the file's newest read of the type\nholds. A file the caller may not read, or one deleted since, is left out and counted in hiddenFiles. A person\nin a team that masks personal data reads how each file went and no value (valuesHidden). Kept 30 days.",
+        "operationId": "document_types_get_try",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type_id",
+            "required": true,
+            "schema": {
+              "title": "Type Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "try_id",
+            "required": true,
+            "schema": {
+              "title": "Try Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_DocumentTypeTry_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not ready or already in another state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get Try",
+        "tags": [
+          "document-types"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
     "/v1/document-types/{type_id}/versions": {
       "post": {
         "description": "The type's next version; earlier versions stay as they were. A person in a team that masks personal data\nreads its templates' anchor words hidden, and may not save what a hidden anchor is shown as: templates left\nout of the body are kept as they are.",
@@ -8505,6 +9278,203 @@
           }
         },
         "summary": "Get Version",
+        "tags": [
+          "document-types"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/document-types/{type_id}/versions/{version}/prompt": {
+      "get": {
+        "description": "The prompt the version sends for a document: the system text, the question with its fields, instructions\nand people's corrections, and the answer's schema. A marker stands where the document goes, so it holds no\nfile's text. A correction made on a file the caller may not read is left out and counted in hiddenExamples; a\nperson in a team that masks personal data reads each correction hidden.",
+        "operationId": "document_types_get_prompt",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type_id",
+            "required": true,
+            "schema": {
+              "title": "Type Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_DocumentTypePrompt_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not ready or already in another state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Get Prompt",
         "tags": [
           "document-types"
         ],
@@ -11185,7 +12155,7 @@
     },
     "/v1/documents/purge": {
       "post": {
-        "description": "Removes what the token's team derived from a deleted file: its extractions with their corrections, and the\nsamples naming it. A workflow on the file-deleted trigger calls this; files-service never does. A file\nfiles-service still serves the team is refused (409), so a purge can never remove the reads of a live file.",
+        "description": "Removes what the token's team derived from a deleted file: its extractions with their corrections, the\nsamples naming it and what tries of a document type read from it. A workflow on the file-deleted trigger calls\nthis; files-service never does. A file files-service still serves the team is refused (409), so a purge can\nnever remove the reads of a live file.",
         "operationId": "documents_purge",
         "parameters": [
           {

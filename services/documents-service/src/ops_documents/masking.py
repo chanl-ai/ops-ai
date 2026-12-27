@@ -382,6 +382,12 @@ MARKS: Mapping[str, Mark] = {
     **_marks("Sample", _FIELD, "expected"),
     **_marks("DocumentTypeExample", _SHOW, "id field extractionId record correctedBy createdAt"),
     **_marks("DocumentTypeExample", _HIDE, "line value"),
+    # Its corrections are hidden before the prompt is written (`DocumentTypes.prompt`).
+    **_marks("DocumentTypePrompt", _SHOW, "typeId version system user answerSchema examples hiddenExamples"),
+    # A person who reads masked values is answered no record of a try at all (`Tries.get`).
+    **_marks("DocumentTypeTry", _SHOW, "id typeId status hiddenFiles valuesHidden askedBy askedAt finishedAt estimate"),
+    **_marks("DocumentTypeTry.files[]", _SHOW, "fileId status error extractionId records[].fields{}.changed"),
+    **_marks("DocumentTypeTry.files[]", _HIDE, "records[].fields{}.value records[].fields{}.stored"),
     **_marks("TemplateSuggestion", _SHOW, "valuesHidden"),
     **_marks("TemplateSuggestion.template", _SHOW, _TEMPLATE_SHOWN),
     **_marks("TemplateSuggestion.template", _HIDE, _TEMPLATE_HIDDEN),

@@ -231,6 +231,8 @@ _BODIES: list[tuple[str, str, dict[str, Any], int]] = [
     (f"{_TYPES}/templates/suggest", "post", {"extraction_ids": ["ext_1"]}, 404),
     (f"{_TYPES}/samples", "post", {"fileId": _MISSING, "expected": {}}, 404),
     (f"{_TYPES}/samples", "post", {"file_id": _MISSING, "expected": {}}, 404),
+    (f"{_TYPES}/tries", "post", {"version": {"fields": FIELDS, "offerAt": 5}, "fileIds": [_MISSING]}, 404),
+    (f"{_TYPES}/tries", "post", {"version": {"fields": FIELDS, "offer_at": 5}, "file_ids": [_MISSING]}, 404),
 ]
 
 
