@@ -510,12 +510,14 @@ A Python tool may set its own `If-None-Match`, `If-Modified-Since`, `Accept` and
 (`ctx.http.get(url, headers=...)`); any other header is refused. `Response.content` holds the body's bytes for an
 answer that is not text, and a function raises `NotFound` (NOT_FOUND) for an item gone at its source. The answer to one request is read as it streams in and refused past 25 MB with `RESPONSE_TOO_LARGE` (`TooLarge` in the SDK); redirects are not followed for a tool, which follows them itself (the website plugin follows up to five on its own site).
 
-A source with large files fetches each with `ctx.http.download(url)` and returns
-`**knowledge.carried(response, size=size)` among the item's fields, `size` being the bytes the system lists for the
-file. A file carried whole comes back as `encoding` and `content`; one a sync takes as it arrives comes back as
-`encoding: "stream"` and `size`, and its bytes follow without being held in memory. When they do not match `size` the
-sync keeps the earlier copy and names the file. List `size` on each item and child too, so a sync can refuse a file
-over its limit before it is downloaded. A plugin that returns `content` keeps working, up to 25 MB.
+A source with large files fetches each with `ctx.http.download(url)` and returns `**knowledge.carried(response,
+size=size)` among the item's fields, `size` being the bytes the system lists for the file. A file carried whole comes
+back as `encoding` and `content`; one a sync takes as it arrives comes back as `encoding: "stream"` and `size`, and its
+bytes follow without being held in memory. When they do not match `size` the sync keeps the earlier copy and names the
+file. List `size` on each item and child too, so a sync can refuse a file over its limit before it is downloaded. A
+plugin that returns `content` keeps working, up to 25 MB. In a plugin that declares `error_when`, a download is checked
+too: an answer that names 25 MB or less, or names no size and says it is JSON, is read whole first, and one that holds
+an error fails the call instead of becoming the file.
 
 SharePoint and OneDrive (`plugins/sharepoint`) and Confluence Cloud and Data Center (`plugins/confluence`) are on the
 same contract, pinned in `deploy/plugins.json`. SharePoint lists picked sites' document libraries (or picked libraries)
