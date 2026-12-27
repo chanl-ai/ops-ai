@@ -11,15 +11,18 @@ from typing import Any, cast
 import pytest
 
 from ops_agent_kernel import plan as planner
+from ops_agent_kernel.events import ToolOutput, TurnFinished
 from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.ports import KernelPorts, ToolOutcome
 from ops_agent_kernel.testing import ToolCall
-from ops_agent_kernel.types import Resume, ToolGrant, TurnRequest
+from ops_agent_kernel.types import Resume, ToolGrant, TurnRequest, TurnResult
 from ops_agents.activities.catalog import load_catalog
 from ops_agents.api.auth import Principal
 from ops_agents.api.chat_frames import as_read, seen
+from ops_agents.api.chat_history import history_entry
 from ops_agents.api.chat_threads import AssistantBuilder, MessageDraft
 from ops_agents.api.widget_sessions import WidgetSession
+from ops_agents.graphs.common import _call_data  # pyright: ignore[reportPrivateUsage]
 from ops_agents.store.graphs import StoredThread
 from ops_agents.store.reviews import DecisionOut
 from ops_contracts.chat import PartEvent
@@ -30,6 +33,8 @@ from tests.unit.test_plan_tool import READ, SETTINGS, NoKnowledge, plan_call, pl
 
 ASK = ToolCall("ask_person", {"question": "Which day?", "fields": [{"key": "day", "label": "Day", "type": "text"}]})
 WRITE = ToolGrant("send", "Mail", "Send", "write", {"type": "object", "properties": {}}, requires_approval=True)
+
+POST = replace(WRITE, name="post", server="Notes")
 
 
 class Broken:
@@ -174,22 +179,23 @@ FIND_MAIL = ToolGrant("find_mail", "Mail", "Find mail", "read", {"type": "object
 
 
 class Systems:
-    """Mail asks for a sign-in; Ops AI answers each search with the next of `answers`."""
+    """Mail asks for a sign-in until `mail` says what it answers; Ops AI answers each search with the next of
+    `answers`."""
 
-    def __init__(self, *answers: bool) -> None:
-        self.answers = [*answers]
+    def __init__(self, *answers: bool, mail: ToolOutcome | None = None) -> None:
+        self.answers, self.mail = [*answers], mail
 
     async def execute(self, tool: str, arguments: Json, *, key: str, approval_token: str | None) -> ToolOutcome:
         if tool == FIND_MAIL.name:
-            return ToolOutcome(False, NOT_LINKED, asks_person=True)
+            return self.mail or ToolOutcome(False, NOT_LINKED, asks_person=True)
         ok = self.answers.pop(0)
         return ToolOutcome(ok, {"cases": []} if ok else DOWN)
 
 
-async def _last_drawn(tools: Systems, *responses: list[ToolCall] | str, carried: Json | None = None) -> list[Any]:
+async def _last_drawn(tools: Systems, *responses: list[ToolCall] | str) -> list[Any]:
     model, _ = scripted(*responses)
     settings = replace(SETTINGS, max_tool_calls=4)
-    req = TurnRequest("t1", "r1", settings, [READ, FIND_MAIL], user_turn="Find it.", carried_plan=carried)
+    req = TurnRequest("t1", "r1", settings, [READ, FIND_MAIL], user_turn="Find it.")
     events = [e async for e in run_turn(req, KernelPorts(model=model, tools=tools, knowledge=NoKnowledge()))]
     calls = [cast(Any, e).call for e in events if getattr(getattr(e, "call", None), "tool", "") == "plan"]
     return [(r["title"], r["state"]) for r in rows(calls[-1].view["part"])]
@@ -224,21 +230,85 @@ async def test_a_read_beside_the_call_that_asks_for_a_sign_in_does_not_finish_th
     assert drawn == [("Step 1: waiting for you", "waiting"), ("Step 2", "pending")]
 
 
+async def _reply_after(
+    before: list[MessageDraft],
+    *responses: list[ToolCall] | str,
+    tools: Systems | None = None,
+    resume: Resume | None = None,
+    stop: bool = False,
+) -> tuple[MessageDraft, TurnResult, list[str]]:
+    """The chat's next reply as it is stored, on the plan the reply before it left in its stored message; with its
+    turn's result and the instructions the model was sent. `stop`: the person stops it once its calls are back."""
+    model, told = scripted(*responses)
+    carried = cast(Json | None, history_entry(before[-1]).get("plan")) if before else None
+    asked = f"t{len(before)}"
+    settings = replace(SETTINGS, max_tool_calls=4)
+    req = TurnRequest(
+        asked,
+        asked,
+        settings,
+        [READ, FIND_MAIL, WRITE, POST],
+        user_turn=None if resume else "Go on.",
+        resume=resume,
+        carried_plan=carried,
+    )
+
+    async def stopped() -> bool:
+        return stop and len(told) > 0
+
+    ports = KernelPorts(model=model, tools=tools or Systems(True, True), knowledge=NoKnowledge(), stop=stopped)
+    builder = AssistantBuilder(load_catalog(SEED), MessageDraft(id=asked, role="assistant", content="", at="t"))
+    async for e in run_turn(req, ports):
+        if isinstance(e, ToolOutput):
+            builder.apply("tool_call", _call_data(e.call))
+        if isinstance(e, TurnFinished):
+            builder.message.content = e.result.text
+            return builder.message, e.result, told
+    raise AssertionError("the reply did not end")
+
+
+async def _asked_to_sign_in() -> MessageDraft:
+    first, _, _ = await _reply_after([], [plan_call("doing", "todo"), ToolCall("find_mail", {})], "Sign in to Mail.")
+    assert _plan(first) == [("Step 1: waiting for you", "waiting"), ("Step 2", "pending")]
+    return first
+
+
+def _plan(message: MessageDraft) -> list[tuple[str, str]]:
+    return [(str(r["title"]), str(r["state"])) for p in message.parts or [] for r in rows(p.wire())]
+
+
 @pytest.mark.parametrize(
     "responses", [["It is sunny."], [[_search("a")], "One case is open."]], ids=["an answer", "a read of another app"]
 )
-async def test_a_reply_about_something_else_leaves_the_sign_in_step_waiting(responses: list[Any]) -> None:
-    waiting = planner.paused({"title": "t", "steps": [_step("Read mail", "doing"), _step("Tell them", "todo")]}, *MAIL)
-    carried = planner.from_part(planner.part(waiting))
-    drawn = await _last_drawn(Systems(True), *responses, carried=cast(Json, carried))
-    assert drawn == [("Read mail: waiting for you", "waiting"), ("Tell them", "pending")]
+async def test_a_plan_that_waits_for_a_sign_in_is_not_carried_past_a_reply_about_something_else(
+    responses: list[Any],
+) -> None:
+    first = await _asked_to_sign_in()
+    second, _, _ = await _reply_after([first], *responses)
+    assert _plan(second)[0] == ("Step 1: waiting for you", "waiting"), "nobody signed in"
+    third, _, told = await _reply_after([first, second], "It is sunny there too.")
+    assert "Plan in progress" not in told[0] and _plan(third) == []
+    fourth, _, _ = await _reply_after(
+        [first, second, third], [plan_call("doing", title="Count the cases"), _search("b")], "One case is open."
+    )
+    assert _plan(fourth) == [("Step 1", "done")], "a new plan of its own"
 
 
-MAIL = ("account", "Mail")
+async def test_an_approval_for_another_app_does_not_finish_the_sign_in_step() -> None:
+    first = await _asked_to_sign_in()
+    second, paused, _ = await _reply_after([first], [ToolCall("post", {})])
+    assert paused.interrupt is not None
+    assert _plan(second)[0] == ("Step 1: waiting for you", "waiting"), "the approval is not what the step waits for"
+    for decision in ("approved", "rejected"):
+        resume = Resume(paused.interrupt, decision, None)
+        third, _, _ = await _reply_after([first, second], "It is sent.", resume=resume)
+        assert _plan(third)[0] == ("Step 1: waiting for you", "waiting"), decision
 
 
-def _step(title: str, status: str) -> Any:
-    return {"title": title, "status": status}
+async def test_an_approval_for_the_same_app_is_what_the_sign_in_step_then_waits_for() -> None:
+    first = await _asked_to_sign_in()
+    second, _, _ = await _reply_after([first], [ToolCall("send", {})])
+    assert _plan(second)[0] == ("Step 1: waiting for approval", "waiting")
 
 
 def _reply(*steps: Json) -> MessageDraft:

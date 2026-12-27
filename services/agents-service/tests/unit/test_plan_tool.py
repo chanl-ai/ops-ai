@@ -186,11 +186,11 @@ async def test_a_turn_stopped_by_a_sign_in_marks_the_step_waiting() -> None:
 
 @pytest.mark.parametrize("waits", ["approval", "answer", "account", None])
 def test_a_step_paused_again_in_the_next_message_shows_its_note_once(waits: str | None) -> None:
-    first = planner.part(planner.paused(plan_of("done", "doing", "todo"), waits))
+    first = planner.part(planner.paused(plan_of("done", "doing", "todo"), waits, "Mail"))
     carried = planner.from_part(first)
     assert carried is not None, "a paused plan goes on in the next message"
     assert carried["steps"][1]["title"] == "Step 2", f"the note became part of the step's title: {carried['steps']}"
-    again = planner.part(planner.paused(carried, waits))
+    again = planner.part(planner.paused(carried, waits, "Mail"))
     assert rows(again) == rows(first), rows(again)
 
 

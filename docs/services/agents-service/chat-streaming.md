@@ -39,7 +39,8 @@ A chat reply reaches the console as server-sent events from `POST /chat/threads/
 | `note` | With `waits`: the words the title ends with, for the person reading |
 
 An `answer` step is done at the person's next message. An `account` step is done once a later reply finished it, not
-because the person wrote something else.
+because the person wrote something else. A reply that answers without calling the app is the last to show the plan;
+the step stays `waiting` there, and the next ask can have a plan of its own.
 
 A step that needs a team admin (an app or a tool the team has turned off, or the team's own sign-in) is `failed` and
 "not finished" on purpose: the person in the chat cannot do it, and the card on the call says who can.

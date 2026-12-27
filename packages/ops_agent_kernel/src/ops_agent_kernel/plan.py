@@ -328,7 +328,8 @@ def ended(plan: Plan, why: str) -> Plan:
 
 def paused(plan: Plan, waits: str | None, app: str | None = None) -> Plan:
     """The plan when the turn stops before it finished: the step being worked is blocked, with what it waits for
-    (`WAITS`), or as not finished when it waits for nobody."""
+    (`WAITS`), or as not finished when it waits for nobody. An account with no `app` is not waited for in the next
+    reply (`from_part`)."""
     steps = [s.copy() for s in plan["steps"]]
     live = _live(steps)
     if live is not None:
@@ -382,7 +383,8 @@ def closed(plan: Plan) -> Plan:
 
 def from_part(part: Json) -> Plan | None:
     """A plan read back from its drawn part, for the next turn to go on with; None when it was finished, or ended by a
-    person who refused its step: the next ask plans anew."""
+    person who refused its step, or waits for an account and names no app, as a reply that answered without that app
+    leaves it: the next ask plans anew."""
     back = {"pending": "todo", "running": "doing", "done": "done", "failed": "blocked", WAITING: "blocked"}
     steps: list[PlanStep] = []
     for raw in json_list(part.get("data")):
@@ -402,7 +404,8 @@ def from_part(part: Json) -> Plan | None:
             step["runs"] = runs
         steps.append(step)
     plan: Plan = {"title": str(json_object(part.get("hint")).get("title") or "Plan"), "steps": steps}
-    return None if not steps or finished(plan) or not_approved(plan) else plan
+    left = any(s.get("waits") == ACCOUNT and "app" not in s for s in steps)
+    return None if not steps or finished(plan) or not_approved(plan) or left else plan
 
 
 def prompt(plan: Plan, waits: bool = False) -> str:
