@@ -419,10 +419,13 @@ async def test_a_refused_add_reports_its_own_refusal_and_leaves_no_documents_sou
             201,
         )
         fid = await stored(fake, files, tenant, "rates.pdf", RATES)
-        r = await client.post(f"/v1/knowledge-bases/{kb['id']}/documents", json={"fileIds": [fid, "fil_none"]})
+        add = f"/v1/knowledge-bases/{kb['id']}/documents"
+        misnamed = await client.post(add, json={"fileIds": [fid], "names": {"fil_other": "rates.pdf"}})
+        r = await client.post(add, json={"fileIds": [fid, "fil_none"]})
         sources = data(await client.get("/v1/sources"))["data"]
+    assert misnamed.status_code in (400, 422), misnamed.text
     assert r.status_code == 404 and r.json()["error"]["code"] != "files_unavailable", r.text
-    assert not [x for x in sources if kb["id"] in (x.get("kbIds") or [])], sources
+    assert sources == [], sources
 
 
 async def test_a_source_whose_files_cannot_be_released_is_kept_to_retry(engine: AsyncEngine, tenant: str) -> None:

@@ -5042,9 +5042,9 @@ class KnowledgeService:
             source_id = str(created["id"])
         try:
             added = await self.add_files(who, source_id, file_ids, names)
-        except (UnknownFile, Conflict, ServiceUnavailable):
-            # Files records a reference against the source, so it is made before the check; a refused first add must
-            # not leave the base an empty documents source.
+        except Exception:
+            # Files records a reference against the source, so it is made before the check; a first add that fails for
+            # any reason must not leave the base an empty documents source.
             if made:
                 await self.store.remove_source(who.tenant_id, source_id)
             raise
