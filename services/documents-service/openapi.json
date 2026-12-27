@@ -2682,6 +2682,11 @@
             ],
             "title": "Title"
           },
+          "unplacedBlocks": {
+            "default": 0,
+            "title": "Unplacedblocks",
+            "type": "integer"
+          },
           "warnings": {
             "items": {
               "type": "string"
@@ -3943,6 +3948,11 @@
           "text": {
             "title": "Text",
             "type": "string"
+          },
+          "unplaced": {
+            "default": false,
+            "title": "Unplaced",
+            "type": "boolean"
           }
         },
         "required": [
