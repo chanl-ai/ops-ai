@@ -1,9 +1,11 @@
 // uc-138 knowledge, source and file pages follow what the caller may do with each record, ui layer:
 // docs/usecases/console/record-pages-follow-record-flags.md. Platform sign-in; Priya is Operations' admin, Ravi
 // its viewer. Each page's controls must match the record's own canEdit / canDelete as its service answers them.
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 
-import { FILES_PORT, KB_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { FILES_PORT, KB_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const kb = `http://127.0.0.1:${KB_PORT}`;
 const files = `http://127.0.0.1:${FILES_PORT}`;
@@ -18,6 +20,36 @@ const PEOPLE = [
   ['Priya', 'p.shah@harborpine.example'],
   ['Ravi', 'r.menon@harborpine.example'],
 ];
+
+async function upload(headers, name) {
+  const body = Buffer.from(`${name} ${Date.now()}`);
+  const ticket = await json(await fetch(`${files}/v1/files/uploads`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ name, size: body.length, mime: 'text/plain', purpose: 'knowledge_source', digest: createHash('sha256').update(body).digest('hex') }) }));
+  const put = await fetch(new URL(ticket.uploadUrl, files), { method: 'PUT', headers: { ...headers, ...ticket.headers }, body });
+  if (!put.ok) throw new Error(`setup: upload of ${name} answered ${put.status}`);
+  return (await json(await fetch(`${files}/v1/files/uploads/${ticket.fileId}/complete`, { method: 'POST', headers }))).file;
+}
+
+/** Records a clean verdict on the file as the scanner service does, so no real scanner is needed. */
+async function scannedClean(headers, fileId) {
+  const tenant = JSON.parse(Buffer.from(headers.Authorization.split('.')[1], 'base64url').toString()).tenant_id;
+  const mint = 'import sys; from ops_identity import dev_service_signer; from ops_identity.testing import service_token; print(service_token(dev_service_signer(), service="scanner", audience="files", tenant_id=sys.argv[1], scopes=["files:decide"]))';
+  const token = execFileSync('uv', ['run', 'python', '-c', mint, tenant], { cwd: join(ROOT, 'services/files-service'), encoding: 'utf8' }).trim();
+  return json(await fetch(`${files}/v1/files/scan-results`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fileId, status: 'clean', engine: 'clamav' }) }));
+}
+
+async function openSheet(page, consoleUrl, file) {
+  await page.goto(`${consoleUrl}/files?file=${file.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+  await page.getByTestId('file-delete').waitFor({ timeout: 120_000 });
+  return page.getByTestId('file-sheet');
+}
+
+async function listRowText(page, consoleUrl, file, name) {
+  await page.goto(`${consoleUrl}/files`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+  await page.getByPlaceholder('Search names, uploaders or digests…').fill(name);
+  const row = page.getByRole('row').filter({ has: page.getByTestId(`file-open-${file.id}`) });
+  await row.waitFor({ timeout: 120_000 });
+  return row.innerText();
+}
 
 async function signIn(browser, consoleUrl, email, errors) {
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
@@ -40,16 +72,16 @@ await withUiStack(
     };
     const base = await firstEditable((await json(await fetch(`${kb}/v1/knowledge-bases?page=1&pageSize=50`, { headers: P }))).data, 'knowledge-bases');
     const source = await firstEditable((await json(await fetch(`${kb}/v1/sources?page=1&pageSize=50`, { headers: P }))).data, 'sources');
-    const body = Buffer.from(`uc-138 ${Date.now()}`);
-    const ticket = await json(await fetch(`${files}/v1/files/uploads`, { method: 'POST', headers: { ...P, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'uc-138.txt', size: body.length, mime: 'text/plain', purpose: 'knowledge_source', digest: createHash('sha256').update(body).digest('hex') }) }));
-    await fetch(new URL(ticket.uploadUrl, files), { method: 'PUT', headers: { ...P, ...ticket.headers }, body });
-    const file = (await json(await fetch(`${files}/v1/files/uploads/${ticket.fileId}/complete`, { method: 'POST', headers: P }))).file;
+    const file = await upload(P, 'uc-138.txt');
+    const scanned = await upload(P, 'uc-138-read.txt');
+    await scannedClean(P, scanned.id);
     if (!base || !source || !file) throw new Error(`setup: base ${!!base}, source ${!!source}, file ${!!file}`);
 
     const browser = await chromium.launch();
     const errors = [];
     const seen = {};
     const scanShown = {};
+    const pages = {};
     try {
       for (const [who, email] of PEOPLE) {
         const H = await as(email);
@@ -59,23 +91,18 @@ await withUiStack(
           file: await json(await fetch(`${files}/v1/files/${file.id}`, { headers: H })),
         };
         const page = await signIn(browser, consoleUrl, email, errors);
+        pages[who] = page;
         await page.goto(`${consoleUrl}/knowledge/${base.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByRole('heading', { name: base.name }).first().waitFor({ timeout: 120_000 });
         const baseReadOnly = (await page.getByTestId('read-only').count()) > 0;
         await page.goto(`${consoleUrl}/integrations/sources/${source.id}?tab=settings`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByRole('heading', { name: source.name }).first().waitFor({ timeout: 120_000 });
         const sourceReadOnly = (await page.getByTestId('read-only').count()) > 0;
-        await page.goto(`${consoleUrl}/files?file=${file.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        const del = page.getByTestId('file-delete');
-        await del.waitFor({ timeout: 120_000 });
-        const fileDeleteOff = await del.isDisabled();
+        const sheet = await openSheet(page, consoleUrl, file);
+        const fileDeleteOff = await page.getByTestId('file-delete').isDisabled();
         // The stack runs with scanning off, so no scanner read this file.
-        const sheetHeader = await page.getByTestId('file-sheet').locator('[data-slot="sheet-header"]').innerText();
-        await page.goto(`${consoleUrl}/files`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await page.getByPlaceholder('Search names, uploaders or digests…').fill('uc-138.txt');
-        const row = page.getByRole('row').filter({ has: page.getByTestId(`file-open-${file.id}`) });
-        await row.waitFor({ timeout: 120_000 });
-        scanShown[who] = { sheetHeader, listRow: await row.innerText() };
+        const sheetHeader = await sheet.locator('[data-slot="sheet-header"]').innerText();
+        scanShown[who] = { sheetHeader, listRow: await listRowText(page, consoleUrl, file, 'uc-138.txt') };
         seen[who] = {
           base: { canEdit: flags.base.canEdit, readOnly: baseReadOnly },
           source: { canEdit: flags.source.canEdit, readOnly: sourceReadOnly },
@@ -87,6 +114,21 @@ await withUiStack(
       check('the admin may change the base and the viewer may not, so the pages are tested both ways', seen.Priya.base.canEdit === true && seen.Ravi.base.canEdit === false, seen);
       const saysNotScanned = (text) => /\bNot scanned\b/.test(text) && !/\bClean\b/.test(text);
       check('a file no scanner read says "Not scanned", never "Clean", in its sheet header and its Files row', PEOPLE.every(([who]) => saysNotScanned(scanShown[who].sheetHeader) && saysNotScanned(scanShown[who].listRow)), scanShown);
+
+      const page = pages.Priya;
+      const sheet = await openSheet(page, consoleUrl, scanned);
+      const read = { sheetHeader: await sheet.locator('[data-slot="sheet-header"]').innerText(), sheet: await sheet.innerText() };
+      read.listRow = await listRowText(page, consoleUrl, scanned, 'uc-138-read.txt');
+      const saysClean = (text) => /\bClean\b/.test(text) && !/not scanned/i.test(text);
+      check('a file a scanner read says "Clean", never "Not scanned", in its sheet header, its details and its Files row', saysClean(read.sheetHeader) && saysClean(read.listRow) && /clamav/i.test(read.sheet) && !/not scanned/i.test(read.sheet), read);
+
+      await page.goto(`${consoleUrl}/files`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.getByTestId('files-upload').click();
+      const dialog = page.getByRole('dialog', { name: 'Upload files' });
+      await dialog.locator('input[type="file"]').first().setInputFiles({ name: 'uc-138-dialog.txt', mimeType: 'text/plain', buffer: Buffer.from(`uc-138 dialog ${Date.now()}`) });
+      await dialog.getByText(/Uploaded · /).first().waitFor({ timeout: 60_000 });
+      const uploadText = await dialog.innerText();
+      check('the upload dialog says "Uploaded · not scanned" for a file no scanner read, and promises no scan', uploadText.includes('Uploaded · not scanned') && !/scan clean|scanned before anyone/i.test(uploadText), { uploadText });
       check('no page errors', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();

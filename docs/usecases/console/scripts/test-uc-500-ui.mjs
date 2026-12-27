@@ -173,7 +173,7 @@ await withUiStack(
         await composer.locator('#run-subject').fill('Notice of levy SYN-TL-2026-0101');
         await composer.locator('#run-body').fill('Please find the notice of levy attached.');
         await composer.locator('input[type="file"]').first().setInputFiles(NOTICE);
-        await composer.getByText(/Uploaded · scan clean|Already stored in your team · reused/).first().waitFor({ timeout: 60_000 });
+        await composer.getByText(/Uploaded · not scanned|Already stored in your team · reused/).first().waitFor({ timeout: 60_000 });
         await composer.getByTestId('definition-start-run-submit').click();
         noticeCase = await until(async () => {
           for (const r of await runsOf('uc500_read_one')) {

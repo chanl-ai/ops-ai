@@ -109,7 +109,7 @@ await withUiStack(
         await composer.locator('#run-body').fill('Please find the notice attached.');
         await composer.locator('input[type="file"]').first().setInputFiles(PDF);
         await composer.getByText('levy_notice.pdf').first().waitFor({ timeout: 60_000 });
-        await composer.getByText(/Uploaded · scan clean|Already stored in your team · reused/).first().waitFor({ timeout: 60_000 });
+        await composer.getByText(/Uploaded · not scanned|Already stored in your team · reused/).first().waitFor({ timeout: 60_000 });
         await page.waitForTimeout(1000);
         const shown = await composer.getByTestId('run-files-attachments').getByText('levy_notice.pdf', { exact: true }).count();
         check('2e the attached notice shows once, with its status and a remove button', shown === 1 && (await composer.getByRole('button', { name: 'Remove levy_notice.pdf' }).count()) === 1, { shown });
@@ -178,7 +178,7 @@ await withUiStack(
         await dialog.getByRole('combobox').first().click();
         await page.getByRole('option', { name: 'Chat attachment' }).click();
         await dialog.locator('input[type="file"]').first().setInputFiles(PDF);
-        const outcome = dialog.getByText(/Already stored in your team · reused|Uploaded · scan clean|not found|refused|failed/i).first();
+        const outcome = dialog.getByText(/Already stored in your team · reused|Uploaded · not scanned|not found|refused|failed/i).first();
         // What the dialog says about the file once it settles: reused, uploaded, or the error it ended in.
         const text = await outcome.waitFor({ timeout: 60_000 }).then(() => outcome.innerText(), async () => (await dialog.innerText()).replace(/\s+/g, ' ').slice(-300));
         await shot('upload-again');

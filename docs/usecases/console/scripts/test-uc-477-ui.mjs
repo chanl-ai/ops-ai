@@ -93,7 +93,7 @@ await withUiStack(
         await composer.locator('#run-subject').fill('Notice of garnishment NS-2026-GN-01187');
         await composer.locator('#run-body').fill('Please find attached a notice of garnishment naming three judgment debtors.');
         await composer.locator('input[type="file"]').first().setInputFiles(PDF);
-        await composer.getByText(/Uploaded · scan clean|Already stored in your team · reused/).first().waitFor({ timeout: 60_000 });
+        await composer.getByText(/Uploaded · not scanned|Already stored in your team · reused/).first().waitFor({ timeout: 60_000 });
         const started = page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/runs\/start$/.test(r.url()), { timeout: 60_000 });
         await composer.getByTestId('definition-start-run-submit').click();
         const res = await started;
