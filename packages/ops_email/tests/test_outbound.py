@@ -1,15 +1,27 @@
 """Mail out, by failure mode: a provider picked in code instead of settings, a send that reports success with no
-provider, a missing secret found at the first send instead of at start-up, and each provider not sending what it was
-given."""
+provider, a missing secret found at the first send instead of at start-up, each provider not sending what it was
+given, and a server that speaks TLS from the first byte (port 465) that is never reached, or trusted under another
+name."""
 
 from __future__ import annotations
 
+import base64
 import json
+import socketserver
+import ssl
+import threading
 import uuid
+from collections.abc import Generator
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 from ops_email import (
     EmailProviders,
@@ -127,3 +139,152 @@ async def test_the_dev_fake_writes_what_went_out(tmp_path: Path) -> None:
     ref = await FolderSender(tmp_path, "ops@bank.example").send(MSG)
     record = json.loads((tmp_path / f"{ref}.json").read_text())
     assert record["to"] == ["customer@example.com"] and record["attachments"][0]["size"] == 8
+
+
+MX, MX_USER, MX_PASSWORD = "mx.demo.test", "ops@demo.test", "mail-pw"
+
+
+def issue(folder: Path, host: str) -> tuple[Path, Path]:
+    """A throwaway CA (`ca.pem`) and a certificate it signed for `host` alone, with its key: (ca, chain)."""
+    now, ca_key, key = (
+        datetime.now(UTC),
+        ec.generate_private_key(ec.SECP256R1()),
+        ec.generate_private_key(ec.SECP256R1()),
+    )
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test mail CA")])
+    ca_id = x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key())
+
+    def certificate(subject: x509.Name, public: ec.EllipticCurvePublicKey) -> x509.CertificateBuilder:
+        return (
+            x509.CertificateBuilder()
+            .subject_name(subject)
+            .issuer_name(ca_name)
+            .public_key(public)
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - timedelta(days=1))
+            .not_valid_after(now + timedelta(days=1))
+            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_subject_key_identifier(ca_id), critical=False)
+        )
+
+    signs = x509.KeyUsage(False, False, False, False, False, True, True, False, False)
+    ca = (
+        certificate(ca_name, ca_key.public_key())
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .add_extension(signs, critical=True)
+        .add_extension(ca_id, critical=False)
+        .sign(ca_key, hashes.SHA256())
+    )
+    leaf = (
+        certificate(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, host)]), key.public_key())
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName(host)]), critical=False)
+        .sign(ca_key, hashes.SHA256())
+    )
+    pem = serialization.Encoding.PEM
+    (folder / "ca.pem").write_bytes(ca.public_bytes(pem))
+    private = key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    (folder / "mx.pem").write_bytes(private + leaf.public_bytes(pem))
+    return folder / "ca.pem", folder / "mx.pem"
+
+
+class TlsMailServer(socketserver.ThreadingTCPServer):
+    """A submission server that speaks TLS from the first byte, offers no STARTTLS, and takes mail only from the
+    account it knows. `heard` is every command that reached it; `mail` is what it accepted."""
+
+    daemon_threads = True
+
+    def __init__(self, chain: Path) -> None:
+        super().__init__(("127.0.0.1", 0), TlsMailSession)
+        self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        self.tls.load_cert_chain(chain)
+        self.heard: list[str] = []
+        self.mail: list[str] = []
+
+
+class TlsMailSession(socketserver.BaseRequestHandler):
+    def handle(self) -> None:
+        server = self.server
+        assert isinstance(server, TlsMailServer)
+        self.request.settimeout(10)
+        try:
+            conn = server.tls.wrap_socket(self.request, server_side=True)
+        except OSError:  # the client did not speak TLS, or refused the certificate
+            return
+        signed_in, account = False, base64.b64encode(f"\0{MX_USER}\0{MX_PASSWORD}".encode()).decode()
+        with conn, conn.makefile("rwb") as wire:
+
+            def say(line: str) -> None:
+                wire.write(line.encode() + b"\r\n")
+                wire.flush()
+
+            say(f"220 {MX} ready")
+            while line := wire.readline().decode().strip():
+                server.heard.append(line)
+                verb = line.split(" ", 1)[0].upper()
+                if verb == "EHLO":
+                    say(f"250-{MX}")
+                    say("250 AUTH PLAIN")
+                elif verb == "AUTH":
+                    signed_in = line == f"AUTH PLAIN {account}"
+                    say("235 signed in" if signed_in else "535 wrong password")
+                elif verb == "DATA":
+                    say("354 go on")
+                    body: list[str] = []
+                    while (part := wire.readline().decode()) not in (".\r\n", ""):
+                        body.append(part)
+                    server.mail.append("".join(body))
+                    say("250 taken")
+                elif verb == "QUIT":
+                    return say("221 bye")
+                else:
+                    say("250 ok" if signed_in else "530 sign in first")
+
+
+@contextmanager
+def tls_mail_server(chain: Path) -> Generator[TlsMailServer]:
+    with TlsMailServer(chain) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            yield server
+        finally:
+            server.shutdown()
+
+
+async def loopback() -> str:
+    return "127.0.0.1"
+
+
+def implicit_tls_sender(server: TlsMailServer) -> SmtpSender:
+    """A sender for `mx.demo.test` that dials the server's address, as an egress check hands it one."""
+    return SmtpSender(
+        MX,
+        server.server_address[1],
+        MX_USER,
+        username=MX_USER,
+        password=MX_PASSWORD,
+        timeout=10,
+        implicit_tls=True,
+        address_source=loopback,
+    )
+
+
+async def test_a_server_that_speaks_tls_from_the_first_byte_takes_the_signed_in_mail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The certificate names mx.demo.test only, so the delivery also shows it was checked against the host and not
+    against 127.0.0.1, the address dialled."""
+    ca, chain = issue(tmp_path, MX)
+    monkeypatch.setenv("SSL_CERT_FILE", str(ca))
+    with tls_mail_server(chain) as server:
+        ref = await implicit_tls_sender(server).send(MSG)
+    [taken] = server.mail
+    assert f"Message-ID: {ref}" in taken and "To: customer@example.com" in taken
+
+
+async def test_a_tls_server_with_another_hosts_certificate_gets_no_password_and_no_mail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ca, chain = issue(tmp_path, "other.demo.test")
+    monkeypatch.setenv("SSL_CERT_FILE", str(ca))
+    with tls_mail_server(chain) as server, pytest.raises(ssl.SSLCertVerificationError, match=r"mx\.demo\.test"):
+        await implicit_tls_sender(server).send(MSG)
+    assert server.heard == [] and server.mail == []
