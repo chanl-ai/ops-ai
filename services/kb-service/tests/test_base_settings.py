@@ -150,6 +150,22 @@ async def test_the_source_list_says_the_rule_in_force_at_no_query_per_source(
     assert rows[0]["syncRules"]["staleAfterDays"]["bases"] == [{"id": strict["id"], "name": "Policies"}], rows[0]
 
 
+async def test_every_reply_that_shows_a_source_says_the_rule_in_force(client: httpx.AsyncClient) -> None:
+    strict = await base(client, name="Policies")
+    rules = {"removedAtSource": "keep", "staleAfterDays": 30, "notifyOnFailure": False}
+    data(await client.patch(f"/v1/knowledge-bases/{strict['id']}", json={"sync": rules}))
+    made = data(await client.post("/v1/sources", json={"type": "push", "name": "Fees", "kbIds": [strict["id"]]}), 201)
+    one = f"/v1/sources/{made['id']}"
+    replies = {
+        "create": made,
+        "save": data(await client.patch(one, json={"tags": ["fees"]})),
+        "pause": data(await client.post(f"{one}/pause")),
+        "base": data(await client.get(f"/v1/knowledge-bases/{strict['id']}"))["attached"][0]["source"],
+    }
+    shown = {k: (r["deletedAtSource"], r["staleAfterDays"], r["notifyOnFailure"]) for k, r in replies.items()}
+    assert shown == dict.fromkeys(replies, ("keep", 30, False)), shown
+
+
 async def test_a_sources_rules_say_nothing_of_a_base_the_person_may_not_read(
     client: httpx.AsyncClient, engine: AsyncEngine, tenant: str
 ) -> None:

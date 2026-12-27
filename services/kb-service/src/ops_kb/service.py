@@ -521,24 +521,6 @@ def rules_in_force(who: Who, feeding: list[tuple[BaseRow, Sync]]) -> dict[Shared
     return found
 
 
-class RulesShown(TypedDict):
-    deletedAtSource: str
-    staleAfterDays: int
-    notifyOnFailure: bool
-    syncRules: dict[SharedRule, RuleInForceView]
-
-
-def rules_shown(who: Who, feeding: list[tuple[BaseRow, Sync]]) -> RulesShown:
-    """What a source says its syncs apply, from the bases it feeds, in its list row and on its own page alike."""
-    force = strictest([rule for _, rule in feeding])
-    return {
-        "deletedAtSource": force["removedAtSource"],
-        "staleAfterDays": int(force["staleAfterDays"]),
-        "notifyOnFailure": force["notifyOnFailure"],
-        "syncRules": rules_in_force(who, feeding),
-    }
-
-
 def _slug(name: str) -> str:
     # Cut to the slug column (200) so a long name saves; the unbounded slug a name alone made was a 500.
     return slugify(name, width=200, sep="_")
@@ -1002,7 +984,8 @@ class KnowledgeService:
         """The digest an item built now under the source's settings records (`indexed_with`)."""
         return index_key(self.settings_of(s), repeats_of(s))
 
-    def _source(self, s: SourceRow, used_by: list[str]) -> SourceView:
+    def _source(self, s: SourceRow, used_by: list[str], feeding: list[tuple[BaseRow, Sync]]) -> SourceView:
+        force = strictest([rule for _, rule in feeding])
         tool = s.type == "tool"
         cfg: Json = dict(s.config or {})
         applied = wire(self.settings_of(s))
@@ -1053,9 +1036,10 @@ class KnowledgeService:
                 else SourceParts()
             ),
             "health": health_of(s).model_dump(by_alias=True, exclude_unset=True),
-            "deletedAtSource": "remove",
-            "staleAfterDays": 365,
-            "notifyOnFailure": True,
+            # What its syncs apply, from the bases it feeds.
+            "deletedAtSource": force["removedAtSource"],
+            "staleAfterDays": int(force["staleAfterDays"]),
+            "notifyOnFailure": force["notifyOnFailure"],
             "sensitivity": s.sensitivity,
             "collection": s.collection,
             "owner": s.owner,
@@ -1247,6 +1231,7 @@ class KnowledgeService:
             counts = await self._counts(who.tenant_id)
             jobs = await self._jobs(who.tenant_id, by_kb.get(kb_id, []))
             cov = await self.embedding_coverage(who, kb_id)
+            feeding = await self._feeding(who.tenant_id)
         using = await self.agents.usage(who.tenant_id, who.team_id, [kb_id])
         named = await self._owner_names(who, [b.owner])
         return {
@@ -1258,7 +1243,7 @@ class KnowledgeService:
                     "sourceId": s.id,
                     "itemsContributed": s.item_counts.get("indexed", 0),
                     "rules": [],
-                    "source": self._source(s, by_source.get(s.id, [])),
+                    "source": self._source(s, by_source.get(s.id, []), feeding.get(s.id, [])),
                     # A sync or rebuild holds it now, so the base's Sources tab polls while it runs.
                     "running": s.id in running,
                 }
@@ -1462,14 +1447,24 @@ class KnowledgeService:
         split = narrow.an_object(settings_of(b, table_rows=self.table_rows)["sourceDefaults"], "sourceDefaults")
         return {k: v for k, v in split.items() if default.get(k) != v}
 
-    async def _feeding_rules(self, tenant: str, source_id: str) -> list[tuple[BaseRow, Sync]]:
-        """Each base the source feeds, with that base's own sync rules."""
+    async def _feeding(self, tenant: str) -> dict[str, list[tuple[BaseRow, Sync]]]:
+        """Each source's bases, each with its own sync rules."""
         by_kb, _ = await self._joined(tenant)
-        return [(b, settings_of(b)["sync"]) for b in await self.store.bases(tenant) if source_id in by_kb.get(b.id, [])]
+        found: dict[str, list[tuple[BaseRow, Sync]]] = {}
+        for b in await self.store.bases(tenant):
+            for source_id in by_kb.get(b.id, []):
+                found.setdefault(source_id, []).append((b, settings_of(b)["sync"]))
+        return found
+
+    async def _shown(self, who: Who, s: SourceRow) -> SourceView:
+        """One source as a write answers with it."""
+        _, by_source = await self._joined(who.tenant_id)
+        feeding = (await self._feeding(who.tenant_id)).get(s.id, [])
+        return self._source(s, by_source.get(s.id, []), feeding)
 
     async def sync_rules(self, tenant: str, source_id: str) -> Sync:
         """How syncs of a source treat what they find, from the bases it feeds (`strictest`)."""
-        return strictest([rule for _, rule in await self._feeding_rules(tenant, source_id)])
+        return strictest([rule for _, rule in (await self._feeding(tenant)).get(source_id, [])])
 
     async def _known_sources(self, who: Who, source_ids: list[str]) -> None:
         found = {s.id for s in await self.store.sources(who.tenant_id, source_ids)}
@@ -1488,13 +1483,14 @@ class KnowledgeService:
         rules = {b.id: settings_of(b)["sync"] for feeds in found.feeds.values() for b in feeds}
         found.page["data"] = [
             {
-                **self._source(s, [b.id for b in feeds]),
-                **rules_shown(who, [(b, rules[b.id]) for b in feeds]),
+                **self._source(s, [b.id for b in feeds], feeding),
+                "syncRules": rules_in_force(who, feeding),
                 "usedBy": [{"id": b.id, "name": b.name} for b in feeds],
                 "running": s.id in found.running,
             }
             for s in found.sources
             for feeds in [found.feeds.get(s.id, [])]
+            for feeding in [[(b, rules[b.id]) for b in feeds]]
         ]
         return found.page
 
@@ -1531,11 +1527,11 @@ class KnowledgeService:
         counts = {str(x.id): self._count_of(x) for x in found}
         recent = [_run(r) for r in (await self.store.runs(who.tenant_id, source_id=source_id))[:5]]
         items = await self.store.items(who.tenant_id, source_ids=[source_id])
-        feeding = await self._feeding_rules(who.tenant_id, source_id)
+        feeding = (await self._feeding(who.tenant_id)).get(source_id, [])
         copies = await self._copies(who, items, source_id=source_id)
         return {
-            **self._source(s, by_source.get(source_id, [])),
-            **rules_shown(who, feeding),
+            **self._source(s, by_source.get(source_id, []), feeding),
+            "syncRules": rules_in_force(who, feeding),
             "readers": [
                 {
                     "id": b.id,
@@ -1648,7 +1644,7 @@ class KnowledgeService:
         if i.get("sync"):
             # Add source's Create and sync: the first run is queued now and shows on the source.
             await self.queue_run(who, row, "first_sync", trigger="manual")
-        return {**self._source(row, kb_ids), "files": added}
+        return {**await self._shown(who, row), "files": added}
 
     async def _made_config(self, who: Who, i: SourceInput, kind: str) -> Json | None:
         """The `config` a new source is saved with: a tool source's reading, and, for any source made while table rows
@@ -4167,14 +4163,13 @@ class KnowledgeService:
                 values["config"] = await self.store.change_config(
                     who.tenant_id, source_id, lambda now: {**now, **mine}, values=rest, audit=entry
                 )
-        _, by_source = await self._joined(who.tenant_id)
         rebuild = None
         if given and rebuild_for(before, self.settings_of(after)) != "none":
             if self.settings_of(after).cleaning.site_repeats and not before.cleaning.site_repeats:
                 # Just turned on: the lines are counted now, from the pages as last read, so this rebuild drops them.
                 after = await self.settle_repeats(who, source_id, rebuild=False)
             rebuild = await self.start_rebuild(who, after)
-        return {**self._source(after, by_source.get(source_id, [])), "rebuild": rebuild}
+        return {**await self._shown(who, after), "rebuild": rebuild}
 
     async def _values_changed(self, who: Who, s: SourceRow, given: Json) -> Json:
         """A plugin source's own settings (a site's start, include and exclude rules, depth, pace), merged over the
@@ -4218,8 +4213,7 @@ class KnowledgeService:
         newly_carded = card_on(after.ingest) and not card_on(before.ingest)
         if newly_carded or rebuild_for(before, after) != "none":
             rebuild = await self.start_rebuild(who, changed, cards=newly_carded)
-        _, by_source = await self._joined(who.tenant_id)
-        return {**self._source(changed, by_source.get(source_id, [])), "rebuild": rebuild}
+        return {**await self._shown(who, changed), "rebuild": rebuild}
 
     def split_upgrade(self, s: SourceRow) -> SourceChanges | None:
         """What the schedule saves on a source to settle the table rows default on it (settings.kb_table_rows_default),
@@ -4412,8 +4406,7 @@ class KnowledgeService:
         s = await self._changeable_source(who, source_id)
         status = "paused" if paused else "active"
         await self.store.update_source(who.tenant_id, source_id, {"status": status})
-        _, by_source = await self._joined(who.tenant_id)
-        return self._source(s.model_copy(update={"status": status}), by_source.get(source_id, []))
+        return await self._shown(who, s.model_copy(update={"status": status}))
 
     async def detach(self, who: Who, kb_id: str, source_id: str) -> BaseView:
         b = await self._changeable(who, kb_id)
