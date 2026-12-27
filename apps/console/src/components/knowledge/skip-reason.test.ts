@@ -6,6 +6,7 @@ import { skipReason } from './skip-reason.ts';
 // Every reason kb-service sends for a search lane or a model step it skipped.
 const REASONS = [
   'no_full_text',
+  'words_not_ready',
   'no_candidates',
   'no_vectors',
   'no_embedding_model',

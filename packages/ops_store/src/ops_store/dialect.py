@@ -16,6 +16,7 @@ portability check refuses it outside this package.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
@@ -733,6 +734,37 @@ def _bytes_mssql(e: exact_text | code_point_text, c: SQLCompiler, **kw: Any) -> 
 @compiles(code_point_text)
 def _text_other(e: exact_text | code_point_text, c: SQLCompiler, **kw: Any) -> str:
     return c.process(e.clauses, **kw)
+
+
+class one_of_texts(FunctionElement[Any]):  # noqa: N801
+    """A column equal to one of `values`, sent as one parameter however many there are: SQL Server takes 2,100 in a
+    statement. The column is read as it is stored, so its index is used; its collation must compare bytes."""
+
+    # A condition and not a value: see json_array_has.
+    type = sa.types.NullType()
+    inherit_cache = True
+
+    def __init__(self, column: sa.ColumnElement[str], values: Sequence[str]) -> None:
+        super().__init__(column, sa.literal(json.dumps(list(values)), sa.Text()))
+
+
+@compiles(one_of_texts, "postgresql")
+def _one_of_pg(e: one_of_texts, c: SQLCompiler, **kw: Any) -> str:
+    col, values = (c.process(x, **kw) for x in e.clauses.clauses)
+    return f"{col} = ANY (ARRAY(SELECT jsonb_array_elements_text(CAST({values} AS JSONB))))"
+
+
+@compiles(one_of_texts, "mssql")
+def _one_of_mssql(e: one_of_texts, c: SQLCompiler, **kw: Any) -> str:
+    col, values = (c.process(x, **kw) for x in e.clauses.clauses)
+    text = "CAST(j.[value] COLLATE Latin1_General_100_BIN2_UTF8 AS VARCHAR(8000))"
+    return f"{col} IN (SELECT {text} FROM OPENJSON({values}) j)"  # noqa: S608
+
+
+@compiles(one_of_texts)
+def _one_of_other(e: one_of_texts, c: SQLCompiler, **kw: Any) -> str:
+    col, values = (c.process(x, **kw) for x in e.clauses.clauses)
+    return f"{col} IN (SELECT j.value FROM json_each({values}) j)"  # noqa: S608
 
 
 class hit_filter(FunctionElement[Any]):  # noqa: N801

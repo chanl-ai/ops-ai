@@ -1,5 +1,5 @@
-"""The keyword lane of the knowledge search (retrieval.py), on PostgreSQL full-text search. Another database has no
-full-text index on the units yet (kb_0016), so there the lane is not ready and each result names it skipped."""
+"""The keyword lane of the knowledge search (retrieval.py), on PostgreSQL full-text search. SQL Server searches the word
+table instead (word_search.py)."""
 
 from __future__ import annotations
 
@@ -129,9 +129,9 @@ class KeywordLane(Store):
 
     role = ROLE
 
-    def ready(self) -> bool:
-        """Whether this database searches the units' text: PostgreSQL alone carries their tsv column."""
-        return self.engine.dialect.name == "postgresql"
+    async def not_ready(self, tenant: str, kb_ids: list[str], how: Narrowing) -> str | None:
+        """Why the lane cannot answer: PostgreSQL alone carries the units' tsv column."""
+        return None if self.engine.dialect.name == "postgresql" else "no_full_text"
 
     async def hits(
         self,

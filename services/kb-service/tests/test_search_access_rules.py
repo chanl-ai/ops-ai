@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from ops_kb.retrieval import Scope, Search
 from ops_kb.store.knowledge import (
     SKIPPED_COPY,
+    UnitToSplit,
     kb_base_sources,
     kb_bases,
     kb_chunks,
@@ -27,9 +28,11 @@ from ops_kb.store.knowledge import (
     kb_sources,
     kb_unit_vectors,
     kb_units,
+    write_words,
 )
 from ops_kb.store.scope import in_scope, last_copy, passages
 from ops_kb.store.vectors import _any_embedded, _coverage, _search
+from ops_kb.words import ENGLISH
 from ops_store.conformance import past_the_policies
 from ops_store.team_scope import acting_as
 
@@ -59,10 +62,13 @@ MATCHES: dict[str, dict[str, Any]] = {
 
 
 class World:
-    """One tenant's documents, each in a source of its own, all read by the base `kb`; with `vectors`, each has one."""
+    """One tenant's documents, each in a source of its own, all read by the base `kb`; with `vectors`, each has one;
+    with a `heading`, each unit stands under it and has its words."""
 
-    def __init__(self, c: AsyncConnection, tenant: str, ids: str, said: str, *, vectors: bool = False) -> None:
-        self.c, self.tenant, self.ids, self.said, self.vectors = c, tenant, ids, said, vectors
+    def __init__(
+        self, c: AsyncConnection, tenant: str, ids: str, said: str, *, vectors: bool = False, heading: str = ""
+    ) -> None:
+        self.c, self.tenant, self.ids, self.said, self.vectors, self.heading = c, tenant, ids, said, vectors, heading
         self.kb, self.other_kb = f"kb_a{ids}", f"kb_b{ids}"
 
     def id(self, kind: str, name: str) -> str:
@@ -93,7 +99,12 @@ class World:
         said = {"id": piece, "item_id": item, "version": 1, "position": 0, "title": title, "section": "", "tokens": 1}
         await self.add(kb_chunks, {**own, **said, "text": text, "metadata": {}, **wrong.get("piece", {})})
         unit = {"id": self.id("u", name), "chunk_id": piece, "item_id": item, "kind": "self", "position": 0}
-        await self.add(kb_units, {**own, **unit, "heading": "", "text": text, **wrong.get("unit", {})})
+        unit |= {**own, "heading": self.heading, "text": text, "word_language": ENGLISH, **wrong.get("unit", {})}
+        await self.add(kb_units, unit)
+        if self.heading and unit["word_language"]:
+            await write_words(
+                self.c, [UnitToSplit(self.tenant, str(unit["team_id"]), str(unit["id"]), self.heading, text)]
+            )
         if self.vectors:
             vector = {**own, **EMBEDDED, "unit_id": unit["id"], "chunk_id": piece, "item_id": item, "embedded_at": at}
             await self.add(kb_unit_vectors, {**vector, "embedding": NEAR, **wrong.get("vector", {})})

@@ -47,6 +47,7 @@ ROOT = Path(__file__).parents[1]
 # The test files that run on SQL Server too; the store-mssql job in .github/workflows/ci.yml runs the same list.
 BOTH_DATABASES = frozenset(
     {
+        "test_word_search.py",
         "test_kb_isolation.py",
         "test_kb_changed.py",
         "test_team_isolation.py",

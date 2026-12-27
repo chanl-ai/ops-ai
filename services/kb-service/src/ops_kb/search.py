@@ -1,5 +1,5 @@
 """HybridRetriever: the keyword and meaning lanes behind the Retriever port (retrieval.py), on the service's own
-PostgreSQL. The meaning lane runs when this stack has an embedding model and the bases' units have vectors of it; when
+database. The meaning lane runs when this stack has an embedding model and the bases' units have vectors of it; when
 it cannot, the result says why and the keyword lane answers alone."""
 
 from __future__ import annotations
@@ -12,11 +12,12 @@ from .retrieval import LEFT_OUT, Found, Lane, LeftOut, Search, beside, fuse
 from .store import AsyncEngine
 from .store.fulltext import KeywordHit, KeywordLane
 from .store.vectors import MeaningHit, PgVectorStore
+from .store.word_search import WordLane
 
 
 class HybridRetriever:
     def __init__(self, engine: AsyncEngine, embedder: Embedder | None = None) -> None:
-        self.keyword = KeywordLane(engine)
+        self.keyword = WordLane(engine) if engine.dialect.name == "mssql" else KeywordLane(engine)
         self.vectors = PgVectorStore(engine)
         self.embedder = embedder
 
@@ -31,12 +32,14 @@ class HybridRetriever:
         if not kb_ids or not question.strip():
             return Found([], list(asked), [], {})
         if "keyword" in how.lanes:
-            if self.keyword.ready():
+            asks = [kb_id for kb_id in kb_ids if "keyword" in how.rule(kb_id).lanes]
+            why = await self.keyword.not_ready(tenant, asks, how) if asks else None
+            if why is None:
                 ran["keyword"] = await self._keyword(tenant, kb_ids, question, how)
                 if how.explain:
                     every["keyword"] = await self._keyword(tenant, kb_ids, question, how, every=True)
             else:
-                skipped["keyword"] = "no_full_text"
+                skipped["keyword"] = why
         if "meaning" in how.lanes:
             passed: list[MeaningHit] = []
             why, hits, tokens = await self._meaning(tenant, kb_ids, question, how, deadline, passed=passed)

@@ -48,6 +48,7 @@
       "tests/test_store.py"
     ],
     "kb-service": [
+      "tests/test_word_search.py",
       "tests/test_kb_isolation.py",
       "tests/test_kb_changed.py",
       "tests/test_team_isolation.py",
