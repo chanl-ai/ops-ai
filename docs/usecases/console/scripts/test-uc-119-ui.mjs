@@ -223,6 +223,7 @@ await withUiStack(
         };
         const [direct, hosted] = await Promise.all([ask(agents), ask(embedUrl)]);
         const early = (r) => r.first < r.end / 2;
+        console.log(`first words and end, ms: chat ${shown.first} ${shown.end}, direct ${direct.first} ${direct.end}, host ${hosted.first} ${hosted.end}`);
         check('10 a reply shows in the website chat as it is written, its first words before half its time has passed, through a host that compresses its answers', early(shown) && shown.sizes > 3 && early(direct) && early(hosted) && hosted.pieces > 3, { shown, direct, hosted });
       });
 
