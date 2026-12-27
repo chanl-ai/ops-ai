@@ -424,14 +424,12 @@ try {
         // 40. The batch page: counts, failed rows first, Retry failed rows, Download as CSV.
         await step('40 the batch page shows progress, retries failed rows and downloads the table', async () => {
           if (!batchUrl) throw new Error('no batch page: Start from a file did not start a batch');
-          const headline = async () => {
-            await page.reload({ waitUntil: 'domcontentloaded' });
-            return (await page.getByTestId('batch-headline').innerText({ timeout: 30_000 }).catch(() => '')).trim();
-          };
-          const settled = await until(async () => {
-            const h = await headline();
-            return /10 of 12 finished, 2 failed/.test(h) ? h : null;
-          }, 180_000);
+          // The page counts by itself as runs end. A reload would first draw the console's saved copy, an older count.
+          const settled = await page
+            .getByTestId('batch-headline')
+            .filter({ hasText: /10 of 12 finished, 2 failed/ })
+            .innerText({ timeout: 180_000 })
+            .catch(() => null);
           const rows = await page.getByTestId('batch-row').allInnerTexts();
           // The bar shows the failed share in the error colour beside the finished share: 2 of 12 failed, 10 finished.
           const share = async (id) => {
