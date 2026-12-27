@@ -163,6 +163,7 @@ class FileFacts(TypedDict, closed=True):
     removedChars: NotRequired[int]
     sizeBytes: int
     title: NotRequired[str | None]
+    unplacedBlocks: NotRequired[int]
     warnings: NotRequired[list[str]]
 
 
@@ -723,6 +724,7 @@ class ReadingBlock(TypedDict, closed=True):
     readBy: NotRequired[Literal["text", "ocr", "model"]]
     sheet: NotRequired[str | None]
     text: str
+    unplaced: NotRequired[bool]
 
 
 class ReadingCost(TypedDict, closed=True):

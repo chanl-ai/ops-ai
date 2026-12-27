@@ -3966,7 +3966,7 @@ class KnowledgeService:
                     "section": p.section,
                     **page_parts(p.page, p.page_end),
                     **piece_parts(p.position),
-                    **cast(CitationParts, {"readBy": r} if (r := read_by.get((p.item_id, p.page or 1))) else {}),
+                    **cast(CitationParts, {"readBy": r} if (r := _reader_of(read_by, p)) else {}),
                     **trust_parts(p),
                     "version": f"v{p.version}",
                     "snippet": p.snippet,
@@ -3986,7 +3986,7 @@ class KnowledgeService:
                     "rejected": declined,
                     "cited": n + 1 in cites,
                     "version": f"v{p.version}",
-                    **cast(ChunkView, {"readBy": r} if (r := read_by.get((p.item_id, p.page or 1))) else {}),
+                    **cast(ChunkView, {"readBy": r} if (r := _reader_of(read_by, p)) else {}),
                 }
                 for n, p in enumerate(passages)
             ],
@@ -5882,6 +5882,14 @@ def _unread(doc: ParsedDocument, *, drawing: bool = False) -> str | None:
 class UnknownFile(ApiError):
     status = 404
     code = "file_not_found"
+
+
+def _reader_of(read_by: dict[tuple[str, int], str], p: Passage) -> str | None:
+    """How the passage's page was read. A file without pages is read as page 1; a passage with no page in a file of
+    several pages says nothing, since which page's reader it had is not known."""
+    if p.page is None and (p.item_id, 2) in read_by:
+        return None
+    return read_by.get((p.item_id, p.page or 1))
 
 
 def _location(section: str, page: int | None, page_end: int | None) -> str:

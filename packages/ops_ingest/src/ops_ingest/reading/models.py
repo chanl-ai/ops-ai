@@ -138,6 +138,9 @@ class Block(_Model):
     #: the main or article element. Kept in the reading so a cleaning change splits it again without reading it again.
     furniture: bool = False
     main: bool = False
+    #: The file was drawn as pages and this block's words are on none of them: it keeps its place in the reading order
+    #: beside the blocks of the page before it, and nothing may cite a page for it.
+    unplaced: bool = False
 
 
 #: A page number on its own: "Page 3", "Page 3 of 12", "- 3 -", "3 / 12".
@@ -234,6 +237,8 @@ class FileFacts(_Model):
     paged: bool = True
     #: Characters a parser dropped as page furniture.
     removed_chars: int = 0
+    #: Blocks of a file drawn as pages that were found on no page (`Block.unplaced`).
+    unplaced_blocks: int = 0
     warnings: list[str] = Field(default_factory=list[str])
 
     @model_validator(mode="after")

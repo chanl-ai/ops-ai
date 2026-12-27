@@ -109,8 +109,15 @@ def _boxes(page: int | None, block: Json) -> JsonList:
     return [whole] if whole else []
 
 
+# Where a block found on no drawn page reads, kept beside it until its page's sections are chosen, never answered.
+READS_ON = "readsOn"
+
+
 def _on_page(block: Json, page: int) -> bool:
-    """A block is on the page it starts on and on any page one of its boxes is on (a paragraph over a page break)."""
+    """A block is on the page it starts on and on any page one of its boxes is on (a paragraph over a page break). One
+    found on no page is shown with the page it reads on."""
+    if block.get(READS_ON) == page:
+        return True
     return block.get("page") == page or any(json_object(b).get("page") == page for b in json_list(block.get("boxes")))
 
 
@@ -224,23 +231,27 @@ def item_text(
             # A list is one paragraph: the lines cleaning removed were not indexed, so are shown apart from it.
             text, gone, parts = clean(b)
             kind = b.get("kind")
+            unplaced = paged and bool(b.get("unplaced"))
+            place = None if unplaced else at
+            reads_on: Json = {READS_ON: number} if unplaced else {}
             taken: JsonList = [
                 {
                     "id": str(b.get("id") or f"p{number}.b{n}") if gone and not n else f"{b.get('id')}.x{n + 1}",
                     "kind": "table" if kind == "table" else "paragraph",
                     "text": part,
-                    "page": at,
+                    "page": place,
                     "readBy": str(b.get("readBy") or "text"),
                     # A part of a list has no place of its own on the page.
-                    "boxes": _boxes(at, b) if gone and len(parts) == 1 else [],
+                    "boxes": _boxes(place, b) if gone and len(parts) == 1 else [],
                     "removed": True,
                     "rule": rule,
+                    **reads_on,
                 }
                 for n, (rule, part) in enumerate(parts)
             ]
             if gone:
                 if taken and current is None:
-                    current = {"id": "", "headingPath": [t for _, t in stack], "page": at, "blocks": []}
+                    current = {"id": "", "headingPath": [t for _, t in stack], "page": place, "blocks": []}
                     sections.append(current)
                 if current is not None:
                     json_list(current["blocks"]).extend(taken)
@@ -263,6 +274,7 @@ def item_text(
             after_furniture, ends_on_furniture = ends_on_furniture, bool(b.get("furniture"))
             if (
                 last is not None
+                and not unplaced
                 and not after_furniture
                 and last.get("kind") == "paragraph"
                 and last.get("page") == number - 1
@@ -279,7 +291,7 @@ def item_text(
                 current = {
                     "id": "",
                     "headingPath": [t for _, t in stack],
-                    "page": at,
+                    "page": place,
                     "blocks": [],
                 }
                 sections.append(current)
@@ -288,9 +300,10 @@ def item_text(
                     "id": str(b.get("id") or f"p{number}.b{len(json_list(current['blocks']))}"),
                     "kind": "table" if kind == "table" else "paragraph",
                     "text": text,
-                    "page": at,
+                    "page": place,
                     "readBy": str(b.get("readBy") or "text"),
-                    "boxes": _boxes(at, b),
+                    "boxes": _boxes(place, b),
+                    **reads_on,
                 }
             )
             json_list(current["blocks"]).extend(taken)
@@ -298,13 +311,15 @@ def item_text(
             # A page of headings only (a slide with just its title) shows them as its text, else it shows nothing.
             shown_blocks: JsonList = []
             for i, (h, _) in enumerate(headings):
+                lost = bool(h.get("unplaced"))
                 block: Json = {
                     "id": str(h.get("id") or f"p{number}.b{i}"),
                     "kind": "paragraph",
                     "text": " ".join(str(h.get("text") or "").split()),
-                    "page": at,
+                    "page": None if lost else at,
                     "readBy": str(h.get("readBy") or "text"),
-                    "boxes": _boxes(at, h),
+                    "boxes": _boxes(None if lost else at, h),
+                    **({READS_ON: number} if lost else {}),
                 }
                 shown_blocks.append(block)
             path: JsonList = [*headings[0][1]]
@@ -340,6 +355,9 @@ def item_text(
                 # A section that runs on from an earlier page is shown at this one, under the same headings.
                 kept.append({**sec, "page": shown, "blocks": on})
         sections = kept
+    for sec in (json_object(x) for x in sections):
+        for b in (json_object(x) for x in json_list(sec.get("blocks"))):
+            b.pop(READS_ON, None)
     return {
         **head,
         "readerVersion": answer.get("readerVersion"),

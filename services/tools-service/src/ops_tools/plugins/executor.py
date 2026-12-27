@@ -80,6 +80,17 @@ def _failure(
     return ToolOutcome(False, {"error": error})
 
 
+def may_be_refusal(r: httpx.Response) -> bool:
+    """Whether a download's 200 is small enough to be the system's refusal rather than the file, so it is read here and
+    judged by the plugin's error_when before any of it is passed on. An answer that names no length of its own is
+    one only when it says it is JSON, the one form the rule reads: a file is not held whole to find out."""
+    named = r.headers.get("content-length", "")
+    if named.isdigit() and "content-encoding" not in r.headers:
+        return int(named) <= MAX_RESPONSE_BYTES
+    kind = r.headers.get("content-type", "").partition(";")[0].strip().lower()
+    return kind == "application/json" or kind.endswith("+json")
+
+
 async def capped_body(r: httpx.Response, cap: int) -> bytes:
     """The answer's body, read as it streams in; TooLarge as soon as it passes `cap` bytes, whatever its
     Content-Length said."""
@@ -219,7 +230,7 @@ class PluginExecutor:
                     raise RateLimited(
                         f"{urlsplit(url).hostname} answered 429: its rate limit was reached.", retry_after_s(r.headers)
                     )
-                if keep is not None and r.status_code == 200:
+                if keep is not None and r.status_code == 200 and not (rule and may_be_refusal(r)):
                     await keep.hold(r)
                     return Response(r.status_code, "", dict(r.headers), unread=True)
                 # A HEAD names the length of a file it does not send.

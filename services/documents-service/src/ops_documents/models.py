@@ -703,6 +703,9 @@ class ReadingBlock(Out):
     read_by: Literal["text", "ocr", "model"] = "text"
     furniture: bool = False
     main: bool = False
+    # True for a block of a drawn Word file whose words are on no drawn page: it is listed where it reads, beside the
+    # blocks of the page before it, with no box, and a citation of it names no page.
+    unplaced: bool = False
 
 
 class ReadingWord(Out):
@@ -758,6 +761,8 @@ class FileFacts(Out):
     modified: str | None = None
     paged: bool = True
     removed_chars: int = 0
+    # How many blocks of a drawn Word file were found on no drawn page (`unplaced` on each).
+    unplaced_blocks: int = 0
     warnings: list[str] = Field(default_factory=list[str])
 
 

@@ -223,7 +223,8 @@ def on_pages(mime: str, pages: list[Page], texts: list[str]) -> list[Page]:
     """The reading's pages as they are drawn. A deck's slide N is page N, so each block gets its slide's whole-page
     box. A Word file has no pages of its own: each block goes to the first drawn page, from the last block's on, whose
     text holds its opening words, in their order or else most of them in any order, with a whole-page box. A block
-    found on no page stays on the page of the one before it; how many did is logged."""
+    found on no page is marked `unplaced`, with no box, and keeps its place in the reading order beside the block
+    before it; how many were is logged."""
     if mime == PPTX or not texts:
         return [_boxed(p) for p in pages]
     blocks = [b for p in pages for b in p.blocks]
@@ -237,14 +238,12 @@ def on_pages(mime: str, pages: list[Page], texts: list[str]) -> list[Page]:
         found = found or _holding_most(text, words, at)
         missed += found is None
         at = found or at
-        placed[at].append(block)
+        placed[at].append(block.model_copy(update={"unplaced": found is None}))
     if missed:
         log.warning("rendition_blocks_unplaced", extra={"blocks": len(blocks), "unplaced": missed, "pages": len(texts)})
     out: list[Page] = []
     for number, on_page in placed.items():
-        renumbered = [
-            b.model_copy(update={"id": f"p{number}.b{i}", "order": i, "box": WHOLE_PAGE}) for i, b in enumerate(on_page)
-        ]
+        renumbered = [b.model_copy(update={"id": f"p{number}.b{i}", "order": i}) for i, b in enumerate(on_page)]
         out.append(_boxed(Page(number=number, source="text", text=page_text(renumbered), blocks=renumbered)))
     return out
 
@@ -271,11 +270,12 @@ def undrawn(mime: str, page: Page) -> Page:
 
 
 def _boxed(page: Page) -> Page:
-    """The page with whole-page boxes; a page with no text (a picture slide) reads as unread, so a model may describe
-    it from its drawn picture."""
+    """The page with whole-page boxes, none for a block found on no page; a page with no text (a picture slide) reads
+    as unread, so a model may describe it from its drawn picture."""
     if not page.text.strip():
         return page.model_copy(update={"source": "none", "blocks": []})
-    return page.model_copy(update={"blocks": [b.model_copy(update={"box": WHOLE_PAGE}) for b in page.blocks]})
+    boxed = [b.model_copy(update={"box": None if b.unplaced else WHOLE_PAGE}) for b in page.blocks]
+    return page.model_copy(update={"blocks": boxed})
 
 
 def _squeeze(text: str) -> str:

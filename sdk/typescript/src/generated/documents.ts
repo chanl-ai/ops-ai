@@ -1873,6 +1873,11 @@ export interface components {
             sizeBytes: number;
             /** Title */
             title?: string | null;
+            /**
+             * Unplacedblocks
+             * @default 0
+             */
+            unplacedBlocks: number;
             /** Warnings */
             warnings?: string[];
         };
@@ -2299,6 +2304,11 @@ export interface components {
             sheet?: string | null;
             /** Text */
             text: string;
+            /**
+             * Unplaced
+             * @default false
+             */
+            unplaced: boolean;
         };
         /** ReadingCell */
         ReadingCell: {

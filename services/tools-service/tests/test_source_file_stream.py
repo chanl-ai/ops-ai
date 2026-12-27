@@ -1,7 +1,8 @@
 """A knowledge source's file passed through the gateway as it arrives, on POST /v1/calls/stream: a large file is held
 in memory, arrives changed or carries the connection's credential in its fields, a caller that syncs no source is
-answered, a file of another size than the one named reads as whole, and a download nobody waits for stays open. The
-file store is an in-process stand-in behind the real routes, OPA and plugin executor."""
+answered, a file of another size than the one named reads as whole, a failure the app reports inside a 200 answer is
+passed on as the file, and a download nobody waits for stays open. The file store is an in-process stand-in behind the
+real routes, OPA and plugin executor; its plugin names where the app reports a failure (`error_when`)."""
 
 from __future__ import annotations
 
@@ -51,10 +52,12 @@ def pattern(size: int) -> Iterator[bytes]:
 @dataclass
 class Body(httpx.AsyncByteStream):
     size: int
+    # What it holds instead of the pattern.
+    content: bytes | None = None
     closed: bool = False
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
-        for chunk in pattern(self.size):
+        for chunk in pattern(self.size) if self.content is None else [self.content]:
             yield chunk
 
     async def aclose(self) -> None:
@@ -69,6 +72,8 @@ class FileStore:
     holds: int = FILE_BYTES
     # The size it lists for a file whose download names no length; None when the download names its own.
     listed: int | None = None
+    # Set by a test for an app that answers this JSON where the file should be.
+    error_page: bytes | None = None
     # Set by a test for an app that answers the file at once, with no redirect, but only when the event is set.
     late: asyncio.Event | None = None
     opened: list[Body] = field(default_factory=list[Body])
@@ -83,12 +88,13 @@ class FileStore:
             await self.late.wait()
         elif request.url.host == "api.files.test":
             return httpx.Response(302, headers={"location": f"https://download.files.test{request.url.path}"})
+        size = self.holds if self.error_page is None else len(self.error_page)
         headers = {
-            "content-type": "application/octet-stream",
-            **({"content-length": str(self.holds)} if self.listed is None else {"x-listed-size": str(self.listed)}),
+            "content-type": "application/octet-stream" if self.error_page is None else "application/json",
+            **({"content-length": str(size)} if self.listed is None else {"x-listed-size": str(self.listed)}),
             "x-requested-by": request.headers.get("authorization", "nobody"),
         }
-        self.opened.append(Body(self.holds))
+        self.opened.append(Body(size, self.error_page))
         return httpx.Response(200, headers=headers, stream=self.opened[-1])
 
 
@@ -259,6 +265,21 @@ async def test_a_file_of_another_size_than_listed_never_reads_as_complete(
     assert (got.status, got.headers["content-type"]) == (200, STREAMED), (got.headers, got.line)
     assert not got.complete, f"{got.received} bytes sent of the {got.headers['content-length']} named, read as whole"
     assert [b.closed for b in rig.store.opened] == [True]
+
+
+@pytest.mark.parametrize("listed", [None, CHUNK], ids=["names its length", "names no length"])
+async def test_a_failure_reported_inside_a_200_answer_fails_the_call(rig: Rig, tenant: str, listed: int | None) -> None:
+    """An app that answered 200 with a JSON error in place of the file had that error passed on as the file, so a
+    source indexed it. The streamed call fails with the error the ordinary call gives for the same answer."""
+    rig.store.error_page, rig.store.listed = json.dumps({"error": "file_locked"}).encode(), listed
+    sync = service_headers(tenant, "kb", SYNC_SCOPES, TEAM)
+    whole = json.loads((await rig.call("/v1/calls", sync, key="whole")).line)["data"]
+    assert whole["ok"] is False and "file_locked" in whole["output"]["error"]["message"], whole
+
+    got = await rig.call("/v1/calls/stream", sync, key="streamed")
+    assert got.headers["content-type"] == "application/json", (got.headers["content-type"], got.line)
+    failed = json.loads(got.line)["data"]
+    assert (failed["ok"], failed["output"]) == (False, whole["output"]), failed
 
 
 async def test_a_download_answered_after_the_wait_for_it_ended_is_closed(
