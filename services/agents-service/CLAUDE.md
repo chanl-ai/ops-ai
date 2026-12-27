@@ -35,6 +35,9 @@ Layer order inside the module, enforced by `scripts/check_standards.py`: `ops_en
 ([steps left](../../docs/architecture/service-map.md)). `api/ops_tools.py` holds the Ops assistant's tools; it is
 unrelated to the `ops_tools` package of tools-service.
 
+A route answers with a stream of events only through `event_stream` (`api/sse.py`); the same check refuses a route
+that calls `EventSourceResponse` itself.
+
 ## Run, test, lint
 
 From this folder (`make help` lists every target):

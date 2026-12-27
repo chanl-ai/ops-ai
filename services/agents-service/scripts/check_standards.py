@@ -4,7 +4,8 @@
 ops_engine imports nothing from ops_agents (docs/architecture/workflow-runner.md section 2). Rules 4 to 6 (the
 environment read in one module, every route authenticated, no print or logging.getLogger, one log setup) are
 `ops_service_kit.standards.check`, which every service can call. Database drivers outside a store are the
-drivers-only-in-stores contract in .importlinter (`uv run lint-imports`).
+drivers-only-in-stores contract in .importlinter (`uv run lint-imports`). 7 a route of agents-service answers with a
+stream of events only through `event_stream` (ops_agents/api/sse.py).
 """
 
 from __future__ import annotations
@@ -176,6 +177,32 @@ def check_tests_paths(path: Path, tree: ast.AST, out: list[str]) -> None:
             )
 
 
+STREAM_OWNER = ROOT / "services" / "agents-service" / "src" / "ops_agents" / "api" / "sse.py"
+
+
+def check_streams(path: Path, tree: ast.AST, out: list[str]) -> None:
+    """Rule 7: `event_stream` sets the headers and the keep-alive every stream needs, so nothing else in ops_agents
+    builds the response. Naming the class as a return type or a response_class is fine; calling it is not."""
+    if path == STREAM_OWNER or not package_of(path).startswith("ops_agents."):
+        return
+    names = {"EventSourceResponse"} | {
+        a.asname
+        for n in ast.walk(tree)
+        if isinstance(n, ast.ImportFrom)
+        for a in n.names
+        if a.name == "EventSourceResponse" and a.asname
+    }
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+        if called in names:
+            out.append(
+                f"{path.relative_to(ROOT)}:{node.lineno} rule 7: calls EventSourceResponse; answer with event_stream "
+                "(ops_agents/api/sse.py)"
+            )
+
+
 # A user route depends on principal; an internal route (a scheduler's timer fire) on service_principal; a widget page
 # route on widget_caller (the X-Widget-Session the page was minted); the bank server's mint on mint_key_caller (the
 # deployment's mint key). A route a person or a service may call reaches ops_identity's current_caller, and a
@@ -201,6 +228,7 @@ def main() -> int:
         tree = ast.parse(path.read_text(), filename=str(path))
         check_layers(path, tree, out)
         check_tests_paths(path, tree, out)
+        check_streams(path, tree, out)
     check_fixtures(out)
     app = create_app(Settings(database_url="sqlite+aiosqlite://"))
     out += standards.check(
