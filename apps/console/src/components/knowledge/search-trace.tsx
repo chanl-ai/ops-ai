@@ -63,14 +63,15 @@ const DECIDED_SHOWN = { decided: true };
 
 /**
  * What one search of a base did, as kb-service reports it: the lanes asked, run and skipped with the reason, each
- * passage's score per lane and the score that set its place, and the embedding tokens the question cost. Nothing here is worked out in the
- * browser; the settings line is the base's own saved retrieval.
+ * passage's score per lane and the score that set its place, and the tokens each step of the question cost. Nothing
+ * here is worked out in the browser; the settings line is the base's own saved retrieval.
  */
 export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; settings: RetrievalSettings }) {
   const lanes = result.lanes ?? { asked: [], ran: [], skipped: [] };
   const passages = result.passages ?? [];
   const onlyLane = lanes.skipped.length > 0 && lanes.ran.length === 1 ? lanes.ran[0] : null;
   const { rewrite, rerank } = result;
+  const cost = questionCost(result.cost);
   const columns = [COLUMNS[0], decided(!!rerank?.ran), ...COLUMNS.slice(1)];
   return (
     <div className="flex flex-col gap-3" data-testid="search-trace">
@@ -97,7 +98,8 @@ export function SearchTrace({ result, settings }: { result: PlaygroundAnswer; se
           </Collapsible>
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <span>{questionCost(result.cost?.embeddingTokens ?? 0)}</span>
+          <span data-testid="search-cost">{cost.said}</span>
+          {cost.partial && <span className="text-warning-text" data-testid="search-cost-partial">{cost.partial}</span>}
           <span>Searched in {ms(result.retrievalMs)}</span>
           {rewrite && <span>Rewrite {ms(rewrite.ms)}</span>}
           {rerank && <span>Rerank {ms(rerank.ms)}</span>}

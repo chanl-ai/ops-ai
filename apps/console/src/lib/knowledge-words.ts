@@ -1,4 +1,4 @@
-import type { RetrievalPreset } from '@/lib/types/knowledge';
+import type { PlaygroundAnswer, RetrievalPreset } from '@/lib/types/knowledge';
 
 /**
  * What a base gives back, named once. The Settings tab's "Gives back" select, the retrieval shapes and the "Passages
@@ -65,9 +65,22 @@ export const TRACE_WORDS = {
   detailsLabel: 'Details',
 } as const;
 
-/** What the question cost the search model, without naming tokens as "embedding" ones. */
-export function questionCost(tokens: number): string {
-  return `Reading the question cost ${tokens.toLocaleString('en-US')} ${tokens === 1 ? 'token' : 'tokens'} of model use`;
+const COST_STEPS = { rewrite: 'rewriting it', rerank: 're-ordering chunks', answer: 'writing the answer' } as const;
+
+/**
+ * What the question cost in model use, by step, without naming tokens as "embedding" ones. A step that asked no model
+ * is left out. `partial` says which calls came back with no count, so the numbers are not read as the whole cost.
+ */
+export function questionCost(cost: PlaygroundAnswer['cost'] | null | undefined): { said: string; partial: string | null } {
+  const parts = [`reading the question ${(cost?.embeddingTokens ?? 0).toLocaleString('en-US')}`];
+  const silent: string[] = [];
+  for (const step of ['rewrite', 'rerank', 'answer'] as const) {
+    const spent = cost?.[step];
+    if (!spent) continue;
+    parts.push(`${COST_STEPS[step]} ${(spent.inputTokens + spent.outputTokens).toLocaleString('en-US')}`);
+    if (spent.unreported) silent.push(`${COST_STEPS[step]} (${spent.unreported} of ${spent.calls} calls)`);
+  }
+  return { said: `Tokens used: ${parts.join(', ')}`, partial: silent.length ? `Some use was not counted: ${silent.join(', ')}` : null };
 }
 
 /** The pages a passage covers: "page 3", or "pages 3 to 4" when its text runs on. */
