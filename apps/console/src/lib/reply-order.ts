@@ -1,7 +1,10 @@
 // The order a reply reads in (chat presentation, "a run of calls, collapsed"): the plan's checklist first, the reply's
 // plain calls folded into one quiet line under it, then the calls that are themselves cards (a Connect card, a record
 // card), then the other cards, then the text. With no plan, one plain call keeps its row and two or more fold into the
-// line. Loading a skill is the assistant's own housekeeping: it stays in the call log and never shows in the reply.
+// line. A call that started a workflow run is a card too, since its run may go on after the reply. Loading a skill is
+// the assistant's own housekeeping: it stays in the call log and never shows in the reply.
+
+import { repeats, startedRun } from './chat-run.ts';
 
 /** The id of a reply's plan part (agents-service chat_history.PLAN_PART). */
 export const PLAN_PART = 'wp_plan';
@@ -18,13 +21,16 @@ export interface OrderedReply<C, P> {
   parts: P[];
 }
 
-export function orderReply<C extends { id: string; name: string }, P extends { id: string }>(
+export function orderReply<C extends { id: string; name: string; server?: string; output?: unknown }, P extends { id: string }>(
   calls: C[],
   parts: P[],
-  isCard: (c: C) => boolean,
+  isOtherCard: (c: C) => boolean,
 ): OrderedReply<C, P> {
   const plan = parts.find((p) => p.id === PLAN_PART);
-  const visible = calls.filter((c) => !HOUSEKEEPING.has(c.name));
+  const isCard = (c: C) => isOtherCard(c) || !!startedRun(c);
+  const started = new Set(calls.filter(startedRun).map((c) => c.id));
+  // A repeat of a call that started a run adds nothing, and drawn alone it would read as completed.
+  const visible = calls.filter((c) => !HOUSEKEEPING.has(c.name) && !started.has(repeats(c) ?? ''));
   const cards = visible.filter(isCard);
   const plain = visible.filter((c) => !isCard(c));
   const fold = !!plan || plain.length >= 2;

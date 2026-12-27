@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -30,6 +30,7 @@ from ops_agent_kernel.ports import KernelPorts, ToolExecutor, ToolOutcome
 from ops_agent_kernel.types import (
     Access,
     AgentSettings,
+    EarlierRun,
     Interrupt,
     LoadedSkill,
     PendingCall,
@@ -175,6 +176,15 @@ class WorkflowRunner(Protocol):
     ) -> ToolOutcome:
         """Finds or creates the child thread for `key`, runs it, and returns its result or a handle to its review.
         `graph_input` is the child's whole state when it is more than an email; `meta` overrides the thread meta."""
+        ...
+
+    async def of_chat(self, chat_id: str, *, since: str | None, ids: Sequence[str]) -> list[EarlierRun]:
+        """The runs a chat started that its next reply reads, as they stand now: those not ended, those ended since
+        `since` and those named in `ids`."""
+        ...
+
+    async def withheld(self, granted: list[str]) -> list[str]:
+        """One sentence for each granted workflow the turn's person may not run."""
         ...
 
 
@@ -427,7 +437,11 @@ def _call_data(c: ToolCallRecord) -> Json:
 
 
 async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnResult:
+    def tell(ev: ToolInputAvailable | ToolOutput) -> None:
+        emit("tool_start" if isinstance(ev, ToolInputAvailable) else "tool_end", node, _call_data(ev.call))
+
     result: TurnResult | None = None
+    ports = replace(ports, told=tell)
     async for ev in run_turn(req, ports):
         match ev:
             case StatusChanged(phase=phase):
@@ -436,10 +450,8 @@ async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnR
                 emit("text", node, delta)
             case TextReplaced(text=text):
                 emit("text_replaced", node, text)
-            case ToolInputAvailable(call=c):
-                emit("tool_start", node, _call_data(c))
-            case ToolOutput(call=c):
-                emit("tool_end", node, _call_data(c))
+            case ToolInputAvailable() | ToolOutput():
+                tell(ev)
             case CitationsReady(citations=refs):
                 emit(
                     "citation",

@@ -2682,6 +2682,8 @@ export interface paths {
         /**
          * Get Engine
          * @description The run with every step from the journal: per node its input, output, port, attempts and errors.
+         *     With `inChat`, as the card in the chat that started it shows it: masked too when that chat's agent masks personal
+         *     data, whatever the team's setting is.
          *     No request transaction. One transaction reads the run (a run the caller may not see is not found before any other
          *     service is asked) and what it is told from; names, the masking policy and file names come from platform-service and
          *     files-service with none open; the reply is then built from those answers.
@@ -13910,6 +13912,11 @@ export interface components {
         };
         /** RunningSkill */
         RunningSkill: {
+            /**
+             * Attemptid
+             * @default null
+             */
+            attemptId: string | null;
             /** Attempts */
             attempts?: {
                 [key: string]: number;
@@ -33877,7 +33884,9 @@ export interface operations {
     };
     runs_get_engine: {
         parameters: {
-            query?: never;
+            query?: {
+                inChat?: boolean;
+            };
             header?: never;
             path: {
                 run_id: string;

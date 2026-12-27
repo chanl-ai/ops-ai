@@ -26654,6 +26654,18 @@
       "RunningSkill": {
         "additionalProperties": false,
         "properties": {
+          "attemptId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Attemptid"
+          },
           "attempts": {
             "additionalProperties": {
               "type": "integer"
@@ -69913,7 +69925,7 @@
     },
     "/v1/runs/{run_id}": {
       "get": {
-        "description": "The run with every step from the journal: per node its input, output, port, attempts and errors.\nNo request transaction. One transaction reads the run (a run the caller may not see is not found before any other\nservice is asked) and what it is told from; names, the masking policy and file names come from platform-service and\nfiles-service with none open; the reply is then built from those answers.",
+        "description": "The run with every step from the journal: per node its input, output, port, attempts and errors.\nWith `inChat`, as the card in the chat that started it shows it: masked too when that chat's agent masks personal\ndata, whatever the team's setting is.\nNo request transaction. One transaction reads the run (a run the caller may not see is not found before any other\nservice is asked) and what it is told from; names, the masking policy and file names come from platform-service and\nfiles-service with none open; the reply is then built from those answers.",
         "operationId": "runs_get_engine",
         "parameters": [
           {
@@ -69923,6 +69935,16 @@
             "schema": {
               "title": "Run Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "inChat",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Inchat",
+              "type": "boolean"
             }
           },
           {
