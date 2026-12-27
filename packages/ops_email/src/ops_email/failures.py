@@ -88,6 +88,10 @@ def send_failure(e: OSError | httpx.HTTPError) -> Json:
     if isinstance(e, OSError):
         if (answer := _smtp_answer(e)) is not None:
             code, words = answer
+            # Below 400 refuses nothing: a reply nobody could read, or a success other than the one expected.
+            if code < 400:
+                message = "The mail server gave no clear answer to the message; the message may have been sent."
+                return _said("UPSTREAM_ERROR", message, "upstream")
             if code < 500:
                 message = f"The mail server asked to try again later ({code} {words}); the message was not sent."
                 return _said("RATE_LIMITED", message, "upstream")

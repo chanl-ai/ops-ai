@@ -55,10 +55,10 @@ async def test_the_acknowledgement_hands_its_message_to_the_same_provider() -> N
 
 class FakeSmtp:
     """A mail server that takes every message, or answers the recipient with `refusal`, or takes the message and never
-    says so (`silent`)."""
+    says so (`silent`), or answers the taken message with `taken`."""
 
-    def __init__(self, refusal: str | None = None, *, silent: bool = False) -> None:
-        self.refusal, self.silent = refusal, silent
+    def __init__(self, refusal: str | None = None, *, silent: bool = False, taken: str = "250 taken") -> None:
+        self.refusal, self.silent, self.taken = refusal, silent, taken
 
     async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         def say(line: str) -> None:
@@ -75,7 +75,7 @@ class FakeSmtp:
                 if self.silent:
                     await reader.read()
                     break
-                say("250 taken")
+                say(self.taken)
             else:
                 say("221 bye" if line == "QUIT" else "250 ok")
         writer.close()
@@ -125,4 +125,12 @@ async def test_a_mail_server_silent_after_taking_the_message_leaves_the_send_unc
     monkeypatch: pytest.MonkeyPatch, rig: tuple[Any, ...]
 ) -> None:
     error = await _acknowledge(FakeSmtp(silent=True), monkeypatch, rig)
+    assert sent_and_unanswered(error), error
+
+
+@pytest.mark.parametrize("taken", ["no reply code", "251 will forward"])
+async def test_a_reply_below_400_to_the_taken_message_leaves_the_send_uncertain(
+    taken: str, monkeypatch: pytest.MonkeyPatch, rig: tuple[Any, ...]
+) -> None:
+    error = await _acknowledge(FakeSmtp(taken=taken), monkeypatch, rig)
     assert sent_and_unanswered(error), error

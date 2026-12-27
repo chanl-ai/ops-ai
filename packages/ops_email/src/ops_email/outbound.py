@@ -146,7 +146,11 @@ class ResendSender:
         headers = {"Authorization": f"Bearer {self.api_key}", "Idempotency-Key": message.key[:256]}
         r = await self.http.post("/emails", json=body, headers=headers)
         r.raise_for_status()
-        return str(r.json()["id"])
+        try:
+            return str(r.json()["id"])
+        except (ValueError, KeyError, TypeError) as e:
+            # An HTTP error, so send_failure reads it: the service answered 200, so the message may have left.
+            raise httpx.DecodingError("The mail service's answer could not be read.", request=r.request) from e
 
 
 @dataclass
