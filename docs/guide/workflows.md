@@ -101,11 +101,7 @@ Every command reads its address and sign-in from your profile ([Install the comm
 `opsai workflows export` writes `base` in the file: the version and digest it was read at. `apply` and `save-copy` send
 it, so a change someone else saved since is never written over.
 
-YAML needs PyYAML, which [installing the command line](install-cli.md) does not add. Without it, `export` stops with
-`YAML needs PyYAML`, `plan` and `save-copy` say the same of any YAML file, and `apply` and `validate` of one that holds
-`base`. To add it, run the install line you used again, with `--with pyyaml` at its end for `uv tool install`, or
-`pyyaml` at its end for pip. With no network, first add `pyyaml` to the `pip download` line on that page and copy the
-folder again. You can also keep the file as JSON with `opsai workflows export <id> --format json`.
+The file is YAML. To keep it as JSON, run `opsai workflows export <id> --format json`.
 
 | When | What happens |
 |---|---|

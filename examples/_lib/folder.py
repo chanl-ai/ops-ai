@@ -1527,15 +1527,17 @@ def _ready(bindings: dict[str, Any], meta: dict[str, Any]) -> None:
         print(
             f"PY  ops.raw.tools.tool_modules_run({bindings['moduleId']!r}, {READ_TOOL!r}, {{'mode': 'real', 'input': {{'query': 'ada@example.test'}}}})"
         )
+        print(
+            f"CLI OPS_CONFIG=.ops-profile.json opsai tools run {bindings['moduleId']} {READ_TOOL} --module --real --input query=ada@example.test"
+        )
     if bindings.get("agentId") and meta.get("track") == "chat":
         print("PY  ops.agents.chat(<published id>, message)")
-        print("CLI opsai chat send  # Planned")
+        print('CLI opsai chat say --agent <published id> -m "What documents open a business account?"')
     if bindings.get("agentId") and meta.get("track") == "agent":
         agent_id = bindings["agentId"]
         print(f"UI /agents/{agent_id}")
         print(f'CLI opsai agents chat {agent_id} --message "What documents open a business account?"')
         print(f"PY  ops.agents.chat({agent_id!r}, message)")
-        print("CLI opsai chat send  # Planned")
     if (
         meta.get("track") == "composition"
         and bindings.get("workflowId")

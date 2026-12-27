@@ -14,7 +14,7 @@ expected:
 - expected/reply.json
 surfaces:
   ui: built
-  cli: planned
+  cli: built
   python: built
   typescript: planned
 setupSeconds: 10
