@@ -48,9 +48,10 @@ export interface ChatApi {
   };
   /**
    * Sends a message and streams the reply. The server stores both messages; aborting the signal keeps the
-   * text so far as a stopped reply. A null is the server's keep-alive: no event, but the connection is alive.
+   * text so far as a stopped reply. A null is the server's keep-alive: no event, but the connection is alive. `runId` names
+   * the reply's run; a client that cannot name runs (the website chat) ignores it.
    */
-  send(threadId: string, input: SendInput, signal?: AbortSignal): AsyncIterable<ChatStreamEvent | null>;
+  send(threadId: string, input: SendInput, signal: AbortSignal, runId: string): AsyncIterable<ChatStreamEvent | null>;
   /**
    * The frames of a reply that is already running, after the frame numbered `from.after`, until the stream ends;
    * `from.after` moves on with each frame read, so the next call goes on from there. A stream that ends with neither

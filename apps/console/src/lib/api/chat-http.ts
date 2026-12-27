@@ -92,9 +92,8 @@ export function createChatHttp(get: Get, send: Send, qs: (p: ListParams) => stri
       bulkUpdate: (ids, patch) => send('POST', '/v1/threads/bulk-update', { ids, patch }),
       bulkRemove: (ids) => send('POST', '/v1/threads/bulk-delete', { ids }),
     },
-    async *send(threadId, input, signal) {
-      // The client names the run, so a stream that drops reattaches (threads_reattach) after the last frame it read.
-      const runId = `run_${crypto.randomUUID().replaceAll('-', '')}`;
+    async *send(threadId, input, signal, runId) {
+      // The caller names the run, so a stream that drops reattaches (threads_reattach) after the last frame it read.
       const seen = new Set<number>();
       try {
         yield* chatFrames(

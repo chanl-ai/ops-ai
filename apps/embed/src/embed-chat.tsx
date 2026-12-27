@@ -147,8 +147,9 @@ export function EmbedChat({ agentName, suggestions, person, error, canSignIn, th
         <SendFailedAlert
           message={failed.message}
           onRetry={() => {
-            if (threadId && live?.failed) chat.dismiss(threadId);
-            void send(failed.text);
+            // Sent before: Retry first reads whether it arrived after all.
+            if (!notSent && threadId && live?.failed) chat.send(threadId, live.failed.input, live.cutFrom);
+            else void send(failed.text);
           }}
           onDismiss={() => (notSent ? setNotSent(null) : threadId && chat.dismiss(threadId))}
         />
