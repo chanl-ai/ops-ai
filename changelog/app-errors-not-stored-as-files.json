@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "An app's error page is never kept as a file",
+  "description": "When an app answers a file with an error message, the sync now names the error instead of storing the message as the document.",
+  "tag": "fix"
+}

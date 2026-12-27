@@ -12,6 +12,7 @@ settings:
   files_url: { type: string, title: Download address, default: "https://download.files.test" }
 egress: ["{base_url}", "{files_url}"]
 endpoint: "{base_url}"
+error_when: error
 tools:
   - name: list_files
     title: List files
