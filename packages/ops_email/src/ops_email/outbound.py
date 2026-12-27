@@ -17,6 +17,7 @@ import json
 import smtplib
 import ssl
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from email.message import EmailMessage
 from pathlib import Path
@@ -95,18 +96,27 @@ class SmtpSender:
     address_source: Callable[[], Awaitable[str]] | None = None
 
     def _send(self, m: EmailMessage, password: str | None, address: str | None) -> None:
-        with smtplib.SMTP(timeout=self.timeout) as s:
+        s = smtplib.SMTP(timeout=self.timeout)
+        try:
             try:
-                s.connect(address or self.host, self.port)
+                code, greeting = s.connect(address or self.host, self.port)
+                if code != 220:
+                    raise smtplib.SMTPConnectError(code, greeting)
                 # starttls verifies the certificate against `_host`, which connect set to the address dialled.
                 s._host = self.host  # pyright: ignore[reportAttributeAccessIssue]
                 if self.starttls:
                     s.starttls(context=ssl.create_default_context())
                 if self.username:
                     s.login(self.username, password or "")
+                s.ehlo_or_helo_if_needed()
             except OSError as e:
                 raise MailNotSentError(str(e)) from e
             s.send_message(m)
+            # The message is taken: a sign-off that goes wrong says nothing about it, and never replaces a failure.
+            with suppress(OSError):
+                s.quit()
+        finally:
+            s.close()
 
     async def send(self, message: OutboundMessage) -> str:
         m = mime_message(message, self.sender)
