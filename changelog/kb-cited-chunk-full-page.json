@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "A cited chunk stays marked on the full document page",
+  "description": "Opening the full document from a citation now marks the cited paragraph, and the attach dialog says when a source's documents can be searched.",
+  "tag": "fix"
+}

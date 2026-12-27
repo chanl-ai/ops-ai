@@ -158,7 +158,7 @@ export function DocumentSheet({
           item && (
             <>
               <Button size="sm" variant="outline" asChild>
-                <Link href={documentHref(item.id, page)}>
+                <Link href={documentHref(item.id, page, citedPiece)}>
                   <BookOpen className="size-3.5" /> Open document
                 </Link>
               </Button>

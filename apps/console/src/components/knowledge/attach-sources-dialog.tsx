@@ -45,7 +45,7 @@ export function AttachSourcesDialog({ open, onOpenChange, kb, title = 'Use an ex
       onOpenChange={onOpenChange}
       size="md"
       title={title}
-      description={`The team’s sources. Those ${kb.name} already reads are marked; the items of one you attach are indexed on the next refresh.`}
+      description={`The team’s sources. Those ${kb.name} already reads are marked; documents a source has already indexed can be searched as soon as you attach it.`}
       footer={
         <div className="flex w-full justify-end gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={attach.isPending}>
