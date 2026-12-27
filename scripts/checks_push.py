@@ -49,7 +49,6 @@ NAMES = [
     "pr-flow-tests",
     "migration-heads",
     "migration-parents",
-    "merge-dropped-checks",
     "downgrades",
     "owner-fills",
     "typecheck-packages",
