@@ -577,7 +577,8 @@ def _has_other(e: json_array_has, c: SQLCompiler, **kw: Any) -> str:
 
 
 # JSON read under names and values a request gives, which are bound. SQL Server's OPENJSON refuses text that is neither
-# an object nor an array, a stored JSON null among them, so `_opened` reads such a column as empty.
+# an object nor an array, a stored JSON null among them, so `_opened` reads such a column as empty. It also reads
+# damaged text as empty: a condition that something is absent asks `json_intact` or `json_list_size` as well.
 
 
 def _opened(col: str) -> str:
@@ -585,14 +586,14 @@ def _opened(col: str) -> str:
 
 
 class json_named_text(FunctionElement[str]):  # noqa: N801
-    """The field `name` of a JSON object column as text, of any length: NULL when it is absent or JSON null. An array
-    or object reads as JSON text whose spacing and escapes are the database's own."""
+    """The field `name`, compared exactly, of a JSON object column as text of any length: NULL when it is absent or
+    JSON null. An array or object reads as JSON text whose spacing and escapes are the database's own."""
 
     type = sa.String()
     inherit_cache = True
 
     def __init__(self, column: sa.ColumnElement[Any], name: str) -> None:
-        super().__init__(column, sa.literal(name, sa.String()))
+        super().__init__(column, exact_text(sa.literal(name, sa.String())))
 
 
 @compiles(json_named_text, "postgresql")
@@ -606,7 +607,7 @@ def _named_mssql(e: json_named_text, c: SQLCompiler, **kw: Any) -> str:
     col, name = e.clauses.clauses
     opened = _opened(c.process(col, **kw))
     # MAX, since text stored elsewhere may repeat a name and a scalar subquery may return one row.
-    return f"(SELECT MAX(j.[value]) FROM {opened} j WHERE j.[key] = {c.process(name, **kw)})"  # noqa: S608
+    return f"(SELECT MAX(j.[value]) FROM {opened} j WHERE {_utf8_bytes('j.[key]')} = {c.process(name, **kw)})"  # noqa: S608
 
 
 @compiles(json_named_text)
@@ -615,8 +616,29 @@ def _named_other(e: json_named_text, c: SQLCompiler, **kw: Any) -> str:
     return f"(SELECT MAX(CAST(j.value AS TEXT)) FROM json_each({col}) j WHERE j.key = {name})"  # noqa: S608
 
 
+class json_intact(FunctionElement[Any]):  # noqa: N801
+    """Rows whose JSON column can be read: SQL Server keeps JSON as plain text, which may be damaged. A column with no
+    value is intact. PostgreSQL refuses anything else when it is stored."""
+
+    # A condition and not a value: see json_array_has.
+    type = sa.types.NullType()
+    inherit_cache = True
+
+
+@compiles(json_intact, "mssql")
+def _intact_mssql(e: json_intact, c: SQLCompiler, **kw: Any) -> str:
+    col = c.process(e.clauses, **kw)
+    return f"({col} IS NULL OR ISJSON({col}) = 1 OR {col} = 'null')"
+
+
+@compiles(json_intact)
+def _intact_other(e: json_intact, c: SQLCompiler, **kw: Any) -> str:
+    return "(1 = 1)"
+
+
 class json_list_size(FunctionElement[int]):  # noqa: N801
-    """The number of items in a column that is itself a JSON array."""
+    """The number of items in a column that is itself a JSON array. On anything else SQL Server answers NULL and
+    PostgreSQL raises."""
 
     type = sa.Integer()
     inherit_cache = True
@@ -629,7 +651,10 @@ def _list_size_pg(e: json_list_size, c: SQLCompiler, **kw: Any) -> str:
 
 @compiles(json_list_size, "mssql")
 def _list_size_mssql(e: json_list_size, c: SQLCompiler, **kw: Any) -> str:
-    return f"(SELECT COUNT(*) FROM {_opened(c.process(e.clauses, **kw))})"  # noqa: S608
+    col = c.process(e.clauses, **kw)
+    count = f"(SELECT COUNT(*) FROM {_opened(col)})"  # noqa: S608
+    # Nested, since JSON_QUERY raises on text that is not JSON.
+    return f"(CASE WHEN ISJSON({col}) = 1 THEN CASE WHEN LEFT(JSON_QUERY({col}, '$'), 1) = '[' THEN {count} END END)"
 
 
 @compiles(json_list_size)

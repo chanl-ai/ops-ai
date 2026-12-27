@@ -3,6 +3,7 @@ below, which read every passage sharing one word of the question and counted its
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import AsyncIterator, Callable, Sequence
 from itertools import product
 from pathlib import Path
@@ -247,6 +248,8 @@ async def test_the_keyword_lane_returns_what_the_statement_it_replaced_returned(
     cases += [Case(first(n), 0.5, both, 100, every=True) for n in (1, 6, 12)]
     cases += [Case(first(6), 0.5, [one], every=True)]
     narrowed = [Search(source_ids=(lending,)), Search(scopes={one: Scope(source_ids=(lending,))})]
+    # Every base's limits are given to the lane, which reads no base without them.
+    unlimited = {kb_id: Scope() for kb_id in both}
     cases += [Case(first(n), 0.5, [one], 40, how) for n, how in product((2, 6, 12), narrowed)]
     odd = [
         "early early repayment early loan",
@@ -264,10 +267,13 @@ async def test_the_keyword_lane_returns_what_the_statement_it_replaced_returned(
 
     lane, counts = KeywordLane(engine), list[int]()
     with isolation.tenant_wide("test: the lane and the statement it replaced", tenant_id=tenant):
-        for case in cases:
+        for asked in cases:
+            how = asked.how or Search()
+            how = dataclasses.replace(how, scopes={**unlimited, **how.scopes})
+            case = asked._replace(how=how)
             expected = await replaced(engine, tenant, case)
             hits = await lane.hits(
-                tenant, case.kb_ids, case.question, threshold=case.floor, limit=case.limit, how=case.how,
+                tenant, case.kb_ids, case.question, threshold=case.floor, limit=case.limit, how=how,
                 every=case.every,
             )  # fmt: skip
             named = case._replace(question=case.question[:80])

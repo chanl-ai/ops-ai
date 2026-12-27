@@ -73,6 +73,7 @@ BOTH_DATABASES = frozenset(
         "test_unusable_reading.py",
         "test_runs_say_what_ran.py",
         "test_scope_rules.py",
+        "test_search_access_rules.py",
     }
 )
 

@@ -207,7 +207,7 @@ class Search:
     meaning_threshold: float = 0.38
     weight: float = 0.6
     limit: int = 8
-    # Each base's own scope by its id, applied in both lanes; a base not named is not narrowed.
+    # Each base's own scope by its id, applied in both lanes; a lane refuses a base not named.
     scopes: dict[str, Scope] = field(default_factory=dict[str, Scope])
     # One collection for every base, on top of their own scopes (the Test sheet's filter).
     collection: str | None = None

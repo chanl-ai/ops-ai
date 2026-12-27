@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Knowledge search checks its limits twice",
+  "description": "The search now checks team, base and filters itself on every record it reads, as well as the database's own row rules.",
+  "tag": "improved"
+}

@@ -16,6 +16,7 @@ from ops_store.dialect import (
     db_today,
     exact_text,
     hit_filter,
+    json_intact,
     json_list_has_any,
     json_list_size,
     json_named_text,
@@ -95,7 +96,7 @@ class Rows(NamedTuple):
     piece: NamedFromClause[Any]
 
     def joined(self) -> Condition:
-        """The document's own link, source and live pieces, each of the acting team."""
+        """The document's own link, source and live pieces, all of one team and that the acting one."""
         link, s, i, c = self
         return sa.and_(
             link.c.tenant_id == i.c.tenant_id,
@@ -105,8 +106,14 @@ class Rows(NamedTuple):
             c.c.tenant_id == i.c.tenant_id,
             c.c.item_id == i.c.id,
             c.c.withdrawn_at.is_(None),
+            _one_team(*self),
             *(team_visible(t) for t in self),
         )
+
+
+def _one_team(first: NamedFromClause[Any], *others: NamedFromClause[Any]) -> Condition:
+    """Joined rows of one team. `team_visible` alone lets a tenant-wide read join two teams' rows."""
+    return sa.and_(*(t.c.team_id == first.c.team_id for t in others))
 
 
 def _rows(n: str = "") -> Rows:
@@ -131,29 +138,32 @@ def _currently_verified(i: NamedFromClause[Any]) -> Condition:
     return sa.and_(i.c.verified, sa.or_(i.c.review_by.is_(None), i.c.review_by >= db_today()))
 
 
-def in_scope(kb_ids: Sequence[str], how: Narrowing | None, rows: Rows = FOUND) -> Condition:
+def in_scope(kb_ids: Sequence[str], how: Narrowing, rows: Rows = FOUND) -> Condition:
     """Keeps each base's pieces within its own scope (`Search.scopes`) and to what the request narrows to. Tags are the
-    source's; metadata is the piece's, compared as text. `retrieval.Scope.reads` is the same rule for the pages."""
+    source's; metadata is the piece's, compared as text. `retrieval.Scope.reads` is the same rule for the pages. No
+    base reads nothing, and a base with no scope given raises: it would otherwise be read past its own limits."""
     link, s, i, c = rows
     untagged = json_list_size(s.c.tags) == 0
 
     def held(match: str, asked: Sequence[tuple[str, str, str]]) -> Condition:
         each = [_condition(json_named_text(c.c.metadata, key), op, value) for key, op, value in asked]
-        return sa.or_(*each) if match == "any" else sa.and_(*each)
+        return sa.and_(json_intact(c.c.metadata), sa.or_(*each) if match == "any" else sa.and_(*each))
 
     bases: list[Condition] = []
     for kb_id in kb_ids:
-        sc = how.scopes.get(kb_id) if how is not None else None
+        sc = how.scopes.get(kb_id)
+        if sc is None:
+            raise ValueError(f"no limits given for knowledge base {kb_id}")
         rule: list[Condition] = [link.c.kb_id == kb_id]
-        if sc is None or not sc.use_outdated:
+        if not sc.use_outdated:
             rule.append(i.c.outdated_at.is_(None))
-        if sc is not None and sc.narrows():
+        if sc.narrows():
             if sc.collections:
                 rule.append(_one_of(s.c.collection, sc.collections))
             if sc.source_ids:
                 rule.append(i.c.source_id.in_(sc.source_ids))
             if sc.tags_exclude:
-                rule.append(~json_list_has_any(s.c.tags, sc.tags_exclude))
+                rule += [~json_list_has_any(s.c.tags, sc.tags_exclude), json_list_size(s.c.tags) >= 0]
             if sc.tags_include:
                 given = json_list_has_any(s.c.tags, sc.tags_include)
                 rule.append(sa.or_(given, untagged) if sc.include_untagged else given)
@@ -162,18 +172,18 @@ def in_scope(kb_ids: Sequence[str], how: Narrowing | None, rows: Rows = FOUND) -
             if sc.conditions:
                 rule.append(held(sc.match, sc.conditions))
         bases.append(sa.and_(*rule))
-    asked: list[Condition] = [sa.or_(*bases)] if bases else []
-    if how is not None and how.collection:
+    asked: list[Condition] = [sa.or_(sa.false(), *bases)]
+    if how.collection:
         asked.append(_one_of(s.c.collection, [how.collection]))
-    if how is not None and how.source_ids:
+    if how.source_ids:
         asked.append(i.c.source_id.in_(how.source_ids))
-    if how is not None and how.item_ids:
+    if how.item_ids:
         asked.append(i.c.id.in_(how.item_ids))
-    if how is not None and how.tags:
+    if how.tags:
         asked.append(json_list_has_any(s.c.tags, how.tags))
-    if how is not None and how.conditions:
+    if how.conditions:
         asked.append(held(how.match, how.conditions))
-    if how is not None and how.verified_only:
+    if how.verified_only:
         asked.append(_currently_verified(i))
     return sa.and_(sa.true(), *asked)
 
@@ -198,7 +208,7 @@ def _condition(field: sa.ColumnElement[str], op: str, value: str) -> Condition:
     return _one_of(field, [value])
 
 
-def last_copy(hit: sa.FromClause, tenant: str, kb_ids: Sequence[str], how: Narrowing | None) -> Condition:
+def last_copy(hit: sa.FromClause, tenant: str, kb_ids: Sequence[str], how: Narrowing) -> Condition:
     """Keeps a text to one answer per base: of the documents with one `content_digest` that a base reads within its
     scope, only the last one processed answers (`knowledge.copy_order`). Decided at each search, so a copy that stays
     answers as soon as the other is gone. It filters the hits a lane has ranked (`passages`): all of the keyword
@@ -226,7 +236,7 @@ def last_copy(hit: sa.FromClause, tenant: str, kb_ids: Sequence[str], how: Narro
 
 
 def passages(
-    tenant: str, kb_ids: Sequence[str], how: Narrowing | None, units: sa.FromClause = UNITS
+    tenant: str, kb_ids: Sequence[str], how: Narrowing, units: sa.FromClause = UNITS
 ) -> sa.Select[*tuple[Any, ...]]:
     """Every index unit of `units` (which holds UNITS) with the passage it stands for: the live piece of a document that
     answers (`knowledge.ANSWERS`), in a source one of the bases reads, within its scope. The file is that of the version
@@ -241,7 +251,11 @@ def passages(
         .outerjoin(
             cv,
             sa.and_(
-                cv.c.tenant_id == i.c.tenant_id, cv.c.item_id == i.c.id, cv.c.status == "current", team_visible(cv)
+                cv.c.tenant_id == i.c.tenant_id,
+                cv.c.item_id == i.c.id,
+                cv.c.status == "current",
+                _one_team(i, cv),
+                team_visible(cv),
             ),
         )
         .join(link, sa.and_(link.c.tenant_id == i.c.tenant_id, link.c.source_id == i.c.source_id))
@@ -274,6 +288,7 @@ def passages(
             u.c.tenant_id == tenant,
             link.c.kb_id.in_(kb_ids),
             in_scope(kb_ids, how),
+            _one_team(u, *FOUND),
             *(team_visible(t) for t in (u, *FOUND)),
         )
     )

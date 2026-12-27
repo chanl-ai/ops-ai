@@ -29,6 +29,8 @@ DOCUMENTS: dict[str, tuple[str, list[str], dict[str, Any]]] = {
     "cased": ("rates", ["UK"], {"region": "UK", "grade": "\U0001f600"}),
     "spaced": ("Rates ", ["uk "], {"region": "uk ", ODD_NAME: "yes"}),
     "long": ("Policies", ["it's"], {"region": LONG}),
+    # Two fields whose names differ by a trailing space only: each is read as itself.
+    "twinned": ("Policies", ["uk"], {"region": "draft", "region ": "uk"}),
     "listed": ("Policies", ["uk", "us"], {"region": ["uk"]}),
 }
 
@@ -67,6 +69,7 @@ CASES: dict[str, Scope] = {
     "is not, with a trailing space": conditions(("region", "is_not", "uk ")),
     "a field name that is no plain word": conditions((ODD_NAME, "is", "yes")),
     "such a field left empty": conditions((ODD_NAME, "is_not", "yes")),
+    "a field name with a trailing space": conditions(("region ", "is", "uk")),
     "is long": conditions(("region", "is", LONG)),
     "after, past the basic plane": conditions(("grade", "after", "\uf900")),
 }
@@ -116,7 +119,7 @@ async def test_search_and_pages_read_the_same_documents_under_each_scope(engine:
     both = sa.select(i.c.title, link.c.kb_id).where(
         i.c.tenant_id == tenant,
         FOUND.joined(),
-        in_scope([base["id"], other["id"]], Search(scopes={base["id"]: named})),
+        in_scope([base["id"], other["id"]], Search(scopes={base["id"]: named, other["id"]: Scope()})),
     )
     with isolation.scope(tenant, "team_ops"):
         async with store.tx() as c:

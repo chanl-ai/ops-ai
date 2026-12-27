@@ -68,7 +68,7 @@ _TERMS = """
 """
 
 
-def _search(tenant: str, kb_ids: list[str], how: Narrowing | None, every: bool) -> sa.Select[*tuple[Any, ...]]:
+def _search(tenant: str, kb_ids: list[str], how: Narrowing, every: bool) -> sa.Select[*tuple[Any, ...]]:
     """Every index unit that holds enough of the question's terms (`:holding`), scored against the question's lexemes. A
     piece is returned by its best unit (its own text, a child, a question). `every` leaves the floor and the copies'
     filter out."""
@@ -141,7 +141,7 @@ class KeywordLane(Store):
         *,
         threshold: float,
         limit: int,
-        how: Narrowing | None = None,
+        how: Narrowing,
         every: bool = False,
     ) -> list[KeywordHit]:
         """`every` also reads the units under the floor and the copies of a document that answers in their place, in

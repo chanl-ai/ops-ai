@@ -38,7 +38,7 @@ FIRST_PIECES = 50
 def _search(
     tenant: str,
     kb_ids: list[str],
-    how: Narrowing | None,
+    how: Narrowing,
     query: list[float],
     *,
     model: str,
@@ -304,7 +304,7 @@ class PgVectorStore(Store):
         model: str,
         width: int,
         limit: int,
-        how: Narrowing | None = None,
+        how: Narrowing,
         copies: bool = False,
     ) -> list[VectorHit]:
         """The units nearest the question's vector within each base's scope, with their piece and similarity (1 is the

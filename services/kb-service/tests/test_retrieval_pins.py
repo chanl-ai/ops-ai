@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.files import KnowledgeFiles
+from ops_kb.retrieval import Scope, Search
 from ops_kb.store.fulltext import KeywordLane
 from ops_kb.store.vectors import PgVectorStore
 from ops_store import isolation
@@ -116,15 +117,16 @@ async def test_search_and_retrieval_return_the_same_pieces_in_the_same_order(
     seen["query"] = named(answered, names)
     # The lanes' own store calls, below the fusion: the rows each returns, in order.
     lane, vectors = KeywordLane(engine), PgVectorStore(engine)
+    how = Search(scopes={kb_id: Scope() for kb_id in both})
     with isolation.tenant_wide("test: the seeded corpus's lanes", tenant_id=tenant):
         for label in ("keyword", "mixed"):
-            hits = await lane.hits(tenant, both, QUESTIONS[label], threshold=0.3, limit=4)
+            hits = await lane.hits(tenant, both, QUESTIONS[label], threshold=0.3, limit=4, how=how)
             seen[f"hits:{label}"] = [
                 {k: round(v, 6) if isinstance(v, float) else v for k, v in sorted(h.items())} for h in hits
             ]
         vector, _ = await stack.embedder.embed([PARAPHRASE], tenant=tenant)
         model, width = stack.embedder.model_of_account(tenant), stack.embedder.width
-        near = await vectors.nearest(tenant, both, vector[0], model=model, width=width, limit=4)
+        near = await vectors.nearest(tenant, both, vector[0], model=model, width=width, limit=4, how=how)
         seen["nearest"] = [{k: round(v, 6) if isinstance(v, float) else v for k, v in sorted(n.items())} for n in near]
         seen["coverage"] = list(await vectors.coverage(tenant, both, model=model, width=width))
         seen["pendingCount"] = await vectors.pending_count(tenant, model=model, width=width)
