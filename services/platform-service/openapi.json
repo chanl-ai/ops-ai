@@ -821,6 +821,18 @@
             "title": "Kind",
             "type": "string"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reason the person gave; null when the entry holds none",
+            "title": "Reason"
+          },
           "requestId": {
             "title": "Requestid",
             "type": "string"

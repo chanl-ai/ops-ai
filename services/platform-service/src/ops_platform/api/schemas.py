@@ -493,6 +493,7 @@ class AuditEntryOut(Out):
     action: str
     kind: AuditKind = Field(description="The action as the console names it")
     summary: str = Field(description="One line a person reads")
+    reason: str | None = Field(default=None, description="The reason the person gave; null when the entry holds none")
     target_kind: str
     target_id: str
     target_name: str | None = Field(

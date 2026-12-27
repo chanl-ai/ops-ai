@@ -1,0 +1,1 @@
+{"date":"2026-12-27","title":"The audit log shows the reason on its own","description":"Open a publish that was rejected or sent back to read its reason. An entry without a reason no longer shows an empty Reason block.","tag":"improved"}

@@ -100,6 +100,7 @@ class AuditEntryOut(TypedDict, closed=True):
         "withdrawn",
         "published",
     ]
+    reason: NotRequired[str | None]
     requestId: str
     summary: str
     targetId: str

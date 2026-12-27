@@ -71,9 +71,11 @@ export function AuditSheet({ entry, navigation, onOpenChange }: { entry: AuditEn
             )}
           </Section>
 
-          <Section title="Reason">
-            <p className="text-sm">{e.reason ?? <span className="text-muted-foreground">No reason given.</span>}</p>
-          </Section>
+          {e.reason && (
+            <Section title="Reason">
+              <p className="text-sm">{e.reason}</p>
+            </Section>
+          )}
         </div>
       )}
     </DetailSheet>
