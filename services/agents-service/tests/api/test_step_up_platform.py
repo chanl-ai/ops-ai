@@ -19,6 +19,7 @@ from ops_agents.api.deps import Runtime
 from ops_agents.store.tenancy import tenant_scope
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
 from ops_identity.jwks import JwksCache
+from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_policy import Ed25519Signer, mint, mint_step_up
 from ops_service_kit.errors import StepUpRequired
 from ops_service_kit.settings import Settings
@@ -159,7 +160,7 @@ def session(email: str, role: str) -> dict[str, str]:
         "team_ids": ["team_ops"],
         "roles": {"team_ops": role},
     }
-    return {"Authorization": f"Bearer {mint(claims, PLATFORM, ttl_s=900)}", "X-Team-Id": "team_ops"}
+    return {"Authorization": f"Bearer {mint(claims, PLATFORM, ttl_s=TEST_TOKEN_TTL_S)}", "X-Team-Id": "team_ops"}
 
 
 @pytest.fixture
