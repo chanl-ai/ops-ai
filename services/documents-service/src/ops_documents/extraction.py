@@ -69,6 +69,7 @@ from ops_extract.shapes import Box, Check, DocumentKind, FieldDefinition, Layout
 from ops_files_client import FileInfo
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_ingest.reading import Reading, ReadingError, read
+from ops_ingest.reading.models import NO_WORDS
 from ops_pii import PLACEHOLDERS, holds_placeholder, mask
 from ops_service_kit import narrow
 from ops_service_kit.http import Json, JsonList, JsonValue
@@ -1839,7 +1840,8 @@ class Extractor:
         """The text the model reads, from the file's reading: titles, headings and each table cell on lines of their
         own, and each OCR'd word's confidence."""
         reading = await self._reading(who, file, request)
-        return replace(page_text(layout_of(reading)), forms=tuple(reading.form_fields))
+        unread = frozenset(p.number for p in reading.pages if p.source == "none" and p.unread_code != NO_WORDS)
+        return replace(page_text(layout_of(reading)), forms=tuple(reading.form_fields), unread=unread)
 
     async def _reading(self, who: Who, file: FileInfo, request: Json) -> Reading:
         settings = ocr_of(request.get("ocr"))
@@ -1984,7 +1986,9 @@ class Extractor:
                 outcome, out = await self._ruled(row, out, pages, usage, floor, pictures=pictures, took=took)
             except CheckRejected as e:
                 return await self._fail(row, "check_rejected", str(e), {"details": [e.check]}, usage=usage)
-            outcome = result.marked(out, took, second_read.unsettled(reads))
+            # A page the vision model transcribed was read, whatever the reading made of it.
+            unread = pages.unread - pages.texts.keys()
+            outcome = result.marked(out, took, second_read.unsettled(reads), unread)
         if pages.layout is not None:
             out = boxes.with_boxes(out, pages.layout)
         out["path"] = PATH_MODEL
@@ -2649,9 +2653,13 @@ def _limited(pages: Pages, request: Json) -> tuple[Pages, Json]:
     layout = pages.layout if wanted is None or pages.layout is None else _layout_within(pages.layout, wanted)
     # A form field on a page the read may not send never fills a field: a segment's read would take its neighbour's.
     forms = tuple(f for f in pages.forms if f.page in texts)
+    # Of the pages nobody could read, those the read was to take: the segment's own, or up to where the limit fell.
+    last = max(keep, default=0)
+    unread = frozenset(n for n in pages.unread if (n <= last if wanted is None else n in wanted))
     limited = replace(
-        pages, texts=texts, ocr={n for n in pages.ocr if n in texts}, confidence=confidence, layout=layout, forms=forms
-    )
+        pages, texts=texts, ocr={n for n in pages.ocr if n in texts}, confidence=confidence, layout=layout, forms=forms,
+        unread=unread,
+    )  # fmt: skip
     return limited, answer
 
 

@@ -107,6 +107,7 @@ const STATUS_WORDS: Record<string, string> = {
   judged: 'Judge chose',
   one_reader: 'One reader',
   not_on_page: 'Not on the page',
+  page_unread: 'Page not read',
 };
 /** Statuses that need no mark of their own: the value was read plainly or a person settled it. */
 const QUIET_STATUS = ['found', 'confirmed', 'corrected'];
