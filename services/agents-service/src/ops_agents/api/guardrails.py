@@ -21,6 +21,7 @@ from ops_service_kit.http import Json, JsonList
 from ..store.agent_registry import PublishRequestRow
 from ..store.guardrails import GuardrailConfig, GuardrailRegistry, GuardrailRow
 from ..store.pin_users import PinUsers
+from ..store.publish_log import Step
 from .agent_registry import SEED_TEAM, seed_agent_version
 from .agent_registry import registry as agent_registry
 from .auth import Principal, review_teams
@@ -204,7 +205,7 @@ async def decide(  # noqa: PLR0917 - the route passes each part of the decision
     reason = (reason or "").strip() or None
     if decision == "rejected" and reason is None:
         raise ValidationFailed("A reason is required to reject.", code="reason_required")
-    if not await reg.decide_request(request_id, decision, approver.email, reason):
+    if not await reg.decide_request(request_id, cast(Step, decision), approver.email, reason):
         raise Conflict(f"{request_id} was decided by someone else first.", code="already_decided")
     if decision == "approved":
         await publish(rt, req, approver.email)

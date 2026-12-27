@@ -810,7 +810,13 @@
               "revoked",
               "login",
               "edited",
-              "checked"
+              "checked",
+              "requested",
+              "approved",
+              "rejected",
+              "returned",
+              "withdrawn",
+              "published"
             ],
             "title": "Kind",
             "type": "string"
@@ -841,7 +847,7 @@
                 "type": "null"
               }
             ],
-            "description": "A member's email or an API key's name; null for other targets",
+            "description": "A member's email, an API key's name, or the name its service gave; null for other targets",
             "title": "Targetname"
           },
           "team": {
@@ -11790,7 +11796,13 @@
                     "revoked",
                     "login",
                     "edited",
-                    "checked"
+                    "checked",
+                    "requested",
+                    "approved",
+                    "rejected",
+                    "returned",
+                    "withdrawn",
+                    "published"
                   ],
                   "type": "string"
                 },
@@ -12316,7 +12328,13 @@
                     "revoked",
                     "login",
                     "edited",
-                    "checked"
+                    "checked",
+                    "requested",
+                    "approved",
+                    "rejected",
+                    "returned",
+                    "withdrawn",
+                    "published"
                   ],
                   "type": "string"
                 },

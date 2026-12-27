@@ -43,6 +43,7 @@ password `northfield-demo`), the public app and the internal one. No model is ca
 | 3 | Priya presses Export | One `GET /v1/audit/export?format=csv&view=access`; the browser saves `audit-log-<date>.csv`, which holds the newcomer's entries |
 | 4 | James, a builder, opens the audit log | The entries are listed as for Priya and Export is offered; the service answers 200 (a builder holds `audit.view`) |
 | 5 | Maya, an approver, opens the audit log | "Only a team admin reads the audit log" with no Export button; the service answers 403 |
+| 6 | James asks to publish two agents, Maya approves one and rejects the other with a reason (through the API); Priya opens Publishes and approvals | One row each for asked, approved, published and rejected, naming the person, the agent and its version, the rejection with its reason |
 
 ## Acceptance layers
 
@@ -62,4 +63,4 @@ could not see the caller's context (tenant and team null).
 SDK and CLI layers: with the export ignoring its filters, SDK step 2 and CLI step 3 fail. This needs a log that also
 holds another entry Priya may read, such as an invite.
 
-UI layer: with the console's platform adapter not applied, steps 1 to 3 fail.
+UI layer: with the console's platform adapter not applied, steps 1 to 3 fail. With publishes leaving no entry, step 6 finds no row.

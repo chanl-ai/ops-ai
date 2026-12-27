@@ -34,6 +34,7 @@ from .base import metadata
 from .evals import eval_runs
 from .graphs import graph_threads, mine
 from .outbox import agents_outbox
+from .publish_log import AUTO_APPROVED_BY, Step, move_live, record_live, record_step
 from .tenancy import HELPER_VIEWS, OWNER, SERVE_PUBLISHED, UNIQUE_KEY, current_tenant
 from .versioned import VersionedRegistry, change_list, changed_fields
 
@@ -878,10 +879,17 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 .where(registry_agent_versions.c.agent_id == agent_id, registry_agent_versions.c.version == version)
                 .values(published_at=at, published_by=by, review_id=review_id)
             )
-            await c.execute(
-                registry_agents.update()
-                .where(registry_agents.c.id == agent_id)
-                .values(published_version=version, updated_at=at)
+            published = await self.newest(c, agent_id, version)
+            await move_live(
+                c,
+                registry_agents,
+                registry_agents.c.id == agent_id,
+                kind="agent",
+                version=version,
+                by=by or "",
+                review_id=review_id,
+                name=str(published.spec.get("name") or agent_id),
+                updated_at=at,
             )
 
     async def set_paused(self, agent_id: str, paused: bool) -> None:
@@ -1008,16 +1016,8 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
             raise Conflict(f"Publish request {pending[0]} is already open.", code="review_open")
         if pending is not None:
             # Returned, the state a reviewer's send-back leaves, so a late approval of it answers already_decided.
-            await c.execute(
-                publish_requests.update()
-                .where(_mine(), publish_requests.c.id == pending[0], publish_requests.c.status == "pending")
-                .values(
-                    status="returned",
-                    decided_at=at,
-                    decided_by=by,
-                    decision_reason=f"Replaced by the request for version {version}.",
-                )
-            )
+            replaced = f"Replaced by the request for version {version}."
+            await self._close(c, pending[0], "returned", by=by, reason=replaced, decided_by=by)
         # The next number after the tenant's highest for this prefix. A row count repeats a number once a request
         # is deleted (an agent's are deleted with it).
         taken = (
@@ -1034,13 +1034,58 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
             "requested_by": by,
             "created_at": at,
             "decided_at": at if approved else None,
-            "decided_by": "auto-approve (dev)" if approved else None,
+            "decided_by": AUTO_APPROVED_BY if approved else None,
             "decision_reason": None,
             "body": body,
         }
         made = await one(c, publish_requests.insert().values(**row).returning(publish_requests), PublishRequestRow)
         assert made is not None  # an insert that succeeds returns its row
+        await record_step(c, "requested", made, by=by, reason=None, team=None)
         return made
+
+    async def record_live(
+        self,
+        kind: str,
+        record_id: str,
+        *,
+        name: str,
+        team: str | None,
+        was: int | None,
+        now: int,
+        by: str,
+        review_id: str | None,
+    ) -> None:
+        """The entry of a version another store made live (`publish_log.record_live`), in the caller's transaction."""
+        async with self.tx() as c:
+            await record_live(c, kind, record_id, name=name, team=team, was=was, now=now, by=by, review_id=review_id)
+
+    async def _close(
+        self,
+        c: AsyncConnection,
+        request_id: str,
+        step: Step,
+        *,
+        by: str,
+        reason: str | None,
+        decided_by: str | None,
+        team: str | None = None,
+        note: str | None = None,
+    ) -> bool:
+        """Moves a pending request to `step` and records it; False, with nothing written, when another decision got
+        there first. `note` is the reason stored where the entry needs none."""
+        q = (
+            publish_requests.update()
+            .where(_mine(), publish_requests.c.id == request_id, publish_requests.c.status == "pending")
+            .values(status=step, decided_at=now_iso(), decided_by=decided_by, decision_reason=note or reason)
+        )
+        if (await c.execute(q)).rowcount != 1:
+            return False
+        closed = await one(
+            c, sa.select(publish_requests).where(_mine(), publish_requests.c.id == request_id), PublishRequestRow
+        )
+        assert closed is not None  # the row this transaction just wrote
+        await record_step(c, step, closed, by=by, reason=reason, team=team)
+        return True
 
     async def all_requests(self) -> list[PublishRequestRow]:
         q = sa.select(publish_requests).where(_mine()).order_by(publish_requests.c.created_at.desc())
@@ -1061,16 +1106,13 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 publish_requests.update().where(_mine(), publish_requests.c.id == request_id).values(body=body)
             )
 
-    async def withdraw_request(self, request_id: str, by: str) -> bool:
+    async def withdraw_request(self, request_id: str, by: str, *, team: str | None = None) -> bool:
         """Marks a pending request withdrawn by its requester, with no decider, so the review lists no approval; False
-        when a decision got there first."""
-        q = (
-            publish_requests.update()
-            .where(_mine(), publish_requests.c.id == request_id, publish_requests.c.status == "pending")
-            .values(status="withdrawn", decided_at=now_iso(), decision_reason=f"Withdrawn by {by}")
-        )
+        when a decision got there first. `team` owns the record, when it is not the acting team."""
         async with self.tx() as c:
-            return (await c.execute(q)).rowcount == 1
+            return await self._close(
+                c, request_id, "withdrawn", by=by, reason=None, decided_by=None, team=team, note=f"Withdrawn by {by}"
+            )
 
     async def withdraw_for_delete(
         self,
@@ -1107,13 +1149,11 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                         "decision_reason": f"Withdrawn when {by} deleted what it asked to publish",
                     }
                 await c.execute(r.update().where(_mine(), r.c.id == req.id).values(**values))
+                if req.status == "pending":
+                    why = "It was deleted."
+                    await record_step(c, "withdrawn", req, by=by, reason=why, team=team)
 
-    async def decide_request(self, request_id: str, status: str, by: str, reason: str | None) -> bool:
+    async def decide_request(self, request_id: str, status: Step, by: str, reason: str | None) -> bool:
         """Records the decision on a pending request; False when another decision got there first."""
-        q = (
-            publish_requests.update()
-            .where(_mine(), publish_requests.c.id == request_id, publish_requests.c.status == "pending")
-            .values(status=status, decided_at=now_iso(), decided_by=by, decision_reason=reason)
-        )
         async with self.tx() as c:
-            return (await c.execute(q)).rowcount == 1
+            return await self._close(c, request_id, status, by=by, reason=reason, decided_by=by)

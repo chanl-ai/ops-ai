@@ -2,12 +2,14 @@
 // (dev seed: Priya Shah admin, James Richardson builder and Maya Okafor approver, all on team_ops). Priya invites a new
 // address, the newcomer accepts, and the audit log, read from platform-service, names both people and counts them. Each
 // step is checked alone.
-import { PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { JAMES, MAYA, as, publishReviewOn } from '../../lib/workflow_ui.mjs';
 
 const platform = `http://127.0.0.1:${PLATFORM_PORT}`;
 const TAG = Math.random().toString(36).slice(2, 7);
 const NEWCOMER = `audited.${TAG}@harborpine.example`;
 const NAME = `Audited ${TAG.toUpperCase()}`;
+const WHY = 'The daily limit is missing';
 const literal = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const KEY = 'ops-platform-session';
 const stored = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), KEY);
@@ -32,11 +34,29 @@ async function signIn(browser, consoleUrl, email, errors) {
   return page;
 }
 
+/** James asks to publish two agents; Maya approves one and rejects the other. Sent through the API: uc-218 and uc-265
+ * drive the decision in the console, and this use case reads what the log says of it. */
+async function twoDecisions() {
+  await publishReviewOn({ agents: 'always' });
+  const send = async (who, path, body) => (await (await fetch(`http://127.0.0.1:${AGENTS_PORT}${path}`, { method: 'POST', headers: await as(who), body: JSON.stringify(body) })).json()).data;
+  const asked = [];
+  for (const name of [`Card disputes ${TAG}`, `Fee waivers ${TAG}`]) {
+    const agent = await send(JAMES, '/v1/agents', { name, role: 'Answers' });
+    asked.push({ name, request: (await send(JAMES, `/v1/agents/${agent.id}/publish-requests`, { version: 1 })).id });
+  }
+  await send(MAYA, `/v1/publish-requests/${asked[0].request}/decision`, { decision: 'approved' });
+  await send(MAYA, `/v1/publish-requests/${asked[1].request}/decision`, { decision: 'rejected', reason: WHY });
+  return asked.map((a) => a.name);
+}
+
 await withUiStack(
-  async (consoleUrl) => {
+  async (consoleUrl, stack) => {
     const browser = await chromium.launch();
     const errors = [];
     try {
+      // The worker carries what agents-service records to the audit log.
+      await stack.startWorker();
+      const [approved, rejected] = await twoDecisions();
       // The invite and the join are set up through the API under a session of its own (uc-023 drives them through the
       // console). Priya's console session opens after them: a token issued before the team changed is stale, and renewing
       // it while the page loads is not what this use case checks.
@@ -88,6 +108,27 @@ await withUiStack(
           url.searchParams.get('format') === 'csv' && url.searchParams.get('view') === 'access' && /^audit-log-\d{4}-\d{2}-\d{2}\.csv$/.test(file.suggestedFilename()) && text.startsWith('at,actorName,actorEmail') && text.includes(NEWCOMER),
           { asked: url.search, name: file.suggestedFilename(), head: text.slice(0, 200) },
         );
+      });
+
+      // 6. A publish that was reviewed reads in Publishes and approvals: who asked, who decided, and why.
+      await step('6 Publishes and approvals says who asked, who decided and why', async () => {
+        const row = (text) => priya.getByRole('row', { name: new RegExp(literal(text)) });
+        const said = [
+          [`Asked to publish agent ${approved} v1`, 'James Richardson', 'Requested'],
+          [`Approved the request to publish agent ${approved} v1`, 'Maya Okafor', 'Approved'],
+          [`Published agent ${approved} v1`, 'Maya Okafor', 'Published'],
+          [`Rejected the request to publish agent ${rejected} v1: ${WHY}`, 'Maya Okafor', 'Rejected'],
+        ];
+        const tab = priya.getByRole('tab', { name: /^Publishes and approvals/ }).or(priya.getByRole('button', { name: /^Publishes and approvals/ })).first();
+        // The entries reach the log a moment after the publish, so the page is opened again until the last is there.
+        for (let i = 0; i < 10; i++) {
+          await priya.goto(`${consoleUrl}/logs/audit`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await tab.click({ timeout: 60_000 });
+          if (await row(said[3][0]).first().waitFor({ timeout: 6_000 }).then(() => true, () => false)) break;
+        }
+        const read = [];
+        for (const [text] of said) read.push((await row(text).allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')));
+        check('6 Publishes and approvals says who asked, who decided and why', read.every((r, i) => r.length === 1 && r[0].includes(said[i][1]) && r[0].includes('Agent')), read);
       });
 
       // 4. James, a builder, reads the log as Priya does: a builder holds audit.view, so the service answers 200 and

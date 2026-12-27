@@ -18,6 +18,8 @@ from tests.api.test_registry_tenant_pins import person, started, tenants
 from tests.api.test_schedule_audit import Platform
 from tests.saves import save_agent
 
+GRANT = "allTeamKnowledgeBases"
+
 
 async def hand_off(database_url: str) -> list[dict[str, Any]]:
     """Sends every unsent event of the outbox to a recording platform-service; returns the audit entries posted."""
@@ -58,5 +60,6 @@ async def test_discarding_a_draft_that_turned_the_grant_on_logs_that_it_ended(tm
         await outbox_relay(engine, {"platform": platform}).once()
         await engine.dispose()
     written = [body["payload"] for _, body, _, _ in platform.posted if body["name"] == "audit.recorded"]
-    ours = [p["detail"]["allTeamKnowledgeBases"] for p in written if p["targetId"] == aid]
+    # The agent's publish is in the log too; only the grant's entries hold its key.
+    ours = [p["detail"][GRANT] for p in written if p["targetId"] == aid and GRANT in p["detail"]]
     assert sorted(ours) == [False, True], written

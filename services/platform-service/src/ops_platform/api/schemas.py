@@ -477,7 +477,10 @@ class ApiKeyCreated(Out):
     secret: str
 
 
-AuditKind = Literal["invited", "joined", "role_changed", "deleted", "created", "revoked", "login", "edited", "checked"]
+AuditKind = Literal[
+    "invited", "joined", "role_changed", "deleted", "created", "revoked", "login", "edited", "checked",
+    "requested", "approved", "rejected", "returned", "withdrawn", "published",
+]  # fmt: skip
 
 
 class AuditEntryOut(Out):
@@ -492,7 +495,9 @@ class AuditEntryOut(Out):
     summary: str = Field(description="One line a person reads")
     target_kind: str
     target_id: str
-    target_name: str | None = Field(description="A member's email or an API key's name; null for other targets")
+    target_name: str | None = Field(
+        description="A member's email, an API key's name, or the name its service gave; null for other targets"
+    )
     request_id: str
     at: str
     detail: dict[str, Any]
