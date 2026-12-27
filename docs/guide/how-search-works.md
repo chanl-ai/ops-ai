@@ -12,7 +12,9 @@ The settings named here are on the base's **Settings** tab under **Search**. The
 1. **Open the base's Test** and ask the question in the words your user used.
 2. **Read which search found each chunk.** A chunk shows a score for keywords, for meaning, or for both. If one of the
    two did not run, the trace names it and gives the reason.
-3. **Change one setting for this run**, such as a floor, and ask again. The base keeps its own settings until you save.
+3. **Open Matched, not returned** when a chunk you expected is missing. Each row gives the reason, such as a score under
+   its floor or a document that already gave as many chunks as it may.
+4. **Change one setting for this run**, such as a floor, and ask again. The base keeps its own settings until you save.
 
 | What you see | Likely cause | What to try |
 |---|---|---|
