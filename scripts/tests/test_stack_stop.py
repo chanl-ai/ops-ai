@@ -329,7 +329,7 @@ def test_a_process_with_no_pid_file_is_stopped_by_its_own_stack_alone(
 @pytest.mark.parametrize(
     ("command", "app"), [("stop console", "console"), ("stop embed", "embed"), ("down", "console")]
 )
-@pytest.mark.parametrize("group", ["of the pid file", "of another launcher"])
+@pytest.mark.parametrize("group", ["of the pid file", "of another launcher", "of a reused pid in another checkout"])
 def test_a_next_server_that_shows_no_environment_is_stopped_by_the_group_in_its_pid_file_alone(
     stack: Path, command: str, app: str, group: str
 ) -> None:
@@ -337,8 +337,12 @@ def test_a_next_server_that_shows_no_environment_is_stopped_by_the_group_in_its_
     ports = free_ports()
     with serving(stack, "next", ports[f"OPS_{app.upper()}_PORT"], orphaned=True) as launcher:
         record_dead_pid(stack, app)
-        if group == "of the pid file":
+        if group != "of another launcher":
             (stack / "run" / f"{app}.pid").write_text(f"{launcher.pid}\n")
+        # The checkout this stack started the app from; the server's own folder is `stack`.
+        started_from = stack / "other" if group == "of a reused pid in another checkout" else stack
+        started_from.mkdir(exist_ok=True)
+        (stack / "run" / f"{app}.rev").write_text(f"{started_from} abc123\n")
         done = run(stack, *command.split(), OPS_STACK_MONO="0", **ports)
         said = done.stdout + done.stderr
         stopped = ended(launcher)
