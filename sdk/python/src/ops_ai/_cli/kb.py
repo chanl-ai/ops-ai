@@ -731,4 +731,25 @@ def _answer(answer: Any) -> str:
             where = " ".join(part for part in (number, hit.get("location") or "") if part)
             head = " ".join(str(part) for part in (hit.get("score", ""), title, where) if part not in ("", None))
             lines.append(f"  {head}: {short(hit.get('text') or hit.get('snippet') or '', 120)}")
-    return "\n".join(lines)
+    return "\n".join([*lines, *_skipped_steps(answer), *_cost(answer.get("cost") or {})])
+
+
+def _skipped_steps(answer: dict[str, Any]) -> list[str]:
+    """One line for each step of the search that did not run, with the service's reason in plain words."""
+    lanes = [(f"{s['lane']} search", s["reason"]) for s in (answer.get("lanes") or {}).get("skipped") or []]
+    around = [(step, (answer.get(step) or {}).get("skipped")) for step in ("rewrite", "rerank")]
+    steps = [*lanes, *around, ("answer", answer.get("answerSkipped"))]
+    return [f"skipped {step}: {str(why).replace('_', ' ')}" for step, why in steps if why]
+
+
+def _cost(cost: dict[str, Any]) -> list[str]:
+    """The tokens of each step that asked a model, in one line, and which calls came back with no count."""
+    spent = {"embedding": cost.get("embeddingTokens") or 0}
+    silent: list[str] = []
+    for step in ("rewrite", "rerank", "answer"):
+        if used := cost.get(step):
+            spent[step] = used["inputTokens"] + used["outputTokens"]
+            if none := used.get("unreported"):
+                silent.append(f"{none} of {used['calls']} {step} calls gave no count")
+    said = ", ".join(f"{n:,} {step}" for step, n in spent.items() if n or step != "embedding")
+    return [f"cost: {said} tokens" + (f" ({'; '.join(silent)})" if silent else "")] if said else []
