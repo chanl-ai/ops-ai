@@ -181,8 +181,8 @@ TASK=$(jq -r .taskId <<<"$RUN")
 opsai tasks --profile approver --json list --view open | jq -e --arg r "$(jq -r .id <<<"$RUN")" 'any(.[]; .runId == $r)'
 ```
 
-Expected: the run is `waiting` and names a task; Maya's open queue lists the run's held write, whose own id is
-`run:step:iteration`. The bank has received nothing.
+Expected: the run is `waiting` and names a task; Maya's open queue lists the run's held write. The bank has received
+nothing; only the API script reads the bank itself, here and in steps 4 and 5.
 
 ### 3. The person who started the run cannot approve its write
 

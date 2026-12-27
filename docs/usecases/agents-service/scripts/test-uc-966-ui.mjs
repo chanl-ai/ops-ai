@@ -137,7 +137,7 @@ try {
         const own = await atBothWidths(james, `${consoleUrl}/reviews?review=${encodeURIComponent(task ?? '')}`, async () => {
           await formOf(james);
           const text = (await james.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ');
-          return { names: SHOWN.test(text) && text.includes(ACCOUNT), approve: await james.getByTestId('review-approve').isEnabled().catch(() => false) };
+          return { names: SHOWN.test(text) && text.includes(ACCOUNT), approve: await james.getByTestId('review-approve').isEnabled().catch(() => false) || (await james.getByTestId('option-decision-form').count()) > 0 };
         });
         check('4 James, who started the run, has no Approve of his own at 1440 or 390', Boolean(task) && own.every((p) => p.names && !p.approve), own);
 
