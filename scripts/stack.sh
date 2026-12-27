@@ -392,6 +392,16 @@ ours() {
   [[ " $seen " == *[[:space:]]"OPS_RUN_DIR=$RUN_ABS"[[:space:]]* ]]
 }
 
+# Whether pid $2 is a child of the console or embed ($1) this stack started. next-server renames itself, and a Mac's ps
+# then shows none of its environment, so `ours` cannot tell. Its process group still can: `start` runs each service in a
+# group of its own (set -m), numbered by the pid in its pid file, and the group keeps that number once the launcher died.
+in_our_group() {
+  local group own
+  own=$(cat "$(pidfile "$1")" 2>/dev/null) || return 1
+  group=$(ps -o pgid= -p "$2" 2>/dev/null) || return 1
+  [[ -n "$own" && "${group//[[:space:]]/}" == "$own" ]]
+}
+
 # Pids whose command matches $1 that this stack started and whose files-service is this stack's: another stack's worker
 # is left alone, and so is a use case's, which inherits the run folder from make and has a files-service of its own.
 stack_cmd_pids() {
@@ -589,7 +599,8 @@ stop() {
     # pnpm's child (next dev or next-server) can outlive the process group kill and keep the port, so the next start
     # fails with EADDRINUSE and serves nothing; the Next process of ours that holds this app's port goes too.
     pid=$(listener "$(port_of "$svc")") || pid=
-    [[ -n "$pid" && "$(ps -p "$pid" -o command= 2>/dev/null)" == *next* ]] && ours "$pid" && stop_pids "$pid"
+    [[ -n "$pid" && "$(ps -p "$pid" -o command= 2>/dev/null)" == *next* ]] && { ours "$pid" || in_our_group "$svc" "$pid"; } \
+      && stop_pids "$pid"
   fi
   rm -f "$(pidfile "$svc")" "$(authfile "$svc")" "$(stampfile "$svc")"
 }
