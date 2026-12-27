@@ -1,1 +1,1 @@
-{"date": "2026-12-27", "title": "A team switch shows only the new team", "description": "When the new team’s list or choices cannot load, the page says so and offers to try again instead of keeping the last team’s rows.", "tag": "fix"}
+{"date": "2026-12-27", "title": "A team switch shows only the new team", "description": "After a team switch, a list or picker shows only that team’s rows. When they cannot load, it says so and offers to try again.", "tag": "fix"}

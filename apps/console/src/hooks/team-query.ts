@@ -40,6 +40,11 @@ function useTeamScope(enabled: boolean | undefined): { team: string; enabled: bo
 const useWidgetScope = (enabled: boolean | undefined) => ({ team: WIDGET, enabled: enabled ?? true });
 const useScope = queriesNeedTeam ? useTeamScope : useWidgetScope;
 
+const teamOf = (key: QueryKey) => (key.at(-1) as { team?: string } | undefined)?.team;
+
+/** Whether a cached read is one team's: its key ends with the team it was asked for. */
+export const isTeamKeyed = (query: { queryKey: QueryKey }) => teamOf(query.queryKey) !== undefined;
+
 /** The team this component's queries are asked for, for a hook that keeps an answer itself. */
 export const useQueryTeam = () => useScope(undefined).team;
 
@@ -47,7 +52,7 @@ export const useQueryTeam = () => useScope(undefined).team;
 function withinTeam<P>(placeholder: P, team: string): P {
   if (typeof placeholder !== 'function') return placeholder;
   const keep = placeholder as unknown as (data: unknown, query?: { queryKey: QueryKey }) => unknown;
-  const own = (data: unknown, query?: { queryKey: QueryKey }) => ((query?.queryKey.at(-1) as { team?: string } | undefined)?.team === team ? keep(data, query) : undefined);
+  const own = (data: unknown, query?: { queryKey: QueryKey }) => (query && teamOf(query.queryKey) === team ? keep(data, query) : undefined);
   return own as unknown as P;
 }
 
