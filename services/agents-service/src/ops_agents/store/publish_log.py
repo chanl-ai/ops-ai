@@ -4,8 +4,7 @@ which record and which version, with a decision's reason, and never holds the re
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal, TypedDict, Unpack
 
 import sqlalchemy as sa
 from pydantic import JsonValue
@@ -133,8 +132,40 @@ async def record_live(
     )
 
 
+class Serving(TypedDict):
+    """What a web chat serves and to which websites; a version of None follows its agent's newest published one."""
+
+    agent_version: int | None
+    origins: list[str]
+
+
+class ServingChange(TypedDict, total=False):
+    """The part of `Serving` a change names."""
+
+    agent_version: int | None
+    origins: list[str]
+
+
+class ServingChat(Serving):
+    """A web chat's row, as far as its entry needs."""
+
+    id: str
+    team_id: str
+    name: str
+
+
+class HeadChange(TypedDict, total=False):
+    """The columns that change with a record's live version, by the tables that have them."""
+
+    updated_at: str
+    updated_by: str
+    published_loading: str
+    status: str
+    draft: None
+
+
 async def record_live_chat(
-    c: AsyncConnection, held: Mapping[str, Any], changes: Mapping[str, Any], *, by: str, review_id: str | None
+    c: AsyncConnection, held: ServingChat, changes: ServingChange, *, by: str, review_id: str | None
 ) -> None:
     """A web chat serving another version, or allowed on other websites, on the connection that made it so; none when
     `changes` leaves both as they were. `held` is its row as it was, locked. The websites are not named: the review
@@ -179,7 +210,7 @@ async def move_live(
     by: str,
     review_id: str | None = None,
     name: str | None = None,
-    **values: Any,
+    **values: Unpack[HeadChange],
 ) -> None:
     """Points the record of `head` that `key` names at `version` and records it. `name` is for a table with no name
     of its own. The row is locked first, so two publishes at once take turns and each entry names what it replaced."""
