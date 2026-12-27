@@ -342,6 +342,9 @@ def model_on(script: Script, *, chunk: int = 7) -> ModelEndpoint:
 # "(hold N seconds)" in the person's message holds the turn's first model call that long, so a use case can press Stop
 # while the turn runs; the answer after it is the one the rest of the message scripts.
 _HOLD = re.compile(r"\(hold (\d{1,2}) seconds\)")
+# "(over N seconds)" says the answer twelve times, spread over that long, so a use case can watch it being written: a
+# reply masks personal data, which holds back its last 48 characters, more than a scripted answer has.
+_OVER = re.compile(r"\(over (\d{1,2}) seconds\)")
 
 
 async def _held(messages: list[Json], tools: list[Json]) -> Answer:
@@ -350,7 +353,10 @@ async def _held(messages: list[Json], tools: list[Json]) -> Answer:
         await asyncio.sleep(int(hold.group(1)))
     answer = scripted(messages, tools)
     # A test that replaces `scripted` to hold the turn (test_turn_stop.Held) answers with a coroutine.
-    return await answer if inspect.isawaitable(answer) else answer
+    said = await answer if inspect.isawaitable(answer) else answer
+    if tools and (over := _OVER.search(last_user_text(messages))) and isinstance(said, str):
+        return Reply(" ".join([said] * 12), over=int(over.group(1)))
+    return said
 
 
 def scripted_model() -> ModelEndpoint:
