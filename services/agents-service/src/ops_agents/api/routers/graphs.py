@@ -603,6 +603,10 @@ async def cancel_run(rt: Rt, me: Me, thread_id: str, run_id: str) -> JSONRespons
         await _require_turn(rt, me, row)
     if run.status != "running":
         raise Conflict(f"Run {run_id} has already ended ({run.status}).", code="run_finished")
+    # A run that died is stored as running until its lease is taken over. While it holds the lease, lapsed or not, the
+    # run that recovers it is stopped by this flag; once another run took the lease, nothing reads it.
+    if rt.leases is not None and ((held := await rt.leases.held(thread_id)) is None or held.run_id != run_id):
+        raise Conflict(f"Run {run_id} has already ended.", code="run_finished")
     if stop_of(await store.meta(thread_id), run_id) is None:
         await request_stop(store, thread_id, run_id, me.email)
     return ok({"threadId": thread_id, "runId": run_id, "status": "stopping"})

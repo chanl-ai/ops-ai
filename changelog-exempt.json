@@ -8,5 +8,33 @@
     "commit": "88653514",
     "reason": "Developer tooling only: make sample-team and make demo-walk, scripts and the make targets. Nothing in the console changes, so a What's new entry would describe nothing a console user can see.",
     "approvedBy": "a maintainer, 2026-10-22: What's new describes what people get in the console"
+  },
+  {
+    "commit": "1ce5bed88",
+    "reason": "The entry it names is folded into chat-running-reply: both say which reply a conversation read calls running."
+  },
+  {
+    "commit": "cd42f8362",
+    "reason": "The entry it names is folded into chat-running-reply: both say which reply a conversation read calls running."
+  },
+  {
+    "commit": "c899a93aa",
+    "reason": "The entry it names is folded into chat-reply-survives-reload: one entry says what a reload during a reply shows."
+  },
+  {
+    "commit": "973036627",
+    "reason": "The entry it names is folded into chat-reply-survives-reload and chat-stop-survives-recovery, which say where Stop holds and what it says when it fails."
+  },
+  {
+    "commit": "78438845a",
+    "reason": "The entry it names is folded into chat-reply-survives-reload: a reply that changes hands is part of finishing in place."
+  },
+  {
+    "commit": "7e270c630",
+    "reason": "The entry it names is folded into chat-reply-survives-reload: it corrects a fault that was never released."
+  },
+  {
+    "commit": "58203c788",
+    "reason": "The entry it names is folded into chat-reply-ending-read: both are a conversation read in the instant it changes."
   }
 ]

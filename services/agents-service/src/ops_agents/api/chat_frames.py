@@ -42,6 +42,7 @@ from .chat_threads import (
     approvals_of,
     assistant_id,
     decisions_of,
+    left_running,
     may_open_document,
     messages_of,
     seen_by,
@@ -159,7 +160,7 @@ async def follow(
     rt: Runtime, me: Principal, row: StoredThread, run_id: str, after: int, *, live: bool = True
 ) -> AsyncGenerator[dict[str, str]]:
     """The run's frames with a seq above `after`, as envelopes. Ends at the reply's done or error frame; a run that
-    ended without one (its process died) ends after a short wait for its last frames."""
+    ended without one (its process died) ends after a short wait for its last frames, stored as running still or not."""
     store, cursor, quiet = graph_store(rt), after, 0
     while True:
         batch = await EventLog(store.engine).run_events(row.id, run_id, cursor)
@@ -175,7 +176,8 @@ async def follow(
         run = await store.run(run_id)
         if run is None:
             return
-        quiet = 0 if batch or run.status == "running" else quiet + 1
+        written = bool(batch) or (run.status == "running" and not await left_running(rt, row.id, run_id))
+        quiet = 0 if written else quiet + 1
         if quiet > _GRACE_POLLS:
             return
         await asyncio.sleep(POLL_SECONDS)

@@ -7184,6 +7184,11 @@ export interface components {
              * @default null
              */
             runId: string | null;
+            /**
+             * Running
+             * @default null
+             */
+            running: boolean | null;
             /** @default null */
             settings: components["schemas"]["EffectiveSettings"] | null;
             /** @default null */
@@ -7198,6 +7203,11 @@ export interface components {
              * @default null
              */
             stopped: boolean | null;
+            /**
+             * Stopping
+             * @default null
+             */
+            stopping: boolean | null;
             /**
              * Toolcalls
              * @default null

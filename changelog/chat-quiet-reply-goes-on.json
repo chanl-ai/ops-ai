@@ -1,1 +1,1 @@
-{"date": "2026-12-26", "title": "Chat no longer gives up on a quiet reply", "description": "Chat waits for a quiet reply while the server works on it. After Stop, a new message can be refused for up to two minutes.", "tag": "fix"}
+{"date": "2026-12-26", "title": "Chat no longer gives up on a quiet reply", "description": "Chat and website chat keep waiting for a quiet reply. Website chat can refuse a new message for up to two minutes after Stop.", "tag": "fix"}
