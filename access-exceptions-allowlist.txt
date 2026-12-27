@@ -143,6 +143,7 @@ packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequir
 * conflict deployment_id_taken 0 state
 * conflict deployment_paused 0 state
 * conflict digest_mismatch 0 state
+* conflict document_changed 0 state
 * conflict domain_taken 0 state
 * conflict draft_decided 0 state
 * conflict file_not_ready 0 state
@@ -166,6 +167,7 @@ packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequir
 * conflict locked_in_storage 0 state
 * conflict mailbox_in_use 0 state
 * conflict name_taken 0 state
+* conflict some_not_decided 0 state
 * conflict subject_taken 0 state
 * conflict needs_reconnect 0 state
 * conflict never_published 0 state
