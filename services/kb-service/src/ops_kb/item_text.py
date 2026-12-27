@@ -323,7 +323,8 @@ def item_text(
                 }
                 shown_blocks.append(block)
             path: JsonList = [*headings[0][1]]
-            titled: Json = {"id": "", "headingPath": path, "page": at, "blocks": shown_blocks}
+            placed_at = None if all(h.get("unplaced") for h, _ in headings) else at
+            titled: Json = {"id": "", "headingPath": path, "page": placed_at, "blocks": shown_blocks}
             sections.append(titled)
             # The next page's text starts its own section, after this one.
             current = None
@@ -353,7 +354,9 @@ def item_text(
             on = [b for b in json_list(sec.get("blocks")) if _on_page(json_object(b), shown)]
             if on:
                 # A section that runs on from an earlier page is shown at this one, under the same headings.
-                kept.append({**sec, "page": shown, "blocks": on})
+                # One whose every paragraph here is on no drawn page names none.
+                placed = any(json_object(b).get("page") is not None for b in on)
+                kept.append({**sec, "page": shown if placed else None, "blocks": on})
         sections = kept
     for sec in (json_object(x) for x in sections):
         for b in (json_object(x) for x in json_list(sec.get("blocks"))):

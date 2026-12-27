@@ -2110,9 +2110,18 @@ class KnowledgeService:
                 trigger, full, retry = run.trigger, run.trigger == "full", run.trigger == "retry"
             s = await self._source_row(who, source_id)
             with ai_run(self.ai_clients, who.tenant_id, ceiling=self.settings_of(s).ai_ceiling):
-                return await self._sync(who, s, lease, full=full, retry=retry, trigger=trigger, only=only)
+                ended = await self._sync(who, s, lease, full=full, retry=retry, trigger=trigger, only=only)
         finally:
             await lease.release()
+        if only is None:
+            # A document whose newest file waits for a decision, or was rejected: the sync read that file alone.
+            await self.read_older_again(who, s)
+        return ended
+
+    async def read_older_again(self, who: Who, s: SourceRow) -> None:
+        """Reads again, in the background, the documents a sync left with an older reader's text."""
+        if any(self.read_by_older_reader(i) for i in await self.store.items(who.tenant_id, source_ids=[str(s.id)])):
+            await self.start_rebuild(who, s)
 
     async def _write_queued(self, who: Who, s: SourceRow, name: str, before: ItemRow | None) -> WrittenItemView:
         """The stored write's sync, queued behind whatever holds the source. It reads every changed file, so writes
@@ -2218,9 +2227,8 @@ class KnowledgeService:
         finally:
             await lease.release()
         s = await self.settle_repeats(who, str(s.id))
-        if any(self.read_by_older_reader(i) for i in await self.store.items(who.tenant_id, source_ids=[str(s.id)])):
-            # A page that did not change is not fetched, so it is read again from its snapshot, in the background.
-            await self.start_rebuild(who, s)
+        # A page that did not change is not fetched, so it is read again from its snapshot.
+        await self.read_older_again(who, s)
         return ended
 
     async def lines_repeated(self, who: Who, source_id: str) -> list[str]:
@@ -2600,10 +2608,12 @@ class KnowledgeService:
                 # finds this version unchanged.
                 settled.add(name)
             digests[name] = item.digest
-            tries.read.add(name)
-            if item.status == "indexed":
+            # A file whose text is what answers already, or waits for a person's decision, changed no document.
+            if item.status != "indexed" or not item.unchanged:
+                tries.read.add(name)
+            if item.status == "indexed" and not item.unchanged:
                 tries.new.add(name)
-            if item.status != "failed":
+            if item.status != "failed" and not item.unchanged:
                 tries.took(item.id, item.title, new=existing is None)
             if item.status == "failed":
                 counts["failed"] += 1
@@ -2611,6 +2621,8 @@ class KnowledgeService:
             elif item.status == "reading":
                 counts["reading"] += 1
                 log.append(f"{name}: being read (scanned pages take a while); it is indexed when the reading ends")
+            elif item.unchanged:
+                counts["unchanged"] += 1
             elif item.status == "skipped":
                 counts["skipped"] += 1
                 log.append(f"{name}: left out, as the same text is already in another document")
