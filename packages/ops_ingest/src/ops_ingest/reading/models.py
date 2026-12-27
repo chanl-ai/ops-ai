@@ -191,6 +191,9 @@ class Page(_Model):
     #: The clockwise turn, in degrees, that shows the page upright as drawn, from OCR's orientation check; none when OCR
     #: did not read the whole page. A page image sent to a model is turned by it, so the page is checked once.
     turn: int | None = None
+    #: The Markdown an extraction kept for the page. An answer carries it beside the reading, so it is accepted here and
+    #: never written with the page: a stored reading holds only what the reader read.
+    markdown: str | None = Field(default=None, exclude=True)
     unread_reason: str | None = None
     unread_code: UnreadCode | None = None
     warnings: list[str] = Field(default_factory=list[str])
