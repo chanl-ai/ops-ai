@@ -40,6 +40,6 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 | A team key's tool call | Audit it as the team, not a person | `CLAUDE.md:87` |
 | A People read | Name its team and a typed result; give it a budgets row | `CLAUDE.md:89` |
 | A new `GET` route | Add its `budgets.toml` row | `CLAUDE.md:90` |
-| Importing `ops_agents.activities` (`registry.py:14`, `tools.py:11`, `__main__.py:16`) | A known departure: the service does not yet stand alone, and its gateway tests live in `agents-service/tests/gateway` | `CLAUDE.md:79-81` |
+| Importing `ops_agents.activities` (`registry.py:15`, `tools.py:12`, `__main__.py:17`) | A known departure: the service does not yet stand alone, and its gateway tests live in `agents-service/tests/gateway` | `CLAUDE.md:79-81` |
 
 `CLAUDE.md` above is `services/tools-service/CLAUDE.md`.

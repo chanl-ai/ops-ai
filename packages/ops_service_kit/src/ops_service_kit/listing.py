@@ -15,13 +15,12 @@ parameters, which would answer 500. Both sizes are read from `Settings` once, wh
 
 from __future__ import annotations
 
-from functools import cache
 from typing import Annotated, Literal
 
 from fastapi import Depends, Query, Request
 from pydantic import BaseModel, Field, field_validator
 
-from .settings import Settings
+from .settings import Settings, per_scope
 
 # The keys every list shares; any other query key is a filter.
 SHARED = frozenset({"page", "pageSize", "search", "sortBy", "sortOrder", "ids"})
@@ -30,9 +29,9 @@ SHARED = frozenset({"page", "pageSize", "search", "sortBy", "sortOrder", "ids"})
 IDS_MAX = 1000
 
 
-@cache
+@per_scope
 def page_sizes() -> tuple[int, int]:
-    """The install's default and maximum page size, read once per process."""
+    """The install's default and maximum page size, read once per service."""
     settings = Settings()
     return settings.page_size_default, settings.page_size_max
 

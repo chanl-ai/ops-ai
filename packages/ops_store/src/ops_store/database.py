@@ -23,7 +23,6 @@ from __future__ import annotations
 import asyncio
 import time
 import weakref
-from functools import cache
 from typing import Any
 
 import sqlalchemy as sa
@@ -38,7 +37,7 @@ from sqlalchemy.util import await_
 from ops_service_kit.logging import get_logger
 from ops_service_kit.request_timing import RequestTiming
 from ops_service_kit.request_timing import current as current_request
-from ops_service_kit.settings import PoolSettings, Settings
+from ops_service_kit.settings import PoolSettings, Settings, per_scope
 
 from .dialect import ISOLATION_STATEMENT
 
@@ -189,8 +188,9 @@ async def reachable(db: Database, *, timeout_s: float | None = None) -> bool:
 RETRIED = (TimeoutError, ConnectionResetError, ConnectionAbortedError, BrokenPipeError)
 
 
-@cache
+@per_scope
 def connect_policy() -> tuple[float, int]:
+    """How long one connect attempt may take and how many are made: the settings of the service that connects."""
     s = Settings()
     return s.database_connect_timeout_s, max(1, s.database_connect_attempts)
 

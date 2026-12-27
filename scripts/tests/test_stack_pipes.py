@@ -13,10 +13,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 STACK = (ROOT / "scripts/stack.sh").read_text()
-NEEDLE = "OPS_FILES_URL=http://127.0.0.1:8735"
+NEEDLE = "OPS_FILES_URL=http://127.0.0.1:8735 OPS_RUN_DIR=/stack/run"
 
 STANDINS = f"""
 FILES_PORT=8735
+RUN_DIR=/stack/run
+RUN_ABS=/stack/run
 pgrep() {{ echo 111; echo 222; }}
 ps() {{ local pid=${{@: -1}}; [[ $pid == 222 ]] && sleep 0.3; echo "python -m ops_agents.api.worker {NEEDLE}"; \
   sleep 0.3; for i in $(seq 1 2000); do echo "VAR_$i=x"; done; }}
@@ -43,6 +45,12 @@ FUNCTIONS = [
     for f in ("pid_env", "stack_cmd_pids", "stack_worker_leftover", "listener")
     if re.search(rf"^{f}\(\)", STACK, flags=re.M)
 ]
+# And the functions of the script those call.
+for body in map(function, FUNCTIONS):
+    code = re.sub(r"^\s*#.*$", "", body, flags=re.M)
+    FUNCTIONS.extend(
+        [f for f in re.findall(r"^(\w+)\(\)", STACK, flags=re.M) if f not in FUNCTIONS and re.search(rf"\b{f}\b", code)]
+    )
 
 
 def test_a_live_old_worker_does_not_stop_the_worker_start() -> None:

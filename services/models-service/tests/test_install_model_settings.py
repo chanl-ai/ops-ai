@@ -6,18 +6,22 @@ rewrites the shared default to what the settings name, and no other service read
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 import sqlalchemy as sa
 from pydantic import SecretStr, ValidationError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from ops_models import shared_default
+from ops_models.__main__ import SERVICE
 from ops_models.connection_settings import ModelConnectionSettings
 from ops_models.shared_default import SHARED_CONNECTION, install_connection, write_shared_default
 from ops_models.store import Aliases, ProviderKeyStore, provider_connections
 from ops_models.store.aliases import AliasFields
 from ops_models.store.providers import InstallConnection
 from ops_service_kit.credentials import credential_store
+from ops_service_kit.serve import prepare
 from ops_service_kit.settings import Settings
 from ops_service_kit.tenancy import SHARED_SCOPE
 from ops_store import isolation
@@ -92,6 +96,30 @@ def test_the_region_never_stops_start_up(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_an_unknown_type_or_a_base_that_is_not_a_url_stops_naming_it(monkeypatch: pytest.MonkeyPatch) -> None:
     _refused(monkeypatch, {"OPENAI_API_TYPE": "bedrock"}, "OPENAI_API_TYPE")
     _refused(monkeypatch, {"OPENAI_API_BASE": "api.openai.com"}, "OPENAI_API_BASE")
+
+
+@pytest.mark.parametrize(
+    ("env", "named", "refused"),
+    [
+        ({"OPENAI_API_BASE": "sk-live-4f9c2d7e81aa"}, "OPENAI_API_BASE", "sk-live-4f9c2d7e81aa"),
+        (
+            {**AZURE, "OPENAI_API_BASE": "https://reader:hunter2-4f9c@contoso-claims.openai.azure.com/openai"},
+            "OPENAI_API_BASE",
+            "hunter2-4f9c",
+        ),
+    ],
+    ids=["not-a-url", "azure-endpoint-with-a-password-and-a-path"],
+)
+def test_a_refused_base_stops_the_start_naming_the_variable_and_never_printing_what_it_held(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], named: str, refused: str
+) -> None:
+    _env(monkeypatch, env)
+    with pytest.raises(SystemExit) as stopped:
+        prepare(replace(SERVICE, schema=None))
+    said = str(stopped.value)
+    assert named in said, said
+    assert refused not in said, said
+    assert stopped.value.__suppress_context__, "the error it came from holds the value and a traceback would print it"
 
 
 def test_with_none_set_nothing_changes(monkeypatch: pytest.MonkeyPatch) -> None:
