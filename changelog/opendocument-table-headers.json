@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "OpenDocument tables keep their header row",
+  "description": "The header row of a table in an OpenDocument text file is read on every server, whichever converter version it has.",
+  "tag": "fix"
+}

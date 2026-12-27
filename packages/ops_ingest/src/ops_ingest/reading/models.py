@@ -48,6 +48,8 @@ CHANGED_IN: dict[str, frozenset[str]] = {
             "application/vnd.ms-word.document.macroenabled.12",
         }
     ),
+    # A table's header row in an OpenDocument file is read whichever pandoc is installed.
+    "reading-17": frozenset({"application/vnd.oasis.opendocument.text"}),
 }
 
 

@@ -7,9 +7,13 @@ server ask any address for it. Its HTML writer copies the link and asks nobody."
 
 from __future__ import annotations
 
+import io
+import re
 import shutil
 import subprocess
 import tempfile
+import zipfile
+import zlib
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -29,10 +33,26 @@ PANDOC_FORMATS = {
 }
 TIMEOUT_S = 60.0
 _TABLE_ATTRIBUTES = ("rowspan", "colspan", "start")
+_HEADER_ROWS = re.compile(rb"</?table:table-header-rows\b[^>]*>")
 
 
 class PandocMissingError(RuntimeError):
     """The pandoc program is not on this machine; documents-service's image carries it."""
+
+
+def _header_rows_kept(data: bytes) -> bytes:
+    """The OpenDocument file with each table's header rows among its other rows. Older releases of pandoc, Ubuntu
+    24.04's among them, skip a header row; a table with no header takes its first row as one (`parse_html`)."""
+    out = io.BytesIO()
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            for item in src.infolist():
+                part = src.read(item)
+                z.writestr(item, _HEADER_ROWS.sub(b"", part) if item.filename == "content.xml" else part)
+    except (zipfile.BadZipFile, zlib.error, RuntimeError):
+        # Damaged or locked with a password: pandoc refuses it.
+        return data
+    return out.getvalue()
 
 
 def convert(data: bytes, fmt: str, to: str, *, timeout_s: float = TIMEOUT_S) -> str:
@@ -42,7 +62,7 @@ def convert(data: bytes, fmt: str, to: str, *, timeout_s: float = TIMEOUT_S) -> 
         raise PandocMissingError("pandoc is not installed; documents-service's image carries it")
     with tempfile.TemporaryDirectory() as td:
         src = Path(td) / f"in.{fmt}"
-        src.write_bytes(data)
+        src.write_bytes(_header_rows_kept(data) if fmt == "odt" else data)
         done = subprocess.run(
             [binary, str(src), "-f", fmt, "-t", to, "--wrap=none"],
             capture_output=True, encoding="utf-8", timeout=timeout_s, check=True,
