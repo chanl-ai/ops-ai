@@ -95,15 +95,17 @@ def app(service: Service) -> FastAPI:
 
 
 class Caller:
-    """The test's client as the budget calls it: a file's extraction list names the file in its query, which the
-    budget's path template cannot carry."""
+    """The test's client as the budget calls it: a file's extraction list and split list name the file in their query,
+    which the budget's path template cannot carry."""
+
+    OF_A_FILE = ("/v1/documents/extractions", "/v1/documents/splits")
 
     def __init__(self, client: httpx.AsyncClient, file_id: list[str]) -> None:
         self.client = client
         self.file_id = file_id
 
     async def get(self, url: str, *, headers: Mapping[str, str]) -> httpx.Response:
-        query = {"fileId": self.file_id[0]} if url == "/v1/documents/extractions" else None
+        query = {"fileId": self.file_id[0]} if url in self.OF_A_FILE else None
         return await self.client.get(url, headers=headers, params=query)
 
 

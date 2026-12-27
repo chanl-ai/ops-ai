@@ -28,6 +28,17 @@ queries = 2
 transactions = 2
 connections = 2
 
+# The splits of one file, read after files-service says the caller may read the file.
+["GET /v1/documents/splits"]
+queries = 3
+
+# The split, its segments, then the finished reads of those segments (none in the seed, whose split has not run), each
+# in its own transaction: files-service is asked between the first two, and the reads belong to the extraction store.
+["GET /v1/documents/splits/{split_id}/differences"]
+queries = 3
+transactions = 3
+connections = 3
+
 ["GET /v1/documents/readings/{file_id}"]
 queries = 1
 
