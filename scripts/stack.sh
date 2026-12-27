@@ -81,7 +81,9 @@ if [[ -n "${OPENAI_API_KEY:-}" && -z "${OPS_MODEL_PROVIDER_KEYS:-}" ]]; then
 fi
 PLATFORM_INTERNAL_PORT=${OPS_PLATFORM_INTERNAL_PORT:-8711}
 mkdir -p "$LOG_DIR" "$RUN_DIR"
-RUN_ABS=$(cd "$RUN_DIR" && pwd)
+RUN_ABS=$(cd "$RUN_DIR" && pwd -P)
+# In the environment of every process started below, which is how one is known for this stack's (ours).
+export OPS_RUN_DIR=$RUN_ABS
 # One process (make up MONO=1): seven Python services and the worker run as the one process `mono`
 # (services/mono), each on its own port with its own settings, so the libraries load once. A small install or a
 # development machine; the default stays one process per service. A stack already running keeps its mode.
@@ -353,7 +355,8 @@ lost_mono() {
   for svc in "${MONO_SERVICES[@]}"; do [[ "$svc" == worker ]] || ports+=("$(port_of "$svc")"); done
   for pid in $(ALL=1 listener "${ports[@]}"); do
     cmd=$(ps -p "$pid" -o command= 2>/dev/null) || continue
-    if [[ "$cmd " == *"$(module_of mono) "* ]]; then echo "$pid"; return 0; fi
+    # Its folder is in its command: another checkout's, or an offset's that shares a port, is not this stack's.
+    if [[ "$cmd " == *"$(module_of mono) $MONO_DIR "* ]]; then echo "$pid"; return 0; fi
   done
   return 0
 }
@@ -371,7 +374,7 @@ started_mode() {
   if [[ "${MONO:-}" == 1 ]]; then echo 1; else echo 0; fi
 }
 
-# Env of a pid: Linux /proc, else ps eww (macOS). Used to tell this stack's leftovers from another stack's.
+# Env of a pid: Linux /proc, else ps eww (macOS).
 pid_env() {
   local pid=$1
   if [[ -r "/proc/$pid/environ" ]]; then
@@ -381,12 +384,20 @@ pid_env() {
   fi
 }
 
-# Pids whose command matches $1 and whose env names this stack's files-service, so another stack's worker is left alone.
+# Whether this stack started a process: it was handed this run folder. A port does not tell, since another checkout or
+# an offset may use the same one. Asked before anything is stopped that no pid file of ours names.
+ours() {
+  local seen
+  seen=$(pid_env "$1" 2>/dev/null) || return 1
+  [[ " $seen " == *[[:space:]]"OPS_RUN_DIR=$RUN_ABS"[[:space:]]* ]]
+}
+
+# Pids whose command matches $1 that this stack started and whose files-service is this stack's: another stack's worker
+# is left alone, and so is a use case's, which inherits the run folder from make and has a files-service of its own.
 stack_cmd_pids() {
-  local needle=$1 pid seen
+  local needle=$1 pid
   for pid in $(pgrep -f "$needle" || true); do
-    seen=$(pid_env "$pid" || true)
-    [[ "$seen" == *"OPS_FILES_URL=http://127.0.0.1:$FILES_PORT"* ]] && echo "$pid"
+    ours "$pid" && [[ "$(pid_env "$pid")" == *"OPS_FILES_URL=http://127.0.0.1:$FILES_PORT"* ]] && echo "$pid"
   done
   return 0
 }
@@ -431,7 +442,7 @@ ours_listener() {
   mod=$(module_of "$svc")
   [[ -n "$mod" ]] || return 1
   cmd=$(ps -p "$pid" -o command= 2>/dev/null || true)
-  [[ "$cmd" == *"$mod"* ]] || return 1
+  [[ "$cmd" == *"$mod"* ]] && ours "$pid" || return 1
   # The worker's module starts with the API's; a leftover worker does not listen on the API port.
   if [[ "$svc" == agents && "$cmd" == *"ops_agents.api.worker"* ]]; then
     return 1
@@ -569,16 +580,16 @@ stop() {
   fi
   # Each service's environment file holds its keys and database login; start writes them again (mono_env).
   if [[ "$svc" == mono ]]; then rm -f "$MONO_DIR"/*.env; fi
-  # Leftovers from a start that did not kill the last process: same command, this stack's env or fake-bank dir.
+  # Leftovers from a start that did not kill the last process: same command, this stack's run folder.
   if [[ "$svc" == worker ]]; then
     stop_pids $(stack_cmd_pids "ops_agents.api.worker")
   elif [[ "$svc" == fakebank ]]; then
     stop_pids $(pgrep -f "fake_bank $RUN_ABS/fake-bank" || true)
   elif [[ "$svc" == console || "$svc" == embed ]]; then
     # pnpm's child (next dev or next-server) can outlive the process group kill and keep the port, so the next start
-    # fails with EADDRINUSE and serves nothing; whatever Next process holds this app's port goes too.
+    # fails with EADDRINUSE and serves nothing; the Next process of ours that holds this app's port goes too.
     pid=$(listener "$(port_of "$svc")") || pid=
-    [[ -n "$pid" && "$(ps -p "$pid" -o command= 2>/dev/null)" == *next* ]] && stop_pids "$pid"
+    [[ -n "$pid" && "$(ps -p "$pid" -o command= 2>/dev/null)" == *next* ]] && ours "$pid" && stop_pids "$pid"
   fi
   rm -f "$(pidfile "$svc")" "$(authfile "$svc")" "$(stampfile "$svc")"
 }
