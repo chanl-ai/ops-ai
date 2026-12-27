@@ -78,6 +78,7 @@ from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import now_iso
 from ops_service_kit.narrow import json_list, json_object
 
+from ..activities.gateway import asks_person
 from ..store.chat_list import ChatListQuery, unsummarised_rows
 from ..store.chat_search import index_thread, indexed_ids, matching_threads
 from ..store.events import EventLog, EventOut
@@ -165,16 +166,20 @@ PLAN_STATUS: dict[str, Literal["pending", "doing", "done", "skipped"]] = {
 }
 
 
+def _asked_app(m: MessageDraft) -> str | None:
+    """The app a card of this message asks the person for an account of: the last one, None when no call asked."""
+    return next((c.server for c in reversed(m.tool_calls or []) if asks_person(c.output)), None)
+
+
 def _decided(step: Json, state: ApprovalState, decider: Json) -> Json:
     """A drawn plan step once its approval stands at `state`: with who decides it while it waits, else with how it was
-    decided. A step whose run goes on is still being worked either way."""
+    decided."""
     if step.get(planner.ROW_WAITS) != planner.APPROVAL:
         return step
-    running = planner.SHOWN["doing"] if step.get("state") == planner.SHOWN["doing"] else None
     if state == "approved":
-        return planner.waited_row(step, running or planner.SHOWN["done"], "approved")
+        return planner.waited_row(step, planner.SHOWN["done"], planner.APPROVED)
     if state == "rejected":
-        return planner.waited_row(step, running or planner.SHOWN["blocked"], planner.NOT_APPROVED)
+        return planner.waited_row(step, planner.SHOWN["blocked"], planner.NOT_APPROVED)
     return {**step, planner.ROW_DECIDER: decider}
 
 
@@ -397,7 +402,7 @@ class AssistantBuilder:
                         pid = PLAN_PART if planned else f"wp_{call.id}"
                         shape = json_object(json_object(view)["part"])
                         part = WidgetPart.model_validate(
-                            {**(planner.drawn_now(shape) if planned else shape), "id": pid}
+                            {**(planner.drawn_now(shape, _asked_app(m)) if planned else shape), "id": pid}
                         )
                         self.presented.add(part.id)
                         kept = [p for p in m.parts or [] if p.id != part.id]

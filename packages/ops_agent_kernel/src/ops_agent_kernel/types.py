@@ -61,8 +61,11 @@ class PlanStep(TypedDict):
     title: str
     status: str
     note: NotRequired[str]
-    # What a paused step waits for (plan.WAITS): "approval" or "answer". A plan stored before this says it in its note.
+    # What a paused step waits for (plan.WAITS): "approval", "answer" or "account". A plan stored before this says it
+    # in its note.
     waits: NotRequired[str]
+    # The app whose account an "account" step waits for, by the name its calls carry (ToolCallRecord.server).
+    app: NotRequired[str]
     # The runs this step's calls started or met (ids the tool's owner keeps): the step is done when all have ended.
     runs: NotRequired[list[str]]
 

@@ -91,8 +91,9 @@ async def as_read(rt: Runtime, me: Principal, row: StoredThread, messages: list[
                 for w in m.widgets or []
             ]
     messages = [hitl_facade.message_as_seen_by(me, m, row.team_id) for m in messages]
-    last = len(messages) - 1
-    messages = [await plan_waits.message_as_seen_by(rt, me, row, m, followed=i < last) for i, m in enumerate(messages)]
+    messages = [
+        await plan_waits.message_as_seen_by(rt, me, row, m, later=messages[i + 1 :]) for i, m in enumerate(messages)
+    ]
     await fill_cards(rt, me, messages)
     return messages
 

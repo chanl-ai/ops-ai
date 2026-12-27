@@ -184,7 +184,7 @@ async def test_a_turn_stopped_by_a_sign_in_marks_the_step_waiting() -> None:
     assert planner.from_part(part) is not None
 
 
-@pytest.mark.parametrize("waits", ["approval", "answer", None])
+@pytest.mark.parametrize("waits", ["approval", "answer", "account", None])
 def test_a_step_paused_again_in_the_next_message_shows_its_note_once(waits: str | None) -> None:
     first = planner.part(planner.paused(plan_of("done", "doing", "todo"), waits))
     carried = planner.from_part(first)

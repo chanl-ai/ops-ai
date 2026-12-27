@@ -43,10 +43,15 @@ export interface Decision {
   holdId: string;
 }
 
-/** `waiting`: a person has to act before the step goes on (an approval, an answer); its title says who. */
+/** `waiting`: a person has to act before the step goes on (`StepWaits`); its title says who. */
 export type StepState = 'pending' | 'running' | 'waiting' | 'done' | 'failed';
-/** `runIds`: the workflow runs the step started; while they go on, the step's state is theirs (lib/chat-run.ts). */
-export type Steps = { title: string; state: StepState; runIds?: string[] }[];
+/** What a plan step waits for: a decision, the answer to a question, or an account (a sign-in, or which one to use). */
+export type StepWaits = 'approval' | 'answer' | 'account';
+/**
+ * `runIds`: the workflow runs the step started; while they go on, the step's state is theirs (lib/chat-run.ts).
+ * `waits` and `note` are set while the step waits for a person: `note` is the words its title ends with.
+ */
+export type Steps = { title: string; state: StepState; runIds?: string[]; waits?: StepWaits; note?: string }[];
 
 export interface ShapeData {
   rows: Rows;

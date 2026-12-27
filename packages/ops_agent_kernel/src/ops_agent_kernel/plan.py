@@ -29,13 +29,16 @@ TITLE_CHARS = 120
 # The steps shape's states (console lib/types/widgets.ts StepState).
 SHOWN = {"todo": "pending", "doing": "running", "done": "done", "blocked": "failed", "skipped": "done"}
 SKIPPED = " (skipped)"
-# What a paused step waits for (PlanStep.waits), and the state it is drawn in: a person has to act, nothing failed.
-APPROVAL, ANSWER = "approval", "answer"
+# What a paused step waits for (PlanStep.waits), and the state it is drawn in: a person has to act, nothing failed. An
+# account is a sign-in to an app, or which of two accounts to use: the next message does not give it, as it answers a
+# question.
+APPROVAL, ANSWER, ACCOUNT = "approval", "answer", "account"
 WAITING = "waiting"
 # The words drawn after the title of a step that waits. Who is asked is known to the caller, which names them.
-WAITS = {APPROVAL: "waiting for approval", ANSWER: "waiting for you"}
-# How a plan stored before `waits` said the same; read, never written.
-OLD_WAITS = {"waiting for your approval": APPROVAL, "waiting for you": ANSWER}
+WAITS = {APPROVAL: "waiting for approval", ANSWER: "waiting for you", ACCOUNT: "waiting for you"}
+# How a plan stored before `waits` said it; read, never written. The second was also written on a step whose call had
+# failed, so it is a wait only beside the card that asks for the account (drawn_now).
+OLD_APPROVAL, OLD_PERSON = "waiting for your approval", "waiting for you"
 # Why the kernel blocks a step that waits for nobody, drawn after its title.
 RUN_FAILED, RUN_CANCELLED = "its run failed", "its run was cancelled"
 RUN_ENDINGS = (RUN_FAILED, RUN_CANCELLED)
@@ -46,6 +49,11 @@ ENDINGS = (*RUN_ENDINGS, NOT_FINISHED, NOT_APPROVED)
 RUN_IDS, ROW_WAITS, ROW_NOTE = "runIds", "waits", "note"
 # Who decides an approval a step waits for, as the caller puts it on the stored row; never sent to a reader.
 ROW_DECIDER = "decider"
+# The app whose account a step waits for; never sent to a reader.
+ROW_APP = "app"
+# The state a row is drawn in while a run of its step goes on, and what a row says once its approval was given.
+RUNNING, APPROVED = SHOWN["doing"], "approved"
+SERVER_KEYS = (ROW_DECIDER, ROW_APP)
 
 GRANT = ToolGrant(
     NAME,
@@ -183,6 +191,8 @@ def part(plan: Plan) -> Json:
         }
         if runs := s.get("runs"):
             row[RUN_IDS] = [*runs]
+        if app := s.get("app"):
+            row[ROW_APP] = app
         rows.append(waiting_row(row, waits, note or "") if note and (waits := s.get("waits")) else row)
     title = f"Did {len(steps)} steps" if finished(plan) else plan["title"]
     return {"type": "widget", "id": "", "shape": "steps", "data": rows, "hint": {"title": title}}
@@ -194,26 +204,42 @@ def waiting_row(row: Json, waits: str, words: str) -> Json:
     title = str(row.get("title") or "")
     for said in (str(row.get(ROW_NOTE) or ""), words):
         title = title.removesuffix(f": {said}") if said else title
-    state = row["state"] if row.get("state") == SHOWN["doing"] else WAITING
+    state = row["state"] if row.get("state") == RUNNING else WAITING
     return {**row, "title": f"{title}: {words}", "state": state, ROW_WAITS: waits, ROW_NOTE: words}
 
 
+def bare_title(row: Json) -> str:
+    """A drawn step's title without the words that say what it waits for, or how it stands or its approval ended."""
+    title, note = str(row.get("title") or ""), str(row.get(ROW_NOTE) or "")
+    said = next((w for w in ((note,) if note else (APPROVED, *ENDINGS)) if title.endswith(f": {w}")), None)
+    return title.removesuffix(f": {said}") if said else title
+
+
 def waited_row(row: Json, state: str, words: str) -> Json:
-    """A drawn step whose wait is over, in `state` and with how it ended said after its title."""
-    title = str(row.get("title") or "").removesuffix(f": {row.get(ROW_NOTE) or ''}")
-    kept = {k: v for k, v in row.items() if k not in (ROW_WAITS, ROW_NOTE, ROW_DECIDER)}
-    return {**kept, "title": f"{title}: {words}", "state": state}
+    """A drawn step whose wait is over, in `state` and with how it ended said after its title. While a run of the step
+    goes on it is still being worked, however the wait ended."""
+    kept = {k: v for k, v in row.items() if k not in (ROW_WAITS, ROW_NOTE, *SERVER_KEYS)}
+    going = row.get("state") == RUNNING
+    return {**kept, "title": f"{bare_title(row)}: {words}", "state": RUNNING if going else state}
 
 
-def drawn_now(part: Json) -> Json:
-    """A stored plan part as it is drawn now: a step stored as failed with the words of a wait is drawn waiting."""
+def drawn_now(part: Json, app: str | None) -> Json:
+    """A stored plan part as it is drawn now, for a step stored as failed with the words of a wait: waiting for its
+    approval, or for an account when the same message asks for one of `app`, else failed and not finished."""
     rows: JsonList = []
     for raw in json_list(part.get("data")):
         row = json_object(raw)
         title = str(row.get("title") or "")
-        words = next((w for w in OLD_WAITS if title.endswith(f": {w}")), None)
-        paused_then = words is not None and ROW_WAITS not in row and row.get("state") in ("failed", SHOWN["doing"])
-        rows.append(waiting_row(row, OLD_WAITS[words], words) if words is not None and paused_then else row)
+        if ROW_WAITS in row or row.get("state") not in (SHOWN["blocked"], RUNNING):
+            rows.append(row)
+        elif title.endswith(f": {OLD_APPROVAL}"):
+            rows.append(waiting_row(row, APPROVAL, OLD_APPROVAL))
+        elif title.endswith(f": {OLD_PERSON}") and app is not None:
+            rows.append(waiting_row({**row, ROW_APP: app}, ACCOUNT, OLD_PERSON))
+        elif title.endswith(f": {OLD_PERSON}"):
+            rows.append({**row, "title": f"{title.removesuffix(f': {OLD_PERSON}')}: {NOT_FINISHED}"})
+        else:
+            rows.append(row)
     return {**part, "data": rows}
 
 
@@ -221,6 +247,15 @@ def _worked(step: PlanStep) -> None:
     """The step waits for nobody any more."""
     step.pop("note", None)
     step.pop("waits", None)
+    step.pop("app", None)
+
+
+def _paused_for(step: PlanStep, waits: str, app: str | None) -> None:
+    """The step waits for a person: with `app` when it is an account of that app."""
+    _worked(step)
+    step["note"], step["waits"] = WAITS[waits], waits
+    if waits == ACCOUNT and app:
+        step["app"] = app
 
 
 def _live(steps: list[PlanStep]) -> PlanStep | None:
@@ -260,7 +295,13 @@ def not_approved(plan: Plan) -> bool:
     return live is not None and live["status"] == "blocked" and live.get("note") == NOT_APPROVED
 
 
-def held(plan: Plan, waits: str | None = None) -> Plan:
+def account_of(plan: Plan) -> str | None:
+    """The app whose account the step being worked waits for."""
+    live = _live(plan["steps"])
+    return live.get("app") if live is not None and live.get("waits") == ACCOUNT else None
+
+
+def held(plan: Plan, waits: str | None = None, app: str | None = None) -> Plan:
     """The plan when the reply stops while a run of the step being worked goes on: the step is still being worked,
     with what the reply waits for when it waits for a person too (`WAITS`)."""
     steps = [s.copy() for s in plan["steps"]]
@@ -269,7 +310,7 @@ def held(plan: Plan, waits: str | None = None) -> Plan:
         live["status"] = "doing"
         _worked(live)
         if waits:
-            live["note"], live["waits"] = WAITS[waits], waits
+            _paused_for(live, waits, app)
     return {"title": plan["title"], "steps": steps}
 
 
@@ -279,22 +320,22 @@ def ended(plan: Plan, why: str) -> Plan:
     steps = [s.copy() for s in plan["steps"]]
     live = _live(steps)
     if live is not None:
+        _worked(live)
         live["status"], live["note"] = "blocked", why
-        live.pop("waits", None)
         live.pop("runs", None)
     return {"title": plan["title"], "steps": steps}
 
 
-def paused(plan: Plan, waits: str | None) -> Plan:
+def paused(plan: Plan, waits: str | None, app: str | None = None) -> Plan:
     """The plan when the turn stops before it finished: the step being worked is blocked, with what it waits for
     (`WAITS`), or as not finished when it waits for nobody."""
     steps = [s.copy() for s in plan["steps"]]
     live = _live(steps)
     if live is not None:
-        live["status"], live["note"] = "blocked", WAITS[waits] if waits else NOT_FINISHED
-        live.pop("waits", None)
+        _worked(live)
+        live["status"], live["note"] = "blocked", NOT_FINISHED
         if waits:
-            live["waits"] = waits
+            _paused_for(live, waits, app)
     return {"title": plan["title"], "steps": steps}
 
 
@@ -303,7 +344,7 @@ def taken_up(plan: Plan) -> Plan:
     worked again."""
     steps = [s.copy() for s in plan["steps"]]
     for s in steps:
-        if s.pop("waits", None) is not None:
+        if "waits" in s:
             s["status"] = "doing"
             _worked(s)
     return {"title": plan["title"], "steps": steps}
@@ -334,7 +375,7 @@ def closed(plan: Plan) -> Plan:
     for s in plan["steps"]:
         status = {"doing": "done", "blocked": "done", "todo": "skipped"}.get(s["status"], s["status"])
         ended_step: PlanStep = {**s, "status": status}
-        ended_step.pop("waits", None)
+        _worked(ended_step)
         steps.append(ended_step)
     return {"title": plan["title"], "steps": steps}
 
@@ -344,7 +385,7 @@ def from_part(part: Json) -> Plan | None:
     person who refused its step: the next ask plans anew."""
     back = {"pending": "todo", "running": "doing", "done": "done", "failed": "blocked", WAITING: "blocked"}
     steps: list[PlanStep] = []
-    for raw in json_list(drawn_now(part).get("data")):
+    for raw in json_list(part.get("data")):
         row = json_object(raw)
         title, status = str(row.get("title") or ""), back.get(str(row.get("state")), "todo")
         if title.endswith(SKIPPED):
@@ -356,7 +397,7 @@ def from_part(part: Json) -> Plan | None:
             # The kernel's own note is read back as the note, so a step paused again is not drawn with it twice.
             step["title"], step["note"] = title[: -len(why) - 2], why
         if waits in WAITS:
-            step["note"], step["waits"] = WAITS[waits], waits
+            _paused_for(step, waits, str(row.get(ROW_APP) or ""))
         if runs := [str(r) for r in json_list(row.get(RUN_IDS))]:
             step["runs"] = runs
         steps.append(step)

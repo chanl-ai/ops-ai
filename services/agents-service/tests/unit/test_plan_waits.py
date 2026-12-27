@@ -1,9 +1,10 @@
 """A plan step that stops for a person, by failure mode: a step that waits drawn failed or one that failed drawn
-waiting, a step that names who does not decide or tells a reader more than its task does, and a plan stored before the
-reason was kept lost or drawn failed."""
+waiting, a step that names who does not decide or tells a reader more than its task does, a plan stored before the
+reason was kept lost or drawn failed, a wait that outlives its step, and a wait drawn as over before it is."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -16,10 +17,11 @@ from ops_agent_kernel.testing import ToolCall
 from ops_agent_kernel.types import Resume, ToolGrant, TurnRequest
 from ops_agents.activities.catalog import load_catalog
 from ops_agents.api.auth import Principal
-from ops_agents.api.chat_frames import seen
+from ops_agents.api.chat_frames import as_read, seen
 from ops_agents.api.chat_threads import AssistantBuilder, MessageDraft
 from ops_agents.api.widget_sessions import WidgetSession
 from ops_agents.store.graphs import StoredThread
+from ops_agents.store.reviews import DecisionOut
 from ops_contracts.chat import PartEvent
 from ops_service_kit.http import Json
 from ops_service_kit.narrow import json_object
@@ -148,3 +150,163 @@ async def test_a_plan_stored_with_the_old_words_opens_waiting_and_goes_on() -> N
     seen_now = [[(r["title"], r["state"]) for r in rows(p)] for p in (drawn[0], drawn[-1])]
     assert seen_now[0] == [("Read it", "done"), ("Send it", "running"), ("Tell them", "pending")]
     assert [state for _, state in seen_now[1]] == ["done", "done", "done"], seen_now[1]
+
+
+NOT_LINKED: Json = {"error": {"code": "CONNECTION_NOT_LINKED", "message": "Sign in to Mail."}}
+DOWN: Json = {"error": "The system is down."}
+
+
+@pytest.mark.parametrize(
+    ("output", "drawn"),
+    [(NOT_LINKED, ("waiting", "Find it: waiting for you")), (DOWN, ("failed", "Find it: not finished"))],
+    ids=["a sign-in card", "a failed call"],
+)
+def test_the_old_words_are_a_wait_only_beside_a_card_that_asks_the_person(output: Json, drawn: tuple[str, str]) -> None:
+    builder = AssistantBuilder(load_catalog(SEED), MessageDraft(id="m1", role="assistant", content="", at="t"))
+    call: Json = {"id": "c0", "tool": "find_mail", "server": "Mail", "input": {}, "status": "error", "output": output}
+    builder.apply("tool_call", call)
+    builder.apply("tool_call", _plan_call({"title": "Find it: waiting for you", "state": "failed"}))
+    [part] = builder.message.parts or []
+    assert _first(part.wire()) == drawn
+
+
+FIND_MAIL = ToolGrant("find_mail", "Mail", "Find mail", "read", {"type": "object", "properties": {}})
+
+
+class Systems:
+    """Mail asks for a sign-in; Ops AI answers each search with the next of `answers`."""
+
+    def __init__(self, *answers: bool) -> None:
+        self.answers = [*answers]
+
+    async def execute(self, tool: str, arguments: Json, *, key: str, approval_token: str | None) -> ToolOutcome:
+        if tool == FIND_MAIL.name:
+            return ToolOutcome(False, NOT_LINKED, asks_person=True)
+        ok = self.answers.pop(0)
+        return ToolOutcome(ok, {"cases": []} if ok else DOWN)
+
+
+async def _last_drawn(tools: Systems, *responses: list[ToolCall] | str, carried: Json | None = None) -> list[Any]:
+    model, _ = scripted(*responses)
+    settings = replace(SETTINGS, max_tool_calls=4)
+    req = TurnRequest("t1", "r1", settings, [READ, FIND_MAIL], user_turn="Find it.", carried_plan=carried)
+    events = [e async for e in run_turn(req, KernelPorts(model=model, tools=tools, knowledge=NoKnowledge()))]
+    calls = [cast(Any, e).call for e in events if getattr(getattr(e, "call", None), "tool", "") == "plan"]
+    return [(r["title"], r["state"]) for r in rows(calls[-1].view["part"])]
+
+
+def _search(q: str) -> ToolCall:
+    return ToolCall("find_cases", {"q": q})
+
+
+async def test_a_step_that_fails_after_a_sign_in_step_was_done_does_not_wait_for_the_person() -> None:
+    drawn = await _last_drawn(
+        Systems(True, False),
+        [plan_call("doing", "todo"), ToolCall("find_mail", {})],
+        [_search("a")],
+        [_search("b")],
+        "It is down.",
+    )
+    assert drawn == [("Step 1", "done"), ("Step 2: not finished", "failed")]
+
+
+async def test_a_step_is_not_failed_by_a_call_of_the_step_before_it() -> None:
+    drawn = await _last_drawn(
+        Systems(False, True), [plan_call("doing", "todo"), _search("a")], [_search("b")], "One case is open."
+    )
+    assert drawn == [("Step 1", "done"), ("Step 2", "done")]
+
+
+async def test_a_read_beside_the_call_that_asks_for_a_sign_in_does_not_finish_the_step() -> None:
+    drawn = await _last_drawn(
+        Systems(True), [plan_call("doing", "todo"), _search("a"), ToolCall("find_mail", {})], "Sign in to Mail."
+    )
+    assert drawn == [("Step 1: waiting for you", "waiting"), ("Step 2", "pending")]
+
+
+@pytest.mark.parametrize(
+    "responses", [["It is sunny."], [[_search("a")], "One case is open."]], ids=["an answer", "a read of another app"]
+)
+async def test_a_reply_about_something_else_leaves_the_sign_in_step_waiting(responses: list[Any]) -> None:
+    waiting = planner.paused({"title": "t", "steps": [_step("Read mail", "doing"), _step("Tell them", "todo")]}, *MAIL)
+    carried = planner.from_part(planner.part(waiting))
+    drawn = await _last_drawn(Systems(True), *responses, carried=cast(Json, carried))
+    assert drawn == [("Read mail: waiting for you", "waiting"), ("Tell them", "pending")]
+
+
+MAIL = ("account", "Mail")
+
+
+def _step(title: str, status: str) -> Any:
+    return {"title": title, "status": status}
+
+
+def _reply(*steps: Json) -> MessageDraft:
+    builder = AssistantBuilder(load_catalog(SEED), MessageDraft(id="m", role="assistant", content="", at="t"))
+    builder.apply("tool_call", _plan_call(*steps))
+    return builder.message
+
+
+def _waiting(waits: str, state: str = "waiting") -> Json:
+    return {"title": "Go on: waiting for you", "state": state, "waits": waits, "note": "waiting for you"}
+
+
+async def _read_before(first: MessageDraft, *replies: MessageDraft) -> tuple[str, str]:
+    """The first reply's step, read back once the person typed something and `replies` followed."""
+    rt = cast(Any, SimpleNamespace(team_names=None))
+    row = StoredThread.model_construct(id="t1", team_id="team_ops", meta={"ownerEmail": MAYA.email})
+    typed = MessageDraft(id="u", role="user", content="What is the weather?", at="t")
+    [read, *_] = await as_read(rt, MAYA, row, [first, typed, *replies])
+    [part] = read.parts or []
+    return _first(part.wire())
+
+
+NEXT = "Go on: continued in the next reply"
+
+
+@pytest.mark.parametrize(
+    ("step", "later", "drawn"),
+    [
+        (_waiting("answer"), "running", ("done", NEXT)),
+        (_waiting("answer", "running"), "running", ("running", NEXT)),
+        (_waiting("account"), None, ("waiting", "Go on: waiting for you")),
+        (_waiting("account"), "running", ("waiting", "Go on: waiting for you")),
+        (_waiting("account"), "done", ("done", NEXT)),
+        (_waiting("account", "running"), "done", ("running", NEXT)),
+    ],
+    ids=["answered", "answered, its run goes on", "typed", "goes on", "signed in", "signed in, its run goes on"],
+)
+async def test_a_step_is_done_only_once_what_it_waited_for_came(
+    step: Json, later: str | None, drawn: tuple[str, str]
+) -> None:
+    replies = [_reply({"title": "Go on", "state": later})] if later else []
+    assert await _read_before(_reply(step), *replies) == drawn
+
+
+@pytest.mark.parametrize(
+    ("later", "state"),
+    [({"title": "Go on", "state": "done"}, "done"), ({"title": "Go on: not finished", "state": "failed"}, "failed")],
+)
+async def test_an_approved_step_whose_call_then_failed_is_not_drawn_done(later: Json, state: str) -> None:
+    approved: Json = {"title": "Go on: approved", "state": "done"}
+    assert await _read_before(_reply(approved), _reply(later)) == (state, "Go on: approved")
+
+
+@pytest.mark.parametrize(
+    ("decision", "going", "drawn"),
+    [
+        ("approved", False, ("done", "Send: approved")),
+        ("rejected", False, ("failed", "Send: not approved")),
+        ("approved", True, ("running", "Send: approved")),
+        ("rejected", True, ("running", "Send: not approved")),
+    ],
+)
+def test_the_decision_ends_the_wait_of_the_step(decision: str, going: bool, drawn: tuple[str, str]) -> None:
+    row: Json = {"title": "Send: waiting for approval", "waits": "approval", "note": "waiting for approval"}
+    message = _reply({**row, "state": "running" if going else "waiting"})
+    decided = DecisionOut.model_construct(decision=decision, decided_by="Priya", reason=None)
+    builder = AssistantBuilder(load_catalog(SEED), message, decisions={"i1": decided})
+    builder.apply("waiting_review", {"id": "i1", "payload": {"tool": "send", "review_id": "REV-1", "input": {}}})
+    [part] = builder.message.parts or []
+    assert _first(part.wire()) == drawn
+    assert not {"waits", "note", "decider"} & rows(part.wire())[0].keys()
