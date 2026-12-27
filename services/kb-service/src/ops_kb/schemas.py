@@ -1575,6 +1575,8 @@ class AddedFile(Out):
     beside: str | None = None
     # The source held this content before the add, as the document `name`: no second document is made.
     already_held: bool | None = None
+    # That document is retired, so the content answers nothing until it is restored.
+    retired: bool | None = None
 
 
 class CreatedSource(Source):

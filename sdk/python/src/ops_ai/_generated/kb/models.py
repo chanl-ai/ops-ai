@@ -24,6 +24,7 @@ class AddedFile(TypedDict, closed=True):
     fileId: str
     name: str
     replaced: bool
+    retired: NotRequired[bool | None]
 
 
 class AiApprovalIn(TypedDict, closed=True):

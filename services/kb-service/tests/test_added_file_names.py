@@ -98,3 +98,22 @@ async def test_a_file_whose_content_the_base_holds_is_answered_as_held_and_names
         ("east/fees.pdf", True),
         ("fees.pdf", False),
     ]
+
+
+async def test_content_a_retired_document_holds_is_refused_with_how_to_bring_it_back(client: httpx.AsyncClient) -> None:
+    """A copy of a retired document was said to be indexed already, though nothing answers from it."""
+    kb, east, source = await _base_with_east(client)
+    data(await client.post(f"/v1/sources/{source}/sync"))
+    held = data(await client.get(f"/v1/sources/{source}/items"))["data"][0]["id"]
+    assert (await _add(client, kb, east, **{east: "west/rates.pdf"}))["files"][0].get("retired") is None
+    data(await client.put(f"/v1/items/{held}/retired", json={}))
+    again = (await _add(client, kb, east, **{east: "west/rates.pdf"}))["files"]
+    assert [(f["name"], f.get("alreadyHeld"), f.get("retired")) for f in again] == [("east/fees.pdf", True, True)]
+
+    push = data(await client.post("/v1/sources", json={"type": "push", "name": "Desk", "kbIds": [kb]}), 201)["id"]
+    text = {"title": "Night safe", "text": "The night safe is emptied before eight."}
+    first = data(await client.post(f"/v1/sources/{push}/items", json={"name": "a", **text}))["item"]["id"]
+    data(await client.put(f"/v1/items/{first}/retired", json={}))
+    res = await client.post(f"/v1/sources/{push}/items", json={"name": "b", **text})
+    assert (res.status_code, res.json()["error"]["code"]) == (400, "item_not_indexed"), res.text
+    assert "a.md, which is retired. Restore a.md" in res.json()["error"]["message"], res.text

@@ -12,9 +12,16 @@ export function folderNames(uploads: Upload[]): Record<string, string> {
   return Object.fromEntries(uploads.flatMap((u) => (u.fileId && u.path ? [[u.fileId, u.path]] : [])));
 }
 
-/** The added files whose content was here already, each under the name it was picked by and the document that holds it. */
-export function copiesOf(files: { fileId: string; name: string; alreadyHeld?: boolean | null }[], picked: Record<string, string>): { name: string; of: string }[] {
-  return files.filter((f) => f.alreadyHeld).map((f) => ({ name: picked[f.fileId] ?? f.name, of: f.name }));
+/** A file whose content was here already: the name it was picked by, the document that holds it, and whether that one is retired. */
+export interface Copy {
+  name: string;
+  of: string;
+  retired?: boolean;
+}
+
+/** The added files whose content was here already. */
+export function copiesOf(files: { fileId: string; name: string; alreadyHeld?: boolean | null; retired?: boolean | null }[], picked: Record<string, string>): Copy[] {
+  return files.filter((f) => f.alreadyHeld).map((f) => ({ name: picked[f.fileId] ?? f.name, of: f.name, ...(f.retired ? { retired: true } : {}) }));
 }
 
 /** The toast after Add files: a file that took the place of a document of the same name is not counted as added. */
