@@ -7,6 +7,7 @@ import { ERROR_CLASS_LABEL, RunStatusBadge, stepLabel, triggerLabel, waitingWord
 import { DetailSheet, type DetailSheetNavigation } from '@/components/shared/detail-sheet';
 import { FieldRow, FieldSectionLabel } from '@/components/shared/field-row';
 import { LoadingButton } from '@/components/shared/loading-button';
+import { labelOf } from '@/components/shared/readable-value';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -200,7 +201,7 @@ export function RunSheet({
                         <TableCell>{stepLabel(e.phase)}</TableCell>
                         <TableCell className="max-w-64 text-xs whitespace-normal">
                           <Badge variant="outline" className="mr-1 font-normal">
-                            {(ERROR_CLASS_LABEL as Record<string, string>)[e.errorClass] ?? e.errorClass}
+                            {(ERROR_CLASS_LABEL as Record<string, string>)[e.errorClass.toLowerCase()] ?? labelOf(e.errorClass)}
                           </Badge>
                           <span className="text-muted-foreground">{e.message}</span>
                         </TableCell>
