@@ -1,5 +1,5 @@
 // uc-959 a test chat streams typed events and a turn can be stopped, ui layer:
-// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9 and 11 to 33. Headless Chromium against the console
+// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9 and 11 to 39. Headless Chromium against the console
 // with platform sign-in, on the scripted model. Maya's chat draws the turn's plan with its steps' states, a helper the
 // agent asked with a link to that helper's own steps, and a divider where the conversation was handed to another agent.
 // Stop on a running turn calls the run's cancel route once, however often it is pressed, and the reply ends stopped
@@ -12,15 +12,17 @@
 // before the message arrives, Retry is refused because the reply is being written, a second tab did not know of it,
 // the service itself is killed mid-reply and started again, and another run recovers a reply that read as ended.
 // Steps 31 to 33 are a stop the server is slow to act on, one the run never confirms, and a message refused while the
-// page reads the end of the reply before it.
+// page reads the end of the reply before it. Steps 34 to 39 are in uc959_sent_message.mjs.
 import { approvePublishRequest, asRole, check, chromium, consoleSignIn, evidenceDir, finish, replyDone, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { MAYA, PASSWORD, PRIYA, agents, as } from '../../lib/workflow_ui.mjs';
+import { sentMessageSteps } from './uc959_sent_message.mjs';
 
 // UC_959_STEPS=rejoin runs steps 11 to 15 and 23 to 30 alone, to look at a reply joined again without the steps around them.
 const REJOIN_ONLY = process.env.UC_959_STEPS === 'rejoin';
+const SENT_ONLY = process.env.UC_959_STEPS === 'sent';
 const SHOTS = evidenceDir('uc-959', 'ui');
 mkdirSync(SHOTS, { recursive: true });
 const armed = (p) => (p.catch(() => undefined), p);
@@ -65,7 +67,9 @@ await withUiStack(
 
     const browser = await chromium.launch();
     const errors = [];
+    const sentSteps = () => sentMessageSteps({ browser, consoleUrl, call, thread, errors, shots: SHOTS });
     try {
+      if (SENT_ONLY) return await sentSteps();
       const page = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);
       await page.setViewportSize({ width: 1440, height: 1000 });
       const box = page.getByRole('textbox', { name: 'Message' });
@@ -1174,6 +1178,8 @@ await withUiStack(
       await page.unroute(MESSAGES);
       await page.unroute(READ);
       check('33 a message refused while the page still reads the end of the reply before it keeps its text and Retry, and Retry sends it', endReadHeld && sendDuringRead && toldRefused && textKept === 1 && retryKept === 1 && retried, { endReadHeld, sendDuringRead, toldRefused, textKept, retryKept, retried });
+
+      await sentSteps();
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();

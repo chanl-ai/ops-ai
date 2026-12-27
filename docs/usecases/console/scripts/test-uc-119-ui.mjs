@@ -193,6 +193,50 @@ await withUiStack(
         check('8 Stop in the website chat closes the reply and offers Send again, and a message refused while the run goes on keeps its text and Retry', sendBack && stops === 0 && retry && kept === 1, { sendBack, stops, retry, kept });
       });
 
+      // 9. The message arrives though its connection drops. The browser answers the first read from before it was stored,
+      // so Retry is offered; by then the reply is being written. The website chat cannot follow a run, only read again.
+      await step('9 Retry on a message that arrived', async () => {
+        const current = page.frames().find((x) => x.url().startsWith(`${embedUrl}/embed/${dep}`));
+        await current.getByRole('button', { name: 'Chat menu' }).click();
+        await current.getByTestId('embed-new-conversation').click();
+        await current.getByTestId('embed-welcome').waitFor({ timeout: 30_000 });
+        const SENDS = /\/v1\/widget\/[^/]+\/threads\/[^/]+\/messages$/;
+        const READS = /\/v1\/widget\/[^/]+\/threads\/[^/]+$/;
+        const ARRIVED = 'What can you help me with? (hold 20 seconds)';
+        let [posts, early, stored] = [0, true, []];
+        await page.route(SENDS, async (route) => {
+          posts += 1;
+          if (posts > 1) return route.continue();
+          route.fetch().catch(() => undefined);
+          await page.waitForTimeout(3_000);
+          return route.abort('connectionreset');
+        });
+        await page.route(READS, async (route) => {
+          if (route.request().method() !== 'GET') return route.continue();
+          const answer = await route.fetch();
+          const body = await answer.json();
+          if (early && body.data?.messages) body.data.messages = [];
+          stored = body.data?.messages ?? [];
+          return route.fulfill({ response: answer, json: body });
+        });
+        await current.getByRole('textbox', { name: 'Message' }).fill(ARRIVED);
+        await current.getByRole('button', { name: 'Send', exact: true }).click();
+        const retry = current.getByRole('button', { name: 'Retry', exact: true });
+        const offered = await retry.waitFor({ timeout: 20_000 }).then(() => true, () => false);
+        early = false;
+        await retry.click({ timeout: 5_000 }).catch(() => undefined);
+        const text = () => stored.findLast((m) => m.role === 'assistant' && !m.running)?.content ?? '';
+        for (let i = 0; i < 120 && !text(); i++) await page.waitForTimeout(500);
+        const answered = !!text() && (await current.getByText(text(), { exact: true }).first().waitFor({ timeout: 10_000 }).then(() => true, () => false));
+        const questions = await current.getByText(ARRIVED, { exact: true }).count();
+        const answers = text() ? await current.getByText(text(), { exact: true }).count() : 0;
+        const kept = [stored.filter((m) => m.role === 'user').length, stored.filter((m) => m.role === 'assistant').length];
+        const waiting = await current.getByRole('button', { name: 'Stop', exact: true }).count();
+        await page.unroute(SENDS);
+        await page.unroute(READS);
+        check('9 Retry on a message that did arrive sends nothing: the website chat shows the question once and its one reply once that is written, without a reload', offered && posts === 1 && answered && questions === 1 && answers === 1 && kept.join() === '1,1' && waiting === 0, { offered, posts, answered, questions, answers, stored: kept, waiting });
+      });
+
       // 6. Signed out, the chat shows Sign in, which runs the page's own login.
       await step('6 signed out, Sign in runs the page login', async () => {
         const out = await (await browser.newContext()).newPage();
