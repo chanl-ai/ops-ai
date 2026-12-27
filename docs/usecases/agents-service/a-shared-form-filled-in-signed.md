@@ -25,7 +25,7 @@ In this example the visitor asks for a hold on CHQ-2219 and asks for the daily w
 | # | Story | Layer | Steps | Proved by |
 |---|---|---|---|---|
 | S1 | A signed-out visitor sends the shared form, a person approves the hold, the hold reaches the bank once and the run finishes held with a case | api | 1-8 | 8 |
-| S2 | The same flow through the hosted form page and Human Tasks | ui | 1-4 | 4 |
+| S2 | The same flow through the hosted form page and Human Tasks; the page says files are scanned only where they are | ui | 1-4 | 4 |
 
 ## Preconditions
 
@@ -38,7 +38,7 @@ In this example the visitor asks for a hold on CHQ-2219 and asks for the daily w
 | # | Step | Expected |
 |---|---|---|
 | 1 | The builder shares the workflow as a form | A link with a slug and a token |
-| 2 | A visitor with no session opens the link; a wrong token submits | The form opens; the wrong token is refused |
+| 2 | A visitor with no session opens the link; a wrong token submits | The form opens; the wrong token is refused. The form takes a letter, and its page says files are scanned before anyone opens them exactly where the stack scans files |
 | 3 | The visitor sends the form | Received |
 | 4 | The runs are read | A run created by the form, in the team |
 | 5 | The run is read while it waits | It read the account and searched the knowledge source, and waits in Human Tasks |

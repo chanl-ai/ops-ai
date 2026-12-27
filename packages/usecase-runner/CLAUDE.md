@@ -29,6 +29,8 @@ build pointed at them. Package rules: [../CLAUDE.md](../CLAUDE.md); repo-wide ru
 - Screenshots and logs go under `evidenceDir(...)`: `OPS_EVIDENCE_DIR`, else `.logs/usecases/`, which git ignores.
 - UI scripts run headless Chromium against a production console build cached per source hash
   (`src/console-build.ts`); `OPS_USECASE_CONSOLE=dev` runs `next dev` instead.
+- A ui run's files-service scans nothing; `OPS_USECASE_FILES_SCANNING=eicar` runs its test scanner on each upload, and a
+  script reads which it is with `docs/usecases/lib/scan_mode.mjs`.
 - `OPS_USECASE_CHROME_URL=http://127.0.0.1:9222` makes the harness's `chromium.launch()` connect to a Chrome that is
   already running at that DevTools address instead of starting one; closing the browser leaves that Chrome running
   and its open tabs as they were. Use a Chrome nobody is working in, one run at a time: an attached run closes alert
