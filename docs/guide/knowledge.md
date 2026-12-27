@@ -362,6 +362,8 @@ opsai kb add-file <kb-id> ./handbook
 | A folder | One document for each file in it, named by its path from the folder, such as `handbook/leases/unit-4.md`, so two files of one name in different subfolders stay two documents |
 | Two folders with the same name, such as `north/docs` and `south/docs` | Each folder's documents, named with as many parent folders as it takes to tell the two apart: `north/docs/fees.md` and `south/docs/fees.md`. A folder added alone keeps the short name, `docs/fees.md` |
 | A hidden file or folder, whose name starts with a dot | Nothing. It is left out |
+| A system file or folder (`Thumbs.db`, `desktop.ini`, `__MACOSX`, `node_modules`), or an open document's lock file (`~$fees.docx`) | Nothing. It is left out |
+| A file the service refuses, or one whose path is longer than 400 characters | Nothing. The command prints one line with the reason, adds the other files, and exits 3 |
 | A link that leads out of the folder | Nothing. The command never reads or sends anything outside the folder you named, and prints one line for each link it left out, with the code `outside_folder` |
 | A link to a file or folder inside the same folder | Nothing more. The file it points at is sent once, under its own path |
 
