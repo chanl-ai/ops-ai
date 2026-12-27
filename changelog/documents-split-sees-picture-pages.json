@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Splitting a file looks at picture pages",
+  "description": "A page with no text is described before the file is split, when the team allows page pictures.",
+  "tag": "fix"
+}

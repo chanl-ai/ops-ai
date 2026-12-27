@@ -1833,15 +1833,17 @@ class Extractor:
             return await self._row(row.tenant_id, row.id)
 
     async def page_texts(self, who: Who, file: FileInfo, *, ocr: bool = True) -> Pages:
-        """The file's pages as a read sees them, from its stored reading (a split's page digests)."""
-        return await self._pages(who, file, {"ocr": ocr})
+        """The file's pages for a split's page digests: its reading's text, and for a page with next to no text what a
+        model says is on it (Readings.pictures_told)."""
+        reading = await self._reading(who, file, {"ocr": ocr})
+        pages = _pages_of(reading)
+        told = {} if self.readings is None else await self.readings.pictures_told(who, file, reading)
+        return replace(pages, texts=pages.texts | told) if told else pages
 
     async def _pages(self, who: Who, file: FileInfo, request: Json) -> Pages:
         """The text the model reads, from the file's reading: titles, headings and each table cell on lines of their
         own, and each OCR'd word's confidence."""
-        reading = await self._reading(who, file, request)
-        unread = frozenset(p.number for p in reading.pages if p.source == "none" and p.unread_code != NO_WORDS)
-        return replace(page_text(layout_of(reading)), forms=tuple(reading.form_fields), unread=unread)
+        return _pages_of(await self._reading(who, file, request))
 
     async def _reading(self, who: Who, file: FileInfo, request: Json) -> Reading:
         settings = ocr_of(request.get("ocr"))
@@ -2631,6 +2633,11 @@ def _within_file(request: Json, pages: Pages) -> None:
         named = f"Page {past[0]} is" if len(past) == 1 else f"Pages {', '.join(str(n) for n in past)} are"
         total = f"{pages.count} page{'' if pages.count == 1 else 's'}"
         raise PageOutOfRangeError(f"{named} not in the file, which has {total}.")
+
+
+def _pages_of(reading: Reading) -> Pages:
+    unread = frozenset(p.number for p in reading.pages if p.source == "none" and p.unread_code != NO_WORDS)
+    return replace(page_text(layout_of(reading)), forms=tuple(reading.form_fields), unread=unread)
 
 
 def _limited(pages: Pages, request: Json) -> tuple[Pages, Json]:

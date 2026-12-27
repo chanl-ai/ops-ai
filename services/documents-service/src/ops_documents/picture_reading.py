@@ -5,8 +5,9 @@ and shown once to a model that can see, and its description becomes the page's t
 nobody takes it for the author's words. The description is stored with the reading, so it is cited like any page and
 never asked for again for the same bytes.
 
-Only knowledge reads ask for pictures, with the source's sensitivity; a picture goes at the stricter of that and the
-file's own level in files-service. Gates, in order, before any picture leaves: the file's limit of pages read by a
+Knowledge reads ask for pictures, with the source's sensitivity; a picture goes at the stricter of that and the
+file's own level in files-service. A split asks too, at the file's own level
+(Readings.pictures_told). Gates, in order, before any picture leaves: the file's limit of pages read by a
 model, then the team's pageImages policy (read when the reading is asked for, kept POLICY_FRESH_S, and part of its
 key), then models-service's clearance for pictures and for that sensitivity, and its daily limit on
 documents-service's key. A gate that says no leaves that page unread with the reason in plain words and the reading

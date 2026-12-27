@@ -542,6 +542,36 @@ class Readings:
         stored = await self.stored_described(team, digest, settings, version=version)
         return {p.number: p.text for p in stored.pages if p.source == "model" and p.text.strip()} if stored else {}
 
+    async def pictures_told(self, who: Who, file: FileInfo, reading: Reading) -> dict[int, str]:
+        """What a model says is on each page of `reading` with next to no text: a knowledge read's description where
+        there is one, else asked for now through the same gates (the team's policy, the file's own sensitivity, the
+        limit per file). A page that is refused, or takes too long, is left out. Nothing is kept with the reading; the
+        replay key names the file's bytes and the page, so a repeat soon after is not paid for again."""
+        digest, mime = self._digest(file), reading.facts.mime_type
+        told = await self.described(who.team, digest, reading.settings, version=_version(file))
+        if self.pictures is None:
+            return told
+        left = [p for p in reading.pages if p.number not in told and wants_picture(p, mime)]
+        left = left[: max(0, self.pictures.per_file - len(told))]
+        if not left or await self.pictures.allowed(who.tenant_id, who.team, fresh=True) is not True:
+            return told
+        data = await self.files.read(who, file)
+        for page in left:
+            try:
+                seen, _ = await asyncio.wait_for(
+                    self.pictures.describe(
+                        page, data=data, mime=mime, used=len(told), sensitivity=file.sensitivity, tenant=who.tenant_id,
+                        run=f"reading:{digest[:24]}", replay_key=f"documents:page:{digest}:{page.number}",
+                        wait_s=self.page_timeout_s,
+                    ),
+                    self.page_timeout_s,
+                )  # fmt: skip
+            except TimeoutError:
+                continue
+            if seen.source == "model":
+                told[page.number] = seen.text
+        return told
+
     async def _converted(
         self, who: Who, file: FileInfo, pages: Pages, pictures: md.UprightPages | None, *, run: str, usage: Any,
         limited: bool, held: dict[int, str],
