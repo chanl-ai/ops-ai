@@ -91,17 +91,19 @@ await withUiStack(
         // 6 The plan: an automatic-mode write plans first, and the plan is drawn with each step's state.
         const fraud = await thread('ag_fraud');
         await replyDone(await say(fraud, 'Hold wire W-48213 please'), 120_000);
-        const plan = page.locator('[data-kind="plan"]').last();
+        const plan = page.locator('[data-testid="widget"][data-shape="steps"]');
         const planShown = await seen(plan, 60_000);
-        const states = planShown ? await plan.getByTestId('plan-step-status').allInnerTexts() : [];
+        // Each step's icon is named after its state.
+        const statesOf = () => plan.locator('li').evaluateAll((steps) => steps.map((li) => li.querySelector('svg[aria-label]')?.getAttribute('aria-label') ?? ''));
+        const states = planShown ? await statesOf() : [];
         const mode = await page.getByTestId('turn-mode').last().getAttribute('data-mode').catch(() => null);
         await page.screenshot({ path: join(SHOTS, 'plan.png') });
         await page.reload({ waitUntil: 'domcontentloaded' });
-        const planKept = await seen(page.locator('[data-kind="plan"]'), 60_000);
+        const planKept = (await seen(plan, 60_000)) && (await plan.count()) === 1 && (await statesOf()).join() === states.join();
         check(
           // The mode badge is not checked: a turn whose first write was refused until it planned is named direct.
           '6 the turn shows its plan, each step with its state, and it survives a reload',
-          planShown && planKept && states.length > 1 && states.some((s) => /done|now|doing|in progress/i.test(s)),
+          planShown && planKept && states.length > 1 && states.every(Boolean),
           { planShown, planKept, mode, states, turn: (await last(fraud))?.turn },
         );
 
