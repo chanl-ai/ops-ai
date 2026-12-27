@@ -656,7 +656,7 @@ def create_kb_app(
     async def add_documents(kb_id: str, body: AddDocumentsIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Files already in Files, added to the base's documents source (made the first time) and synced at once.
         Answers once the sync ends, with its counts; a sync still going after 25 s answers 202, its run `queued`."""
-        added = await service.add_documents(who, kb_id, body.file_ids, body.names)
+        added = await service.add_documents(who, kb_id, body.file_ids, body.names, replace=body.replace)
         added["run"] = (await service.waited(who, [added["run"]]))[0]
         return ok(added, _sync_status([added["run"]]))
 
@@ -787,7 +787,7 @@ def create_kb_app(
     async def add_files(source_id: str, body: FileIdsIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Files already in Files, by id: each must be the team's and scanned clean, and is referenced there so it is
         kept while the source reads it. The next sync indexes them."""
-        return ok(await service.add_files(who, source_id, body.file_ids, body.names))
+        return ok(await service.add_files(who, source_id, body.file_ids, body.names, replace=body.replace))
 
     @sources.post(
         "/{source_id}/sync",

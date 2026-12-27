@@ -16,6 +16,7 @@ class AccessMembers(TypedDict, closed=True):
 class AddDocumentsIn(TypedDict, closed=True):
     fileIds: list[str]
     names: NotRequired[dict[str, str] | None]
+    replace: NotRequired[bool]
 
 
 class AddedFile(TypedDict, closed=True):
@@ -188,6 +189,7 @@ class FaqDraft(TypedDict, closed=True):
 class FileIdsIn(TypedDict, closed=True):
     fileIds: list[str]
     names: NotRequired[dict[str, str] | None]
+    replace: NotRequired[bool]
 
 
 class FileSourceConfig(TypedDict, closed=True):

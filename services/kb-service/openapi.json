@@ -51,6 +51,11 @@
               }
             ],
             "title": "Names"
+          },
+          "replace": {
+            "default": true,
+            "title": "Replace",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2803,6 +2808,11 @@
               }
             ],
             "title": "Names"
+          },
+          "replace": {
+            "default": true,
+            "title": "Replace",
+            "type": "boolean"
           }
         },
         "required": [

@@ -1846,14 +1846,21 @@ class KnowledgeService:
         return file_id, name
 
     async def add_files(
-        self, who: Who, source_id: str, file_ids: list[str], as_names: dict[str, str] | None = None
+        self,
+        who: Who,
+        source_id: str,
+        file_ids: list[str],
+        as_names: dict[str, str] | None = None,
+        *,
+        replace: bool = True,
     ) -> list[AddedFileView]:
         """Adds files already in Files to the source by id. Every id is checked before any is added, so a refused id
         leaves the source as it was, and the references Files took for the ids before it are released; an id the
         source holds is added once. A file is `replaced` when another file already has its name in the source, or
         came before it in this add: the newer one takes that document's place. One already held by a retired document
         is `retired`: nothing answers from it until that document is restored. `as_names` gives the name to keep a
-        file under in place of the one Files holds."""
+        file under in place of the one Files holds. Without `replace`, an add that would replace a document is
+        refused with the names, and nothing is added."""
         s = await self._changeable_source(who, source_id)
         as_names = _names_of(as_names, file_ids)
         held = set(s.file_ids)
@@ -1862,6 +1869,9 @@ class KnowledgeService:
         try:
             for f in dict.fromkeys(file_ids):
                 used.append(await self._use_file(who, s, f))
+            if not replace:
+                kept, newest = {**dict(used), **as_names, **(s.file_names or {})}, dict(names)
+                _refuse_replacing([_added(f, kept[f], newest) for f, _ in used])
         except Exception:
             # Every reference taken is let go, a refused release only logged, so the caller learns the first refusal.
             await self._let_go(who, s, {f for f, _ in used if f not in held})
@@ -5074,7 +5084,13 @@ class KnowledgeService:
         return {"outcome": outcome, "item": self._item(item, found, copies, named, flags)}
 
     async def add_documents(
-        self, who: Who, kb_id: str, file_ids: list[str], names: dict[str, str] | None = None
+        self,
+        who: Who,
+        kb_id: str,
+        file_ids: list[str],
+        names: dict[str, str] | None = None,
+        *,
+        replace: bool = True,
     ) -> AddedDocumentsView:
         """Files from Files added to the base: into its own documents source, made and attached the first
         time, then synced at once, which also activates the source. Returns the source id, the files and the run."""
@@ -5100,7 +5116,7 @@ class KnowledgeService:
             )
             source_id = str(created["id"])
         try:
-            added = await self.add_files(who, source_id, file_ids, names)
+            added = await self.add_files(who, source_id, file_ids, names, replace=replace)
         except Exception:
             # Files records a reference against the source, so it is made before the check; a first add that fails for
             # any reason must not leave the base an empty documents source.
@@ -6822,6 +6838,18 @@ def _added(file_id: str, name: str, newest: dict[str | None, str]) -> AddedFileV
     if folder and newest.get(base, file_id) != file_id:
         added["beside"] = base
     return added
+
+
+def _refuse_replacing(files: list[AddedFileView]) -> None:
+    """Refuses an add that would replace documents, naming them."""
+    if names := list(dict.fromkeys(f["name"] for f in files if f["replaced"])):
+        more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+        raise Conflict(
+            f"This would replace {', '.join(names[:5])}{more}: another file has the same name. Nothing was added; "
+            "send it again with replace to go ahead, or under another name to keep both.",
+            code="would_replace",
+            details={"names": names},
+        )
 
 
 def _names_of(names: dict[str, str] | None, file_ids: list[str]) -> dict[str, str]:

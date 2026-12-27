@@ -9,10 +9,11 @@ import { FilePicker } from '@/components/shared/file-picker';
 import { FormField } from '@/components/shared/form-field';
 import { FileUpload } from '@/components/shared/file-upload';
 import { LoadingButton } from '@/components/shared/loading-button';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useUploadLimits, type UploadItem } from '@/hooks/file-queries';
-import { folderNames } from '@/lib/added-files';
+import { folderNames, wouldReplace } from '@/lib/added-files';
 import { plural } from '@/lib/format';
 import type { FilePurpose } from '@/lib/types/files';
 
@@ -48,8 +49,10 @@ export function AddDocumentsDialog({
   noun?: string;
   isPending: boolean;
   /** `names` holds the name of each uploaded file by its id, so the caller can name one that was not taken; `folders`
-   *  holds, by file id, the folder path of each uploaded file that came with its folder, which the add sends. */
-  onSubmit: (fileIds: string[], names: Record<string, string>, folders: Record<string, string>) => Promise<unknown>;
+   *  holds, by file id, the folder path of each uploaded file that came with its folder, which the add sends.
+   *  `replace` is false until the person has seen which documents the add replaces: an add refused with
+   *  `would_replace` names them here, and the next press sends true. */
+  onSubmit: (fileIds: string[], names: Record<string, string>, folders: Record<string, string>, replace: boolean) => Promise<unknown>;
   /** Offers "Choose a folder"; see FileUpload. */
   folder?: boolean;
   /** Files dropped on the page before the dialog opened. */
@@ -70,6 +73,8 @@ export function AddDocumentsDialog({
   const [picked, setPicked] = React.useState<string[]>([]);
   const [error, setError] = React.useState<string>();
   const [asking, setAsking] = React.useState(false);
+  // The documents an add of these files replaces; another choice of files withdraws it.
+  const [clash, setClash] = React.useState<{ of: string; names: string[] } | null>(null);
   React.useEffect(() => {
     if (open) {
       setAsking(false);
@@ -77,18 +82,28 @@ export function AddDocumentsDialog({
       setPicked([]);
       setChosen(undefined);
       setError(undefined);
+      setClash(null);
     }
   }, [open]);
 
   const uploaded = uploads.flatMap((u) => (u.phase === 'ready' && u.fileId ? [u.fileId] : []));
   const busy = uploads.some((u) => u.phase === 'hashing' || u.phase === 'uploading' || u.phase === 'scanning');
   const ids = [...new Set([...uploaded, ...picked])];
+  const chosenFiles = ids.join();
+  const replaces = clash?.of === chosenFiles ? clash.names : null;
+  // Under a long list of files the warning starts out of view.
+  const warning = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (clash) warning.current?.scrollIntoView({ block: 'nearest' });
+  }, [clash]);
 
   const submit = async () => {
     setError(undefined);
     try {
-      await onSubmit(ids, Object.fromEntries(uploads.flatMap((u) => (u.fileId ? [[u.fileId, u.name]] : []))), folderNames(uploads));
+      await onSubmit(ids, Object.fromEntries(uploads.flatMap((u) => (u.fileId ? [[u.fileId, u.name]] : []))), folderNames(uploads), replaces !== null);
     } catch (e) {
+      const names = wouldReplace(e);
+      if (names) return setClash({ of: chosenFiles, names });
       setError((e as Error).message);
     }
   };
@@ -114,7 +129,7 @@ export function AddDocumentsDialog({
             Cancel
           </Button>
           <LoadingButton isLoading={isPending} disabled={busy || !ids.length} onClick={submit} data-testid="add-documents-submit">
-            {ids.length ? `Add ${plural(ids.length, noun)}` : `Add ${noun}s`}
+            {replaces ? 'Add anyway' : ids.length ? `Add ${plural(ids.length, noun)}` : `Add ${noun}s`}
           </LoadingButton>
         </div>
       }
@@ -143,6 +158,18 @@ export function AddDocumentsDialog({
             <p className="text-sm font-medium">Or pick from Files</p>
             <FilePicker value={picked} onChange={setPicked} />
           </div>
+        )}
+        {replaces && (
+          <Alert ref={warning} data-testid="add-documents-replaces">
+            <AlertTitle>{plural(replaces.length, 'document')} will be replaced</AlertTitle>
+            <AlertDescription>
+              <p className="break-words">
+                {replaces.slice(0, 5).join(', ')}
+                {replaces.length > 5 && ` and ${replaces.length - 5} more`}
+              </p>
+              <p>Another file has the same name, and the one added last becomes its next version. To keep both, rename the file first.</p>
+            </AlertDescription>
+          </Alert>
         )}
         {note}
       </div>

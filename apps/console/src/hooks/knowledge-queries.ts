@@ -74,7 +74,7 @@ export const useReadKb = (id: string) => useMutation({ mutationFn: () => api.kno
 export const useFindDocumentsTitled = (id: string) => useMutation({ mutationFn: (title: string) => api.knowledge.kbs.documents(id, { page: 1, pageSize: 50, search: title }) });
 /** `names` holds the folder path of each file that came with its folder, by file id. */
 export const useAddDocuments = (id: string) =>
-  useWrite(({ fileIds, names }: { fileIds: string[]; names?: Record<string, string> }) => api.knowledge.kbs.addDocuments(id, fileIds, names), ['files']);
+  useWrite(({ fileIds, names, replace }: { fileIds: string[]; names?: Record<string, string>; replace?: boolean }) => api.knowledge.kbs.addDocuments(id, fileIds, names, replace), ['files']);
 export const useKbDocuments = (id: string, p: ListParams<DocumentFilters>, polling = false) =>
   usePagedQuery({ queryKey: kk.documents(id, p), queryFn: () => api.knowledge.kbs.documents(id, p), refetchInterval: pollWhile(polling) });
 export const useSourcesList = (p: ListParams<SourceFilters>) =>
@@ -185,7 +185,7 @@ export const useDeleteSource = () => useDelete((id) => api.knowledge.sources.rem
 export const usePutSourceItem = () => useWrite(({ id, input }: { id: string; input: WrittenItemInput }) => api.knowledge.sources.putItem(id, input));
 /** The source's items a search for `title` finds, asked once before a page is saved into it (not cached). */
 export const useFindItemsTitled = (id: string) => useMutation({ mutationFn: (title: string) => api.knowledge.sources.items(id, { page: 1, pageSize: 50, search: title }) });
-export const useAddSourceFiles = () => useWrite(({ id, fileIds, names }: { id: string; fileIds: string[]; names?: Record<string, string> }) => api.knowledge.sources.addFiles(id, fileIds, names), ['files']);
+export const useAddSourceFiles = () => useWrite(({ id, fileIds, names, replace }: { id: string; fileIds: string[]; names?: Record<string, string>; replace?: boolean }) => api.knowledge.sources.addFiles(id, fileIds, names, replace), ['files']);
 export const useSyncSource = () => useWrite(({ id, opts }: { id: string; opts?: SyncOptions }) => api.knowledge.sources.sync(id, opts), [], SYNC_ASKED);
 export const useAiEstimate = (id: string, enabled = true) => useTeamQuery({ queryKey: kk.aiEstimate(id), queryFn: () => api.knowledge.sources.aiEstimate(id), enabled });
 /** Approves a new source's AI steps right after Add source creates it; refused unless the caller owns the knowledge. */

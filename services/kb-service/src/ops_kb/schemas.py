@@ -1560,6 +1560,9 @@ class SourcePatch(In):
 class FileIdsIn(In):
     file_ids: list[str] = Field(min_length=1, max_length=50)
     names: FileNames = None
+    # False refuses an add that would replace a document of the same name (409 `would_replace`, its names in
+    # `details.names`) and adds nothing, so a person can be asked first.
+    replace: bool = True
 
 
 class AddDocumentsIn(FileIdsIn):

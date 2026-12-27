@@ -81,8 +81,8 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
         uploadTitle="Drop files or a folder here, or choose files"
         initialFiles={dropped}
         isPending={addDocuments.isPending}
-        onSubmit={async (fileIds, names, folders) => {
-          const r = await addDocuments.mutateAsync({ fileIds, names: folders });
+        onSubmit={async (fileIds, names, folders, replace) => {
+          const r = await addDocuments.mutateAsync({ fileIds, names: folders, replace });
           const taken = new Set(r.files.map((f) => f.fileId));
           const copies = copiesOf(r.files, names);
           toastAdded({ what: 'files', into: kb.name, added: r.files.length - copies.length, copies, notAdded: fileIds.filter((id) => !taken.has(id)).map((id) => names[id] ?? 'a file picked from Files'), run: r.run });

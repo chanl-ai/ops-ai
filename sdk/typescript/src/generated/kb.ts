@@ -1205,6 +1205,11 @@ export interface components {
             names?: {
                 [key: string]: string;
             } | null;
+            /**
+             * Replace
+             * @default true
+             */
+            replace: boolean;
         };
         /** AddedDocuments */
         AddedDocuments: {
@@ -2210,6 +2215,11 @@ export interface components {
             names?: {
                 [key: string]: string;
             } | null;
+            /**
+             * Replace
+             * @default true
+             */
+            replace: boolean;
         };
         /** FileSourceConfig */
         FileSourceConfig: {

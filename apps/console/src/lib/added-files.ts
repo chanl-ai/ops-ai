@@ -19,6 +19,12 @@ export interface Copy {
   retired?: boolean;
 }
 
+/** The documents a refused add would have replaced, or null when it was refused for another reason. */
+export function wouldReplace(e: unknown): string[] | null {
+  const { code, details } = (e ?? {}) as { code?: string; details?: { names?: unknown } };
+  return code === 'would_replace' && Array.isArray(details?.names) ? details.names.map(String) : null;
+}
+
 /** The added files whose content was here already. */
 export function copiesOf(files: { fileId: string; name: string; alreadyHeld?: boolean | null; retired?: boolean | null }[], picked: Record<string, string>): Copy[] {
   return files.filter((f) => f.alreadyHeld).map((f) => ({ name: picked[f.fileId] ?? f.name, of: f.name, ...(f.retired ? { retired: true } : {}) }));

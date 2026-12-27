@@ -293,8 +293,8 @@ export default function SourcePage() {
             uploadTitle="Drop files or a folder here, or choose files"
             askDiscard
             isPending={addFiles.isPending || sync.isPending}
-            onSubmit={async (fileIds, names, folders) => {
-              const taken = await addFiles.mutateAsync({ id: s.id, fileIds, names: folders });
+            onSubmit={async (fileIds, names, folders, replace) => {
+              const taken = await addFiles.mutateAsync({ id: s.id, fileIds, names: folders, replace });
               const has = new Set(taken.map((f) => f.fileId));
               // The files are in the source from here on: a sync that cannot start must not read as a failed add.
               const run = await sync.mutateAsync({ id: s.id }).catch(() => null);

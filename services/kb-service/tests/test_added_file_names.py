@@ -9,7 +9,7 @@ import httpx
 from ops_identity.fastapi import DEV_TEAM
 
 from .conftest import intakes
-from .pdfs import HARDSHIP, RATES
+from .pdfs import HARDSHIP, RATES, policy_pdf
 from .test_bases_and_sources import data
 
 
@@ -72,6 +72,23 @@ async def test_a_new_version_under_the_same_path_replaces_the_old_one_and_says_s
     added = await _add(client, kb, newer, **{newer: "east/fees.pdf"})
     assert [f["replaced"] for f in added["files"]] == [True]
     assert await _paths(client, source) == ["east/fees.pdf"]
+
+
+async def test_an_add_told_not_to_replace_names_what_it_would_and_adds_nothing(client: httpx.AsyncClient) -> None:
+    kb, east, source = await _base_with_east(client)
+    newer = await _put(client, HARDSHIP)
+    other = await _put(client, policy_pdf("Night safe", [("Hours", "It is emptied before eight.")]))
+    body = {"fileIds": [other, newer], "names": {newer: "east/fees.pdf"}, "replace": False}
+    for path in (f"/v1/knowledge-bases/{kb}/documents", f"/v1/sources/{source}/files"):
+        res = await client.post(path, json=body)
+        assert res.status_code == 409, res.text
+        error = res.json()["error"]
+        assert (error["code"], error["details"]) == ("would_replace", {"names": ["east/fees.pdf"]}), error
+    held = data(await client.get(f"/v1/sources/{source}"))["config"]["fileIds"]
+    assert held == [east]
+    same = {"fileIds": [east, other], "names": {east: "east/fees.pdf"}, "replace": False}
+    added = data(await client.post(f"/v1/knowledge-bases/{kb}/documents", json=same))
+    assert [f["replaced"] for f in added["files"]] == [False, False]
 
 
 async def test_a_replaced_file_added_again_under_a_folder_name_stands_beside_its_replacement(
