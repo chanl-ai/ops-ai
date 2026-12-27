@@ -114,7 +114,8 @@ await withUiStack(
       // Step 6: reload.
       await page.reload({ waitUntil: 'domcontentloaded' });
       await box.waitFor({ timeout: 120_000 });
-      await layouts.first().waitFor({ timeout: 60_000 }).catch(() => undefined);
+      // The console first draws its saved copy, which can lack the last reply, so the wait is for the last widget.
+      await layouts.nth(before - 1).waitFor({ timeout: 60_000 }).catch(() => undefined);
       check('after a reload both widgets draw from the stored parts', (await layouts.count()) === before, { count: await layouts.count() });
 
       check('no page errors', errors.length === 0, errors);

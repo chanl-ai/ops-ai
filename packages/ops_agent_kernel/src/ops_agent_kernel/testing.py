@@ -9,9 +9,10 @@ The transport is `httpx2` because the OpenAI SDK the loop's model client is buil
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -46,6 +47,8 @@ class Reply:
     # words of a model that declined, sent as OpenAI sends them (`refusal` on the message).
     finish: str | None = None
     refusal: str | None = None
+    # The seconds a streamed text takes to arrive, its pieces evenly apart; 0 sends them at once.
+    over: float = 0
 
 
 @dataclass(frozen=True)
@@ -176,8 +179,15 @@ class ScriptedModel(httpx2.AsyncBaseTransport):
         chunks += [self._chunk({"tool_calls": [{"index": i, **c}]}) for i, c in enumerate(calls)]
         chunks.append(self._chunk({}, _finish(reply, calls)))
         chunks.append({**self._chunk({}), "choices": [], "usage": _usage(reply)})
-        sse = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
-        return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=sse.encode())
+        events = [f"data: {json.dumps(c)}\n\n".encode() for c in chunks] + [b"data: [DONE]\n\n"]
+
+        async def paced() -> AsyncIterator[bytes]:
+            for event in events:
+                await asyncio.sleep(reply.over / len(events))
+                yield event
+
+        content = paced() if reply.over else b"".join(events)
+        return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=content)
 
 
 def last_user_text(messages: Sequence[Json]) -> str:

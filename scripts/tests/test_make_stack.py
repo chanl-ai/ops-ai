@@ -6,6 +6,7 @@ stack breaks it for everyone. `make -n` prints what would run without running it
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -686,6 +687,27 @@ def test_a_stopped_loop_beside_a_running_one_says_a_killed_server_shows_for_an_h
     silent = '{"key":"document_jobs","state":"stopped","lastRunAt":1}'
     assert note in stack_health(FAKE_LOOPS=fresh_beat).stdout
     assert note not in stack_health(FAKE_LOOPS=silent).stdout
+
+
+def test_a_killed_document_server_replaced_by_a_beating_one_does_not_fail_health(stack_health: Health) -> None:
+    """`make up` ended red for up to an hour after documents-service was killed, on the row whose own note says the new
+    server runs. Any other late or stopped row, beside that one too, is a loop that does not run."""
+
+    def row(key: str = "document_jobs", state: str = "stopped", ran: int | None = None, error: str = "") -> str:
+        beat = int(time.time()) if ran is None else ran
+        return json.dumps({"key": key, "state": state, "lastRunAt": beat, "lastError": error or None})
+
+    killed = stack_health(FAKE_LOOPS=row())
+    assert killed.returncode == 0 and "the new one is running" in killed.stdout, killed.stdout
+    for name, loops in {
+        "no server beats": row(ran=1),
+        "one server that hung, stopped after 50 seconds": row(ran=int(time.time()) - 52),
+        "the new server's last pass failed": row(error="OSError"),
+        "late, not stopped": row(state="late"),
+        "another loop, stopped": row(key="memory_cleanup"),
+        "another loop is late beside it": f"{row()},{row(key='memory_cleanup', state='late', ran=1)}",
+    }.items():
+        assert stack_health(FAKE_LOOPS=loops).returncode == 1, name
 
 
 def test_a_commit_asks_the_gateway_for_nothing_once_it_is_made(gateway: Gateway) -> None:

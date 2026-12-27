@@ -31,6 +31,7 @@ from ..envelope import ok
 from ..run_trace import trace_of
 from ..runs import graph_store
 from ..schemas import SSE_RESPONSE
+from ..sse import event_stream
 
 router = APIRouter(dependencies=[Depends(principal)])
 Rt: TypeAlias = Annotated[Runtime, Depends(runtime)]  # noqa: UP040 - FastAPI reads Annotated aliases
@@ -107,9 +108,9 @@ async def reattach(
     if json_object(thread.meta).get("chat"):
         # A conversation's run is its reply: the chat frames it logged, as the stream that started it sent them.
         frames = chat_frames.follow(rt, me, thread, run_id, after, live=follow)
-        return EventSourceResponse(frames, sep="\n", ping=15)
+        return event_stream(frames)
     team = cast(str | None, thread.team_id)
-    return EventSourceResponse(run_frames(rt, me, (thread_id, team), run_id, after, follow=follow), sep="\n", ping=15)
+    return event_stream(run_frames(rt, me, (thread_id, team), run_id, after, follow=follow))
 
 
 @router.get("/v1/threads/{thread_id}/runs/{run_id}/trace", response_model=Envelope[RunTrace])
@@ -143,4 +144,4 @@ async def team_stream(rt: Rt, me: Me, after: int = 0, follow: bool = True) -> Ev
     """Thread lifecycle events for the caller's team: started, waiting, waiting_review, decided, finished, failed.
     The SSE `id` is the stream position to pass back as `after`. No request transaction: a stream holds none while it
     streams."""
-    return EventSourceResponse(team_frames(rt, me, me.team_id, after, follow=follow), sep="\n", ping=15)
+    return event_stream(team_frames(rt, me, me.team_id, after, follow=follow))

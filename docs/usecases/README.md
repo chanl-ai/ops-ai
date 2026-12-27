@@ -421,7 +421,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-791 | models-service | A provider type added as a file shows in the add list | api, ui | current |
 | uc-792 | models-service | An admin connects Anthropic and an agent's model settings reach its chat | api, ui | current |
 | uc-agents-1 | agents-service | An agent's tools are chosen by app: searched, opened, all of an app's tools added in one save, and listed by app with counts | api, ui | draft | safe: api |
-| uc-agents-2 | agents-service | An agent is applied from a spec file, read back the same, and a bad file is refused with each field's path | api, ui | draft |
+| uc-agents-2 | agents-service | An agent is applied from a spec file, read back the same, and a bad file is refused with each field's path | api, sdk, cli, ui | current |
 | uc-agents-3 | agents-service | An agent answers only from the knowledge bases it was given, never from the team's other bases | api | draft | |
 | uc-950 | agents-service | A workflow stops on a value that never arrives and a review names its deciding role | api | current |
 | uc-951 | agents-service | A builder adds steps that join the selected one and keys act only on the canvas | ui | current |
@@ -440,7 +440,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-963 | agents-service | A builder brings an agent in from a file or a blank start | api, sdk, cli, ui | current |
 | uc-964 | agents-service | A workflow step waits for its plan to be approved | api, ui | current |
 | uc-965 | agents-service | Edit an agent's brief and skills | sdk, cli, ui | draft |
-| uc-966 | agents-service | A workflow's agent step holds a write for a reviewer, sends it once approved and stops with the reason when rejected | api, ui | draft |
+| uc-966 | agents-service | A workflow's agent step holds a write for a reviewer, sends it once approved and stops with the reason when rejected | api, sdk, cli, ui | current |
 | uc-968 | agents-service | A failed run continues on the fixed workflow version | api, ui | current |
 | uc-980 | tools-service | A builder finds a tool by describing its job | api | draft | safe |
 | uc-981 | tools-service | Re-importing an API shows what changed and updates the module | api | draft | safe |

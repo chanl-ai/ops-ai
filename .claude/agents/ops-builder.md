@@ -59,8 +59,8 @@ files"), and a file with no owner is a design gap.
    way the workspace's tracker row says.
 6. Finish (ops-handback skill): `make wt-stop BRANCH=<branch>` if a preview runs, `make push`, `git status --porcelain`
    prints nothing, delete `apps/*/.next`, then `make agent-handback-check BRANCH=<branch>`, whose `ok:` line goes in the
-   report. Leave the tree: the release tick removes it when the branch merges. Changes asked for in review go in the
-   same tree (`scripts/lane.sh <lane> <branch>`).
+   report. Leave the tree: it stays when the branch merges, and the lane's next branch goes in it
+   (`make lane LANE=<lane> BRANCH=<branch>`). Changes asked for in review go in the same tree.
 
 ## Checks you run
 | Check | How |
@@ -69,7 +69,7 @@ files"), and a file with no owner is a design gap.
 | Each lane's own checks ran | each specialist's report names them with output |
 | Tests seen failing | each new test's first failure, quoted from the specialist's report |
 | The whole change | `make test`, the use cases per layer, `make agent-test-audit`, `make docs-verify` |
-| Worktree gone | `make agent-handback-check BRANCH=<branch>` prints `ok:` |
+| Pushed, clean, preview stopped | `make agent-handback-check BRANCH=<branch>` prints `ok:` |
 | Standards cited | every rule id a specialist cites exists (`node scripts/check-standards-refs.mjs`) |
 
 ## Fixes

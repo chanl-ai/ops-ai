@@ -32,6 +32,7 @@ from masked_documents import (
     SSN,
 )
 from usecase_harness import (
+    PLATFORM_INTERNAL_PORT,
     bearer,
     check,
     data,
@@ -99,6 +100,7 @@ def served(documents: httpx.Client, file_id: str, headers: dict[str, str]) -> di
         "POST readings": documents.post(READINGS, json={"fileId": file_id}, headers=headers),
         "GET readings": documents.get(f"{READINGS}/{file_id}", headers=headers),
         "POST layout": documents.post(LAYOUT, json={"fileId": file_id}, headers=headers),
+        "GET readings page 1": documents.get(f"{READINGS}/{file_id}", params={"page": 1}, headers=headers),
         "GET readings ocr off": documents.get(f"{READINGS}/{file_id}", params={"ocr": "off"}, headers=headers),
         "GET layout": documents.get(f"{LAYOUT}/{file_id}", headers=headers),
         "GET layout page 1": documents.get(f"{LAYOUT}/{file_id}", params={"page": 1}, headers=headers),
@@ -175,6 +177,25 @@ def main() -> None:
             },
         )
 
+        # One page asked for alone, by the same route.
+        alone = {f: documents.get(f"{READINGS}/{f}", params={"page": 1}, headers=NORTH) for f in mine}
+        alone_pages = {f: (data(r) or {}).get("pages") or [] for f, r in alone.items()}
+        check(
+            "11 the same member reads page 1 of each file on its own: its words are there, the three values are nowhere, "
+            "and the page reads as it does in the whole file",
+            all(r.status_code == 200 for r in alone.values())
+            and all(pages == (data(read[f]) or {}).get("pages") for f, pages in alone_pages.items())
+            and [len(pages) for pages in alone_pages.values()] == [1, 1]
+            and SENTENCE in alone[letter].text
+            and CARRIER in alone[invoice].text
+            and not shown(*alone.values()),
+            {
+                "status": [r.status_code for r in alone.values()],
+                "pages": [len(pages) for pages in alone_pages.values()],
+                "shown": {f: shown(r) for f, r in alone.items() if shown(r)},
+            },
+        )
+
         real = {f: served(documents, f, AS_SERVICE) for f in mine}
         missing = {
             f"{name} {what}": [v for v in wanted if v not in r.text]
@@ -189,6 +210,42 @@ def main() -> None:
         )
 
         printed = (*REAL, SENTENCE, CARRIER, "Riverbend", "Freight invoice")
+        # A key is known only where sign-in is platform-service's, so a documents-service with that sign-in is asked.
+        platform_url = str(people.base_url).rstrip("/")
+        member = bearer(signed_in(people, "j.richardson@harborpine.example"), "team_ops")
+        team_admin = bearer(signed_in(people, "p.shah@harborpine.example"), "team_ops")
+        made_key = people.post(
+            "/v1/api-keys", json={"name": "uc1320 reader", "scopes": ["read", "write"]}, headers=team_admin
+        )
+        as_key = {"X-Api-Key": str((data(made_key) or {}).get("secret"))}
+        with documents_service(
+            str(files.base_url).rstrip("/"),
+            platform_url=platform_url,
+            env={"OPS_AUTH_MODE": "platform", "OPS_PLATFORM_INTERNAL_PORT": str(PLATFORM_INTERNAL_PORT)},
+            port=free_port(),
+        ) as signed:
+            by_key = {
+                f"{name} {f}": r
+                for f in mine
+                for name, r in served(signed, f, as_key).items()
+            }
+            by_member = {f"{name} {f}": r for f in mine for name, r in served(signed, f, member).items()}
+        check(
+            "12 an API key of North asks those routes and is refused each time, with none of the files' text, while a "
+            "signed-in member of North reads them there with the three values hidden",
+            made_key.status_code in (200, 201)
+            and all(r.status_code == 403 for r in by_key.values())
+            and not any(p in r.text for r in by_key.values() for p in printed)
+            and all(r.status_code == 200 for r in by_member.values())
+            and not shown(*by_member.values()),
+            {
+                "made": made_key.status_code,
+                "key": {name: (r.status_code, r.text[:160]) for name, r in by_key.items()},
+                "member": {name: r.status_code for name, r in by_member.items()},
+                "shown": {name: shown(r) for name, r in by_member.items() if shown(r)},
+            },
+        )
+
         other = {
             f"{name} {what}": r
             for f, what in ((letter, LETTER_NAME), (invoice, INVOICE_NAME))

@@ -37,7 +37,7 @@ def repos(tmp_path: Path) -> tuple[Path, Path]:
     return main, wt
 
 
-def test_passes_a_clean_pushed_lane_tree_that_stays_until_merge(repos: tuple[Path, Path]) -> None:
+def test_passes_a_clean_pushed_lane_tree_that_stays(repos: tuple[Path, Path]) -> None:
     main, wt = repos
     ok, line = handback_check.check(main, BRANCH)
     assert ok, line

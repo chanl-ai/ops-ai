@@ -12,6 +12,7 @@ import { ensureConsoleBuild, materializeConsoleBuild, processAlive } from './con
 import { sidePort } from './addresses.ts';
 import { caseDir } from './evidence.ts';
 import { BASE_URL_VAR, pgUrl } from './isolation.ts';
+import { ownConnectionPerCall } from './own-connection.ts';
 import { commandFor } from './run.ts';
 import { CHROME_URL_VAR, endingOnStop, isHolding, keepFrom, keeping, portBusy } from './watch.ts';
 export { requireStagingOrigin } from './deployed.ts';
@@ -74,6 +75,10 @@ function writeRunTsconfig(app = 'apps/console', file = CONSOLE_TSCONFIG): void {
   const config = { extends: `${up}tsconfig.json`, include: (committed.include ?? []).map((p) => `${up}${p}`) };
   mkdirSync(join(appDir, 'node_modules/.cache'), { recursive: true });
   writeFileSync(join(appDir, file), `${JSON.stringify(config, null, 2)}\n`);
+}
+/** Next 16.4 exits on a security-upgrade nudge when it sees a coding agent's variables. */
+function forgetAgent(env: NodeJS.ProcessEnv): void {
+  for (const name of ['AI_AGENT', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT']) delete env[name];
 }
 const DB = process.env.OPS_USECASE_DB ?? 'ops_usecase';
 // The running script's own folder for the services' logs: use-case-NNN-layer.ext names its case, any other script its file name.
@@ -687,6 +692,23 @@ function stop(child: ChildProcess): void {
   signalGroup(child.pid!, 'SIGTERM');
 }
 
+/** Stops the run's embed server and removes its build folder and tsconfig. An embed app that never answered leaves no
+ * `server` but has written both, so they go once the run has read `committed`, the tsconfig as it found it. */
+export async function clearEmbed(server: ChildProcess | undefined, committed: string | undefined): Promise<void> {
+  if (committed === undefined) return;
+  if (server) stop(server);
+  for (let i = 0; i < 40 && (await portBusy(EMBED_PORT)); i++) await new Promise((r) => setTimeout(r, 250));
+  await new Promise((r) => setTimeout(r, 500));
+  const after = readFileSync(join(ROOT, 'apps/embed/tsconfig.json'), 'utf8');
+  houseCheck('apps/embed/tsconfig.json is as the run found it', after === committed, 'the embed server wrote into the committed tsconfig');
+  try {
+    rmSync(join(ROOT, 'apps/embed', EMBED_DIST_DIR), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+    rmSync(join(ROOT, 'apps/embed', EMBED_TSCONFIG), { force: true });
+  } catch {
+    // Cleanup never fails a run: a straggling write can still race the delete, which then leaves the folder behind.
+  }
+}
+
 /** Runs a command to its end, its output in the use-case log; rejects on a non-zero exit. */
 function runToEnd(name: string, argv: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<void> {
   return timed(name, runToEndNow(name, argv, cwd, env));
@@ -774,8 +796,9 @@ export interface StackOptions {
   sampleTeam?: boolean;
   /** Console variables baked into its build, such as `{ NEXT_PUBLIC_OPS_CACHE: 'off' }`. */
   consoleSwitches?: Record<string, string>;
-  /** Also start the embed app (apps/embed) on its own port, its `/v1` and loader routed to the run's agents service. */
-  embed?: boolean;
+  /** Also start the embed app (apps/embed) on its own port, its `/v1` and loader routed to the run's agents service.
+   * `built` serves the production build, as an install does, which compresses its answers where the dev server may not. */
+  embed?: boolean | 'built';
   /**
    * With `platform`: also start the local fake identity provider (`python -m ops_signin.fake_idp`) on the IdP port and
    * set platform-service up for sign-in providers (its public and the console's URLs, the OIDC client secret
@@ -1049,7 +1072,14 @@ export function uiTarget(role: string, local: { email: string; password: string;
 
 export function withUiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>, given: StackOptions = {}): Promise<T> {
   // A kept run that a person stopped ends here, once this stack is down (watch.ts).
-  return endingOnStop(() => uiStack(body, given));
+  return endingOnStop(async () => {
+    const undo = ownConnectionPerCall();
+    try {
+      return await uiStack(body, given);
+    } finally {
+      undo();
+    }
+  });
 }
 
 async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>, given: StackOptions): Promise<T> {
@@ -1413,8 +1443,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
     const dev = process.env.OPS_USECASE_CONSOLE === 'dev';
     let consoleArgv = ['pnpm', 'exec', 'next', 'dev', '-p', String(CONSOLE_PORT)];
     const consoleEnv: NodeJS.ProcessEnv = { ...env, ...publicEnv };
-    // Next 16.4 exits on a security-upgrade nudge when it sees a coding agent's variables.
-    for (const name of ['AI_AGENT', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT']) delete consoleEnv[name];
+    forgetAgent(consoleEnv);
     if (dev) {
       writeRunTsconfig();
     } else {
@@ -1443,19 +1472,27 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
       embedTsconfig = readFileSync(join(ROOT, 'apps/embed/tsconfig.json'), 'utf8');
       writeRunTsconfig('apps/embed', EMBED_TSCONFIG);
       const embedUrl = `http://localhost:${EMBED_PORT}`;
+      const embedEnv: NodeJS.ProcessEnv = {
+        ...env,
+        OPS_EMBED_AGENTS_URL: `http://127.0.0.1:${AGENTS_PORT}`,
+        OPS_EMBED_DIST_DIR: EMBED_DIST_DIR,
+        OPS_EMBED_TSCONFIG: EMBED_TSCONFIG,
+        // The console may frame the embed page (frame-ancestors), for its Preview.
+        OPS_CONSOLE_URL: consoleUrl,
+      };
+      forgetAgent(embedEnv);
+      const built = options.embed === 'built';
+      if (built) {
+        Object.assign(embedEnv, { NODE_ENV: 'production' });
+        // Built for each run: the address its `/v1` goes to is fixed in the build, and is the run's own.
+        await runToEnd('embed-build', ['pnpm', 'exec', 'next', 'build'], join(ROOT, 'apps/embed'), embedEnv);
+      }
       embedProc = await serve(
         'embed',
         EMBED_PORT,
-        ['pnpm', 'exec', 'next', 'dev', '-p', String(EMBED_PORT)],
+        ['pnpm', 'exec', 'next', built ? 'start' : 'dev', '-p', String(EMBED_PORT)],
         join(ROOT, 'apps/embed'),
-        {
-          ...env,
-          OPS_EMBED_AGENTS_URL: `http://127.0.0.1:${AGENTS_PORT}`,
-          OPS_EMBED_DIST_DIR: EMBED_DIST_DIR,
-          OPS_EMBED_TSCONFIG: EMBED_TSCONFIG,
-          // The console may frame the embed page (frame-ancestors), for its Preview.
-          OPS_CONSOLE_URL: consoleUrl,
-        },
+        embedEnv,
         // The loader route is the embed host's rewrite to agents-service, so it answers once both are up.
         `${embedUrl}/embed/v1.js`,
         180_000,
@@ -1486,21 +1523,7 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
     signedInRole = null;
     unsignFetches?.();
     for (const w of workers) if (w.exitCode === null) stop(w);
-    if (embedProc) {
-      stop(embedProc);
-      for (let i = 0; i < 40 && (await portBusy(EMBED_PORT)); i++) await new Promise((r) => setTimeout(r, 250));
-      await new Promise((r) => setTimeout(r, 500));
-      if (embedTsconfig !== undefined) {
-        const after = readFileSync(join(ROOT, 'apps/embed/tsconfig.json'), 'utf8');
-        houseCheck('apps/embed/tsconfig.json is as the run found it', after === embedTsconfig, 'the embed server wrote into the committed tsconfig');
-      }
-      try {
-        rmSync(join(ROOT, 'apps/embed', EMBED_DIST_DIR), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
-        rmSync(join(ROOT, 'apps/embed', EMBED_TSCONFIG), { force: true });
-      } catch {
-        // As for the console below: cleanup never fails a run.
-      }
-    }
+    await clearEmbed(embedProc, embedTsconfig);
     if (consoleProc) {
       // The Next server (a child of pnpm) writes its build directory until it exits, after pnpm does; removing the
       // directory sooner leaves it recreated. It holds the console port until then.

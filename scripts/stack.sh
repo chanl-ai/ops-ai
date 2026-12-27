@@ -657,10 +657,13 @@ for p in processes:
     ago = f"{int(time.time() - p['lastRunAt'])} s ago" if p.get("lastRunAt") else "never"
     state = p["state"].replace("_", " ")
     print(f"  {svc:<8} {p['key']:<18} {state:<14} {ago}" + (f" ({p['lastError']})" if p.get("lastError") else ""))
-    # document_jobs reports the worst server of the last hour, so a dead one reads stopped beside a fresh beat.
-    beating = time.time() - (p.get("lastRunAt") or 0) < 60
+    # document_jobs reports the worst server of the last hour, so a dead one reads stopped beside a fresh beat. That
+    # row alone does not count as failed: its loop runs on the new server. Fresh is under the 20 seconds after which a
+    # loop reads late (ops_store/background.py, LATE_AFTER); a single server that hung reads stopped from 50.
+    beating = time.time() - (p.get("lastRunAt") or 0) < 20
     if p["key"] == "document_jobs" and state == "stopped" and beating and not p.get("lastError"):
         print("           a server that was killed shows for up to an hour, the new one is running")
+        continue
     failed = failed or p["state"] in ("late", "stopped")
 sys.exit(1 if failed else 0)
 PY
