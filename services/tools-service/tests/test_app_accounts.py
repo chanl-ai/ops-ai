@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
 from ops_plugin_sdk.loader import Loaded
 from ops_service_kit.settings import Settings
+from ops_store import isolation
 from ops_tools.modules.seed import load
 from ops_tools.modules.service import ModuleService
 from ops_tools.modules.tool_users import StaticToolUsers
@@ -22,7 +23,7 @@ from ops_tools.plugins.host import PluginHost, module_id_of
 from ops_tools.registry import ToolRegistry
 from ops_tools.store.connections import ConnectionStore
 from ops_tools.store.modules import ModuleStore
-from ops_tools.store.plugin_bindings import PluginBindings
+from ops_tools.store.plugin_bindings import PluginBindings, plugin_bindings
 
 from .conftest import build_app, response_checker, team_credential
 from .plugin_desk import plugin as desk
@@ -271,3 +272,27 @@ async def test_each_account_counts_the_people_signed_in_to_it_and_says_who_signs
     page = (await world.client.get(f"/v1/apps/{APP}", headers=admin(tenant))).json()["data"]
     rows = {a["name"]: (a["signIn"], a["peopleSignedIn"]) for a in page["accounts"] if a["kind"] == "team"}
     assert rows == {"Desk": ("team", 1), "EU org": ("person", 2)}, rows
+
+
+async def test_a_deleted_account_leaves_the_team_with_no_account_to_connect_again(
+    world: World, engine: AsyncEngine, tenant: str
+) -> None:
+    async def linked() -> str | None:
+        page = (await world.client.get(f"/v1/apps/plugin:{ID}", headers=admin(tenant))).json()["data"]
+        assert not [a for a in page["accounts"] if a["kind"] == "team"], page["accounts"]
+        binding = await PluginBindings(engine).get(tenant, TEAM, ID)
+        assert binding is not None
+        return binding.connection_id
+
+    first = await connected(world, tenant)
+    at = f"/v1/apps/plugin:{ID}/accounts/{first}"
+    assert (await world.client.delete(at, headers=admin(tenant))).status_code == 204
+    assert (await world.client.delete(at, headers=admin(tenant))).status_code == 404
+    assert await linked() is None, "the deleted account is still the team's"
+    # An install that already kept the link: it reads as none, and the next turn-on makes an account.
+    with isolation.scope(tenant, TEAM):
+        async with engine.begin() as c:
+            where = (plugin_bindings.c.tenant_id == tenant, plugin_bindings.c.team_id == TEAM)
+            await c.execute(plugin_bindings.update().where(*where).values(connection_id="con_gone"))
+    assert await linked() is None, "a link to an account that is gone reads as a link"
+    assert await connected(world, tenant) not in (first, "con_gone")

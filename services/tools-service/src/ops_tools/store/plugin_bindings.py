@@ -58,6 +58,8 @@ plugin_bindings = sa.Table(
 # is found, then used for its own team only.
 BINDING_BY_CONNECTION = "the sign-in on a plugin's connection finds the one binding that names it"
 # Why every team's binding of one plugin is read: the installed version is stamped on each one that has none.
+# Why an account is looked for across a tenant's teams.
+LINKED_ACCOUNT = "whether the account a binding names still exists is asked before the link reads as none"
 STAMP_VERSIONS = "stamping a plugin's installed version on each team's binding that has none"
 
 
@@ -80,6 +82,20 @@ class PluginBinding(Out):
     setting_modes: dict[str, str] | None
 
 
+class _Read(PluginBinding):
+    """A binding as it is read, with whether the reading team sees the account it names."""
+
+    seen: int
+
+
+def _bindings() -> sa.Select[tuple[object, ...]]:
+    """Every column of the bindings, and `seen`: whether the reading team sees the account named."""
+    t = plugin_bindings
+    accounts = metadata.tables["connections"]
+    held = sa.exists().where(accounts.c.tenant_id == t.c.tenant_id, accounts.c.id == t.c.connection_id)
+    return sa.select(t, sa.case((held, 1), else_=0).label("seen"))
+
+
 class PluginBindings(Store):
     # One row per (tenant, team, plugin): a save is an upsert on that key, so two saves at once leave one row.
     requires: ClassVar[frozenset[Guarantee]] = frozenset({Guarantee.CAS})
@@ -88,19 +104,20 @@ class PluginBindings(Store):
     async def get(self, tenant_id: str, team_id: str, plugin_id: str) -> PluginBinding | None:
         t = plugin_bindings
         with acting_as(team_id):
-            q = sa.select(t).where(t.c.tenant_id == tenant_id, team_visible(t), t.c.plugin_id == plugin_id)
+            q = _bindings().where(t.c.tenant_id == tenant_id, team_visible(t), t.c.plugin_id == plugin_id)
         with isolation.scope(tenant_id, team_id):
             async with self.tx() as c:
-                return await one(c, q, PluginBinding)
+                found = await one(c, q, _Read)
+        return (await self._linked(tenant_id, [found]))[0] if found else None
 
     async def of_team(self, tenant_id: str, team_id: str) -> dict[str, PluginBinding]:
         t = plugin_bindings
         with acting_as(team_id):
-            q = sa.select(t).where(t.c.tenant_id == tenant_id, team_visible(t))
+            q = _bindings().where(t.c.tenant_id == tenant_id, team_visible(t))
         with isolation.scope(tenant_id, team_id):
             async with self.tx() as c:
-                found = await rows(c, q, PluginBinding)
-        return {b.plugin_id: b for b in found}
+                found = await rows(c, q, _Read)
+        return {b.plugin_id: b for b in await self._linked(tenant_id, found)}
 
     async def by_connection(self, tenant_id: str, connection_id: str) -> PluginBinding | None:
         t = plugin_bindings
@@ -115,13 +132,36 @@ class PluginBindings(Store):
             async with self.tx() as c:
                 return await one(c, q, PluginBinding)
 
+    async def _linked(self, tenant_id: str, found: list[_Read]) -> list[PluginBinding]:
+        """The bindings, a link to an account that is gone reading as none, so an install that deleted an account
+        before the link went with it needs no upgrade step. An account the team does not see is looked for across
+        teams first: another team's is refused where it signs in, not forgotten."""
+        unseen = [b.connection_id for b in found if b.connection_id and not b.seen]
+        held: set[str] = set()
+        if unseen:
+            accounts = metadata.tables["connections"]
+            q = sa.select(accounts.c.id).where(
+                accounts.c.tenant_id == tenant_id, any_team(accounts, LINKED_ACCOUNT), accounts.c.id.in_(unseen)
+            )
+            with isolation.tenant_wide(LINKED_ACCOUNT, tenant_id=tenant_id):
+                async with self.tx() as c:
+                    held = {str(i) for i in (await c.execute(q)).scalars()}
+        out: list[PluginBinding] = []
+        for b in found:
+            values = {name: getattr(b, name) for name in PluginBinding.model_fields}
+            if not b.seen and b.connection_id not in held:
+                values["connection_id"] = None
+            out.append(PluginBinding.model_validate(values, by_name=True))
+        return out
+
     async def of_plugin(self, tenant_id: str, plugin_id: str) -> list[PluginBinding]:
         """Every team's binding of one plugin, for stamping the installed version on those that have none."""
         t = plugin_bindings
-        q = sa.select(t).where(t.c.tenant_id == tenant_id, any_team(t, STAMP_VERSIONS), t.c.plugin_id == plugin_id)
+        q = _bindings().where(t.c.tenant_id == tenant_id, any_team(t, STAMP_VERSIONS), t.c.plugin_id == plugin_id)
         with isolation.tenant_wide(STAMP_VERSIONS, tenant_id=tenant_id):
             async with self.tx() as c:
-                return await rows(c, q, PluginBinding)
+                found = await rows(c, q, _Read)
+        return await self._linked(tenant_id, found)
 
     async def take(
         self,

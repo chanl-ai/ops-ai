@@ -844,6 +844,8 @@ class Executor:
         if resolved.executor in ("http", "mcp") and self.http.auth is not None and plugin_id_of(module) is None:
             # A module's address is its account's, its only home.
             module = await self.http.auth.addressed(module)
+            if not module.get("endpoint") and (why := await self.http.auth.other_teams_account(module)):
+                return _failure("CONNECTION_NOT_SET", why, side=OURS)
         if self.mocks is not None and (
             mock := await self.mocks.for_call(caller.tenant_id, str(module["id"]), op["name"], args, environment)
         ):

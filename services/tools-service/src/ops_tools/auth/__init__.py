@@ -245,6 +245,20 @@ class Authenticator:
         settings = conn.settings if conn else {}
         return {**module, "endpoint": str(settings.get("baseUrl") or "")}
 
+    async def other_teams_account(self, module: Module) -> str | None:
+        """Why a module reaches no address when its account is another team's, which a team granted the tool cannot
+        read or use: whose it is, and where the calling team adds its own."""
+        connection_id = module.get("connection_id")
+        tenant_id = str(module["tenant_id"])
+        if not connection_id or await self.connections.get(tenant_id, str(connection_id)) is not None:
+            return None
+        if (held := await self.connections.owner_of(tenant_id, str(connection_id))) is None:
+            return None
+        return (
+            f"{module.get('display_name')} signs in with {held[1]}, an account of another team, which your team cannot "
+            "use. Your team needs its own account, added under Connected apps, and a tool of its own on it."
+        )
+
     async def prepare(
         self,
         module: ModuleRef,
