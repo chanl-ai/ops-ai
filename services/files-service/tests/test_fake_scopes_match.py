@@ -10,7 +10,8 @@ import re
 import pytest
 
 from ops_files_client.testing import ROUTE_SCOPES, RouteScope
-from ops_identity import dev_service_signer, mint_service_token
+from ops_identity import dev_service_signer
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from tests import test_api
 from tests.test_api import Client
 
@@ -24,8 +25,14 @@ BODIES = {"/v1/files/scan-results": {"fileId": "x1", "status": "clean", "engine"
 
 
 def _as(service: str, tenant: str, scopes: list[str]) -> dict[str, str]:
-    token = mint_service_token(
-        dev_service_signer(), service=service, audience="files", tenant_id=tenant, scopes=scopes, team_id="team_ops"
+    token = service_token(
+        dev_service_signer(),
+        service=service,
+        audience="files",
+        tenant_id=tenant,
+        scopes=scopes,
+        team_id="team_ops",
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 

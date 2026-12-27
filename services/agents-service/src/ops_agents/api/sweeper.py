@@ -16,8 +16,7 @@ from typing import Any
 
 from langgraph.types import Command
 
-from ops_engine.store import RUN_PREFIX, WorkQueue, reconciler
-from ops_engine.worker import TURN
+from ops_engine.store import RUN_PREFIX, TURN, WorkQueue, reconciler
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import an_object

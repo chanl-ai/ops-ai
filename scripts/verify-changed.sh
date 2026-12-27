@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs only the checks the changes since BASE can affect: the suites of changed services, the packages that changed and
 # every service or package that depends on them, the console and docs gates when their files changed, and the fast
-# generated-file checks always. A change to uv.lock, pyproject.toml or the Makefiles runs the full `make verify`.
+# generated-file checks always. A change to uv.lock, pyproject.toml or a make file runs the full
+# `make verify`; make/checks.mk and the guide under make/ do not.
 # The member suites run side by side, each on its own test database (<db>_<member>), and print in a fixed order.
 # VERIFY_CHANGED_DEPTH=direct stops at the members that depend on a changed package themselves: the push check
 # (.githooks/pre-push) runs that, and the full suite on each new HEAD covers the rest. VERIFY_CHANGED_DEPTH=self runs
@@ -9,7 +10,13 @@
 set -euo pipefail
 # Takes a base sha, or a file listing the changed paths (verify-head passes one, since its export has no history).
 arg=${1:?usage: verify-changed.sh <base-sha | file of changed paths>}
-if [ -f "$arg" ]; then base="(list)"; mapfile -t changed < "$arg"; else base=$arg; mapfile -t changed < <(git diff --name-only "$base" HEAD); fi
+changed=()
+if [ -f "$arg" ]; then base="(list)"; mapfile -t changed < "$arg"; else
+  base=$arg
+  # Listed first: a failed diff inside `< <(...)` is dropped and reads as nothing changed.
+  names=$(git diff --name-only "$base" HEAD)
+  [ -z "$names" ] || mapfile -t changed <<<"$names"
+fi
 [ "${#changed[@]}" -eq 0 ] && { echo "verify-changed: nothing changed since $base"; exit 0; }
 # VERIFY_CHANGED_PLAN=1 prints what would run and stops (scripts/tests/test_dependants.py).
 plan=${VERIFY_CHANGED_PLAN:-}
@@ -18,6 +25,9 @@ full() { echo "verify-changed: $1, running the full suite"; [ -n "$plan" ] && { 
 declare -A pkgs=() svcs=(); console=0; docs=0
 for f in "${changed[@]}"; do
   case "$f" in
+    # The guide and the check list decide no suite. The docs gate reads both (check-guides.mjs looks up the make targets
+    # the guides name); the list and the script tests, which read them too, run on their own.
+    make/*.md|make/checks.mk) docs=1 ;;
     uv.lock|pyproject.toml|Makefile|make/*) full "$f changed" ;;
     packages/usecase-runner/*) ;;
     packages/*/*) p=${f#packages/}; pkgs[packages/${p%%/*}]=1 ;;
@@ -69,7 +79,7 @@ job() {
 package_tests() {
   local p=$1 pdb=${db:+${db}_$(basename "$1")}
   # Chained: set -e does not apply inside a function run as an if condition.
-  { [ -z "$pdb" ] || uv run --quiet python scripts/test_db.py "$pdb"; } && cd "$p" && OPS_DATABASE_URL=$pdb uv run pytest -q
+  { [ -z "$pdb" ] || uv run --quiet python scripts/test_db.py "$pdb"; } && cd "$p" && OPS_TEST_DATABASE_URL=$pdb OPS_DATABASE_URL=$pdb uv run pytest -q
 }
 service_verify() {
   local s=$1 sdb=${db:+${db}_${1%-service}}

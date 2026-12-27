@@ -2,7 +2,7 @@
 # tests; these targets only call scripts/usecase.mjs, which runs one script per use case and layer. Scripts start the
 # agents service on the scripted model on their own ports, so no target here makes a real model call unless
 # APPROVED_REAL_CALLS=<n> is set.
-.PHONY: usecase-pick quarantine usecase-extract usecase-add usecase-update usecase-run usecase-index usecase-test usecase-report usecase-list usecase-show usecase-coverage usecase-new usecase-runner-test usecase-reset usecase-lint
+.PHONY: usecase-watch usecase-pick quarantine usecase-extract usecase-add usecase-update usecase-run usecase-index usecase-test usecase-report usecase-list usecase-show usecase-coverage usecase-new usecase-runner-test usecase-reset usecase-lint
 
 # Each run picks free ports and creates its own database (ops_usecase_r<pid>_<hex>), dropped when it ends, so runs
 # from different sessions never collide. OPS_USECASE_{AGENTS,TOOLS,MODELS,CONSOLE}_PORT and OPS_USECASE_DB set in the
@@ -18,7 +18,9 @@ export AREA LAYER
 
 ##@ Use cases
 
-# At most USECASE_SLOTS runs on this Mac at once (each starts its own stack); the rest wait for a slot.
+# At most USECASE_SLOTS runs on this Mac at once (each starts its own stack); the rest wait for a slot. The first run
+# of a machine fixes the number in /tmp/ops-ai-slots/usecase.cap; a later caller's USECASE_SLOTS cannot raise it
+# (scripts/at-most.py), so change it by editing that file, never by passing a larger number.
 USECASE_SLOTS ?= 3
 usecase-test-run = python3 scripts/at-most.py $(USECASE_SLOTS) usecase -- $(USECASE)
 # ENV=staging runs the use cases the Deployed column marks safe (any layer their row lists) against your staging app (STG_APP from
@@ -29,9 +31,26 @@ usecase-env = $(if $(filter staging,$(ENV)),. $(ROOT)/deploy/fly/stg_env.sh; OPS
 # (scripts/stack.sh head-fresh; OPS_REQUIRE_FRESH=1 refuses). Staging runs skip it.
 usecase-fresh = $(if $(filter staging,$(ENV)),,bash $(STACK) head-fresh && )
 usecase-test: ## Run use cases: make usecase-test UC=<id> LAYER=api|sdk|cli|ui (both optional; needs make db-up); a script on client()/scratch() runs against the stack `make up` started (ENV=local, default); ENV=staging runs one marked safe, on any layer it lists, against staging as its role accounts, creating and deleting its own data
+	@$(call files_only_refuse,box-uc)
 	@$(usecase-fresh)$(usecase-env)$(usecase-test-run) test $(if $(UC),--uc $(UC)) $${LAYER:+--layer "$$LAYER"}
 
+# A watched run: the use case's own fresh stack listens where the standing stack does at this OPS_PORT_OFFSET, so the
+# port mapping a person already has carries it. Every stack port make/env.mk defines is handed to the runner under its
+# own name (OPS_AGENTS_PORT as OPS_USECASE_AGENTS_PORT); there is no list of ports here. The runner refuses while
+# anything holds one of them (packages/usecase-runner/src/watch.ts) and never stops a stack itself.
+# A stopped kept run closes its page, stops its stack and drops its database before the slot wrapper may kill it
+# (scripts/at-most.py). The stack's stop takes about 31 s at worst (each wait in the harness's clean-up at its limit).
+USECASE_KEEP_GRACE_S ?= 40
+usecase-watch-ports = $(foreach v,$(filter-out OPS_USECASE_%,$(filter OPS_%_PORT,$(.VARIABLES))),$(patsubst OPS_%,OPS_USECASE_%,$(v))='$($(v))')
+usecase-watch: ## Watch one ui use case from another machine: its own stack on the standing stack's ports, in the Chrome already running at OPS_USECASE_CHROME_URL (default http://127.0.0.1:<3022 + offset>): make usecase-watch UC=<id> LAYER=ui [KEEP=1 holds stack, database and page until Ctrl-C, 30 minutes at most]
+	@$(call files_only_refuse,box-uc)
+	@$(usecase-watch-ports) OPS_USECASE_CHROME_URL="$${OPS_USECASE_CHROME_URL:-http://127.0.0.1:$(call port,3022)}" \
+	  OPS_USECASE_KEEP='$(filter 1,$(KEEP))' OPS_USECASE_WATCH_LOCK='$(OPS_RUN_DIR)/usecase-watch.pid' \
+	  $(if $(filter 1,$(KEEP)),OPS_SLOT_GRACE_S=$(USECASE_KEEP_GRACE_S)) \
+	  $(usecase-test-run) watch --uc '$(UC)' --layer "$${LAYER:-ui}"
+
 usecase-batch: ## Run a list of use cases in parallel, USECASE_SLOTS at a time: make usecase-batch UCS="uc-013:ui uc-607:api uc-590" (id or id:layer; one log each under .logs/usecases/batch/)
+	@$(call files_only_refuse,box-uc)
 	@$(usecase-fresh)python3 scripts/usecase_batch.py --slots $(USECASE_SLOTS) $(UCS)
 
 usecase-extract: ## A use case page's code as one file per tab (Python, TypeScript, CLI) under .logs/usecases/pages/: make usecase-extract UC=<id>
@@ -70,8 +89,8 @@ usecase-runner-test: ## Type-check and test packages/usecase-runner
 usecase-pick: ## The use cases CI runs for a change, from the file-to-use-case map: make usecase-pick [BASE=origin/develop] [HEAD=HEAD]
 	@python3 scripts/ci_usecases.py pick --base "$$(git merge-base "$${BASE:-origin/develop}" $(or $(HEAD),HEAD))" --head $(or $(HEAD),HEAD)
 
-quarantine: ## Flaky use cases CI runs but does not gate on: make quarantine | quarantine ADD=uc-12[:layer] OWNER=<name> UNTIL=YYYY-MM-DD WHY=<reason> | quarantine REMOVE=uc-12 | quarantine CHECK=1
-	@if [ -n "$(ADD)" ]; then python3 scripts/quarantine.py add "$(ADD)" --owner "$(OWNER)" --until "$(UNTIL)" --why "$(WHY)"; \
+quarantine: ## Flaky use cases CI runs but does not gate on: make quarantine | quarantine ADD=uc-12[:layer] OWNER=<name> UNTIL=YYYY-MM-DD WHY=<reason> ISSUE=<GitHub issue number> | quarantine REMOVE=uc-12 | quarantine CHECK=1
+	@if [ -n "$(ADD)" ]; then python3 scripts/quarantine.py add "$(ADD)" --owner "$(OWNER)" --until "$(UNTIL)" --why "$(WHY)" --issue "$(ISSUE)"; \
 	elif [ -n "$(REMOVE)" ]; then python3 scripts/quarantine.py remove "$(REMOVE)"; \
 	elif [ -n "$(CHECK)" ]; then python3 scripts/quarantine.py check; \
 	else python3 scripts/quarantine.py list; fi
@@ -81,9 +100,9 @@ uc-impacted: ## The core UI use cases plus the ones the change since BASE touche
 	@ids="$(UC_IDS)"; [ -n "$$ids" ] || ids="$$(python3 scripts/uc_impacted.py --base "$${BASE:-origin/develop}" $(if $(MAX),--max $(MAX)) --ids)"; \
 	  free=$$(memory_pressure -Q 2>/dev/null | grep -o '[0-9]*%' | tr -d %); n=$(WORKERS); \
 	  [ -n "$$n" ] || { if [ "$${free:-0}" -gt 30 ]; then n=4; else n=2; fi; }; echo "workers: $$n (free memory $${free:-unknown}%)"; \
-	  out=$${UC_OUT:-/tmp/uc-impacted}; rm -rf "$$out"; mkdir -p "$$out"; \
+	  out=$${UC_OUT:-$$(mktemp -d "$${TMPDIR:-/tmp}/uc-impacted.XXXXXX")}; mkdir -p "$$out"; \
 	  pids=""; k=0; while [ $$k -lt $$n ]; do \
-	    OPS_PLUGINS_REPO="$${OPS_PLUGINS_REPO:-$(abspath $(STACK_HOME)/../ops-ai-plugins)}" OPS_EVIDENCE_DIR="$$out/evidence" USECASE_SLOTS=$$((n + 2)) QA_RUNNER=1 VERIFY_RUN="python3 scripts/uc_shard.py $$out $$ids" scripts/verify-head.sh > "$$out/worker$$k.log" 2>&1 & pids="$$pids $$!"; k=$$((k + 1)); done; \
+	    OPS_PLUGINS_REPO="$${OPS_PLUGINS_REPO:-$(abspath $(STACK_HOME)/../ops-ai-plugins)}" OPS_EVIDENCE_DIR="$$out/evidence" QA_RUNNER=1 VERIFY_RUN="python3 scripts/uc_shard.py $$out $$ids" scripts/verify-head.sh > "$$out/worker$$k.log" 2>&1 & pids="$$pids $$!"; k=$$((k + 1)); done; \
 	  rc=0; for p in $$pids; do wait $$p || rc=1; done; \
 	  python3 scripts/uc_impacted.py --summary "$$out" $(if $(VERBOSE),--verbose); r=$$?; [ $$rc -eq 0 ] && [ $$r -eq 0 ]
 
@@ -94,6 +113,7 @@ usecase-update: ## Where a use case's doc and scripts are, and the steps changed
 	@$(USECASE) update $(UC)
 
 usecase-run: ## Run one use case with each step in plain words: make usecase-run UC=<id> [LAYER=api|sdk|cli|ui]
+	@$(call files_only_refuse,box-uc)
 	@$(usecase-fresh)$(usecase-test-run) run $(UC) $${LAYER:+"$$LAYER"}
 
 usecase-index: ## Rebuild docs/usecases/index.md from the registry and docs

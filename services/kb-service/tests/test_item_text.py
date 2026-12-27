@@ -6,10 +6,12 @@ why; and a file without pages (Markdown, Word) claims places on a page it does n
 from __future__ import annotations
 
 import io
+import re
 from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 import sqlalchemy as sa
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen.canvas import Canvas
@@ -190,3 +192,152 @@ def test_a_sheet_table_reads_a_row_to_a_line_so_a_target_matches_its_measure() -
     )
     block = json_object(json_list(json_object(json_list(got["sections"])[0])["blocks"])[0])
     assert block["text"] == "Measure | Target | Owner\nReads on time | 99.5 percent | Tomas Varga", block["text"]
+
+
+def test_a_reading_that_counts_no_pages_and_says_nothing_of_paging_is_not_paged() -> None:
+    """Read as paged, a file without pages gets page numbers, and all but one "page" of its text is hidden."""
+
+    def block(number: int, text: str) -> Json:
+        return {"id": f"p{number}.b0", "kind": "paragraph", "text": text, "box": [0, 0, 1, 1]}
+
+    answer: Json = {
+        "status": "done",
+        "facts": {},
+        "pages": [
+            {"number": 1, "source": "text", "blocks": [block(1, "Wires are held.")]},
+            {"number": 2, "source": "text", "blocks": [block(2, "Holds clear at five.")]},
+        ],
+    }
+    got = item_text("it1", "f1", "text/plain", answer, Cleaning())
+    shown = [json_object(b)["text"] for s in json_list(got["sections"]) for b in json_list(json_object(s)["blocks"])]
+    assert got["paged"] is False and shown == ["Wires are held.", "Holds clear at five."], got
+
+
+def _para(id_: str, text: str, top: float) -> Json:
+    """A one-line paragraph with its line box, as the PDF reader writes it."""
+    box: list[JsonValue] = [72.0, top, 400.0, top + 12.0]
+    return {"id": id_, "kind": "paragraph", "text": text, "box": box, "lines": [{"text": text, "box": box}]}
+
+
+def _blocks(got: Json) -> list[Json]:
+    return [json_object(b) for s in json_list(got["sections"]) for b in json_list(json_object(s)["blocks"])]
+
+
+def test_a_reading_that_does_not_say_it_is_paged_is_paged_only_when_it_has_pages() -> None:
+    heading: Json = {"id": "p1.b0", "kind": "heading", "level": 1, "text": "Refunds"}
+    body: Json = {"id": "p1.b1", "kind": "paragraph", "text": "Refunds post within two days."}
+    pages: list[JsonValue] = [{"number": 1, "source": "text", "blocks": [heading, body]}]
+    unsaid = item_text("it1", "f1", "text/markdown", {"status": "done", "facts": {}, "pages": pages}, Cleaning())
+    assert unsaid["paged"] is False and unsaid["page"] is None, unsaid
+    assert [b["text"] for b in _blocks(unsaid)] == ["Refunds post within two days."], unsaid["sections"]
+    two: list[JsonValue] = [
+        {"number": 1, "source": "text", "blocks": [_para("p1.b0", "Page one.", 100.0)]},
+        {"number": 2, "source": "text", "blocks": [_para("p2.b0", "Page two.", 100.0)]},
+    ]
+    counted = item_text("it1", "f1", "application/pdf", {"status": "done", "facts": {"pageCount": 2}, "pages": two},
+                        Cleaning(), page=1)  # fmt: skip
+    assert counted["paged"] is True and [b["text"] for b in _blocks(counted)] == ["Page one."], counted
+
+
+def test_a_paragraph_over_a_page_break_is_one_block_shown_on_both_pages() -> None:
+    title: Json = {"id": "p1.b0", "kind": "heading", "level": 1, "text": "Claims intake review"}
+    start = _para("p1.b1", "The queue carries every claim photo to the", 700.0)
+    answer: Json = {
+        "status": "done", "facts": {"paged": True, "pageCount": 2},
+        "pages": [
+            {"number": 1, "source": "text", "blocks": [title, start]},
+            {"number": 2, "source": "text", "blocks": [_para("p2.b0", "adjusters within five minutes.", 72.0)]},
+        ],
+    }  # fmt: skip
+    first, second = (_blocks(item_text("it1", "f1", "application/pdf", answer, Cleaning(), page=n)) for n in (1, 2))
+    whole = "The queue carries every claim photo to the adjusters within five minutes."
+    assert [b["text"] for b in first] == [whole] and [b["text"] for b in second] == [whole], (first, second)
+    assert first[0]["id"] == second[0]["id"] == "p1.b1", "selecting either half selects the same paragraph"
+    assert sorted({str(json_object(b)["page"]) for b in json_list(first[0]["boxes"])}) == ["1", "2"], first[0]["boxes"]
+
+
+def test_a_heading_or_a_finished_sentence_at_a_page_break_starts_anew() -> None:
+    def blocks_of(next_first: Json, last: str) -> list[Json]:
+        march = _para("p2.b1", "Refunds move in March.", 100.0)
+        answer: Json = {
+            "status": "done", "facts": {"paged": True, "pageCount": 2},
+            "pages": [
+                {"number": 1, "source": "text", "blocks": [_para("p1.b0", last, 700.0)]},
+                {"number": 2, "source": "text", "blocks": [next_first, march]},
+            ],
+        }  # fmt: skip
+        return _blocks(item_text("it1", "f1", "application/pdf", answer, Cleaning(), page=2))
+
+    heading: Json = {"id": "p2.b0", "kind": "heading", "level": 1, "text": "Next steps", "box": [72, 72, 300, 90]}
+    after_heading = blocks_of(heading, "The queue carries every claim photo to the")
+    assert [b["text"] for b in after_heading] == ["Refunds move in March."], after_heading
+    finished = blocks_of(_para("p2.b0", "Adjusters reply the same day.", 72.0), "The queue went live in October.")
+    assert [b["text"] for b in finished] == ["Adjusters reply the same day.", "Refunds move in March."], finished
+
+
+@pytest.mark.parametrize(
+    "last", ["Claims line 1-800-555-0100", "Forms at https://example.com/claims", "Policy number PX-20431"]
+)
+def test_a_page_ending_in_a_number_link_or_label_does_not_run_into_the_next_page(last: str) -> None:
+    """A line with no closing mark is often whole (a phone number, a link, a label), and the next page starting a new
+    sentence shows it: joining them glued two unrelated paragraphs into one block."""
+    answer: Json = {
+        "status": "done", "facts": {"paged": True, "pageCount": 2},
+        "pages": [
+            {"number": 1, "source": "text", "blocks": [_para("p1.b0", last, 700.0)]},
+            {"number": 2, "source": "text", "blocks": [_para("p2.b0", "Adjusters reply the same day.", 72.0)]},
+        ],
+    }  # fmt: skip
+    got = _blocks(item_text("it1", "f1", "application/pdf", answer, Cleaning(), page=2))
+    assert [b["text"] for b in got] == ["Adjusters reply the same day."], got
+
+
+def test_a_page_footer_kept_by_the_cleaning_is_not_the_text_a_next_page_runs_on_from() -> None:
+    """With furniture kept, a footer is the last block of its page and ends with no closing mark, so a next page that
+    starts in lower case was glued onto it ("Page 1 of 2 adjusters within five minutes"). The footer stays its own
+    block whether the sentence is joined across it or left apart."""
+    start = _para("p1.b0", "The queue carries every claim photo to the", 700.0)
+    footer: Json = {**_para("p1.b1", "Page 1 of 2", 760.0), "furniture": True}
+    answer: Json = {
+        "status": "done", "facts": {"paged": True, "pageCount": 2},
+        "pages": [
+            {"number": 1, "source": "text", "blocks": [start, footer]},
+            {"number": 2, "source": "text", "blocks": [_para("p2.b0", "adjusters within five minutes.", 72.0)]},
+        ],
+    }  # fmt: skip
+    shown = item_text("it1", "f1", "application/pdf", answer, Cleaning(), every_page=True)
+    texts = [str(b["text"]) for b in _blocks(shown)]
+    assert "Page 1 of 2" in texts, texts
+    assert any("adjusters within five minutes." in t for t in texts), texts
+
+
+# Three pages with a "Page n of 3" footer; page 1 ends mid-sentence and page 2 carries it on. The console use case
+# uc-994 pushes the same file.
+FOOTED = Path(__file__).parent / "fixtures" / "page-footers.pdf"
+
+
+@pytest.mark.parametrize("cleaned", [False, True], ids=["footer kept", "footer cleaned"])
+async def test_a_pdf_s_page_number_footer_never_merges_into_another_block(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, cleaned: bool
+) -> None:
+    """The footer was indexed inside the words around it ("photo to the Page 1 of 3 adjusters"). With furniture
+    cleaning on it is dropped; kept, it is a block of its own on its own page."""
+    intake = KnowledgeFiles(tmp_path)
+    readings = LocalReadings(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        src, _ = await base_with(client, ("footer.pdf", FOOTED.read_bytes()))
+        data(await client.patch(f"/v1/sources/{src['id']}", json={"cleaning": {"furniture": cleaned}}))
+        await client.post(f"/v1/sources/{src['id']}/sync")
+        item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
+        stored = data(await client.get(f"/v1/items/{item['id']}"))["detail"]
+        shown = [data(await client.get(f"/v1/items/{item['id']}/text", params={"page": page})) for page in (1, 2, 3)]
+    texts = [[str(b["text"]) for b in _blocks(got)] for got in shown]
+    blocks = [*(str(c["text"]) for c in stored["chunks"]), *(t for page in texts for t in page)]
+    assert any("five minutes" in t for t in blocks), blocks
+    number = re.compile(r"Page \d of 3")
+    merged = [t for t in blocks if number.search(t) and number.sub("", t).strip()]
+    assert not merged, merged
+    if cleaned:
+        assert not [t for t in blocks if number.search(t)], blocks
+    else:
+        assert all(f"Page {n} of 3" in texts[n - 1] for n in (1, 2, 3)), texts

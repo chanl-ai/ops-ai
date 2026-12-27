@@ -256,7 +256,12 @@ await withUiStack(
       // Tools are granted on the agent's Tools tab; the page saves each edit into its draft by itself; the save after the last grant holds every tool.
       const patched = armed(james.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/agents/${AGENT}/spec` && ['get_account', 'get_statement', 'place_hold'].every((op) => (r.request().postData() ?? '').includes(`"${op}"`)), { timeout: 60_000 }));
       // The demo agent holds two tools this stack's directory does not offer; a publish is refused while it does.
+      // The page reads the agent again after each save. That read is held back here, so a removal that does not wait
+      // for its row to go presses the same Remove twice, and the second press saves nothing.
+      const agentRead = (url) => url.pathname === `/v1/agents/${AGENT}`;
+      await james.route(agentRead, (route) => (route.request().method() === 'GET' ? setTimeout(() => route.continue().catch(() => undefined), 2_000) : route.continue()));
       await removeStaleTools(james);
+      await james.unroute(agentRead);
       await grantTools(james, ['get_account', 'get_statement', 'place_hold'], JAMES);
       const patchRes = await patched;
       const saved = patchRes ? (await patchRes.json()).data : undefined;
@@ -285,15 +290,16 @@ await withUiStack(
       before = await holdsOn(moduleId, ownerContext);
       await chat(james, consoleUrl, `call place_hold {"account_id": "${ACCOUNT}", "amount": 25, "reason": "uc-086 suspected fraud"}`);
       thread = /\/chat\/([^/?#]+)/.exec(james.url())?.[1];
-      // The card waits on a decision. Only an Admin may approve their own request, so James, a builder, is offered no
-      // Approve; Maya decides it in step 10.
-      const card = await james.getByTestId('approval-waiting-on').last().waitFor({ timeout: 60_000 }).then(() => true, () => false);
-      // The bar's buttons draw a moment after the card, so give one time to draw before counting none.
-      await james.getByRole('button', { name: /^Approve/ }).first().waitFor({ timeout: 5_000 }).catch(() => undefined);
+      // The card waits on a decision. Approving a request of one's own is a permission someone must tick (ops_platform/roles.py),
+      // so James, whose chat drafted the write, is offered no Approve and is told who decides; Maya decides it in step 10.
+      // The line and the buttons come from the same card, so the line being drawn is the moment to count the buttons.
+      const waitingOn = james.getByTestId('approval-waiting-on').last();
+      const card = await waitingOn.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      const decider = card ? ((await waitingOn.innerText()).match(/^Waiting on (\S.*)$/)?.[1] ?? null) : null;
       const selfApprove = await james.getByRole('button', { name: /^Approve/ }).count();
       const sent = ((await get(`/v1/tool-modules/${moduleId}/activity`))?.recent ?? []).filter((c) => c.target === 'place_hold');
       const after = await holdsOn(moduleId, ownerContext);
-      check('9 a chat write holds for approval and reaches nothing', card && selfApprove === 0 && sent.length === 0 && before !== undefined && after?.length === before.length, { card, selfApprove, calls: sent.length, holdsBefore: before?.length, holdsAfter: after?.length, thread });
+      check('9 a chat write holds for approval and reaches nothing', card && !!decider && selfApprove === 0 && sent.length === 0 && before !== undefined && after?.length === before.length, { card, decider, selfApprove, calls: sent.length, holdsBefore: before?.length, holdsAfter: after?.length, thread });
     });
 
     // 10. An approver on the module's team decides it in Reviews; the write reaches the bank once.

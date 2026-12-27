@@ -363,10 +363,10 @@ async def thread_pin(rt: Runtime, graph: str) -> int | None:
     return row.published_version
 
 
-async def move_pointer(rt: Runtime, workflow_id: str, version: int) -> None:
+async def move_pointer(rt: Runtime, workflow_id: str, version: int, *, by: str) -> None:
     """Points a registry workflow at `version`; a no-op for a graph the registry does not hold."""
     if await registry(rt).find(workflow_id) is not None:
-        await registry(rt).update(workflow_id, published_version=version)
+        await registry(rt).point_to(workflow_id, version, by=by)
 
 
 async def publish(
@@ -376,6 +376,9 @@ async def publish(
     console graph beside it and points the workflow at it."""
     assert rt.graph_store is not None
     reg = registry(rt)
+    row = await reg.find(workflow_id)
+    if row is not None and row.status == "deleted":
+        raise Conflict(f"Workflow {workflow_id} was deleted before it was published.", code="workflow_deleted")
     previous = await reg.versions(workflow_id)
     version = await rt.graph_store.publish(workflow_id, d.model_dump(mode="json"), d.digest(), now_iso())
     changes = ["First version"] if not previous else _graph_changes(previous[0].graph, graph)
@@ -391,7 +394,7 @@ async def publish(
             "review_id": review_id,
         }
     )
-    await reg.update(workflow_id, published_version=version, status="live", draft=None)
+    await reg.point_to(workflow_id, version, by=by, review_id=review_id, status="live", draft=None)
     return version
 
 
@@ -494,7 +497,7 @@ async def follow_seed(rt: Runtime, seeded: dict[str, int]) -> None:
                 "review_id": None,
             }
         )
-        await reg.update(name, published_version=version)
+        await reg.point_to(name, version, by=SEED_REQUESTER)
 
 
 SEED_REQUESTER = "seed"
@@ -512,6 +515,7 @@ async def _seed_for_review(
     note = "The seed's definition changed"
     info: Json = {
         "workflowId": name,
+        "workflowName": row.name,
         "fromVersion": row.published_version or 0,
         "toVersion": version,
         "note": note,

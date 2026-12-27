@@ -20,6 +20,7 @@ services keep pytest and the console keeps its own checks.
 | `src/scaffold.ts` | `new`: next id, doc from the template, registry row, docs index row, and an api script that fails until it is written |
 | `src/harness.ts` | For Node (ui) scripts: checks, and `withUiStack`, which starts the agents service on the scripted model and a console dev server pointed at it. Its `chromium` fails the run when a page reads the console's mock beside real services, unless the script called `expectSampleData(path)` |
 | `src/cli.ts` | `list`, `show`, `test`, `coverage`, `new` |
+| `src/watch.ts` | `make usecase-watch`: the refusal while the standing ports are held, a watched run is going or the Chrome does not answer, and how a kept run (`KEEP=1`) waits and ends |
 
 ## Verdict and exit codes
 

@@ -4,7 +4,7 @@
 # (alembic_version_platform).
 STACK_SVC := platform
 include ../../make/service-common.mk
-.PHONY: install run test lint typecheck verify migrate clean openapi-check
+.PHONY: install run test lint typecheck checks verify migrate clean openapi-check
 
 PY_DIRS := src tests migrations scripts
 
@@ -32,7 +32,9 @@ test: ## pytest on the test database (make db-up); T= runs only those files
 openapi-check: ## openapi.json matches the apps and every operation is typed
 	uv run python scripts/check_openapi.py
 
-verify: lint typecheck test openapi-check ## lint, typecheck, test and the OpenAPI gate
+verify: checks test ## lint, typecheck, the OpenAPI gate and test
+
+checks: lint typecheck openapi-check ## Everything verify runs but the tests; CI runs it beside the test shards
 
 clean: ## Remove caches
 	rm -rf .pytest_cache .ruff_cache

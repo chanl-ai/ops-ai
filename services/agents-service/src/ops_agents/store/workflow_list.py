@@ -16,7 +16,7 @@ from ops_store.listing import ListPage, list_page
 from ops_store.team_scope import team_visible
 
 from .agent_registry import publish_requests
-from .definition_list import ENGINE_KIND, definition_columns, shown_unless_asked
+from .definition_list import ENGINE_KIND, definition_columns, is_asked, shown_unless_asked
 from .graphs import graph_threads, mine
 from .tenancy import current_tenant
 from .workflow_registry import registry_workflow_versions, registry_workflows
@@ -209,7 +209,7 @@ async def page_details(
             p.c.status == "pending",
             sa.or_(
                 sa.and_(p.c.kind == WORKFLOW_KIND, p.c.subject_id.in_(v1_ids or [""])),
-                sa.and_(p.c.kind == ENGINE_KIND, p.c.subject_id.in_(v2_ids or [""])),
+                sa.and_(p.c.kind == ENGINE_KIND, p.c.subject_id.in_(v2_ids or [""]), is_asked()),
             ),
         )
         .order_by(p.c.created_at.desc(), p.c.id)

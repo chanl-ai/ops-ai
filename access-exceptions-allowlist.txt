@@ -34,6 +34,7 @@ services/tools-service/src/ops_tools/approvals.py refusal asker_required 1 E60  
 services/tools-service/src/ops_tools/approvals.py refusal asker_mismatch 1 E60  # keep tools: the person named must be the recorded asker
 services/tools-service/src/ops_tools/modules/service.py refusal plugin_module 1 E45  # keep tools: a plugin's module is changed by its plugin
 services/platform-service/src/ops_platform/teams.py refusal domain_not_allowed 1 E18  # keep platform: the workspace's allowed email domains, a setting
+services/platform-service/src/ops_platform/api/risk_routes.py refusal service_required 1 E64  # keep platform: the review decision route answers tools-service's token only; the person's right is checked by can() under reviews.decide and risk.manage
 services/platform-service/src/ops_platform/policies.py conflict policy_retired 1 E62  # keep platform: an older console saving the retired switch is told where it went
 services/platform-service/src/ops_platform/policies.py conflict approval_floor 1 E55  # keep platform: a team's approval rule stays at or above the Security team's floor
 services/platform-service/src/ops_platform/roles.py conflict privileged_for_group 1 E56  # keep platform: a privileged role goes to people only, never to a group
@@ -81,6 +82,7 @@ packages/ops_access/src/ops_access/policies.py policy-default securityStepsAlway
 packages/ops_access/src/ops_access/policies.py policy-default securityTeamAddsSecrets=false 1 open  # keep platform: an open default, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default skillPublishStrict={} 1 open  # keep platform: an open default, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default evalsRequired={} 1 open  # keep platform: off by default; a failed blocking eval step still stops a publish
+packages/ops_access/src/ops_access/policies.py policy-default ownerRequired={} 1 open  # keep platform: an open default, read live by agents-service on each publish
 packages/ops_access/src/ops_access/policies.py policy-default stepUp=false 1 open  # keep platform: an open default, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default taskAssist={} 1 E03  # keep platform: holds something back by decision, read through policy()
 packages/ops_access/src/ops_access/policies.py policy-default toolWritesNeedApproval={} 1 open  # keep platform: an open default, read through policy()
@@ -112,6 +114,7 @@ packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequir
 * conflict already_granted 0 state
 * conflict already_published 0 state
 * conflict already_resumed 0 state
+* conflict already_sent 0 state
 * conflict app_in_use 0 state
 * conflict archived_too_recently 0 state
 * conflict break_glass_last 0 state
@@ -164,6 +167,7 @@ packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequir
 * conflict never_published 0 state
 * conflict no_default_agent 0 state
 * conflict no_draft 0 state
+* conflict no_evidence 0 state
 * conflict no_security_team 0 state
 * conflict no_sla_waiting 0 state
 * conflict no_team_account 0 state
@@ -214,6 +218,7 @@ packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequir
 * conflict source_paused 0 state
 * conflict stale_base 0 state
 * conflict stale_pause 0 state
+* conflict stale_revision 0 state
 * conflict stale_version 0 state
 * conflict sync_running 0 state
 * conflict target_in_use 0 state
@@ -229,6 +234,7 @@ packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequir
 * conflict widget_retired 0 state
 * conflict widget_taken 0 state
 * conflict workflow_archived 0 state
+* conflict workflow_deleted 0 state
 * conflict workflow_owned 0 state
 * conflict workflow_paused 0 state
 services/agents-service/src/ops_agents/api/routers/forms.py refusal form_members_only 1 E47  # keep agents: a members-only form is its team's own

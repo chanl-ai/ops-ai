@@ -281,6 +281,8 @@ def main() -> None:
             knowledge=KnowledgeSearch(client("kb", settings.kb_url, ["knowledge:view"])) if settings.kb_url else None,
             # The Workspace app's tools call the console's routes as the person (mcp_tools.WORKSPACE).
             workspace=platform_tools(settings, agents_url),
+            # apply_risk_review hands an AI Risk review's decision back to platform-service (risk:manage).
+            platform=client("platform", settings.platform_url, ["risk:manage"]) if settings.platform_url else None,
         ),
         review_key=settings.review_key.get_secret_value(),
         # Every approver a token names has a review row in agents-service, which owns them.

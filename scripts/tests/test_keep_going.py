@@ -47,3 +47,19 @@ def test_a_run_whose_checks_all_pass_reports_green(tmp_path: Path) -> None:
     assert run(failed, "true").returncode == 0
     report = run("--report", failed)
     assert (report.returncode, report.stdout.strip()) == (0, "verify: every check passed")
+
+
+def test_a_chained_check_that_fails_in_its_second_half_is_listed_and_fails_the_run() -> None:
+    """Six checks in make/checks.mk are written `A && B`. keep_going.sh got only A, so B's failure never reached the
+    "N check(s) failed" list. The second check shows the run goes on past the chained one."""
+    root = SCRIPT.parents[1]
+    made = subprocess.run(
+        [
+            "make", "-C", str(root), "-f", "make/checks.mk", "checks", f"ROOT={root}",
+            "CHECKS=chained after", "check-run.chained=true && false", "check-run.after=true",
+        ],
+        capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    output = made.stdout + made.stderr
+    assert made.returncode != 0, output
+    assert "1 check(s) failed" in output and "true && false" in output, output

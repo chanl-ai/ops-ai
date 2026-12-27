@@ -24,7 +24,7 @@ from ops_agents.api.sweeper import sweep_once
 from ops_agents.store.leases import thread_leases
 from ops_service_kit.ids import now_iso
 from ops_service_kit.settings import Settings
-from tests.conftest import SEED, FakeGraphModels, empty_engine, sse_events, started
+from tests.conftest import SEED, FakeGraphModels, empty_engine, sse_events, started, stopped_clock
 
 EMAIL: dict[str, Any] = json.loads(
     (Path(__file__).parents[1] / "fixtures" / "seed" / "dispute_emails.json").read_text()
@@ -67,6 +67,19 @@ async def until(condition: Callable[[], Awaitable[bool]], timeout: float = 10.0)
         await asyncio.sleep(0.02)
 
 
+def hold_extracts(monkeypatch: pytest.MonkeyPatch, *procs: Proc) -> asyncio.Event:
+    """Keeps a run at its extract step, and so on its thread, until the returned event is set."""
+    release = asyncio.Event()
+    for p in procs:
+
+        async def extract(*args: Any, real: Any = p.models.extract) -> Any:
+            await release.wait()
+            return await real(*args)
+
+        monkeypatch.setattr(p.models, "extract", extract)
+    return release
+
+
 async def new_thread(p: Proc) -> str:
     return (await p.client.post("/v1/threads", json={"graph": "complex_workflow"})).json()["data"]["threadId"]
 
@@ -77,10 +90,16 @@ async def start(p: Proc, tid: str, delay_ms: int) -> Any:
     )
 
 
-async def test_two_processes_cannot_run_one_thread(procs: tuple[Proc, Proc]) -> None:
+async def test_two_processes_cannot_run_one_thread(procs: tuple[Proc, Proc], monkeypatch: pytest.MonkeyPatch) -> None:
     a, b = procs
     tid = await new_thread(a)
-    ra, rb = await asyncio.gather(start(a, tid, 300), start(b, tid, 300))
+    stopped_clock(monkeypatch)
+    release = hold_extracts(monkeypatch, a, b)
+    both = [asyncio.create_task(start(p, tid, 0)) for p in procs]
+    # The refused one answers first: the other is held until it has.
+    await asyncio.wait(both, timeout=20, return_when=asyncio.FIRST_COMPLETED)
+    release.set()
+    ra, rb = await asyncio.gather(*both)
     codes = sorted([ra.status_code, rb.status_code])
     assert codes == [200, 409], (ra.text, rb.text)
     refused = ra if ra.status_code == 409 else rb
@@ -110,14 +129,25 @@ async def test_stale_lease_from_dead_owner_is_reclaimed(procs: tuple[Proc, Proc]
     assert await a.rt.leases.held(tid) is None  # pyright: ignore[reportOptionalMemberAccess]
 
 
-async def test_heartbeat_keeps_a_long_node_leased(procs: tuple[Proc, Proc]) -> None:
+async def test_heartbeat_keeps_a_long_node_leased(procs: tuple[Proc, Proc], monkeypatch: pytest.MonkeyPatch) -> None:
     a, b = procs
     tid = await new_thread(a)
-    run = asyncio.create_task(start(a, tid, 1500))  # each extract outlasts the 0.6 s TTL
-    await asyncio.sleep(1.0)
+    now = stopped_clock(monkeypatch)
+    release = hold_extracts(monkeypatch, a)
+    run = asyncio.create_task(start(a, tid, 0))
+
+    async def renewed() -> bool:
+        held = await a.rt.leases.held(tid)  # pyright: ignore[reportOptionalMemberAccess]
+        return held is not None and held.heartbeat_at >= now[0]
+
+    await until(renewed)
+    for _ in range(3):  # each step is inside the 0.6 s TTL, together they pass it
+        now[0] += 0.4
+        await until(renewed)
     second = await start(b, tid, 0)
     assert second.status_code == 409, second.text
     assert await sweep_once(b.rt) == []
+    release.set()
     first = await run
     assert sse_events(first.text)[-1]["data"]["status"] == "interrupted"
 

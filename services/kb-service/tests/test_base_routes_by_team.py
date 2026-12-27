@@ -1,6 +1,7 @@
 """A person in one team queries another team's knowledge base by its id, in the same tenant, and is told no such base
-exists. The query route is the one route that reads a base by id with no cross-team case in test_team_isolation.py
-(which holds get, documents and card); this one fails if the Playground's query returns the other team's passages."""
+exists. The query and search routes read a base by id with no cross-team case in test_team_isolation.py (which holds
+get, documents, card and a document's detail, text and pieces); these fail if the Playground's query or the agents'
+search returns the other team's passages."""
 
 from __future__ import annotations
 
@@ -28,4 +29,15 @@ async def test_another_teams_base_is_not_queried(client: httpx.AsyncClient) -> N
     mine = await client.post(f"/v1/knowledge-bases/{base['id']}/query", json=ask, headers=FRAUD)
     assert mine.status_code == 200 and mine.json()["data"]["citations"], mine.text
     theirs = await client.post(f"/v1/knowledge-bases/{base['id']}/query", json=ask, headers=OPS)
+    assert theirs.status_code == 404, theirs.text
+
+
+async def test_another_teams_base_is_not_searched(client: httpx.AsyncClient) -> None:
+    """The search route agents-service and the Playground call: a base a person's team does not own is unknown to
+    them, so its passages never come back."""
+    base = await _fraud_base(client)
+    ask = {"kbIds": [base["id"]], "question": "international wire fee"}
+    mine = await client.post("/v1/knowledge-bases/search", json=ask, headers=FRAUD)
+    assert mine.status_code == 200 and mine.json()["data"]["passages"], mine.text
+    theirs = await client.post("/v1/knowledge-bases/search", json=ask, headers=OPS)
     assert theirs.status_code == 404, theirs.text

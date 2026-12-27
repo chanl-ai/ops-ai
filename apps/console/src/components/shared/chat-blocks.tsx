@@ -92,15 +92,17 @@ const TOOL_STATE: Record<ChatToolState, ToolUIPart['state']> = {
   gated: 'approval-requested',
 };
 
-/** One tool call: its name and state on one line, open to show the input and the output. */
-export function ChatToolCall({ name, state, input, output, error, detail, badge }: { name: string; state: ChatToolState; input: unknown; output?: unknown; error?: string; detail?: React.ReactNode; badge?: React.ReactNode }) {
+/** One tool call: its name and state on one line, open to show the input and the output. `summary` stays in view while
+ * the card is closed, for a call whose work goes on after it returned. */
+export function ChatToolCall({ name, state, input, output, error, detail, badge, summary }: { name: string; state: ChatToolState; input: unknown; output?: unknown; error?: string; detail?: React.ReactNode; badge?: React.ReactNode; summary?: React.ReactNode }) {
   return (
     <Tool className="mb-0 bg-muted/30" data-testid="chat-tool-call" data-state={state}>
       <ToolHeader title={name} type={`tool-${name}`} state={TOOL_STATE[state]} badge={badge} className="p-2 [&_span]:text-xs" />
+      {summary && <div className="px-2 pb-2 text-xs text-muted-foreground">{summary}</div>}
       <ToolContent>
         {detail && <div className="px-4 pt-3 text-xs text-muted-foreground">{detail}</div>}
         <ToolInput input={input} />
-        {state === 'running' ? <p className="px-4 pb-4 text-xs text-muted-foreground">Waiting for the tool to return…</p> : <ToolOutput output={output as ToolUIPart['output']} errorText={error} />}
+        {state === 'running' && !summary ? <p className="px-4 pb-4 text-xs text-muted-foreground">Waiting for the tool to return…</p> : <ToolOutput output={output as ToolUIPart['output']} errorText={error} />}
       </ToolContent>
     </Tool>
   );
@@ -124,6 +126,7 @@ export function ChatPrompt({
   status,
   header,
   runningLine,
+  compact,
 }: {
   value: string;
   onChange: (text: string) => void;
@@ -143,6 +146,8 @@ export function ChatPrompt({
   header?: React.ReactNode;
   /** While a reply runs, what it is doing, beside the Stop button ("Replying · step 2 of 3"). */
   runningLine?: string;
+  /** An empty box one line high, for a page where the conversation above it needs the height. It still grows. */
+  compact?: boolean;
 }) {
   return (
     <PromptInput
@@ -154,7 +159,7 @@ export function ChatPrompt({
       }}
     >
       {header && <PromptInputHeader className="px-3 pt-3">{header}</PromptInputHeader>}
-      <PromptInputTextarea value={value} onChange={(e) => onChange(e.currentTarget.value)} placeholder={placeholder} autoFocus={autoFocus} aria-label="Message" className="max-h-48 min-h-14" />
+      <PromptInputTextarea value={value} onChange={(e) => onChange(e.currentTarget.value)} placeholder={placeholder} autoFocus={autoFocus} aria-label="Message" className={cn('max-h-48', compact ? 'min-h-10 py-2.5' : 'min-h-14')} />
       <PromptInputFooter>
         <PromptInputTools className="flex-wrap">{tools}</PromptInputTools>
         <span className="ml-auto flex items-center gap-2">

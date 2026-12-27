@@ -1,0 +1,1 @@
+{"date": "2026-12-26", "title": "Applying a workflow keeps a newer draft", "description": "An exported workflow file no longer replaces a newer draft someone else saved. You can edit the same file and apply it again.", "tag": "fix"}

@@ -80,6 +80,13 @@ KIND = {
     "risk_project.risk_level_set": "edited",
     # A question asked of AI Risk, counted for the per-person limit; the entry names the base asked, not the question.
     "risk.ask": "checked",
+    # Written by agents-service with each publish and each step of its request.
+    "publish.requested": "requested",
+    "publish.approved": "approved",
+    "publish.rejected": "rejected",
+    "publish.returned": "returned",
+    "publish.withdrawn": "withdrawn",
+    "publish.published": "published",
 }
 
 # Every route that changes a workspace or a team, and the audit action it writes in the same transaction. The
@@ -118,8 +125,8 @@ ROUTE_ACTIONS: dict[tuple[str, str], str] = {
 # Changes, the page's first view, where the edits a person looks for would otherwise sit behind pages of them.
 SIGN_INS = frozenset(a for a, k in KIND.items() if k == "login")
 
-# The audit page's views, as the platform actions each holds; platform-service records no publishes. A view in
-# EVERYTHING_BUT holds every action except the ones named.
+# The audit page's views, as the platform actions each holds. A view in EVERYTHING_BUT holds every action except the
+# ones named.
 EVERYTHING_BUT: dict[str, frozenset[str]] = {"changes": SIGN_INS}
 VIEWS: dict[str, frozenset[str]] = {
     "sign_ins": SIGN_INS,
@@ -136,7 +143,7 @@ VIEWS: dict[str, frozenset[str]] = {
             "risk_project.deleted",
         }
     ),
-    "publishes": frozenset(),
+    "publishes": frozenset(a for a in KIND if a.startswith("publish.")),
 }
 
 
@@ -205,6 +212,9 @@ async def record_delivered(
         if (await c.execute(sa.select(audit_entries.c.id).where(audit_entries.c.id == entry_id))).first():
             return False
         known = (await c.execute(sa.select(teams.c.id).where(teams.c.id == team_id))).first() is not None
+        # A service names a person by email; kept as the person, so the page and an export say who.
+        named = sa.and_(users.c.tenant_id == tenant_id, sa.func.lower(users.c.email) == actor.lower())
+        person = (await c.execute(sa.select(users.c.id).where(named))).scalars().first()
         given = payload.get("detail")
         detail: dict[str, JsonValue] = dict(given) if isinstance(given, dict) else {}
         if not known:
@@ -214,7 +224,7 @@ async def record_delivered(
                 id=entry_id,
                 tenant_id=tenant_id,
                 team_id=team_id if known else None,
-                actor=actor,
+                actor=person or actor,
                 action=str(payload["action"]),
                 target_kind=str(payload["targetKind"]),
                 target_id=str(payload["targetId"]),

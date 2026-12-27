@@ -26,7 +26,8 @@ def service_token(
     team_id: str | None = None,
 ) -> str:
     """The token one service presents to another (`mint_service_token`), with a test's lifetime: the product's 60
-    seconds run out on a loaded machine while a test still sends the token."""
+    seconds run out on a loaded machine while a test still sends the token. The one mint a test calls for a service
+    token (scripts/tests/test_test_token_lifetime.py)."""
     return mint_service_token(
         signer, service=service, audience=audience, tenant_id=tenant_id, ttl_s=ttl_s, scopes=scopes, team_id=team_id
     )

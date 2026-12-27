@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "A chat's plan follows its workflow run",
+  "description": "A plan step that started a long workflow now ends when the workflow does, also after a reload. A reply shows its plan once.",
+  "tag": "fix"
+}

@@ -35,6 +35,7 @@ and a vendor review waiting. She then sets it to High because the pilot runs in 
 | S5 | A member of the team without `access.manage` is refused | api | 10 | 10 |
 | S6 | Through the SDK, five answers give the level, and a level set by hand reads back with its reason | sdk | 1-4 | 4 |
 | S7 | Through the CLI, a missing answer sends nothing, five answers print the level, and the level is set by hand | cli | 1-4 | 4 |
+| S9 | Through the CLI, `opsai risk projects send` refuses a project with no assessment, sends an assessed one to In review, and refuses a second send while one waits, each refusal exiting non-zero in the route's words | cli | 11-13 | 13 |
 | S8 | On the Assessment tab, Save waits for every answer, five answers save as Critical, and the level is set by hand only with a reason | ui | 1-4 | 4 |
 
 ## Preconditions
@@ -58,6 +59,9 @@ and a vendor review waiting. She then sets it to High because the pilot runs in 
 | 8 | Priya sets the level to High with a reason | 200; previous level Critical, now High, set by hand |
 | 9 | Priya reads the audit log for the project | One `risk_project.risk_level_set` entry with Critical, High and the reason |
 | 10 | James reads and answers the assessment | 403 each |
+| 11 | Priya runs `opsai risk projects send` on the project before it is assessed | Exit not 0; `no_assessment:` and the route's sentence on stderr |
+| 12 | Priya runs it again once the project is assessed | Exit 0; the project is printed `now in_review` |
+| 13 | Priya runs it a third time | Exit not 0; `sign_off_waiting:` and the route's sentence |
 
 Each layer deletes the project it added at the end.
 
@@ -74,3 +78,7 @@ Each layer deletes the project it added at the end.
 
 Step 2 fails while the read starts from the intake instead of the project: before that fix it answered 404 for a project
 never assessed, and the UI walk of the Assessment tab failed on that request (2026-12-15).
+
+Steps 11 and 13 fail when the CLI exits 0 on a refused call: with `refuse` in `_cli/common.py` returning 0, the run
+printed `FAIL 11 ... (0, '... no_assessment: Take the assessment before sending this project for sign-off.')` and the
+same for `sign_off_waiting` (2026-12-22).

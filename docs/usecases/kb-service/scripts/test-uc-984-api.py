@@ -94,8 +94,15 @@ def main() -> None:
             locked = rows.get("salary-bands-locked.pdf", {})
             check("6 a password-protected PDF says it is protected by a password", locked.get("status") == "failed" and "password" in str(locked.get("error", "")).lower(), locked.get("error"))
             blank = rows.get("blank-scan.pdf", {})
-            reason = str(blank.get("error", ""))
-            check("7 a blank scan's reason is plain words with no internal code", blank.get("status") == "failed" and reason != "" and "_" not in reason.split(":", maxsplit=1)[0], reason)
+            # Read by OCR a blank scan holds no words: indexed with a plain warning and no error class. With no OCR on the
+            # install nobody looked at it, so it fails with a reason. Either way the words carry no internal code.
+            reason = str(blank.get("error") or blank.get("warning") or "")
+            looked = blank.get("status") == "indexed" and reason.startswith("No text was found") and not blank.get("errorClass")
+            check(
+                "7 a blank scan says in plain words why it has no text, with no internal code",
+                (looked or (blank.get("status") == "failed" and reason != "")) and "_" not in reason.split(":", maxsplit=1)[0],
+                {"status": blank.get("status"), "reason": reason},
+            )
 
             # 8 A new version of the policy changes what page 30 says.
             newer = put_in_files(fl, "travel-expense-policy.pdf", docs.policy(290))

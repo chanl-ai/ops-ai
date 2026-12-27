@@ -23,7 +23,7 @@ from ops_service_kit.http import Envelope
 from ops_service_kit.narrow import json_object
 
 from ...store.events import EventLog
-from .. import chat_frames, hitl_facade
+from .. import ai_steps_gate, chat_frames, hitl_facade
 from ..auth import Principal, principal
 from ..chat_threads import may_read_run_steps, may_read_thread, reply_usage, seen_by
 from ..deps import Runtime, runtime
@@ -129,9 +129,8 @@ async def run_trace(
         raise NotFound("Run")
     events = await EventLog(store.engine).run_events(thread_id, run_id, 0)
     agent = json_object(thread.model_dump().get("meta")).get("agentId")
-    found = rt.catalog.agent_in_flight(str(agent)) if agent else None
     trace = trace_of(
-        thread_id, run_id, events, agent_id=str(agent) if agent else None, mask=found.redact_pii if found else True
+        thread_id, run_id, events, agent_id=str(agent) if agent else None, mask=ai_steps_gate.agent_masks(rt, thread)
     )
     if rt.usage is not None:
         trace.usage = reply_usage(run, (await rt.usage.totals_by_run(thread_id)).get(run_id))

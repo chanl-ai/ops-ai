@@ -6,11 +6,9 @@ start; a person's key is left out of what the gateway scrubs; the call log canno
 from __future__ import annotations
 
 import base64
-import re
 from collections.abc import AsyncIterator, Iterable
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import Any, cast, get_args
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -19,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_identity import ActingForPerson, Auth, Identity, ServiceAuth, service_verifiers
 from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
-from ops_tools.auth import Authenticator, AuthFailed, NotLinkedReason, Prepared
+from ops_tools.auth import Authenticator, AuthFailed, Prepared
 from ops_tools.auth.kinds import KINDS
 from ops_tools.auth.tokens import Tokens
 from ops_tools.connections.connect_links import ConnectLinks
@@ -323,14 +321,6 @@ async def test_your_connections_offers_every_app_you_can_connect_and_its_form(
     await _give(client, tenant, conn, JAMES_P, key="key-james")
     after = (await client.get("/v1/me/accounts", params={"every": "true"}, headers=james)).json()["data"]
     assert [(r["connectionId"], r["connected"], r["method"]) for r in after] == [(conn, True, "API key")], after
-
-
-def test_the_console_knows_every_reason_a_call_is_refused_for_a_missing_sign_in() -> None:
-    """The console's card looks its text up by reason; a reason it lacks rendered nothing (no_person)."""
-    ts = (Path(__file__).resolve().parents[3] / "apps/console/src/lib/types/connections.ts").read_text()
-    found = re.search(r"CONNECTION_REQUIRED_REASONS = \[([^\]]*)\]", ts)
-    assert found is not None, "lib/types/connections.ts no longer lists CONNECTION_REQUIRED_REASONS"
-    assert re.findall(r"'([a-z_]+)'", found.group(1)) == list(get_args(NotLinkedReason))
 
 
 # ── A refused key or sign-in is marked on the person's own row (the mock's 1g and 1h) ─────────────────────

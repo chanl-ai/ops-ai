@@ -12,6 +12,7 @@ from dataclasses import replace
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.config import get_config
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
@@ -19,6 +20,7 @@ from langgraph.types import interrupt
 from ops_agent_kernel.types import (
     AgentSettings,
     AttachedFile,
+    EarlierRun,
     Passage,
     Resume,
     Skill,
@@ -45,11 +47,14 @@ from .common import (
     agent_grants,
     approval_token,
     emit,
+    in_turn_time,
     interrupt_from_state,
     interrupt_to_state,
     kernel_turn,
     needs_step_up,
     ports_with_workflows,
+    today,
+    turn_time,
     with_apps,
     with_memory,
 )
@@ -77,6 +82,29 @@ def _carried_run(source: Sequence[Mapping[str, JsonValue]]) -> SkillRunState | N
         if m.get("role") == "assistant" and m.get("skillRun"):
             return SkillRunState.model_validate(m["skillRun"])
     return None
+
+
+async def _chat_runs(deps: GraphDeps, since: object, plan: object) -> list[EarlierRun]:
+    """The conversation's workflow runs as the turn takes them up (`WorkflowRunner.of_chat`): those not ended, those
+    that ended since `since`, and those the open `plan`'s steps name. The runs remember their conversation on their
+    own rows, so nothing a reply stored is needed to find them."""
+    if deps.workflows is None:
+        return []
+    thread_id = str((get_config().get("configurable") or {}).get("thread_id") or "")
+    steps = cast(JsonList, cast(Json, plan).get("steps") or []) if isinstance(plan, dict) else []
+    named = [str(i) for s in steps if isinstance(s, dict) for i in cast(JsonList, s.get("runs") or [])]
+    return await deps.workflows.of_chat(thread_id, since=str(since) if since else None, ids=named)
+
+
+async def _withheld(deps: GraphDeps, a: AgentDefinition) -> list[str]:
+    """What the agent holds that the turn's person may not use, a sentence each (`WorkflowRunner.withheld`)."""
+    granted = [g for g in a.tools if g.startswith("workflow:")]
+    return await deps.workflows.withheld(granted) if deps.workflows is not None and granted else []
+
+
+def _sent_before(source: Sequence[Mapping[str, JsonValue]]) -> JsonValue:
+    """When the message before this one was sent."""
+    return next((m.get("at") for m in reversed(source) if m.get("role") == "user"), None)
 
 
 def _with_turn_skills(settings: AgentSettings, turn: Json | None) -> AgentSettings:
@@ -135,6 +163,11 @@ class AgentState(TypedDict):
     # Set by a chat run only: the person in the conversation, who the agent may ask a question (kernel ask.py). A
     # helper's run, a schedule or a workflow step has none, so it is offered no question tool.
     asker: NotRequired[str]
+    # The person's time zone, and when the message was sent (ISO). The time is kept so a failed reply run
+    # again on a later day repeats the same model calls, which are then not paid for twice; the turn after an
+    # approval may come days later and is told the day it runs on.
+    time_zone: NotRequired[str | None]
+    sent_at: NotRequired[str]
     # The apps the person answered "Allow for this chat" for (module id, else server name): kept by the thread's
     # checkpoint, so later turns of this chat only stop asking before their changes.
     writes_allowed: NotRequired[list[str]]
@@ -281,6 +314,7 @@ def build(
             for p in state.get("attached_passages") or []
         ]
         ids = turn_ids("agent")
+        at = turn_time(state.get("sent_at"))
         req = TurnRequest(
             run_id=ids[0],
             turn_id=ids[1],
@@ -300,6 +334,9 @@ def build(
             earlier_reads=reads,
             carried_plan=open_plan,
             carried_run=_carried_run(source),
+            handed_to=a.id if h is not None and h.count else None,
+            earlier_runs=await _chat_runs(deps, _sent_before(source), open_plan),
+            withheld=await _withheld(deps, a),
             user_turn=message,
             kb_ids=_granted(chosen, grants),
             all_team_knowledge=a.all_team_knowledge,
@@ -312,10 +349,14 @@ def build(
             # A conversation that named knowledge bases, or attached a file, asked for knowledge; one that named none
             # gets the agent's passages when they match, and finding none is not a no-answer.
             knowledge_asked=bool(chosen.get("kb_ids")) or bool(attached),
+            today=today(state.get("time_zone"), at),
         )
         # The agent is the actor of every call its turn makes, in the gateway's log, on the accounts it and the chat
         # chose.
-        with acting_as(f"agent:{a.id}", turn_environment(state), turn_accounts(a, state)):
+        with (
+            acting_as(f"agent:{a.id}", turn_environment(state), turn_accounts(a, state)),
+            in_turn_time(state.get("time_zone"), at),
+        ):
             return await kernel_turn("agent", req, ports, deps.meter, deps.model_alias)
 
     async def operations() -> list[OperationRef]:
@@ -384,6 +425,7 @@ def build(
         now = await allowed_now(state, d)
         effective = _effective(state)
         resume_ids = turn_ids("resume")
+        at = turn_time()
         req = TurnRequest(
             run_id=resume_ids[0],
             turn_id=resume_ids[1],
@@ -411,8 +453,16 @@ def build(
                 if approved
                 else None,
             ),
+            # Since the reply that paused was sent: a run that ended while it waited is read here.
+            earlier_runs=await _chat_runs(
+                deps, state.get("sent_at"), interrupt_from_state(state.get("pending") or {}).plan
+            ),
+            today=today(state.get("time_zone"), at),
         )
-        with acting_as(f"agent:{a.id}", turn_environment(state), turn_accounts(a, state)):
+        with (
+            acting_as(f"agent:{a.id}", turn_environment(state), turn_accounts(a, state)),
+            in_turn_time(state.get("time_zone"), at),
+        ):
             result = await kernel_turn("resume", req, ports, deps.meter, deps.model_alias)
         out: Json = {
             "messages": [{"role": "assistant", "content": result.text}],

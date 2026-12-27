@@ -15,8 +15,10 @@ the provider's content filter. `ends_times` limits it to the first n matches per
 written, so a caller's second ask can succeed; without it every match ends early. A refusal is written on a
 non-streamed reply only: models-service's stream has no field for it. `ends` is for a single call or a text, not
 `tools`.
+A rule with `told` applies only when the system prompt matches that pattern, so a reply can turn on what the caller told
+the model (an agent's instructions, the runs a conversation started) as a real model's does.
 Named groups in `when` (which
-sees the knowledge block ahead of the question) and `result` fill `{name}` in the text and the arguments: a rule
+sees the knowledge block ahead of the question), `told` and `result` fill `{name}` in the text and the arguments: a rule
 fires only on its evidence and quotes it. With no rule matching, the scripted provider's `call <tool> {json}`
 convention applies. Otherwise the reply is text naming the agent from the system prompt (`You are <name>,`) and the
 gist of the last message, so a caller can tell which prompt and which turn produced it. Token counts are word counts,
@@ -83,6 +85,8 @@ class Rule:
     # question; None ends every match.
     ends: str | None = None
     ends_times: int | None = None
+    # A pattern the system prompt must match, beside `when` or `after`, its named groups filling `{name}` as theirs do.
+    told: str | None = None
 
 
 @dataclass(frozen=True)
@@ -114,6 +118,7 @@ def load_script(folder: Path) -> Script:
             int(_refuse(r).get("times") or 1),
             ends=str(r["ends"]) if r.get("ends") else None,
             ends_times=int(r["ends_times"]) if r.get("ends_times") is not None else None,
+            told=str(r["told"]) if r.get("told") else None,
         )
         for r in listed
     ]
@@ -243,6 +248,7 @@ def _rule_for(script: Script, messages: list[dict[str, Any]], offered: set[str])
     last = messages[-1] if messages else {}
     finished = _last_call(messages)
     user_said = [_text(m) for m in messages if m.get("role") == "user"]
+    system = "\n\n".join(_text(m) for m in messages if m.get("role") in ("system", "developer"))
     for rule in script.rules:
         if rule.tool and rule.tool not in offered and not (rule.force and offered - {ANSWER_TOOL}):
             continue
@@ -255,6 +261,11 @@ def _rule_for(script: Script, messages: list[dict[str, Any]], offered: set[str])
             if earlier is None:
                 continue
             captured.update({k: v for k, v in earlier.groupdict().items() if v is not None})
+        if rule.told:
+            on_system = re.search(rule.told, system, re.IGNORECASE | re.DOTALL)
+            if on_system is None:
+                continue
+            captured.update({k: v for k, v in on_system.groupdict().items() if v is not None})
         if rule.after:
             if finished != rule.after:
                 continue
@@ -483,8 +494,9 @@ def create_app(script: Script, api_key: str | None = None, azure_region: str = "
     early: dict[tuple[int, str], int] = {}
 
     def wrong_key(request: Request) -> JSONResponse | None:
-        sent = request.headers.get("authorization")
-        if api_key is None or sent is None or sent == f"Bearer {api_key}":
+        # OpenAI's key comes as a bearer token, Anthropic's as `x-api-key`; every one the request sends must be right.
+        bearer, x_api_key = request.headers.get("authorization"), request.headers.get("x-api-key")
+        if api_key is None or (bearer in (None, f"Bearer {api_key}") and x_api_key in (None, api_key)):
             return None
         error = {"message": "Incorrect API key provided.", "type": "invalid_request_error", "code": "invalid_api_key"}
         return JSONResponse({"error": error}, status_code=401)

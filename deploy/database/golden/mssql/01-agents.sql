@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- agents-service, stamped at 20261225_0100_access_starter
+-- agents-service, stamped at 20261225_2200_runs_chat
 CREATE TABLE engine_definitions (
 	tenant_id VARCHAR(64) NOT NULL, 
 	workflow_id VARCHAR(64) NOT NULL, 
@@ -67,9 +67,13 @@ CREATE TABLE engine_runs (
 	created_at VARCHAR(32) NOT NULL, 
 	updated_at VARCHAR(32) NOT NULL, 
 	finished_at VARCHAR(32) NULL, 
+	chat_id VARCHAR(64) NULL, 
+	chat_step VARCHAR(200) NULL, 
 	CONSTRAINT engine_runs_pkey PRIMARY KEY (id), 
 	CONSTRAINT uq_engine_runs_key UNIQUE (tenant_id, workflow_id, run_key)
 );
+GO
+CREATE INDEX ix_engine_runs_chat ON engine_runs (tenant_id, chat_id) WHERE chat_id IS NOT NULL;
 GO
 CREATE INDEX ix_engine_runs_parent_status ON engine_runs (tenant_id, created_by, status);
 GO
@@ -256,6 +260,24 @@ CREATE TABLE graph_versions (
 	CONSTRAINT uq_graph_versions_tenant_digest UNIQUE (tenant_id, digest)
 );
 GO
+CREATE TABLE agents_outbox (
+	id VARCHAR(64) NOT NULL, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	name VARCHAR(120) NOT NULL, 
+	event_key VARCHAR(200) NOT NULL, 
+	actor VARCHAR(320) NULL, 
+	payload NVARCHAR(max) NOT NULL, 
+	created_at FLOAT NOT NULL, 
+	next_at FLOAT NULL, 
+	sent_at FLOAT NULL, 
+	attempts INTEGER NOT NULL, 
+	last_error VARCHAR(max) NULL, 
+	CONSTRAINT agents_outbox_pkey PRIMARY KEY (id)
+);
+GO
+CREATE INDEX ix_agents_outbox_due ON agents_outbox (sent_at, next_at);
+GO
 CREATE TABLE registry_agents (
 	tenant_id VARCHAR(64) NOT NULL, 
 	id VARCHAR(64) NOT NULL, 
@@ -268,6 +290,9 @@ CREATE TABLE registry_agents (
 	updated_at VARCHAR(32) NOT NULL, 
 	template_id VARCHAR(120) NULL, 
 	protection VARCHAR(16) NULL, 
+	owner_email VARCHAR(200) NULL, 
+	sponsor_email VARCHAR(200) NULL, 
+	declared_data_class VARCHAR(16) NULL, 
 	CONSTRAINT registry_agents_pkey PRIMARY KEY (id), 
 	CONSTRAINT uq_registry_agents_tenant_slug UNIQUE (tenant_id, slug)
 );
@@ -900,24 +925,6 @@ CREATE TABLE message_memory_use (
 	CONSTRAINT pk_message_memory_use PRIMARY KEY (tenant_id, message_id, memory_id)
 );
 GO
-CREATE TABLE agents_outbox (
-	id VARCHAR(64) NOT NULL, 
-	tenant_id VARCHAR(64) NOT NULL, 
-	team_id VARCHAR(64) NOT NULL, 
-	name VARCHAR(120) NOT NULL, 
-	event_key VARCHAR(200) NOT NULL, 
-	actor VARCHAR(320) NULL, 
-	payload NVARCHAR(max) NOT NULL, 
-	created_at FLOAT NOT NULL, 
-	next_at FLOAT NULL, 
-	sent_at FLOAT NULL, 
-	attempts INTEGER NOT NULL, 
-	last_error VARCHAR(max) NULL, 
-	CONSTRAINT agents_outbox_pkey PRIMARY KEY (id)
-);
-GO
-CREATE INDEX ix_agents_outbox_due ON agents_outbox (sent_at, next_at);
-GO
 CREATE TABLE review_assignments (
 	id VARCHAR(64) NOT NULL, 
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -1342,6 +1349,12 @@ CREATE SECURITY POLICY ops_security.graph_versions_tenant
     ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.graph_versions AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.agents_outbox_tenant
+    ADD FILTER PREDICATE ops_security.agents_tenant_read(tenant_id) ON dbo.agents_outbox,
+    ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.agents_outbox AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.agents_outbox AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.registry_agents_isolation
     ADD FILTER PREDICATE ops_security.agents_team_read(tenant_id, team_id) ON dbo.registry_agents,
     ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.registry_agents AFTER INSERT,
@@ -1546,12 +1559,6 @@ CREATE SECURITY POLICY ops_security.message_memory_use_isolation
     ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.message_memory_use AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
-CREATE SECURITY POLICY ops_security.agents_outbox_tenant
-    ADD FILTER PREDICATE ops_security.agents_tenant_read(tenant_id) ON dbo.agents_outbox,
-    ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.agents_outbox AFTER INSERT,
-    ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.agents_outbox AFTER UPDATE
-    WITH (STATE = ON, SCHEMABINDING = ON);
-GO
 CREATE SECURITY POLICY ops_security.review_assignments_tenant
     ADD FILTER PREDICATE ops_security.agents_tenant_read(tenant_id) ON dbo.review_assignments,
     ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.review_assignments AFTER INSERT,
@@ -1691,5 +1698,5 @@ CREATE TABLE alembic_version (
     CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version (version_num) VALUES ('20261225_0100_access_starter');
+INSERT INTO alembic_version (version_num) VALUES ('20261225_2200_runs_chat');
 GO

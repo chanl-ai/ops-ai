@@ -106,13 +106,13 @@ Fixes follow the ops-fix-the-class skill (`docs/guide/skills/ops-fix-the-class.m
 Work test first: a failing test committed alone with a `Red:` line, then the fix, then `make local-verify` on the committed branch. A push without the card's approved plan and architecture review only warns (`scripts/lane.sh --card <id> <lane> <branch>` links the branch to its card). The cloud box starts only for a sha with that green, 2 runs per pull request; a third needs a `box-runs: 3` comment on the card from the orchestrator.
 
 ## Finish
-The last step of every hand-back, when you made the worktree (ops-handback skill, `docs/guide/skills/ops-handback.md`).
+The last step of every hand-back, when the lane's tree is yours (ops-handback skill, `docs/guide/skills/ops-handback.md`).
 A specialist working in another agent's worktree leaves it to that agent.
 1. `make wt-stop BRANCH=<branch>` if you started a preview; 2. `git push` the branch; 3. `git status --porcelain`
-prints nothing; 4. from the main checkout, `git worktree remove <path>` (no `--force`, the branch stays); 5. from the
+prints nothing; 4. leave the tree: it stays when the branch merges and takes the lane's next branch; 5. from the
 main checkout, `make agent-handback-check BRANCH=<branch>` prints `ok:`, and that line goes in the report. New
 worktrees start from `origin/develop`; the main checkout is the shared local develop and only the release keeper
-updates it. Changes asked for in review re-create the worktree from the pushed branch.
+updates it. Changes asked for in review go in the same tree.
 
 ## Report (at most 10 lines)
 Commits; the plugins or tools added or changed with their manifest versions; the pin changes; tests seen failing and what

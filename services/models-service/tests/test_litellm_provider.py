@@ -238,14 +238,18 @@ async def test_a_rate_limit_is_retried_after_its_wait_and_counted_as_one_call(ri
     assert ([c["outcome"] for c in page["data"]], [k["calls"] for k in page["byKey"]]) == (["ok"], [1])
 
 
-@pytest.mark.parametrize("step", ["502", "503", "connect"])
-async def test_a_request_the_provider_did_not_process_is_retried(rig: Rig, step: str) -> None:
-    rig.upstream.steps["gpt-up"] = [step]
+@pytest.mark.parametrize(
+    "steps", [["502"], ["503"], ["connect"], ["502", "503"]], ids=["502", "503", "connect", "502 then 503"]
+)
+async def test_a_request_the_provider_did_not_process_is_retried(rig: Rig, steps: list[str]) -> None:
+    rig.upstream.steps["gpt-up"] = list(steps)
     r = await rig.complete()
-    assert (r.status_code, len(rig.upstream.hits)) == (200, 2), r.text
+    assert (r.status_code, len(rig.upstream.hits)) == (200, len(steps) + 1), r.text
     found = await rows(rig.models, rig.key_id)
     assert len(found) == len(rig.upstream.hits)
-    retried_then_ok(found, "provider_unreachable" if step == "connect" else "provider_error")
+    retried_then_ok(found, "provider_unreachable" if steps == ["connect"] else "provider_error")
+    ok = next(row for row in found if row["outcome"] == "ok")
+    assert await rig.models.spent(rig.key_id) == Decimal(str(ok["cost"])) > 0, "the call is charged once"
 
 
 @pytest.mark.parametrize(

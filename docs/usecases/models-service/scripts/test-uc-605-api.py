@@ -1,7 +1,7 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
 """uc-605 A team runs its agents on its own Azure OpenAI resource, api layer:
-docs/usecases/models-service/a-team-connects-azure-openai.md, steps 1-6.
+docs/usecases/models-service/a-team-connects-azure-openai.md, steps 1-6 and 15.
 
 The run's own models-service and the fake Azure (services/models-service/scripts/fake_openai), which answers only the
 key in FAKE_OPENAI_API_KEY, sent in `api-key` on the deployment path, with an api-version, and says it runs in Sweden
@@ -101,7 +101,8 @@ with fake_openai(Path(tempfile.mkdtemp(prefix="uc605-fake-"))) as fake_v1:
             {"usage": usage, "row": row, "whole": whole, "deltas": deltas},
         )
 
-        v1 = call(alias("uc605-claims-v1", connect("claims-azure-v1", apiVersion="v1")))
+        v1_id = connect("claims-azure-v1", apiVersion="v1")
+        v1 = call(alias("uc605-claims-v1", v1_id))
         check("3 an alias on a v1 connection answers through Azure's v1 path", v1.status_code == 200, v1.text[:300])
 
         moved = m.put(f"/v1/models/providers/{dated}", json={"baseUrl": endpoint, "keyRef": "AZURE_UC605"}, headers=ADMIN)
@@ -153,6 +154,29 @@ with fake_openai(Path(tempfile.mkdtemp(prefix="uc605-fake-"))) as fake_v1:
             and too_old.status_code == 400
             and "2024-10-21" in too_old.text,
             {"no_region": no_region.text[:200], "too_old": too_old.text[:200]},
+        )
+
+        def ids() -> set[str]:
+            return {c["id"] for c in every_page(m, "/v1/models/providers", headers=ADMIN)}
+
+        used = m.delete(f"/v1/models/providers/{dated}", headers=ADMIN)
+        still = dated in ids() and call(claims).status_code == 200
+        moved_on = {"providerId": v1_id, "modelId": "claims-gpt4o", "clearedSensitivity": "internal", **PRICE}
+        data(m.post(f"/v1/models/aliases/{claims}/versions", json=moved_on, headers=ADMIN))
+        gone = m.delete(f"/v1/models/providers/{dated}", headers=ADMIN)
+        versions = [v["version"] for v in every_page(m, f"/v1/models/aliases/{claims}/versions", headers=ADMIN)]
+        check(
+            "15 a connection an alias uses is kept and the refusal names it; once the alias moves on it is deleted",
+            used.status_code == 409
+            and used.json()["error"]["code"] == "connection_in_use"
+            and claims in used.json()["error"]["message"]
+            and still
+            and gone.status_code == 204
+            and dated not in ids()
+            and versions == [2]
+            # Its key is another connection's too, so the alias still answers with it.
+            and call(claims).status_code == 200,
+            {"used": used.text[:200], "still": still, "gone": gone.status_code, "versions": versions},
         )
 
 finish()

@@ -39,6 +39,17 @@ org=${SPRITE_ORG:-chanl}
 die() { echo "sprite-lane: $*" >&2; exit 1; }
 sprite_bin() { printf '%s\n' "${SPRITE_BIN:-sprite}"; }
 
+# The install flags become lines of the box's .env, which make reads as assignments: a newline starts another line, `#`
+# cuts the value and `$(` runs a command. Refused here, before any call to the box, whichever verb carries them.
+for flag in OPS_FLAGS OPS_RISK_SOURCE; do
+  case "${!flag:-}" in
+    *[!A-Za-z0-9_,.:-]*)
+      echo "sprite-lane: $flag may hold only letters, digits and _ , . : -" >&2
+      exit 2
+      ;;
+  esac
+done
+
 sprite_name() {
   if [[ "$1" =~ ^ops-ai-[a-z0-9-]{1,40}$ ]]; then printf '%s\n' "$1"; return; fi
   [[ "$1" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || die "name is a lowercase letter, then lowercase letters, digits or hyphens"
@@ -323,6 +334,91 @@ box_detached() { # <sprite> <id> <out dir> <attach id or empty> <how to follow i
   return "$rc"
 }
 
+# --- the lane box workflow (docs/architecture/cloud-boxes.md) ------------------------------------------------------------
+# A builder edits in a files-only tree on the Mac (make lane FILES_ONLY=1). `sync` makes the box's checkout that tree,
+# `dev` serves the box's console from the dev server, `open` forwards its address to this Mac, `uc` runs use cases on the
+# box and brings the video and trace back, and `commit` commits on the box, where the installs the repo's checks need
+# are. Nothing here pushes: the push stays on the Mac (make push), and no credential reaches the box.
+
+# Sums a stream; sha1sum is on every Linux box, shasum on the Mac.
+sum1() { if command -v sha1sum >/dev/null 2>&1; then sha1sum; else shasum; fi; }
+# The hash of every file git sees in the current folder (tracked, or untracked and not ignored) that exists, by name and
+# content; a link counts by its target text. The same function runs here and on the box (declare -f sends it), so two
+# equal hashes mean two equal trees.
+tree_hash() {
+  local names f
+  names=$(mktemp)
+  git ls-files -z -co --exclude-standard | tr '\0' '\n' | LC_ALL=C sort -u >"$names.all"
+  : >"$names"
+  : >"$names.links"
+  while IFS= read -r f; do
+    if [ -L "$f" ]; then printf 'L %s %s\n' "$f" "$(readlink "$f")" >>"$names.links"
+    elif [ -f "$f" ]; then printf '%s\n' "$f" >>"$names"; fi
+  done <"$names.all"
+  { cat "$names.links"; git hash-object --no-filters --stdin-paths <"$names" | paste -d' ' - "$names"; } | sum1 | cut -c1-12
+  rm -f "$names" "$names.all" "$names.links"
+}
+box_tree_hash() { # <sprite>: tree_hash of the box's checkout
+  sprite_exec "$1" bash -c "$(declare -f sum1 tree_hash); cd \"\$HOME/ops-ai\" && tree_hash" </dev/null
+}
+# Heavy verbs (dev, walk, usecases) refuse a box whose load is above its cores; `run` makes the check on the box itself.
+box_load_ok() { box_script "$1" load || exit 3; }
+# True on a real box (it has sprite-env); the tests' stand-in has none, and its stand-in address step would touch this machine.
+on_real_box() { [ "$(sprite_exec "$1" bash -c 'command -v sprite-env >/dev/null 2>&1 && echo 1 || true' </dev/null)" = 1 ]; }
+# The Mac port of a box's local address: 5N00 for ops-ai-box-N, or BOX_OPEN_PORT.
+box_port() { # <sprite>
+  if [ -n "${BOX_OPEN_PORT:-}" ]; then
+    [[ "$BOX_OPEN_PORT" =~ ^[0-9]{4,5}$ ]] || die "BOX_OPEN_PORT is a port number"
+    echo "$BOX_OPEN_PORT"
+    return
+  fi
+  [[ "$1" =~ ^ops-ai-box-([1-9])$ ]] || die "$1 has no local port of its own (5N00 is for ops-ai-box-N): set BOX_OPEN_PORT"
+  echo "5${BASH_REMATCH[1]}00"
+}
+# What listens on a port of this Mac, "pid 12 (node)", nothing when it is free.
+port_holder() { # <port>
+  local out pid cmd
+  if command -v lsof >/dev/null 2>&1; then
+    out=$(lsof -nP -iTCP:"$1" -sTCP:LISTEN -Fpc 2>/dev/null || true)
+    pid=$(printf '%s\n' "$out" | sed -n 's/^p//p' | head -1)
+    cmd=$(printf '%s\n' "$out" | sed -n 's/^c//p' | head -1)
+    if [ -n "$pid" ]; then echo "pid $pid ($cmd)"; return 0; fi
+  fi
+  if (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; then echo "a process this machine would not name"; fi
+}
+# The tree this command was run from: its folder is the tree sync sends and commit gives the commit back to.
+lane_tree() {
+  local top
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || die "run this from the lane's tree: this folder is not a git tree"
+  cd "$top"
+}
+# What the box runs for sync: the files arrive as a tarball on stdin; a file the tree no longer has (deleted, renamed away,
+# or gone with a branch switch) is removed first, by what git sees on the box before the new files land.
+BOX_SYNC_SH='set -euo pipefail
+cd "$HOME/ops-ai"
+mkdir -p "$HOME/box"
+cat >"$HOME/box/sync.tgz"
+tar -tzf "$HOME/box/sync.tgz" | LC_ALL=C sort -u >"$HOME/box/sync.new"
+git ls-files -z -co --exclude-standard | tr "\0" "\n" | LC_ALL=C sort -u >"$HOME/box/sync.old"
+LC_ALL=C comm -23 "$HOME/box/sync.old" "$HOME/box/sync.new" | while IFS= read -r f; do rm -f -- "$f"; done
+tar -xzf "$HOME/box/sync.tgz"'
+# Puts the box on the tree's commit and branch name, keeping the files as they are: its index and branch then show the
+# slice as changes against the same commit the Mac tree has, which is what a commit made there is built on.
+BOX_ALIGN_SH='set -euo pipefail
+cd "$HOME/ops-ai"
+if [ "$2" = HEAD ]; then git update-ref --no-deref HEAD "$1"; else git symbolic-ref HEAD "refs/heads/$2"; git update-ref "refs/heads/$2" "$1"; fi
+git reset -q'
+# The commit on the box: the tree's files, named to make commit, which runs the repo's two hooks there.
+BOX_COMMIT_SH='set -euo pipefail
+cd "$HOME/ops-ai"
+[ "$(git rev-parse HEAD)" = "$1" ] || { echo "the box is not at $1; run make box-sync first" >&2; exit 1; }
+names=$({ git diff --name-only -z HEAD; git ls-files -z --others --exclude-standard; } | tr "\0" "\n" | LC_ALL=C sort -u)
+[ -n "$names" ] || { echo "nothing to commit: this tree has no change" >&2; exit 1; }
+if printf "%s\n" "$names" | grep -q "[[:space:]]"; then echo "make commit takes names without spaces; rename the file with a space in its name" >&2; exit 1; fi
+export PATH="$HOME/box/bin:$PATH" UV_PYTHON=3.12
+make commit FILES="$(printf "%s\n" "$names" | tr "\n" " ")" MSG="$MSG" ${BODY:+BODY="$BODY"} ${CHANGELOG:+CHANGELOG="$CHANGELOG"}
+git bundle create -q "$HOME/box/commit.bundle" HEAD "^$1"'
+
 case "${1:-}" in
   add)
     name=${2:?usage: sprite-lane.sh add <name>}
@@ -359,7 +455,8 @@ case "${1:-}" in
     standin_address "$sprite"
     # box-stack.sh goes in front: it holds the stack start box-setup.sh calls, the same one a use-case run uses.
     sprite_exec "$sprite" \
-      env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" "SHA=$gated" bash -s \
+      env "BRANCH=$branch" "OPS_PUBLIC_ORIGIN=$origin" "BOX_RESET=$reset_flag" \
+      "OPS_FLAGS=${OPS_FLAGS:-}" "OPS_RISK_SOURCE=${OPS_RISK_SOURCE:-}" "SHA=$gated" bash -s \
       < <(cat "$(dirname "$0")/box-stack.sh" "$(dirname "$0")/box-setup.sh")
     ;;
   base)
@@ -429,6 +526,7 @@ case "${1:-}" in
       # alone does not stop it, because a lock goes stale 45 minutes after the session that held it is gone.
       going=$(box_script "$sprite" running) || die "could not ask $sprite whether a run is going"
       [ -z "$going" ] || die "run $going is still running on $sprite; follow it with: make box-usecases NAME=$2 ATTACH=$going"
+      box_load_ok "$sprite"
       # A separate worktree of the branch, ~/uc, beside the box's checkout: ~/ops-ai is never cleaned or force-checked-out.
       # It is made once and moved to the branch's tip on each run. Each use case starts its own stack on its own ports and
       # database, so the box's console is not rebuilt. The box must have been set up once (make box-up or box-branch).
@@ -446,7 +544,11 @@ case "${1:-}" in
       # Use cases on client() run against the stack `make up` started in ~/ops-ai, not a stack of their own. A box that
       # was stopped or restarted comes back with it down, so it is started with box-setup.sh's own start (box-stack.sh).
       # That start also turns the box's disk syncs off and tolerates background loops that are hours late after a sleep.
-      sprite_exec "$sprite" bash -s ensure <"$(dirname "$0")/box-stack.sh" \
+      # The stack reads OPS_FLAGS and OPS_RISK_SOURCE from ~/ops-ai/.env, not from the run's env, so ensure writes them
+      # there first (the stack restarts only when they changed), as box-walk's flags step does.
+      "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- \
+        env "OPS_FLAGS=${OPS_FLAGS:-}" "OPS_RISK_SOURCE=${OPS_RISK_SOURCE:-}" bash -s ensure \
+        <"$(dirname "$0")/box-stack.sh" \
         || die "the box's stack did not come up (log ~/box/up.log in $sprite)"
       # What an earlier run left under ~/uc: a use case cut at its limit ends only its make, and its node runner, uv and
       # service processes go on there and slow this run. No run is going (refused above), so whatever is there is left over.
@@ -473,7 +575,7 @@ case "${1:-}" in
     # /health in 90 seconds (server.py answers it without soffice, so the install is checked on its own), ends the run red.
     script='cd ~/uc && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_STACK_TREE="$HOME/ops-ai" && rm -rf .logs/usecases && mkdir -p .logs/usecases
        secrets=(); [ -n "${APPROVED_REAL_CALLS:-}" ] && [ -x ~/box/secrets-run ] && [ -f ~/box/secrets-token ] && secrets=(~/box/secrets-run)
-       export OPS_PG_PORT=5432 OPS_INFRA=external
+       export OPS_PG_PORT=5432 OPS_INFRA=external OPS_BOX=1
        if [ -n "${CONVERTER:-}" ]; then
          # The package lists date from when the base was saved; once the mirrors drop those versions the install fails.
          command -v soffice >/dev/null || { sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null; sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libreoffice-writer libreoffice-impress >/dev/null; }
@@ -495,7 +597,8 @@ case "${1:-}" in
     rc=0
     box_detached "$sprite" "$id" "$out" "$attach" "make box-usecases NAME=$2 ATTACH=" "$script" "UC=$uc" "LAYER=$layer" \
       BOX_RUN_KEEP=uc/.logs/usecases ${APPROVED_REAL_CALLS:+"APPROVED_REAL_CALLS=$APPROVED_REAL_CALLS"} \
-      ${CONVERTER:+"CONVERTER=$CONVERTER"} || rc=$?
+      ${CONVERTER:+"CONVERTER=$CONVERTER"} ${OPS_FLAGS:+"OPS_FLAGS=$OPS_FLAGS"} \
+      ${OPS_RISK_SOURCE:+"OPS_RISK_SOURCE=$OPS_RISK_SOURCE"} || rc=$?
     # This run's own results: the box copied ~/uc/.logs/usecases into the run's folder (BOX_RUN_KEEP) when the script ended,
     # and the folder came back with it. ~/uc/.logs/usecases itself holds whichever run ended last, so an earlier run's id
     # would bring back another run's results. Not when the polls gave up: the box did not answer them, the run is not over.
@@ -549,7 +652,13 @@ case "${1:-}" in
     exists "$sprite" || die "no box named $sprite"
     guard_restart "$sprite"
     hold_box "$sprite"
+    box_load_ok "$sprite"
     resume_services "$sprite"
+    # The install flags this walk asked for (make box-walk FLAGS= RISK_SOURCE=); the box restarts its stack only when
+    # they changed, so an empty pair clears what an earlier walk turned on.
+    "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- \
+      env "OPS_FLAGS=${OPS_FLAGS:-}" "OPS_RISK_SOURCE=${OPS_RISK_SOURCE:-}" bash -s flags \
+      <"$(dirname "$0")/box-stack.sh" || die "could not set the install flags in $sprite"
     # The walk runs inside the box against the box's own console on localhost, where dev sign-in works; through the
     # public address the console shows the demo picker, and the Mac may not run a console. The console's API calls
     # go to the public address behind the box gate, so the browser carries the gate's cookie for it.
@@ -572,6 +681,213 @@ case "${1:-}" in
       'cd ~/ops-ai && tar -cz .logs/agents/box-walk 2>/dev/null' | tar -xz -C "$out" --strip-components 3 2>/dev/null || true
     echo "evidence: $out"
     exit "$rc"
+    ;;
+  sync)
+    sprite=$(sprite_name "${2:?usage: sprite-lane.sh sync <name>}")
+    exists "$sprite" || die "no box named $sprite"
+    lane_tree
+    head=$(git rev-parse HEAD)
+    branch=$(git rev-parse --abbrev-ref HEAD)
+    hold_box "$sprite"
+    going=$(box_script "$sprite" running) || die "could not ask $sprite whether a run is going"
+    [ -z "$going" ] || die "run $going is still running on $sprite; a sync under it would change what it tests"
+    # 0. A commit made on the box and never brought here would lose its branch when the box is put on this tree's commit
+    #    below: the commits of the box's HEAD that no remote has and this tree lacks are named, and nothing is moved.
+    stray=$(sprite_exec "$sprite" bash -c 'git -C "$HOME/ops-ai" log --format="%H %h %s" HEAD --not --remotes' </dev/null) \
+      || die "could not read the commits on $sprite"
+    lost=
+    while read -r full short subject; do
+      [ -n "$full" ] || continue
+      git cat-file -e "$full^{commit}" 2>/dev/null || lost="$lost  $short $subject"$'\n'
+    done <<<"$stray"
+    [ -z "$lost" ] || die "$sprite holds commits that this tree lacks and no remote has; a sync would orphan them:"$'\n'"${lost}bring them here first (git fetch from the box's bundle) or drop them on the box"
+    # 1. The files: every one git sees here that exists, as a tarball; the box drops the ones this tree no longer has.
+    manifest=$(mktemp) tgz=$(mktemp)
+    git ls-files -z -co --exclude-standard | while IFS= read -r -d '' f; do
+      if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"; fi
+    done >"$manifest"
+    COPYFILE_DISABLE=1 tar -cz --no-xattrs --null -T "$manifest" -f "$tgz" || die "could not pack the files of $PWD"
+    sprite_exec "$sprite" bash -c "$BOX_SYNC_SH" <"$tgz" || die "could not send the files to $sprite"
+    rm -f "$manifest" "$tgz"
+    # 2. The commit: the box must hold this tree's HEAD to build a commit on it. A commit pushed to origin comes with a
+    #    fetch there; one that exists only here is sent as a bundle of what origin's develop lacks.
+    has_head() { [ "$(sprite_exec "$sprite" bash -c 'git -C "$HOME/ops-ai" cat-file -e "$1^{commit}" 2>/dev/null && echo yes || echo no' _ "$head" </dev/null)" = yes ]; }
+    if ! has_head; then
+      sprite_exec "$sprite" bash -c 'git -C "$HOME/ops-ai" fetch -q origin' </dev/null >/dev/null 2>&1 || true
+      if ! has_head; then
+        base=$(git merge-base HEAD origin/develop 2>/dev/null || true)
+        [ "$base" != "$head" ] || die "$sprite lacks $head, which is origin/develop's, and its fetch of origin failed; try again"
+        bundle=$(mktemp)
+        if [ -n "$base" ]; then git bundle create -q "$bundle" HEAD "^$base"; else git bundle create -q "$bundle" HEAD; fi || die "could not bundle $head"
+        sprite_exec "$sprite" bash -c 'cat >"$HOME/box/sync.bundle" && git -C "$HOME/ops-ai" fetch -q "$HOME/box/sync.bundle" HEAD' <"$bundle" \
+          || die "$sprite could not take the commit $head"
+        rm -f "$bundle"
+        has_head || die "$sprite still lacks $head after the bundle"
+      fi
+    fi
+    sprite_exec "$sprite" bash -c "$BOX_ALIGN_SH" _ "$head" "$branch" </dev/null || die "could not put $sprite on $branch@$head"
+    # 3. Both sides say what they hold.
+    mac_hash=$(tree_hash)
+    box_hash=$(box_tree_hash "$sprite") || die "could not read $sprite's tree"
+    echo "sync: mac tree $mac_hash"
+    echo "sync: box tree $box_hash"
+    [ "$mac_hash" = "$box_hash" ] || die "the files on $sprite differ from this tree after the sync"
+    echo "sync: $sprite holds $branch@${head:0:9} and this tree's files"
+    ;;
+  dev)
+    sprite=$(sprite_name "${2:?usage: sprite-lane.sh dev <name>}")
+    exists "$sprite" || die "no box named $sprite"
+    port=$(box_port "$sprite")
+    box_scripts_current
+    guard_restart "$sprite"
+    hold_box "$sprite"
+    box_load_ok "$sprite"
+    if on_real_box "$sprite"; then standin_address "$sprite"; fi
+    resume_services "$sprite"
+    sprite_exec "$sprite" env "BOX_LOCAL_PORT=$port" bash -s dev <"$(dirname "$0")/box-stack.sh" \
+      || die "the box's console did not come up in dev mode (above)"
+    echo "dev: $sprite serves its console in dev mode at port $port; make box-open NAME=$2 forwards it to http://localhost:$port"
+    ;;
+  prod)
+    sprite=$(sprite_name "${2:?usage: sprite-lane.sh prod <name>}")
+    exists "$sprite" || die "no box named $sprite"
+    box_scripts_current
+    guard_restart "$sprite"
+    hold_box "$sprite"
+    sprite_exec "$sprite" bash -s prod <"$(dirname "$0")/box-stack.sh" || die "the box's console did not come back in production mode (above)"
+    echo "prod: $sprite serves its production console again; the local address is closed on the box"
+    ;;
+  open)
+    sprite=$(sprite_name "${2:?usage: sprite-lane.sh open <name>}")
+    port=$(box_port "$sprite")
+    holder=$(port_holder "$port")
+    [ -z "$holder" ] || die "port $port on this Mac is held by $holder; stop it, or open the box on another port with BOX_OPEN_PORT="
+    exists "$sprite" || die "no box named $sprite"
+    log=$(mktemp)
+    nohup "$(sprite_bin)" proxy -o "$org" -s "$sprite" "$port:$port" >"$log" 2>&1 </dev/null &
+    proxy=$!
+    # The forward keeps the box awake, so it closes after BOX_OPEN_IDLE seconds (30 minutes) with no connection to the port:
+    # a browser tab with the page open holds one, so a tab left open keeps it open.
+    nohup bash -c '
+      proxy=$1 port=$2 idle=$3 quiet=0
+      while kill -0 "$proxy" 2>/dev/null; do
+        if lsof -nP -iTCP:"$port" -sTCP:ESTABLISHED >/dev/null 2>&1; then quiet=0; else quiet=$((quiet + 10)); fi
+        if [ "$quiet" -ge "$idle" ]; then kill "$proxy" 2>/dev/null; exit 0; fi
+        sleep 10
+      done' _ "$proxy" "$port" "${BOX_OPEN_IDLE:-1800}" >/dev/null 2>&1 </dev/null &
+    for _ in $(seq 40); do
+      [ -z "$(port_holder "$port")" ] || break
+      kill -0 "$proxy" 2>/dev/null || { cat "$log" >&2; die "the forward to $sprite ended at once (above)"; }
+      sleep 0.5
+    done
+    [ -n "$(port_holder "$port")" ] || die "the forward to $sprite did not open port $port"
+    echo "open: http://localhost:$port is $sprite's local address; it closes after $(( ${BOX_OPEN_IDLE:-1800} / 60 )) idle minutes (stop it now: kill $proxy)"
+    code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "http://localhost:$port/login" || true)
+    [ "$code" = 200 ] || echo "open: the page answered $code; make box-dev NAME=$2 serves the console at this address" >&2
+    ;;
+  uc)
+    sprite=$(sprite_name "${2:?usage: sprite-lane.sh uc <name> <use cases>}")
+    uc=${3:?usage: sprite-lane.sh uc <name> <use cases>}
+    case "$uc" in [0-9]*) uc="uc-$uc" ;; esac
+    layer=${4:-ui}
+    case "$layer" in ui | api) ;; *) die "the layer is ui or api (got $layer)" ;; esac
+    exists "$sprite" || die "no box named $sprite"
+    lane_tree
+    hold_box "$sprite"
+    going=$(box_script "$sprite" running) || die "could not ask $sprite whether a run is going"
+    [ -z "$going" ] || die "run $going is still running on $sprite; follow it with: sprite-lane.sh run $2 --attach $going"
+    box_load_ok "$sprite"
+    # The walk line this run writes is for this tree's commit, so the box must hold this commit and these files: checked
+    # before anything starts, after clearing the last run's results (a stand-in box does not ignore them).
+    sprite_exec "$sprite" bash -c 'cd "$HOME/ops-ai" && rm -rf test-results packages/usecase-bdd/test-results' </dev/null \
+      || die "could not clear $sprite's old results"
+    mac_hash=$(tree_hash)
+    box_head=$(sprite_exec "$sprite" bash -c 'git -C "$HOME/ops-ai" rev-parse HEAD' </dev/null) || die "could not read $sprite's commit"
+    box_hash=$(box_tree_hash "$sprite") || die "could not read $sprite's tree"
+    if [ "$box_head" != "$(git rev-parse HEAD)" ] || [ "$box_hash" != "$mac_hash" ]; then
+      die "$sprite does not hold this tree and its commit (box ${box_head:0:9} $box_hash, here $(git rev-parse --short HEAD) $mac_hash); run make box-sync NAME=$2 first. No run was started and no walk is logged"
+    fi
+    resume_services "$sprite"
+    sprite_exec "$sprite" bash -s ensure <"$(dirname "$0")/box-stack.sh" || die "the box's stack did not come up (log ~/box/up.log in $sprite)"
+    # The pid keeps two runs started in one second (a fast machine, a retry) from sharing one run folder on the box.
+    id=$(date +%Y%m%d-%H%M%S)-$$
+    # The run's own folder (its log and status) is scratch; what stays is the evidence under .logs/uc.
+    scratch=$(mktemp -d)
+    ev=".logs/uc/$sprite-$id"
+    # The video, trace and screenshots of each story land in test-results (packages/usecase-bdd for the runner, the checkout's
+    # root for the report); each run starts from none, so what comes back is this run's.
+    # The box stack is started with DEMO_MODEL=fake (box-stack.sh), so @model stories may run: without UC_MODEL the target
+    # reads its model as unknown and skips them.
+    script='cd ~/ops-ai && export PATH="$HOME/box/bin:/usr/lib/postgresql/18/bin:$PATH" UV_PYTHON=3.12 OPS_INFRA=external OPS_BOX=1 UC_MODEL=stand-in &&
+      # The console is built to call its public address (OPS_PUBLIC_ORIGIN), which from inside the box is behind the box
+      # gate; the ui browser (usecase-bdd, which only this verb runs) sends those calls to the local front door, as box-walk does.
+      origin=$(sed -n "s/^OPS_PUBLIC_ORIGIN=//p" .env | tail -1) &&
+      case "$origin" in http*://localhost*) ;; http*) export UC_API_FROM="$origin" UC_API_TO=http://127.0.0.1:8082 ;; esac &&
+      rm -rf test-results packages/usecase-bdd/test-results && mkdir -p test-results &&
+      make uc UC="$UC" TARGET=local LAYER="$LAYER" OUT=test-results/report.json'
+    rc=0
+    box_detached "$sprite" "$id" "$scratch" "" "sprite-lane.sh run $2 --attach " "$script" "UC=$uc" "LAYER=$layer" || rc=$?
+    if [ "$rc" -ne 75 ]; then
+      mkdir -p "$ev"
+      "$(sprite_bin)" exec -o "$org" -s "$sprite" --no-port-forward -- bash -c \
+        'cd "$HOME/ops-ai" && d=; for x in test-results packages/usecase-bdd/test-results; do [ -d "$x" ] && d="$d $x"; done; [ -z "$d" ] || tar -cz $d' \
+        </dev/null | tar -xz -C "$ev" 2>/dev/null || true
+      videos=$(find "$ev" -name '*.webm' | wc -l | tr -d ' ')
+      traces=$(find "$ev" -name 'trace.zip' | wc -l | tr -d ' ')
+      echo "evidence: $ev ($videos video(s), $traces trace(s)); the run's log: $scratch/run.log"
+      # The api layer opens no browser, so it leaves no video or trace; only the ui layer is held to them.
+      if [ "$rc" -eq 0 ] && [ "$layer" = ui ] && { [ "$videos" -eq 0 ] || [ "$traces" -eq 0 ]; }; then
+        echo "sprite-lane: the run passed but left no video or no trace; not counting it" >&2
+        rc=1
+      fi
+    fi
+    if [ "$rc" -eq 0 ]; then
+      sha=$(git rev-parse HEAD)
+      # An api pass is not a walk of the screens: it is logged as its own journey, never as the ui one.
+      journey="box-uc:$uc"
+      [ "$layer" = ui ] || journey="box-uc-$layer:$uc"
+      if [ -z "$(git status --porcelain)" ]; then
+        python3 "$(dirname "$0")/walk_log.py" log --sha "$sha" --result pass --journey "$journey" --tree "$PWD" ||
+          echo "sprite-lane: the walk line was not written" >&2
+      else
+        # A walk of files that are not committed yet counts for the commit that holds exactly them (box-commit writes it).
+        printf '%s %s\n' "$mac_hash" "$journey" >"$(git rev-parse --absolute-git-dir)/box-uc-pass"
+        echo "uc: passed on the synced files; make box-commit logs the walk for the commit that holds them"
+      fi
+    fi
+    exit "$rc"
+    ;;
+  commit)
+    sprite=$(sprite_name "${2:?usage: sprite-lane.sh commit <name> <message>}")
+    msg=${3:?usage: sprite-lane.sh commit <name> <message>}
+    exists "$sprite" || die "no box named $sprite"
+    lane_tree
+    hold_box "$sprite"
+    going=$(box_script "$sprite" running) || die "could not ask $sprite whether a run is going"
+    [ -z "$going" ] || die "run $going is still running on $sprite; commit once it ends"
+    # The box commits what it holds, so it must hold exactly this tree.
+    mac_hash=$(tree_hash)
+    box_hash=$(box_tree_hash "$sprite") || die "could not read $sprite's tree"
+    [ "$mac_hash" = "$box_hash" ] || die "the files on $sprite differ from this tree; run make box-sync NAME=$2 first"
+    head=$(git rev-parse HEAD)
+    sprite_exec "$sprite" env "MSG=$msg" "BODY=${BODY:-}" "CHANGELOG=${CHANGELOG:-}" bash -c "$BOX_COMMIT_SH" _ "$head" </dev/null \
+      || die "the commit failed on $sprite (above); this tree is unchanged"
+    bundle=$(mktemp)
+    sprite_exec "$sprite" bash -c 'cat "$HOME/box/commit.bundle"' </dev/null >"$bundle" || die "could not bring the commit back from $sprite"
+    git fetch -q "$bundle" HEAD || die "the commit from $sprite could not be read here (its bundle is kept: $bundle)"
+    commit=$(git rev-parse FETCH_HEAD)
+    rm -f "$bundle"
+    # The tree must not have moved during the commit: the reset below makes this tree that commit, files and all, which is
+    # also how the box's own fixes (a formatted file) reach it.
+    [ "$(tree_hash)" = "$mac_hash" ] || die "this tree changed while $sprite committed; the commit is ${commit:0:9} (git reset --hard $commit takes it)"
+    git reset -q --hard "$commit"
+    echo "commit: ${commit:0:9} made on $sprite; this tree is at it with nothing left over"
+    pass="$(git rev-parse --absolute-git-dir)/box-uc-pass"
+    if [ -f "$pass" ] && [ "$(cut -d' ' -f1 "$pass")" = "$(tree_hash)" ]; then
+      python3 "$(dirname "$0")/walk_log.py" log --sha "$commit" --result pass --journey "$(cut -d' ' -f2- "$pass")" --tree "$PWD" ||
+        echo "sprite-lane: the walk line was not written" >&2
+      rm -f "$pass"
+    fi
     ;;
   lock | unlock)
     sprite=$(sprite_name "${2:?usage: sprite-lane.sh lock|unlock <name>, with OWNER set}")

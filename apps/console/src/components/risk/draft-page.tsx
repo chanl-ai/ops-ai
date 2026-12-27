@@ -1,6 +1,8 @@
 'use client';
 
+import * as React from 'react';
 import { CheckCircle2, CircleHelp, FileText, TriangleAlert } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,7 +11,9 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { QueryError } from '@/components/shared/query-states';
 import { RiskReviewStatusBadge } from '@/components/status-badges';
-import { type RiskAssessmentDraft, useRiskDraft } from '@/hooks/risk-queries';
+import { useCan } from '@/hooks/me-queries';
+import { type RiskAssessmentDraft, useMakeRiskDraft, useRiskDraft } from '@/hooks/risk-queries';
+import { ApiError } from '@/lib/api/contract';
 import { cn } from '@/lib/utils';
 
 import { outOf, SampleSourceBadge } from './risk-parts';
@@ -28,6 +32,8 @@ const anchor = (citation: string) => `evidence-${citation.replace(/[^A-Za-z0-9]+
 export function RiskDraftPage({ assessmentId }: { assessmentId: string }) {
   const q = useRiskDraft(assessmentId);
   if (q.isPending) return <PageLayout icon={FileText} title="Draft" backHref="/risk"><PageSkeleton statCards={0} tableRows={6} showToolbar={false} /></PageLayout>;
+  // GET answers 404 until the assessment's first draft is made, so a 404 here is the "no draft yet" state.
+  if (q.isError && q.error instanceof ApiError && q.error.status === 404) return <NoDraftYet assessmentId={assessmentId} />;
   if (q.isError)
     return (
       <PageLayout icon={FileText} title="Draft" backHref="/risk">
@@ -49,6 +55,44 @@ export function RiskDraftPage({ assessmentId }: { assessmentId: string }) {
       }
     >
       <DraftBody d={d} />
+    </PageLayout>
+  );
+}
+
+/** 20 lowercase letters and digits after `rd_`, the shape the make route takes. */
+const newDraftId = () => `rd_${Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) => (b % 36).toString(36)).join('')}`;
+
+/** An assessment with no draft yet. A risk admin can make it here; the draft id is kept until a make succeeds, so a
+ * second press after a failure repeats the first make instead of asking Knowledge again. */
+function NoDraftYet({ assessmentId }: { assessmentId: string }) {
+  const make = useMakeRiskDraft(assessmentId);
+  const canMake = useCan('risk', 'manage') === true;
+  const draftId = React.useRef<string | null>(null);
+  const onMake = async () => {
+    draftId.current ??= newDraftId();
+    try {
+      await make.mutateAsync(draftId.current);
+      draftId.current = null;
+    } catch (e) {
+      toast.error('Couldn’t make the draft', { description: (e as Error).message });
+    }
+  };
+  return (
+    <PageLayout icon={FileText} title="Draft" backHref="/risk">
+      {/* data-not-found names the read that answers 404 until the draft is made, so a walk takes it as this state. */}
+      <div data-not-found={`/v1/risk/assessments/${assessmentId}/draft`}>
+      <EmptyState
+        icon={FileText}
+        title="No draft yet"
+        description={
+          canMake
+            ? 'Make the draft to answer each risk question from the project’s documents and the Policy library, with citations.'
+            : 'A risk admin makes the draft. It then shows here.'
+        }
+        action={canMake ? { label: make.isPending ? 'Making the draft…' : 'Make the draft', onClick: () => void onMake(), disabled: make.isPending } : undefined}
+        testId="risk-draft-empty"
+      />
+      </div>
     </PageLayout>
   );
 }

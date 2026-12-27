@@ -70,6 +70,14 @@ dev stack, a saved profile marked `"anonymous": true` holds no key or token and 
 refuses it when any address it reaches is not `127.0.0.1`, `localhost` or `::1`. A profile with no key, no token and
 no mark throws `MissingCredential`, which names both fixes.
 
+Several programs can use one saved sign-in at once, in TypeScript, Python or `opsai`: a renewal takes the lock file
+`config.json.lock` beside the saved file and reads the pair another program saved before it spends the refresh token.
+After someone else signs in to the profile, a running program's next renewal throws `Unauthorized` with the code
+`sign_in_changed`. A profile saved by an earlier `opsai` does not say who signed in, so any new sign-in to it stops a
+running program the same way. The exception is an earlier `opsai` that signs someone else in to a profile a newer one
+saved: it leaves the old name there, so a running program can go on as the new person. Update `opsai` everywhere the
+profile is used. Sharing a saved sign-in was not tried on Windows.
+
 To act as a person instead of a key, `await OpsAI.signIn(email, password, { team })` returns a client that renews its
 session, and `ops.withTeam('team_lending')` returns a client for the same credential in another team.
 
@@ -86,8 +94,9 @@ that Python takes as keywords go in an object.
 | Tool setup | `tools.importOpenapi(module, specUrl, operations)`, `tools.createModule(name, displayName)`, `tools.decideReview(review, decision)`, `tools.runModule(module, tool, input)` |
 | Team setup | `secrets.create(name, value)`, `egress.allowHost(host)`, `policies.set(key, value)` |
 | Watched folders | `files.watches.add(name, { plugin, source, values })`, `files.watches.check(id, { wait })`, `files.watches.events(id, { after })` |
+| Workflow drafts | `workflows.apply(definition, base)`, where `base` is the `version` and `digest` of the workflow as you last read it. It throws `StaleBase` when someone saved a newer version since. Left out, nothing is compared. A file written by `opsai workflows export` holds `base` beside the definition: take it out of the object and pass it as the argument |
 | Workflow batches | `workflows.batches(workflowId, { sortOrder })`, `workflows.getBatch(batchId)`, `workflows.retryBatch(batchId)`, `workflows.batchCsv(batchId)` |
-| Agents | `agents.grantTools(id, toolIds)`, `agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)`, `agents.spec(id)`, `agents.validateSpec(spec)`, `agents.diff(id, spec, against)`, `agents.saveSpec(id, spec, base)` (throws `StaleBase`), `agents.applySpec(spec)`, `agents.export(id)`, `agents.draft(description)`, `agents.trySpec(spec, say)`, `agents.loops()`, `agents.eval(id, cases)` |
+| Agents | `agents.grantTools(id, toolIds)`, `agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)`, `agents.spec(id)`, `agents.validateSpec(spec)`, `agents.diff(id, spec, against)`, `agents.saveSpec(id, spec, base)` (throws `StaleBase`), `agents.applySpec(spec)`, `agents.export(id)`, `agents.setGovernance(id, { owner, sponsor, dataClass })` (a field left out stays, `null` clears it), `agents.draft(description)`, `agents.trySpec(spec, say)`, `agents.loops()`, `agents.eval(id, cases)` |
 | Tasks and runs | `tasks.approve(task, { password })`, `runs.redrive(runId)` (on the version the run started on), `runs.bulk(action, filter)` |
 | Files | `files.upload(name, content, { mime, purpose })` |
 

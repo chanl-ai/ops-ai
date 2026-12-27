@@ -10,5 +10,5 @@ services/agents-service/src/ops_agents/api/routers/health.py route-undecided rou
 services/agents-service/src/ops_agents/api/routers/publish_requests.py route-undecided route 1  # measured: each route is named public, own-record or service-only with its reason, or calls can() (three roles, A4)
 services/agents-service/src/ops_agents/api/routers/run_resume.py route-undecided route 1  # measured: each route is named public, own-record or service-only with its reason, or calls can() (three roles, A4)
 services/agents-service/src/ops_agents/api/routers/service_events.py route-undecided route 1  # measured: each route is named public, own-record or service-only with its reason, or calls can() (three roles, A4)
-services/agents-service/src/ops_agents/api/routers/widget.py route-undecided route 5  # measured: each route is named public, own-record or service-only with its reason, or calls can() (three roles, A4)
+services/agents-service/src/ops_agents/api/routers/widget.py route-undecided route 2  # measured: each route is named public, own-record or service-only with its reason, or calls can() (three roles, A4)
 services/agents-service/src/ops_agents/api/routers/agent_spec.py route-undecided route 1  # measured on develop's routes: validate_spec checks each grant through grant_problems (row E61), not a cell (three roles, A4)

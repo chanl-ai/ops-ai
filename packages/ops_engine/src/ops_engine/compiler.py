@@ -201,6 +201,8 @@ class NodeCall:
     # The run so far as mappings read it ({input, nodes}), and the definition, for a step that names another node.
     scope: Mapping[str, JsonValue]
     definition: WorkflowDefinition | None = None
+    # When the step's first attempt began, the same for every later attempt and for the pass after a wait.
+    started_at: str | None = None
 
 
 Executor = Callable[[NodeCall], Awaitable[Outcome]]
@@ -775,6 +777,7 @@ async def kernel_turn(call: NodeCall) -> Outcome:
         output_schema=cast(Json | None, call.params.get("outputSchema")),
         model_alias=cast(str | None, call.params.get("model")) or None,
         max_tool_calls=cast(int | None, call.params.get("maxToolCalls")),
+        started_at=call.started_at,
     )
     carried: Json | None = None
     approved: list[Json] = []
@@ -1811,6 +1814,9 @@ class Wrapper:
                 return {channel(nid): _envelope(done)}
         params = cast(Json, resolve(self.node.parameters, scope_of(state)))
         last = rows[-1] if rows else None
+        # Every attempt is given the first one's start: a retried agent step must build the same prompt, so the
+        # write it repeats under the same key carries the same input and the gateway answers it once.
+        step_began = rows[0].started_at if rows else None
 
         def row(attempt: int, effects: str, status: Any = "running") -> StepRow:
             key = f"{run_id}:{nid}:{iteration}:{attempt}"
@@ -1841,6 +1847,7 @@ class Wrapper:
                 state.get(INPUT),
                 scope_of(state),
                 self.definition,
+                step_began,
             )
 
         executor = EXECUTORS[self.type.executor]
@@ -1941,7 +1948,9 @@ class Wrapper:
 
         while True:
             r = row(attempt, effects)
-            await self.journal.begin(r)
+            # `r` keeps no start: `reconcile` reads one as a write left by an earlier pass, past its deadline.
+            begun = await self.journal.begin(r)
+            step_began = step_began or begun.started_at
             left = max(1.0, policy.total_seconds - (monotonic() - began))
             try:
                 outcome = await asyncio.wait_for(executor(call(r)), min(timeout, left))

@@ -2,6 +2,7 @@
   "approveDefaultCard": {
     "body": {
       "data": {
+        "access": "team",
         "aiCeiling": 5.0,
         "aiStepsWaiting": [],
         "cleaning": {
@@ -394,6 +395,7 @@
   "createSource": {
     "body": {
       "data": {
+        "access": "team",
         "aiCeiling": 5.0,
         "aiStepsWaiting": [
           "card"
@@ -760,6 +762,7 @@
             "rules": [],
             "running": false,
             "source": {
+              "access": "team",
               "aiCeiling": 5.0,
               "aiStepsWaiting": [
                 "card"
@@ -1167,6 +1170,7 @@
   "getSource": {
     "body": {
       "data": {
+        "access": "team",
         "aiCeiling": 5.0,
         "aiStepsWaiting": [
           "card"
@@ -1813,6 +1817,7 @@
       "data": {
         "data": [
           {
+            "access": "team",
             "aiCeiling": 5.0,
             "aiStepsWaiting": [
               "card"
@@ -1892,6 +1897,7 @@
             "waitingHosts": []
           },
           {
+            "access": "team",
             "aiCeiling": 5.0,
             "aiStepsWaiting": [
               "card"
@@ -2243,6 +2249,7 @@
   "patchSource": {
     "body": {
       "data": {
+        "access": "team",
         "aiCeiling": 5.0,
         "aiStepsWaiting": [
           "card"
@@ -2616,7 +2623,14 @@
             "verified": false,
             "version": "v2"
           }
-        ]
+        ],
+        "rerank": {
+          "model": "bank-standard",
+          "ms": 0,
+          "ran": false,
+          "scored": 0,
+          "skipped": "no_query_model"
+        }
       },
       "success": true
     },
@@ -2672,7 +2686,14 @@
             "verified": false,
             "version": "v2"
           }
-        ]
+        ],
+        "rerank": {
+          "model": "bank-standard",
+          "ms": 0,
+          "ran": false,
+          "scored": 0,
+          "skipped": "no_query_model"
+        }
       },
       "success": true
     },

@@ -126,6 +126,11 @@ engine_runs = sa.Table(
     sa.Column("created_at", sa.String(32), nullable=False, info=LISTED),
     sa.Column("updated_at", sa.String(32), nullable=False),
     sa.Column("finished_at", sa.String(32)),
+    # The chat a run was started from (its main conversation's thread id, also when a helper agent made the call),
+    # written with the run so no ending of the reply can lose it; null for every other run. And the skill step that
+    # made the call or met the open run last, as the id of its attempt at the step, when one did: compared whole.
+    sa.Column("chat_id", sa.String(64)),
+    sa.Column("chat_step", sa.String(200)),
     sa.UniqueConstraint("tenant_id", "workflow_id", "run_key", name="uq_engine_runs_key"),
     # The runs list: one team's runs newest first, optionally by status, with a count per status (migration 0066).
     sa.Index("ix_engine_runs_team_created", "tenant_id", "team_id", "created_at"),
@@ -135,6 +140,15 @@ engine_runs = sa.Table(
     # The waiting or unfinished runs a run started, looked up on each child's status change to settle the parent.
     sa.Index("ix_engine_runs_parent_status", "tenant_id", "created_by", "status"),
     info={**TENANT_SCOPED, **TEAM_OWNED},
+)
+# A chat's runs, read before each of its replies (RunStore.of_chat). Only runs a chat started are in it.
+FROM_A_CHAT = engine_runs.c.chat_id.is_not(None)
+sa.Index(
+    "ix_engine_runs_chat",
+    engine_runs.c.tenant_id,
+    engine_runs.c.chat_id,
+    postgresql_where=FROM_A_CHAT,
+    mssql_where=FROM_A_CHAT,
 )
 
 # The step journal: one row per node attempt (journal.py).

@@ -25,6 +25,18 @@
           ]
         },
         "digest": "<hex>",
+        "governance": {
+          "dataClass": {
+            "declared": null,
+            "fromTools": null,
+            "notCounted": [],
+            "status": "not_set",
+            "toolsUnread": false,
+            "value": null
+          },
+          "owner": null,
+          "sponsor": null
+        },
         "guardrailPins": [],
         "guardrails": {
           "blockedTopics": [],
@@ -166,6 +178,21 @@
                 "maxCostPerConversation"
               ]
             },
+            "governance": {
+              "dataClass": {
+                "declared": null,
+                "fromTools": null,
+                "notCounted": [
+                  "lookup_customer",
+                  "request_document"
+                ],
+                "status": "unknown",
+                "toolsUnread": false,
+                "value": null
+              },
+              "owner": null,
+              "sponsor": null
+            },
             "guardrailPins": [],
             "guardrails": {
               "blockedTopics": [],
@@ -285,6 +312,22 @@
                 "maxModelCallsPerConversation",
                 "maxCostPerConversation"
               ]
+            },
+            "governance": {
+              "dataClass": {
+                "declared": null,
+                "fromTools": null,
+                "notCounted": [
+                  "lookup_customer",
+                  "request_document",
+                  "workflow:dispute_email"
+                ],
+                "status": "unknown",
+                "toolsUnread": false,
+                "value": null
+              },
+              "owner": null,
+              "sponsor": null
             },
             "guardrailPins": [],
             "guardrails": {
@@ -408,6 +451,21 @@
                 "maxModelCallsPerConversation",
                 "maxCostPerConversation"
               ]
+            },
+            "governance": {
+              "dataClass": {
+                "declared": null,
+                "fromTools": null,
+                "notCounted": [
+                  "lookup_account",
+                  "place_wire_hold"
+                ],
+                "status": "unknown",
+                "toolsUnread": false,
+                "value": null
+              },
+              "owner": null,
+              "sponsor": null
             },
             "guardrailPins": [],
             "guardrails": {
@@ -689,6 +747,21 @@
           ]
         },
         "digest": "<hex>",
+        "governance": {
+          "dataClass": {
+            "declared": null,
+            "fromTools": null,
+            "notCounted": [
+              "lookup_account",
+              "place_wire_hold"
+            ],
+            "status": "unknown",
+            "toolsUnread": false,
+            "value": null
+          },
+          "owner": null,
+          "sponsor": null
+        },
         "guardrailPins": [],
         "guardrails": {
           "blockedTopics": [],
@@ -828,6 +901,18 @@
           ]
         },
         "digest": "<hex>",
+        "governance": {
+          "dataClass": {
+            "declared": null,
+            "fromTools": null,
+            "notCounted": [],
+            "status": "not_set",
+            "toolsUnread": false,
+            "value": null
+          },
+          "owner": null,
+          "sponsor": null
+        },
         "guardrailPins": [],
         "guardrails": {
           "blockedTopics": [],
@@ -950,6 +1035,18 @@
           ]
         },
         "digest": "<hex>",
+        "governance": {
+          "dataClass": {
+            "declared": null,
+            "fromTools": null,
+            "notCounted": [],
+            "status": "not_set",
+            "toolsUnread": false,
+            "value": null
+          },
+          "owner": null,
+          "sponsor": null
+        },
         "guardrailPins": [],
         "guardrails": {
           "blockedTopics": [],

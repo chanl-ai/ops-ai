@@ -48,9 +48,9 @@ export interface ChatApi {
   };
   /**
    * Sends a message and streams the reply. The server stores both messages; aborting the signal keeps the
-   * text so far as a stopped reply.
+   * text so far as a stopped reply. A null is the server's keep-alive: no event, but the connection is alive.
    */
-  send(threadId: string, input: SendInput, signal?: AbortSignal): AsyncIterable<ChatStreamEvent>;
+  send(threadId: string, input: SendInput, signal?: AbortSignal): AsyncIterable<ChatStreamEvent | null>;
   feedback(threadId: string, messageId: string, feedback: MessageFeedback | null): Promise<void>;
   /** Stops a reply's run on the server: no further model or tool call starts, and the reply ends as stopped with the
    * text so far. 409 `run_finished` once the run has ended. */

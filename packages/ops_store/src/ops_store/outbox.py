@@ -364,6 +364,13 @@ class Relay:
             delivered += 1
         return delivered
 
+    async def due(self) -> int:
+        """How many events a pass would find now: unsent, and due by the relay's clock."""
+        t = self.table
+        count = sa.select(sa.func.count()).select_from(t).where(t.c.sent_at.is_(None), t.c.next_at <= self.clock())
+        async with isolation.system_tx(self.engine, RELAY, role=self.role) as conn:
+            return int((await conn.execute(count)).scalar_one())
+
     async def redrive(self, event_ids: list[str] | None = None) -> int:
         """Sends dead letters again from now, their attempts counted from zero: the named ones, or every one. Returns
         how many were queued."""

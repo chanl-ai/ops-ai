@@ -72,7 +72,8 @@ async def test_a_search_reads_only_the_calling_teams_knowledge_bases() -> None:
     assert [p["text"] for p in out.output["passages"]] == ["File within 120 days."]
     # A citation names the piece and its version as kb-service found them.
     assert [(p["pieceNumber"], p["version"]) for p in out.output["passages"]] == [(4, "v3")]
-    assert kb.asked == [{"team": OPS, "kbIds": ["kb_policies"], "question": "How long to file a chargeback?"}]
+    sent = [{k: v for k, v in asked.items() if k != "deadlineMs"} for asked in kb.asked]
+    assert sent == [{"team": OPS, "kbIds": ["kb_policies"], "question": "How long to file a chargeback?"}]
 
 
 async def test_a_knowledge_base_is_named_by_its_name_and_another_teams_is_not_found() -> None:
@@ -86,6 +87,15 @@ async def test_a_knowledge_base_is_named_by_its_name_and_another_teams_is_not_fo
 async def test_kb_services_outage_is_a_tool_error_not_no_results() -> None:
     out = await FakeKb(down=True).tool().run({"query": "q"}, tenant=TENANT, team=OPS)
     assert not out.ok and "cannot be reached" in str(out.output["error"]), out.output
+
+
+async def test_a_search_tells_kb_service_how_long_it_will_wait() -> None:
+    """kb-service stops a rerank by the wait its caller has left; told nothing, it keeps its own longer one."""
+    kb = FakeKb()
+    out = await kb.tool().run({"query": "q", "collections": ["Card policies"]}, tenant=TENANT, team=OPS)
+    assert out.ok, out.output
+    wait = kb.asked[-1].get("deadlineMs")
+    assert isinstance(wait, int) and 0 < wait <= 5000, kb.asked[-1]
 
 
 async def test_every_install_serves_it(local_catalog: Any, store: Any, tenant: str) -> None:

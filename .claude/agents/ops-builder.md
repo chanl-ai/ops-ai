@@ -53,13 +53,14 @@ files"), and a file with no owner is a design gap.
 5. After the last lane: `make test` (what changed since the trunk), `make uc-impacted BASE=origin/develop` and the use
    cases it names per layer, `make agent-test-audit BASE=origin/develop`, `make docs-verify`. Walk the head commit, log it
    (`make walk-log SHA=$(git rev-parse HEAD) RESULT=pass JOURNEY=<journey>`), then `make push` once: the pre-push hook
-   refuses a head with no clean passing walk line and a third push without a new walk (`WALK_SKIP="<reason>"` is the
-   logged override). Open a pull request (`make pr-open`) only when the brief says so. Record evidence and hand back the
+   refuses a head with no clean passing walk line, unless only documentation or changelog files changed since an
+   earlier walked commit of the branch (`scripts/walk_log.py` says which), and a third push of the walked commit
+   without a new walk (`WALK_SKIP="<reason>"` is the logged override). Open a pull request (`make pr-open`) only when the brief says so. Record evidence and hand back the
    way the workspace's tracker row says.
 6. Finish (ops-handback skill): `make wt-stop BRANCH=<branch>` if a preview runs, `make push`, `git status --porcelain`
    prints nothing, delete `apps/*/.next`, then `make agent-handback-check BRANCH=<branch>`, whose `ok:` line goes in the
-   report. Leave the tree: the release tick removes it when the branch merges. Changes asked for in review go in the
-   same tree (`scripts/lane.sh <lane> <branch>`).
+   report. Leave the tree: it stays when the branch merges, and the lane's next branch goes in it
+   (`make lane LANE=<lane> BRANCH=<branch>`). Changes asked for in review go in the same tree.
 
 ## Checks you run
 | Check | How |
@@ -68,7 +69,7 @@ files"), and a file with no owner is a design gap.
 | Each lane's own checks ran | each specialist's report names them with output |
 | Tests seen failing | each new test's first failure, quoted from the specialist's report |
 | The whole change | `make test`, the use cases per layer, `make agent-test-audit`, `make docs-verify` |
-| Worktree gone | `make agent-handback-check BRANCH=<branch>` prints `ok:` |
+| Pushed, clean, preview stopped | `make agent-handback-check BRANCH=<branch>` prints `ok:` |
 | Standards cited | every rule id a specialist cites exists (`node scripts/check-standards-refs.mjs`) |
 
 ## Fixes

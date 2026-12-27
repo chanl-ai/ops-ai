@@ -1,6 +1,7 @@
 """The stack's seeded agents (seed/chat_agents.json), by failure mode: the registry seeded from the fixture
-agents although the setting names the stack's file, and a seeded agent granted a tool tools-service's dev seed does
-not hold, which the agent would silently never get."""
+agents although the setting names the stack's file, a seeded agent granted a tool tools-service's dev seed does
+not hold, which the agent would silently never get. That the team may use each tool it names is checked where the
+approvals are seeded: tools-service's tests/test_seed_agent_approvals.py."""
 
 from __future__ import annotations
 

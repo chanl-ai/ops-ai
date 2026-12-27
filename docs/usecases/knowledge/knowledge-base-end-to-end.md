@@ -156,7 +156,7 @@ Expected: the base is gone.
 
 ## What stays outside this page
 
-A file with no text layer failing with its reason, a base shown as Degraded, and the retire dialog that names the agent
+A scanned file with no words in it (indexed with a note where OCR looked at it, failed with its reason where nobody could), the base health that follows (Healthy or Degraded), and the retire dialog that names the agent
 citing the base and keeps Delete off until the name is typed, need the agents service and a scanned file. They stay in the
 console script.
 
@@ -173,9 +173,9 @@ The console steps run in their own script, since a browser cannot run the code a
 | # | Step | Expected |
 |---|---|---|
 | 1 | Knowledge, New knowledge base: name, description, Start from Fewer, safer answers, Create | The person lands on the base's page |
-| 2 | Sources, Add source, Files: upload the manual and a scanned PDF; Create and sync | One file indexes and one fails |
-| 3 | Documents tab, then the list | The manual is Indexed; the scan says "no text layer"; the list shows 2 documents (one indexed, one failed) and the base Degraded |
-| 3b | Open the base and click its Overview tab, then its source from the Sources panel there | Passages gives a count with no per-document figure; the source page's Used by row names the base Degraded |
+| 2 | Sources, Add source, Files: upload the manual and a blank scanned PDF; Create and sync | Both files finish: the manual indexes, and the scan indexes with a note where OCR is installed or fails where it is not |
+| 3 | Documents tab, then the list | The manual is Indexed; the scan says "No text was found" in its picture (OCR installed) or that it has no text that could be read (no OCR); the list shows 2 documents, and the base is Healthy with OCR and Degraded without |
+| 3b | Open the base and click its Overview tab, then its source from the Sources panel there | Passages gives a count with no per-document figure; the source page's Used by row names the base with the same health |
 | 3c | On the source page open Settings: press Enter with nothing changed, change the name and press Add rule and Add mapping, press Discard, make the name one character and press Enter, then give it a valid new name and press Enter | Only the last Enter saves, once; the add buttons, the unchanged page and the invalid name send nothing |
 | 4 | Documents, Add page | The page shows as Indexed |
 | 5 | Playground: "What is the daily ATM withdrawal limit?" | A passage of the manual with its section, version and page |

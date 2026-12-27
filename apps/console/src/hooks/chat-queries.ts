@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api/contract';
 import { IdleTimeout, withIdleTimeout } from '@/lib/api/idle';
 import { withPart } from '@/lib/chat-parts';
+import { localTimeZone } from '@/lib/format';
 import { applyTurnFrame } from '@/lib/turn-blocks';
 import type { BudgetAnswer, ChatFilters, ChatMessage, ChatThreadListParams, ChatThreadInput, ChatThreadPatch, MessageFeedback, SendInput, WidgetAction } from '@/lib/types/chat';
 import type { ListParams } from '@/lib/types/query';
@@ -45,7 +46,19 @@ function useWrite<A, R>(fn: (a: A) => Promise<R>, alsoRoots: string[] = []) {
 
 export const useCreateThread = () => useWrite((i: ChatThreadInput) => api.chat.threads.create(i));
 export const useUpdateThread = () => useWrite(({ id, patch }: { id: string; patch: ChatThreadPatch }) => api.chat.threads.update(id, patch));
-export const useDeleteThread = () => useWrite((id: string) => api.chat.threads.remove(id));
+/** The open page still shows the deleted chat until it moves on, so that chat's own reads are not asked again: they would
+ * answer 404. They are marked stale, so going back to its address asks and says it is gone. */
+export function useDeleteThread() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.chat.threads.remove(id),
+    onSuccess: (_answer, id) =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['chat'], predicate: (q) => !q.queryKey.includes(id) }),
+        qc.invalidateQueries({ queryKey: ['chat'], predicate: (q) => q.queryKey.includes(id), refetchType: 'none' }),
+      ]),
+  });
+}
 export const useBulkUpdateThreads = () => useWrite(({ ids, patch }: { ids: string[]; patch: Pick<ChatThreadPatch, 'pinned' | 'archived'> }) => api.chat.threads.bulkUpdate(ids, patch));
 export const useBulkDeleteThreads = () => useWrite((ids: string[]) => api.chat.threads.bulkRemove(ids));
 export const useMessageFeedback = () =>
@@ -114,8 +127,8 @@ function clear(threadId: string) {
   emit();
 }
 
-// The longest a reply may go without any event (text, status, tool) before the page says it failed: tool calls
-// and checks send status events, so only a stalled turn reaches this.
+// The longest a reply's stream may bring nothing, neither an event nor the server's keep-alive, before the page gives
+// the connection up.
 const REPLY_IDLE_MS = 120_000;
 async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?: string) {
   controllers[threadId]?.abort();
@@ -139,7 +152,7 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
   let ended = false;
   let messageId: string | undefined;
   try {
-    for await (const ev of withIdleTimeout(api.chat.send(threadId, input, ctrl.signal), REPLY_IDLE_MS)) {
+    for await (const ev of withIdleTimeout(api.chat.send(threadId, { ...input, timeZone: localTimeZone() }, ctrl.signal), REPLY_IDLE_MS)) {
       if (ev.type === 'done' || ev.type === 'error') ended = true;
       if (ev.type === 'start') {
         messageId = ev.messageId;
@@ -151,7 +164,7 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
           else ctrl.abort();
         }
       } else if (ev.type === 'status') patch(threadId, (t) => ({ ...t, phase: ev.phase }));
-      else if (ev.type === 'tool_start') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, toolCalls: [...(t.assistant.toolCalls ?? []), ev.call] } }));
+      else if (ev.type === 'tool_start') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, toolCalls: withPart(t.assistant.toolCalls, ev.call) } }));
       else if (ev.type === 'tool_end') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, toolCalls: (t.assistant.toolCalls ?? []).map((c) => (c.id === ev.call.id ? ev.call : c)) } }));
       else if (ev.type === 'widget') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, widgets: [...(t.assistant.widgets ?? []), ev.widget] } }));
       else if (ev.type === 'part') patch(threadId, (t) => ({ ...t, assistant: { ...t.assistant, parts: withPart(t.assistant.parts, ev.part) } }));
@@ -168,7 +181,7 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
     }
   } catch (e) {
     if (e instanceof IdleTimeout) {
-      // The server went quiet without ending the reply: say so and offer to send again, rather than "Thinking" forever.
+      // The connection went silent without ending the reply: say so and offer to send again, rather than "Thinking" forever.
       ctrl.abort();
       patch(threadId, (t) => ({ ...t, streaming: false, failed: { message: `No reply after ${Math.round(REPLY_IDLE_MS / 60_000)} minutes. The agent may be busy; send it again.`, input } }));
       await qc.invalidateQueries({ queryKey: ['chat'] });
@@ -223,9 +236,18 @@ export function useStreamingThreadIds() {
   return React.useMemo(() => new Set(ids ? ids.split(',') : []), [ids]);
 }
 
-/** Asks the server to cancel the reply's run; when the run already ended (409) or the call fails, the stream is closed. */
+/** How long a stopped reply may take to end its stream: keep-alives go on arriving while the server finishes a call. */
+const STOP_END_MS = 15_000;
+/**
+ * Asks the server to cancel the reply's run. The stream is closed when the run already ended (409), when the call fails,
+ * and when the server has not ended it in time.
+ */
 function cancelRun(threadId: string, runId: string) {
-  api.chat.stop(threadId, runId).catch(() => controllers[threadId]?.abort());
+  // This reply's own stream: a message sent meanwhile has another.
+  const ctrl = controllers[threadId];
+  const close = () => ctrl?.abort();
+  api.chat.stop(threadId, runId).catch(close);
+  setTimeout(close, STOP_END_MS);
 }
 
 /**

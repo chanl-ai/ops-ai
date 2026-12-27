@@ -3,6 +3,7 @@
   python3 scripts/check_usecases.py [--root <tree>] [--baseline <file>] [--ledger <file>]   # the lint (make usecase-lint)
   python3 scripts/check_usecases.py --deployed [--write]   # which api scripts may run on staging; --write marks the safe ones
   python3 scripts/check_usecases.py --self-test            # one bad fixture per rule, and a good one that passes
+  python3 scripts/check_usecases.py --commits              # the draft rows added to the baseline, by its history
 
 Rules (each finding is `<rule> <where>: <detail>`):
 
@@ -17,6 +18,9 @@ Rules (each finding is `<rule> <where>: <detail>`):
                 all a status 200 test, or that has none, is vacuous.
   red-evidence  The use-case ledger (ledger.json, kept outside this repo) holds last_red for the use case. The
                 ledger is private and absent in CI, so the rule runs only when --ledger or OPS_USECASE_LEDGER names it.
+  draft         CI and the nightly leave out a row marked draft (ci_usecases.NOT_RUN; `make usecase-test` still runs
+                it), so one with a layer script, or a page with code tabs for a layer it lists, is set current. The rows that wait are listed in the baseline; `--commits`
+                reads its history, where a `draft` row added needs a maintainer's review.
 
 Findings listed in scripts/usecase-lint-baseline.txt (`<rule> <where>: <reason>`) are tolerated; the file only shrinks:
 an entry that no longer fails is an error, so it is deleted when the fault is fixed.
@@ -32,11 +36,14 @@ import os
 import re
 import sys
 import tempfile
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "docs" / "usecases" / "lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import baseline_history
 from deployed_guard import MODEL_ROUTE, mark_layers
 
 USECASES = "docs/usecases"
@@ -59,6 +66,10 @@ LEGACY = re.compile(r"^(.+-service|console)$")
 SECTIONS = ["who is in it", "before you start", "steps", "what proves it"]
 JOB_FILES = {"page.md", "ui.mjs", "sdk.py", "sdk.ts", "cli.sh", "api.py", "fixtures.py", "fixtures.ts", "fixtures.sh"}
 TABS = {"Python", "TypeScript", "CLI", "MCP"}
+# The layer each tab of a page runs as (packages/usecase-runner/src/page.ts, LAYER_TABS).
+TAB_LAYER = {"Python": "sdk", "TypeScript": "sdk", "CLI": "cli", "MCP": "mcp"}
+# The commit the list of draft rows began at: every `draft` row added after it is a rise.
+DRAFTS_BEGAN = "d829d8172f76f217e138833229549240e4c4fa6b"
 MAX_TAB_LINES = 40
 PLACEHOLDER = re.compile(r"\b(foo|bar|baz|test\d+|asdf|lorem|dummy|my_?agent|myagent)\b", re.IGNORECASE)
 HARNESS = re.compile(
@@ -214,12 +225,17 @@ def page_paths(root: Path) -> list[Path]:
     return out
 
 
+# The line packages/usecase-runner/src/scaffold.ts writes into a new script, which fails until the steps are written.
+SCAFFOLD_STUB = re.compile(r"""check\(\s*["']1 script written["'],\s*False\b""")
+
+
 def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -> tuple[list[Finding], dict[str, int]]:
     found: list[Finding] = []
     stats = {"pages": 0, "legacy_pages": 0, "scripts": 0}
     readme = root / USECASES / "README.md"
     registry = registry_rows(readme.read_text()) if readme.exists() else {}
     covered: set[str] = set()  # ids that have a script or page with a real check
+    could_run: dict[str, str] = {}  # id -> one file a run would take, were the row not draft
     seen: dict[str, str] = {}
     area_ids: set[str] = set()
 
@@ -320,6 +336,10 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
                 )
             )
 
+        layers = {part.strip() for part in registry.get(uc, {}).get("layers", "").split(",")}
+        if any(b.step is not None and TAB_LAYER[b.tab] in layers for b in code):
+            could_run[uc] = rel
+
         # check
         if code and uc:
             real = False
@@ -351,11 +371,16 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
             continue
         uc, _layer, ext = m.groups()
         stats["scripts"] += 1
+        could_run[uc] = script.relative_to(root).as_posix()
         text = script.read_text()
         res = python_checks(text) if ext == "py" else js_checks(text)
         rel = script.relative_to(root).as_posix()
         if res is None:
             found.append(Finding("check", rel, "does not parse"))
+        elif SCAFFOLD_STUB.search(text):
+            found.append(
+                Finding("check", rel, "still the stub `make usecase-new` wrote: the script has no steps (TS5)")
+            )
         elif not any(res):
             found.append(Finding("check", rel, "no check that can fail (none, `True`, or only a status 200)"))
         else:
@@ -369,6 +394,14 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
     for uc, row in sorted(registry.items()):
         if uc not in covered and not row.get("status", "").startswith(("retired", "deleted", "superseded")):
             found.append(Finding("check", uc, "no script or page names a check that can fail"))
+        if "draft" in row.get("status", "").lower().split() and uc in could_run:
+            found.append(
+                Finding(
+                    "draft",
+                    uc,
+                    f"marked draft, so CI and the nightly leave it out, yet {could_run[uc]} can run; set it current",
+                )
+            )
 
     if ledger is not None:
         for uc, row in sorted(registry.items()):
@@ -403,7 +436,7 @@ def run(root: Path, ledger: Mapping[str, Mapping[str, object]] | None) -> tuple[
         if key.startswith("red-evidence") and ledger is None:
             continue
         if key not in live:
-            errors.append(f"stale baseline entry, delete it: {key}")
+            errors.append(f"stale baseline entry, delete it from {BASELINE}: {key}")
     for key, why in base.items():
         if not why:
             errors.append(f"baseline entry without a reason: {key}")
@@ -417,6 +450,16 @@ def run(root: Path, ledger: Mapping[str, Mapping[str, object]] | None) -> tuple[
         f"{stats['scripts']} scripts; {len(found) - len(errors)} baselined, {len(errors)} to fix{older}"
     )
     return errors, head
+
+
+def draft_rows(text: str) -> Counter[str]:
+    """The baseline's `draft` rows by id, whatever reason each gives."""
+    return Counter(line.partition(":")[0] for line in text.splitlines() if line.startswith("draft "))
+
+
+def commit_problems(root: Path, began: str = DRAFTS_BEGAN) -> list[str]:
+    """The `draft` rows a commit after `began` added to the baseline, unless a maintainer approved them."""
+    return baseline_history.problems(root, began, [BASELINE], draft_rows)
 
 
 def load_ledger(path: str | None) -> Mapping[str, Mapping[str, object]] | None:
@@ -708,6 +751,9 @@ def self_test() -> int:
         "target:header": {"script": GOOD_SCRIPT + 'api.get("/x", headers=TEAM)\n'},
         "target:cleanup": {"script": GOOD_SCRIPT + 'api.post("/v1/agents", json={})\n'},
         "check:true": {"script": 'from usecase_harness import check, finish\ncheck("1 ok", True)\nfinish()\n'},
+        "check:stub": {
+            "script": 'from usecase_harness import check, finish\ncheck("1 script written", False, "no steps yet")\nfinish()\n'
+        },
         "check:status": {
             "script": 'from usecase_harness import check, finish\ncheck("1 ok", r.status_code == 200, "")\nfinish()\n'
         },
@@ -806,12 +852,17 @@ def main() -> int:
     ap.add_argument("--root", default=str(Path(__file__).resolve().parents[1]))
     ap.add_argument("--ledger")
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--commits", action="store_true")
     ap.add_argument("--deployed", action="store_true")
     ap.add_argument("--write", action="store_true")
     args = ap.parse_args()
     if args.self_test:
         return self_test()
     root = Path(args.root)
+    if args.commits:
+        missing = commit_problems(root)
+        print("\n".join(missing) if missing else baseline_history.outcome("usecase-drafts"))
+        return 1 if missing else 0
     if args.deployed:
         report = deployed_report(root, args.write)
         print("\n".join(report))

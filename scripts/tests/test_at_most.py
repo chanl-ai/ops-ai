@@ -104,6 +104,26 @@ def test_a_command_inside_a_slot_that_asks_for_the_same_kind_runs_at_once(tmp_pa
     assert ran.returncode == 0 and "inner" in ran.stdout, ran
 
 
+def test_a_caller_cannot_raise_the_cap_another_caller_set(tmp_path: Path) -> None:
+    """The first run of a kind on a machine fixes how many of that kind run at once; a later caller that asks for more
+    (a make target passing its own USECASE_SLOTS) waits like the rest, so one caller never raises everyone's cap."""
+    holder = subprocess.Popen([sys.executable, str(SCRIPT), "1", "t", "--", "sleep", "30"], env=_env(tmp_path))
+    try:
+        lock = tmp_path / "slots" / "t-0.lock"
+        assert _wait_for(lambda: lock.exists() and lock.read_text().strip()), "the first run never took its slot"
+        greedy = subprocess.Popen(
+            [sys.executable, str(SCRIPT), "5", "t", "--", "true"], env=_env(tmp_path), stderr=subprocess.PIPE
+        )
+        time.sleep(1.5)
+        ran = greedy.poll() is not None
+        greedy.terminate()
+        greedy.wait(timeout=8)
+        assert not ran, "a caller that asked for 5 ran beside the one run the cap allows"
+    finally:
+        holder.terminate()
+        holder.wait(timeout=8)
+
+
 def test_a_run_learns_its_slot_so_it_can_keep_to_that_slots_ports(tmp_path: Path) -> None:
     # The first run holds slot 0; a second run beside it must be told slot 1, not 0.
     first = subprocess.Popen(

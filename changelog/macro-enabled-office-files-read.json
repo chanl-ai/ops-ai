@@ -1,0 +1,1 @@
+{"date": "2026-12-24", "title": "Macro-enabled Office files are read", "description": ".docm, .xlsm and .pptm files are now read into your knowledge base. Their macros are never run.", "tag": "fix"}

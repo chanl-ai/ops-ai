@@ -44,9 +44,9 @@ export OPS_PROFILE=builder
 
 ## Steps
 
-### 1. Search a base with both steps off
+### 1. Search a new base
 
-The owner writes two pages. The agents' search never reranks and a new base does not rewrite, so a search for "domestic wire" returns passages and names neither step. The command line asks the Playground's query, which reranks by default, so there it names only the step that ran: rerank.
+The owner writes two pages. A new base has rerank on and rewrite off, so the agents' search for "domestic wire" returns passages, says it reranked them and names no rewrite. The command line asks the Playground's query, which says the same.
 
 ```python tab="Python" tab-group="language"
 payments = ops.knowledge.add_base("Payments", owner="maya@harborpine.example")
@@ -55,7 +55,7 @@ ops.knowledge.add_page(payments["id"], "Wire fees", "## Fees\n\nAn outgoing dome
 
 plain = ops.knowledge.search({"kbIds": [payments["id"]], "question": "domestic wire"})
 assert plain["passages"]
-assert "rerank" not in plain and "rewrite" not in plain
+assert plain["rerank"]["ran"] is True and "rewrite" not in plain
 ```
 
 ```ts tab="TypeScript"
@@ -65,7 +65,8 @@ await ops.knowledge.addPage(payments.id, 'Wire fees', '## Fees\n\nAn outgoing do
 
 const plain = (await ops.knowledge.search({ kbIds: [payments.id], question: 'domestic wire' })) as Record<string, any>;
 assert.ok(plain.passages.length);
-assert.ok(!('rerank' in plain) && !('rewrite' in plain));
+assert.equal(plain.rerank.ran, true);
+assert.ok(!('rewrite' in plain));
 ```
 
 ```bash tab="CLI"
@@ -75,7 +76,7 @@ opsai kb add-text "$PAYMENTS" --title "Wire fees" --text $'## Fees\n\nAn outgoin
 opsai kb search "$PAYMENTS" "domestic wire" --json | jq -e '(.passages | length) > 0 and .rerank.ran == true and (has("rewrite") | not)'
 ```
 
-Expected: passages and no `rewrite`; the search names no `rerank`, the Playground's query names it ran.
+Expected: passages, `rerank.ran` and no `rewrite`.
 
 ### 2. Turn rerank on
 

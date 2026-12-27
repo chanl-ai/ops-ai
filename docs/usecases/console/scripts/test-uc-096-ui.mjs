@@ -2,6 +2,7 @@
 // Signed in through platform-service as James, every step clicked as a person would: create a base, add files and a
 // page, watch them index (one fails with its reason), ask the playground a question and see the passage by page and
 // section, retire the base. Each step is checked on its own, so one failing step still lets the later ones report.
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +16,19 @@ const JAMES = 'j.richardson@harborpine.example';
 const TAG = Math.random().toString(36).slice(2, 6);
 const NAME = `Teller procedures ${TAG}`;
 const PDFS = join(ROOT, 'services/kb-service/seed/pdfs');
-// A one-page PDF with no text layer and nothing for OCR to read: it must fail with its reason, never index empty.
+// Whether this machine reads scans, as documents-service does: with OCR the blank page below was looked at and holds no
+// words, so it is indexed with a warning and the base stays healthy; without OCR nobody looked, so it fails with its
+// reason and the base is degraded.
+const OCR = (() => {
+  try {
+    execFileSync('which', ['tesseract'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+const BASE_HEALTH = OCR ? 'Healthy' : 'Degraded';
+// A one-page PDF with no text layer and nothing for OCR to read: never indexed as if it held text.
 const SCAN = Buffer.from(
   '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n' +
     '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\n' +
@@ -100,10 +113,11 @@ await withUiStack(
         check('2 James adds two PDFs from the Sources tab and syncs them', res?.status() === 201 && sent.type === 'file' && sent.fileIds?.length === 2 && sent.sync === true && sent.kbIds?.[0] === kbId && closed, { status: res?.status(), fileIds: sent.fileIds?.length, sync: sent.sync, kbIds: sent.kbIds, closed });
       });
 
-      // 3. Watch ingestion on the base: the manual indexed, the scan failed with its reason; the list counts both documents
-      // (one indexed, one failed) and shows the base degraded by the failure.
+      // 3. Watch ingestion on the base: the manual indexed, the scan with its reason (a warning where OCR looked at it, a
+      // failure where nobody could); the list counts both documents and shows the base degraded only by a failure.
       await step('3 the base shows each document indexed or failed with its reason, and the list counts them', async () => {
-        // The scan's reading ends in the background (no text, even by OCR); the page shows it failed once it has.
+        // The scan's reading ends in the background; the page shows its reason once it has ("No text was found" or "no
+        // text that could be read").
         let reason = false;
         for (let tries = 0; tries < 6 && !reason; tries++) {
           await page.goto(`${consoleUrl}/data/knowledge/${kbId}?tab=documents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -126,7 +140,7 @@ await withUiStack(
         const cells = (await row.getByRole('cell').allInnerTexts()).map((c) => c.trim());
         const documents = cells[heads.indexOf('Documents')];
         const health = cells[heads.indexOf('Health')];
-        check('3 the base shows each document indexed or failed with its reason, and the list counts them', indexed === 1 && reason && documents === '2' && health === 'Degraded', { indexed, reason, heads, cells });
+        check('3 the base shows each document indexed or failed with its reason, and the list counts them', indexed === 1 && reason && documents === '2' && health === BASE_HEALTH, { indexed, reason, heads, cells, expected: BASE_HEALTH });
       });
 
       // 3b. The same base tells the same story where it is read from: the Overview's Passages tile gives the count with
@@ -142,8 +156,8 @@ await withUiStack(
         const passages = /^Passages [1-9][\d,]*$/.test(tile);
         await page.getByRole('link', { name: new RegExp(`Teller PDFs ${TAG}`) }).first().click({ timeout: 30_000 });
         await page.waitForURL('**/data/sources/**', { timeout: 60_000 });
-        const degraded = await page.getByRole('link', { name: new RegExp(`${NAME}.*Degraded`) }).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
-        check('3b the Overview and the source page tell the same story about the failed document', passages && degraded, { tile, degraded, url: page.url() });
+        const degraded = await page.getByRole('link', { name: new RegExp(`${NAME}.*${BASE_HEALTH}`) }).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+        check('3b the Overview and the source page tell the same story about the scan', passages && degraded, { tile, degraded, expected: BASE_HEALTH, url: page.url() });
       });
 
       // 3c. The source's Settings tab is one form: Enter saves a changed, valid page once and does nothing when it is

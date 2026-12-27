@@ -7,6 +7,7 @@ import inspect
 import json
 import os
 import re
+import time
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -53,6 +54,7 @@ from ops_service_kit.http import Json, JsonList
 from ops_service_kit.settings import Settings
 from ops_service_kit.testapps import released_apps
 from ops_service_kit.testdb import isolate_from_stack, refusal, use_worker_database
+from ops_store import hang_watch
 from tests.knowledge_fixture import FixtureKnowledge
 
 from .contract import response_checker
@@ -135,6 +137,7 @@ _IMAGE = re.compile(r"\bshow image (\S+)")
 
 def pytest_configure(config: pytest.Config) -> None:
     use_worker_database()
+    hang_watch.register(config)
     isolate_from_stack()
     for name in STACK_ENV:
         os.environ.pop(name, None)
@@ -496,18 +499,33 @@ async def emptied(engine: AsyncEngine) -> None:
         await c.execute(sa.text(f"truncate {names} restart identity cascade"))
 
 
+def stopped_clock(monkeypatch: pytest.MonkeyPatch, *modules: str) -> list[float]:
+    """Stops the database clock that `modules` read their leases and claims from; by default the thread lease's. Nothing
+    then lapses unless the test moves the returned time, however slow the machine is."""
+    now = [time.time()]
+
+    def read(_conn: object) -> sa.BindParameter[float]:
+        return sa.literal(now[0])
+
+    for module in modules or ("ops_agents.store.leases",):
+        monkeypatch.setattr(f"{module}.db_now", read)
+    return now
+
+
 @pytest.fixture
-def emptied_database(database_url: str) -> str:
+def emptied_database(database_url: str) -> Iterator[str]:
     """The test database at head with the app's tables emptied, for a test that steps the migration chain down. A down
     step refuses rows it cannot carry back (0108 refuses an id two tenants hold, which head allows), so rows the tests
-    before it left would decide whether it runs, and that changes with the file order of each CI shard."""
+    before it left would decide whether it runs, and that changes with the file order of each CI shard. It is back at
+    head after the test, whichever revision the test stopped at: the tests after it read the newest columns."""
 
     async def empty() -> None:
         async with empty_engine(database_url):
             pass
 
     asyncio.run(empty())
-    return database_url
+    yield database_url
+    command.upgrade(Config(str(ROOT / "alembic.ini")), "head")
 
 
 @asynccontextmanager

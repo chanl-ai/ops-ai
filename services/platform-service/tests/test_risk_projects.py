@@ -1,5 +1,5 @@
 """Saved risk projects, by failure mode: a write served with the area off, with no sign-in or to an API key; a member
-without access.manage creating one; another team reading a team's project, and a second project with no subject;
+without risk.manage creating one; another team reading a team's project, and a second project with no subject;
 a bad body accepted or answered 422, and a write accepted on a sample install; a taken name or subject reaching the
 knowledge service; the knowledge service down or silent leaving a row or a base; a lost row leaving its base; a
 repeated create making a second project or failing to repair; the agent's name copied onto the row; a slow, down or
@@ -182,7 +182,7 @@ def area_off(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def sample_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
-    monkeypatch.delenv("OPS_RISK_SOURCE", raising=False)
+    monkeypatch.setenv("OPS_RISK_SOURCE", "sample")
 
 
 async def test_a_write_with_the_area_off_is_not_found(area_off: None, signin: SignInRig) -> None:
@@ -192,7 +192,7 @@ async def test_a_write_with_the_area_off_is_not_found(area_off: None, signin: Si
     assert edge.kb.calls == []
 
 
-async def test_a_write_is_refused_unsigned_by_key_or_without_access_manage(edge: Edge, signin: SignInRig) -> None:
+async def test_a_write_is_refused_unsigned_by_key_or_without_risk_manage(edge: Edge, signin: SignInRig) -> None:
     unsigned = await signin.public.post(PROJECTS, json=_body("Unsigned"))
     assert unsigned.status_code == 401, unsigned.text
     for key in ({"Authorization": "Bearer ok_abc123.secret"}, {"X-Api-Key": "ok_abc123.secret"}):
@@ -271,6 +271,9 @@ async def test_a_write_on_a_sample_install_is_refused_and_makes_no_base(sample_o
     r = await signin.public.post(PROJECTS, json=_body("Sample write"), headers=signin.admin)
     assert (r.status_code, r.json()["error"]["code"]) == (409, "sample_source"), r.text
     assert edge.kb.calls == []
+    decision = {"projectId": "rp_1", "assessmentId": "ra_1", "decision": "approved", "decider": f"ana@{signin.zone}"}
+    d = await signin.public.post("/v1/risk/reviews/rr_1/decision", json=decision, headers=signin.admin)
+    assert (d.status_code, d.json()["error"]["code"]) == (409, "sample_source"), d.text
 
 
 async def test_a_taken_name_in_any_case_or_a_taken_subject_never_reaches_knowledge(
@@ -453,11 +456,11 @@ async def test_a_repeated_create_with_a_differently_spaced_or_cased_line_answers
 
 
 async def risk_reader(signin: SignInRig, email: str, *, team: str | None = None) -> dict[str, str]:
-    """Headers of a person whose role grants access.manage (the risk area) but not team.manage: in their own team, or
-    as a viewer of `team` acting there."""
+    """Headers of a person whose role grants risk.manage (the AI Risk permission) but not team.manage: in their
+    own team, or as a viewer of `team` acting there."""
     role = await signin.public.post(
         "/v1/roles",
-        json={"name": f"Risk reader {email}", "permissions": [{"area": "access", "action": "manage", "scope": "all"}]},
+        json={"name": f"Risk reader {email}", "permissions": [{"area": "risk", "action": "manage", "scope": "all"}]},
         headers=signin.admin,
     )
     assert role.status_code == 201, role.text

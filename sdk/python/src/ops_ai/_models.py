@@ -29,6 +29,7 @@ def _op(method: str, path: str, *params: str, query: tuple[str, ...] = ()) -> Op
 OPERATIONS: dict[str, Operation] = {
     "providers": _op("GET", "/v1/models/providers", query=_LIST),
     "add_provider": _op("POST", "/v1/models/providers"),
+    "remove_provider": _op("DELETE", "/v1/models/providers/{provider_id}", "provider_id"),
     "keys": _op("GET", "/v1/provider-keys", query=_LIST),
     "save_key": _op("PUT", "/v1/provider-keys/{name}", "name"),
     "remove_key": _op("DELETE", "/v1/provider-keys/{name}", "name"),
@@ -85,6 +86,11 @@ class Models:
 
     def add_provider(self, body: dict[str, Any]) -> dict[str, Any]:
         return cast(dict[str, Any], self._call("add_provider", body=body))
+
+    def remove_provider(self, provider_id: str) -> Any:
+        """Deletes a connection, the retired alias versions on it, and its saved key when no other connection signs
+        in with that key; 409 connection_in_use naming the aliases while any is served from it."""
+        return self._call("remove_provider", {"provider_id": provider_id})
 
     def keys(self, *, search: str | None = None) -> list[dict[str, Any]]:
         """The provider keys by name, every page; a key's value is never answered."""
@@ -166,6 +172,9 @@ class AsyncModels:
 
     async def add_provider(self, body: dict[str, Any]) -> dict[str, Any]:
         return cast(dict[str, Any], await self._call("add_provider", body=body))
+
+    async def remove_provider(self, provider_id: str) -> Any:
+        return await self._call("remove_provider", {"provider_id": provider_id})
 
     async def keys(self, *, search: str | None = None) -> list[dict[str, Any]]:
         return await self._every("keys", search=search)

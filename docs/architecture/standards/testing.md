@@ -55,7 +55,8 @@ Why: a unit test proves one function; the use case proves the behaviour a person
 Pattern (`docs/usecases/README.md`): the registry, the `test-uc-NNN-<layer>` scripts and "a pass needs evidence".
 
 Check: `make usecase-test UC=<id> LAYER=<layer>`; `scripts/agents/affected_usecases.py` names the ones a change
-touches (`make uc-impacted`).
+touches (`make uc-impacted`). `scripts/check_usecases.py` (`make usecase-lint`) refuses a script that is still the
+stub `make usecase-new` wrote.
 
 ## TS6 Scripted model, throwaway database, both databases
 
@@ -67,7 +68,8 @@ Pattern (`make/python.mk`): `make verify` unsets the model keys; `make test` mak
 
 Check: `make/python.mk`; `scripts/test_db.py`; `.github/workflows/ci.yml` job `store-mssql` (the store, kit and identity
 suites against a SQL Server container, failing on a skipped SQL Server test, required through `ci-ok`);
-`make uc-sql-server` for the use cases on SQL Server. Needed: the service suites' both-database tests as each lane adds
+`make uc-sql-server` for the use cases on SQL Server; `scripts/tests/test_ci_plan.py` holds
+`scripts/mssql-store-tests.json` and each service's `BOTH_DATABASES` to the same files. Needed: the service suites' both-database tests as each lane adds
 them.
 
 ## TS9 Clocks, databases, sources and exports

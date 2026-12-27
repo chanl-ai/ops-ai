@@ -67,7 +67,7 @@ in `services/agents-service/tests/conftest.py`. The seeded agents, granted seede
 | `services/agents-service/src/ops_agents/graphs` | LangGraph graphs `agent_wrapper`, `simple_workflow`, `complex_workflow`; JSON definitions, versions, SLA settings |
 | `services/agents-service/src/ops_agents/activities` | Tool, knowledge and gateway calls the graphs and the kernel make; seed catalogue loader |
 | `packages/ops_agent_kernel/src/ops_agent_kernel/present.py` | The built-in `present(shape, data, hint?)` tool every turn offers: the model returns a comparison table as `rows`, a figure as `metric`, a record or a series, and the turn emits it as a widget part with no tool result behind it. The chat shows only the part, never a tool card for it; a malformed part is refused as a tool error |
-| `services/agents-service/src/ops_agents/store/outbox.py` | `agents_outbox`: the audit entries of schedule saves and clears, written with the change and delivered to platform-service by the worker's `agents_relay` |
+| `services/agents-service/src/ops_agents/store/outbox.py` | `agents_outbox`: the audit entries of each step of a publish, schedule saves and clears, a change of an agent's owner or data class, and an agent's grant of all of its team's knowledge bases, written with the change and delivered to platform-service by the worker's `agents_relay` |
 | `migrations/` | Its own Alembic chain (the default `alembic_version` table), which also creates the `ops_engine` tables and the checkpointer's tables |
 | `tests/` | API, unit, checkpointer, gateway and timer tests; `tests/fixtures/` is the only place fixture data lives |
 | `experiments/` | Experiment scripts; their write-ups are in `experiments/` next to this page |
@@ -237,7 +237,8 @@ The approval token's `system` claim is true for a handler's runs, and tools-serv
 only from tool_access_request's. A service reports only the events it owns in the catalogue
 (`EVENT_OWNERS`, 403 `event_not_owned`), and the event's team is the one its token names (403 `team_mismatch`).
 Services write their events through `ops_store.outbox` in the same transaction as the change, and its relay delivers
-them at least once. agents-service's own outbox, `agents_outbox`, holds the audit entries of schedule changes.
+them at least once. agents-service's own outbox, `agents_outbox`, holds the audit entries of publishes, schedules, and
+an agent's owner, data class and whole-team knowledge grant.
 
 ## Deciding and combining in a workflow
 
@@ -377,6 +378,20 @@ A person's memories belong to one team and reach every agent in it, unless a mem
 | Taking it back | `/v1/me/memories`: forget (erased after 30 days unless taken back with `POST /{id}/undo`), undo of what a reply has saved (a replaced memory comes back), and `POST /{id}/erase`, which removes a memory and its earlier versions at once. The hourly `memory_cleanup` erases forgotten memories past their grace and suggestions unanswered after 14 days |
 | Not yet | Memories are matched by words; they use no embeddings yet, though models-service serves them. The SQL Server memory tests are not in CI's SQL Server job. Team memory, the admin's memory policy and the console screens are not built. gpt-5-mini makes 7 of 8 decisions right with the code rules above, the miss asking instead of replacing ([memory decisions](experiments/memory-decisions.md)) |
 
+## The date an agent is told
+
+The last line of an agent's instructions names the day, for example `Today is Thursday, 31 December 2026
+(America/Toronto).`
+
+| Turn | Date and zone | Where |
+|---|---|---|
+| A chat message | The person's time zone, sent by the console and the chat widget as `timeZone`; a zone this install does not know counts as none, which is UTC | `api/routers/chat.py`, `graphs/common.py` (`today`) |
+| A helper agent asked from a chat | The zone and send time of the turn that asked | `api/agent_calls.py`, `graphs/common.py` (`TURN_TIME`) |
+| An agent step of a workflow, an agent test, a mailbox message | UTC, also when a schedule in another time zone started the workflow | `api/engine_agents.py`, `api/agent_test.py`, `graphs/common.py` (`kernel_turn`) |
+| An agent step that is retried, redriven or continued after an approval | The day the step first began, so a write it repeats is the same write: not run twice, and not held for approval again | `ops_engine/ports.py` (`AgentRequest.started_at`) |
+
+AI steps with no saved agent (classify, extract, draft), memory extraction and the agent drafter are not told the date.
+
 ## Files attached in chat
 
 A file attached to a chat message is a Files file: the console uploads it through the upload ticket flow as a chat
@@ -408,6 +423,19 @@ reads. A thread that named one keeps its name, and a later turn tells the agent 
 | Who may decide | Every review step pauses for a click, also in a run started by someone who may decide it. A review step's `requestedBy` names who asked for a decision when the run's starter did not (an event a service reported); they decide unless the team's two-person rule is on and they are not an Admin of the team, as the starter does. |
 | Task assist | A typed task's assist is recorded pending at the pause and written beside it by its own prompt port, gated by `taskAssist` alone; a stopping worker waits for it. |
 
+## Who answers for an agent
+
+An agent's reply carries `governance`: its `owner`, its `sponsor` and its `dataClass`
+(`api/agent_governance.py`). They are kept on the agent's row, so changing them saves no draft.
+
+| Part | Detail |
+|---|---|
+| `PUT /v1/agents/{id}/governance` | Sets `owner`, `sponsor` (an email) or `dataClass`; a field left out stays, null clears it. Needs `agents.edit`. 422 `not_in_team` when the person is not an active member of the agent's team, 422 `class_below_tools` with the lowest class allowed in `details.minimum`, 503 `dependency_unavailable` when the team's people or the tools' classes cannot be read |
+| A new agent | The person who creates it, also through the assistant or an MCP link, is its owner when they are an active member of its team; the team's admin is its sponsor when the team has exactly one. An agent no person creates has neither, and neither is set while the team's people cannot be read |
+| Data class | The higher of the declared class and the highest its granted tools declare. Grants that declare none are listed in `notCounted`; a class nobody can tell has the status `unknown` and is never public |
+| People | Names, roles and membership come from platform-service (`GET /v1/team-people`), kept a minute for reads and asked live for a write or a publish. A caller without `access.view` gets the role without the name and email. The agents list does not look people up: `name`, `role` and `inTeam` are null there |
+| Publish | With the team's `ownerRequired` policy on, the check, the request and the approval refuse with `owner_missing` or `owner_left` (`api/owner_gate.py`). A policy (`owner_setting_unread`) or an owner's membership (`owner_unread`) that cannot be read is a warning in the check, holds the request for a reviewer and refuses the approval |
+
 ## An agent as a spec file
 
 The spec routes read and save an agent as one document ([agent spec file](../../design/agents-v2/agent-spec-file.md)),
@@ -415,7 +443,7 @@ mapped onto the stored agent version, so the console's editor and a spec save re
 
 | Route | Answers |
 |---|---|
-| `GET /v1/agents/{id}/spec` | The newest version (or `?version=`) as a document, with `version` and the stored version's `digest` |
+| `GET /v1/agents/{id}/spec` | The newest version (or `?version=`) as a document, with `version` and the stored version's `digest`. The document's `governance` block (`owner`, `sponsor`, `dataClass`) is read only; its class is that of the tools in the version read |
 | `PUT /v1/agents/{id}/spec` | Saves a draft from `spec`, `baseVersion` and `baseDigest`; 422 `spec_invalid` with a JSON pointer per problem, 409 `stale_base`, 503 `dependency_unavailable` when a lookup cannot answer |
 | `POST /v1/agents/spec/validate` | `ok`, the problems and a summary, nothing saved |
 | `POST /v1/agents/{id}/spec/diff` | The changes against the newest draft or, with `against: live`, the published version |

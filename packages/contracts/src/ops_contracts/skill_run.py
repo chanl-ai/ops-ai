@@ -285,6 +285,10 @@ class RunningSkill(RunModel):
     # A path reached done before the last step and the skill still owes its results: it waits for exit. Written only
     # when on, so a record of a skill that never owes reads the same to a build without the field.
     owing: bool | None = Field(default=None, exclude_if=lambda v: v is None)
+    # Names this attempt at the current step (its own or its sub-skill's), so a workflow run the attempt made is told
+    # from a run an earlier attempt, visit or start made. Written only when on: while the step starts a workflow. A
+    # build without the field refuses a record that has it.
+    attempt_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 # Why a skill ended when it did not finish: a check did not pass, a person rejected its action, a step could not be

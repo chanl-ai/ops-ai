@@ -107,16 +107,16 @@ def run(base: str, routes: list[str], dry: bool) -> int:
         return 0
     if sh(["make", "test"]):
         failed.append("tests")
-    picks = [
-        ln
-        for ln in subprocess.run(
-            [sys.executable, "scripts/ci_usecases.py", "pick", "--base", mb, "--head", "HEAD"],
-            capture_output=True,
-            text=True,
-            check=False,
-        ).stdout.split()
-        if re.fullmatch(r"uc-\d+(:\w+)?", ln)
-    ]
+    picked = subprocess.run(
+        [sys.executable, "scripts/ci_usecases.py", "pick", "--base", mb, "--head", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.split()
+    picks = [ln for ln in picked if re.fullmatch(r"uc-\d+(:\w+)?", ln)]
+    # A story runs on a stack that is already up, and :3016 runs another tree, so it is named instead of run.
+    for story in (ln.removeprefix("story-") for ln in picked if ln.startswith("story-")):
+        print(f"local_verify: story not run here: make uc UC=@{story} TARGET=<this branch's preview> LAYER=all")
     if picks:
         layers.append("usecases")
         if sh(["make", "usecase-batch", f"UCS={' '.join(picks)}"]):

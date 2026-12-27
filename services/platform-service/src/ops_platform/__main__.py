@@ -141,8 +141,9 @@ def main() -> None:
         raise SystemExit(f"platform-service: {'; '.join(str(err['msg']) for err in e.errors())}") from e
     # agents-service says what a team still runs before the team is deleted or its workspace closed.
     settings.require("agents")
-    # Saved AI Risk projects each get a knowledge base in kb-service, made as the person who creates the project.
-    if settings.risk_source == "stored":
+    # Saved AI Risk projects each get a knowledge base in kb-service, made as the person who creates the project, and
+    # every drafted risk and Ask is answered there; with the area on and no address, the platform refuses to start.
+    if settings.risk_source == "stored" and settings.feature_flags.on("risk_area"):
         settings.require("kb")
     # The workspaces' sign-in secrets are sealed under it (store/signin_secrets.py).
     require_keys(settings, "secrets_key")

@@ -72,7 +72,7 @@ async def test_the_sign_in_keepalive_reports_a_failed_pass(api: Api, engine: Asy
         _gone() as gone,
         _running(lambda stop: run_background(KEEPALIVE, once, stop=stop, store=LOCAL, every_s=0.2)),
     ):
-        await loop_reports_failure(api.client, "sign_in_keepalive", _under(teams, gone), within_s=5.0)
+        await loop_reports_failure(api.client, "sign_in_keepalive", _under(teams, gone))
 
 
 async def test_the_secret_audit_sweep_reports_a_failed_pass(api: Api, engine: AsyncEngine) -> None:
@@ -85,7 +85,7 @@ async def test_the_secret_audit_sweep_reports_a_failed_pass(api: Api, engine: As
             )
         ),
     ):
-        await loop_reports_failure(api.client, "tools_secret_audit_retention", _under(store, gone), within_s=5.0)
+        await loop_reports_failure(api.client, "tools_secret_audit_retention", _under(store, gone))
 
 
 class _Account:
@@ -110,4 +110,4 @@ async def test_a_test_after_sign_in_that_cannot_run_shows_on_health(api: Api) ->
                 await asyncio.sleep(0.05)
 
     async with _running(signing_in):
-        await loop_reports_failure(api.client, "sign_in_test", lambda: setattr(account, "down", True), within_s=2.0)
+        await loop_reports_failure(api.client, "sign_in_test", lambda: setattr(account, "down", True))

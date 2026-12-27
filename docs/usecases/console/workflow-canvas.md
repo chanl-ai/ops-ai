@@ -23,6 +23,11 @@ readable zoom, with its controls, checks and minimap floating over it, instead o
 | 4b | Open a workflow whose trigger fans out to two steps that meet again with no Join | It saves with a warning; that step is marked, and the count says 1 warning, not an error |
 | 5 | Open it at 400px | The page does not scroll sideways |
 | 6 | Leave for the workflows list | The sidebar is expanded again |
+| 7, 8 | Open a live, paused workflow with a long name, 12 problems and unpublished changes, then make its save fail, at 1440, 1280, 1024, 768 and 390 | The canvas starts at most 60px under the top bar from 1024px, and 100px below that; the page does not scroll sideways |
+| 9 | Read the row at each of those widths | Paused shows, with the failed save as well |
+| 9b | More actions, then About, at 1440 and 390 | The workflow's description |
+| 10 | Open the cut-off name by keyboard, then by touch, at 390 | The whole name |
+| 11 | Open a workflow whose checks cannot be read, at 1440 and 390 | "Checks not read", and never "No problems" |
 
 ## Acceptance layers
 

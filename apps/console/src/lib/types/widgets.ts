@@ -44,7 +44,8 @@ export interface Decision {
 }
 
 export type StepState = 'pending' | 'running' | 'done' | 'failed';
-export type Steps = { title: string; state: StepState }[];
+/** `runIds`: the workflow runs the step started; while they go on, the step's state is theirs (lib/chat-run.ts). */
+export type Steps = { title: string; state: StepState; runIds?: string[] }[];
 
 export interface ShapeData {
   rows: Rows;
@@ -96,7 +97,8 @@ export type LayoutNode =
 // ── Widget kinds: generic, schema-driven, the same in any industry. Each mirrors its JSON Schema in
 // ops_agent_kernel.kinds (copied to lib/widgets/kinds.schema.json and compared in the kernel's tests). ──
 
-export type StepStateKind = 'pending' | 'active' | 'done' | 'failed';
+/** `unknown`: the step waits on a run the reader may not open, so nothing here says how it stands. */
+export type StepStateKind = 'pending' | 'active' | 'done' | 'failed' | 'unknown';
 /** A button's message back to the agent; the only thing a kind can do. */
 export interface KindAction {
   label: string;
@@ -130,7 +132,7 @@ export type ChartNode = { type: 'chart'; rows: Rows; x: string; y: string[]; kin
 
 export type KindNode =
   | { type: 'timeline'; title?: string; events: { at: string; title: string; detail?: string; tone?: Tone }[] }
-  | { type: 'tracker'; title?: string; reference?: string; steps: { label: string; state: StepStateKind; detail?: string; at?: string }[] }
+  | { type: 'tracker'; title?: string; reference?: string; steps: { label: string; state: StepStateKind; detail?: string; at?: string; runIds?: string[] }[] }
   | ({ type: 'entity'; title: string; subtitle?: string; category?: string; status?: KindStatus; fields: Pair[]; actions?: KindAction[] } & KindApp)
   | ({
       type: 'brief';

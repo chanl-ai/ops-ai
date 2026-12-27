@@ -1,6 +1,6 @@
 ---
 name: ops-handback
-description: A builder's last step. Stop your own preview, push the branch, confirm the tree is clean, delete apps/*/.next, and pass make agent-handback-check. The lane's tree stays; the release tick removes it when the branch merges. Use at the end of every build or fix in a lane tree.
+description: A builder's last step. Stop your own preview, push the branch, confirm the tree is clean, delete apps/*/.next, and pass make agent-handback-check. The lane's tree stays when the branch merges and takes the lane's next branch. Use at the end of every build or fix in a lane tree.
 allowed-tools: Bash(make *) Bash(uv run *) Bash(python3 *) Read Grep Glob
 ---
 
@@ -13,8 +13,8 @@ Make targets: make agent-handback-check, make wt-stop.
 ## When to use it
 
 You work in your lane's one tree. Build output and a running stack are what fill the disk, so you stop the preview and
-delete `apps/*/.next` before you hand back; the tree itself stays and `scripts/pm/worktree-cleanup.sh` removes it,
-with the lane's own compose volumes, when the branch merges.
+delete `apps/*/.next` before you hand back; the tree itself stays, when the branch merges too, and
+`make lane` puts the lane's next branch in it. `make lane-close BRANCH=<branch>` removes the tree, at the end of the lane.
 
 ## Where a worktree starts
 

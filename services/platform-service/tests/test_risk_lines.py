@@ -15,6 +15,7 @@ LINES = "/v1/risk/business-lines"
 @pytest.fixture
 def risk_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
+    monkeypatch.setenv("OPS_RISK_SOURCE", "sample")
 
 
 async def test_a_line_added_here_is_the_one_settings_keeps_and_is_kept_once(risk_on: None, signin: SignInRig) -> None:

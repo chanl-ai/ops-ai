@@ -514,6 +514,10 @@ ROUTE_VERBS = ("get", "post", "put", "patch", "delete")
 DECIDES = re.compile(r"^(can|may|reader_of|require_\w+)$")
 # Per service source root, the functions whose own body calls a decider: a route calling one is decided one hop away.
 DECIDING: dict[str, set[str]] = {}
+# The embedded chat's own checks (a page's widget session, a deployment's mint key, a listed origin) decide its routes
+# in place of can(): the `widget` rule of scripts/route_rules.py, which reads the running app.
+WIDGET_ROUTER = "services/agents-service/src/ops_agents/api/routers/widget.py"
+WIDGET_AUTH = frozenset({"widget_caller", "mint_key_caller", "config_deployment"})
 
 
 def _service(rel: str) -> str:
@@ -542,6 +546,8 @@ def _deciding(trees: dict[str, ast.AST]) -> dict[str, set[str]]:
         for fn in ast.walk(tree):
             if isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef) and any(DECIDES.match(c) for c in _called(fn)):
                 out.setdefault(_service(rel), set()).add(fn.name)
+        if rel == WIDGET_ROUTER:
+            out.setdefault(_service(rel), set()).update(WIDGET_AUTH)
     for rel, tree in services:
         held = out.setdefault(_service(rel), set())
         for node in ast.walk(tree):

@@ -37,6 +37,7 @@ import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+from own_upload import own_upload_url  # noqa: E402
 from sample_team import Session, data, items, service_urls, sign_in  # noqa: E402
 
 # The services whose committed OpenAPI is probed, by the path prefix the origin serves them under.
@@ -349,7 +350,7 @@ def seed(owner: Session, made_ids: list[tuple[str, str]]) -> list[tuple[str, str
         made = r.json().get("data") or {}
         made_id = str(made.get("id") or made.get("widgetId") or made.get("fileId") or "")
         if kind == "file" and made.get("uploadUrl"):
-            owner("files").put(made["uploadUrl"], headers=made.get("headers") or {}, content=body)
+            owner("files").put(own_upload_url(made["uploadUrl"]), headers=made.get("headers") or {}, content=body)
             owner("files").post(f"/v1/files/uploads/{made_id}/complete")
         print(f"MADE      seed {kind} {made_id}", flush=True)
         if made_id:

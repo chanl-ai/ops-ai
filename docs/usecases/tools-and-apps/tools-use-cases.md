@@ -39,7 +39,7 @@ States come from runs, not from the registry. "not run" means no run since the c
 | uc-616 | Usage shows only this team's calls | Usage and the call log name whom each call ran as | api, sdk | not run |
 | uc-011 | A tool call runs through the registry | A call is logged with its caller; a write without a token is refused | api | not run |
 | uc-038 | A failed call says which side failed | Our side, the system's or the network; a test call can reach the real system | api | not run |
-| uc-410 | An assistant runs a team's read tools over MCP | Read tools run with an API key; writes, other teams and production are refused | api | not run |
+| uc-410 | An assistant runs a team's read tools over MCP | Read tools run with an API key; writes and teams the key is not in are refused | api | not run |
 | uc-611 | A developer builds a REST tool and runs it | The tool is built from an address and runs for real | api, sdk, ui | not run |
 | uc-531 | A builder adds a Python function tool | It runs sandboxed and is stopped at an unbound tool, a socket, its time and its memory | api, ui | not run |
 | uc-012 | Import tools from OpenAPI and MCP | Imported tools call allowed hosts only | api, ui | not run |

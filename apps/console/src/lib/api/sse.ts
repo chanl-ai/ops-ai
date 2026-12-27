@@ -1,7 +1,7 @@
 import type { ChatStreamEvent } from '@/lib/types/chat';
 
-/** Reads a server-sent event stream where each `data:` line is one JSON ChatStreamEvent. */
-export async function* readSse(res: Response): AsyncIterable<ChatStreamEvent> {
+/** Reads a server-sent event stream where each `data:` line is one JSON ChatStreamEvent; a keep-alive reads as null. */
+export async function* readSse(res: Response): AsyncIterable<ChatStreamEvent | null> {
   if (!res.body) return;
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = '';
@@ -20,10 +20,7 @@ export async function* readSse(res: Response): AsyncIterable<ChatStreamEvent> {
     buf += value;
     const frames = buf.split(/\r?\n\r?\n/);
     buf = frames.pop() ?? '';
-    for (const f of frames) {
-      const ev = parse(f);
-      if (ev) yield ev;
-    }
+    for (const f of frames) yield parse(f);
   }
   // A server may close right after the last frame without the blank line that ends it.
   const last = parse(buf);

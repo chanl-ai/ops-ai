@@ -29,7 +29,7 @@ needed and no real model is called.
 | Layer | Script | State |
 |---|---|---|
 | api | `agents-service/scripts/test-uc-084-api.py` | passing |
-| ui | `agents-service/scripts/test-uc-084-ui.mjs` | passing |
+| ui | `agents-service/scripts/test-uc-084-ui.mjs` | passing (2026-12-27) |
 
 ## Non-vacuous check
 

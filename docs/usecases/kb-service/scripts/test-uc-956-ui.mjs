@@ -1,7 +1,9 @@
 // uc-956 open a document beside the text read from it, ui layer: docs/usecases/kb-service/open-a-document-beside-the-text.md, story S6 (steps 7-8).
 // Signed in as James on the demo stack: a pushed two-paragraph PDF opens beside its text; a paragraph lights its lines on the page and a line selects its paragraph.
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
 
 import { KB_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 
@@ -11,16 +13,19 @@ const TAG = Math.random().toString(36).slice(2, 6);
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
 
 // A one-page PDF in its text layer: a title and two paragraphs of two lines each, written by hand so no library is needed.
-function pdf() {
-  const lines = [
+function pdf(
+  lines = [
     ['F2', 18, 720, 'Claims intake review'],
     ['F1', 11, 690, 'The event queue went live in three regions on 14 October.'],
     ['F1', 11, 676, 'Photo uploads after storms no longer stall the adjusters.'],
     ['F1', 11, 640, 'Omar Haddad is on call for the Intake service.'],
     ['F1', 11, 626, 'Page him if the queue is more than fifteen minutes behind.'],
-  ];
-  const text = lines.map(([f, s, y, t]) => `BT /${f} ${s} Tf 72 ${y} Td (${t}) Tj ET`).join('\n');
-  const next = 'BT /F1 11 Tf 72 720 Td (Replay after an outage is tested every quarter.) Tj ET';
+  ],
+  nextLines = [['F1', 11, 720, 'Replay after an outage is tested every quarter.']],
+) {
+  const draw = (ls) => ls.map(([f, s, y, t]) => `BT /${f} ${s} Tf 72 ${y} Td (${t}) Tj ET`).join('\n');
+  const text = draw(lines);
+  const next = draw(nextLines);
   const objs = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R 7 0 R] /Count 2 >>',
@@ -38,6 +43,42 @@ function pdf() {
   out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}`;
   out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(out, 'latin1');
+}
+
+// Whether this machine reads scans: where it cannot, nobody looked at the blank page, so it fails instead.
+const OCR = (() => {
+  try {
+    execFileSync('which', ['tesseract'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+// A one-page PDF that holds no words at all, as uc-096 uploads.
+const DRAWING = Buffer.from(
+  '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n' +
+    '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\n' +
+    'xref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000052 00000 n \n0000000101 00000 n \n' +
+    'trailer<</Size 4/Root 1 0 R>>\nstartxref\n164\n%%EOF\n',
+);
+// A white 1-bit PNG of 64 million pixels, over the reader's limit of 50 million: a picture nobody can look at.
+function oversize(side = 8000) {
+  const chunk = (type, body) => {
+    const named = Buffer.concat([Buffer.from(type), body]);
+    const out = Buffer.alloc(named.length + 8);
+    out.writeUInt32BE(body.length, 0);
+    named.copy(out, 4);
+    out.writeUInt32BE(crc32(named), named.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(side, 0);
+  head.writeUInt32BE(side, 4);
+  head[8] = 1;
+  const row = Buffer.alloc(1 + side / 8, 0xff);
+  row[0] = 0;
+  const rows = Buffer.concat(Array.from({ length: side }, () => row));
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 }
 
 await withUiStack(
@@ -80,6 +121,30 @@ await withUiStack(
       const gone = await page.getByTestId('document-text').getByText('The event queue went live').count();
       check('10 turning to page 2 shows page 2 and only its paragraph, and its page is drawn', (await page.getByText('Page 2 of 2').count()) === 1 && gone === 0 && drawnSecond, { url: page.url(), gone, drawnSecond });
 
+      // 10b a paragraph that runs over the page break is one paragraph: the same block on both pages, lit on each
+      const { item: broken } = await post(`/v1/sources/${src.id}/items`, {
+        name: 'handover.pdf',
+        content: pdf(
+          [['F2', 18, 720, 'Storm handover'], ['F1', 11, 690, 'Adjusters on the night shift hand open storm claims to the'], ['F1', 11, 676, 'morning team with the photos, the policy number and the']],
+          [['F1', 11, 720, 'last call notes, so nobody phones the customer twice.']],
+        ).toString('base64'),
+        mime: 'application/pdf',
+      });
+      await page.goto(`${consoleUrl}/data/knowledge/documents/${broken.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const across = page.getByTestId('document-text').locator('[data-block]').filter({ hasText: 'night shift' }).first();
+      await across.waitFor({ timeout: 120_000 });
+      await page.getByTestId('viewer-page-1').waitFor({ timeout: 120_000 });
+      const key = await across.getAttribute('data-block');
+      await across.click();
+      const litFirst = await page.getByTestId('viewer-page-1').locator(`[data-box-key="${key}"][data-selected="true"]`).count();
+      await page.getByTestId('document-page-next').click();
+      await page.getByTestId('viewer-page-2').locator('img').waitFor({ timeout: 120_000 }).catch(() => undefined);
+      const onSecond = page.getByTestId('document-text').locator(`[data-block="${key}"]`);
+      const sameOnSecond = await onSecond.count();
+      if (sameOnSecond && (await onSecond.first().getAttribute('aria-pressed')) !== 'true') await onSecond.first().click();
+      const litSecond = await page.getByTestId('viewer-page-2').locator(`[data-box-key="${key}"][data-selected="true"]`).count();
+      check('10b a paragraph over a page break is one block on both pages and lights its lines on each', litFirst >= 2 && sameOnSecond === 1 && litSecond >= 1, { key, litFirst, sameOnSecond, litSecond });
+
       await shootBothWidths(page, 'knowledge', 'uc-956-document-view', async () => {
         await page.goto(`${consoleUrl}/data/knowledge/documents/${item.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         const narrow = (page.viewportSize()?.width ?? 1440) < 768;
@@ -115,6 +180,43 @@ await withUiStack(
         const drawn = await viewer.waitFor({ state: 'visible', timeout: 120_000 }).then(() => true, () => false);
         const box = drawn ? await viewer.boundingBox() : null;
         check(`11 at 390 wide the ${key} opens with its viewer on screen and no tab tapped`, drawn && !!box && box.x >= 0 && box.x + box.width <= 391, { key, drawn, box });
+      }
+      // 13 what a file with no words, a picture too large to read and a damaged file say when opened
+      const views = [
+        ['drawing', 'floor-plan.pdf', 'application/pdf', DRAWING, '13 a drawing-only PDF opens with its page and a note that no text was found, not a failure', (said, drawn) => (OCR ? /no text was found/i.test(said) && !/No readable text|Parse error|could not be read\./.test(said) && drawn > 0 : /No readable text\./.test(said))],
+        ['oversize', 'oversize-plan.png', 'image/png', oversize(), '13 a picture too large to read says No readable text, not Parse error', (said) => /No readable text\./.test(said) && !/Parse error/.test(said)],
+        ['damaged', 'damaged.pdf', 'application/pdf', Buffer.from('%PDF-1.4\nnot really a pdf'), '13 a damaged file says Parse error', (said) => /Parse error\./.test(said)],
+      ];
+      // Step 13 is read at phone width, where the text is behind the Text tab.
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const [key, name, mime, bytes, label, holds] of views) {
+        const { item: made } = await post(`/v1/sources/${src.id}/items`, { name, content: bytes.toString('base64'), mime });
+        let got;
+        for (let i = 0; i < 90; i += 1) {
+          got = (await (await fetch(`${kb}/v1/items/${made.id}`, { headers: H })).json()).data;
+          if (['indexed', 'failed'].includes(got.status)) break;
+          await page.waitForTimeout(2000);
+        }
+        await page.goto(`${consoleUrl}/data/knowledge/documents/${made.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByText('Download original').first().waitFor({ timeout: 120_000 }).catch(() => undefined);
+        if (key === 'drawing') await page.getByTestId('viewer-page-1').waitFor({ timeout: 30_000 }).catch(() => undefined);
+        const drawn = await page.getByTestId('viewer-page-1').count();
+        if (key === 'drawing') {
+          await page.getByTestId('document-switch').getByRole('tab', { name: 'Text' }).click();
+          await page.getByTestId('document-text').waitFor({ timeout: 60_000 }).catch(() => undefined);
+        }
+        const said = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
+        check(label, holds(said, drawn), { key, status: got.status, errorClass: got.errorClass, warning: got.warning, drawn, said: said.slice(0, 900) });
+        if (key === 'damaged') {
+          // 15 a new try moves the document's processedAt; a sync that passes the failed file by leaves it
+          await page.getByTestId('document-retry').click();
+          let after = got;
+          for (let i = 0; i < 30 && after.processedAt === got.processedAt; i += 1) {
+            await page.waitForTimeout(2000);
+            after = (await (await fetch(`${kb}/v1/items/${made.id}`, { headers: H })).json()).data;
+          }
+          check('15 Retry on a failed document reads that document again', !!got.processedAt && after.processedAt !== got.processedAt, { before: got.processedAt, after: after.processedAt, status: after.status });
+        }
       }
       check('no page errors', errors.length === 0, errors);
       await context.close();

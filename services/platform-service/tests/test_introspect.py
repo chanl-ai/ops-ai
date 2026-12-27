@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ops_identity import mint_service_token
+from ops_identity.testing import service_token
 from ops_policy import Ed25519Signer
 
 from .conftest import CALLER, SERVICE, Platform
@@ -21,11 +21,11 @@ async def test_introspect_needs_the_service_token(platform: Platform) -> None:
     assert (await platform.internal.post("/v1/auth/introspect", json={"apiKey": key})).status_code == 401
     person = (await platform.sign_in(p)).json()["data"]["token"]
     stranger = Ed25519Signer.generate("svc-stranger-1")
-    impostor = mint_service_token(CALLER, service="tools", audience="platform", tenant_id=None)
+    impostor = service_token(CALLER, service="tools", audience="platform", tenant_id=None)
     for token in (
         "not-a-token",
         person,
-        mint_service_token(stranger, service="agents", audience="platform", tenant_id=None),
+        service_token(stranger, service="agents", audience="platform", tenant_id=None),
         impostor,
     ):
         r = await platform.internal.post(

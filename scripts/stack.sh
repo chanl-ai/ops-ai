@@ -60,12 +60,13 @@ if [[ "${OPS_INFRA:-}" == external ]]; then
   unset OPS_EGRESS_RESOLVE
 fi
 # What the stack stores lives in the main checkout (STACK_HOME, make/env.mk) like its pids and logs, whichever checkout
-# runs the code: uploaded files, knowledge files, sent dev mail, the runner's Python build and the installed plugins
-# stay put when make review moves the stack to the review worktree. A value .env sets wins.
+# runs the code: uploaded files, knowledge files, sent dev mail and the runner's Python build stay put when make review
+# moves the stack to the review worktree. Plugins are code, so they are the running checkout's own plugins/ (this script
+# has cd'd to it): another checkout's copies would replace the built-in ones this code ships. A value .env sets wins.
 STATE_HOME=${STACK_HOME:-$PWD}
 DATA_DIR=${OPS_DATA_DIR:-$STATE_HOME/.data}
 export OPS_FILES_DIR=${OPS_FILES_DIR:-$DATA_DIR/files} OPS_KB_FILES_DIR=${OPS_KB_FILES_DIR:-$DATA_DIR/kb-files} \
-  OPS_RUNNER_CACHE_DIR=${OPS_RUNNER_CACHE_DIR:-$DATA_DIR/runner} OPS_PLUGINS_DIR=${OPS_PLUGINS_DIR:-$STATE_HOME/plugins} \
+  OPS_RUNNER_CACHE_DIR=${OPS_RUNNER_CACHE_DIR:-$DATA_DIR/runner} OPS_PLUGINS_DIR=${OPS_PLUGINS_DIR:-$PWD/plugins} \
   OPS_MAIL_FAKE_OUT_DIR=${OPS_MAIL_FAKE_OUT_DIR:-$RUN_DIR/fake-mail-out}
 # Named rather than left to the setting's default: a service that reads it only when set (sign-in's local caller)
 # treats an unset one as an install.
@@ -219,7 +220,9 @@ cmd_of() {
     console)
       # OPS_CONSOLE_MODE=prod (cloud boxes) serves a production build; see scripts/console-prod.sh. Local dev keeps next dev.
       if [[ "${OPS_CONSOLE_MODE:-dev}" == prod ]]; then CONSOLE_RUN="env NEXT_PUBLIC_OPS_DEMO_SIGNIN=1 bash scripts/console-prod.sh $CONSOLE_PORT"
-      else CONSOLE_RUN="env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT pnpm --filter @ops-ai/console exec next dev -p $CONSOLE_PORT"; fi
+      # OPS_CONSOLE_POLL=1 (a cloud box's dev mode, scripts/box-stack.sh dev): a box's file system never tells the dev server
+      # about a saved file, so the watcher polls for changes instead.
+      else CONSOLE_RUN="env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT ${OPS_CONSOLE_POLL:+WATCHPACK_POLLING=true CHOKIDAR_USEPOLLING=1 }pnpm --filter @ops-ai/console exec next dev -p $CONSOLE_PORT"; fi
       echo "env $(console_auth)NEXT_PUBLIC_UI_FEEDBACK=$(ui_feedback) NEXT_PUBLIC_OPS_CHAT_API_URL=$(api_url agents "$AGENTS_PORT") NEXT_PUBLIC_OPS_CASES_API_URL=$(api_url agents "$AGENTS_PORT") NEXT_PUBLIC_OPS_REGISTRY_API_URL=$(api_url agents "$AGENTS_PORT") NEXT_PUBLIC_OPS_TOOLS_API_URL=$(api_url tools "$TOOLS_PORT") NEXT_PUBLIC_OPS_KNOWLEDGE_API_URL=$(api_url kb "$KB_PORT") NEXT_PUBLIC_OPS_FILES_API_URL=$(api_url files "$FILES_PORT") NEXT_PUBLIC_OPS_DOCUMENTS_API_URL=$(api_url documents "$DOCUMENTS_PORT") NEXT_PUBLIC_OPS_MODELS_API_URL=$(api_url models "$MODELS_PORT") NEXT_PUBLIC_OPS_EMBED_URL=http://localhost:$EMBED_PORT NODE_OPTIONS=--max-old-space-size=${OPS_CONSOLE_HEAP_MB:-3072} ${CONSOLE_RUN}"
       ;;
     # The console's preview frame is the only page it allows to frame it besides a deployment's own sites.
@@ -470,6 +473,24 @@ stale_why() {
 }
 stale() { [[ -n "$(stale_why "$1")" ]]; }
 
+# What process <pid> was started with for setting <name>; fails when its environment does not name it.
+setting_of() { local out; out=$(pid_env "$1" | grep -o "$2=[^ ]*") || return 1; out=${out%%$'\n'*}; echo "${out#*=}"; }
+
+# Why a running service holds other settings than this make run hands out, or nothing: a service reads them once, at
+# start. Only `make up` asks (stop-stale), since `make migrate` may name another database on purpose.
+settings_why() {
+  local svc=$1 pid had want=${OPS_DATABASE_URL:-}
+  [[ -n "$want" ]] || return 0 # not run through make: nothing to compare with
+  pid=$(cat "$(pidfile "$svc")")
+  if [[ -n "$(migrations_of "$svc")" ]] && had=$(setting_of "$pid" OPS_DATABASE_URL) && [[ "$had" != "$want" ]]; then
+    echo "runs on database ${had##*@}, not ${want##*@}"
+    return 0
+  fi
+  [[ "$svc" == files ]] || return 0
+  had=$(setting_of "$pid" OPS_FILES_PUBLIC_URL) || had=
+  [[ "$had" == "${OPS_FILES_PUBLIC_URL:-}" ]] || echo "was started with another OPS_FILES_PUBLIC_URL"
+}
+
 # Run after every migrate: each chain's recorded revision, kept in $RUN_DIR/db-heads. When any differs from the last
 # record, migrations landed, and $RUN_DIR/migrated-at marks when; every process started before it is stale.
 note_migrations() {
@@ -521,6 +542,7 @@ stop_stale() {
   for svc in "${CHECKED[@]}"; do
     if alive "$svc"; then
       why=$(stale_why "$svc")
+      [[ -n "$why" ]] || why=$(settings_why "$svc")
       [[ -n "$why" ]] || continue
       echo "$svc: $why; restarting"
       stop "$svc"
@@ -635,6 +657,13 @@ for p in processes:
     ago = f"{int(time.time() - p['lastRunAt'])} s ago" if p.get("lastRunAt") else "never"
     state = p["state"].replace("_", " ")
     print(f"  {svc:<8} {p['key']:<18} {state:<14} {ago}" + (f" ({p['lastError']})" if p.get("lastError") else ""))
+    # document_jobs reports the worst server of the last hour, so a dead one reads stopped beside a fresh beat. That
+    # row alone does not count as failed: its loop runs on the new server. Fresh is under the 20 seconds after which a
+    # loop reads late (ops_store/background.py, LATE_AFTER); a single server that hung reads stopped from 50.
+    beating = time.time() - (p.get("lastRunAt") or 0) < 20
+    if p["key"] == "document_jobs" and state == "stopped" and beating and not p.get("lastError"):
+        print("           a server that was killed shows for up to an hour, the new one is running")
+        continue
     failed = failed or p["state"] in ("late", "stopped")
 sys.exit(1 if failed else 0)
 PY

@@ -14,6 +14,10 @@
 #   lane.sh --link <dir>    link the main checkout's .venv into a worktree that has none and is not a lane (verify-staged.sh
 #                           calls this); it installs nothing, because a pnpm install in a commit hook rewrites the shared git
 #                           hooks while the hook runs
+#   FILES_ONLY=1 lane.sh <lane> <branch>  the tree and branch with nothing installed (no pnpm install, no uv sync), for a
+#                           builder who edits here and runs the stack, use cases and walks on a lane box (make box-sync,
+#                           box-dev, box-uc, box-commit). It counts in the same cap of trees, and up, wt and usecase-test
+#                           refuse in it, naming the box command (the lane-files-only marker in its git folder)
 #   lane.sh --self-test     all of it, in a throwaway repository
 # uv and make find a lane's environment as <tree>/.venv. A shell that exports UV_PROJECT_ENVIRONMENT must point it at the tree's
 # own .venv (export UV_PROJECT_ENVIRONMENT=<tree>/.venv), or uv uses that environment instead.
@@ -233,25 +237,31 @@ known_lanes() {
 }
 
 create() {
-  local lane=$1 branch=$2 main dir base n cur phys names
+  local lane=$1 branch=$2 main dir base n cur phys names files_only
   main=$(main_checkout .)
   names=$(known_lanes "$main") || exit 2
   echo "$names" | grep -qxF -- "$lane" || { echo "lane: '$lane' is not a known lane; known lanes: $(echo "$names" | paste -sd, - | sed 's/,/, /g'). A new lane starts with a row 'epic lane $lane' in the planning checkout's config/pm/lanes.tsv" >&2; exit 2; }
   dir="${LANE_DIR:-$(dirname "$main")/ops-ai-worktrees}/${lane//\//-}"
   base=${LANE_BASE:-origin/develop}
   [ -n "${LANE_BASE:-}" ] || git -C "$main" fetch -q origin develop
+  # FILES_ONLY=1 (a builder who edits here and runs everything on a lane box, make box-sync): the tree and its branch and
+  # nothing installed. The marker in the tree's git folder keeps it files-only for later slices and is what make up, wt and
+  # usecase-test read to refuse (make/dev.mk files_only_refuse).
+  files_only=${FILES_ONLY:-}
+  if [ -e "$dir/.git" ] && [ -e "$(git -C "$dir" rev-parse --absolute-git-dir)/lane-files-only" ]; then files_only=1; fi
   if [ -e "$dir/.git" ]; then
     # A later slice of the lane: the tree is reused so the count follows the lanes, not the open pull requests.
     [ -z "$(git -C "$dir" status --porcelain)" ] || { echo "lane: $dir has uncommitted changes; commit or drop them before the next slice"; exit 2; }
     # The tree is clean here, and the slice check below proves it is pushed, so an older lane's link to the shared .venv is converted
     # now; a sync that fails keeps the link and only warns. A first sync that failed left no .venv: this run builds it.
-    if [ -L "$dir/.venv" ]; then
+    if [ -n "$files_only" ]; then :
+    elif [ -L "$dir/.venv" ]; then
       sync_venv "$dir" || echo "lane: $dir/.venv stays linked to the shared one; run scripts/lane.sh venv <lane> once uv works and nothing runs in the tree" >&2
     elif [ ! -e "$dir/.venv" ]; then
       sync_venv "$dir"
     fi
     cur=$(git -C "$dir" branch --show-current)
-    if [ "$cur" = "$branch" ]; then echo "lane: $dir is already on $branch"; install_modules "$dir"; return 0; fi
+    if [ "$cur" = "$branch" ]; then echo "lane: $dir is already on $branch"; [ -n "$files_only" ] || install_modules "$dir"; return 0; fi
     # Pushed means the slice's head is on origin under its own name, or already in develop; switching away from anything
     # else leaves commits that only a branch name in this clone points at.
     if ! git -C "$dir" merge-base --is-ancestor HEAD origin/develop 2>/dev/null; then
@@ -270,19 +280,21 @@ create() {
     copies=$(copy_paths "$main"); n=$(printf '%s' "$copies" | grep -c . || true)
     if [ "$n" -ge "$LANE_CAP" ]; then
       echo "lane: $n working copies of this repo (limit $LANE_CAP, decided 2026-12-08):"; printf '%s\n' "$copies" | sed 's/^/  /'
-      echo "lane: free one: finish its pull request and run scripts/pm/worktree-cleanup.sh --sweep --apply in the planning checkout (removes only merged or idle, clean, pushed copies), or git worktree remove a copy of yours"
+      echo "lane: a lane keeps one tree for all its branches, so in a lane that has one run make lane LANE=<that lane> BRANCH=<next branch>; to free a tree, end a lane that is done: make lane-close BRANCH=<the branch its tree is on>"
       exit 2
     fi
     # --no-track: the branch's upstream is its own name on origin once pushed, never develop.
     # Each step checks its own status: errexit is off whenever a caller runs create under || or in a condition.
     git -C "$main" worktree add -q --no-track -b "$branch" "$dir" "$base" || { echo "lane: git worktree add failed for $branch; no tree and no lane row" >&2; exit 2; }
     date -u +%Y-%m-%dT%H:%M:%SZ > "$(git -C "$dir" rev-parse --absolute-git-dir)/lane-created" || exit 2
+    [ -z "$files_only" ] || : > "$(git -C "$dir" rev-parse --absolute-git-dir)/lane-files-only" || exit 2
     # The row is written before the sync, so a tree whose sync fails is still recorded as a lane's.
     note_lane "$main" "$branch" "$dir" || exit 2
-    sync_venv "$dir" || exit 1
+    [ -n "$files_only" ] || sync_venv "$dir" || exit 1
   fi
   note_lane "$main" "$branch" "$dir" || exit 2
-  install_modules "$dir" || exit 1
+  if [ -n "$files_only" ]; then echo "lane: $dir is files-only: nothing installed; make box-sync NAME=<box> sends it to the lane's box"
+  else install_modules "$dir" || exit 1; fi
   echo "lane: $lane is on $branch at $(git -C "$dir" rev-parse --short HEAD) in $dir"
 }
 
@@ -447,6 +459,17 @@ EOF
   }
   check "a first sync that fails leaves the lane recorded and no half-built .venv, and the next make lane builds it" 'firstfail'
   git -C "$tmp/main" worktree remove --force "$tmp/wtfail/models"
+  # FILES_ONLY=1: the tree and the branch, the marker, and no call to pnpm or uv (their logs keep their length).
+  files_only_tree() {
+    local n u tree=$tmp/wtfo/models
+    n=$(wc -l < "$PNPM_LOG" | tr -d " "); u=$(wc -l < "$UV_LOG" | tr -d " ")
+    (cd "$tmp/main" && FILES_ONLY=1 LANE_BASE=HEAD LANE_DIR="$tmp/wtfo" bash "$self" models fix/models-fo >/dev/null 2>&1) || return 1
+    [ "$(git -C "$tree" branch --show-current)" = fix/models-fo ] || return 1
+    [ -e "$(git -C "$tree" rev-parse --absolute-git-dir)/lane-files-only" ] && [ ! -e "$tree/.venv" ] && [ ! -e "$tree/node_modules" ] || return 1
+    [ "$(wc -l < "$PNPM_LOG" | tr -d " ")" = "$n" ] && [ "$(wc -l < "$UV_LOG" | tr -d " ")" = "$u" ]
+  }
+  check "FILES_ONLY=1 makes the tree and branch with a marker and runs no pnpm and no uv" 'files_only_tree'
+  git -C "$tmp/main" worktree remove --force "$tmp/wtfo/models" 2>/dev/null || true
   check "a full folder refuses a new lane" 'cap=LANE_CAP=1; ! eval "$run models fix/models-x >/dev/null 2>&1)"'
   # Copies are counted across the whole repo, 6 at most; a throwaway under .cl/tmp or a scratchpad does not count. Five real
   # copies plus one throwaway of each kind: the new lane is the sixth only if both kinds are left out, so dropping either
@@ -461,7 +484,7 @@ EOF
   addcopy "$tmp/wtcap/scratchpad/throwaway2"
   check "throwaways under .cl/tmp and a scratchpad do not count: with five real copies a sixth lane still starts" 'env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" console fix/console-cap >/dev/null 2>&1" && [ -d "$tmp/wtcap/console" ]'
   addcopy "$tmp/wtcap/fill9"
-  check "the default limit refuses a seventh copy, lists the copies and says how to free one" 'out=$(env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" models fix/models-cap 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q "fill9" && echo "$out" | grep -q "worktree-cleanup" && [ ! -e "$tmp/wtcap/models" ]'
+  check "the default limit refuses a seventh copy, lists the copies and says how to free one" 'out=$(env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtcap\" bash \"$self\" models fix/models-cap 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q "fill9" && echo "$out" | grep -q "make lane-close" && [ ! -e "$tmp/wtcap/models" ]'
   for d in "$tmp"/wtcap/fill* "$tmp/wtcap/console" "$tmp/wtcap/.cl/tmp/throwaway" "$tmp/wtcap/scratchpad/throwaway2"; do git -C "$tmp/main" worktree remove --force "$d" 2>/dev/null || true; done
   # Copies with no marker (made before 2026-12-08) never count: eight of them, over the limit, and a new lane still starts.
   # A commit made inside an old copy leaves it old: with all eight committed in, a new lane still starts. Only marked copies
@@ -473,7 +496,7 @@ EOF
   for i in 1 2 3 4 5 6 7 8; do git -C "$tmp/wtold/old$i" -c user.name=t -c user.email=t@t commit -q --allow-empty -m edit; done
   check "an old copy with a fresh commit in it still does not count" 'lanerun "models fix/models-old2" && [ -d "$tmp/wtold/models" ]'
   for i in 1 2 3 4; do addcopy "$tmp/wtold/new$i"; done
-  check "the limit still counts marked copies: six of them refuse the next lane" 'out=$(env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtold\" bash \"$self\" console fix/console-old 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q "worktree-cleanup" && [ ! -e "$tmp/wtold/console" ]'
+  check "the limit still counts marked copies: six of them refuse the next lane" 'out=$(env -u LANE_CAP bash -c "cd \"$tmp/main\" && LANE_BASE=HEAD LANE_DIR=\"$tmp/wtold\" bash \"$self\" console fix/console-old 2>&1"); [ $? -ne 0 ] && echo "$out" | grep -q "make lane-close" && [ ! -e "$tmp/wtold/console" ]'
   for d in "$tmp"/wtold/*; do git -C "$tmp/main" worktree remove --force "$d"; done
   check "an unlisted lane name is refused and the known lanes are named" 'out=$(cd "$tmp/main" && LANE_PLATFORM="$tmp/plat" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" nosuch fix/x-y 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "console, models" && [ ! -e "$tmp/wt/nosuch" ]'
   check "a missing lanes list refuses" '! (cd "$tmp/main" && LANE_PLATFORM="$tmp/none" LANE_BASE=HEAD LANE_DIR="$tmp/wt" bash "$self" console fix/x-z >/dev/null 2>&1)'

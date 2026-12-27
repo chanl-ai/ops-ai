@@ -1,6 +1,6 @@
 # The local stack: compose (PostgreSQL, OPA), migrations, then the agents service, tools service and console in the
 # background. scripts/stack.sh is the process manager: logs in .logs/<svc>.log, pids in .run/<svc>.pid.
-.PHONY: stack-guard offset-guard port-list converter-up converter-down up sample-install down restart reset-db health logs ports demo-model docs-accuracy docs-baseline sample-team sample-library sample-teams demo-walk demo demo-salesforce demo-salesforce-templates demo-salesforce-walk
+.PHONY: stack-guard db-owner-guard offset-guard port-list converter-up converter-down up sample-install down restart reset-db health logs ports demo-model docs-accuracy docs-baseline sample-team sample-library sample-teams demo-walk demo demo-salesforce demo-salesforce-templates demo-salesforce-walk
 
 ##@ Stack (one per machine)
 
@@ -41,13 +41,15 @@ converter-down: ## Stop the converter container of this stack, its relay and its
 	@docker network rm $(CONVERTER_NET) >/dev/null 2>&1 || true
 	@echo "converter down"
 
-up: stack-guard offset-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
+up: stack-guard db-owner-guard offset-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
+	@# A mistyped database name stops here, with a running stack left as it is. A shared stack makes its own below.
+	@if [ "$(OPS_INFRA)" != shared ] && [ "$(RESET)" != 1 ]; then uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --exists || exit 1; fi
 	@# Services started before their code last changed run old code: stopped here, started again after the schema step.
 	@$(STACK) stop-stale
 	@# Always migrate, never drop data on its own. A chain the database holds ahead of this checkout, or one that never
 	@# ran a revision its chain now puts before its head, stops here with the chain named; only RESET=1 or make reset-db
 	@# wipes. KEEP_DATA=1 is accepted and changes nothing.
-	@if [ "$(OPS_INFRA)" = shared ]; then uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --create; fi
+	@if [ "$(OPS_INFRA)" = shared ]; then uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --create --run-dir "$(OPS_RUN_DIR)" --checkout "$(ROOT)" $(if $(filter 1,$(ADOPT_DB)),--adopt) || exit 1; fi
 	@if [ "$(RESET)" = "1" ]; then $(MAKE) -s reset-db; fi
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" || { \
 		echo "make up stopped: the database does not match this checkout (above). Nothing was changed."; exit 1; }
@@ -84,11 +86,18 @@ up: stack-guard offset-guard db-up ## Compose, migrate every chain in place, the
 # A new database gets the sample team once, so a fresh clone has people, knowledge and agents to try, and the demo
 # policy library in team Platform where the signed-in dev admin sees it; the markers go with the database (make reset-db
 # removes them). Each touch has a line of its own with no $(MAKE): make -n runs a line holding $(MAKE), skips this one.
+# The markers of a database other than the stack's own carry its name, so pointing the stack at a second database
+# installs the sample there too.
+SAMPLE_DB = $(lastword $(subst /, ,$(firstword $(subst ?, ,$(OPS_DATABASE_URL)))))
+SAMPLE_MARK = $(if $(filter $(DB_NAME),$(SAMPLE_DB)),,.$(SAMPLE_DB))
+SAMPLE_TEAM = $(OPS_RUN_DIR)/sample-team.installed$(SAMPLE_MARK)
+SAMPLE_LIBRARY = $(OPS_RUN_DIR)/sample-library.installed$(SAMPLE_MARK)
+
 sample-install: ## The sample team and the demo policy library, once per database (make up runs it; SAMPLE=0 skips)
-	@if [ "$(SAMPLE)" != "0" ] && [ ! -f "$(OPS_RUN_DIR)/sample-team.installed" ]; then $(MAKE) -s sample-team; fi
-	@if [ "$(SAMPLE)" != "0" ]; then touch "$(OPS_RUN_DIR)/sample-team.installed"; fi
-	@if [ "$(SAMPLE)" != "0" ] && [ ! -f "$(OPS_RUN_DIR)/sample-library.installed" ]; then $(MAKE) -s sample-library; fi
-	@if [ "$(SAMPLE)" != "0" ]; then touch "$(OPS_RUN_DIR)/sample-library.installed"; fi
+	@if [ "$(SAMPLE)" != "0" ] && [ ! -f "$(SAMPLE_TEAM)" ]; then $(MAKE) -s sample-team; fi
+	@if [ "$(SAMPLE)" != "0" ]; then touch "$(SAMPLE_TEAM)"; fi
+	@if [ "$(SAMPLE)" != "0" ] && [ ! -f "$(SAMPLE_LIBRARY)" ]; then $(MAKE) -s sample-library; fi
+	@if [ "$(SAMPLE)" != "0" ]; then touch "$(SAMPLE_LIBRARY)"; fi
 
 reset-db: ## Wipe the stack's database and rebuild it empty from the chains; asks first (CONFIRM=yes skips)
 	@if [ "$(CONFIRM)" != yes ]; then \
@@ -96,7 +105,7 @@ reset-db: ## Wipe the stack's database and rebuild it empty from the chains; ask
 		[ "$$answer" = yes ] || { echo "reset-db: nothing changed"; exit 1; }; \
 	fi
 	@$(STACK) stop-for-reset
-	@rm -f "$(OPS_RUN_DIR)/sample-team.installed" "$(OPS_RUN_DIR)/sample-library.installed"
+	@rm -f "$(SAMPLE_TEAM)" "$(SAMPLE_LIBRARY)"
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --reset --confirmed-by-reset-db
 	@$(MAKE) -s migrate
 
@@ -118,6 +127,7 @@ restart: ## Restart the services `make up` started (SVC=agents|worker|tools|kb|f
 	@# Each service's chain is applied between stop and start, as make up does, so a restart of newer code never
 	@# meets a table without its new columns. The console, the embed app, the API docs page, the runner and the fakes
 	@# have no database; the worker uses agents-service's.
+	@$(call files_only_refuse,box-dev)
 	@if [ -n "$(SVC)" ]; then \
 		$(STACK) stop $(SVC) && \
 		{ case "$(SVC)" in console|worker|embed|apidocs|runner|fakeai|fakebank) ;; *) $(BEGIN_REVISIONS) && { $(call MIGRATE_NOTING,-s,$(SVC_DIR_$(SVC))); };; esac; } && \
@@ -207,8 +217,19 @@ ports: ## Print the ports this stack uses
 port-list: ## Print NAME=port for every port this stack binds at OPS_PORT_OFFSET (what the preview picker and the offset guard read)
 	@$(foreach v,$(sort $(filter OPS_%_PORT,$(.VARIABLES))),printf '%s=%s\n' $(v) '$($(v))';)
 
+# A files-only lane tree (make lane FILES_ONLY=1) has nothing installed and runs nothing: its stack, previews and use
+# cases are its lane box's. $(call files_only_refuse,<box command>) is the first line of each recipe that would start one.
+files_only_refuse = d=$$(git -C "$(ROOT)" rev-parse --absolute-git-dir 2>/dev/null) || d=; \
+	if [ -n "$$d" ] && [ -e "$$d/lane-files-only" ]; then echo "make: this is a files-only lane tree and nothing is installed in it; use make $(1) NAME=<the lane's box> (docs/architecture/cloud-boxes.md)" >&2; exit 2; fi
+
 stack-guard:
+	@$(call files_only_refuse,box-dev)
 	@python3 $(ROOT)/scripts/stack_guard.py check --tree $(ROOT) --run-dir $(OPS_RUN_DIR)
+
+# Ahead of offset-guard (which claims .data/offset-N for this branch) and of up's stop-stale (which stops services run
+# from another checkout): a refused start leaves both as they were.
+db-owner-guard:
+	@[ "$(OPS_INFRA)" != shared ] || uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --check-owner --run-dir "$(OPS_RUN_DIR)" --checkout "$(ROOT)" $(if $(filter 1,$(ADOPT_DB)),--adopt)
 
 offset-guard:
 	@[ "$(OPS_PORT_OFFSET)" = 0 ] || python3 $(ROOT)/scripts/preview.py check-offset --offset $(OPS_PORT_OFFSET) --root $(ROOT) --run-root $(STACK_HOME)/.run --data-root $(STACK_HOME)/.data

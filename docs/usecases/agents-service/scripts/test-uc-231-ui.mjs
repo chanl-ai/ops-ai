@@ -38,7 +38,7 @@ await withUiStack(
     await stack.startWorker();
     const J = await as(JAMES);
     const made = await saveAndPublish(J, DEFINITION);
-    if (!made.live) throw new Error(`setup: the levy workflow did not go live: ${made.saved.status} ${JSON.stringify(made.saved.data).slice(0, 300)}`);
+    if (!made.live) throw new Error(`setup: the levy workflow did not go live: ${made.answer}`);
     const worked = await start(J, ID, NOTICE);
     const broken = await start(J, ID, { levy: { served: '2026-10-16' }, balance: 1800 });
     await settled(J, worked);

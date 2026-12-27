@@ -99,7 +99,10 @@ jobs:
         id: shard
         env:
           SHARD: ${{ matrix.shard }}/8
-        run: echo "ids=$(python3 scripts/ci_usecases.py all --shard "$SHARD" | tr '\n' ' ' | xargs)" >> "$GITHUB_OUTPUT"
+        shell: bash  # pipefail, and the list is assigned first: inside echo a failed one would read as an empty shard
+        run: |
+          ids=$(python3 scripts/ci_usecases.py all --shard "$SHARD" | tr '\n' ' ' | xargs)
+          echo "ids=$ids" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/usecase-stack
         with:
           ids: ${{ steps.shard.outputs.ids }}
@@ -111,6 +114,12 @@ jobs:
           read -ra ids <<< "$IDS"
           # --no-gate: the job records failures in its result file and the report job below turns them into the issue.
           python3 scripts/ci_usecases.py run --shard 1/1 --no-gate --out "$RUNNER_TEMP/shard.json" "${ids[@]}"
+      - name: Gather the stack's logs
+        if: always()
+        # upload-artifact skips a hidden folder it has to search, so the logs leave .logs/ first. Only *.log files.
+        run: |
+          mkdir -p "$RUNNER_TEMP/stack-logs"
+          cp .logs/*.log "$RUNNER_TEMP/stack-logs/" 2>/dev/null || true
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -118,7 +127,7 @@ jobs:
           path: |
             ${{ runner.temp }}/shard.json
             .logs/usecases
-            .logs/*.log
+            ${{ runner.temp }}/stack-logs
           if-no-files-found: ignore
           retention-days: 14
 

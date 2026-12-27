@@ -315,9 +315,11 @@ class ReadingsStore(Store):
         actor: str,
         at: datetime,
         job: bool = True,
+        again: bool = False,
     ) -> ReadingRow:
         """The team's reading queued, or the one already there; a failed reading asked for again is queued afresh, its
-        job's tries started again. With `job` the reading's job is queued in the same transaction; without, the caller
+        job's tries started again, and so is a finished one with `again`. With `job` the reading's
+        job is queued in the same transaction; without, the caller
         reads it at once (a file no reader can open)."""
         t = documents_readings
         values = {
@@ -344,7 +346,7 @@ class ReadingsStore(Store):
             except IntegrityError:
                 found = await self.get(team, digest, version, key)
                 assert found is not None
-                if found.status != "failed":
+                if found.status != "failed" and not (again and found.status == "done"):
                     return found
                 if job:
                     await self._job_queued(c, team, digest, version, key, reset=True)
@@ -352,7 +354,7 @@ class ReadingsStore(Store):
                 await c.execute(sa.delete(p).where(self._where(p, team, digest, version, key)))
                 await c.execute(
                     sa.update(t)
-                    .where(self._where(t, team, digest, version, key), t.c.status == "failed")
+                    .where(self._where(t, team, digest, version, key), t.c.status == found.status)
                     .values(
                         status="queued", pages_done=0, pages_total=None, attempts=0, error_code=None, error=None,
                         file_id=file_id, actor=actor, created_at=at, started_at=None, finished_at=None,

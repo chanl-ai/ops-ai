@@ -34,14 +34,14 @@ No real model is called: the fake answers the tax levy fixture's fields.
 | 2 | Call `read_document` with the file id and the tax levy type's name | 200; `amount_due` reads $7,482.19 |
 | 3 | List the call log for each tool, and Connections | A row per read; Built in shows Files and Document types |
 | 4 | Upload `retail-only-uc613.pdf` to team_retail; call `read_file` with that name as team_ops | "no file named" and nothing read |
-| 5 | In the console chat with `ag_advisor`, James asks "uc613 read notice-uc613.pdf and tell me the case number" (the restraining notice fixture) | The agent calls `read_file`, then `read_document` with the restraining notice type, both shown as tool rows and both succeed; the answer names SYN-2026-0006 |
+| 5 | In the console chat with `ag_advisor`, James asks "uc613 read notice-uc613.pdf and tell me the case number" (the restraining notice fixture) | The agent calls `read_file`, then `read_document` with the restraining notice type, both succeed and both are tool rows under the reply's folded "2 steps" line; the answer names SYN-2026-0006 |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
 | api | `tools-service/scripts/test-uc-613-api.py` | passing, `make usecase-test UC=uc-613 LAYER=api` (2026-11-01) |
-| ui | `tools-service/scripts/test-uc-613-ui.mjs` | failing on HEAD 2026-11-01: the chat turn's knowledge search answers 404, so the agent calls no tool (same as uc-001, uc-002, uc-048) |
+| ui | `tools-service/scripts/test-uc-613-ui.mjs` | passing, `make usecase-test UC=uc-613 LAYER=ui` |
 
 ## Non-vacuous check
 

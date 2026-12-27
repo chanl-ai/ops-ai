@@ -82,12 +82,15 @@ await withUiStack(
       await page.getByText('SYN-2026-0006').first().waitFor({ timeout: 60_000 }).catch(() => undefined);
       await page.screenshot({ path: join(SHOTS, 'chat-1440.png'), fullPage: true });
 
+      // A finished reply folds its plain calls into one line ("2 steps · …") that opens to a row for each (message-view.tsx).
+      await page.getByTestId('folded-calls').last().click({ timeout: 30_000 });
       const cards = page.getByTestId('chat-tool-call');
+      await cards.first().waitFor({ timeout: 30_000 });
       const labels = (await cards.allInnerTexts()).join(' | ');
       const last = (await data(await fetch(`${agents}/chat/threads/${thread.id}`, { headers: J }), 'thread read')).messages.at(-1);
       const calls = (last?.toolCalls ?? []).map((c) => [c.name, c.status]);
       check(
-        '5 in chat the agent reads the file by name and pulls the notice fields, each shown as a tool row, and answers with the case number',
+        '5 in chat the agent reads the file by name and pulls the notice fields, each a tool row under the reply\'s steps, and answers with the case number',
         JSON.stringify(calls) === JSON.stringify([['read_file', 'success'], ['read_document', 'success']]) &&
           String(last?.content).includes('SYN-2026-0006') &&
           /read_file|Read file|Files/i.test(labels) &&

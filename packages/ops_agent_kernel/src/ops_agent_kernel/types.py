@@ -61,6 +61,8 @@ class PlanStep(TypedDict):
     title: str
     status: str
     note: NotRequired[str]
+    # The runs this step's calls started or met (ids the tool's owner keeps): the step is done when all have ended.
+    runs: NotRequired[list[str]]
 
 
 class Plan(TypedDict):
@@ -371,6 +373,27 @@ class RanCall:
     tool: str
     input_hash: str
     output: Any
+    # `ToolOutcome.not_ended` of that call.
+    not_ended: str | None = None
+
+
+@dataclass(frozen=True)
+class EarlierRun:
+    """A run this conversation started in an earlier reply, or before a pause, as it stands now: read by the tool's
+    owner before the turn, so a step that waits on it passes or fails on the run itself."""
+
+    run_id: str
+    tool: str
+    ok: bool
+    output: Any
+    # `ToolOutcome.not_ended` of the run now: set while it holds the step that started it.
+    not_ended: str | None = None
+    # `ToolOutcome.waits_for_person` of the run now: it holds no step, and it has not ended.
+    waits_for_person: str | None = None
+    # The attempt at a skill step whose call started or took it over (`ports.Calling.step`), when one did.
+    step: str | None = None
+    # Set when the run was cancelled, which is told apart from a failure.
+    cancelled: bool = False
 
 
 @dataclass(frozen=True)
@@ -438,6 +461,15 @@ class TurnRequest:
     carried_plan: Json | None = None
     # The running-skill record the reply before this one returned (TurnResult.run): this turn goes on at its step.
     carried_run: SkillRunState | None = None
+    # The agent the conversation was handed to, when this is its turn: it has the run and turn ids of the agent before
+    # it, so its attempts at a workflow's step are named with it. None for the agent the message was sent to.
+    handed_to: str | None = None
+    # The conversation's runs as they stand now: those not ended, those that ended since the message before (or
+    # since the pause this turn resumes from), and those the carried plan's steps name.
+    earlier_runs: list[EarlierRun] = field(default_factory=list[EarlierRun])
+    # One sentence for each tool the agent holds that this turn's person may not use, told to the model so its
+    # answer names the reason.
+    withheld: list[str] = field(default_factory=list[str])
     deadline_seconds: float = 120.0
     # A JSON Schema the turn's answer must match (a workflow's agent step): the model returns structured output
     # through the call, validated against it, on `TurnResult.output`; a mismatch finishes with `schema_error`.
@@ -446,6 +478,8 @@ class TurnRequest:
     # The person in the conversation who may be asked a question (ask.py); None for a run nobody is in (a schedule,
     # a workflow step, a helper another agent asked), which is offered no question tool.
     asker: str | None = None
+    # The line that tells the model the date, last in the system prompt; None says nothing about it.
+    today: str | None = None
 
 
 @dataclass
@@ -465,6 +499,8 @@ class ToolCallRecord:
     cached: bool = False
     # Whose login of the app the call ran as, from the tool's outcome; None for a call with no account.
     signed_in: Json | None = None
+    # `ToolOutcome.not_ended`: what the call started and names here had not ended.
+    not_ended: str | None = None
 
 
 @dataclass(frozen=True)

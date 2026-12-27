@@ -23,16 +23,9 @@ from ops_access import builtin_roles_for
 from ops_agent_kernel.testing import Script, ScriptedModel
 from ops_agents.api.app import create_app
 from ops_agents.api.deps import Runtime
-from ops_identity import (
-    Auth,
-    Identity,
-    Principal,
-    ServiceAuth,
-    dev_service_signer,
-    mint_service_token,
-    service_verifiers,
-)
+from ops_identity import Auth, Identity, Principal, ServiceAuth, dev_service_signer, service_verifiers
 from ops_identity.fastapi import current_tenant_caller
+from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_models.app import create_models_app
 from ops_service_kit.settings import Settings
 from ops_store import isolation
@@ -43,8 +36,13 @@ ALIAS = "bank-standard"
 
 
 def _service() -> dict[str, str]:
-    token = mint_service_token(
-        dev_service_signer(), service="agents", audience="models", tenant_id="local", scopes=["models:budgets"]
+    token = service_token(
+        dev_service_signer(),
+        service="agents",
+        audience="models",
+        tenant_id="local",
+        scopes=["models:budgets"],
+        ttl_s=TEST_TOKEN_TTL_S,
     )
     return {"Authorization": f"Bearer {token}"}
 
@@ -155,7 +153,7 @@ async def models_gateway(engine: AsyncEngine, script: Script = scripted) -> Asyn
         if r.status_code == 409:
             r = await models.post(f"/v1/models/aliases/{ALIAS}/versions", json=priced, headers=ADMIN)
         assert r.status_code in (200, 201), r.text
-        key = {"id": f"agents:test_{uuid4().hex[:8]}", "kind": "purpose", "budget": "50"}
+        key = {"id": f"agents:test_{uuid4().hex[:8]}", "kind": "purpose", "budget": "5000"}
         r = await models.post("/v1/models/keys", json=key, headers=_service())
         assert r.status_code == 201, r.text
         completions = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=models_app))

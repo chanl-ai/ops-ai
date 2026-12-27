@@ -1,5 +1,5 @@
 import type { Risk } from '@/lib/types/domain';
-import type { FindingSeverity, FindingStatus, ValidationOutcome, ValidationStatus } from '@/lib/types/model-risk';
+import type { FindingSeverity, FindingStatus, ValidationOutcome, ValidationStatus } from '@/lib/types/model-validation';
 
 /**
  * Inventory seeds keyed by agent or workflow id. Dates are offsets in days from today so the "due in 30 days"

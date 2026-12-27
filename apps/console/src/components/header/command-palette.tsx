@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from '@/components/ui/command';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { type OptionSource, useOptionSearch } from '@/hooks/options-queries';
+import { cn } from '@/lib/utils';
 import type { SearchGroup, SearchHit, SearchResults } from '@/lib/types/search';
 
 export interface PalettePage {
@@ -43,18 +44,25 @@ const GROUP: Record<SearchGroup, { label: string; icon: LucideIcon }> = {
   skills: { label: 'Skills', icon: Sparkles },
 };
 
-/** Top-bar trigger. Adapted from the shared component library's search command, as a labelled field so the shortcut is visible. */
-export function SearchButton({ onClick }: { onClick: () => void }) {
+/**
+ * Top-bar trigger. Adapted from the shared component library's search command, as a labelled field so the shortcut is
+ * visible; `iconOnly` keeps the icon alone for a bar that shares its row with a title.
+ */
+export function SearchButton({ onClick, iconOnly }: { onClick: () => void; iconOnly?: boolean }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="outline" size="sm" onClick={onClick} aria-label="Search (⌘K)" data-testid="header-search" className="h-8 gap-2 px-2 text-muted-foreground sm:w-56 sm:justify-start sm:px-3">
+        <Button variant="outline" size="sm" onClick={onClick} aria-label="Search (⌘K)" data-testid="header-search" className={cn('h-8 gap-2 px-2 text-muted-foreground', !iconOnly && 'sm:w-56 sm:justify-start sm:px-3')}>
           <Search className="size-4" />
-          <span className="hidden flex-1 text-left font-normal sm:inline">Search or jump to…</span>
-          <kbd className="hidden rounded border bg-muted px-1.5 font-mono text-[10px] sm:inline">⌘K</kbd>
+          {!iconOnly && (
+            <>
+              <span className="hidden flex-1 text-left font-normal sm:inline">Search or jump to…</span>
+              <kbd className="hidden rounded border bg-muted px-1.5 font-mono text-[10px] sm:inline">⌘K</kbd>
+            </>
+          )}
         </Button>
       </TooltipTrigger>
-      <TooltipContent className="sm:hidden">
+      <TooltipContent className={iconOnly ? undefined : 'sm:hidden'}>
         Search <kbd className="ml-1 text-xs">⌘K</kbd>
       </TooltipContent>
     </Tooltip>

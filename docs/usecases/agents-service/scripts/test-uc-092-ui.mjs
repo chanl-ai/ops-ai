@@ -57,7 +57,8 @@ await withUiStack(
         await page.getByTestId('definition-palette-group').getByText(t.label, { exact: true }).first().click();
         const form = page.getByTestId('node-settings-form').first();
         await form.waitFor({ timeout: 10_000 });
-        const fields = await form.locator(':scope > div').count();
+        // Each setting is one child of the form, whatever its element: a div, or a fieldset for a group of inputs.
+        const fields = await form.locator(':scope > *').count();
         const jsonShown = await page.getByTestId('definition-node-parameters').isVisible();
         forms.push({ type: t.id, fields, expected: t.ui.order.length, jsonShown });
         await page.getByTestId('definition-node-delete').click();
@@ -149,7 +150,8 @@ await withUiStack(
       // A click before the page hydrates is lost: press Pause again until its dialog opens.
       const pauseConfirm = page.getByTestId('definition-pause-confirm');
       for (let tries = 0; tries < 5 && !(await pauseConfirm.isVisible()); tries++) {
-        await page.getByTestId('definition-pause').click();
+        await page.getByTestId('definition-more').click({ timeout: 8_000 });
+        await page.getByTestId('definition-pause-menu').click();
         await pauseConfirm.waitFor({ timeout: 4_000 }).catch(() => undefined);
       }
       await pauseConfirm.click();
@@ -160,7 +162,8 @@ await withUiStack(
       // The Pause dialog shares its confirm button's id and closes with an animation; Resume opens a new one once it has.
       await pauseConfirm.waitFor({ state: 'hidden', timeout: 30_000 });
       for (let tries = 0; tries < 5 && !(await pauseConfirm.isVisible()); tries++) {
-        await page.getByTestId('definition-resume').click();
+        await page.getByTestId('definition-more').click({ timeout: 8_000 });
+        await page.getByTestId('definition-resume-menu').click();
         await pauseConfirm.waitFor({ timeout: 4_000 }).catch(() => undefined);
       }
       await page.waitForFunction(() => document.querySelector('[data-testid="definition-pause-confirm"]')?.disabled === false, null, { timeout: 30_000 });

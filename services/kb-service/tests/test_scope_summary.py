@@ -13,7 +13,7 @@ AT = datetime(2026, 1, 1, tzinfo=UTC)
 def file_source(file_ids: list[str]) -> SourceRow:
     return SourceRow(
         id="src_1", team_id="team_ops", type="file", name="Files", collection="", owner="o", sensitivity="internal",
-        status="active", tags=[], file_ids=file_ids, file_names=None, created_by="o", created_at=AT,
+        access="team", status="active", tags=[], file_ids=file_ids, file_names=None, created_by="o", created_at=AT,
         last_sync_at=None, last_run_status=None, config=None, lease_until=None, lease_owner=None, settings=None,
         last_good_sync_at=None, failing_since=None, failures_in_row=0, db_now=AT, item_counts={},
     )  # fmt: skip

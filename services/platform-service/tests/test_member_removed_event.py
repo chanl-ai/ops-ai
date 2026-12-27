@@ -10,7 +10,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_platform.store.relay import platform_relay
+from ops_platform.store.relay import SCOPES, platform_relay
 from ops_platform.store.tables import platform_outbox
 
 from .conftest import Platform, SignInRig
@@ -52,6 +52,17 @@ async def test_the_relay_sends_each_event_to_the_services_that_act_on_it_in_its_
     await send({"tenantId": "t_1", "body": {**body, "name": "team.renamed"}})
     assert tools.sent == [("/v1/platform-events", body, "t_1", "team_ops")]
     assert agents.sent == []
+
+
+async def test_an_ai_risk_review_request_starts_agents_services_review_workflow(engine: AsyncEngine) -> None:
+    """Sent anywhere but agents-service's service events, no review reaches the Reviews queue and the project waits
+    for good; the agents client's token must hold events:emit there, or agents-service answers 401."""
+    tools, agents = Client(), Client()
+    send = platform_relay(engine, {"tools": tools, "agents": agents}).send
+    body = {"name": "risk_review.requested", "key": "rr_1", "teamId": "team_ops", "payload": {"reviewId": "rr_1"}}
+    await send({"tenantId": "t_1", "body": body})
+    assert agents.sent == [("/v1/events", body, "t_1", "team_ops")] and tools.sent == []
+    assert "events:emit" in SCOPES["agents"]
 
 
 async def test_the_relay_reads_the_outbox_as_this_service_and_delivers_the_removal(platform: Platform) -> None:

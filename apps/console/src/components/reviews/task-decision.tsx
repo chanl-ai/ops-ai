@@ -5,6 +5,7 @@ import * as React from 'react';
 import Link from 'next/link';
 
 import { EvalSteps } from '@/components/agents/eval-problems';
+import { isOwnerProblem, OwnerRefusal } from '@/components/agents/owner-problems';
 import { isOpen } from '@/components/reviews/review-columns';
 import { approveBlock, type ReadChecks, type ReadEdits } from '@/components/reviews/document-read';
 import { ModelValidationDecisionForm } from '@/components/reviews/model-validation';
@@ -56,6 +57,8 @@ export function TaskDecision({
   const { onDecide, onOption, pendingDecision, pendingOption, publishBlocked } = decider;
   const blockedHere = publishBlocked?.reviewId === review.id ? publishBlocked.problems : null;
   const panel = layout === 'panel';
+  const ownerBlocks = blockedHere?.filter((p) => isOwnerProblem(p.kind)) ?? [];
+  const otherBlocks = blockedHere?.filter((p) => !isOwnerProblem(p.kind)) ?? [];
   if (!isOpen(review))
     return (
       <>
@@ -115,15 +118,16 @@ export function TaskDecision({
         decide: (
           <>
             {blockedHere && (
-              <div className="mb-2 flex flex-col gap-2 rounded-md border border-destructive/40 bg-card p-3 text-sm" role="alert" data-testid="eval-blocked">
+              <div className="mb-2 flex flex-col gap-2 rounded-md border border-destructive/40 bg-card p-3 text-sm" role="alert" data-testid={ownerBlocks.length && !otherBlocks.length ? 'decision-refused' : 'eval-blocked'}>
                 <p className="font-medium">This version cannot be published yet. The request stays open.</p>
-                {blockedHere.map((p, i) => (
+                {otherBlocks.map((p, i) => (
                   <div key={i} className="flex flex-col gap-1">
                     <p>{p.message}</p>
                     {p.details?.steps && <EvalSteps steps={p.details.steps} />}
                   </div>
                 ))}
-                {review.agentPublish && (
+                <OwnerRefusal problems={ownerBlocks} agentId={review.agentPublish?.agentId} />
+                {review.agentPublish && otherBlocks.length > 0 && (
                   <Link href={`/build/agents/${review.agentPublish.agentId}?tab=evals`} className="text-primary underline-offset-4 hover:underline" data-testid="eval-blocked-evals-link">
                     Open the agent’s Evals tab
                   </Link>

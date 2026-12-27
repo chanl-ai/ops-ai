@@ -58,6 +58,6 @@ export function toKind(resolved: Resolved, hint?: WidgetHint): DrawnNode {
     case 'confirmation':
       return decisionKind(resolved.data);
     case 'task':
-      return { type: 'tracker', title: hint?.title ?? 'Steps', steps: resolved.data.map((s) => ({ label: s.title, state: STEP[s.state] })) };
+      return { type: 'tracker', title: hint?.title ?? 'Steps', steps: resolved.data.map((s) => ({ label: s.title, state: STEP[s.state], runIds: s.runIds })) };
   }
 }
