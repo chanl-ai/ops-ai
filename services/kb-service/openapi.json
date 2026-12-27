@@ -6163,6 +6163,94 @@
         "title": "Lanes",
         "type": "object"
       },
+      "LeftOutChunk": {
+        "additionalProperties": false,
+        "description": "A chunk that matched the question and is not among those returned, and why.",
+        "properties": {
+          "floor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Floor"
+          },
+          "itemId": {
+            "title": "Itemid",
+            "type": "string"
+          },
+          "lanes": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Lanes",
+            "type": "object"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "pageEnd": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pageend"
+          },
+          "reason": {
+            "enum": [
+              "below_floor",
+              "document_cap",
+              "limit",
+              "reranked_out",
+              "same_text"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemId",
+          "title",
+          "section",
+          "location",
+          "score",
+          "lanes",
+          "reason"
+        ],
+        "title": "LeftOutChunk",
+        "type": "object"
+      },
       "ListResult_ItemChunk_": {
         "additionalProperties": false,
         "properties": {
@@ -6815,6 +6903,13 @@
           "lanes": {
             "$ref": "#/components/schemas/Lanes"
           },
+          "leftOut": {
+            "items": {
+              "$ref": "#/components/schemas/LeftOutChunk"
+            },
+            "title": "Leftout",
+            "type": "array"
+          },
           "matchers": {
             "items": {
               "type": "string"
@@ -6884,6 +6979,7 @@
           "answer",
           "citations",
           "chunks",
+          "leftOut",
           "passages",
           "lanes",
           "cost",

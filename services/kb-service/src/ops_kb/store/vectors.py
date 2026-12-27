@@ -226,10 +226,13 @@ class PgVectorStore(Store):
         width: int,
         limit: int,
         how: Narrowing | None = None,
+        copies: bool = False,
     ) -> list[VectorHit]:
         """The units nearest the question's vector within each base's scope, with their piece and similarity (1 is the
-        same direction). The scope is in the query, so the nearest units out of scope never take the places."""
+        same direction). The scope is in the query, so the nearest units out of scope never take the places. `copies`
+        keeps those of a document whose text another answers with, which a search leaves out."""
         scope, scoped = scope_sql(kb_ids, how)
+        last_copy = "TRUE" if copies else last_copy_sql(kb_ids, how)
         params = {
             **scoped,
             "tenant": tenant,
@@ -245,5 +248,5 @@ class PgVectorStore(Store):
                 await conn.execute(sa.text(statement))
             return [
                 VectorHit(**piece_of(r), similarity=r["similarity"])
-                for r in (await conn.execute(_search_sql(width, scope, last_copy_sql(kb_ids, how)), params)).mappings()
+                for r in (await conn.execute(_search_sql(width, scope, last_copy), params)).mappings()
             ]

@@ -2711,6 +2711,34 @@
             }
           ]
         },
+        "leftOut": [
+          {
+            "floor": 0.5,
+            "itemId": "<itm>",
+            "lanes": {
+              "keyword": 0.333
+            },
+            "location": "p. 2, 2 Interest",
+            "page": 2,
+            "reason": "below_floor",
+            "score": 0.0,
+            "section": "2 Interest",
+            "title": "Mortgage Hardship Policy"
+          },
+          {
+            "floor": 0.5,
+            "itemId": "<itm>",
+            "lanes": {
+              "keyword": 0.167
+            },
+            "location": "p. 1, 1 Fixed rates",
+            "page": 1,
+            "reason": "below_floor",
+            "score": 0.0,
+            "section": "1 Fixed rates",
+            "title": "Rate Sheet"
+          }
+        ],
         "matchers": [],
         "passages": [
           {
@@ -2789,6 +2817,7 @@
             }
           ]
         },
+        "leftOut": [],
         "matchers": [],
         "noAnswer": true,
         "passages": [],

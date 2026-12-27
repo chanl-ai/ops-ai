@@ -281,7 +281,7 @@
       "page": 1,
       "page_end": 1,
       "position": 0,
-      "rank": 6.2,
+      "rank": 6.6,
       "review_overdue": false,
       "section": "1 Fixed rates",
       "shared": 6,
@@ -841,6 +841,21 @@
       ],
       "skipped": []
     },
+    "leftOut": [
+      {
+        "floor": 0.38,
+        "itemId": "Branch notes",
+        "lanes": {
+          "meaning": 0.033
+        },
+        "location": "p. 1, Opening hours",
+        "page": 1,
+        "reason": "below_floor",
+        "score": 0.0,
+        "section": "Opening hours",
+        "title": "Branch notes"
+      }
+    ],
     "matchers": [],
     "passages": [
       {
