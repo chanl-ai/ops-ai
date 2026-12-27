@@ -1,6 +1,6 @@
 # A test chat streams typed events and a turn can be stopped
 
-Status: passing. Id: `uc-959`. Service: `agents-service`. Layers: api, sdk, ui. Design id: uc-agents-5.
+Status: current. Id: `uc-959`. Service: `agents-service`. Layers: api, sdk, ui. Design id: uc-agents-5.
 
 Short title: A test chat streams typed events and a turn can be stopped
 
