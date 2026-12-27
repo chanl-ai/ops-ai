@@ -32,6 +32,7 @@ import { citedPassage } from '@/components/knowledge/cited-passage';
 import { DocumentPanel, useOpenDocument } from '@/components/knowledge/document-panel';
 import { documentHref } from '@/components/knowledge/document-sheet';
 import { passageScore, relevance, relevanceTone } from '@/components/knowledge/passage-score';
+import { LeftOutList } from '@/components/knowledge/left-out-list';
 import { noAnswerReason, WEAK_MATCHES } from '@/components/knowledge/no-answer-reason';
 import { plainFailure } from '@/components/knowledge/plain-failure';
 import { KEYWORD_FLOOR_HINT } from '@/components/knowledge/retrieval-meta';
@@ -223,6 +224,7 @@ function TestPanel({ kb, initial = '', canSave, narrowing }: { kb: KnowledgeBase
     return (
       <>
         <PiecesUsed result={r} sent={sent} tookMs={r.retrievalMs} />
+        <LeftOutList chunks={r.leftOut ?? []} kbId={kb.id} meaningFloor={sent.meaningThreshold} canSave={canSave} onOpen={keepOpen} />
         {declined && (
           <Section title="Answer" description={noAnswerReason(r.chunks?.length ?? 0)}>
             <p className="text-sm" data-testid="pg-no-answer">

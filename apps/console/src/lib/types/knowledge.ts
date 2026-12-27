@@ -480,6 +480,7 @@ export type PlaygroundAnswer = Narrow<Reply<'knowledge_bases_query'>, { shape: A
   trace?: RetrievalTrace;
 };
 
+export type LeftOutChunk = Reply<'knowledge_bases_query'>['leftOut'][number];
 export type SearchPassage = NonNullable<Reply<'knowledge_bases_query'>['passages']>[number];
 
 /** What a new source's previewed items would look like to the knowledge bases chosen for attachment (spec 5.15.10). */
