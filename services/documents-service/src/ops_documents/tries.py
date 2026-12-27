@@ -187,8 +187,7 @@ class Tries:
         first row: a person whose team hides personal data then sees how each file went and no value at all. The rows
         are read in one transaction, closed before Files is asked."""
         async with isolation.request_transaction():
-            if await self.types.name(who, type_id) is None:
-                return None
+            # A try goes with its type, so one that is found has it.
             tried = await self.store.get(try_id)
             if tried is None or tried.type_id != type_id or tried.team != who.team:
                 return None

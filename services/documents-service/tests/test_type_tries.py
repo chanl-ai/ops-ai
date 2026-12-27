@@ -6,6 +6,7 @@ failure mode:
 - two starts at once that both run, or a type that cannot be tried again once its try ended;
 - a value of a deleted file, or of a deleted type, left at rest or written back by a read that ends later;
 - a person shown what was read, or is stored, from a file they may not read, or not told that it is left out;
+- a value read from some pages of a file shown as the file's stored one, because that read is newer;
 - a person in a team that hides personal data who starts a try, or who is shown a value of one that ran before;
 - a restart that asks the model again for a file already read, or never ends the try;
 - a caller who starts a try without the right to change the type, to read files or to send page images;
@@ -30,6 +31,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_documents.store import extractions
 from ops_documents.store.extractions import service_outbox
 from ops_documents.store.jobs import documents_jobs
 from ops_documents.store.tries import TRY, TriesStore, document_type_tries, document_type_try_files
@@ -48,6 +50,7 @@ from .test_knowledge_file_rights import unticked, unticked_knowledge
 from .test_masked_reads import Masking
 from .test_pages_first import Deny
 from .test_reading_jobs import lapse_leases
+from .test_reads import pdf
 from .test_template_suggestions import INVOICES, Reader, read_invoice
 from .test_templates import INVOICE_LABELS, INVOICE_TYPE, form
 from .test_type_examples import FIELDS, TYPE, correct, data, page
@@ -116,8 +119,8 @@ async def get(c: httpx.AsyncClient, try_id: str) -> httpx.Response:
     return await c.get(f"{TRIES}/{try_id}", headers=OPS)
 
 
-async def read_as_saved(c: httpx.AsyncClient, file_id: str) -> str:
-    asked = {"fileId": file_id, "documentTypeId": "bill"}
+async def read_as_saved(c: httpx.AsyncClient, file_id: str, **asks: Any) -> str:
+    asked = {"fileId": file_id, "documentTypeId": "bill", **asks}
     return str(data(await c.post("/v1/documents/extractions", json=asked, headers=OPS))["id"])
 
 
@@ -312,6 +315,35 @@ async def test_a_file_the_caller_may_not_read_is_left_out_with_its_stored_value_
         {k: v for k, v in numbers(whole).items() if k != kb},
     ), part.text
     assert refused.status_code == 403 and len((await at_rest(engine, s.tenant))[0]) == 1, refused.text
+
+
+async def test_a_tried_value_stands_beside_the_newest_read_of_the_whole_file_however_many_reads_of_some_pages_follow(
+    make: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A file's reads are looked through two at a time, so three newer ones of one page fill more than one batch.
+    monkeypatch.setattr(extractions, "READS_LOOKED_AT", 2, raising=False)
+    s = make(Bills(), Floor(0.5))
+    async with s.client as c:
+        await bills(s, c)
+        two_pages = [pdf(page(n).decode(), page(n + 1).decode()) for n in (11, 21)]
+        both, some = [await s.stored(body, name="bills.pdf", mime="application/pdf") for body in two_pages]
+        await read_as_saved(c, both)
+        whole = await read_as_saved(c, both)
+        parts = [await read_as_saved(c, fid, pages=[2]) for fid in (both, both, both, some)]
+        read = [data(await c.get(f"/v1/documents/extractions/{eid}", headers=OPS)) for eid in (whole, *parts)]
+        tried = data(await start(c, [both, some]), 202)["id"]
+        await s.extractor.drain()
+        got = data(await get(c, tried))
+    assert [(r["status"], r["fields"]["invoice_no"]["value"]) for r in read] == [
+        ("done", "no INV-0011"),
+        *[("done", "no INV-0012")] * 3,
+        ("done", "no INV-0022"),
+    ], "a read of the second page holds that page's number"
+    beside = {f["fileId"]: f["extractionId"] for f in got["files"]}
+    assert (numbers(got), beside) == (
+        {both: ("INV-0011", "no INV-0011", True), some: ("INV-0021", None, None)},
+        {both: whole, some: None},
+    ), f"a read of some pages stands as the file's stored one: {numbers(got)}, {beside}"
 
 
 async def test_a_person_whose_team_hides_personal_data_starts_no_try_and_is_shown_no_value_of_one(
