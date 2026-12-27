@@ -315,10 +315,24 @@ def test_the_card_step_changes_no_piece_and_no_preset() -> None:
     assert index_key(after.model_copy(update={"ingest": approved})) == index_key(before)
 
 
+@pytest.mark.parametrize(
+    "patch",
+    [{"parsing": {"tables": False}}, {"metadataMapping": [{"key": "product", "from": "ai:product"}]}],
+    ids=["tables", "extract"],
+)
+def test_a_setting_nothing_acts_on_is_refused_and_one_saved_earlier_blocks_no_other_save(patch: dict[str, Any]) -> None:
+    base = defaults("file")
+    with pytest.raises(source_settings.InvalidSettings):
+        merged(base, patch)
+    earlier = SourceSettings.model_validate({**wire(base), **patch})
+    again = merged(earlier, {**patch, "ingest": {"size": 300}})
+    assert again.ingest.size == 300, again
+
+
 # One saved change per setting, as the console's Settings tab sends it; None: it cannot be changed by a save.
 CHANGES: dict[str, dict[str, Any] | None] = {
     "parsing.ocr": {"parsing": {"ocr": "always"}},
-    "parsing.tables": {"parsing": {"tables": False}},
+    "parsing.tables": None,
     "parsing.vision": None,
     "cleaning.furniture": {"cleaning": {"furniture": True}},
     "cleaning.main_content": {"cleaning": {"mainContent": True}},

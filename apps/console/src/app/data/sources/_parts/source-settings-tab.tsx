@@ -429,7 +429,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
           )}
           <div className="flex flex-col gap-2 pt-4">
             <span className="text-sm font-medium">Metadata</span>
-            <MetadataMappingEditor value={d.metadataMapping} onChange={(v) => set('metadataMapping', v)} model={d.ingest.model} required={source.requiredMetadata} fields={source.type === 'tool' && !web} />
+            <MetadataMappingEditor value={d.metadataMapping} onChange={(v) => set('metadataMapping', v)} required={source.requiredMetadata} fields={source.type === 'tool' && !web} />
           </div>
         </SettingsSection>
 

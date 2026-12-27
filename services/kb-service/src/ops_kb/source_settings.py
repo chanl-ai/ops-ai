@@ -185,6 +185,13 @@ def merged(current: SourceSettings, patch: dict[str, JsonValue], *, table_rows: 
         first = e.errors()[0]
         where = ".".join(str(p) for p in first["loc"])
         raise InvalidSettings(f"{where}: {first['msg']}") from e
+    # Nothing acts on these two, so a save that turns one on is refused; one saved earlier blocks no other setting.
+    if current.parsing.tables and not out.parsing.tables:
+        raise InvalidSettings("parsing.tables: tables are always read. Choose how they are split in ingest.strategies.")
+    earlier = {(m.key, m.from_) for m in current.metadata_mapping}
+    for m in out.metadata_mapping:
+        if m.from_.startswith("ai:") and (m.key, m.from_) not in earlier:
+            raise InvalidSettings(f"metadataMapping: {m.key} takes a fixed value (static:) or a source field (field:).")
     # Checked when a save sends rules: one saved earlier is not read again, so its source's other settings still save.
     for n, rule in enumerate(out.rules if "rules" in patch else []):
         try:
