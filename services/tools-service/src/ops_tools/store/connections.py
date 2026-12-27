@@ -29,7 +29,7 @@ from ops_service_kit.errors import Conflict
 from ops_service_kit.http import Json, Out
 from ops_service_kit.listing import ListParams
 from ops_service_kit.settings import PluginClient
-from ops_store import Guarantee, isolation
+from ops_store import Guarantee
 from ops_store.listing import ListPage, list_page
 from ops_store.outbox import add as add_event
 from ops_store.rows import Select, one, rows
@@ -40,7 +40,7 @@ from ops_store.team_scope import any_team, team_visible
 
 from .app_cards import forget_cards
 from .modules import metadata, module_operations, service_outbox, team_modules, tool_modules
-from .plugin_bindings import plugin_bindings
+from .plugin_bindings import owner_of_account, plugin_bindings
 from .team_defaults import team_defaults
 from .tenancy import ROLE
 
@@ -56,9 +56,6 @@ _STATE_FIELDS = frozenset({"refused_at", "test"})
 # An account a person added for a second login of their own (add_own_account): listed to them, not to the rest of the
 # team, signing only that person's calls, and removed when its sign-in turns out to be an identity they already linked.
 PERSON_ORIGIN = "person"
-
-# Why an account is found across a tenant's teams.
-ACCOUNT_OWNER = "a refusal names the account another team holds; only its team and name are read"
 
 connections = sa.Table(
     "connections",
@@ -1076,16 +1073,8 @@ class ConnectionStore(Store):
         return {**fields, "credential_id": made}
 
     async def owner_of(self, tenant_id: str, connection_id: str) -> tuple[str, str] | None:
-        """The team and name of an account, whichever team holds it: what a refusal names to a team that cannot use
-        it. Nothing else of the row is read."""
-        k = connections.c
-        q = sa.select(k.team_id, k.name).where(
-            k.tenant_id == tenant_id, any_team(connections, ACCOUNT_OWNER), k.id == connection_id
-        )
-        with isolation.tenant_wide(ACCOUNT_OWNER, tenant_id=tenant_id):
-            async with self.tx() as c:
-                found = (await c.execute(q)).first()
-        return (str(found.team_id), str(found.name)) if found else None
+        """The team and name of an account, whichever team holds it (plugin_bindings.account_owner)."""
+        return await owner_of_account(self.tx, tenant_id, connection_id)
 
     async def _used_by(self, c: AsyncConnection, tenant_id: str, ids: list[str]) -> dict[str, list[AccountUse]]:
         """The modules pointing at each connection, joined here so a list never looks them up one by one."""
