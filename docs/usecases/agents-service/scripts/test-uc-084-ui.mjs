@@ -13,6 +13,9 @@ const AGENT = 'ag_advisor';
 // The demo seed's names (seed/engine_workflows.json); the v2 workflow tool answers with `runId`, which the card links.
 const WORKFLOW = 'customer_summary';
 const AGENT_NODE = 'summarise';
+// The names the chat's cards show for the search and the workflow's call.
+const SEARCH_CARD = 'Search tools';
+const RUN_CARD = 'Workflow customer summary';
 const ASK = 'Run the customer summary workflow for Priya Natarajan.';
 const UNGRANTED = process.env.UC084_UNGRANTED === '1';
 
@@ -73,10 +76,13 @@ await withUiStack(
       await replyDone(res, 120_000);
 
       const cards = page.getByTestId('chat-tool-call');
-      await cards.first().waitFor({ timeout: 60_000 }).catch(() => {});
-      const search = cards.filter({ hasText: 'search_tools' });
-      // The open search card's result also names the workflow, so the run's card is the one that is not search_tools.
-      const run = cards.filter({ hasText: `workflow__${WORKFLOW}` }).filter({ hasNotText: 'search_tools' });
+      // A reply with a plan folds its plain calls, the search among them, into one line that opens to their cards.
+      const folded = page.getByTestId('folded-calls');
+      await cards.or(folded).first().waitFor({ timeout: 60_000 }).catch(() => {});
+      if (await folded.count()) await folded.first().click();
+      const search = cards.filter({ hasText: SEARCH_CARD });
+      await search.first().waitFor({ timeout: 15_000 }).catch(() => {});
+      const run = cards.filter({ hasText: RUN_CARD }).filter({ hasNotText: SEARCH_CARD });
       const searched = (await search.count()) > 0;
       const searchText = searched ? await textWhen(search.first(), new RegExp(`workflow__${WORKFLOW}`)) : '';
       check('the agent searches its tools and the workflow is among the results', searched && searchText.includes(`workflow__${WORKFLOW}`), { searched, cards: await cards.count(), searchText: searchText.slice(0, 400) });
@@ -91,7 +97,7 @@ await withUiStack(
       const href = ran ? await open.getAttribute('href', { timeout: 15_000 }).catch(() => null) : null;
       if (href) await open.click();
       const runId = href?.split('/').pop() ?? '';
-      const onRun = href ? await page.waitForURL(`**/workflows/runs/${runId}`, { timeout: 60_000 }).then(() => true, () => false) : false;
+      const onRun = href ? await page.waitForURL(`**/build/runs/${runId}`, { timeout: 60_000 }).then(() => true, () => false) : false;
       const status = onRun ? await page.getByTestId('run-status').innerText({ timeout: 60_000 }).catch(() => '') : '';
       const step = page.locator(`[data-testid="run-step"][data-node-id="${AGENT_NODE}"]`);
       if (onRun) await step.click({ timeout: 60_000 }).catch(() => {});
