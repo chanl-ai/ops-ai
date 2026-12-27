@@ -9,6 +9,8 @@ tables with their header row, caption and worksheet, and page numbers.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from ops_ingest.models import ParsedDocument, ParsingSettings, SourceMetadata, Table
 from ops_ingest.parsers import parse
 from ops_ingest.parsers.builder import DocumentBuilder
@@ -21,6 +23,9 @@ from ops_ingest.reading.models import (
     Reading,
     page_text,
 )
+
+#: Why cleaning drops a whole block of a reading: page furniture, or outside the page's main content.
+BlockRule = Literal["furniture", "outside_main"]
 
 #: The section a filled form's fields are listed under, so typed values are searchable.
 FORM_FIELDS_HEADING = "Form fields"
@@ -105,11 +110,14 @@ def table_rows(cells: list[Cell]) -> list[list[str]]:
     return [rows[r] for r in sorted(rows) if any(t.strip() for t in rows[r])]
 
 
-def cleaned_out(*, kind: str, in_furniture: bool, in_main: bool, furniture: bool, only_main: bool) -> bool:
-    """Whether a source's cleaning drops a block of a reading: page furniture when `furniture` is on, and with
-    `only_main` (main content only, on a file that has main content) anything outside it except the title. The one
-    test of it: the split and the document view both ask here, so what is shown is what was indexed."""
-    return (furniture and in_furniture) or (only_main and not in_main and kind != "title")
+def cleaned_out(*, kind: str, in_furniture: bool, in_main: bool, furniture: bool, only_main: bool) -> BlockRule | None:
+    """The rule by which a source's cleaning drops a block of a reading, None for one it keeps: page furniture when
+    `furniture` is on, and with `only_main` (main content only, on a file that has main content) anything outside it
+    except the title. The one test of it: the split and the document view both ask here, so what is shown is what was
+    indexed."""
+    if furniture and in_furniture:
+        return "furniture"
+    return "outside_main" if only_main and not in_main and kind != "title" else None
 
 
 def to_parsed_document(

@@ -1,0 +1,149 @@
+"""Trying a source's settings on one document before saving them, by failure mode: chunks shown that the save does not
+make, a preview that changes something, removed text with no reason or the wrong one, and a document that cannot be
+previewed answering anything but why."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from pathlib import Path
+from tempfile import mkdtemp
+from typing import Any
+
+import httpx
+import pytest
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from ops_kb.files import KnowledgeFiles
+
+from .conftest import kb_client, sync_run
+from .readings_fake import LocalReadings
+from .test_bases_and_sources import data
+from .test_cleaning import html_file, source_in
+from .test_rebuild import finished
+
+REGULATED = "Harbour Insurance is authorised and regulated by the Financial Conduct Authority."
+HELPLINE = "Call our helpline on 0800 555 0100 any day."
+SIDEBAR = "Adjusters nearby this week"
+OFF: dict[str, Any] = {"furniture": False, "mainContent": False, "siteRepeats": False}
+ON: dict[str, Any] = {"furniture": True, "mainContent": True, "siteRepeats": True}
+
+
+def page_of(step: int) -> bytes:
+    """A page with one block for each reason cleaning removes text, and a list that loses one of its two lines."""
+    once = "<p>Subscribe to our newsletter</p>" if step == 1 else ""
+    return f"""<html><head><title>Step {step}</title></head><body>
+<nav><a href="/claims">Claims menu</a></nav><div><p>{SIDEBAR}</p></div>
+<main><h1>Step {step}</h1><p>Adjuster {step} checks step {step} of a claim and writes to you within {step + 3} days.</p>
+<ul><li>Keep receipt number {step} for the repair of the roof.</li><li>{HELPLINE}</li></ul>
+<h2>Next</h2><p>After step {step} the claim moves to payment, which takes {step + 5} working days.</p>
+<p>{REGULATED}</p>{once}</main></body></html>""".encode()
+
+
+@pytest.fixture
+async def site(engine: AsyncEngine, tenant: str) -> AsyncIterator[tuple[httpx.AsyncClient, LocalReadings, str, str]]:
+    """Three pages of one site in a source that cleans nothing: the client, the readings, the source, one document."""
+    intake = KnowledgeFiles(Path(mkdtemp(prefix="kb-files-")))
+    readings = LocalReadings(intake)
+    async with kb_client(engine, tenant, files=intake, readings=readings) as client:
+        src = await source_in(client, [], "Claims pages", cleaning=OFF)
+        for step in range(3):
+            await html_file(client, src["id"], f"step-{step}.html", page_of(step))
+        await sync_run(client, src["id"])
+        items = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
+        yield client, readings, src["id"], next(i["id"] for i in items if i["title"] == "Step 1")
+
+
+async def stored(client: httpx.AsyncClient, item_id: str) -> list[tuple[Any, ...]]:
+    rows = data(await client.get(f"/v1/items/{item_id}/chunks", params={"pageSize": 100}))["data"]
+    return [(c["index"], c["text"], c["tokens"]) for c in sorted(rows, key=lambda c: c["index"])]
+
+
+def shown(side: dict[str, Any]) -> list[tuple[Any, ...]]:
+    return [(c["position"], c["text"], c["tokens"]) for c in side["chunks"]]
+
+
+async def test_a_preview_shows_the_chunks_the_save_then_makes_and_changes_nothing(
+    site: tuple[httpx.AsyncClient, LocalReadings, str, str],
+) -> None:
+    client, readings, source, item = site
+    change = {"cleaning": ON, "ingest": {"strategies": ["fixed"], "size": 100, "overlap": 10}}
+    before = await stored(client, item)
+    settings = data(await client.get(f"/v1/sources/{source}"))
+    runs = data(await client.get(f"/v1/sources/{source}/runs"))["data"]
+    asks = len(readings.asks)
+
+    seen = data(await client.post(f"/v1/sources/{source}/preview-split", json={"itemId": item, **change}))
+
+    assert shown(seen["now"]) == before and seen["now"]["count"] == len(before), seen["now"]
+    assert seen["same"] is False and seen["notApplied"] == []
+    assert await stored(client, item) == before
+    assert data(await client.get(f"/v1/sources/{source}")) == settings
+    assert data(await client.get(f"/v1/sources/{source}/runs"))["data"] == runs
+    assert len(readings.asks) == asks, "a preview asks for no reading"
+
+    saved = data(await client.patch(f"/v1/sources/{source}", json=change))
+    await finished(client, saved["rebuild"]["id"])
+    after = await stored(client, item)
+    assert after != before and shown(seen["then"]) == after, (seen["then"], after)
+    again = data(await client.post(f"/v1/sources/{source}/preview-split", json={"itemId": item, **change}))
+    assert again["same"] is True, again
+
+
+async def test_every_removed_line_is_named_with_its_rule_in_the_preview_and_in_the_document(
+    site: tuple[httpx.AsyncClient, LocalReadings, str, str],
+) -> None:
+    client, _, source, item = site
+    seen = data(await client.post(f"/v1/sources/{source}/preview-split", json={"itemId": item, "cleaning": ON}))
+    removed = [(r["rule"], r["text"].removeprefix("- ")) for r in seen["removed"]["blocks"]]
+    assert removed == [
+        ("furniture", "Claims menu"),
+        ("outside_main", SIDEBAR),
+        ("repeated_line", HELPLINE),
+        ("repeated_line", REGULATED),
+        ("boilerplate", "Subscribe to our newsletter"),
+    ], removed
+    assert seen["removed"]["count"] == 5
+
+    saved = data(await client.patch(f"/v1/sources/{source}", json={"cleaning": ON}))
+    await finished(client, saved["rebuild"]["id"])
+    plain = data(await client.get(f"/v1/items/{item}/text"))
+    kept = [b["text"] for s in plain["sections"] for b in s["blocks"]]
+    assert plain["removedCount"] == 5 and not any(HELPLINE in t or REGULATED in t for t in kept), plain
+    whole = data(await client.get(f"/v1/items/{item}/text", params={"removed": True}))
+    blocks = [b for s in whole["sections"] for b in s["blocks"]]
+    assert [(b["rule"], b["text"].removeprefix("- ")) for b in blocks if b.get("removed")] == removed
+    assert [b["text"] for b in blocks if not b.get("removed")] == kept
+    assert len({b["id"] for b in blocks}) == len(blocks), "every block has its own id"
+
+
+async def test_a_document_with_nothing_to_preview_says_why(
+    site: tuple[httpx.AsyncClient, LocalReadings, str, str],
+) -> None:
+    client, readings, source, item = site
+    path = f"/v1/sources/{source}/preview-split"
+
+    async def refused(body: dict[str, Any], to: str = path) -> tuple[int, str]:
+        r = await client.post(to, json=body)
+        return r.status_code, r.json()["error"]["code"]
+
+    other = await source_in(client, [], "Other pages")
+    assert await refused({"itemId": item}, f"/v1/sources/{other['id']}/preview-split") == (404, "not_found")
+    bad = {"ingest": {"size": 5}}
+    tried = await client.post(path, json={"itemId": item, **bad})
+    save = await client.patch(f"/v1/sources/{source}", json=bad)
+    assert tried.status_code == save.status_code and tried.json()["error"]["message"] == save.json()["error"]["message"]
+    for key, kept in readings.kept.items():
+        readings.kept[key] = {**kept, "status": "reading"}
+        readings.pending[key[0]] = 1
+    assert await refused({"itemId": item}) == (409, "reading")
+    readings.kept.clear()
+    assert await refused({"itemId": item}) == (409, "no_reading")
+
+
+async def test_a_step_that_asks_a_model_is_named_and_left_out(
+    site: tuple[httpx.AsyncClient, LocalReadings, str, str],
+) -> None:
+    client, _, source, item = site
+    steps = {"strategies": ["structure", "context_headers", "table_rows", "faq", "card"]}
+    seen = data(await client.post(f"/v1/sources/{source}/preview-split", json={"itemId": item, "ingest": steps}))
+    assert seen["notApplied"] == ["faq"] and seen["same"] is True, seen

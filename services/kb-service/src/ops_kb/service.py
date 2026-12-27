@@ -41,7 +41,7 @@ from ops_ingest.strategies.clean import clean_document
 from ops_ingest.strategies.faq import piece_digest
 from ops_ingest.text import approx_tokens
 from ops_kb import stages
-from ops_kb.item_text import dropped_by, item_text
+from ops_kb.item_text import RemovalRule, cleaner, item_text
 from ops_service_kit import narrow
 from ops_service_kit.errors import ApiError, Conflict, Forbidden, NotFound, ServiceUnavailable, ValidationFailed
 from ops_service_kit.http import Json, JsonValue, OptionsJSON, PageJSON, options_page, options_window
@@ -136,6 +136,7 @@ from .settled import Settled, parse_error, settled_new, settled_row
 from .source_settings import (
     FILE_SPLIT,
     WEB_SCHEDULE,
+    Cleaning,
     InvalidSettings,
     SourceSettings,
     index_key,
@@ -2201,6 +2202,11 @@ class KnowledgeService:
             await self.start_rebuild(who, s)
         return ended
 
+    async def lines_repeated(self, who: Who, source_id: str) -> list[str]:
+        """The lines on more than half of the source's indexed pages, as last read."""
+        items = [i for i in await self.store.items(who.tenant_id, source_ids=[source_id]) if i.status == "indexed"]
+        return repeated([str(x) for x in i.lines] if i.lines is not None else None for i in items)
+
     async def settle_repeats(self, who: Who, source_id: str, *, rebuild: bool = True) -> SourceRow:
         """Counts the lines repeated across a website source's pages, after a sync or a save that turns the setting
         on (a sync made while it was off counted none); when the set changed, the pages built under the old set are
@@ -2216,8 +2222,7 @@ class KnowledgeService:
             return s
         try:
             s = await self._source_row(who, source_id)
-            items = [i for i in await self.store.items(who.tenant_id, source_ids=[source_id]) if i.status == "indexed"]
-            found = repeated([str(x) for x in i.lines] if i.lines is not None else None for i in items)
+            found = await self.lines_repeated(who, source_id)
             cfg: Json = dict(s.config or {})
             if found == list(json_list(cfg.get("repeats"))):
                 return s
@@ -3050,17 +3055,11 @@ class KnowledgeService:
             return await self._failed(
                 who, s, existing, name=name, found=found, error=failed, origin=origin, late=settle
             )
-        cleaning = self.settings_of(s).cleaning
         # A fetched item's fields (from its fetch, or kept on it for a rebuild) feed the metadata mapping.
         kept_fields = {k: str(v) for k, v in existing.fields.items()} if existing and existing.fields else None
         fields = origin.extra.get("fields") or kept_fields
         with stages.stage("cleaning"):
-            doc = parsed_of(answer, fields=fields, furniture=cleaning.furniture, main_content=cleaning.main_content)
-            # Each paragraph's digest is kept before lines repeated across the site are dropped, so they can be
-            # counted.
-            lines = lines_of(doc)
-            if cleaning.site_repeats:
-                doc = without(doc, set(repeats_of(s)))
+            doc, lines = cleaned_reading(answer, self.settings_of(s).cleaning, repeats_of(s), fields=fields)
         # A version is split again only from its own file. Anything else is the next version, so a first success
         # after a failed read is version 1.
         if existing is not None and (rebuild or existing.status in NEWEST_NOT_INDEXED):
@@ -4345,10 +4344,8 @@ class KnowledgeService:
             return None
         if answer.status != "done":
             return None
-        cleaning = self.settings_of(s).cleaning
         fields = {k: str(v) for k, v in item.fields.items()} if item.fields else None
-        doc = parsed_of(answer, fields=fields, furniture=cleaning.furniture, main_content=cleaning.main_content)
-        return without(doc, set(repeats_of(s))) if cleaning.site_repeats else doc
+        return cleaned_reading(answer, self.settings_of(s).cleaning, repeats_of(s), fields=fields)[0]
 
     async def tombstones(self, who: Who, source_id: str) -> list[Tombstone]:
         """The addresses removed after answering gone twice, with when and why; the next sync leaves them out."""
@@ -4380,6 +4377,36 @@ class KnowledgeService:
             return merged(current, given, table_rows=self.table_rows)
         except InvalidSettings as e:
             raise ValidationFailed(str(e), code="invalid_settings") from e
+
+    async def preview_split(self, who: Who, source_id: str, item_id: str, given: Json) -> SplitPreviewView:
+        """One document split as its source is saved and as it would be with `given` (its cleaning and its split)
+        saved, from its kept reading and with no model asked. Nothing is stored or queued."""
+        async with isolation.request_transaction():
+            s = await self._changeable_source(who, source_id)
+            i = next(iter(await self.store.items(who.tenant_id, item_id=item_id)), None)
+            if i is None or i.source_id != s.id:
+                raise NotFound("No item with that id.")
+            before = self.settings_of(s)
+            after = self._merged(before, given)
+            repeats = repeats_of(s)
+            if after.cleaning.site_repeats and not before.cleaning.site_repeats:
+                # A save that turns it on counts the lines first.
+                repeats = await self.lines_repeated(who, source_id)
+        if self.readings is None or not i.answering_file_id:
+            raise Conflict(NO_READING_KEPT, code="no_reading")
+        try:
+            raw = await self._reading_shown(who, s, i.answering_file_id)
+        except DocumentsRefused as e:
+            raise Conflict(NO_READING_KEPT, code="no_reading") from e
+        if raw.get("status") in READING_PENDING:
+            raise Conflict("This document is still being read; try again when the reading ends.", code="reading")
+        if raw.get("status") != "done":
+            raise Conflict(NO_READING_KEPT, code="no_reading")
+        fields = {k: str(v) for k, v in i.fields.items()} if i.fields else None
+        # A long document takes seconds to split, and other requests are answered meanwhile.
+        return await asyncio.to_thread(
+            compare_splits, raw, (before, repeats_of(s)), (after, repeats), title=i.title, fields=fields
+        )
 
     async def set_paused(self, who: Who, source_id: str, *, paused: bool) -> SourceView:
         s = await self._changeable_source(who, source_id)
@@ -5140,16 +5167,17 @@ class KnowledgeService:
         blocks_of = [[json_object(b) for b in json_list(p.get("blocks"))] for p in pages]
         # The lines repeated across the source and the split's boilerplate lines are cleaning too.
         cleans = "clean" in split_settings(settings).strategies
-        dropped = dropped_by(settings.cleaning, pages, repeats=repeats_of(s), boilerplate=cleans)
+        clean = cleaner(settings.cleaning, pages, repeats=repeats_of(s), boilerplate=cleans)
 
         out: list[ReadingPage] = []
         for page, blocks in zip(pages, blocks_of, strict=True):
             kinds: dict[str, int] = {}
-            for b in blocks:
-                if not dropped(b):
-                    kinds[str(b.get("kind"))] = kinds.get(str(b.get("kind")), 0) + 1
+            cleaned = [(str(b.get("kind")), clean(b)) for b in blocks]
+            for kind, c in cleaned:
+                if not c.dropped:
+                    kinds[kind] = kinds.get(kind, 0) + 1
             quality = json_object(page.get("ocr"))
-            removed = sum(len(str(b.get("text") or "")) for b in blocks if dropped(b))
+            removed = sum(len(text) for _, c in cleaned for _, text in c.removed)
             number, read_by = narrow.field(page, "number", int), narrow.field(page, "source", str)
             # `ocrConfidence` only when the page has an OCR quality: the reply is dumped with `exclude_unset`.
             out.append(
@@ -5165,9 +5193,10 @@ class KnowledgeService:
             )
         return ItemReading(reader_version=narrow.field(answer, "readerVersion", str), ocr=ocr, pages=out)
 
-    async def item_text(self, who: Who, item_id: str, *, page: int | None = None) -> Json:
+    async def item_text(self, who: Who, item_id: str, *, page: int | None = None, removed: bool = False) -> Json:
         """What was read from the item's file, section by section with each block's place on its page: the text half
-        of the document view. The item is read in one transaction, then documents-service's reading with none open."""
+        of the document view, with what cleaning removed in its place when `removed`. The item is read in one
+        transaction, then documents-service's reading with none open."""
         async with isolation.request_transaction():
             found = await self.store.items(who.tenant_id, item_id=item_id)
             if not found:
@@ -5190,6 +5219,7 @@ class KnowledgeService:
             page=page,
             repeats=repeats_of(s),
             boilerplate="clean" in split_settings(settings).strategies,
+            removed=removed,
         )
 
     async def item_card(self, who: Who, item_id: str) -> Json:
@@ -5473,6 +5503,65 @@ def pieces(  # noqa: PLR0917 - each argument a different part of the piece rows
     return rows
 
 
+def compare_splits(
+    raw: Json,
+    now: tuple[SourceSettings, list[str]],
+    then: tuple[SourceSettings, list[str]],
+    *,
+    title: str,
+    fields: dict[str, str] | None,
+) -> SplitPreviewView:
+    """A stored reading cleaned and split as indexing does it, under each of two settings (with the lines repeated
+    across the site), and what cleaning removes under the second. A step that asks a model is left out of both."""
+    answer = ReadingAnswer.model_validate(raw)
+
+    def chunks(settings: SourceSettings, repeats: list[str]) -> list[PieceWrite]:
+        doc, _ = cleaned_reading(answer, settings.cleaning, repeats, fields=fields)
+        unasked = split_settings(settings).model_copy(update={"approval": IngestApproval()})
+        return pieces("", "", 0, title, split(doc, unasked), {})
+
+    def compared(rows: list[PieceWrite]) -> list[tuple[object, ...]]:
+        units = [[(u["kind"], u["heading"], u["text"]) for u in r["units"]] for r in rows]
+        return [(r["section"], r["page"], r["page_end"], r["text"], u) for r, u in zip(rows, units, strict=True)]
+
+    before, after = chunks(*now), chunks(*then)
+    settings, repeats = then
+    strategies = split_settings(settings).strategies
+    pages = [json_object(p) for p in json_list(raw.get("pages"))]
+    clean = cleaner(settings.cleaning, pages, repeats=repeats, boilerplate="clean" in strategies)
+    removed: list[RemovedText] = [
+        {"page": narrow.field(p, "number", int, 0), "text": text, "rule": rule}
+        for p in pages
+        for b in json_list(p.get("blocks"))
+        for rule, text in clean(json_object(b)).removed
+    ]
+    return {
+        "now": _previewed(before),
+        "then": _previewed(after),
+        "same": compared(before) == compared(after),
+        "removed": {"count": len(removed), "blocks": removed[:PREVIEW_SHOWN]},
+        "notApplied": [step for step in strategies if step in SPLIT_AI_STEPS],
+    }
+
+
+def _previewed(rows: list[PieceWrite]) -> PreviewedChunks:
+    return {
+        "count": len(rows),
+        "chunks": [
+            {
+                "position": r["position"],
+                "title": r["title"],
+                "section": r["section"],
+                "page": r["page"],
+                "pageEnd": r["page_end"],
+                "text": r["text"],
+                "tokens": r["tokens"],
+            }
+            for r in rows[:PREVIEW_SHOWN]
+        ],
+    }
+
+
 def run_row(run: RunWrite) -> RunRow:
     """A run this request wrote, as the store reads it back: who started it and its tenant are not shown."""
     return RunRow.model_validate({k: v for k, v in run.items() if k in RunRow.model_fields})
@@ -5680,6 +5769,17 @@ def newest_files(s: SourceRow) -> dict[str, str]:
     return {names[f]: f for f in s.file_ids if f in names}
 
 
+def cleaned_reading(
+    answer: ReadingAnswer, cleaning: Cleaning, repeats: list[str], *, fields: dict[str, str] | None = None
+) -> tuple[ParsedDocument, list[str]]:
+    """A finished reading as the text that is split, after the source's cleaning, with each paragraph's digest from
+    before the lines repeated across the site are dropped, so those can be counted. Indexing, the cost estimate and a
+    preview all clean here."""
+    doc = parsed_of(answer, fields=fields, furniture=cleaning.furniture, main_content=cleaning.main_content)
+    lines = lines_of(doc)
+    return (without(doc, set(repeats)) if cleaning.site_repeats else doc), lines
+
+
 def repeats_of(s: SourceRow) -> list[str]:
     """The lines last found repeated across the source's pages."""
     found = cast(list[Any], dict(s.config or {}).get("repeats") or [])
@@ -5752,6 +5852,9 @@ def _location(section: str, page: int | None, page_end: int | None) -> str:
 
 
 # Items an AI estimate splits, and the output tokens a questions call writes (a few short questions, up to its cap).
+# A preview shows this many chunks of each side, and as many removed parts; the counts are of all of them.
+PREVIEW_SHOWN = 50
+NO_READING_KEPT = "This document has no reading to try settings on. Sync its source first."
 ESTIMATE_SAMPLE = 20
 OUTPUT_LOW, OUTPUT_HIGH = 60, 120
 
@@ -6646,6 +6749,40 @@ class AiEstimateView(TypedDict):
     inputTokens: int
     outputTokens: TokenRange
     basis: str
+
+
+class PreviewedChunk(TypedDict):
+    position: int
+    title: str
+    section: str
+    page: int | None
+    pageEnd: int | None
+    text: str
+    tokens: int
+
+
+class PreviewedChunks(TypedDict):
+    count: int
+    chunks: list[PreviewedChunk]
+
+
+class RemovedText(TypedDict):
+    page: int
+    text: str
+    rule: RemovalRule
+
+
+class RemovedTexts(TypedDict):
+    count: int
+    blocks: list[RemovedText]
+
+
+class SplitPreviewView(TypedDict):
+    now: PreviewedChunks
+    then: PreviewedChunks
+    same: bool
+    removed: RemovedTexts
+    notApplied: list[IngestStrategy]
 
 
 class WrittenItemView(TypedDict):

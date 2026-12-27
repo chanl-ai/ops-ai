@@ -124,7 +124,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/items/{item_id}/text",
         "pathParams": ["item_id"],
-        "query": ["page"],
+        "query": ["page", "removed"],
         "stream": False,
     },
     "items_list_chunks": {
@@ -596,6 +596,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "sources_preview_split": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/sources/{source_id}/preview-split",
+        "pathParams": ["source_id"],
+        "query": [],
+        "stream": False,
+    },
     "sources_put_item": {
         "body": "json",
         "headers": [],
@@ -739,9 +748,11 @@ class Operations:
         "Set Review By"
         return self._t.call(SERVICE, OPERATIONS["items_set_review_by"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def items_get_text(self, item_id: str, *, page: int | None = None) -> ItemText:
+    def items_get_text(self, item_id: str, *, page: int | None = None, removed: bool | None = None) -> ItemText:
         "Get Text"
-        return self._t.call(SERVICE, OPERATIONS["items_get_text"], {"item_id": item_id}, {"page": page}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(
+            SERVICE, OPERATIONS["items_get_text"], {"item_id": item_id}, {"page": page, "removed": removed}, {}, None
+        )  # type: ignore[no-any-return]
 
     def items_verify(self, item_id: str, body: VerifyIn) -> Item:
         "Verify"
@@ -1146,6 +1157,10 @@ class Operations:
         "Pause"
         return self._t.call(SERVICE, OPERATIONS["sources_pause"], {"source_id": source_id}, {}, {}, None)  # type: ignore[no-any-return]
 
+    def sources_preview_split(self, source_id: str, body: PreviewSplitIn) -> SplitPreview:
+        "Preview Split"
+        return self._t.call(SERVICE, OPERATIONS["sources_preview_split"], {"source_id": source_id}, {}, {}, body)  # type: ignore[no-any-return]
+
     def sources_resume(self, source_id: str) -> Source:
         "Resume"
         return self._t.call(SERVICE, OPERATIONS["sources_resume"], {"source_id": source_id}, {}, {}, None)  # type: ignore[no-any-return]
@@ -1287,9 +1302,11 @@ class AsyncOperations:
         "Set Review By"
         return await self._t.call(SERVICE, OPERATIONS["items_set_review_by"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def items_get_text(self, item_id: str, *, page: int | None = None) -> ItemText:
+    async def items_get_text(self, item_id: str, *, page: int | None = None, removed: bool | None = None) -> ItemText:
         "Get Text"
-        return await self._t.call(SERVICE, OPERATIONS["items_get_text"], {"item_id": item_id}, {"page": page}, {}, None)  # type: ignore[no-any-return]
+        return await self._t.call(
+            SERVICE, OPERATIONS["items_get_text"], {"item_id": item_id}, {"page": page, "removed": removed}, {}, None
+        )  # type: ignore[no-any-return]
 
     async def items_verify(self, item_id: str, body: VerifyIn) -> Item:
         "Verify"
@@ -1699,6 +1716,10 @@ class AsyncOperations:
     async def sources_pause(self, source_id: str) -> Source:
         "Pause"
         return await self._t.call(SERVICE, OPERATIONS["sources_pause"], {"source_id": source_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def sources_preview_split(self, source_id: str, body: PreviewSplitIn) -> SplitPreview:
+        "Preview Split"
+        return await self._t.call(SERVICE, OPERATIONS["sources_preview_split"], {"source_id": source_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def sources_resume(self, source_id: str) -> Source:
         "Resume"

@@ -231,7 +231,8 @@ export interface paths {
          * Get Text
          * @description What was read from one page of the document's file (the first unless `page` is given; past the last page,
          *     the last), section by section, each paragraph with its lines' places on the page, with every page's summary
-         *     and why any page was not read: the text beside the original in the document view.
+         *     and why any page was not read: the text beside the original in the document view. `removed` shows what
+         *     cleaning removed too, each part in its place with its rule.
          */
         get: operations["items_get_text"];
         put?: never;
@@ -1022,6 +1023,27 @@ export interface paths {
         put?: never;
         /** Pause */
         post: operations["sources_pause"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sources/{source_id}/preview-split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Split
+         * @description One of the source's documents split as the source is saved and as it would be with these cleaning and split
+         *     settings saved, with what cleaning would remove and why. Nothing is stored and no model is called.
+         */
+        post: operations["sources_preview_split"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2001,6 +2023,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[SplitPreview] */
+        Envelope_SplitPreview_: {
+            data: components["schemas"]["SplitPreview"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[SyncRun] */
         Envelope_SyncRun_: {
             data: components["schemas"]["SyncRun"];
@@ -2551,6 +2582,8 @@ export interface components {
             pages: components["schemas"]["TextPage"][];
             /** Readerversion */
             readerVersion: string | null;
+            /** Removedcount */
+            removedCount: number;
             /** Renditionid */
             renditionId: string | null;
             /** Sections */
@@ -3607,6 +3640,50 @@ export interface components {
             /** Willfetch */
             willFetch: boolean;
         };
+        /**
+         * PreviewSplitIn
+         * @description A document of the source, with the cleaning and split settings to try on it: the same objects a source's
+         *     update takes, merged over the saved ones.
+         */
+        PreviewSplitIn: {
+            /** Cleaning */
+            cleaning?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Ingest */
+            ingest?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Itemid */
+            itemId: string;
+        };
+        /** PreviewedChunk */
+        PreviewedChunk: {
+            /** Page */
+            page: number | null;
+            /** Pageend */
+            pageEnd: number | null;
+            /** Position */
+            position: number;
+            /** Section */
+            section: string;
+            /** Text */
+            text: string;
+            /** Title */
+            title: string;
+            /** Tokens */
+            tokens: number;
+        };
+        /**
+         * PreviewedChunks
+         * @description How many chunks the document has, and the first 50 of them in reading order.
+         */
+        PreviewedChunks: {
+            /** Chunks */
+            chunks: components["schemas"]["PreviewedChunk"][];
+            /** Count */
+            count: number;
+        };
         /** PublicLink */
         PublicLink: {
             /** Answerstyle */
@@ -3767,6 +3844,28 @@ export interface components {
              * @constant
              */
             success: true;
+        };
+        /** RemovedText */
+        RemovedText: {
+            /** Page */
+            page: number;
+            /**
+             * Rule
+             * @enum {string}
+             */
+            rule: "furniture" | "outside_main" | "repeated_line" | "boilerplate";
+            /** Text */
+            text: string;
+        };
+        /**
+         * RemovedTexts
+         * @description How many parts of the text cleaning removes, and the first 50 of them.
+         */
+        RemovedTexts: {
+            /** Blocks */
+            blocks: components["schemas"]["RemovedText"][];
+            /** Count */
+            count: number;
         };
         /**
          * RerankOut
@@ -4682,6 +4781,19 @@ export interface components {
             value: string;
         };
         /**
+         * SplitPreview
+         * @description One document split under the source's saved settings (`now`) and under the ones tried (`then`).
+         */
+        SplitPreview: {
+            /** Notapplied */
+            notApplied: string[];
+            now: components["schemas"]["PreviewedChunks"];
+            removed: components["schemas"]["RemovedTexts"];
+            /** Same */
+            same: boolean;
+            then: components["schemas"]["PreviewedChunks"];
+        };
+        /**
          * SyncIn
          * @description The console's SyncOptions. Unknown fields are refused rather than ignored, so a caller never believes an option
          *     it sent was honoured.
@@ -4786,6 +4898,10 @@ export interface components {
             page: number | null;
             /** Readby */
             readBy: string;
+            /** Removed */
+            removed?: boolean | null;
+            /** Rule */
+            rule?: ("furniture" | "outside_main" | "repeated_line" | "boilerplate") | null;
             /** Text */
             text: string;
         };
@@ -6277,6 +6393,7 @@ export interface operations {
         parameters: {
             query?: {
                 page?: number | null;
+                removed?: boolean;
             };
             header?: never;
             path: {
@@ -11303,6 +11420,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Source_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    sources_preview_split: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewSplitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SplitPreview_"];
                 };
             };
             /** @description Invalid request */

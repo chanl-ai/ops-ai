@@ -101,6 +101,7 @@ from .schemas import (
     PlaygroundAnswer,
     PluginSource,
     PreviewIn,
+    PreviewSplitIn,
     QueryIn,
     RefreshRuns,
     RetireIn,
@@ -116,6 +117,7 @@ from .schemas import (
     SourcePatch,
     SourcePreview,
     SourceRow,
+    SplitPreview,
     SyncIn,
     SyncRun,
     TitleLookup,
@@ -774,6 +776,13 @@ def create_kb_app(
         calls and tokens for the sample and the whole source, with the basis."""
         return ok(await service.estimate_ai_steps(who, source_id))
 
+    @sources.post("/{source_id}/preview-split", response_model=Envelope[SplitPreview])
+    async def preview_split(source_id: str, body: PreviewSplitIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """One of the source's documents split as the source is saved and as it would be with these cleaning and split
+        settings saved, with what cleaning would remove and why. Nothing is stored and no model is called."""
+        given = body.model_dump(include={"cleaning", "ingest"}, exclude_none=True)
+        return ok(await service.preview_split(who, source_id, body.item_id, given))
+
     @sources.post("/{source_id}/files", response_model=Envelope[list[AddedFile]])
     async def add_files(source_id: str, body: FileIdsIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """Files already in Files, by id: each must be the team's and scanned clean, and is referenced there so it is
@@ -935,12 +944,13 @@ def create_kb_app(
 
     @items.get("/{item_id}/text", name="get_text", response_model=Envelope[ItemText], dependencies=SEARCHERS)
     async def get_item_text(  # pyright: ignore[reportUnusedFunction]
-        item_id: str, who: Caller, page: int | None = Query(None, ge=1)
+        item_id: str, who: Caller, page: int | None = Query(None, ge=1), removed: bool = Query(False)
     ) -> JSONResponse:
         """What was read from one page of the document's file (the first unless `page` is given; past the last page,
         the last), section by section, each paragraph with its lines' places on the page, with every page's summary
-        and why any page was not read: the text beside the original in the document view."""
-        return ok(await service.item_text(who, item_id, page=page))
+        and why any page was not read: the text beside the original in the document view. `removed` shows what
+        cleaning removed too, each part in its place with its rule."""
+        return ok(await service.item_text(who, item_id, page=page, removed=removed))
 
     @items.get("/{item_id}/card", name="get_card", response_model=Envelope[ItemCard], dependencies=SEARCHERS)
     async def get_item_card(item_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]

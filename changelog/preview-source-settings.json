@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Try source settings before saving",
+  "description": "See how other cleaning and split settings would change one document, and what would be removed, before you save them. API, SDKs and command line.",
+  "tag": "new"
+}

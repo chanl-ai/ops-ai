@@ -12,6 +12,7 @@ from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import Envelope, In, Json, JsonValue, ListResult, Out
 from ops_service_kit.names import Name
 
+from .item_text import RemovalRule
 from .query_steps import RERANK_MAX
 from .retrieval import POOL_PER_ITEM
 
@@ -887,6 +888,9 @@ class TextBlock(Out):
     read_by: str
     # One per line of a paragraph read from a page; the whole block's box for a table; none without a page.
     boxes: list[TextBox]
+    # Text cleaning removed, answered only when asked for, with why.
+    removed: bool | None = None
+    rule: RemovalRule | None = None
 
 
 class TextSection(Out):
@@ -946,6 +950,8 @@ class ItemText(Out):
     # Every page's summary; only `page`'s sections are in `sections`.
     pages: list[TextPage]
     sections: list[TextSection]
+    # How many parts of the text answered cleaning removed; `removed=true` shows each in its place.
+    removed_count: int
     notes: list[str]
 
 
@@ -1421,6 +1427,58 @@ class AiEstimate(Out):
     output_tokens: TokenRange
     # What the numbers rest on and what they leave out, in words.
     basis: str
+
+
+class PreviewSplitIn(In):
+    """A document of the source, with the cleaning and split settings to try on it: the same objects a source's
+    update takes, merged over the saved ones."""
+
+    item_id: str
+    cleaning: Json | None = None
+    ingest: Json | None = None
+
+
+class PreviewedChunk(Out):
+    position: int
+    title: str
+    section: str
+    page: int | None
+    page_end: int | None
+    text: str
+    tokens: int
+
+
+class PreviewedChunks(Out):
+    """How many chunks the document has, and the first 50 of them in reading order."""
+
+    count: int
+    chunks: list[PreviewedChunk]
+
+
+class RemovedText(Out):
+    page: int
+    text: str
+    rule: RemovalRule
+
+
+class RemovedTexts(Out):
+    """How many parts of the text cleaning removes, and the first 50 of them."""
+
+    count: int
+    blocks: list[RemovedText]
+
+
+class SplitPreview(Out):
+    """One document split under the source's saved settings (`now`) and under the ones tried (`then`)."""
+
+    now: PreviewedChunks
+    then: PreviewedChunks
+    # Whether search would find the document by the same text either way, its child chunks included.
+    same: bool
+    # What cleaning removes under the settings tried.
+    removed: RemovedTexts
+    # Steps among the settings that ask a model, which a preview leaves out of both sides.
+    not_applied: list[str]
 
 
 class Tombstone(Out):

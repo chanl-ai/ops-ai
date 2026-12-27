@@ -45,6 +45,7 @@ async def test_a_viewer_named_as_owner_cannot_change_it(engine: AsyncEngine, ten
             await ravi.post(f"/v1/knowledge-bases/{kb['id']}/sources", json={"sourceIds": [src["id"]]}),
             await ravi.post(f"/v1/sources/{src['id']}/pause"),
             await ravi.patch(f"/v1/sources/{src['id']}", json={"name": "Renamed"}),
+            await ravi.post(f"/v1/sources/{src['id']}/preview-split", json={"itemId": "itm_1"}),
             await ravi.delete(f"/v1/sources/{src['id']}"),
             await ravi.delete(f"/v1/knowledge-bases/{kb['id']}"),
         ):

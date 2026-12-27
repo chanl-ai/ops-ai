@@ -258,6 +258,31 @@ def test_kb_set_source_with_no_option_is_refused(
     assert said.strip() and "invalid choice" not in said, said
 
 
+def test_kb_preview_split_prints_both_counts_the_chunks_and_what_cleaning_removes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[httpx.Request] = []
+    chunk = {"position": 0, "title": "Leases", "section": "Terms", "page": 2, "pageEnd": None, "tokens": 9}
+    reply = {
+        "now": {"count": 7, "chunks": []},
+        "then": {"count": 3, "chunks": [{**chunk, "text": "A lease runs for a year."}]},
+        "same": False,
+        "removed": {"count": 1, "blocks": [{"page": 1, "text": "Back to top", "rule": "boilerplate"}]},
+        "notApplied": ["faq"],
+    }
+    _use(monkeypatch, _client(seen, lambda _r: _ok(reply)))
+
+    code = _run("preview-split", "src_1", "--item", "itm_1", "--furniture", "on", "--split", "fixed")
+
+    assert (code, [(r.method, r.url.path) for r in seen]) == (0, [("POST", f"{KB}/sources/src_1/preview-split")])
+    assert _bodies(seen, "POST") == [
+        {"itemId": "itm_1", "cleaning": {"furniture": True}, "ingest": {"strategies": ["fixed"]}}
+    ]
+    said = capsys.readouterr().out
+    assert "now 7 chunks, with these settings 3" in said and "#1 [p2 9 tokens] A lease runs for a year." in said, said
+    assert "and 2 more" in said and "[boilerplate line] Back to top" in said and "faq" in said, said
+
+
 def test_kb_add_source_carries_the_same_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[httpx.Request] = []
     _use(monkeypatch, _client(seen, lambda _r: _ok({"id": "src_1"}, 201)))

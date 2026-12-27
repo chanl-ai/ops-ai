@@ -521,6 +521,27 @@ class PreviewPage(TypedDict, closed=True):
     willFetch: bool
 
 
+class PreviewSplitIn(TypedDict, closed=True):
+    cleaning: NotRequired[dict[str, JsonValue] | None]
+    ingest: NotRequired[dict[str, JsonValue] | None]
+    itemId: str
+
+
+class PreviewedChunk(TypedDict, closed=True):
+    page: int | None
+    pageEnd: int | None
+    position: int
+    section: str
+    text: str
+    title: str
+    tokens: int
+
+
+class PreviewedChunks(TypedDict, closed=True):
+    chunks: list[PreviewedChunk]
+    count: int
+
+
 class PublicLink(TypedDict, closed=True):
     answerStyle: str
     enabled: bool
@@ -567,6 +588,17 @@ class ReadingPage(TypedDict, closed=True):
     ocrConfidence: NotRequired[float | None]
     readBy: str | None
     removedChars: int
+
+
+class RemovedText(TypedDict, closed=True):
+    page: int
+    rule: Literal["furniture", "outside_main", "repeated_line", "boilerplate"]
+    text: str
+
+
+class RemovedTexts(TypedDict, closed=True):
+    blocks: list[RemovedText]
+    count: int
 
 
 class RerankOut(TypedDict, closed=True):
@@ -836,6 +868,14 @@ class SourceRule(TypedDict, closed=True):
     id: str
     kind: Literal["include", "exclude"]
     value: str
+
+
+class SplitPreview(TypedDict, closed=True):
+    notApplied: list[str]
+    now: PreviewedChunks
+    removed: RemovedTexts
+    same: bool
+    then: PreviewedChunks
 
 
 class SyncIn(TypedDict, closed=True):
@@ -1129,6 +1169,11 @@ class EnvelopeScopesPage(TypedDict, closed=True):
 
 class EnvelopeSourcePreview(TypedDict, closed=True):
     data: SourcePreview
+    success: Literal[True]
+
+
+class EnvelopeSplitPreview(TypedDict, closed=True):
+    data: SplitPreview
     success: Literal[True]
 
 
@@ -1626,6 +1671,8 @@ class TextBlock(TypedDict, closed=True):
     kind: Literal["paragraph", "table"]
     page: int | None
     readBy: str
+    removed: NotRequired[bool | None]
+    rule: NotRequired[Literal["furniture", "outside_main", "repeated_line", "boilerplate"] | None]
     text: str
 
 
@@ -1791,6 +1838,7 @@ class ItemText(TypedDict, closed=True):
     paged: bool
     pages: list[TextPage]
     readerVersion: str | None
+    removedCount: int
     renditionId: str | None
     sections: list[TextSection]
     status: Literal["done", "reading", "none"]

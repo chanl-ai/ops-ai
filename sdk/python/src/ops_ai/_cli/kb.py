@@ -56,6 +56,18 @@ SET_SOURCE = (
     "again and reads no file. Both run in the background. --split replaces the whole list of steps, so name every step "
     "to keep. Rules are applied at the next sync."
 )
+PREVIEW_SPLIT = (
+    "Split one of the source's documents with other settings and print what would change, before saving them with "
+    "`opsai kb set-source`. Nothing is saved, no file is read again and no model is called, so a step that asks a "
+    "model is left out and named."
+)
+# Why cleaning removes a part of a document, in words, by its rule.
+RULE_WORDS = {
+    "furniture": "page furniture",
+    "outside_main": "outside the main content",
+    "repeated_line": "repeated across the site",
+    "boilerplate": "boilerplate line",
+}
 # Why a path of an added folder was not sent, in words, by its code.
 SKIPPED_WORDS = {OUTSIDE_FOLDER: "it is a link that leads out of the folder"}
 # What a plugin source's input takes, in words, by the type its plugin declares.
@@ -121,6 +133,14 @@ def build_parser() -> argparse.ArgumentParser:
         description=SET_SOURCE,
     )
     set_source.add_argument("source")
+    preview = sub.add_parser(
+        "preview-split",
+        parents=[*common, _split_options()],
+        help="what other cleaning and split settings would make of one document, before saving them",
+        description=PREVIEW_SPLIT,
+    )
+    preview.add_argument("source")
+    preview.add_argument("--item", required=True, help="the document's id, as `opsai kb documents` lists it")
     scopes = sub.add_parser("scopes", parents=common, help="what a plugin source's picker lists, as Add source shows")
     scopes.add_argument("--plugin", required=True)
     scopes.add_argument("--source", required=True)
@@ -284,6 +304,12 @@ def _dispatch(ns: argparse.Namespace, ops: OpsAI) -> int:
                 "name at least one setting to change, such as --ocr off; `opsai kb set-source -h` lists them"
             )
         return emit(ns, kb.sources_update(ns.source, changed))
+    if ns.verb == "preview-split":
+        tried = _source_settings(ns)
+        if other := sorted(set(tried) - {"cleaning", "ingest"}):
+            raise ValueError(f"a preview tries only cleaning and ingest settings, not {', '.join(other)}")
+        found = kb.sources_preview_split(ns.source, {"itemId": ns.item, **tried})
+        return emit(ns, found, text=_preview(found))
     if ns.verb == "scopes":
         asked = {"plugin": ns.plugin, "source": ns.source, "query": ns.query, "parent": ns.parent}
         found = kb.sources_scopes({k: v for k, v in asked.items() if v})
@@ -394,6 +420,25 @@ def _text(found: Any) -> str:
     return "\n".join([*out, *found.get("notes", [])]) or found.get("status", "")
 
 
+def _preview(found: Any) -> str:
+    """Both counts, the first chunks under the settings tried, then what cleaning would remove, each with why."""
+    now, then, removed = found["now"], found["then"], found["removed"]
+    out = [f"now {now['count']} chunks, with these settings {then['count']}" + (" (the same)" if found["same"] else "")]
+    for chunk in then["chunks"]:
+        at = f"p{chunk['page']} " if chunk.get("page") else ""
+        out.append(f"  #{chunk['position'] + 1} [{at}{chunk['tokens']} tokens] {short(chunk['text'], 120)}")
+    if left := then["count"] - len(then["chunks"]):
+        out.append(f"  and {left} more")
+    if removed["count"]:
+        out.append(f"removed by cleaning: {removed['count']}")
+        out += [f"  [{RULE_WORDS.get(b['rule'], b['rule'])}] {short(b['text'], 120)}" for b in removed["blocks"]]
+        if left := removed["count"] - len(removed["blocks"]):
+            out.append(f"  and {left} more")
+    if found["notApplied"]:
+        out.append(f"not tried, since they ask a model: {', '.join(found['notApplied'])}")
+    return "\n".join(out)
+
+
 def _card(card: Any) -> str:
     """The card's facts on one line, its summary, then each claim with the page that states it."""
     if card.get("status") != "done":
@@ -444,7 +489,7 @@ def _typed(name: str, text: str, declared: object) -> Any:
 
 def _source_options() -> argparse.ArgumentParser:
     """The settings a source keeps, for `add-source` and `set-source` alike."""
-    parent = argparse.ArgumentParser(add_help=False)
+    parent = argparse.ArgumentParser(add_help=False, parents=[_split_options()])
     held = parent.add_argument_group("source settings")
     held.add_argument("--collection", help="the collection its documents belong to, which a search can be kept to")
     held.add_argument("--owner", help="the person who answers for the source")
@@ -453,18 +498,25 @@ def _source_options() -> argparse.ArgumentParser:
     held.add_argument(
         "--ocr", choices=OCR_MODES, help="read text from page pictures: never, when a page needs it, always"
     )
-    for option, (_, what) in CLEANING_SWITCHES.items():
-        held.add_argument(f"--{option}", choices=["on", "off"], help=what)
     held.add_argument(
         "--duplicates", choices=DUPLICATES, help="a document whose text another already holds: flag or skip"
     )
+    return parent
+
+
+def _split_options() -> argparse.ArgumentParser:
+    """The settings that decide what of a document is kept and how it is split, for every command that takes them."""
+    parent = argparse.ArgumentParser(add_help=False)
+    held = parent.add_argument_group("cleaning and split")
+    for option, (_, what) in CLEANING_SWITCHES.items():
+        held.add_argument(f"--{option}", choices=["on", "off"], help=what)
     held.add_argument(
         "--split", metavar="STEP[,STEP]", help="the steps its documents are split by, e.g. structure,context_headers"
     )
     held.add_argument(
         "--settings",
         metavar="@FILE.json",
-        help="settings with many parts (rules, metadataMapping, schedule) as the API takes them; named options win",
+        help="settings with many parts (ingest sizes, rules, schedule) as the API takes them; named options win",
     )
     return parent
 
@@ -485,20 +537,21 @@ def _source_settings(ns: argparse.Namespace) -> dict[str, Any]:
                 f"{ns.settings[1:]}: {', '.join(other)} cannot be set from a settings file, "
                 f"which holds only {', '.join(SOURCE_SETTINGS)}"
             )
+    # A preview takes only the cleaning and split options, so the others may not be there.
     for name in ("collection", "owner", "sensitivity"):
-        if getattr(ns, name) is not None:
+        if getattr(ns, name, None) is not None:
             out[name] = getattr(ns, name)
-    if ns.tags is not None:
+    if getattr(ns, "tags", None) is not None:
         out["tags"] = [tag.strip() for tag in ns.tags.split(",") if tag.strip()]
     cleaning: dict[str, Any] = {
         key: getattr(ns, option.replace("-", "_")) == "on"
         for option, (key, _) in CLEANING_SWITCHES.items()
         if getattr(ns, option.replace("-", "_"))
     }
-    if ns.duplicates:
+    if getattr(ns, "duplicates", None):
         cleaning["duplicates"] = ns.duplicates
     stages: dict[str, dict[str, Any]] = {
-        "parsing": {"ocr": ns.ocr} if ns.ocr else {},
+        "parsing": {"ocr": ns.ocr} if getattr(ns, "ocr", None) else {},
         "cleaning": cleaning,
         "ingest": {"strategies": [step.strip() for step in ns.split.split(",") if step.strip()]} if ns.split else {},
     }

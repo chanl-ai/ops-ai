@@ -138,7 +138,8 @@ export const kbOperations = {
       "item_id"
     ],
     "query": [
-      "page"
+      "page",
+      "removed"
     ],
     "stream": false
   },
@@ -751,6 +752,17 @@ export const kbOperations = {
     "method": "POST",
     "path": "/v1/sources/preview",
     "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "sources_preview_split": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/sources/{source_id}/preview-split",
+    "pathParams": [
+      "source_id"
+    ],
     "query": [],
     "stream": false
   },

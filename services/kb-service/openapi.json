@@ -2343,6 +2343,25 @@
         "title": "Envelope[Source]",
         "type": "object"
       },
+      "Envelope_SplitPreview_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SplitPreview"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[SplitPreview]",
+        "type": "object"
+      },
       "Envelope_SyncRun_": {
         "additionalProperties": false,
         "properties": {
@@ -3909,6 +3928,10 @@
             ],
             "title": "Readerversion"
           },
+          "removedCount": {
+            "title": "Removedcount",
+            "type": "integer"
+          },
           "renditionId": {
             "anyOf": [
               {
@@ -3948,6 +3971,7 @@
           "renditionId",
           "pages",
           "sections",
+          "removedCount",
           "notes"
         ],
         "title": "ItemText",
@@ -7288,6 +7312,130 @@
         "title": "PreviewPage",
         "type": "object"
       },
+      "PreviewSplitIn": {
+        "additionalProperties": false,
+        "description": "A document of the source, with the cleaning and split settings to try on it: the same objects a source's\nupdate takes, merged over the saved ones.",
+        "properties": {
+          "cleaning": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cleaning"
+          },
+          "ingest": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingest"
+          },
+          "itemId": {
+            "title": "Itemid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "itemId"
+        ],
+        "title": "PreviewSplitIn",
+        "type": "object"
+      },
+      "PreviewedChunk": {
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "pageEnd": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pageend"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "position",
+          "title",
+          "section",
+          "page",
+          "pageEnd",
+          "text",
+          "tokens"
+        ],
+        "title": "PreviewedChunk",
+        "type": "object"
+      },
+      "PreviewedChunks": {
+        "additionalProperties": false,
+        "description": "How many chunks the document has, and the first 50 of them in reading order.",
+        "properties": {
+          "chunks": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewedChunk"
+            },
+            "title": "Chunks",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "chunks"
+        ],
+        "title": "PreviewedChunks",
+        "type": "object"
+      },
       "PublicLink": {
         "additionalProperties": false,
         "properties": {
@@ -7761,6 +7909,59 @@
           "skipped"
         ],
         "title": "RefreshRuns",
+        "type": "object"
+      },
+      "RemovedText": {
+        "additionalProperties": false,
+        "properties": {
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "rule": {
+            "enum": [
+              "furniture",
+              "outside_main",
+              "repeated_line",
+              "boilerplate"
+            ],
+            "title": "Rule",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "text",
+          "rule"
+        ],
+        "title": "RemovedText",
+        "type": "object"
+      },
+      "RemovedTexts": {
+        "additionalProperties": false,
+        "description": "How many parts of the text cleaning removes, and the first 50 of them.",
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/RemovedText"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "blocks"
+        ],
+        "title": "RemovedTexts",
         "type": "object"
       },
       "RerankOut": {
@@ -10554,6 +10755,41 @@
         "title": "SourceRule",
         "type": "object"
       },
+      "SplitPreview": {
+        "additionalProperties": false,
+        "description": "One document split under the source's saved settings (`now`) and under the ones tried (`then`).",
+        "properties": {
+          "notApplied": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notapplied",
+            "type": "array"
+          },
+          "now": {
+            "$ref": "#/components/schemas/PreviewedChunks"
+          },
+          "removed": {
+            "$ref": "#/components/schemas/RemovedTexts"
+          },
+          "same": {
+            "title": "Same",
+            "type": "boolean"
+          },
+          "then": {
+            "$ref": "#/components/schemas/PreviewedChunks"
+          }
+        },
+        "required": [
+          "now",
+          "then",
+          "same",
+          "removed",
+          "notApplied"
+        ],
+        "title": "SplitPreview",
+        "type": "object"
+      },
       "SyncIn": {
         "additionalProperties": false,
         "description": "The console's SyncOptions. Unknown fields are refused rather than ignored, so a caller never believes an option\nit sent was honoured.",
@@ -10845,6 +11081,34 @@
           "readBy": {
             "title": "Readby",
             "type": "string"
+          },
+          "removed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Removed"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "enum": [
+                  "furniture",
+                  "outside_main",
+                  "repeated_line",
+                  "boilerplate"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule"
           },
           "text": {
             "title": "Text",
@@ -14063,7 +14327,7 @@
     },
     "/v1/items/{item_id}/text": {
       "get": {
-        "description": "What was read from one page of the document's file (the first unless `page` is given; past the last page,\nthe last), section by section, each paragraph with its lines' places on the page, with every page's summary\nand why any page was not read: the text beside the original in the document view.",
+        "description": "What was read from one page of the document's file (the first unless `page` is given; past the last page,\nthe last), section by section, each paragraph with its lines' places on the page, with every page's summary\nand why any page was not read: the text beside the original in the document view. `removed` shows what\ncleaning removed too, each part in its place with its rule.",
         "operationId": "items_get_text",
         "parameters": [
           {
@@ -14090,6 +14354,16 @@
                 }
               ],
               "title": "Page"
+            }
+          },
+          {
+            "in": "query",
+            "name": "removed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Removed",
+              "type": "boolean"
             }
           },
           {
@@ -24309,6 +24583,204 @@
           }
         },
         "summary": "Pause",
+        "tags": [
+          "sources"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/sources/{source_id}/preview-split": {
+      "post": {
+        "description": "One of the source's documents split as the source is saved and as it would be with these cleaning and split\nsettings saved, with what cleaning would remove and why. Nothing is stored and no model is called.",
+        "operationId": "sources_preview_split",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewSplitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SplitPreview_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Preview Split",
         "tags": [
           "sources"
         ],
