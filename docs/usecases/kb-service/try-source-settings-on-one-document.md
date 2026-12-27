@@ -13,7 +13,7 @@ setting, wait for every document to be split again and only then find that it cu
 
 | Person | Role | Does what |
 |---|---|---|
-| James Richardson | builder | Tries settings on one document of his source, then saves them |
+| James Richardson | builder | Tries settings on one document of a source, then saves them |
 
 ## In this example
 
