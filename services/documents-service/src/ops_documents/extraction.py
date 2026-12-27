@@ -226,6 +226,8 @@ class ResolvedVersion(TypedDict):
     fields: list[Json]
     many: bool
     reviewBelow: float | None
+    # Each date field holds it too (`document_types.dated`); a new version that names none keeps this one.
+    dateOrder: str
     # The templates extraction tries: every one but those flagged for a rebuild.
     templates: list[Json]
     allTemplates: list[Json]

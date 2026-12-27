@@ -41,8 +41,14 @@ export const FIELD_TYPE_LABELS: Record<DocumentFieldType, string> = {
   date: "Date",
   boolean: "True or false",
   enum: "One of a list",
+  group: "Group",
+  list: "List",
 };
-const TYPES = Object.keys(FIELD_TYPE_LABELS) as DocumentFieldType[];
+/** A group or a list holds fields of its own, which this editor keeps and cannot change. */
+const nested = (t: DocumentFieldType) => t === "group" || t === "list";
+const TYPES = (Object.keys(FIELD_TYPE_LABELS) as DocumentFieldType[]).filter(
+  (t) => !nested(t),
+);
 const KEY = /^[a-z0-9_]+$/;
 
 /** One field as typed: options and the review threshold stay text until saved, so half-typed values are kept. */
@@ -53,9 +59,8 @@ export interface FieldDraft {
   required: boolean;
   options: string;
   reviewBelow: string;
-  /** Kept from the version the draft started from; not edited here. */
-  description?: string;
-  alwaysReview?: boolean;
+  /** The field as the version the draft started from holds it, so what is not edited here is saved again. */
+  saved?: DocumentField;
 }
 
 /** The fields, the several-records switch and the type-wide review threshold of one version, as typed. */
@@ -94,8 +99,7 @@ export const versionDraft = (v: DocumentTypeVersion): VersionDraft => ({
     required: !!f.required,
     options: (f.options ?? []).join(", "),
     reviewBelow: f.reviewBelow == null ? "" : String(f.reviewBelow),
-    description: f.description,
-    alwaysReview: f.alwaysReview,
+    saved: f,
   })),
   many: v.many,
   reviewBelow: v.reviewBelow == null ? "" : String(v.reviewBelow),
@@ -143,15 +147,20 @@ export const hasVersionErrors = (e: VersionDraftErrors) =>
 export function versionInput(d: VersionDraft): DocumentTypeVersionInput {
   const fields: DocumentField[] = d.fields.map((f) => {
     const below = confidence(f.reviewBelow).value;
+    const { description, alwaysReview, keyField } = f.saved ?? {};
+    // A field's rules (its pattern and clean-up) are written for its type, so another type starts without them.
+    const kept =
+      f.saved?.type === f.type
+        ? f.saved
+        : { description, alwaysReview, keyField };
     return {
+      ...kept,
       key: f.key.trim(),
       type: f.type,
-      ...(f.label.trim() ? { label: f.label.trim() } : {}),
-      ...(f.required ? { required: true } : {}),
-      ...(f.description ? { description: f.description } : {}),
-      ...(f.type === "enum" ? { options: optionsOf(f.options) } : {}),
-      ...(below !== undefined ? { reviewBelow: below } : {}),
-      ...(f.alwaysReview ? { alwaysReview: true } : {}),
+      label: f.label.trim() || undefined,
+      required: f.required || undefined,
+      options: f.type === "enum" ? optionsOf(f.options) : undefined,
+      reviewBelow: below,
     };
   });
   return {
@@ -222,6 +231,7 @@ export function VersionFieldsEditor({
                   <TableCell className="min-w-32 align-top">
                     <Select
                       value={f.type}
+                      disabled={nested(f.type)}
                       onValueChange={(v) =>
                         set(i, { type: v as DocumentFieldType })
                       }
@@ -233,7 +243,7 @@ export function VersionFieldsEditor({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {TYPES.map((t) => (
+                        {(nested(f.type) ? [f.type] : TYPES).map((t) => (
                           <SelectItem key={t} value={t}>
                             {FIELD_TYPE_LABELS[t]}
                           </SelectItem>

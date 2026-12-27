@@ -362,10 +362,12 @@ class DocumentTypeVersionIn(In):
     # The fields, or `fieldsFrom` to make them from a JSON Schema; one of the two.
     fields: list[dict[str, Any]] | None = Field(default=None, min_length=1, description=FIELDS_DESCRIPTION)
     fields_from: FieldsFrom | None = None
-    many: bool = False
+    # Several records a document; left out, the latest version's choice carries forward.
+    many: bool | None = None
     review_below: float | None = Field(default=None, ge=0, le=1)
-    # How a numeric date reads: MDY (03/04/2026 is March 4, US documents) or DMY (4 March); MDY when not given.
-    date_order: Literal["MDY", "DMY"] = "MDY"
+    # How a numeric date reads: MDY (03/04/2026 is March 4, US documents) or DMY (3 April); left out, the latest
+    # version's order carries forward.
+    date_order: Literal["MDY", "DMY"] | None = None
     # Layout templates: {id, pages: [{page, anchors: [{text, box, required?}], zones: [{field, box}]}]}, boxes
     # as [x0, top, x1, bottom] fractions of the page. A file printed from one is read from its zones with no model call.
     # Left out, the latest version's templates are carried forward, each flagged needsRebuild when a field it reads is

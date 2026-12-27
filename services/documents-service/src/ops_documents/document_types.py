@@ -286,6 +286,7 @@ def _resolved(name: str, found: VersionRow) -> ResolvedVersion:
         "fields": dated(found.fields, found.date_order),
         "many": found.many,
         "reviewBelow": found.review_below,
+        "dateOrder": found.date_order or DEFAULT_DATE_ORDER,
         # The templates extraction tries; one flagged for a rebuild reads a field the version lacks.
         "templates": [t for t in found.templates or [] if not t.get(templates.NEEDS_REBUILD)],
         "allTemplates": found.templates or [],
@@ -449,6 +450,11 @@ class DocumentTypes:
             body = {**body, "instructions": latest["instructions"]}
         if body.get("offerAt") is None:
             body = {**body, "offerAt": latest["offerAt"]}
+        # Going back to the defaults here would read 03/04/2026 as another day, or one record of several, unasked.
+        if body.get("dateOrder") is None:
+            body = {**body, "dateOrder": latest["dateOrder"]}
+        if body.get("many") is None:
+            body = {**body, "many": latest["many"]}
         version = self._checked(body, carried_forward=carried_forward)
         self._may_show_pages(who, version, held=bool(latest["pageImages"]))
         return version
