@@ -333,8 +333,9 @@ export class Files extends Resource {
   /**
    * Uploads bytes the way the console does: a ticket, the bytes, then complete. The ticket is asked under a key made
    * from the bytes, purpose, type and name, the same key the Python SDK gives, so the same upload again answers with
-   * the file already stored and the same bytes under another name, type or purpose are another file. A caller that
-   * deletes its files after each run names its own `idempotencyKey` per run.
+   * the file already stored. The same bytes under another name or type answer with that file too, under its first
+   * name: a team keeps one copy, and a second only when one of the two is a knowledge file. A caller that deletes its
+   * files after each run names its own `idempotencyKey` per run.
    */
   async upload(
     name: string,

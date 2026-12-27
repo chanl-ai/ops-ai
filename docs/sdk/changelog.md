@@ -45,7 +45,7 @@ Not released yet. Upgrade from 1.0.0 or later.
 
 **Fixed**
 
-- TypeScript: `files.upload` of the same bytes under another name, type or purpose makes another file, as in Python. It used to answer with the first file, because the key was made from the bytes alone. `idempotencyKey` names your own key.
+- TypeScript: `files.upload` of the same bytes under another name, type or purpose is taken, as in Python. It was refused, because the key was made from the bytes alone. The team still keeps one copy, under its first name; a knowledge file and any other file are kept as two. `idempotencyKey` names your own key.
 - `opsai kb add-source --plugin ... --value` sends each value in the type the source declares, so a website's `follow_links=true` and `max_pages=200` arrive as a yes/no and a number. Every value used to be sent as a list of text. A value that does not fit its type is refused before the source is made.
 - `opsai kb add-file` with a folder never sends a file from outside it. A link in the folder that points outside was followed and its target uploaded; it is now left out and named on the error stream with `outside_folder`.
 - `opsai kb add-file` given two folders with the same name keeps the files of both, each named with the parent folder that tells them apart. A file of the second folder used to replace the same-named file of the first.
