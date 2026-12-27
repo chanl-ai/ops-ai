@@ -73,6 +73,7 @@ SERVICE = {"Authorization": f"Bearer {SERVICE_TOKEN}"}
 
 
 # The test files that run on SQL Server too; the store-mssql job in .github/workflows/ci.yml runs the same list.
+# test_saml_sign_in_migration.py is not here: no SQL Server database is older than 0041, so none runs 0034.
 BOTH_DATABASES = frozenset(
     {
         "test_store_both_databases.py",
@@ -92,7 +93,6 @@ BOTH_DATABASES = frozenset(
         "test_custom_roles.py",
         "test_self_approval_migration.py",
         "test_self_approval_reset_migration.py",
-        "test_saml_sign_in_migration.py",
         "test_dev_sign_in.py",
         "test_flags.py",
         "test_identity_seam.py",

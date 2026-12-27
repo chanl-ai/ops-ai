@@ -1,5 +1,5 @@
 {
-  "_note": "The store test files each service runs on PostgreSQL and SQL Server (ci.yml job store-mssql, one matrix entry per service; scripts/ci_local.py). A service with a store folder needs an entry (test_ci_plan.py).",
+  "_note": "The store test files each service runs on PostgreSQL and SQL Server (ci.yml job store-mssql, one matrix entry per service; scripts/ci_local.py). A service with a store folder needs an entry (test_ci_plan.py). platform-service's tests/test_saml_sign_in_migration.py is left out: no SQL Server database is older than 0041.",
   "services": {
     "agents-service": [
       "tests/store/test_registry_policies.py",
@@ -95,7 +95,6 @@
       "tests/test_role_assignments.py",
       "tests/test_self_approval_migration.py",
       "tests/test_self_approval_reset_migration.py",
-      "tests/test_saml_sign_in_migration.py",
       "tests/test_risk_projects.py",
       "tests/test_risk_corpus.py",
       "tests/test_risk_register.py",

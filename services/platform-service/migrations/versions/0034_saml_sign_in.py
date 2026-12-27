@@ -27,8 +27,8 @@ Break-glass. `signin_break_glass` names the Security admins who may sign in by p
 `companySignInRequired` policy is on, with when each last did.
 
 Every look-up and every id takes the workspace with the provider's id. The step can be started again after it stopped
-part of the way, on SQL Server too, where a stop may leave the tables made before it: what is there already is left as
-it is, and a row that was copied is not copied twice. The way down puts each provider's group rules back in its config.
+part of the way: what is there already is left as it is, and a row that was copied is not copied twice. The way down
+puts each provider's group rules back in its config.
 
 Revision ID: 0034_saml_sign_in
 Revises: 0033_agent_changes_approvals
