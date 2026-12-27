@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "What a test question cost, by step",
+  "description": "The reply to a test question now names the tokens of its rewrite, rerank and written answer, not only those of reading the question.",
+  "tag": "improved"
+}

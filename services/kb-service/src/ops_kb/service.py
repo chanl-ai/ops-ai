@@ -30,6 +30,7 @@ from typing import Any, Literal, NamedTuple, NotRequired, TypedDict, cast
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from ops_access import can, require_provisioner
+from ops_contracts.chat import StepUsage
 from ops_contracts.knowledge_answer import cited_numbers, states_no_answer, withheld
 from ops_documents_client import DocumentsRefused
 from ops_identity import Principal, ServiceUnreachable
@@ -79,6 +80,7 @@ from .query_steps import (
     QueryStepFailed,
     RerankTrace,
     RewriteTrace,
+    StepSpend,
     ms_since,
     names_absent,
     steps_for,
@@ -272,6 +274,8 @@ class Written:
     synthesis_ms: int
     skipped: str | None
     declined: bool
+    # What writing it spent, None when no model was asked.
+    cost: StepUsage | None = None
 
 
 class Sync(TypedDict):
@@ -3805,7 +3809,8 @@ class KnowledgeService:
         steps = steps_for(settings, self.query_alias)
         deadline = asyncio.get_running_loop().time() + (self.search_wait_s if within_s is None else within_s)
         groups = multi_base.rewrite_groups(list(zip(bases, settings, strict=True)), self.query_alias)
-        rewrite, questions = await self._rewritten(tenant, question, groups, deadline)
+        rewriting, reranking = StepSpend(), StepSpend()
+        rewrite, questions = await self._rewritten(tenant, question, groups, deadline, rewriting)
         # A rerank judges one question: the rewritten one when every base was searched with it.
         sent = {questions.get(b.id, question) for b in bases}
         judged = sent.pop() if len(sent) == 1 else question
@@ -3819,11 +3824,14 @@ class KnowledgeService:
         found = dataclasses.replace(found, rewrite=rewrite)
         if steps.rerank_alias is not None:
             by = None if within_s is None else deadline - RERANK_MARGIN_S
-            found = await self._reranked(tenant, found, judged, steps.rerank_alias, how, by=by)
+            found = await self._reranked(tenant, found, judged, steps.rerank_alias, how, by=by, spend=reranking)
             if found.rerank is not None and found.rerank["ran"]:
                 found.rerank["limits"] = "query" if within_s is None else "agent"
         left = left_out(found.left, found.passages) if explain else ()
-        found = dataclasses.replace(found, no_answer=none_answers(found, how), left=left)
+        found = dataclasses.replace(
+            found, no_answer=none_answers(found, how), left=left,
+            rewrite_cost=rewriting.out(), rerank_cost=reranking.out(),
+        )  # fmt: skip
         await usage.record(self.store, tenant, [p.item_id for p in found.passages])
         if not found.passages:
             from . import questions  # noqa: PLC0415 - questions.py builds on this module
@@ -3832,7 +3840,12 @@ class KnowledgeService:
         return found
 
     async def _rewritten(
-        self, tenant: str, question: str, groups: list[tuple[str, str, list[str]]], deadline: float
+        self,
+        tenant: str,
+        question: str,
+        groups: list[tuple[str, str, list[str]]],
+        deadline: float,
+        spend: StepSpend,
     ) -> tuple[RewriteTrace | None, dict[str, str]]:
         """The question rewritten once for each instruction the bases give, at most three a call, side by side inside
         the same wait; (the trace, the rewritten question by base id)."""
@@ -3846,7 +3859,7 @@ class KnowledgeService:
                     raise QueryStepFailed("no_query_model")
                 async with asyncio.timeout_at(deadline):
                     said = await self.query_model.rewrite(
-                        question, instruction, alias=alias, tenant=tenant, deadline=deadline
+                        question, instruction, alias=alias, tenant=tenant, deadline=deadline, spend=spend
                     )
             except QueryStepFailed as e:
                 return None, e.reason
@@ -3867,7 +3880,14 @@ class KnowledgeService:
         return rewrite, questions
 
     async def _scores(
-        self, tenant: str, question: str, texts: list[str], alias: str, *, deadline: float | None = None
+        self,
+        tenant: str,
+        question: str,
+        texts: list[str],
+        alias: str,
+        *,
+        deadline: float | None = None,
+        spend: StepSpend | None = None,
     ) -> list[float | None]:
         """The rerank score of each text, asking the model only for texts this question and model have not scored: the
         same question over the same piece keeps its score, so the order cannot move between asks. None for a text the
@@ -3886,7 +3906,7 @@ class KnowledgeService:
         if missing:
             first = dict(zip(digests, texts, strict=True))
             asked = await self.query_model.scores(
-                question, [first[d] for d in missing], alias=alias, tenant=tenant, deadline=deadline
+                question, [first[d] for d in missing], alias=alias, tenant=tenant, deadline=deadline, spend=spend
             )
             fresh = {d: v for d, v in zip(missing, asked, strict=True) if v is not None}
             # A piece the reply left out is stored with no score, so a later ask scores it; this ask has none for it.
@@ -3895,7 +3915,15 @@ class KnowledgeService:
         return [have.get(d) for d in digests]
 
     async def _reranked(
-        self, tenant: str, found: Found, question: str, alias: str, how: Search, *, by: float | None = None
+        self,
+        tenant: str,
+        found: Found,
+        question: str,
+        alias: str,
+        how: Search,
+        *,
+        by: float | None = None,
+        spend: StepSpend | None = None,
     ) -> Found:
         """The fused pieces in the order the reranker scores them, cut by `how`: the call's limit, and each base's own
         limits of its pieces and of one document's. A piece scored under its base's lowest rank score is dropped and
@@ -3918,7 +3946,7 @@ class KnowledgeService:
                     raise QueryStepFailed("timeout")
                 async with asyncio.timeout_at(deadline):
                     scores = await self._scores(
-                        tenant, question, [_judged_text(p) for p in pool], alias, deadline=deadline
+                        tenant, question, [_judged_text(p) for p in pool], alias, deadline=deadline, spend=spend
                     )
                 # Scores within one point are a tie (the model's decimals differ run to run for the same fit); a tie is
                 # ordered by the fused score, then the piece id, so the same question returns the same first piece.
@@ -3961,7 +3989,7 @@ class KnowledgeService:
         trial: Trial | None = None,
     ) -> QueryView:
         """The query route and the console's Playground: the passages one knowledge base returns for a question, with
-        each lane's score, which lanes ran, and the embedding tokens the question cost. A base whose answer shape is
+        each lane's score, which lanes ran, and the tokens each step cost. A base whose answer shape is
         answer_with_citations also gets an answer written from the passages (`_written`); when no model can write one,
         the passages come back as chunks with the reason in answerSkipped. `agent_limits` reranks as an agent's search
         does: twice the piece limit, inside the search's whole wait. `also` names further bases to search with it, each
@@ -3995,6 +4023,8 @@ class KnowledgeService:
         w = await self._answer_from(who.tenant_id, question, passages, b)
         answer, shape, synthesis_ms, skipped, declined = w.answer, w.shape, w.synthesis_ms, w.skipped, w.declined
         cites = set(cited_numbers(answer)) if shape == "answer_with_citations" and not declined else set[int]()
+        out = found_out(found, answer=w.cost)
+        parts = cast(FoundParts, out.model_dump(by_alias=True, exclude_unset=True, exclude={"no_answer"}))
         return {
             "id": new_id("qry"),
             "question": question,
@@ -4039,7 +4069,7 @@ class KnowledgeService:
             "leftOut": [left_view(entry) for entry in found.left],
             # A written answer says itself whether the passages held it; without one the search's own signal stands.
             **cast(FoundParts, {"noAnswer": True} if declined or (shape == "chunks" and found.no_answer) else {}),
-            **cast(FoundParts, found_out(found).model_dump(by_alias=True, exclude_unset=True, exclude={"no_answer"})),
+            **parts,
             "retrievalMs": retrieval_ms,
             "synthesisMs": synthesis_ms,
             "shape": shape,
@@ -4054,12 +4084,13 @@ class KnowledgeService:
         if not passages or rule["shape"] != "answer_with_citations":
             return Written(passages[0].snippet if passages else rule["noAnswerMessage"], "chunks", 0, None, False)
         alias = str(settings_of(b)["retrieval"].get("queryModel") or self.query_alias)
-        synthesis = time.monotonic()
+        synthesis, spend = time.monotonic(), StepSpend()
         try:
-            written = await self._written(tenant, question, passages, alias)
+            written = await self._written(tenant, question, passages, alias, spend)
         except QueryStepFailed as e:
             # The passages are listed below; they are not the answer, so the answer says none was written.
-            return Written(ANSWER_WORDS.get(e.reason, ANSWER_NOT_WRITTEN), "chunks", 0, e.reason, False)
+            said = ANSWER_WORDS.get(e.reason, ANSWER_NOT_WRITTEN)
+            return Written(said, "chunks", 0, e.reason, False, spend.out())
         used = [p for n, p in enumerate(passages, 1) if n in cited_numbers(written)]
         cited = [f"{p.title} {p.section} {p.text}" for p in used]
         absent = names_absent(question, cited, [p.title for p in used]) if rule["declineOtherSubjects"] and used else []
@@ -4074,7 +4105,8 @@ class KnowledgeService:
                 no_answer_message=rule["noAnswerMessage"],
             )
         )
-        return Written(held or written, "answer_with_citations", ms_since(synthesis), None, held is not None)
+        took = ms_since(synthesis)
+        return Written(held or written, "answer_with_citations", took, None, held is not None, spend.out())
 
     async def answer_over(self, who: Who, kb_ids: list[str], question: str) -> Json:
         """One answer from several bases, for a risk project's Ask (its own base, then the team's corpus) and the Risk
@@ -4169,7 +4201,7 @@ class KnowledgeService:
                 out[(item_id, narrow.field(row, "number", int, 0))] = str(row.get("source") or "text")
         return out
 
-    async def _written(self, tenant: str, question: str, passages: list[Passage], alias: str) -> str:
+    async def _written(self, tenant: str, question: str, passages: list[Passage], alias: str, spend: StepSpend) -> str:
         """The answer a chat model writes from the passages, numbered as the citations are, so its [n] is citation n.
         Bounded by its own wait, longer than the search's: a model writes for seconds where retrieval takes
         milliseconds, and a slow one gives the passages back with the reason instead of holding the Playground."""
@@ -4178,7 +4210,9 @@ class KnowledgeService:
         try:
             deadline = asyncio.get_running_loop().time() + self.answer_wait_s
             async with asyncio.timeout_at(deadline):
-                return await self.query_model.answer(question, passages, alias=alias, tenant=tenant, deadline=deadline)
+                return await self.query_model.answer(
+                    question, passages, alias=alias, tenant=tenant, deadline=deadline, spend=spend
+                )
         except TimeoutError as e:
             raise QueryStepFailed("timeout") from e
 
@@ -6198,15 +6232,21 @@ def left_view(entry: LeftOut) -> LeftOutView:
     return shown if entry.floor is None else {**shown, "floor": entry.floor}
 
 
-def found_out(found: Found) -> SearchOut:
+def found_out(found: Found, *, answer: StepUsage | None = None) -> SearchOut:
     """The search reply without `answers`, which only the search route adds; dumped with `exclude_unset`, so a key
-    the search did not fill (a rewrite or rerank that was not asked for) is left out as before."""
+    the search did not fill (a rewrite or rerank that was not asked for) is left out as before. `answer` is what
+    writing an answer from it cost."""
     return SearchOut.model_validate(
         {
             "passages": [passage_out(p) for p in found.passages],
             "noAnswer": found.no_answer,
             "lanes": found.lanes_out(),
-            "cost": {"embeddingTokens": found.embedding_tokens},
+            "cost": {
+                "embeddingTokens": found.embedding_tokens,
+                **({"rewrite": found.rewrite_cost} if found.rewrite_cost is not None else {}),
+                **({"rerank": found.rerank_cost} if found.rerank_cost is not None else {}),
+                **({"answer": answer} if answer is not None else {}),
+            },
             **({"rewrite": found.rewrite} if found.rewrite is not None else {}),
             **({"rerank": found.rerank} if found.rerank is not None else {}),
             **({"averageRelevance": average} if (average := average_relevance(found.passages)) is not None else {}),

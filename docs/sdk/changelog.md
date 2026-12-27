@@ -22,6 +22,7 @@ Not released yet. Upgrade from 1.0.0 or later.
 - `opsai kb preview-split` shows what other cleaning and split settings would make of one document before you save them. In the SDKs it is `ops.raw.kb.sources_preview_split`.
 - `opsai kb push --url` stores the address of the page an item came from, and an answer that cites the item links to it. `ops.knowledge.push` takes `url` in both SDKs.
 - `opsai kb search` narrows one question: `--collection`, `--filter key=value` (repeat it, with `--match any` for either), `--keyword-floor`, `--meaning-floor` and `--limit`. With none of them it sends the question alone, as before.
+- `opsai kb search` says which steps of a search did not run and why, one line each, and ends with the tokens each step cost. From code, `cost` on a search or a query names the rewrite, the rerank and the answer beside `embeddingTokens`.
 - Both SDKs filter knowledge lists: bases by template and health, sources by type and status, and a source's syncs and documents by status.
 - `jobs` in both SDKs and `opsai jobs` list background jobs, try a failed one again and stop one.
 - Programs sharing one saved sign-in no longer sign each other out. `opsai logout` ends it on the server and removes its tokens.

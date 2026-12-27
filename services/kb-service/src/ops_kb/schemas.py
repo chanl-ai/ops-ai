@@ -8,6 +8,7 @@ from typing import Annotated, Literal, cast
 
 from pydantic import Field, StringConstraints, model_validator
 
+from ops_contracts.chat import StepUsage
 from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import Envelope, In, Json, JsonValue, ListResult, Out
 from ops_service_kit.names import Name
@@ -1138,7 +1139,15 @@ class Lanes(Out):
 
 
 class SearchCost(Out):
+    """`embeddingTokens` is what reading the question cost. A step that asked no model is left out: one that is off, or
+    a rerank whose scores were all kept from an earlier ask. Only a question a base writes an answer to has `answer`.
+    A step's `calls` counts every call sent, also one that failed or answered too late, and `model` is the alias that
+    answered; `cost` and `seconds` are not measured here and are left out."""
+
     embedding_tokens: int
+    rewrite: StepUsage | None = None
+    rerank: StepUsage | None = None
+    answer: StepUsage | None = None
 
 
 class SearchOut(Out):

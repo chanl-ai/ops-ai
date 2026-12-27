@@ -4149,10 +4149,19 @@ export interface components {
             /** Scopes */
             scopes: components["schemas"]["Scope"][];
         };
-        /** SearchCost */
+        /**
+         * SearchCost
+         * @description `embeddingTokens` is what reading the question cost. A step that asked no model is left out: one that is off, or
+         *     a rerank whose scores were all kept from an earlier ask. Only a question a base writes an answer to has `answer`.
+         *     A step's `calls` counts every call sent, also one that failed or answered too late, and `model` is the alias that
+         *     answered; `cost` and `seconds` are not measured here and are left out.
+         */
         SearchCost: {
+            answer?: components["schemas"]["StepUsage"] | null;
             /** Embeddingtokens */
             embeddingTokens: number;
+            rerank?: components["schemas"]["StepUsage"] | null;
+            rewrite?: components["schemas"]["StepUsage"] | null;
         };
         /** SearchIn */
         SearchIn: {
@@ -4813,6 +4822,29 @@ export interface components {
             /** Same */
             same: boolean;
             then: components["schemas"]["PreviewedChunks"];
+        };
+        /**
+         * StepUsage
+         * @description What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from
+         *     the model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on
+         *     a reply from its run starting to finishing, model on a test turn as the alias it ran on.
+         *     `unreported` counts the calls sent that came back with no token count, and is left out when there are none.
+         */
+        StepUsage: {
+            /** Calls */
+            calls: number;
+            /** Cost */
+            cost?: string | null;
+            /** Inputtokens */
+            inputTokens: number;
+            /** Model */
+            model?: string | null;
+            /** Outputtokens */
+            outputTokens: number;
+            /** Seconds */
+            seconds?: number | null;
+            /** Unreported */
+            unreported?: number | null;
         };
         /**
          * SyncIn

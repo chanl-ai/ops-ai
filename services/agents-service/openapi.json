@@ -32467,7 +32467,7 @@
       },
       "StepUsage": {
         "additionalProperties": false,
-        "description": "What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from\nthe model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on\na reply from its run starting to finishing, model on a test turn as the alias it ran on.",
+        "description": "What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from\nthe model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on\na reply from its run starting to finishing, model on a test turn as the alias it ran on.\n`unreported` counts the calls sent that came back with no token count, and is left out when there are none.",
         "properties": {
           "calls": {
             "title": "Calls",
@@ -32516,15 +32516,24 @@
             ],
             "default": null,
             "title": "Seconds"
+          },
+          "unreported": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unreported"
           }
         },
         "required": [
           "calls",
           "inputTokens",
-          "outputTokens",
-          "cost",
-          "seconds",
-          "model"
+          "outputTokens"
         ],
         "title": "StepUsage",
         "type": "object"

@@ -115,6 +115,10 @@ reachable (`model_unavailable: provider_unreachable`, where a slow provider read
 have been unreadable, or it may not have answered at all. The **Test** sheet shows the same reason above the chunks. A base that gives back
 **Chunks only** never writes an answer and returns chunks alone.
 
+`opsai kb search` also says which steps did not run and why, one line each, such as `skipped rerank: timeout`. Its last
+line is what the question cost, in tokens by step: `cost: 6 embedding, 226 rewrite, 1,940 rerank, 410 answer tokens`. A
+step that asked no model is not named. From code, read them in `cost`.
+
 Three behaviours shape what a search returns and what the base says.
 
 | Behaviour | What the base does | Where you change it |

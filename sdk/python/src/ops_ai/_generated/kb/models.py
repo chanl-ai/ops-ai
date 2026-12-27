@@ -726,10 +726,6 @@ class ScopesPage(TypedDict, closed=True):
     scopes: list[Scope]
 
 
-class SearchCost(TypedDict, closed=True):
-    embeddingTokens: int
-
-
 class SearchIn(TypedDict, closed=True):
     collection: NotRequired[str | None]
     deadlineMs: NotRequired[int | None]
@@ -880,6 +876,16 @@ class SplitPreview(TypedDict, closed=True):
     removed: RemovedTexts
     same: bool
     then: PreviewedChunks
+
+
+class StepUsage(TypedDict, closed=True):
+    calls: int
+    cost: NotRequired[str | None]
+    inputTokens: int
+    model: NotRequired[str | None]
+    outputTokens: int
+    seconds: NotRequired[float | None]
+    unreported: NotRequired[int | None]
 
 
 class SyncIn(TypedDict, closed=True):
@@ -1469,27 +1475,6 @@ class ListResultSyncRun(TypedDict, closed=True):
     pagination: Pagination
 
 
-class PlaygroundAnswer(TypedDict, closed=True):
-    answer: str
-    answerSkipped: NotRequired[str | None]
-    averageRelevance: NotRequired[float | None]
-    chunks: list[PlaygroundChunk]
-    citations: list[PlaygroundCitation]
-    cost: SearchCost
-    id: str
-    lanes: Lanes
-    leftOut: list[LeftOutChunk]
-    matchers: list[str]
-    noAnswer: NotRequired[bool | None]
-    passages: list[PassageOut]
-    question: str
-    rerank: NotRequired[RerankOut | None]
-    retrievalMs: int
-    rewrite: NotRequired[RewriteOut | None]
-    shape: str
-    synthesisMs: int
-
-
 class QueryIn(TypedDict, closed=True):
     agentLimits: NotRequired[bool]
     alsoKbIds: NotRequired[list[str] | None]
@@ -1510,6 +1495,13 @@ class RefreshRuns(TypedDict, closed=True):
     data: list[SyncRun]
     skipped: list[SkippedSource]
     success: Literal[True]
+
+
+class SearchCost(TypedDict, closed=True):
+    answer: NotRequired[StepUsage | None]
+    embeddingTokens: int
+    rerank: NotRequired[StepUsage | None]
+    rewrite: NotRequired[StepUsage | None]
 
 
 class SearchOut(TypedDict, closed=True):
@@ -1791,11 +1783,6 @@ class EnvelopeListResultSyncRun(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopePlaygroundAnswer(TypedDict, closed=True):
-    data: PlaygroundAnswer
-    success: Literal[True]
-
-
 class EnvelopeSearchOut(TypedDict, closed=True):
     data: SearchOut
     success: Literal[True]
@@ -1960,6 +1947,27 @@ class ListResultSourceRow(TypedDict, closed=True):
     pagination: Pagination
 
 
+class PlaygroundAnswer(TypedDict, closed=True):
+    answer: str
+    answerSkipped: NotRequired[str | None]
+    averageRelevance: NotRequired[float | None]
+    chunks: list[PlaygroundChunk]
+    citations: list[PlaygroundCitation]
+    cost: SearchCost
+    id: str
+    lanes: Lanes
+    leftOut: list[LeftOutChunk]
+    matchers: list[str]
+    noAnswer: NotRequired[bool | None]
+    passages: list[PassageOut]
+    question: str
+    rerank: NotRequired[RerankOut | None]
+    retrievalMs: int
+    rewrite: NotRequired[RewriteOut | None]
+    shape: str
+    synthesisMs: int
+
+
 class SourceKind(TypedDict, closed=True):
     canCreate: NotRequired[bool]
     cannotCreateBecause: NotRequired[str | None]
@@ -2000,6 +2008,11 @@ class EnvelopeKnowledgeBaseDetail(TypedDict, closed=True):
 
 class EnvelopeListResultSourceRow(TypedDict, closed=True):
     data: ListResultSourceRow
+    success: Literal[True]
+
+
+class EnvelopePlaygroundAnswer(TypedDict, closed=True):
+    data: PlaygroundAnswer
     success: Literal[True]
 
 

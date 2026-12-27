@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_contracts.knowledge_answer import BlockPassage
 from ops_identity.fastapi import DEV_TEAM
 from ops_kb.files import KnowledgeFiles
-from ops_kb.query_steps import RERANK_CHARS, QueryStepFailed, names_absent
+from ops_kb.query_steps import RERANK_CHARS, QueryStepFailed, StepSpend, names_absent
 from ops_kb.service import order_by_band
 from ops_kb.store.knowledge import KnowledgeStore, kb_rerank_scores
 from ops_service_kit.settings import Endpoint, Settings
@@ -53,7 +53,14 @@ class FakeQuery:
         self.pieces: list[str] = []
 
     async def rewrite(
-        self, question: str, instruction: str, *, alias: str, tenant: str, deadline: float | None = None
+        self,
+        question: str,
+        instruction: str,
+        *,
+        alias: str,
+        tenant: str,
+        deadline: float | None = None,
+        spend: StepSpend | None = None,
     ) -> str:
         self.asked.append(("rewrite", (question, instruction, alias)))
         if self.fail:
@@ -61,7 +68,14 @@ class FakeQuery:
         return self.rewritten
 
     async def scores(
-        self, question: str, pieces: list[str], *, alias: str, tenant: str, deadline: float | None = None
+        self,
+        question: str,
+        pieces: list[str],
+        *,
+        alias: str,
+        tenant: str,
+        deadline: float | None = None,
+        spend: StepSpend | None = None,
     ) -> Sequence[float | None]:
         self.asked.append(("rerank", (question, len(pieces), alias)))
         self.pieces = pieces
@@ -73,7 +87,14 @@ class FakeQuery:
         ]
 
     async def answer(
-        self, question: str, passages: Sequence[BlockPassage], *, alias: str, tenant: str, deadline: float | None = None
+        self,
+        question: str,
+        passages: Sequence[BlockPassage],
+        *,
+        alias: str,
+        tenant: str,
+        deadline: float | None = None,
+        spend: StepSpend | None = None,
     ) -> str:
         self.asked.append(("answer", (question, len(passages), alias)))
         return f"{passages[0].text} [1]"
@@ -341,13 +362,27 @@ class SlowQuery(FakeQuery):
     """A model that never answers in time."""
 
     async def rewrite(
-        self, question: str, instruction: str, *, alias: str, tenant: str, deadline: float | None = None
+        self,
+        question: str,
+        instruction: str,
+        *,
+        alias: str,
+        tenant: str,
+        deadline: float | None = None,
+        spend: StepSpend | None = None,
     ) -> str:
         await asyncio.sleep(60)
         return question
 
     async def scores(
-        self, question: str, pieces: list[str], *, alias: str, tenant: str, deadline: float | None = None
+        self,
+        question: str,
+        pieces: list[str],
+        *,
+        alias: str,
+        tenant: str,
+        deadline: float | None = None,
+        spend: StepSpend | None = None,
     ) -> Sequence[float | None]:
         await asyncio.sleep(60)
         return []

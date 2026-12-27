@@ -193,6 +193,47 @@ def test_kb_search_limit_reaches_the_service(monkeypatch: pytest.MonkeyPatch) ->
     assert (code, [b.get("limit") for b in _bodies(seen, "POST")]) == (0, [3])
 
 
+def test_kb_search_says_each_step_it_left_out_and_why(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reply = {
+        "answer": "The answer is taking longer than expected.",
+        "passages": [],
+        "lanes": {"asked": ["keyword", "meaning"], "ran": ["keyword"],
+                  "skipped": [{"lane": "meaning", "reason": "no_embedding_model"}]},
+        "rewrite": {"asked": "q", "rewritten": None, "skipped": "timeout"},
+        "rerank": {"ran": False, "model": "query", "skipped": "model_unavailable: provider_unreachable"},
+        "answerSkipped": "timeout",
+    }  # fmt: skip
+    _use(monkeypatch, _client([], lambda _r: _ok(reply)))
+
+    assert _run("search", "kb_1", "How much notice ends a lease?") == 0
+
+    said = [line for line in capsys.readouterr().out.splitlines() if line.startswith("skipped")]
+    assert said == [
+        "skipped meaning search: no embedding model",
+        "skipped rewrite: timeout",
+        "skipped rerank: model unavailable: provider unreachable",
+        "skipped answer: timeout",
+    ]
+
+
+def test_kb_search_prints_the_tokens_of_each_step_that_ran(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cost = {
+        "embeddingTokens": 6,
+        "rerank": {"calls": 1, "inputTokens": 1900, "outputTokens": 40, "model": "query"},
+        "answer": {"calls": 2, "inputTokens": 400, "outputTokens": 10, "model": "query", "unreported": 1},
+    }
+    _use(monkeypatch, _client([], lambda _r: _ok({"answer": "Sixty days. [1]", "passages": [], "cost": cost})))
+
+    assert _run("search", "kb_1", "How much notice ends a lease?") == 0
+
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last == "cost: 6 embedding, 1,940 rerank, 410 answer tokens (1 of 2 answer calls gave no count)"
+
+
 # Retrieval settings
 
 

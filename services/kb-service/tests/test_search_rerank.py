@@ -15,6 +15,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.files import KnowledgeFiles
+from ops_kb.query_steps import StepSpend
 
 from .conftest import kb_client
 from .test_bases_and_sources import data
@@ -25,7 +26,14 @@ class Stuck(FakeQuery):
     """A reranker that answers long after anyone stopped waiting."""
 
     async def scores(
-        self, question: str, pieces: list[str], *, alias: str, tenant: str, deadline: float | None = None
+        self,
+        question: str,
+        pieces: list[str],
+        *,
+        alias: str,
+        tenant: str,
+        deadline: float | None = None,
+        spend: StepSpend | None = None,
     ) -> list[float | None]:
         await asyncio.sleep(30)
         return [1.0 for _ in pieces]
