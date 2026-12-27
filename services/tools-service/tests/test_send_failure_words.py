@@ -4,18 +4,17 @@ changes is final, a sign-in put off is sent again, and a token answer that is no
 from __future__ import annotations
 
 import smtplib
+from typing import Any
 
 import httpx
 import pytest
 
-from ops_agents.activities.catalog import load_catalog
 from ops_email import GraphSender, GraphToken
 from ops_email.failures import send_failure
 from ops_email.outbound import MailNotSentError
 from ops_engine.journal import definitely_not_done, error_of, never_sent
 from ops_tools.tools import LocalToolRunner
 
-from .conftest import AGENTS_FIXTURES
 from .test_send_reply import CALLER, REPLY
 
 
@@ -51,7 +50,9 @@ def test_a_sign_in_the_mail_server_puts_off_is_sent_again() -> None:
     [lambda: httpx.Response(200, text="<html>maintenance</html>"), lambda: httpx.Response(200, json={})],
     ids=["page", "empty"],
 )
-async def test_a_mail_service_whose_sign_in_answers_with_a_page_is_a_message_not_sent(answer: object) -> None:
+async def test_a_mail_service_whose_sign_in_answers_with_a_page_is_a_message_not_sent(
+    answer: object, local_catalog: Any
+) -> None:
     asked: list[str] = []
 
     def route(request: httpx.Request) -> httpx.Response:
@@ -61,8 +62,6 @@ async def test_a_mail_service_whose_sign_in_answers_with_a_page_is_a_message_not
     async with httpx.AsyncClient(transport=httpx.MockTransport(route), base_url="https://graph.test") as http:
         token = GraphToken(http, login_url="https://login.test", tenant="t", client_id="c", secret="s", scope="x")
         sender = GraphSender(http, token, "ops@bank.example")
-        out = await LocalToolRunner(load_catalog(AGENTS_FIXTURES), sender).run(
-            "send_reply", REPLY, key="k1", caller=CALLER
-        )
+        out = await LocalToolRunner(local_catalog, sender).run("send_reply", REPLY, key="k1", caller=CALLER)
     assert not out.ok and definitely_not_done(error_of(out.output)), out.output
     assert not [path for path in asked if path.endswith("/sendMail")]
