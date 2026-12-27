@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Filter knowledge lists and limit a search",
+  "description": "Sources filter by type and status and syncs by status, in the API and both SDKs. opsai kb search takes --limit.",
+  "tag": "fix"
+}

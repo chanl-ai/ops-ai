@@ -184,7 +184,6 @@ def test_kb_search_refuses_a_filter_without_a_value(
     assert "region" in said and "unrecognized arguments" not in said, said
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="the query route's body takes no limit")
 def test_kb_search_limit_reaches_the_service(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[httpx.Request] = []
     _use(monkeypatch, _client(seen, lambda _r: _ok({"answer": "", "passages": []})))

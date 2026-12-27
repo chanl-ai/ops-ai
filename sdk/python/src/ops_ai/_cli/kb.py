@@ -225,6 +225,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="only passages whose document detail KEY is VALUE; repeat for several",
     )
     search.add_argument("--match", choices=FILTER_MATCHES, help="pass all the filters (the default) or any one of them")
+    search.add_argument("--limit", type=int, help="at most this many passages, 1 to 20, and never more than the base's")
     search.add_argument(
         "--keyword-floor", type=float, help="the least share of the question's words a passage holds, 0 to 1"
     )
@@ -534,6 +535,8 @@ def _narrowed(ns: argparse.Namespace) -> dict[str, Any]:
         out["threshold"] = ns.keyword_floor
     if ns.meaning_floor is not None:
         out["meaningThreshold"] = ns.meaning_floor
+    if ns.limit is not None:
+        out["limit"] = ns.limit
     return out
 
 

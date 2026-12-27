@@ -118,7 +118,7 @@ kb_sources = sa.Table(
     sa.Column("tenant_id", sa.String(64), primary_key=True),
     sa.Column("id", sa.String(64), primary_key=True),
     sa.Column("team_id", sa.String(64), nullable=False),
-    sa.Column("type", sa.String(32), nullable=False),
+    sa.Column("type", sa.String(32), nullable=False, info=LISTED),
     sa.Column("name", sa.String(200), nullable=False),
     sa.Column("collection", sa.String(120), nullable=False),
     sa.Column("owner", sa.String(200), nullable=False),
@@ -126,7 +126,7 @@ kb_sources = sa.Table(
     # Who reads the source's documents. `team` is the only value: everyone on the team that uses a base reads all of it.
     # Search and the item routes do not read this column; the team boundary is the row security on the team column.
     sa.Column("access", sa.String(16), nullable=False, server_default="team"),
-    sa.Column("status", sa.String(16), nullable=False),
+    sa.Column("status", sa.String(16), nullable=False, info=LISTED),
     sa.Column("tags", sa.JSON, nullable=False),
     # File ids in files-service; the source never holds bytes.
     sa.Column("file_ids", sa.JSON, nullable=False),
@@ -152,6 +152,9 @@ kb_sources = sa.Table(
     sa.Column("last_good_sync_at", sa.DateTime(timezone=True)),
     sa.Column("failing_since", sa.DateTime(timezone=True)),
     sa.Column("failures_in_row", sa.Integer, nullable=False, server_default="0"),
+    # The sources list filters on these.
+    sa.Index("ix_kb_sources_type", "tenant_id", "team_id", "type"),
+    sa.Index("ix_kb_sources_status", "tenant_id", "team_id", "status"),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 
@@ -538,7 +541,7 @@ kb_runs = sa.Table(
     sa.Column("trigger", sa.String(16), nullable=False),  # manual | full | retry
     sa.Column("started_at", sa.DateTime(timezone=True), nullable=False, info=LISTED),
     sa.Column("duration_sec", sa.Float(), nullable=False),
-    sa.Column("status", sa.String(16), nullable=False),
+    sa.Column("status", sa.String(16), nullable=False, info=LISTED),
     sa.Column("counts", sa.JSON, nullable=False),
     sa.Column("errors", sa.JSON, nullable=False),
     sa.Column("log", sa.JSON, nullable=False),
@@ -563,8 +566,9 @@ kb_runs = sa.Table(
         name="fk_kb_run_source",
     ),
     sa.Index("ix_kb_runs_source", "tenant_id", "source_id", "started_at"),
-    # A source's runs sort by start time.
+    # A source's runs sort by start time and filter by status.
     sa.Index("ix_kb_runs_started_at", "tenant_id", "team_id", "started_at"),
+    sa.Index("ix_kb_runs_status", "tenant_id", "team_id", "status"),
     # One run of each kind waits per source: a second ask, from any server, gets the one already queued. A run waiting
     # for its next try has started, so it does not count.
     sa.Index(
@@ -1821,6 +1825,7 @@ class KnowledgeStore(Store):
                 params,
                 search=[s.name, s.owner, s.collection],
                 default_sort=s.created_at.desc(),
+                filters={"type": s.type, "status": s.status},
                 facets={"type": s.type, "status": s.status},
             )
             ids = [str(r["id"]) for r in page["data"]]
@@ -3273,6 +3278,7 @@ class KnowledgeStore(Store):
                 search=[r.started_by, r.trigger],
                 sortable={"startedAt": r.started_at},
                 default_sort=r.started_at.desc(),
+                filters={"status": r.status},
                 facets={"status": r.status},
             )
         return page, [RunRow.model_validate(row) for row in page["data"]]

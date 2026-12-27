@@ -313,7 +313,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/knowledge-bases",
         "pathParams": [],
-        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "query": ["templateId", "health", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
     "knowledge_bases_list_documents": {
@@ -539,7 +539,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/sources",
         "pathParams": [],
-        "query": ["notInKb", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "query": ["notInKb", "type", "status", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
     "sources_list_items": {
@@ -548,7 +548,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/sources/{source_id}/items",
         "pathParams": ["source_id"],
-        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "query": ["status", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
     "sources_list_plugin": {
@@ -566,7 +566,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/sources/{source_id}/runs",
         "pathParams": ["source_id"],
-        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "query": ["status", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
     "sources_list_tombstones": {
@@ -791,6 +791,8 @@ class Operations:
     def knowledge_bases_list(
         self,
         *,
+        template_id: list[str] | None = None,
+        health: list[str] | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -804,6 +806,8 @@ class Operations:
             OPERATIONS["knowledge_bases_list"],
             {},
             {
+                "templateId": template_id,
+                "health": health,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -1029,6 +1033,8 @@ class Operations:
         self,
         *,
         not_in_kb: str | None = None,
+        type: list[str] | None = None,
+        status: list[str] | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -1043,6 +1049,8 @@ class Operations:
             {},
             {
                 "notInKb": not_in_kb,
+                "type": type,
+                "status": status,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -1098,6 +1106,7 @@ class Operations:
         self,
         source_id: str,
         *,
+        status: list[str] | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -1111,6 +1120,7 @@ class Operations:
             OPERATIONS["sources_list_items"],
             {"source_id": source_id},
             {
+                "status": status,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -1144,6 +1154,7 @@ class Operations:
         self,
         source_id: str,
         *,
+        status: list[str] | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -1157,6 +1168,7 @@ class Operations:
             OPERATIONS["sources_list_runs"],
             {"source_id": source_id},
             {
+                "status": status,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -1327,6 +1339,8 @@ class AsyncOperations:
     async def knowledge_bases_list(
         self,
         *,
+        template_id: list[str] | None = None,
+        health: list[str] | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -1340,6 +1354,8 @@ class AsyncOperations:
             OPERATIONS["knowledge_bases_list"],
             {},
             {
+                "templateId": template_id,
+                "health": health,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -1567,6 +1583,8 @@ class AsyncOperations:
         self,
         *,
         not_in_kb: str | None = None,
+        type: list[str] | None = None,
+        status: list[str] | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -1581,6 +1599,8 @@ class AsyncOperations:
             {},
             {
                 "notInKb": not_in_kb,
+                "type": type,
+                "status": status,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -1640,6 +1660,7 @@ class AsyncOperations:
         self,
         source_id: str,
         *,
+        status: list[str] | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -1653,6 +1674,7 @@ class AsyncOperations:
             OPERATIONS["sources_list_items"],
             {"source_id": source_id},
             {
+                "status": status,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -1686,6 +1708,7 @@ class AsyncOperations:
         self,
         source_id: str,
         *,
+        status: list[str] | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -1699,6 +1722,7 @@ class AsyncOperations:
             OPERATIONS["sources_list_runs"],
             {"source_id": source_id},
             {
+                "status": status,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,

@@ -506,10 +506,17 @@ def create_kb_app(
         return ok(await questions.listed(service, who, kb_id, params))
 
     @kbs.get("", name="list", response_model=Envelope[ListResult[KnowledgeBaseRow]], dependencies=SEARCHERS)
-    async def list_knowledge_bases(who: Caller, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+    async def list_knowledge_bases(  # pyright: ignore[reportUnusedFunction]
+        who: Caller,
+        q: ListQuery,
+        template_id: Annotated[list[str] | None, Query(alias="templateId")] = None,
+        health: Annotated[list[Literal["healthy", "never", "degraded"]] | None, Query()] = None,
+    ) -> JSONResponse:
         """The team's knowledge bases, newest first; `search` in the name, description or owner, `ids` for exact rows
-        (pickers), `templateId` to filter; a facet by health. No `Tx`: "used by" is asked of agents-service after the
-        page's transaction ends."""
+        (pickers), `templateId` and `health` to filter; a facet by health. No `Tx`: "used by" is asked of
+        agents-service after the page's transaction ends."""
+        # Declared so the SDKs carry them; ListQuery reads the same keys as its filters, here and in the lists below.
+        del template_id, health
         return ok(await service.list_bases(who, q))
 
     @kbs.get("/options", name="options", response_model=Envelope[OptionsPage], dependencies=SEARCHERS)
@@ -705,11 +712,15 @@ def create_kb_app(
         who: Person,
         _: Tx,
         q: ListQuery,
+        *,
         not_in_kb: Annotated[str | None, Query(alias="notInKb", min_length=1, max_length=64)] = None,
+        source_type: Annotated[list[str] | None, Query(alias="type")] = None,
+        status: Annotated[list[str] | None, Query()] = None,
     ) -> JSONResponse:
-        """The team's sources, newest first; `search` in the name, owner or collection; facets by type and status.
-        `notInKb` leaves out the sources that knowledge base already reads, with the total and the facets counted
-        over what is left; a base the caller may not read answers 404."""
+        """The team's sources, newest first; `search` in the name, owner or collection; filters and facets by type and
+        status. `notInKb` leaves out the sources that knowledge base already reads, with the total and the facets
+        counted over what is left; a base the caller may not read answers 404."""
+        del source_type, status
         return ok(await service.list_sources(who, q, not_in_kb=not_in_kb))
 
     @sources.get(
@@ -784,8 +795,15 @@ def create_kb_app(
         return ok(run, _sync_status([run]))
 
     @sources.get("/{source_id}/runs", response_model=Envelope[ListResult[SyncRun]], dependencies=SEARCHERS)
-    async def list_runs(source_id: str, who: Person, _: Tx, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """A source's sync runs, newest first, with a facet by status."""
+    async def list_runs(  # pyright: ignore[reportUnusedFunction]
+        source_id: str,
+        who: Person,
+        _: Tx,
+        q: ListQuery,
+        status: Annotated[list[str] | None, Query()] = None,
+    ) -> JSONResponse:
+        """A source's sync runs, newest first, with a filter and a facet by status."""
+        del status
         return ok(await service.source_runs(who, source_id, q))
 
     @sources.patch("/{source_id}", name="update", response_model=Envelope[Source])
@@ -828,8 +846,11 @@ def create_kb_app(
         return ok(await service.item_lookup(who, source_id, title))
 
     @sources.get("/{source_id}/items", response_model=Envelope[ListResult[Item]], dependencies=SEARCHERS)
-    async def list_items(source_id: str, who: Person, q: ListQuery) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """A source's documents, oldest first; `search` in the title or path; a facet by status."""
+    async def list_items(  # pyright: ignore[reportUnusedFunction]
+        source_id: str, who: Person, q: ListQuery, status: Annotated[list[str] | None, Query()] = None
+    ) -> JSONResponse:
+        """A source's documents, oldest first; `search` in the title or path; a filter and a facet by status."""
+        del status
         # No `Tx`: the owners' names are asked of platform-service after the page's transaction ends.
         return ok(await service.source_items(who, source_id, q))
 

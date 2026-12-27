@@ -7280,6 +7280,19 @@
             "title": "Itemids",
             "type": "array"
           },
+          "limit": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
           "meaningThreshold": {
             "anyOf": [
               {
@@ -15230,9 +15243,52 @@
     },
     "/v1/knowledge-bases": {
       "get": {
-        "description": "The team's knowledge bases, newest first; `search` in the name, description or owner, `ids` for exact rows\n(pickers), `templateId` to filter; a facet by health. No `Tx`: \"used by\" is asked of agents-service after the\npage's transaction ends.",
+        "description": "The team's knowledge bases, newest first; `search` in the name, description or owner, `ids` for exact rows\n(pickers), `templateId` and `health` to filter; a facet by health. No `Tx`: \"used by\" is asked of\nagents-service after the page's transaction ends.",
         "operationId": "knowledge_bases_list",
         "parameters": [
+          {
+            "in": "query",
+            "name": "templateId",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Templateid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "health",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "healthy",
+                      "never",
+                      "degraded"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Health"
+            }
+          },
           {
             "in": "query",
             "name": "page",
@@ -21045,7 +21101,7 @@
     },
     "/v1/sources": {
       "get": {
-        "description": "The team's sources, newest first; `search` in the name, owner or collection; facets by type and status.\n`notInKb` leaves out the sources that knowledge base already reads, with the total and the facets counted\nover what is left; a base the caller may not read answers 404.",
+        "description": "The team's sources, newest first; `search` in the name, owner or collection; filters and facets by type and\nstatus. `notInKb` leaves out the sources that knowledge base already reads, with the total and the facets\ncounted over what is left; a base the caller may not read answers 404.",
         "operationId": "sources_list",
         "parameters": [
           {
@@ -21064,6 +21120,44 @@
                 }
               ],
               "title": "Notinkb"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
             }
           },
           {
@@ -23234,7 +23328,7 @@
     },
     "/v1/sources/{source_id}/items": {
       "get": {
-        "description": "A source's documents, oldest first; `search` in the title or path; a facet by status.",
+        "description": "A source's documents, oldest first; `search` in the title or path; a filter and a facet by status.",
         "operationId": "sources_list_items",
         "parameters": [
           {
@@ -23244,6 +23338,25 @@
             "schema": {
               "title": "Source Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
             }
           },
           {
@@ -24295,7 +24408,7 @@
     },
     "/v1/sources/{source_id}/runs": {
       "get": {
-        "description": "A source's sync runs, newest first, with a facet by status.",
+        "description": "A source's sync runs, newest first, with a filter and a facet by status.",
         "operationId": "sources_list_runs",
         "parameters": [
           {
@@ -24305,6 +24418,25 @@
             "schema": {
               "title": "Source Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
             }
           },
           {

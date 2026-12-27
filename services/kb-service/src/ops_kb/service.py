@@ -5905,8 +5905,8 @@ def tried(b: BaseRow, trial: Trial) -> BaseRow:
 
 
 def narrowed(how: Search, asked: Narrowed) -> Search:
-    """`how` with what the request asks on top: its collection, sources, documents, tags and conditions, and its floors
-    where they are higher than the bases' own, so a request never widens a search."""
+    """`how` with what the request asks on top: its collection, sources, documents, tags and conditions, its limit
+    where it is lower than `how`'s and its floors where they are higher, so a request never widens a search."""
     filters = asked.filters
     rules = {
         kb_id: dataclasses.replace(
@@ -5919,6 +5919,7 @@ def narrowed(how: Search, asked: Narrowed) -> Search:
     return dataclasses.replace(
         how,
         rules=rules,
+        limit=min(how.limit, asked.limit or how.limit),
         collection=asked.collection,
         source_ids=tuple(asked.source_ids),
         item_ids=tuple(asked.item_ids),

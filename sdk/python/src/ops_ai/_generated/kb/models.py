@@ -1433,6 +1433,7 @@ class QueryIn(TypedDict, closed=True):
     collection: NotRequired[str | None]
     filters: NotRequired[FilterGroup | None]
     itemIds: NotRequired[list[str]]
+    limit: NotRequired[int | None]
     meaningThreshold: NotRequired[float | None]
     question: str
     sourceIds: NotRequired[list[str]]

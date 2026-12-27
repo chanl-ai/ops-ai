@@ -981,6 +981,8 @@ class Narrowed(In):
     meaning_threshold: float | None = Field(default=None, ge=0, le=1)
     # Only documents a person verified and whose review date has not passed.
     verified_only: bool = False
+    # At most this many pieces; left out, the bases' own limit (their retrieval settings' chunkLimit) decides.
+    limit: int | None = Field(default=None, ge=1, le=20)
 
     @model_validator(mode="before")
     @classmethod
@@ -1055,8 +1057,6 @@ class WrittenItem(Out):
 
 class SearchIn(Narrowed):
     kb_ids: list[str]
-    # At most this many pieces; left out, the bases' own limit (their retrieval settings' chunkLimit) decides.
-    limit: int | None = Field(default=None, ge=1, le=20)
     # How long the caller will still wait: the search's model steps end inside it, or inside kb's own wait when shorter.
     deadline_ms: int | None = Field(default=None, ge=1)
 

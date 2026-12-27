@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- kb-service, stamped at 20261226_2040_chunk_page_end
+-- kb-service, stamped at 20261226_2135_list_filter_index
 -- not on SQL Server yet: table kb_unit_vectors (PostgreSQL only)
 -- not on SQL Server yet: kb_units.tsv (TSVECTOR)
 CREATE TABLE kb_bases (
@@ -57,6 +57,10 @@ CREATE TABLE kb_sources (
 	failures_in_row INTEGER NOT NULL DEFAULT '0', 
 	CONSTRAINT kb_sources_pkey PRIMARY KEY (tenant_id, id)
 );
+GO
+CREATE INDEX ix_kb_sources_status ON kb_sources (tenant_id, team_id, status);
+GO
+CREATE INDEX ix_kb_sources_type ON kb_sources (tenant_id, team_id, type);
 GO
 CREATE TABLE kb_retired_bases (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -320,6 +324,8 @@ CREATE INDEX ix_kb_runs_source ON kb_runs (tenant_id, source_id, started_at);
 GO
 CREATE INDEX ix_kb_runs_started_at ON kb_runs (tenant_id, team_id, started_at);
 GO
+CREATE INDEX ix_kb_runs_status ON kb_runs (tenant_id, team_id, status);
+GO
 CREATE UNIQUE INDEX uq_kb_runs_queued ON kb_runs (tenant_id, source_id, job_kind) WHERE status = 'queued' AND attempt IS NULL AND job_kind IS NOT NULL;
 GO
 CREATE TABLE kb_item_flags (
@@ -519,5 +525,5 @@ CREATE TABLE alembic_version_kb (
     CONSTRAINT alembic_version_kb_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_kb (version_num) VALUES ('20261226_2040_chunk_page_end');
+INSERT INTO alembic_version_kb (version_num) VALUES ('20261226_2135_list_filter_index');
 GO

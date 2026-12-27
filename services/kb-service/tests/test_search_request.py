@@ -59,6 +59,20 @@ async def test_a_stricter_floor_the_caller_sends_drops_the_weaker_piece(
     assert await found(client, kb, **{floor: (scores["Charge"] + scores["Review"]) / 2}) == {"Charge"}
 
 
+async def test_a_query_returns_at_most_the_limit_it_asks_for_and_never_more_than_the_base(
+    client: httpx.AsyncClient,  # noqa: F811
+) -> None:
+    kb = await base(client, "Fees", {"searchMode": "keyword", "threshold": 0.1, "rerank": False, "chunkLimit": 2})
+    for name in ("North", "South", "East"):
+        await pushed(client, [kb], name, f"{EVERY_TERM} It is set by the {name} desk.", collection=name)
+
+    async def returned(**extra: Any) -> int:
+        body = {"question": QUESTION, **extra}
+        return len(data(await client.post(f"/v1/knowledge-bases/{kb}/query", json=body))["chunks"])
+
+    assert (await returned(), await returned(limit=1), await returned(limit=20)) == (2, 1, 2)
+
+
 async def test_a_looser_floor_than_the_bases_own_widens_nothing(
     client: httpx.AsyncClient,  # noqa: F811
 ) -> None:

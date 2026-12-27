@@ -379,6 +379,8 @@ export const kbOperations = {
     "path": "/v1/knowledge-bases",
     "pathParams": [],
     "query": [
+      "templateId",
+      "health",
       "page",
       "pageSize",
       "search",
@@ -661,6 +663,8 @@ export const kbOperations = {
     "pathParams": [],
     "query": [
       "notInKb",
+      "type",
+      "status",
       "page",
       "pageSize",
       "search",
@@ -679,6 +683,7 @@ export const kbOperations = {
       "source_id"
     ],
     "query": [
+      "status",
       "page",
       "pageSize",
       "search",
@@ -708,6 +713,7 @@ export const kbOperations = {
       "source_id"
     ],
     "query": [
+      "status",
       "page",
       "pageSize",
       "search",

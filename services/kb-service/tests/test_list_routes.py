@@ -130,6 +130,16 @@ async def test_sources_list_only_the_teams_rows_with_ties_ordered_by_id(
     another = (await kb.get("/v1/sources", headers=person(elsewhere, "james@harborpine.example", "builder"))).json()
     assert [r["id"] for r in another["data"]["data"]] == other
 
+    site = source_row(tenant, "team_ops", "Branch pages")
+    site["type"], site["status"] = "text", "paused"
+    with isolation.scope(tenant, "team_ops"):
+        await KnowledgeStore(engine).create_source(site, [])
+    for asked in ({"type": "text"}, {"status": "paused"}):
+        kept = await _page(kb, "/v1/sources", **asked)
+        assert ([r["id"] for r in kept["data"]], kept["pagination"]["total"]) == ([site["id"]], 1), asked
+    both = await _page(kb, "/v1/sources", type=["file", "text"])
+    assert (both["pagination"]["total"], both["facets"]["type"]) == (4, {"file": 3, "text": 1})
+
 
 async def _per_source_list(
     kb: httpx.AsyncClient,  # noqa: F811
@@ -166,12 +176,15 @@ async def test_runs_list_only_the_sources_team_rows_newest_first_with_ties_by_id
     engine: AsyncEngine,
     tenant: str,
 ) -> None:
-    def make(sid: str, _n: str) -> dict[str, Any]:
-        return run_row(sid)
+    def make(sid: str, n: str) -> dict[str, Any]:
+        return {**run_row(sid), "status": "failed" if n == "a" else "success"}
 
     shown, seen = await _per_source_list(kb, engine, tenant, child="runs", table=kb_runs, make=make)
     assert shown == sorted(seen["mine"], reverse=True)
-    assert seen["first"]["facets"]["status"] == {"success": 3}
+    assert seen["first"]["facets"]["status"] == {"success": 2, "failed": 1}
+    source = seen["first"]["data"][0]["sourceId"]
+    failed = await _page(kb, f"/v1/sources/{source}/runs", status="failed")
+    assert ([r["id"] for r in failed["data"]], failed["pagination"]["total"]) == (seen["mine"][:1], 1)
 
 
 async def test_items_list_only_the_sources_team_rows_oldest_first_with_ties_by_id(

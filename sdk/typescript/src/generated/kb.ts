@@ -355,8 +355,8 @@ export interface paths {
         /**
          * List
          * @description The team's knowledge bases, newest first; `search` in the name, description or owner, `ids` for exact rows
-         *     (pickers), `templateId` to filter; a facet by health. No `Tx`: "used by" is asked of agents-service after the
-         *     page's transaction ends.
+         *     (pickers), `templateId` and `health` to filter; a facet by health. No `Tx`: "used by" is asked of
+         *     agents-service after the page's transaction ends.
          */
         get: operations["knowledge_bases_list"];
         put?: never;
@@ -805,9 +805,9 @@ export interface paths {
         };
         /**
          * List
-         * @description The team's sources, newest first; `search` in the name, owner or collection; facets by type and status.
-         *     `notInKb` leaves out the sources that knowledge base already reads, with the total and the facets counted
-         *     over what is left; a base the caller may not read answers 404.
+         * @description The team's sources, newest first; `search` in the name, owner or collection; filters and facets by type and
+         *     status. `notInKb` leaves out the sources that knowledge base already reads, with the total and the facets
+         *     counted over what is left; a base the caller may not read answers 404.
          */
         get: operations["sources_list"];
         put?: never;
@@ -973,7 +973,7 @@ export interface paths {
         };
         /**
          * List Items
-         * @description A source's documents, oldest first; `search` in the title or path; a facet by status.
+         * @description A source's documents, oldest first; `search` in the title or path; a filter and a facet by status.
          */
         get: operations["sources_list_items"];
         put?: never;
@@ -1054,7 +1054,7 @@ export interface paths {
         };
         /**
          * List Runs
-         * @description A source's sync runs, newest first, with a facet by status.
+         * @description A source's sync runs, newest first, with a filter and a facet by status.
          */
         get: operations["sources_list_runs"];
         put?: never;
@@ -3604,6 +3604,8 @@ export interface components {
              * @default []
              */
             itemIds: string[];
+            /** Limit */
+            limit?: number | null;
             /** Meaningthreshold */
             meaningThreshold?: number | null;
             /** Question */
@@ -6871,6 +6873,8 @@ export interface operations {
     knowledge_bases_list: {
         parameters: {
             query?: {
+                templateId?: string[] | null;
+                health?: ("healthy" | "never" | "degraded")[] | null;
                 page?: number;
                 pageSize?: number | null;
                 search?: string | null;
@@ -9763,6 +9767,8 @@ export interface operations {
         parameters: {
             query?: {
                 notInKb?: string | null;
+                type?: string[] | null;
+                status?: string[] | null;
                 page?: number;
                 pageSize?: number | null;
                 search?: string | null;
@@ -10917,6 +10923,7 @@ export interface operations {
     sources_list_items: {
         parameters: {
             query?: {
+                status?: string[] | null;
                 page?: number;
                 pageSize?: number | null;
                 search?: string | null;
@@ -11454,6 +11461,7 @@ export interface operations {
     sources_list_runs: {
         parameters: {
             query?: {
+                status?: string[] | null;
                 page?: number;
                 pageSize?: number | null;
                 search?: string | null;
