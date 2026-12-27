@@ -52,7 +52,7 @@ def _search_sql(width: int, scope: str = "TRUE", last_copy: str = "TRUE") -> sa.
         LIMIT :candidates
         ) h
         WHERE {last_copy}
-        ORDER BY h.distance
+        ORDER BY h.distance, h.chunk_id
         LIMIT :limit
         """  # noqa: S608
     ).bindparams(sa.bindparam("kb_ids", expanding=True))
