@@ -81,6 +81,7 @@ def _no_task_type(monkeypatch: pytest.MonkeyPatch) -> None:
 TITLES: engine_reviews.Titles = {
     "workflow": "Mailed document",
     "steps": {"check": "Check the read", "ack": "Send the acknowledgement"},
+    "types": {"check": "ops.flow.humanReview", "ack": "ops.action.send"},
 }
 RUN: dict[str, Any] = {
     "id": "wfrun_doc",
