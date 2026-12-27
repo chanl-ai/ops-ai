@@ -27,7 +27,7 @@ password `northfield-demo`), the public app and the internal one. No model is ca
 | 8 | Sign in again, sign out, read the session | 204, then 401 |
 | 9 | Refresh with the signed-out session's refresh token | 401 |
 | 10 | (console) A Platform admin invites James to Platform; he accepts and signs in afresh | The switcher reads Operations, his own team, and every call to agents-service names team_ops |
-| 11 | (console) James is signed in while that invite is accepted; he opens a page, then another before the first has its renewed session | Both `POST /v1/auth/refresh` answer 200; the second page loads without a new sign-in, and his session now holds Platform |
+| 11 | (console) James is signed in while that invite is accepted; he opens a page, then another before the first has its renewed session | Both `POST /v1/auth/refresh` answer 200; the second page reads its agents without a new sign-in, and his session now holds Platform |
 
 ## Acceptance layers
 
