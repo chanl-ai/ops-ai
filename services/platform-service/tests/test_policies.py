@@ -215,16 +215,13 @@ async def test_a_key_or_value_the_catalogue_does_not_take_is_a_400(signin: SignI
         assert (r.status_code, r.json()["error"]["code"]) == (400, "policy_value"), r.text
 
 
-async def test_a_team_admin_sets_memory_retention_and_a_service_reads_it_for_its_own_tenant(signin: SignInRig) -> None:
-    email = f"team.admin@{signin.zone}"
-    await signin.person(email, role="admin")
-    async with seed_tx(signin.engine, signin.tenant) as c:
-        team = (await c.execute(sa.text("select team_id from members where email = :e"), {"e": email})).scalar_one()
-    r = await signin.public.post("/v1/auth/sign-in", json={"email": email, "password": DEMO_PASSWORD})
-    admin = {"Authorization": f"Bearer {r.json()['data']['token']}", "X-Team-Id": team}
-    # Not a security team admin, but memory retention is any team admin's (chat.manage); stepUp is not.
+async def test_a_settings_holder_sets_memory_retention_and_a_service_reads_it_for_its_own_tenant(
+    signin: SignInRig,
+) -> None:
+    # A team's admin holds no workspace setting.
+    _, admin = await _team_admin(signin, "tia")
     assert (await signin.public.put("/v1/policies/stepUp", json={"value": True}, headers=admin)).status_code == 403
-    put = await signin.public.put("/v1/policies/memoryRetentionDays", json={"value": 30}, headers=admin)
+    put = await signin.public.put("/v1/policies/memoryRetentionDays", json={"value": 30}, headers=signin.admin)
     assert put.status_code == 200 and put.json()["data"]["value"] == 30, put.text
 
     def service(scopes: list[str], tenant: str) -> dict[str, str]:
@@ -248,6 +245,20 @@ async def _team_admin(signin: SignInRig, name: str, role: str = "admin") -> tupl
         team = (await c.execute(sa.text("select team_id from members where email = :e"), {"e": email})).scalar_one()
     r = await signin.public.post("/v1/auth/sign-in", json={"email": email, "password": DEMO_PASSWORD})
     return team, {"Authorization": f"Bearer {r.json()['data']['token']}", "X-Team-Id": team}
+
+
+async def test_only_a_workspace_settings_holder_sets_how_long_memories_are_kept(signin: SignInRig) -> None:
+    """One value for the whole workspace: a team's builder, who manages the team's chats, reads it and cannot change
+    it; a Security admin with the workspace settings can."""
+    path = "/v1/policies/memoryRetentionDays"
+    _, builder = await _team_admin(signin, "bea", role="builder")
+    refused = await signin.public.put(path, json={"value": 1}, headers=builder)
+    listed = await signin.public.get("/v1/policies", headers=builder)
+    before = next(p for p in listed.json()["data"] if p["key"] == "memoryRetentionDays")
+    assert (refused.status_code, before["value"]) == (403, None), refused.text
+    put = await signin.public.put(path, json={"value": 90}, headers=signin.admin)
+    assert put.status_code == 200, put.text
+    assert (put.json()["data"]["value"], put.json()["data"]["changedBy"]) == (90, "settings.manage")
 
 
 async def test_a_team_admin_sets_their_own_teams_publish_reviews_and_no_other_teams(signin: SignInRig) -> None:
