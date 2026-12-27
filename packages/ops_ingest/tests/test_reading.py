@@ -127,6 +127,15 @@ def test_text_layer_over_a_scan_is_not_read_twice() -> None:
     assert page.text.split("\n") == ["Overdraft", "limit"]
 
 
+def test_letters_drawn_twice_a_fraction_apart_are_read_once() -> None:
+    out = io.BytesIO()
+    canvas = Canvas(out, pagesize=LETTER)
+    for shift in (0, 0.4):
+        canvas.drawString(72 + shift, 700, "Mooring fee 455 dollars")
+    canvas.save()
+    assert read(out.getvalue(), filename="print.pdf").pages[0].text == "Mooring fee 455 dollars"
+
+
 def test_form_values_are_read_from_the_form_dictionary() -> None:
     reading = read(fixture_bytes("form.pdf"), filename="form.pdf", settings=AUTO, ocr_engine=NoOcr())
     fields = {f.name: (f.value, f.kind) for f in reading.form_fields}

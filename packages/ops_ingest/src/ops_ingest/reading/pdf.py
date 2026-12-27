@@ -21,12 +21,14 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
-from itertools import pairwise
+from itertools import groupby, pairwise
+from operator import itemgetter
 from typing import Any, Literal, TypedDict, cast
 
 import pdfplumber
 from pdfminer.pdfdocument import PDFPasswordIncorrect
 from pdfminer.pdfparser import PDFSyntaxError
+from pdfplumber.utils.clustering import cluster_objects
 from pdfplumber.utils.exceptions import PdfminerException
 from pdfplumber.utils.text import WordExtractor
 from PIL import Image
@@ -578,9 +580,27 @@ def _overlaid(page: Any, words: list[_Word]) -> list[_Word]:
     return out
 
 
+_DRAWN_ALIKE = itemgetter("upright", "text", "fontname", "size")
+
+
+def _letters_once(page: Any) -> Any:
+    """The page with each letter once: a browser's print to PDF draws bold text twice, a fraction of a point apart.
+    pdfplumber's own `dedupe_chars` keeps the same letters but searches the whole page for each one, about a second
+    for a dense page."""
+    kept: set[int] = set()
+    for _, alike in groupby(sorted(page.chars, key=_DRAWN_ALIKE), key=_DRAWN_ALIKE):
+        for line in cluster_objects(list(alike), itemgetter("doctop"), 1):
+            for spot in cluster_objects(line, itemgetter("x0"), 1):
+                kept.add(id(min(spot, key=itemgetter("doctop", "x0"))))
+
+    def once(drawn: dict[str, Any]) -> bool:
+        return drawn["object_type"] != "char" or id(drawn) in kept
+
+    return page.filter(once)
+
+
 def _layer(page: Any, number: int) -> _Layer:
-    # A browser's print to PDF draws bold text twice, a fraction of a point apart, so each letter would be read twice.
-    page = page.dedupe_chars(tolerance=1)
+    page = _letters_once(page)
     tables = _tables(page, number)
     words = _words(page)
     if int(page.rotation or 0) % 360 == 0:
