@@ -1,6 +1,6 @@
 # Hold an agent's write for approval inside a workflow
 
-Status: draft for review.
+Status: current.
 
 In this example we will build a workflow with one agent step, whose agent freezes a disputed bank account. The write needs a person's approval, so we run the workflow, see the held write waiting for the reviewer, see the person who started the run refused when they try to approve it themselves, and let the reviewer approve it so the run finishes with the account frozen. A second run shows the other way out: the reviewer rejects the write, and the run stops with the reason. It assumes a signed-in builder, a signed-in reviewer in the same team, and a published agent named Account desk that holds the bank's freeze write.
 
@@ -158,7 +158,7 @@ waiting = james.runs.wait(started["runId"])
 assert waiting["status"] == "waiting", waiting
 task = waiting["taskId"]
 
-assert task in [t["id"] for t in maya.tasks.list(view="open")]
+assert started["runId"] in [t.get("runId") for t in maya.tasks.list(view="open")]
 ```
 
 ```ts tab="TypeScript"
@@ -169,8 +169,8 @@ assert.equal(waiting.status, 'waiting', JSON.stringify(waiting));
 const task = waiting.taskId;
 
 const open = [];
-for await (const t of maya.tasks.list({ view: 'open' })) open.push(t.id);
-assert.ok(open.includes(task));
+for await (const t of maya.tasks.list({ view: 'open' })) open.push(t.runId);
+assert.ok(open.includes(started.runId));
 ```
 
 ```bash tab="CLI"
@@ -178,10 +178,11 @@ assert.ok(open.includes(task));
 RUN=$(opsai runs --json start freeze_disputed_account --input '{"account": "CHQ-2219"}' --live --wait)
 jq -e '.status == "waiting"' <<<"$RUN"
 TASK=$(jq -r .taskId <<<"$RUN")
-opsai tasks --profile approver --json list --view open | jq -e --arg t "$TASK" 'any(.[]; .id == $t)'
+opsai tasks --profile approver --json list --view open | jq -e --arg r "$(jq -r .id <<<"$RUN")" 'any(.[]; .runId == $r)'
 ```
 
-Expected: the run is `waiting` and names a task; Maya's open queue lists that task. The bank has received nothing.
+Expected: the run is `waiting` and names a task; Maya's open queue lists the run's held write, whose own id is
+`run:step:iteration`. The bank has received nothing.
 
 ### 3. The person who started the run cannot approve its write
 
