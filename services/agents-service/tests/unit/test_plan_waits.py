@@ -333,6 +333,13 @@ async def test_a_reply_stopped_before_it_answers_leaves_the_sign_in_step_waiting
     assert _plan(third)[0] == ("Step 1: waiting for you", "waiting"), "a read of another app does not sign in"
 
 
+async def test_a_step_is_not_failed_by_a_call_beside_the_read_that_finished_the_step_before() -> None:
+    drawn = await _last_drawn(
+        Systems(False, True), [plan_call("doing", "todo"), _search("a"), _search("b")], "One case is open."
+    )
+    assert drawn == [("Step 1", "done"), ("Step 2", "done")]
+
+
 def _reply(*steps: Json) -> MessageDraft:
     builder = AssistantBuilder(load_catalog(SEED), MessageDraft(id="m", role="assistant", content="", at="t"))
     builder.apply("tool_call", _plan_call(*steps))

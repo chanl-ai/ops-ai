@@ -198,10 +198,10 @@ class _TurnState:
     # done.
     asks_app: str | None = None
     asked_at: int | None = None
-    # The model step each call was made in, and the one whose reads last ticked the plan: a call that failed before it
-    # belongs to a step that is done.
+    # The model step each call was made in (0 before the first), and the one whose reads last ticked the plan: a call
+    # that failed in it or before belongs to a step that is done.
     made_at: dict[str, int] = field(default_factory=dict[str, int])
-    ticked_at: int = 0
+    ticked_at: int = -1
     # Cleared when the plan changed outside a model step's start (a call named its run): drawn again at the next one.
     plan_drawn: bool = True
     # Each call still out, as its tool's owner sees it (`ports.Calling`): what it started is known before it answers.
@@ -930,7 +930,7 @@ def _plan_left(
     if state.plan is None or planner.finished(state.plan) or state.plan_call not in state.records:
         return None
     calls = [r for r in state.records.values() if r.tool not in KERNEL_TOOLS]
-    failed = any(r.status == "error" and state.made_at.get(r.tool_call_id, 0) >= state.ticked_at for r in calls)
+    failed = any(r.status == "error" and state.made_at.get(r.tool_call_id, 0) > state.ticked_at for r in calls)
     unasked = state.asks_app is not None and state.asked_at is None
     if unasked and app != state.asks_app:
         waits = planner.ACCOUNT
