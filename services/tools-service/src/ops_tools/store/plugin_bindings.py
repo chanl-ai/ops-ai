@@ -6,7 +6,7 @@ binding on each call, and a team with no binding, or with its binding off, does 
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from contextlib import AbstractAsyncContextManager
 from typing import ClassVar
 
@@ -101,19 +101,30 @@ def _columns() -> list[sa.ColumnElement[object]]:
     return [*t.c, sa.case((held, 1), else_=0).label("seen")]
 
 
+async def names_of_accounts(
+    tx: Callable[[], AbstractAsyncContextManager[AsyncConnection]], tenant_id: str, connection_ids: Collection[str]
+) -> dict[str, str]:
+    """By id, the names of the accounts that exist, whichever team holds each, and nothing else of the rows: what a
+    refusal names to a team that cannot use one, and how a link whose account is gone is told from one to another
+    team's."""
+    if not connection_ids:
+        return {}
+    accounts = metadata.tables["connections"]
+    with isolation.tenant_wide(ACCOUNT_OWNER, tenant_id=tenant_id):
+        q = sa.select(accounts.c.id, accounts.c.name).where(
+            accounts.c.tenant_id == tenant_id,
+            any_team(accounts, ACCOUNT_OWNER),
+            accounts.c.id.in_(sorted(connection_ids)),
+        )
+        async with tx() as c:
+            found = (await c.execute(q)).all()
+    return {str(r.id): str(r.name) for r in found}
+
+
 async def name_of_account(
     tx: Callable[[], AbstractAsyncContextManager[AsyncConnection]], tenant_id: str, connection_id: str
 ) -> str | None:
-    """The name of an account, whichever team holds it, and nothing else of the row: what a refusal names to a team
-    that cannot use it, and how a link whose account is gone is told from one to another team's."""
-    accounts = metadata.tables["connections"]
-    with isolation.tenant_wide(ACCOUNT_OWNER, tenant_id=tenant_id):
-        q = sa.select(accounts.c.name).where(
-            accounts.c.tenant_id == tenant_id, any_team(accounts, ACCOUNT_OWNER), accounts.c.id == connection_id
-        )
-        async with tx() as c:
-            found = (await c.execute(q)).first()
-    return str(found.name) if found else None
+    return (await names_of_accounts(tx, tenant_id, (connection_id,))).get(connection_id)
 
 
 class PluginBindings(Store):
@@ -156,10 +167,12 @@ class PluginBindings(Store):
         """The bindings, a link to an account that is gone reading as none, so an install that deleted an account
         before the link went with it needs no upgrade step. An account the team does not hold is looked for across
         teams first: another team's is refused where it signs in, not forgotten."""
+        unseen = {b.connection_id for b in found if b.connection_id and not b.seen}
+        held = await names_of_accounts(self.tx, tenant_id, unseen)
         out: list[PluginBinding] = []
         for b in found:
             values = {name: getattr(b, name) for name in PluginBinding.model_fields}
-            if b.connection_id and not b.seen and await name_of_account(self.tx, tenant_id, b.connection_id) is None:
+            if b.connection_id in unseen and b.connection_id not in held:
                 values["connection_id"] = None
             out.append(PluginBinding.model_validate(values, by_name=True))
         return out

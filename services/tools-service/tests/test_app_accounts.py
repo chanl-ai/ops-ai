@@ -10,6 +10,8 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
@@ -300,3 +302,42 @@ async def test_a_deleted_account_leaves_the_team_with_no_account_to_connect_agai
     links = {r["templateId"]: r.get("connectionId") for r in listed.json()["data"]["data"]}
     assert f"plugin:{ID}" in links and links[f"plugin:{ID}"] is None, links
     assert await connected(world, tenant) not in (first, "con_gone")
+
+
+async def test_the_links_of_many_teams_are_checked_with_one_query(
+    world: World, engine: AsyncEngine, tenant: str
+) -> None:
+    await connected(world, tenant)
+    bindings = PluginBindings(engine)
+    for team in ("team_one", "team_two", "team_three"):
+        with isolation.scope(tenant, team):
+            async with engine.begin() as c:
+                await c.execute(
+                    plugin_bindings.insert().values(**await _copied(engine, tenant, team, f"con_gone_{team}"))
+                )
+    seen: list[str] = []
+
+    def note(*args: object) -> None:
+        seen.append(str(args[2]))
+
+    event.listen(engine.sync_engine, "before_cursor_execute", note)
+    try:
+        found = await bindings.of_plugin(tenant, ID)
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", note)
+    assert sorted(b.connection_id or "" for b in found if b.team_id != TEAM) == ["", "", ""], found
+    assert len([q for q in seen if q.startswith("SELECT connections.")]) == 1, seen
+
+
+async def _copied(engine: AsyncEngine, tenant: str, team: str, connection_id: str) -> dict[str, Any]:
+    """The first team's binding, as `team`'s with `connection_id`."""
+    with isolation.scope(tenant, TEAM):
+        async with engine.begin() as c:
+            of_first = sa.select(plugin_bindings).where(
+                plugin_bindings.c.tenant_id == tenant,
+                plugin_bindings.c.team_id == TEAM,
+                plugin_bindings.c.plugin_id == ID,
+            )
+            found = await c.execute(of_first)
+            row = dict(found.mappings().one())
+    return row | {"team_id": team, "connection_id": connection_id}
