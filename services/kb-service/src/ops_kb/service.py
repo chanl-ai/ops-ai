@@ -1628,10 +1628,11 @@ class KnowledgeService:
             # A new source of a base splits as the base says, where it says something other than the default; the
             # source keeps its own copy, and what the create sends wins.
             given["ingest"] = {**split, **dict(given.get("ingest") or {})}
-        if "strategies" not in dict(given.get("ingest") or {}):
-            # A new source chooses the document card unless the create names its steps. It waits for the owner's
-            # approval like any AI step; a source saved before this keeps the steps it had.
-            steps = self._merged(self.settings_of(row), given).ingest.strategies
+        if "strategies" not in dict(i.get("ingest") or {}):
+            # A new source chooses the document card unless the create names its steps; a base's own split says only
+            # how text is cut. It waits for the owner's approval like any AI step; a source saved before this keeps
+            # the steps it had.
+            steps = [x for x in self._merged(self.settings_of(row), given).ingest.strategies if x != "card"]
             given["ingest"] = {**dict(given.get("ingest") or {}), "strategies": [*steps, "card"]}
         row = row.model_copy(update={"settings": wire(self._merged(self.settings_of(row), given))})
         # Files named at creation are checked and referenced like any added later, before the source exists.
@@ -2540,6 +2541,7 @@ class KnowledgeService:
                 self.built_under_other_settings(s, existing)
                 or self.read_by_older_reader(existing)
                 or self.titled_by_placeholder(s, existing, name)
+                or (existing.status == "indexed" and title_sent(s, name) not in (None, existing.title))
             )
             if same and existing is not None and not (stale or full or (retry and existing.status == "failed")):
                 counts["unchanged"] += 1
@@ -3005,7 +3007,7 @@ class KnowledgeService:
         `settle` reads the reading as it is and asks for it only when nobody has, since asking for a failed reading
         reads the file again, and an outcome it reads moves the counts of the run that left the item reading. `run` is
         the run reading it, kept on an item left reading."""
-        origin = origin or Origin(name)
+        origin = origin or Origin(name, title_sent(s, name))
         if self.readings is None:
             return await self._failed(
                 who, s, existing, name=name, found=found, error=NO_READER, origin=origin, late=settle
@@ -3212,7 +3214,7 @@ class KnowledgeService:
             if not await self.store.update_item(who.tenant_id, existing.id, values, only_if=waiting, late=settling):
                 return settled_row(existing, {}, unchanged=True)
             return settled_row(existing, values)
-        item = self._placeholder(who, s, name, found, origin or Origin(name))
+        item = self._placeholder(who, s, name, found, origin or Origin(name, title_sent(s, name)))
         item["status"] = "failed"
         item["error_class"], item["error"], item["processed_at"] = error[0], error[1], datetime.now(UTC)
         await self.store.add_item(who.tenant_id, item)
@@ -4989,6 +4991,12 @@ class KnowledgeService:
         elif before is not None:
             await self._drop_replaced_address(who, s, before, stored_file["fileId"])
         same = before is not None and before.digest == stored_file["digest"] and before.status == "indexed"
+        # Markdown is headed by its title; any other type cannot carry one, so the source keeps it for its document.
+        sent = title if i.get("text") is None or mime != "text/markdown" else ""
+        if same and before is not None and sent and sent != before.title:
+            same = False
+        if not same and sent != (title_sent(s, name) or ""):
+            await self.store.change_config(who.tenant_id, source_id, lambda now: with_title(now, name, sent))
         log: list[str] = []
         # The indexed content sent again after a refused newer version is the newest again: the sync takes the note
         # off and lets go of the refused file.
@@ -5607,6 +5615,20 @@ def written_bytes(i: ItemInput, title: str) -> tuple[bytes, str]:
     if title and mime == "text/markdown" and body.split("\n", 1)[0].strip() != f"# {title}":
         body = f"# {title}\n\n{body}"
     return f"{body}\n".encode(), mime
+
+
+def title_sent(s: SourceRow, name: str) -> str | None:
+    """The title a written item's caller sent for `name`, for a type whose text cannot carry it."""
+    title = json_object(dict(s.config or {}).get("titles") or {}).get(name)
+    return str(title) if title else None
+
+
+def with_title(config: dict[str, JsonValue], name: str, title: str) -> dict[str, JsonValue]:
+    """The source's config with `title` kept for `name`, or none kept when it is empty."""
+    titles = {k: v for k, v in json_object(config.get("titles") or {}).items() if k != name}
+    if title:
+        titles[name] = title
+    return {**{k: v for k, v in config.items() if k != "titles"}, **({"titles": titles} if titles else {})}
 
 
 def item_title(s: SourceRow, name: str, doc: ParsedDocument, given: str | None) -> str:

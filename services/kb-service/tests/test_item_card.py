@@ -211,6 +211,17 @@ async def test_add_source_offers_the_card_and_a_new_source_waits_for_approval_be
     assert "card" not in ai.asked, ai.asked
 
 
+async def test_a_base_with_its_own_split_still_offers_the_card_to_its_new_sources(client: httpx.AsyncClient) -> None:
+    body = {"name": "Rates", "owner": "maya@harborpine.example", "sourceDefaults": {"strategies": ["fixed"]}}
+    kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
+    new = {"type": "push", "name": "Rate feed", "kbIds": [kb["id"]]}
+    src = data(await client.post("/v1/sources", json=new), 201)
+    assert src["ingest"]["strategies"] == ["fixed", "card"], src["ingest"]
+    chosen = {**new, "name": "Plain", "ingest": {"strategies": ["fixed"]}}
+    named = data(await client.post("/v1/sources", json=chosen), 201)
+    assert named["ingest"]["strategies"] == ["fixed"], named["ingest"]
+
+
 async def test_a_rebuild_of_unchanged_content_does_not_pay_for_the_card_again(
     client: httpx.AsyncClient, ai: Ai
 ) -> None:

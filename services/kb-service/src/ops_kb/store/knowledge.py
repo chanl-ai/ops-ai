@@ -2636,15 +2636,16 @@ class KnowledgeStore(Store):
         """`audit` is the change's entry for the account's audit log, written in the same transaction. So are the
         passages' copies of what they take from the source (`_SOURCE_DETAILS`), with no new
         split: a source never says one thing and its passages another, and given again unchanged they are compared
-        again. A new `config` keeps the addresses waiting on the source, which only `change_addresses` writes."""
+        again. A new `config` keeps the addresses waiting on the source and the titles sent
+        for its items, which only a write of an item changes."""
         async with self.tx() as c:
             if "config" in values:
                 key = (kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id, team_visible(kb_sources))
                 await c.execute(locked(sa.select(kb_sources.c.id).where(*key), kb_sources))
                 held = (await c.execute(sa.select(kb_sources.c.config).where(*key))).scalar()
-                config = {k: v for k, v in (values["config"] or {}).items() if k != "addresses"}
-                if waiting := json_object(held or {}).get("addresses"):
-                    config["addresses"] = waiting
+                written = ("addresses", "titles")
+                config = {k: v for k, v in (values["config"] or {}).items() if k not in written}
+                config |= {k: v for k, v in json_object(held or {}).items() if k in written and v}
                 values = {**values, "config": config}
             await c.execute(
                 sa.update(kb_sources)
