@@ -80,6 +80,7 @@ from ..schemas import (
     ThreadState,
     ThreadView,
 )
+from ..sse import event_stream
 from ..timers import sla_view
 from ..turn_stop import request_stop, stop_of
 from ..usage import budget_view, totals_view
@@ -422,7 +423,7 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
     if sum(x is not None for x in (body.input, body.message, body.resume)) != 1:
         raise ValidationFailed("Send exactly one of input, message or resume.")
     if (conversation := await chat_row(rt, thread_id, None)) is not None:
-        return EventSourceResponse(await _conversation_run(rt, me, conversation, body), sep="\n", ping=15)
+        return event_stream(await _conversation_run(rt, me, conversation, body))
     store = graph_store(rt)
     row, graph = await thread_for(rt, me, thread_id)
     if body.message is not None:
@@ -441,7 +442,7 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
             for e in replay:
                 yield _frame(seen_by(me, hitl_facade.event_as_seen_in(me, team, e)))
 
-        return EventSourceResponse(replayed(), sep="\n", ping=15)
+        return event_stream(replayed())
 
     snap = await graph.aget_state(_config(thread_id))
     waiting = _pending(snap)
@@ -547,7 +548,7 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
             async for e in execute(rt, row, graph, graph_input=graph_input, run_id=run_id, kind=kind):
                 yield _frame(e)
 
-    return EventSourceResponse(stream(), sep="\n", ping=15)
+    return event_stream(stream())
 
 
 async def _conversation_run(
