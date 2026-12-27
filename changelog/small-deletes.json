@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Large sources are deleted in small steps",
+  "description": "Deleting a large source, or clearing many replaced chunks, runs in small steps, so other teams' updates on SQL Server need not wait for it.",
+  "tag": "fix"
+}

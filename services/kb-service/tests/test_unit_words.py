@@ -1,18 +1,22 @@
 """The words an index unit is found by (kb_unit_words), on both databases, by failure mode: a way of writing a document
-leaves a unit without its words, or keeps those of a unit that went; units stored before the table are never split, or
-split again at each pass; a word is filed under another team than its unit's, or read by one; and two texts that
-differ are split into the same words, or two forms of one word into different ones."""
+leaves a unit without its words, or keeps those of a unit that went; units stored before the table are never split,
+split again at each pass, or keep the words of an earlier split; a large delete stops another team's write; a word is
+filed under another team than its unit's, or read by one; and two texts that differ are split into the same words, or
+two forms of one word into different ones."""
 
 from __future__ import annotations
 
+import asyncio
 from collections import Counter
 from collections.abc import Sequence
 from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
+from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.util import await_only
 
 from ops_kb.store import KnowledgeStore
 from ops_kb.store.knowledge import ItemWrite, PieceWrite, VersionWrite, kb_chunks, kb_unit_words, kb_units
@@ -149,8 +153,11 @@ async def test_units_stored_without_words_are_split_once(engine: AsyncEngine, te
         assert (await fill.waiting(tenant), await fill.fill(tenant, limit=10)) == (0, 0), "another team's units"
     with isolation.scope(tenant, OPS):
         assert await fill.waiting(tenant) == 3
+    # Split again as after a change of the splitter: the words of the first split are still there, one of them gone from
+    # what the new one finds.
     async with past_the_policies(engine, kb_units, kb_unit_words) as c:
-        await c.execute(sa.delete(kb_unit_words).where(kb_unit_words.c.tenant_id == tenant))
+        w = kb_unit_words.c
+        await c.execute(sa.update(kb_unit_words).where(w.tenant_id == tenant, w.word == "wire").values(word="wires"))
         await c.execute(sa.update(kb_units).where(kb_units.c.tenant_id == tenant).values(word_language=None))
     await fill_all(doc.store, fill)
     await doc.assert_split()
@@ -176,6 +183,30 @@ async def test_a_word_is_of_its_units_team_and_goes_with_the_unit(engine: AsyncE
     async with past_the_policies(engine, kb_unit_words) as c:
         left = sa.select(sa.func.count()).select_from(kb_unit_words).where(kb_unit_words.c.tenant_id == tenant)
         assert await c.scalar(left) == 0
+
+
+async def test_a_large_delete_leaves_other_teams_writes_free(engine: AsyncEngine, tenant: str) -> None:
+    """Held open before its commit, the delete of a source of 9,000 word rows: on SQL Server a lock on the whole word
+    table makes the other team's document wait until it ends."""
+    many = [" ".join(f"w{n}x{m}" for m in range(150)) for n in range(60)]
+    doc, other = Document(engine, tenant), Document(engine, tenant, LEND)
+    await doc.write(1, many)
+    written: list[bool] = []
+
+    def before_it_commits(_c: object, _cur: object, sql: str, *_: object) -> None:
+        if "DELETE FROM kb_sources" in sql:
+            await_only(asyncio.wait_for(other.write(1, TEXTS), 20))
+            written.append(True)
+
+    event.listen(engine.sync_engine, "after_cursor_execute", before_it_commits)
+    try:
+        with isolation.scope(tenant, OPS):
+            assert await doc.store.remove_source(tenant, str(doc.source["id"]))
+    finally:
+        event.remove(engine.sync_engine, "after_cursor_execute", before_it_commits)
+    assert written == [True]
+    await other.assert_split()
+    assert await doc.words() == {}
 
 
 def test_a_text_is_split_into_the_words_a_question_would_name() -> None:

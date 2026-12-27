@@ -836,6 +836,41 @@ async def add_units(c: AsyncConnection, units: Sequence[UnitStored]) -> None:
     await write_words(c, [UnitToSplit(u["tenant_id"], u["team_id"], u["id"], u["heading"], u["text"]) for u in units])
 
 
+# Word rows one delete takes at most, and pieces: SQL Server locks each row, and from about 5,000 it locks the whole
+# table instead, where every team's writes wait.
+WORDS_PER_DELETE = 2_000
+PIECES_PER_DELETE = 200
+
+
+async def _delete_pieces(c: AsyncConnection, tenant: str, *of: sa.ColumnElement[bool], limit: int | None = None) -> int:
+    """Deletes the pieces `of` names, with their units, words and vectors, a few in each statement; how many. With
+    `limit`, at most that many. Every delete of many pieces goes through here."""
+    ch, u, w = kb_chunks, kb_units, kb_unit_words
+    of = (ch.c.tenant_id == tenant, *of, team_visible(ch))
+    units = sa.and_(u.c.tenant_id == ch.c.tenant_id, u.c.chunk_id == ch.c.id, team_visible(u))
+    held = sa.and_(w.c.tenant_id == u.c.tenant_id, w.c.unit_id == u.c.id, team_visible(w))
+    q = (
+        sa.select(ch.c.id, sa.func.count(w.c.word))
+        .select_from(ch.outerjoin(u, units).outerjoin(w, held))
+        .where(*of)
+        .group_by(ch.c.id)
+        .order_by(ch.c.id)
+        .limit(limit)
+    )
+    deleted, some, words = 0, list[str](), 0
+
+    async def drop() -> int:
+        return (await c.execute(sa.delete(ch).where(*of, ch.c.id.in_(some)))).rowcount if some else 0
+
+    for piece, size in (await c.execute(q)).all():
+        if some and (words + size > WORDS_PER_DELETE or len(some) == PIECES_PER_DELETE):
+            deleted += await drop()
+            some, words = [], 0
+        some.append(piece)
+        words += size
+    return deleted + await drop()
+
+
 # What a kept piece takes from the new split: where it sits and the version it now belongs to.
 MOVED: tuple[Literal["version", "position", "title", "section", "page", "page_end", "metadata", "tokens"], ...] = (
     "version",
@@ -2150,6 +2185,9 @@ class KnowledgeStore(Store):
                 kb_runs.c.tenant_id == tenant, kb_runs.c.source_id == source_id, team_visible(kb_runs)
             )
             await c.execute(sa.delete(kb_jobs).where(kb_jobs.c.tenant_id == tenant, kb_jobs.c.key.in_(runs)))
+            i = kb_items
+            documents = sa.select(i.c.id).where(i.c.tenant_id == tenant, i.c.source_id == source_id, team_visible(i))
+            await _delete_pieces(c, tenant, kb_chunks.c.item_id.in_(documents))
             q = sa.delete(kb_sources).where(kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
             return (await c.execute(q)).rowcount > 0
 
@@ -2397,19 +2435,17 @@ class KnowledgeStore(Store):
             return int(done.rowcount or 0)  # pyright: ignore[reportAttributeAccessIssue]
 
     async def purge_withdrawn(self, tenant: str, *, before: datetime) -> int:
-        """Deletes pieces withdrawn before `before` (their units and vectors go with them); the number deleted. A
-        version's text stays in its change row and its snapshot for as long as those are kept."""
-        ch = kb_chunks
-        async with self.tx() as c:
-            done = await c.execute(
-                sa.delete(ch).where(
-                    ch.c.tenant_id == tenant,
-                    ch.c.withdrawn_at.is_not(None),
-                    ch.c.withdrawn_at < before,
-                    team_visible(ch),
-                )
-            )
-            return int(done.rowcount or 0)  # pyright: ignore[reportAttributeAccessIssue]
+        """Deletes pieces withdrawn before `before` (their units and vectors go with them), a few in each transaction;
+        the number deleted. A version's text stays in its change row and its snapshot for as long as those are
+        kept."""
+        ch, total = kb_chunks, 0
+        while True:
+            async with self.tx() as c:
+                old = (ch.c.withdrawn_at.is_not(None), ch.c.withdrawn_at < before)
+                deleted = await _delete_pieces(c, tenant, *old, limit=PIECES_PER_DELETE)
+            total += deleted
+            if not deleted:
+                return total
 
     async def mark_synced(self, tenant: str, source_id: str, status: str, *, activate: bool = False) -> int:
         """Records the run's outcome and the source's health: a success or partial run is a good sync and ends a
@@ -2857,9 +2893,8 @@ class KnowledgeStore(Store):
                 sa.update(i).where(i.c.tenant_id == tenant, i.c.id == sa.bindparam("held_id")).values(title=i.c.title)
             )
             await c.execute(in_one_trip(hold), [{"held_id": x} for x in sorted(item_ids)])
+            await _delete_pieces(c, tenant, kb_chunks.c.item_id.in_(item_ids))
             for table, column in (
-                (kb_units, kb_units.c.item_id),
-                (kb_chunks, kb_chunks.c.item_id),
                 (kb_item_versions, kb_item_versions.c.item_id),
                 (kb_item_cards, kb_item_cards.c.item_id),
                 (kb_item_flags, kb_item_flags.c.item_id),

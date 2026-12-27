@@ -9,7 +9,7 @@ from ops_store.store import Store
 from ops_store.team_scope import team_visible
 
 from ..words import ENGLISH
-from .knowledge import ROLE, UnitToSplit, kb_chunks, kb_units, write_words
+from .knowledge import ROLE, UnitToSplit, kb_chunks, kb_unit_words, kb_units, write_words
 
 
 def _unsplit(tenant: str) -> list[sa.ColumnElement[bool]]:
@@ -26,14 +26,17 @@ class UnitWordStore(Store):
 
     async def fill(self, tenant: str, *, limit: int) -> int:
         """Splits up to `limit` units; how many, 0 when none is left that no other pass holds. A unit's words and its
-        language are stored together, so a pass that ends early leaves it for the next one."""
-        u = kb_units
+        language are stored together, so a pass that ends early leaves it for the next one. Words a unit has from an
+        earlier split go first."""
+        u, w = kb_units, kb_unit_words
         q = sa.select(u.c.tenant_id, u.c.team_id, u.c.id, u.c.heading, u.c.text)
         q = q.where(*_unsplit(tenant), team_visible(u))
         async with self.tx() as c:
             taken = [UnitToSplit(*r) for r in await c.execute(claim(q.order_by(u.c.id).limit(limit), u))]
             if not taken:
                 return 0
+            old = sa.delete(w).where(w.c.tenant_id == tenant, w.c.unit_id == sa.bindparam("split_id"))
+            await c.execute(in_one_trip(old), [{"split_id": x.id} for x in taken])
             await write_words(c, taken)
             split = sa.update(u).where(u.c.tenant_id == tenant, u.c.id == sa.bindparam("split_id"))
             split = in_one_trip(split.values(word_language=ENGLISH))

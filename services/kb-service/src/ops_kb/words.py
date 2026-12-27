@@ -53,7 +53,7 @@ def _stem(word: str) -> str:
 
 def _key(word: str) -> str:
     """The word as stored. One over the limit is kept as its digest, never cut: two long addresses that begin alike stay
-    two words. No split word holds a `#`."""
+    two words. The `#` marks a digest: a word that begins with one is never split out of a text."""
     said = word.encode()
     return word if len(said) <= LONGEST else f"#{hashlib.sha256(said).hexdigest()}"
 
